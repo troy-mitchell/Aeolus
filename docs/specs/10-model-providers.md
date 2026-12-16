@@ -112,6 +112,10 @@ result or one error. The output contract depends on the request.
   Cap endpoint output at 128 tokens or the configured maximum, whichever
   is smaller. Validate the 80-character title locally for every provider.
 
+Only the mainstage can resolve a [console skill request](03-mainstage.md#console-instructions-and-skills).
+This can add one fast call per exchange. Each provider invocation still
+returns a single result and has no access to the skill directory.
+
 Retain the 60-second inference deadline including cold startup. Never
 retry an ambiguous call automatically. A timeout, cancellation, process
 exit or invalid response has no dispatch effect. Discard late responses.

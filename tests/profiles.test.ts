@@ -1,7 +1,8 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
-import {
+import { syncBuiltinESMExports } from "node:module";
+import fs, {
   mkdirSync,
   mkdtempSync,
   renameSync,
@@ -74,7 +75,39 @@ test("profiles follow the configuration file, tolerate absent directories and di
   });
   rmSync(join(base, "console/skills/one/SKILL.md"));
   assert.throws(() => c.load("one"), /changed/);
+  rmSync(join(base, "console/skills/one"), { recursive: true });
+  assert.throws(() => c.load("one"), /changed/);
   assert.equal(consoleProfile(base).catalog.length, 1);
+});
+
+test("a truncated or concurrently edited profile cannot supply partial instructions", (t) => {
+  const { base, put } = temp(t);
+  const path = put("console/AGENTS.md", "Initial instructions");
+  const stat = fs.fstatSync;
+  for (const change of ["truncate", "modify"]) {
+    let handle: number | undefined;
+    try {
+      t.mock.method(fs, "fstatSync", (fd: number) => {
+        const entry = stat(fd, { bigint: true });
+        if (handle === undefined) {
+          handle = fd;
+          if (change === "truncate") fs.truncateSync(path, 0);
+        } else {
+          // Simulate a metadata change independent of filesystem precision.
+          return { ...entry, ctimeNs: entry.ctimeNs + 1n };
+        }
+        return entry;
+      });
+      syncBuiltinESMExports();
+      assert.throws(() => consoleProfile(base), /changed while reading/);
+      assert.throws(() => stat(handle!), { code: "EBADF" });
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    writeFileSync(path, "Updated instructions");
+    assert.equal(consoleProfile(base).instructions, "Updated instructions");
+  }
 });
 
 test("console skill lookup fails closed on changed paths, ambiguous metadata and invalid files", (t) => {

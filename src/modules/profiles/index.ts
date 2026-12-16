@@ -30,11 +30,11 @@ function read(path: string, headerOnly = false) {
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
   );
   try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || (!headerOnly && stat.size > 1024 * 1024))
+    const stat = fstatSync(fd, { bigint: true });
+    if (!stat.isFile() || (!headerOnly && stat.size > 1024n * 1024n))
       throw Error("Invalid or oversized profile file: " + path);
     const data = Buffer.alloc(
-      Math.min(stat.size, headerOnly ? 16384 : stat.size),
+      headerOnly ? Math.min(Number(stat.size), 16384) : Number(stat.size),
     );
     let offset = 0;
     while (offset < data.length) {
@@ -44,7 +44,9 @@ function read(path: string, headerOnly = false) {
     }
     const text = data.toString("utf8");
     if (text.includes("\0")) throw Error("Invalid profile text: " + path);
-    return text;
+    if (fstatSync(fd, { bigint: true }).ctimeNs !== stat.ctimeNs)
+      throw Error("Profile changed while reading: " + path);
+    return { text, version: [stat.dev, stat.ino, stat.ctimeNs].join("/") };
   } finally {
     closeSync(fd);
   }
@@ -53,7 +55,7 @@ function read(path: string, headerOnly = false) {
 function profile(base: string, role: "console" | "work") {
   const dir = directory(join(base, role));
   return {
-    instructions: dir && read(join(dir, "AGENTS.md"))?.trim(),
+    instructions: dir && read(join(dir, "AGENTS.md"))?.text.trim(),
     skills: dir && directory(join(dir, "skills")),
   };
 }
@@ -69,8 +71,9 @@ const metadata = z.object({
 function skill(dir: string, name: string, headerOnly: boolean) {
   const path = join(dir, name, "SKILL.md");
   if (!directory(join(dir, name))) return;
-  const text = read(path, headerOnly);
-  if (text === undefined) return;
+  const input = read(path, headerOnly);
+  if (!input) return;
+  const { text, version } = input;
   const header = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(
     text,
   );
@@ -83,6 +86,7 @@ function skill(dir: string, name: string, headerOnly: boolean) {
         if (fields["disable-model-invocation"]) return;
         return {
           name,
+          version,
           description: fields.description,
           body: headerOnly ? "" : text.slice(header[0].length).trim(),
         };
@@ -97,24 +101,27 @@ function skill(dir: string, name: string, headerOnly: boolean) {
 export function consoleProfile(base: string) {
   const { instructions, skills } = profile(base, "console");
   const catalog: { name: string; description: string }[] = [];
+  const versions = new Map<string, string>();
   if (skills) {
     for (const name of readdirSync(skills).sort()) {
       if (name.startsWith(".") || !lstatSync(join(skills, name)).isDirectory())
         continue;
       const item = skill(skills, name, true);
-      if (item) catalog.push({ name, description: item.description });
+      if (item) {
+        catalog.push({ name, description: item.description });
+        versions.set(name, item.version);
+      }
     }
   }
   return {
     instructions,
     catalog,
     load(name: string) {
-      const known = catalog.find((item) => item.name === name);
-      if (!skills || !known) throw Error("Unknown console skill");
+      const version = versions.get(name);
+      if (!skills || !version) throw Error("Unknown console skill");
       if (directory(join(base, "console")) && directory(skills)) {
         const item = skill(skills, name, false);
-        if (item?.body && item.description === known.description)
-          return item.body;
+        if (item?.body && item.version === version) return item.body;
       }
       throw Error("Console skill changed or empty. Try again.");
     },
@@ -150,7 +157,7 @@ const mcp = z.strictObject({
 });
 
 export function servers(file: string) {
-  const raw = read(file);
+  const raw = read(file)?.text;
   try {
     if (raw !== undefined) {
       const json = JSON.parse(raw);

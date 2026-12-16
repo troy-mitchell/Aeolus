@@ -18,6 +18,22 @@ The console sends turns, summaries and titles through the
 defines proposal tools and validates their returned arguments. The
 router still checks the current exchange and workspace before dispatch.
 
+## Console instructions and skills
+
+The mainstage discovers the [console profile](02-capability-hub.md#agent-profiles)
+after handling local commands. Include the instructions, skill descriptions
+and tool schema in the context estimate before selecting history. A model
+can propose `load_console_skill` for one advertised name and the current
+exchange ID. Validate the selection locally. Reject a replaced or edited
+file even if its description stayed the same. Recheck the size of the
+original snapshot with the selected instructions before the next call.
+
+Only that exchange receives the skill body. The second call uses the same
+fast provider and the original routing tools without the loader. An invalid
+selection, a missing file or cancellation has no dispatch effect. Neither
+the selection nor its contents become history, project input, title input
+or summary input. Each exchange produces at most one final proposal.
+
 ## Concurrent exchanges
 
 1. The daemon records each incoming message as an exchange. Ordinary

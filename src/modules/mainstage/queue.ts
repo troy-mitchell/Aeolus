@@ -1,3 +1,4 @@
+import { consoleProfile } from "../profiles/index.ts";
 import { TopicLedger } from "../topics/ledger.ts";
 import { TopicSearch } from "../topics/search.ts";
 import { cleanFiles } from "../../core/cleanup.ts";
@@ -331,6 +332,7 @@ export class MainStage {
     const router = new Router(this.db, x, this.architects.ids());
     const local = router.command();
     if (local) return local;
+    const profile = consoleProfile(this.cfg.dir);
     const history = await this.history.prepare(
       fast,
       x,
@@ -338,6 +340,7 @@ export class MainStage {
       (room) =>
         router.suggest(this.ledger, this.search, this.lifetime.signal, room),
       !!router.adoption,
+      profile,
     );
     this.lifetime.signal.throwIfAborted();
     router.checkCandidates();
@@ -348,6 +351,8 @@ export class MainStage {
       x.id,
       history,
       !!router.adoption,
+      profile,
+      this.lifetime.signal,
     );
     return router.resolve(result);
   }

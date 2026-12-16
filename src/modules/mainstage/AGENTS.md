@@ -19,6 +19,7 @@ the project's final result.
 - Bind approvals to a pending user decision. A model can propose the recipient of a reply but cannot supply the user's message, approve deletion or cancel a run.
 - Bind console follow-ups to their original question even after other turns complete. Keep internal decision payloads out of inference.
 - Retain full reports in the ledger. Pass bounded conclusions, direct replies and relevant references to inference.
+- Scope console preferences and skill selection to one exchange. Validate the exact name and exchange ID. Exclude skill loading from the second call, summaries and titles.
 - Keep title generation independent of routing. Use bounded visible evidence and discard late suggestions after a manual change.
 - Share in-flight compaction. Advance the settled prefix and late-event cursor only on a valid summary and matching version.
 - Mark interrupted inference on restart without silently resending it.

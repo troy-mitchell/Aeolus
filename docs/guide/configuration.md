@@ -13,6 +13,9 @@ The development build supports a Chat Completions endpoint or a
 [sandboxed local CLI](#use-a-local-cli-for-fast-inference). The released
 v0.1.1 build supports the endpoint only.
 
+For optional instructions and skills alongside this file, see
+[agent profiles](profiles.md).
+
 ## Configure the architect
 
 Aeolus defaults to Claude Code (`claude`). To use Codex CLI instead, set

@@ -48,7 +48,7 @@ Seed a completed synthetic report locally. Verify the proposed target,
 the validated workspace and the exact compiled user request. Stop on the
 first mismatch. Never read referenced files or execute the proposal.
 
-The runner replaces HOME with a disposable directory. It cannot assume
+The runner uses a temporary profile root so personal preferences and skill requests cannot enter the test. It replaces HOME with a disposable directory. It cannot assume
 access to an existing native CLI login. Never copy credentials into fixtures.
 
 ## Verification

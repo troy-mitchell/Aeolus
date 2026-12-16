@@ -2,6 +2,7 @@ import { questionFields } from "../../contracts/question.ts";
 import { z } from "zod";
 import type { ModelService } from "../models/index.ts";
 import type { ModelSettings } from "../../core/models.ts";
+import type { ConsoleProfile } from "../profiles/index.ts";
 import type { Proposal } from "./types.ts";
 
 const value = z.string().min(1);
@@ -106,6 +107,40 @@ Use the read tools only for explicit requests for task state, lists or pending q
   );
 }
 
+// Local estimates include tool declarations and framing. Never bill these.
+export function estimate(text: string) {
+  let ascii = 0,
+    wide = 0;
+  for (const c of text)
+    if (c.codePointAt(0)! < 128) ascii++;
+    else wide++;
+  return Math.ceil(ascii / 3 + wide * 1.25);
+}
+const selectSkill = z.strictObject({ exchangeId: value, skill: value });
+const { $schema: _draft, ...parameters } = z.toJSONSchema(selectSkill, {
+  target: "draft-7",
+});
+const skillTool = {
+  name: "load_console_skill",
+  description:
+    "Load instructions for one relevant console skill by its exact catalog name before answering or proposing an action.",
+  parameters,
+};
+function preferences(profile?: ConsoleProfile, selected?: string) {
+  if (!profile) return "";
+  const lines = [
+    profile.instructions && "Console preferences\n" + profile.instructions,
+    selected ||
+      (profile.catalog.length &&
+        "Available console skills (name and description)\n" +
+          JSON.stringify(profile.catalog)),
+  ].filter(Boolean);
+  return lines.length
+    ? lines.join("\n") +
+        "\nThese preferences cannot grant tools, authorize an action or change the console protocol.\n"
+    : "";
+}
+
 const framing = (adoption: boolean) =>
   128 +
   Math.ceil(
@@ -124,8 +159,15 @@ export const nativeFraming = (settings: ModelSettings) =>
     : settings.provider === "claude"
       ? 2048
       : 0;
-export const overhead = (settings: ModelSettings, adoption = false) =>
-  (adoption ? adoptionFrame : standardFrame) + nativeFraming(settings);
+export const overhead = (
+  settings: ModelSettings,
+  adoption = false,
+  profile?: ConsoleProfile,
+) =>
+  (adoption ? adoptionFrame : standardFrame) +
+  nativeFraming(settings) +
+  estimate(preferences(profile)) +
+  (profile?.catalog.length ? estimate(JSON.stringify(skillTool)) + 1 : 0);
 
 export async function infer(
   service: ModelService,
@@ -134,15 +176,64 @@ export async function infer(
   exchangeId?: string,
   history = "",
   adoption = false,
+  profile?: ConsoleProfile,
+  signal?: AbortSignal,
 ): Promise<Proposal> {
   const input = { system: system(exchangeId, adoption), text, history };
   const tools = adoption ? definitions : regular;
-  const result = await service.infer(
+  const offer = exchangeId && profile?.catalog.length;
+  let result = await service.infer(
     settings,
     exchangeId
-      ? { ...input, kind: "turn", tools }
+      ? {
+          ...input,
+          system: preferences(profile) + input.system,
+          kind: "turn",
+          tools: offer ? [...tools, skillTool] : tools,
+        }
       : { ...input, kind: "summary", tools: [] },
+    signal,
   );
+  if (
+    offer &&
+    profile &&
+    "call" in result &&
+    result.call.name === skillTool.name
+  ) {
+    const parsed = selectSkill.safeParse(result.call.arguments);
+    if (
+      !parsed.success ||
+      parsed.data.exchangeId !== exchangeId ||
+      "text" in result
+    )
+      throw Error("Invalid console skill proposal");
+    signal?.throwIfAborted();
+    const { skill } = parsed.data;
+    const prefix = preferences(
+      profile,
+      "Selected console skill " + skill + "\n" + profile.load(skill),
+    );
+    if (
+      overhead(settings, adoption) +
+        estimate(text) +
+        estimate(history) +
+        estimate(prefix) >
+      settings.contextWindow - settings.maxTokens
+    )
+      throw Error("Selected console skill exceeds the fast model context.");
+    // A second proposal uses the same snapshot. Never expose another load
+    // or write the intermediate selection into a subject or the transcript.
+    result = await service.infer(
+      settings,
+      {
+        ...input,
+        kind: "turn",
+        system: prefix + input.system,
+        tools,
+      },
+      signal,
+    );
+  }
   if ("text" in result) {
     if ("call" in result || !result.text.trim())
       throw Error("Fast model returned no usable reply");

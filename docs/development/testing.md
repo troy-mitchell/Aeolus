@@ -37,6 +37,12 @@ Run the [native probes](../PROBES.md#continuity-observations) separately
 when client versions change. The PTY script also exercises a wait,
 a retained draft and cancellation.
 
+## Console skills
+
+Run `node --test tests/profiles.test.ts tests/console-skills.test.ts tests/stage-daemon.test.ts tests/fast-opt-in.test.ts`.
+Inspect request counts, tool lists and the message delivered to the worker.
+Validate profile removal between exchanges and parallel selections.
+
 ## Subject retrieval
 
 Run `node --test tests/topics.test.ts tests/topic-encoder.test.ts tests/topic-search.test.ts tests/semantic-routing.test.ts tests/path-references.test.ts`.

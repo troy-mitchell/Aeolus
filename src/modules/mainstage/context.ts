@@ -1,19 +1,12 @@
 import { summaryLimit } from "../../contracts/architect.ts";
 import type { Store } from "../../core/db.ts";
 import type { ModelSettings } from "../../core/models.ts";
-import { infer, overhead, nativeFraming } from "./inference.ts";
+import type { ConsoleProfile } from "../profiles/index.ts";
+import { estimate, infer, overhead, nativeFraming } from "./inference.ts";
 import type { ModelService } from "../models/index.ts";
 import type { Exchange } from "./types.ts";
 
-// Local estimates include tool declarations and framing. Never bill these.
-export function estimate(text: string) {
-  let ascii = 0,
-    wide = 0;
-  for (const c of text)
-    if (c.codePointAt(0)! < 128) ascii++;
-    else wide++;
-  return Math.ceil(ascii / 3 + wide * 1.25);
-}
+export { estimate } from "./inference.ts";
 type Summary = {
   version: number;
   through: number;
@@ -128,11 +121,12 @@ export class History {
     previous: Exchange[],
     hints: string | ((room: number) => Promise<string>),
     adoption = false,
+    profile?: ConsoleProfile,
   ) {
     // Snapshot events before a cold local lookup yields to another exchange.
     let state = this.current();
     const snapshot = this.snapshot(x, previous, state);
-    const frame = overhead(model, adoption) + estimate(x.text);
+    const frame = overhead(model, adoption, profile) + estimate(x.text);
     const budget = model.contextWindow - model.maxTokens;
     if (typeof hints === "function") {
       const pending = snapshot.findIndex((row) => !row.done);

@@ -61,7 +61,8 @@ async function register(
     const models = createModelService();
     const stage = new MainStage(
       db,
-      cfg,
+      // Keep personal console instructions and extra skill requests out of live probes.
+      { ...cfg, dir: root },
       () => assert.fail("Live routing must stop before dispatch"),
       models,
     );
