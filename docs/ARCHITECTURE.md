@@ -116,6 +116,7 @@ a run can wait for quota without holding a workspace.
 | `src/modules/quota`, `src/modules/handoff` | Usage observations and verified transfers | [Quota handoff](specs/06-execution-policy.md#quota-handoff) |
 | `src/core`, `src/control` | Storage, ownership, and scheduling | [Runtime and control](specs/01-runtime-and-control.md) |
 | `src/core/config.ts`, `src/core/models.ts` | Settings and credential lookup | [Configuration](specs/02-capability-hub.md) |
+| `src/modules/profiles` | Scoped instructions, skill discovery and work MCP validation | [Agent profiles](specs/02-capability-hub.md#agent-profiles) |
 | `src/modules/models` | Inference lifecycle, endpoint and sandboxed clients | [Model service](specs/10-model-providers.md) |
 | `src/modules/topics` | Subject memory, local vectors and term ranking | [Retrieval](specs/13-subject-retrieval.md) |
 | `src/modules/mainstage` | Console context, routing, validation, and history | [Main console](specs/03-mainstage.md) |

@@ -3,6 +3,7 @@
 Use the [shared contracts](../contracts/AGENTS.md) and register services
 through [bootstrap](../bootstrap/AGENTS.md). Keep optional dependencies explicit.
 
+- Keep [profile discovery](profiles/AGENTS.md) scoped to the console or project clients.
 - Follow [mainstage](mainstage/AGENTS.md) for routing and [models](models/AGENTS.md) for inference.
 - Keep derived subject memory and local ranking in [topics](topics/AGENTS.md).
 - Use [architects](architects/AGENTS.md) for project clients and [sessions](sessions/AGENTS.md) for durable continuity.

@@ -7,7 +7,7 @@ and behavior check, not a subscription call.
 
 | Level | Evidence | Starting point |
 | --- | --- | --- |
-| L1 Unit | Validation, parsing, normalization, pure transitions | `node --test tests/models.test.ts tests/core.test.ts` |
+| L1 Unit | Validation, parsing, normalization, pure transitions | `node --test tests/models.test.ts tests/core.test.ts tests/profiles.test.ts` |
 | L2 Integration | Daemon, SQLite, module graph, local transport | `node --test tests/daemon.test.ts tests/modules.test.ts` |
 | L3 Fault injection | Cancellation, lost input, broken pipes, races, restart | `node --test tests/faults.test.ts tests/lifecycle.test.ts tests/native.test.ts` |
 | L4 Terminal and native clients | Built terminal, real keys, pane navigation, actual CLI with loopback responses | [Terminal](../PROBES.md#terminal) and [MCP](../PROBES.md#native-mcp-delegation) |
