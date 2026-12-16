@@ -130,8 +130,16 @@ For example, a request to fix an invoice total might lead to this assignment.
 > code unchanged. Cover both cases in `tests/billing/totals.test.ts` and
 > run the billing tests.
 
-The architect reviews the changes and test results. The executor still
-follows the project's own instructions.
+Specify the distinction a test must catch. For the invoice example,
+an item with quantity zero contributes nothing, while an item with no
+quantity counts once. Testing only a quantity of one would miss a bug
+that treats zero as missing. Ask the executor to check both cases and
+report which checks ran, failed or were skipped.
+
+The architect reviews the diff and verifies that the assertions distinguish
+these outcomes. It can request a revision for missing evidence. The
+executor still follows the project's own instructions. See
+[assignment responsibilities](../specs/06-execution-policy.md#assignment-responsibilities).
 
 ## Follow a handoff
 

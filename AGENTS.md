@@ -63,6 +63,11 @@ from its entry point to the component that owns the decision.
 
 ## Verify the change
 
+Before delegating, define the observable behavior, failure cases and
+regressions to prevent. The implementer writes and runs the tests. During
+review, check that the assertions distinguish a faulty result from the
+expected one. Follow the [assignment responsibilities](docs/specs/06-execution-policy.md#assignment-responsibilities).
+
 Add or extend automated tests for every new feature in the same commit.
 Cover the expected behavior, boundary cases, failures and cleanup. Add a
 regression test for each bug fix. Test interruption and ordering where work
