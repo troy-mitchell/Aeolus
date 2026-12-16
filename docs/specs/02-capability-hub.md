@@ -12,7 +12,7 @@ Existing subjects accept direct replies even when routing is unavailable.
 | `credentials.env` beside the JSON file | Optional local credential values |
 | `console/AGENTS.md` and `console/skills/` | Personal console instructions and text skills |
 | `work/AGENTS.md`, `work/skills/` and `work/mcp.json` | Shared resources for native project clients |
-| `delegation.yaml` beside the JSON file | Optional task categories and assignments |
+| `delegation.yaml` beside the JSON file | Task assignments and optional [executor routing](14-executor-routing.md) |
 | `~/.local/state/aeolus/` | Private database, socket, worker files, and generated instructions |
 
 Set `AEOLUS_CONFIG` to the JSON file path and `AEOLUS_HOME` to the state
@@ -54,7 +54,7 @@ fail the affected operation without including their contents in the error.
 | `architect.model` | Omitted | Optional model argument passed to the native CLI |
 | `modules.mainstage.enabled` | `true` | Start the console and model service |
 | `modules.quota.enabled` | `true` | Collect architect usage and permit architect quota checks |
-| `modules.delegation.enabled` | `true` | Generate assignment rules and start delegated work |
+| `modules.delegation.enabled` | `true` | Generate assignment rules, run configured executor checks and start delegated work |
 | `models` | Omitted | Main console model settings |
 | `executors` | `{}` | Map of aliases to [executor settings](../guide/delegation.md) |
 | `timeoutMs` | 900000 | Worker attempt timeout in milliseconds |

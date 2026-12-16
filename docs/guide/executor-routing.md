@@ -19,16 +19,21 @@ accounts:
     timeout: 10s
 ```
 
-Make `quota/read` executable. This example returns synthetic values. Use a
-trusted local program that queries your provider for real observations.
+Make `quota/read` executable. This example uses GNU `date` to set the next
+reset to the start of the following month in UTC. It returns synthetic
+values. Use a trusted local program that queries your provider for real
+observations.
 
 ```sh
 #!/bin/sh
-cat <<'JSON'
+set -eu
+month=$(date -u +%Y-%m-01)
+reset=$(date -u -d "$month +1 month" +%Y-%m-%dT00:00:00Z)
+cat <<JSON
 {
   "version": 1,
   "items": [
-    {"id":"premium","name":"Premium","type":"subscription","unit":"requests","remaining":120,"total":250,"resetAt":"2099-02-01T00:00:00Z"},
+    {"id":"premium","name":"Premium","type":"subscription","unit":"requests","remaining":120,"total":250,"resetAt":"$reset"},
     {"id":"funds","name":"Balance","type":"balance","unit":"USD","remaining":12.75}
   ]
 }

@@ -36,8 +36,8 @@ before starting new work. You can enable both architects.
 > Project architects run Claude Code with `bypassPermissions` and Codex CLI with
 > `danger-full-access` and approval policy `never`. Both can run commands
 > and modify files with your account's permissions without asking first.
-> Delegated executors, project hooks, extensions and configured MCP servers
-> can also run with your account's permissions.
+> Delegated executors, project hooks, extensions, configured MCP servers and
+> local routing scripts can also run with your account's permissions.
 > Use a trusted environment and review the
 > [trust boundary](docs/ARCHITECTURE.md#trust-boundary).
 

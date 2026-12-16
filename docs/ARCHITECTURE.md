@@ -80,8 +80,11 @@ The dispatcher creates or resumes a subject, checks the workspace, and
 records the attempt before launching a worker. A running architect can
 receive additional input through its native stream. An attempt-scoped
 MCP server can stage a single assignment. The parent releases the workspace
-before the selected executor starts. A successful child
-returns a report for review. The [handoff protocol](specs/08-orchestration.md)
+before the selected executor starts. A fixed assignment names an executor.
+For a [routed assignment](specs/14-executor-routing.md), the daemon checks
+account allowances and service health, selects the model and platform and
+reserves capacity with the launch attempt. A successful child returns a
+report for review. The [handoff protocol](specs/08-orchestration.md)
 describes how the daemon keeps those steps separate.
 
 ## Identities
@@ -151,6 +154,12 @@ The [work profile](guide/profiles.md#project-work) supplies common preferences,
 skills and MCP servers. Client-specific filtering removes personal tool
 registrations from new launches. It does not erase history, block explicit
 file reads or override managed policy. Repository hooks can execute code.
+
+Treat [executor account readers, selectors and health checks](guide/executor-routing.md)
+as trusted local programs. They run with the daemon user's permissions.
+The daemon validates their replies and omits project text and credentials
+from the requests. Programs can still read local files and contact services.
+Automatic inference checks are opt-in and can incur charges.
 
 Both adapters can execute commands without an approval prompt. The subject
 directory sets the starting location. It does not restrict filesystem access.

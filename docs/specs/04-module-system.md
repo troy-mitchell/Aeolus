@@ -15,7 +15,8 @@ bootstrap code imports Cordis. Its exact prerelease version is pinned.
 
 Storage, the architect catalog, sessions, recovery, dispatch and transport
 are required. A startup failure rolls back previously mounted services.
-The console, quota, handoff and delegation are optional. A failed optional
+The console, quota, handoff, delegation and executor routing services
+are optional. A failed optional
 service is reported on stderr and its dependent services cannot start.
 Transport opens after the configured services have been processed.
 Configuration errors fail startup. Built-ins run in the daemon trust
@@ -25,6 +26,12 @@ The quota service cancels outstanding native probes on shutdown. Recovery
 can finish an existing child even when the delegation service is absent.
 Workers own their native CLI processes independently of the daemon.
 No service container or database connection crosses the worker boundary.
+
+[Executor routing](14-executor-routing.md) depends on dispatch, storage
+and delegation. It reads the routing policy in `delegation.yaml` at
+startup. It can serve executor accounts and select models with architect
+quota disabled. Disposal cancels account lookups, selections and health
+checks. A routed job requires the service even if its route is unmetered.
 
 The console depends on the [model service](10-model-providers.md#request-and-ownership-boundaries).
 Disabling the console omits both services. The service loads a provider

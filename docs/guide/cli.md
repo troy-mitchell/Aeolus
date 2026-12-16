@@ -91,13 +91,16 @@ command receipts, snapshots, and event streaming.
 
 ## Inspect architect quota
 
-The same command refreshes configured [executor accounts](executor-routing.md)
-and returns them under `executorAccounts` even when architect checks are disabled.
+Run `./bin/aeolus quota` with the daemon running or press `Space u` in
+the terminal. The command refreshes configured [executor accounts](executor-routing.md)
+and returns them under `executorAccounts`. Platform and model health
+appear under `executorPlatforms`. Both sections remain available when
+architect checks are disabled. Manual refresh does not schedule an
+inference health check.
 
 With the [quota module](configuration.md#enable-built-in-modules) enabled,
-run `./bin/aeolus quota` with the daemon running or press `Space u` in
-the terminal. The usage panel shows remaining capacity and time until
-reset. Each architect's header shows how long ago its quota was last
+the usage panel also shows architect capacity and time until reset.
+Each architect's header shows how long ago its quota was last
 queried or reported. Reading cached data leaves that timestamp unchanged.
 The terminal fetches a snapshot when it connects, then refreshes
 every 15 seconds while the panel is open and every minute while closed.

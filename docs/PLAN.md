@@ -19,6 +19,8 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
   opt-in priority scheduling, handoff and quota waits.
 - Serial MCP delegation to Pi Coding Agent or a foreground command. The
   architect can review a result and request another handoff.
+- Optional [executor routing](guide/executor-routing.md) with local account
+  readers, shared allowances, model fallbacks and service recovery.
 - Independent project work where workspace keys do not conflict.
 
 ## Current limits

@@ -121,8 +121,10 @@ to follow the handoff or `./bin/aeolus status` to inspect the parent and
 child runs.
 
 The parent yields the workspace while the child runs. A successful child
-returns a report for review. If an assignment is unavailable, the command
-fails, or the architect repeats a task, check `Space n` for a question.
+returns a report for review. With [executor routing](executor-routing.md),
+an unavailable target can wait for capacity without holding the workspace.
+If the assignment is missing, the command fails or the architect repeats
+a task, check `Space n` for a question.
 Inspect any changes before retrying.
 
 Assignments are captured per run. Editing the YAML does not replace a
