@@ -28,6 +28,7 @@ export class ExecutorRouting {
   private cfg: Config;
   private policy: RoutingConfig;
   private revision: string;
+  private profiles: Record<string, string>;
   constructor(db: Store, cfg: Config, config: RoutingConfig) {
     this.db = db;
     this.cfg = cfg;
@@ -40,13 +41,13 @@ export class ExecutorRouting {
       (account, observation) => this.budgets.observe(account, observation),
     );
     this.budgets = new Budgets(db, this.accounts, config.budgets);
-    const profiles = Object.fromEntries(
+    this.profiles = Object.fromEntries(
       Object.keys(config.platforms).map((name) => [
         name,
         profile(cfg, config, name),
       ]),
     );
-    this.health = new HealthChecks(db, config.platforms, profiles);
+    this.health = new HealthChecks(db, config.platforms, this.profiles);
     this.selectors = new Selectors({
       db,
       cfg,
@@ -59,7 +60,7 @@ export class ExecutorRouting {
       config,
       health: this.health,
       budgets: this.budgets,
-      profiles,
+      profiles: this.profiles,
     });
   }
   prepare(s: Subject, r: Run, attempt: string) {
@@ -118,10 +119,14 @@ export class ExecutorRouting {
     const options = this.cfg.executors[executor];
     const binding = executors.binding(executor, options, home, target);
     if (
-      r.executorResume &&
-      (!r.executorSession || binding !== r.executorBinding)
+      profile(this.cfg, this.policy, target.platform) !==
+        this.profiles[target.platform] ||
+      (r.executorResume &&
+        (!r.executorSession || binding !== r.executorBinding))
     )
-      throw Error("Executor configuration changed before revision");
+      throw Error(
+        "Executor configuration changed. Restart the daemon and review the assignment.",
+      );
     r.executor = executor;
     r.executorTarget = target;
     r.executorBinding = binding;
@@ -156,6 +161,14 @@ export class ExecutorRouting {
     )
       return false;
     const target = r.executorTarget!;
+    // A worker can outlive the daemon. Its result still belongs to the
+    // original job, but its transport evidence must not affect a new profile.
+    const options = this.cfg.executors[r.executor!];
+    if (
+      executors.binding(r.executor!, options, home, target) !==
+      r.executorBinding
+    )
+      return false;
     if (r.cancel || out.unconfirmed || out.issue) evidence = undefined;
     this.health.finish(target, admission, evidence);
     if (

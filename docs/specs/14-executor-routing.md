@@ -55,6 +55,8 @@ workers still running when the daemon restarts.
 ## Health and recovery
 
 Keep separate circuits for a platform and for each native model on it.
+Scope evidence to the private provider configuration used for admission.
+Do not credit an old worker's service observations to a changed profile.
 A healthy source accepts normal work. A threshold of service failures opens
 its circuit. Temporary throttling honors retry timing separately from
 authentication errors, quota exhaustion and task failures. Never use model

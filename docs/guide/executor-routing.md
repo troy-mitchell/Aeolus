@@ -186,8 +186,10 @@ qualifies. Refresh Usage to recheck a balance. If the workspace changed,
 the parent asks for review. With `ask` it asks immediately. Cancel with
 `X` or the CLI. Open the subject details to see the selected platform,
 model and reason. The daemon records the selection with its attempt.
-Restart after changing routes or platforms. A pending request that no
-longer matches the loaded policy requires review.
+Restart after changing routes, platforms, the private provider or its
+`models.json`. A pending request that no longer matches the loaded policy
+or provider requires review. A result from an older profile still belongs
+to the job that produced it. It cannot change the new profile's health.
 
 ## Recover from service failures
 

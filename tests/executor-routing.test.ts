@@ -204,6 +204,71 @@ test("model order dominates platform preference, with no unrequested fallback an
   assert.equal(other.child.executorTarget?.modelId, "other");
   assert(existsSync(first));
 });
+test("a private provider change cannot reuse admission evidence or redirect a pending job", () => {
+  db.db.exec("DELETE FROM executor_state");
+  const { child, s, prepare, service, policy } = stage();
+  const ticket = prepare(child)!;
+  child.attempt = ticket.attempt;
+  child.status = "running";
+  const file = home + "/executors/pi/second/settings.json";
+  writeFileSync(file, JSON.stringify({ defaultProvider: "changed" }));
+  try {
+    const pending = {
+      ...child,
+      status: "queued" as const,
+      attempt: undefined,
+      executor: undefined,
+      executorBinding: undefined,
+      executorTarget: undefined,
+      executorSession: undefined,
+    };
+    assert.throws(() => prepare(pending), /configuration changed/);
+    const restarted = new ExecutorRouting(db, cfg, policy);
+    assert(
+      !restarted.complete(
+        s,
+        child,
+        ticket,
+        { result: "", error: "Rejected" },
+        { kind: "platform", rejected: true },
+      ),
+    );
+    assert(!child.executorDeclines);
+    assert(!restarted.platforms()[1].lastAt);
+    restarted.stop();
+  } finally {
+    profile(home, "second");
+    service.stop();
+  }
+});
+test("a stateless model adapter honors service retry timing even without a metered account", async (t) => {
+  const { executors } = await import("../src/modules/executors/index.ts");
+  const original = executors.get(aliases.second);
+  t.mock.method(executors, "get", () => ({ ...original, resumable: false }));
+  db.db.exec("DELETE FROM executor_state");
+  const doc = {
+    platforms: { secondary: routing.platforms.secondary },
+    routes: { normal: { priority: ["secondary"] } },
+    assignments: { code: { scope: "Develop", model: "native" } },
+  };
+  const first = stage(doc);
+  const admission = first.prepare(first.child)!;
+  assert(!first.child.executorSession);
+  const retryAt = Date.now() + 60000;
+  first.service.health.finish(first.child.executorTarget!, admission, {
+    kind: "throttled",
+    rejected: false,
+    retryAt,
+  });
+  first.service.stop();
+  const next = stage(doc);
+  assert(!next.prepare(next.child));
+  assert.equal(next.child.quotaWait?.checkAt, retryAt);
+  assert(!next.child.executorSession);
+  assert.deepEqual(next.service.usage(), []);
+  next.service.stop();
+  db.db.exec("DELETE FROM executor_state");
+});
 test("an unavailable assignment can ask or wait without a claim, revalidate the workspace and cancel", async () => {
   const doc = {
     ...standard,
