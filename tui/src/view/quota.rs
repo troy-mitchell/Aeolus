@@ -39,6 +39,13 @@ fn heading(name: &str, state: Span<'static>, width: usize, elapsed: Option<u64>)
             let pad = room - label.len();
             header.push_span(" ".repeat(pad).fg(MUTED));
             header.push_span(label.fg(ACCENT));
+        } else {
+            let short = age.strip_suffix(" ago").unwrap_or("now");
+            let room = width.saturating_sub(header.width() + 2);
+            if room > short.len() {
+                header.push_span(" ".repeat(room - short.len()));
+                header.push_span(short.to_owned().fg(ACCENT));
+            }
         }
     }
     header
@@ -130,6 +137,123 @@ fn compact(label: &str, limit: usize) -> String {
     out
 }
 
+fn quantity(n: f64) -> String {
+    if n > 0. && n < 0.000001 {
+        return "<0.000001".to_owned();
+    }
+    format!("{n:.6}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_owned()
+}
+
+// Keep a number and its unit together when an account card narrows.
+fn field(
+    lines: &mut Vec<Line<'static>>,
+    row: &mut Line<'static>,
+    width: usize,
+    value: Span<'static>,
+) {
+    if row.width() > 0 && row.width() + value.width() + 4 > width {
+        lines.push(std::mem::take(row));
+    }
+    let indent = if row.width() == 0 && value.width() + 6 <= width {
+        "    "
+    } else {
+        "  "
+    };
+    row.push_span(indent);
+    row.push_span(value);
+}
+
+fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64) {
+    let until = |key: &str| {
+        item[key]
+            .as_f64()
+            .map(|at| (at as u64).saturating_sub(now / 1000))
+    };
+    let renewal = until("resetsAt");
+    let expiry = until("expiresAt");
+    let label = compact(
+        item["name"].as_str().unwrap_or_default(),
+        width.saturating_sub(6).min(28),
+    );
+    let mut row = Line::from(vec!["  ".into(), label.fg(FG)]);
+    if expiry == Some(0) || renewal == Some(0) {
+        let note = if expiry == Some(0) {
+            "expired"
+        } else {
+            "reset · refresh"
+        };
+        field(lines, &mut row, width, note.fg(WARN));
+        lines.push(row);
+        return;
+    }
+
+    let used = item["used"].as_f64();
+    let unlimited = item["unlimited"] == true;
+    if unlimited {
+        field(lines, &mut row, width, "Unlimited".fg(ACCENT));
+    } else if let Some(left) = item["remaining"].as_f64() {
+        let total = item["total"].as_f64();
+        let unit = item["unit"].as_str().unwrap_or_default();
+        let amount = match total {
+            Some(n) => format!("{}/{} {unit}", quantity(left), quantity(n)),
+            None => format!("{} {unit}", quantity(left)),
+        };
+        let amount = amount.fg(if left == 0. { DANGER } else { FG });
+        if let Some(total) = total.filter(|n| *n > 0.) {
+            let ratio = (left / total).clamp(0., 1.);
+            let pct = format!("{:.1}%", ratio * 100.);
+            let extra = if used.is_some() { pct.len() + 2 } else { 0 };
+            let bar = width
+                .saturating_sub(row.width() + amount.width() + extra + 6)
+                .min(16);
+            if bar >= 6 {
+                let fill = (ratio * bar as f64).round() as usize;
+                row.push_span("  ");
+                row.push_span(
+                    "━"
+                        .repeat(fill)
+                        .fg(if ratio <= 0.1 { WARN } else { ACCENT }),
+                );
+                row.push_span("━".repeat(bar - fill).fg(SELECT));
+            }
+            field(lines, &mut row, width, amount);
+            if used.is_some() && row.width() + extra + 2 <= width {
+                field(lines, &mut row, width, pct.fg(MUTED));
+            }
+        } else {
+            field(lines, &mut row, width, amount);
+        }
+    } else {
+        field(lines, &mut row, width, "unavailable".fg(WARN));
+    }
+    if let Some(n) = used.filter(|n| !unlimited || *n > 0.) {
+        field(
+            lines,
+            &mut row,
+            width,
+            format!("{} used", quantity(n)).fg(MUTED),
+        );
+    }
+    if let Some(t) = renewal {
+        field(lines, &mut row, width, format!("↻ {}", reset(t)).fg(CURSOR));
+    }
+    if let Some(t) = expiry {
+        field(
+            lines,
+            &mut row,
+            width,
+            format!("expires in {}", reset(t)).fg(MUTED),
+        );
+    }
+    if item["displayOnly"] == true {
+        field(lines, &mut row, width, "display only".fg(WARN));
+    }
+    lines.push(row);
+}
+
 fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
     let elapsed = q["checkedAt"].as_u64().map(|at| now.saturating_sub(at));
     let state = if q["checking"] == true {
@@ -141,102 +265,58 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
     } else {
         "current".fg(ACCENT)
     };
+    let reserved = if elapsed.is_some() {
+        state.width() + 12
+    } else {
+        17
+    };
     let name = compact(
         q["id"].as_str().unwrap_or_default(),
-        width.saturating_sub(17),
+        width.saturating_sub(reserved),
     );
     let mut lines = vec![heading(&name, state, width, elapsed)];
+    if let Some(billing) = q["billing"].as_str() {
+        lines.push(format!("  {billing}").fg(MUTED).into());
+    }
     for item in items(&q["items"]) {
-        let until = item["resetsAt"]
-            .as_f64()
-            .map(|at| (at as u64).saturating_sub(now / 1000));
-        let name = item["name"].as_str().unwrap_or_default();
-        if until == Some(0) {
-            lines.push(
-                format!(
-                    "  {}  reset · refresh",
-                    compact(name, width.saturating_sub(20))
-                )
-                .fg(WARN)
-                .into(),
-            );
-            continue;
-        }
-        let left = item["remaining"].as_f64().unwrap_or_default();
-        let total = item["total"].as_f64();
-        let amount = match total {
-            Some(n) => format!("{left}/{n}"),
-            None => left.to_string(),
-        };
-        let unit = item["unit"].as_str().unwrap_or_default();
-        let amount = format!("{amount} {unit}");
-        let label = compact(name, width.saturating_sub(6).min(20));
-        let mut row = Line::from(vec!["  ".into(), label.fg(FG)]);
-        if row.width() + 2 + Line::from(amount.as_str()).width() > width.saturating_sub(2) {
-            lines.push(row);
-            row = Line::default();
-        }
-        row.push_span("  ");
-        let reset = until
-            .map(|secs| format!("  ↻ {}", reset(secs)))
-            .unwrap_or_default();
-        let used = row.width()
-            + Line::from(amount.as_str()).width()
-            + Line::from(reset.as_str()).width()
-            + 4;
-        let bar = width.saturating_sub(used).min(16);
-        if let Some(n) = total.filter(|n| *n > 0. && bar >= 6) {
-            let ratio = (left / n).clamp(0., 1.);
-            let fill = (ratio * bar as f64).round() as usize;
-            row.push_span(
-                "━"
-                    .repeat(fill)
-                    .fg(if ratio <= 0.1 { WARN } else { ACCENT }),
-            );
-            row.push_span("━".repeat(bar - fill).fg(SELECT));
-            row.push_span("  ");
-        }
-        row.push_span(amount.fg(if left == 0. { DANGER } else { FG }));
-        if row.width() + Line::from(reset.as_str()).width() > width.saturating_sub(2)
-            && !reset.is_empty()
-        {
-            lines.push(row);
-            row = Line::default();
-        }
-        row.push_span(reset.fg(CURSOR));
-        lines.push(row);
+        counter(&mut lines, item, width, now);
     }
     for b in items(&q["budgets"]) {
         let id = compact(
             b["id"].as_str().unwrap_or_default(),
             width.saturating_sub(19).min(16),
         );
-        let amount = |n: f64| {
-            format!("{n:.4}")
-                .trim_end_matches('0')
-                .trim_end_matches('.')
-                .to_owned()
-        };
         let label = match b["remaining"].as_f64() {
-            Some(n) => format!("{} left", amount(n)),
+            Some(n) => format!("{} left", quantity(n)),
             None => "unavailable".to_owned(),
         };
-        let mut row = Line::from(vec![
-            format!("  Budget {id}  ").fg(MUTED),
+        let mut row = Line::from(format!("  Budget {id}").fg(MUTED));
+        field(
+            &mut lines,
+            &mut row,
+            width,
             label.fg(if b["eligible"] == true { FG } else { WARN }),
-        ]);
+        );
         if let Some(held) = b["reserved"].as_f64().filter(|n| *n > 0.) {
-            let suffix = format!("  {} held", amount(held));
-            if row.width() + suffix.len() > width.saturating_sub(2) {
-                lines.push(row);
-                row = Line::default();
-            }
-            row.push_span(suffix.fg(CURSOR));
+            field(
+                &mut lines,
+                &mut row,
+                width,
+                format!("{} held", quantity(held)).fg(CURSOR),
+            );
+        }
+        if let (Some(spent), Some(limit)) = (b["spent"].as_f64(), b["allowance"].as_f64()) {
+            field(
+                &mut lines,
+                &mut row,
+                width,
+                format!("{}/{} used", quantity(spent), quantity(limit)).fg(MUTED),
+            );
         }
         lines.push(row);
         if let Some(extra) = b["emergencyRemaining"].as_f64() {
             lines.push(
-                format!("  Emergency up to {}", amount(extra))
+                format!("  Emergency up to {}", quantity(extra))
                     .fg(WARN)
                     .into(),
             );
@@ -462,6 +542,12 @@ mod tests {
                     .ends_with(&format!("Updated {expected}"))
             );
             assert_eq!(lines[0].width(), 62);
+        }
+        for (ms, expected) in [(0, "now"), (18000, "18s"), (240000, "4m")] {
+            let q = json!({"id":"very-long-account-name","checkedAt":now-ms});
+            let card = account(&q, 29, now);
+            assert!(card[0].to_string().ends_with(expected));
+            assert!(card[0].width() <= 27);
         }
         let mut lines = Vec::new();
         let q = json!({"checkedAt":now+1000,"state":"available"});

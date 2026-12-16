@@ -8,6 +8,8 @@ state from the selected conversation, current layout and daemon snapshot.
 - Keep activity readable at subject level and put delivery details in the matching view.
 - Build usage frames from the daemon list. Keep observation age with its adapter or account and reserve a separate shortcut row. Check scrolling on narrow screens with many counters.
 - Keep daemon-reported emergency use and recovery trials visible alongside any local selector explanation.
+- Keep reset and expiry separate. Show unlimited and unavailable amounts
+  explicitly. Never turn missing data into a zero balance.
 - Preserve cached values during refresh. Hide disabled actions and handle missing or stale data.
 
 ## Verification

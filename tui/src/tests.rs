@@ -2151,6 +2151,53 @@ fn usage_separates_executor_accounts_and_keeps_cached_items_visible() {
 }
 
 #[test]
+fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
+    let mut a = app(json!({}));
+    let now = crate::transcript::now_ms();
+    a.quota = Some(json!({"executorAccounts":[
+        {"id":"primary","checkedAt":now-8000,"items":[
+            {"name":"Premium","remaining":380,"total":500,"used":120,"unit":"AI credits"},
+            {"name":"Chat","unlimited":true,"used":0,"unit":"requests"},
+            {"name":"Uncertain","unit":"calls"}
+        ],"budgets":[{"id":"day","remaining":4,"eligible":true,"spent":6,"allowance":10}]},
+        {"id":"secondary","checkedAt":now-180000,"stale":true,"billing":"Subscriptions only","items":[
+            {"name":"Subscription #5","remaining":2.75,"total":10,"unit":"pts","used":7.25,
+             "resetsAt":now/1000+3600, "expiresAt":now/1000+172800},
+            {"name":"Ended","remaining":949,"unit":"USD","expiresAt":1,"resetsAt":now/1000+3600},
+            {"name":"Wallet","remaining":0.0000005,"unit":"USD","displayOnly":true}
+        ]}
+    ]}));
+    press(&mut a, Char(' '));
+    press(&mut a, Char('u'));
+    for width in [35, 55, 110] {
+        let rendered = screen(&a, width);
+        for text in [
+            "380/500AIcredits",
+            "120used",
+            "ChatUnlimited",
+            "Uncertainunavailable",
+            "6/10used",
+            "secondarystale",
+            "Subscriptionsonly",
+            "Subscription#5",
+            "2.75/10pts",
+            "7.25used",
+            "↻1h0m",
+            "expiresin2d0h",
+            "Endedexpired",
+            "<0.000001USD",
+            "displayonly",
+            "rrefreshEscclose",
+        ] {
+            assert!(rendered.contains(text), "{text} at {width}: {rendered}");
+        }
+        assert!(!rendered.contains("949") && !rendered.contains("0requests"));
+    }
+    let wide = screen(&a, 110);
+    assert!(wide.contains("76.0%") && wide.contains("27.5%"));
+}
+
+#[test]
 fn usage_scroll_survives_resize_and_clamps_on_a_shorter_snapshot() {
     let mut a = app(json!({}));
     a.overlay = "Architect quota".into();

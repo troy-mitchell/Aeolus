@@ -93,7 +93,10 @@ command receipts, snapshots, and event streaming.
 
 Run `./bin/aeolus quota` with the daemon running or press `Space u` in
 the terminal. The command refreshes configured [executor accounts](executor-routing.md)
-and returns them under `executorAccounts`. Platform and model health
+and returns them under `executorAccounts`. Each account may include its
+billing preference and multiple items. Item reset and expiry times in
+`resetsAt` and `expiresAt` are Unix seconds. An unlimited item omits
+`remaining`. A `displayOnly` item cannot fund metered work. Platform and model health
 appear under `executorPlatforms`. Both sections remain available when
 architect checks are disabled. Manual refresh does not schedule an
 inference health check.
