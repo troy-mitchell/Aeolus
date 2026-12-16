@@ -29,6 +29,10 @@ export const pi: ModelProvider = {
           ...opts,
           maxRetries: 0,
           maxTokens: cfg.maxTokens,
+          onPayload: (payload) =>
+            payload && typeof payload === "object"
+              ? { ...payload, parallel_tool_calls: false }
+              : payload,
         }),
       getApiKey: () => key ?? "local",
       initialState: {
@@ -79,8 +83,19 @@ export const pi: ModelProvider = {
       .map((c) => (c.type === "text" ? c.text : ""))
       .join("");
     if (calls.length) {
-      if (calls.length !== 1 || accepted !== 1 || answer.trim())
+      if (accepted !== calls.length)
         throw Error("Invalid or repeated console tool call");
+      // Some OpenAI-compatible models (e.g. DeepSeek) emit more than one tool
+      // call or accompanying narration despite `parallel_tool_calls: false`.
+      // Reject duplicate proposals and use the first distinct call as the
+      // single console proposal.
+      const seen = new Set<string>();
+      for (const call of calls) {
+        const key = call.name + "\u0000" + JSON.stringify(call.arguments);
+        if (seen.has(key))
+          throw Error("Invalid or repeated console tool call");
+        seen.add(key);
+      }
       const { name, arguments: args } = calls[0];
       return { ...meta, output: { call: { name, arguments: args } } };
     }

@@ -343,6 +343,31 @@ test("an explicit endpoint provider routes without a reasoning model or native l
   assert.equal(f.requests.length, 2);
   assert(f.requests.every((r) => r.model === "fast"));
 });
+test("endpoint provider requests one tool call and keeps the first of parallel distinct calls", async (t) => {
+  const f = await fixture(
+    t,
+    async (text, key) => {
+      if (text === "both")
+        return [
+          { name: "subject_list", args: {} },
+          { name: "inbox_list", args: {} },
+        ];
+      if (text === "dup")
+        return [
+          { name: "subject_list", args: {} },
+          { name: "subject_list", args: {} },
+        ];
+      return { name: "subject_list", args: {} };
+    },
+    { provider: "openai-compatible" },
+  );
+  assert.equal((await f.ask("one")).kind, "status");
+  assert.equal(f.requests.at(-1)!.parallel_tool_calls, false);
+  const both = await f.ask("both");
+  assert.equal(both.kind, "status");
+  assert.equal((await f.ask("dup")).kind, "failed");
+  assert.equal(f.actions.length, 0);
+});
 test("Pi can propose a response or cancellation but cannot authorize either", async (t) => {
   const f = await fixture(t, async (text, exchangeId, h) => {
     if (text === "yes")
