@@ -50,9 +50,10 @@ resolve console model roles. Changing the selected provider, model or
 contents of `models.json` invalidates a pending execution or revision.
 Then [assign a category](#assign-a-category).
 
-The adapter sets both `--agent-dir` and `--session-dir` and disables
-extensions, skills, nested MCP servers and prompt templates. The
-executor runs in the subject's checkout. The private directory separates
+The adapter sets both `--agent-dir` and `--session-dir`. It loads the
+[shared work profile](profiles.md#pi-coding-agent) and project rules,
+skills and extensions. Review project extensions before delegating.
+The executor runs in the subject's checkout. The private directory separates
 configuration and history but does not sandbox file or command access.
 A child remains part of its parent subject. Its private transcript does
 not appear in the normal Pi session picker or console model history.
@@ -81,7 +82,8 @@ path. Put individual command arguments in `args`.
 }
 ```
 
-The command runs in the subject directory. It must stay in the foreground,
+The command runs in the subject directory and manages its own configuration.
+Aeolus passes no work profile to external commands. A command must stay in the foreground,
 read the task from stdin, write a nonempty report to stdout, and exit
 successfully. Put the verification results near the end of the report.
 See the [executor protocol](../specs/08-orchestration.md#executor-protocol)

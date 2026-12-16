@@ -70,6 +70,7 @@ test("profiles follow the configuration file, tolerate absent directories and di
     cwd: "/repo/lib",
     root: "/repo",
     instructions: "Worker rules",
+    instructionsFile: join(base, "work/AGENTS.md"),
     skills: join(base, "work/skills"),
     mcp: undefined,
   });

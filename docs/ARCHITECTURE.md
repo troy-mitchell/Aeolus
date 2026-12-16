@@ -39,7 +39,11 @@ The endpoint provider uses Pi Agent Core in memory. Native providers
 launch an [isolated CLI](specs/10-model-providers.md#native-provider-requirements)
 per inference. The console has one durable history in `state.sqlite`.
 Architects retain their own project sessions. Pi executors use
-[private profiles](guide/delegation.md#use-pi-coding-agent).
+[private model and session settings](guide/delegation.md#use-pi-coding-agent).
+The [console profile](guide/profiles.md#console) supplies routing preferences
+and text skills for a single exchange. Architects and Pi executors resolve
+the same [work profile](guide/profiles.md#project-work) per launch. Each
+native client owns project discovery and skill loading.
 
 ## Startup and shutdown
 

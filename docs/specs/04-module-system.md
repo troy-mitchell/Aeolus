@@ -124,8 +124,8 @@ or resume. Work MCP servers travel in thread configuration alongside
 any internal tool. A resumed thread retains its previous developer
 instructions. On adoption, the first resume of an older binding or a
 change to current guidance, wait for `thread/inject_items` to acknowledge
-the current instructions before
-starting a turn. A rejected update cannot send project input. Track a
+the current instructions before starting a turn. A rejected update
+cannot send project input. Track a
 SHA-256 revision of the complete guidance on the attempt and promote it
 only on confirmed input. The optional revision follows each native binding.
 An older binding receives the current guidance once, even with no personal

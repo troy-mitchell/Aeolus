@@ -1,14 +1,7 @@
 // This file also runs as a short-lived Claude Code hook. Avoid loading the daemon.
-import { createHash } from "node:crypto";
-import {
-  appendFileSync,
-  existsSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  unlinkSync,
-} from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { revisions } from "../../profiles/revisions.ts";
+import { appendFileSync, existsSync, readFileSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WorkProfile } from "../../../contracts/profile.ts";
 
@@ -76,34 +69,6 @@ export function projectSettings(work?: WorkProfile, state?: string) {
 
 // A successful native Read brings the directory's instructions into context.
 // Keep only revision fingerprints. An edit or a new file may precede any Read.
-function revisions(root: string, cwd: string, file: string) {
-  const result = new Map<string, string>();
-  let dir = dirname(resolve(cwd, file));
-  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
-  dir = realpathSync(dir);
-  const path = relative(root, dir);
-  if (path === ".." || path.startsWith(".." + sep)) return result;
-  while (
-    dir !== root &&
-    dir !== dirname(dir) &&
-    dir !== cwd &&
-    !cwd.startsWith(dir + sep)
-  ) {
-    for (const name of files) {
-      const rule = join(dir, name);
-      const stat = statSync(rule, { throwIfNoEntry: false });
-      if (stat?.isFile())
-        result.set(
-          rule,
-          createHash("sha256")
-            .update(JSON.stringify([rule, stat.ino, stat.size, stat.mtimeMs]))
-            .digest("hex"),
-        );
-    }
-    dir = dirname(dir);
-  }
-  return result;
-}
 function guard(
   root: string,
   cwd: string,
@@ -119,7 +84,7 @@ function guard(
   }
   const file = event.tool_input?.file_path ?? event.tool_input?.notebook_path;
   if (!file) return;
-  const rules = revisions(root, cwd, file);
+  const rules = revisions(root, cwd, file, files);
   if (!rules.size) return;
   if (event.hook_event_name === "PostToolUse") {
     appendFileSync(log, [...rules.values()].join("\n") + "\n", { mode: 0o600 });

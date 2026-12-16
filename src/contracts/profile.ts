@@ -3,6 +3,7 @@ export interface WorkProfile {
   cwd: string;
   root: string;
   instructions?: string;
+  instructionsFile?: string;
   skills?: string;
   mcp?: string;
 }

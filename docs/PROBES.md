@@ -137,10 +137,14 @@ requires tmux. Rebuild the debug binary before running them.
 
 ## Native MCP delegation
 
-Install Claude Code or Codex CLI and Pi Coding Agent. The probes below
+Install Claude Code or Codex CLI, Pi Coding Agent and Bubblewrap with
+user namespaces and temporary overlays. The probes below
 start the actual CLIs with temporary homes and loopback responses. They
 verify MCP job IDs, a revision in the same private Pi session, workspace
-release and two reviews. No console model is called.
+release and two reviews. Check the shared MCP service alongside the
+architect's private delegation tool, Pi's project extension and skill
+selection, and a nested write before and after the required read.
+No console model is called.
 
 ```sh
 node probes/delegation.ts claude
@@ -164,9 +168,10 @@ Run `node probes/profiles.ts claude` with Claude Code 2.1.310 and
 The Codex probe checks the native thread after an edit, an unchanged
 turn and removal of the work preferences. Each probe uses
 a disposable home, a synthetic project and loopback model responses.
-Check personal and sibling exclusions, shared skills, project and local
-hooks, direct writes before and after a nested Read, and a changed
-preference after resume.
+Check personal and sibling exclusions, shared skills, shared MCP and
+changed preferences on resume. The Claude probe also checks project and
+local hooks and direct writes before and after a nested Read. The Codex
+probe leaves native hook approval to the user.
 
 ## Native CLI compatibility
 

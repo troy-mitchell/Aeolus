@@ -45,10 +45,12 @@ Validate profile removal between exchanges and parallel selections.
 
 ## Project profiles
 
-Run `node --test tests/work-profiles.test.ts tests/codex-profiles.test.ts tests/native.test.ts tests/mcp.test.ts tests/removal.test.ts`.
+Run `node --test tests/work-profiles.test.ts tests/codex-profiles.test.ts tests/pi-profiles.test.ts tests/native.test.ts tests/mcp.test.ts tests/removal.test.ts`.
 Check the emitted native arguments, per-attempt cleanup, private work
 resources and unchanged subject input. Exercise the [installed clients](../PROBES.md#project-profiles)
-separately from the fixtures.
+separately from the fixtures. Use the [delegation probes](../PROBES.md#native-mcp-delegation)
+to check both paths into Pi. Run the Pi mount check on a Linux host with
+Bubblewrap temporary overlays if the CI environment skips it.
 
 ## Subject retrieval
 

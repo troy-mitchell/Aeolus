@@ -182,14 +182,20 @@ export function workProfile(
   const file = join(base, "work", "mcp.json");
   const mcp = lstatSync(file, { throwIfNoEntry: false }) ? file : undefined;
   if (mcp) servers(mcp);
-  return { ...work, cwd, root, mcp };
+  return {
+    ...work,
+    cwd,
+    root,
+    mcp,
+    instructionsFile: work.instructions
+      ? join(base, "work", "AGENTS.md")
+      : undefined,
+  };
 }
 
+export const projectGuidance =
+  "Before changing a file, check the applicable AGENTS.md and CLAUDE.md instructions from the project root through the target directory. Include new files and changes made with shell commands. Recheck on directory changes. More specific guidance applies within its scope.";
+
 export function workInstructions(profile: WorkProfile) {
-  return [
-    profile.instructions,
-    "Before changing a file, check the applicable AGENTS.md and CLAUDE.md instructions from the project root through the target directory. Include new files and changes made with shell commands. Recheck on directory changes. More specific guidance applies within its scope.",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  return [profile.instructions, projectGuidance].filter(Boolean).join("\n\n");
 }

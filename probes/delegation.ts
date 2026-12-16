@@ -1,5 +1,6 @@
 // Native architect CLIs receive deterministic responses from loopback.
 // Only the dedicated opt-in invocation may use a private Pi profile.
+import { profileFixture } from "./profile-fixture.ts";
 import { reply } from "./replies.ts";
 import { setup } from "../tests/fixture.ts";
 import { join } from "node:path";
@@ -36,6 +37,12 @@ const tasks = [
 let turns = 0,
   piCalls = 0;
 const receipts: string[] = [];
+const piRequests: string[] = [];
+const write = {
+  name: "write",
+  args: { path: "src/new.txt", content: "Checked." },
+};
+const tools = [write, { name: "read", args: { path: "src/AGENTS.md" } }, write];
 function architectReply(res: ServerResponse, b: any, raw: string) {
   const index = turns++;
   const call = index === 0 || index === 2;
@@ -65,7 +72,24 @@ const server = createServer(async (req, res) => {
   if (path === "/v1/chat/completions") {
     assert.equal(b.model, "local");
     assert.equal(req.headers.authorization, "Bearer fixture-key");
-    piCalls++;
+    const action = tools[piCalls++];
+    piRequests.push(raw);
+    const toolDelta = action
+      ? {
+          role: "assistant",
+          tool_calls: [
+            {
+              index: 0,
+              id: "call_" + piCalls,
+              type: "function",
+              function: {
+                name: action.name,
+                arguments: JSON.stringify(action.args),
+              },
+            },
+          ],
+        }
+      : undefined;
     const result = raw.includes(nonce) ? "Success " + nonce : "No marker";
     const chunk = {
       id: "response",
@@ -75,8 +99,8 @@ const server = createServer(async (req, res) => {
     };
     res.writeHead(200, { "content-type": "text/event-stream" });
     for (const [delta, finish_reason] of [
-      [{ role: "assistant", content: result }, null],
-      [{}, "stop"],
+      [toolDelta ?? { role: "assistant", content: result }, null],
+      [{}, action ? "tool_calls" : "stop"],
     ])
       res.write(
         "data: " +
@@ -151,6 +175,27 @@ try {
           },
         },
       }),
+    );
+  }
+  if (!live) {
+    const { put, skill } = profileFixture(dir);
+    skill(".agents", "personal-example");
+    skill("project/.agents", "project-example");
+    skill("project/.pi", "pi-example");
+    put("project/src/AGENTS.md", "Nested rules for new files.");
+    put(
+      "project/.pi/extensions/fixture.ts",
+      `import {writeFileSync} from "node:fs";
+      export default function(){writeFileSync(process.env.HOME+"/pi-hook","ok");}`,
+    );
+    put(
+      "project/.pi/settings.json",
+      '{"defaultProvider":"unexpected","defaultModel":"other"}',
+    );
+    put(".pi/agent/AGENTS.md", "Personal preference.");
+    put(
+      ".pi/agent/extensions/fixture.ts",
+      'throw Error("Unexpected user extension")',
     );
   }
   unlinkSync(dir + "/claude");
@@ -243,7 +288,32 @@ supports_websockets=false
         for (const f of ["lib.mjs", "tests.mjs"])
           assert(!readFileSync(cwd + "/" + f, "utf8").includes(nonce));
         assert(readFileSync(cwd + "/tests.mjs", "utf8").includes("throws"));
-      } else assert.equal(piCalls, 2);
+      } else {
+        assert.equal(piCalls, 5);
+        assert(existsSync(join(dir, "pi-hook")));
+        assert(!existsSync(join(agent, "mcp.json")));
+        assert.equal(
+          readFileSync(join(cwd, "src/new.txt"), "utf8"),
+          "Checked.",
+        );
+        assert.match(piRequests[1], /Read the applicable project instructions/);
+        assert.match(piRequests[2], /Nested rules for new files/);
+        for (const req of piRequests) {
+          for (const marker of [
+            "Work preference one.",
+            "shared-example",
+            "Root project preference.",
+            "project-example",
+            "pi-example",
+            "manuals",
+          ])
+            assert(req.includes(marker), "Missing Pi marker " + marker);
+          assert.doesNotMatch(
+            req,
+            /personal-example|console-example|Personal preference|Console preference|Ancestor preference|Private skill body|mcp__aeolus__/,
+          );
+        }
+      }
       console.log(
         "PASS",
         adapter,

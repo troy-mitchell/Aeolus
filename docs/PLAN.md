@@ -13,6 +13,8 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
   that can disconnect while work continues.
 - Native Claude Code and Codex adapters with session resume and
   manual rotation or replacement of incompatible and missing sessions.
+- Separate [console and work profiles](guide/profiles.md). The project
+  architects and Pi executors share preferences, skills and MCP servers.
 - Built-in modules for the console, quota tracking and delegation, with
   opt-in priority scheduling, handoff and quota waits.
 - Serial MCP delegation to Pi Coding Agent or a foreground command. The

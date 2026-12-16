@@ -8,10 +8,12 @@ per configured executor alias.
 - Leave the user's personal Pi directory and the executor profile unchanged by configuration loading.
 - Keep session files scoped to delegated work. Check profile identity before revision.
 - Reject unsupported inline options and incomplete profiles before launching.
+- Load work and project skills explicitly. Keep project extensions independent of project model settings.
+- Test nested instruction checks on new files and after compaction. A shared MCP view must preserve private sessions and leave alias configuration intact.
 
 ## Verification
 
-Run `node --test tests/executors.test.ts tests/delegation.test.ts`.
+Run `node --test tests/executors.test.ts tests/pi-profiles.test.ts tests/delegation.test.ts`.
 Check profile immutability, missing settings and revision continuity.
 For CLI integration follow the [probe rules](../../../../probes/AGENTS.md).
 

@@ -411,8 +411,11 @@ export class Dispatcher {
       executors.binding(r.executor!, options!, home) !== r.executorBinding
     )
       throw Error("Executor configuration changed");
-    const work = r.parent ? undefined : workProfile(this.cfg.dir, s.cwd, s.key);
-    const executor = adapter?.launch(options!, r, home);
+    const work =
+      !r.parent || adapter?.workProfile
+        ? workProfile(this.cfg.dir, s.cwd, s.key)
+        : undefined;
+    const executor = adapter?.launch(options!, r, home, work);
     const instructions = r.parent
       ? undefined
       : this.collaboration?.prepare(r, this.cfg);
@@ -462,7 +465,7 @@ export class Dispatcher {
         : undefined;
     const spec: Spec = {
       commandId: a.id,
-      work,
+      work: r.parent ? undefined : work,
       refreshWork: !!(
         a.resume &&
         (s.firstResume || s.workRevision !== a.workRevision)

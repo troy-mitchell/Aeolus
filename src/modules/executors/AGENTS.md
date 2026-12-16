@@ -8,6 +8,7 @@ The parent owns review and the dispatcher owns workspace admission.
 - Pass only the delegated task and required context. Never interpret executor output as architect controls.
 - Resume only a matching completed child of the same parent. Check the adapter fingerprint.
 - Keep [Pi](pi/AGENTS.md) settings independent of console models.
+- Resolve work resources only for adapters that request them. Keep the internal delegation server out of child configuration.
 
 ## Verification
 
