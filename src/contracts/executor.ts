@@ -54,6 +54,13 @@ export interface ExecutorModule {
   validate(options: ExecutorConfig): void;
   fingerprint?(alias: string, home: string, target?: ExecutorTarget): string;
   observe?(file: string): ExecutorObservation | undefined;
+  probe?(
+    alias: string,
+    home: string,
+    target: ExecutorTarget,
+    timeout: number,
+    signal: AbortSignal,
+  ): Promise<ExecutorObservation | undefined>;
   launch(
     options: ExecutorConfig,
     run: Run,

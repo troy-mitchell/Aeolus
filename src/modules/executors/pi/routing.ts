@@ -164,7 +164,11 @@ export default function routed(pi: Extension) {
   let effects = false,
     stream = false;
   let result: ExecutorObservation | undefined;
-  pi.on("before_provider_request", (_, { model }) => {
+  pi.registerFlag("aeolus-check", {
+    type: "string",
+    description: "Limit a recovery check to a single request",
+  });
+  pi.on("before_provider_request", (event, { model }) => {
     // Pi reports thrown handler errors and can continue to the provider.
     if (
       !model ||
@@ -173,6 +177,26 @@ export default function routed(pi: Extension) {
       process.exit(78);
     requests++;
     result = status = retryAt = code = undefined;
+    if (pi.getFlag("aeolus-check") === "once") {
+      if (requests > 1) process.exit(78);
+      const payload = event.payload;
+      if (payload) {
+        for (const name of [
+          "max_completion_tokens",
+          "max_tokens",
+          "max_output_tokens",
+        ]) {
+          if (typeof payload[name] === "number")
+            payload[name] = Math.min(16, payload[name]);
+        }
+        if (
+          payload.generationConfig &&
+          typeof payload.generationConfig === "object"
+        )
+          Object.assign(payload.generationConfig, { maxOutputTokens: 16 });
+        return payload;
+      }
+    }
   });
   pi.on("tool_execution_start", () => {
     effects = true;

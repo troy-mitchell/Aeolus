@@ -20,7 +20,8 @@ export function api(d: Dispatcher) {
     try {
       if (req.method === "GET") {
         const accounts = d.routing?.accounts;
-        const quotaEnabled = !!d.quotas || !!accounts?.enabled;
+        const quotaEnabled =
+          !!d.quotas || !!accounts?.enabled || !!d.routing?.hasPlatforms;
         if (url === "/v1/quota" || url === "/v1/quota?poll=1") {
           if (!quotaEnabled)
             return json({ error: "Quota module disabled" }, 503);
@@ -31,6 +32,9 @@ export function api(d: Dispatcher) {
           ]);
           return json({
             ...architects,
+            executorPlatforms: d.routing?.hasPlatforms
+              ? d.routing.platforms()
+              : undefined,
             executorAccounts: accounts?.enabled
               ? d.routing!.usage()
               : undefined,

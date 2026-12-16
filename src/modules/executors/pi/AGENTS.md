@@ -8,6 +8,7 @@ per configured executor alias.
 - Never derive executor credentials, model or context settings from console roles.
 - Leave the user's personal Pi directory and the executor profile unchanged by configuration loading.
 - Read provider evidence from the attempt-local shutdown hook. Never infer a refusal from output text, a lost connection or a partial stream.
+- Run opt-in checks without project resources, tools or session storage. Preserve the private profile and disable automatic retries.
 - Keep session files scoped to delegated work. Check profile identity before revision.
 - Reject unsupported inline options and incomplete profiles before launching.
 - Load work and project skills explicitly. Keep project extensions independent of project model settings.

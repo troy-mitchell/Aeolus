@@ -242,3 +242,50 @@ refusal before tools or response content. The workspace must still match.
 Each platform and native model pair can be refused only once per job.
 Revisions, connection loss, possible effects and ambiguous results require
 review. A pause or failure never rolls back project changes.
+
+### Check a service without waiting for work
+
+Choose one recovery mode per platform. Replace the `health.recovery`
+object in the default example to opt in. Script and inference checks
+start after cooldown, only on affected sources. They default to a
+15-minute interval, a 15-second timeout and three consecutive successes.
+Checks on one platform run one at a time. The daemon records outstanding
+checks before launching them, including their deadline across restarts.
+
+```yaml
+recovery:
+  mode: script
+  command: ./quota/check-health
+  interval: 5m
+  timeout: 10s
+  consecutiveSuccesses: 3
+```
+
+The script follows the [account program rules](#read-an-account). Its
+request contains `version: 1`, `scope` (`platform` or `model`), `platform`,
+`model`, `modelId`, `executor` and the account alias when configured.
+Return `{"status":"healthy"}` or `{"status":"unhealthy"}`. A missing
+or malformed response cannot restore the service. A script can itself
+make paid requests. Review what it does before enabling it.
+
+> [!WARNING]
+> Inference checks send real model requests and may incur costs. Enable
+> them only for profiles where you authorize automatic usage.
+
+```yaml
+recovery:
+  mode: inference
+  interval: 15m
+  consecutiveSuccesses: 3
+```
+
+An inference check uses the affected Pi model and private credentials
+in a disposable working directory. It uses Bubblewrap to mount temporary
+settings with retries disabled. It requests a short reply with tools,
+project context, shared MCP, skills and session storage disabled. It
+requires a normal budget reservation where a metered rule applies.
+Local launch errors or unsupported responses cannot restore availability.
+
+Usage shows platform states, blocked models and retry times. A manual
+balance refresh never forces inference. Check the setup with
+[local integration probes](../PROBES.md#executor-routing).

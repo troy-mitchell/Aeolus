@@ -5,7 +5,7 @@ import type {
 } from "../../contracts/executor.ts";
 import type { Store } from "../../core/db.ts";
 import type { HealthPolicy, RoutingConfig } from "./config.ts";
-import { readState, saveState } from "./state.ts";
+import { readState, saveState, digest } from "./state.ts";
 
 export type Source = { platform: string; modelId?: string };
 type Sample = { at: number; failed: boolean };
@@ -17,13 +17,10 @@ type Health = {
   lastAt?: number;
   failedModel?: string;
   next?: number;
-  trial?: { id: string; run: string };
+  trial?: { id: string; run: string } | { id: string; deadline: number };
   block?: { reason: "throttled" | "authentication" | "quota"; until: number };
 };
 
-function name(source: Source) {
-  return "health:" + source.platform + ":" + (source.modelId ?? "");
-}
 function scopes(target: ExecutorTarget) {
   return [
     { platform: target.platform },
@@ -48,14 +45,28 @@ function threshold(samples: Sample[], policy: HealthPolicy) {
 export class HealthChecks {
   private db: Store;
   private platforms: RoutingConfig["platforms"];
+  private prefix: Record<string, string>;
 
-  constructor(db: Store, platforms: RoutingConfig["platforms"]) {
+  constructor(
+    db: Store,
+    platforms: RoutingConfig["platforms"],
+    profiles: Record<string, string> = {},
+  ) {
     this.db = db;
     this.platforms = platforms;
+    this.prefix = Object.fromEntries(
+      Object.entries(platforms).map(([id, p]) => [
+        id,
+        "health:" + digest([id, p.executor, p.account, profiles[id]]) + ":",
+      ]),
+    );
   }
 
+  private key(source: Source) {
+    return this.prefix[source.platform] + (source.modelId ?? "");
+  }
   private read(source: Source) {
-    return readState<Health>(this.db, name(source)) ?? initial();
+    return readState<Health>(this.db, this.key(source)) ?? initial();
   }
   view(source: Source, now = Date.now()) {
     const state = this.read(source);
@@ -103,7 +114,7 @@ export class HealthChecks {
       if (state.phase === "healthy") continue;
       state.trial = { id: attempt, run };
       state.phase = "recovering";
-      saveState(this.db, name(source), state);
+      saveState(this.db, this.key(source), state);
       ticket.trial = true;
     }
     return ticket;
@@ -119,7 +130,7 @@ export class HealthChecks {
     const policy = this.platforms[source.platform].health;
     const kind = outcome?.kind;
     const failure = kind === (source.modelId ? "model" : "platform");
-    const trial = !!state.trial;
+    const trial = state.trial;
     state.trial = undefined;
     // Rate limits and account restrictions pause admission independently
     // of the service failure window. They cannot activate emergency credit.
@@ -177,7 +188,14 @@ export class HealthChecks {
       // Avoid a hot retry loop on a broken client.
       state.next = now + policy.cooldown;
     }
-    saveState(this.db, name(source), state);
+    if (
+      trial &&
+      "deadline" in trial &&
+      state.phase !== "healthy" &&
+      policy.recovery.mode !== "task"
+    )
+      state.next = Math.max(state.next ?? 0, now + policy.recovery.interval);
+    saveState(this.db, this.key(source), state);
   }
 
   finish(
@@ -205,6 +223,65 @@ export class HealthChecks {
       })),
     ]);
   }
+  due(source: Source, now: number) {
+    const config = this.platforms[source.platform];
+    const state = this.read(source);
+    if (
+      config.health.recovery.mode === "task" ||
+      state.phase === "healthy" ||
+      state.trial ||
+      (state.next ?? 0) > now ||
+      (state.block?.until ?? 0) > now
+    )
+      return;
+    if (
+      source.modelId &&
+      !this.view({ platform: source.platform }, now).eligible
+    )
+      return;
+    const modelId = source.modelId ?? state.failedModel;
+    const model = Object.keys(config.models).find(
+      (m) => config.models[m] === modelId,
+    );
+    if (model && modelId)
+      return {
+        platform: source.platform,
+        model,
+        modelId,
+        account: config.account,
+      };
+  }
+
+  claim(source: Source, id: string, now: number, deadline: number) {
+    const state = this.read(source);
+    state.trial = { id, deadline };
+    state.phase = "recovering";
+    state.next = now;
+    saveState(this.db, this.key(source), state);
+  }
+  settle(
+    source: Source,
+    id: string,
+    result: ExecutorObservation | undefined,
+    now: number,
+  ) {
+    const state = this.read(source);
+    if (state.trial?.id !== id || !("deadline" in state.trial)) return;
+    if (now > state.trial.deadline) result = undefined;
+    if (!result) state.successes = 0;
+    const modelId = state.failedModel!;
+    this.record(source, state, result, modelId, now);
+    if (
+      source.modelId &&
+      result &&
+      ["authentication", "quota", "throttled", "platform"].includes(result.kind)
+    ) {
+      const parent = { platform: source.platform };
+      const platform = this.read(parent);
+      if (platform.phase === "healthy")
+        this.record(parent, platform, result, modelId, now);
+    }
+  }
 
   // A manually resolved lost worker has no terminal transport observation.
   // A still-uncertain worker retains the only trial across daemon restarts.
@@ -212,6 +289,11 @@ export class HealthChecks {
     for (const source of this.sources()) {
       const state = this.read(source);
       if (!state.trial) continue;
+      if ("deadline" in state.trial) {
+        if (state.trial.deadline <= now)
+          this.settle(source, state.trial.id, undefined, now);
+        continue;
+      }
       const row = this.db.db
         .prepare(
           "SELECT json_extract(body,'$.status') AS status,json_extract(body,'$.attempt') AS attempt FROM runs WHERE id=?",

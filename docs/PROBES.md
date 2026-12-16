@@ -327,3 +327,9 @@ and a disconnected request. The native response hook reports HTTP status
 before streaming completes. A dropped connection can produce only a
 terminal provider error. A transport without a status hook needs separate
 evidence. Do not infer platform health from ordinary text output.
+
+The same probe runs the opt-in Pi recovery path against loopback using
+Bubblewrap. It verifies one request on both success and a synthetic 503
+despite retries in the original settings. It checks the requested output
+limit, the absence of tools and project markers, profile immutability and
+the absence of persistent sessions.

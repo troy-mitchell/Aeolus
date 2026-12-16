@@ -30,6 +30,9 @@ and behavior check, not a subscription call.
 
 ## Continuity checks
 
+Run `node --test tests/executor-health.test.ts tests/executor-evidence.test.ts tests/executor-probes.test.ts tests/executor-routing.test.ts` for admission,
+late results, restart and both active recovery modes.
+
 Run `node --test tests/executor-accounts.test.ts tests/executor-budgets.test.ts` for bounded local account
 programs, cache expiry, daemon restart, coalescing and disposal.
 

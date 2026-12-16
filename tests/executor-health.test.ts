@@ -266,6 +266,10 @@ test("a definite first refusal reroutes once before work starts and survives dae
   assert.equal(sample.runs[1].executor, "second");
   assert.equal(sample.runs[1].executorDeclines.length, 1);
   await f.restart();
+  const status = (await f.api("quota?poll=1")).executorPlatforms;
+  assert.equal(status[0].phase, "unhealthy");
+  assert.equal(status[0].models[0].phase, "healthy");
+  assert.equal(status[1].phase, "healthy");
   await f.follow("develop");
   await f.until((s) => s.runs[4]?.status === "completed");
   await f.until((s) => s.runs[5]?.status === "completed");

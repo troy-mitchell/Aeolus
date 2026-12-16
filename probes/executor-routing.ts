@@ -1,9 +1,16 @@
 // Run only the installed Pi binary with disposable settings and a loopback provider.
 import assert from "node:assert/strict";
+import { probe } from "../src/modules/executors/pi/probe.ts";
 import { observation } from "../src/modules/executors/pi/routing.ts";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,10 +19,15 @@ import { promisify } from "node:util";
 
 const dir = mkdtempSync(join(tmpdir(), "aeolus-pi-route-"));
 const requests: string[] = [];
+let probing = false;
 const server = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
-  const { model, tools } = JSON.parse(body);
+  const { model, tools, max_completion_tokens, messages } = JSON.parse(body);
+  if (probing) {
+    assert(max_completion_tokens <= 16);
+    assert(!JSON.stringify(messages).includes("private context marker"));
+  }
   assert(!tools?.length);
   requests.push(model);
   if (model === "unlisted") {
@@ -175,6 +187,32 @@ try {
     console.log("Verified", model);
   }
   assert.deepEqual(requests, models);
+  probing = true;
+  save("settings.json", {
+    defaultProvider: "stub",
+    defaultModel: "second",
+    retry: { enabled: true, provider: { maxRetries: 2 } },
+  });
+  writeFileSync(join(dir, "AGENTS.md"), "private context marker");
+  for (const [model, kind] of [
+    ["first", "success"],
+    ["busy", "platform"],
+  ]) {
+    const event = await probe(
+      dir,
+      "stub/" + model,
+      12000,
+      new AbortController().signal,
+    );
+    assert.equal(event?.kind, kind);
+    console.log("Verified recovery", model);
+  }
+  assert.deepEqual(requests, [...models, "first", "busy"]);
+  assert.equal(
+    JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")).retry.provider
+      .maxRetries,
+    2,
+  );
   assert(!readdirSync(dir).includes("sessions"));
 } finally {
   server.closeAllConnections();

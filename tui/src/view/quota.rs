@@ -234,6 +234,62 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
             row.push_span(suffix.fg(CURSOR));
         }
         lines.push(row);
+        if let Some(extra) = b["emergencyRemaining"].as_f64() {
+            lines.push(
+                format!("  Emergency up to {}", amount(extra))
+                    .fg(WARN)
+                    .into(),
+            );
+        }
+    }
+    lines
+}
+
+fn platforms(values: &[Value], width: usize, now: u64) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from("  Executor platforms".fg(CURSOR).bold())];
+    for p in values {
+        let models = items(&p["models"])
+            .iter()
+            .filter(|m| m["phase"] != "healthy" || m["blocked"].is_string());
+        for (level, source) in std::iter::once(p).chain(models).enumerate() {
+            let id = compact(
+                source["id"].as_str().unwrap_or_default(),
+                width.saturating_sub(21).min(25),
+            );
+            let state = source["blocked"]
+                .as_str()
+                .or_else(|| source["phase"].as_str())
+                .unwrap_or("unknown");
+            let indent = if level == 0 { "  " } else { "    ↳ " };
+            let mut row = Line::from(vec![
+                format!("{indent}{id}  ").fg(FG),
+                state
+                    .to_owned()
+                    .fg(if state == "healthy" { ACCENT } else { WARN }),
+            ]);
+            let extra = if source["trial"] == true {
+                "checking".into()
+            } else if let Some(next) = source["next"].as_u64() {
+                let seconds = next.saturating_sub(now).div_ceil(1000);
+                if seconds < 60 {
+                    format!("retry in {seconds}s")
+                } else {
+                    format!("retry in {}", reset(seconds))
+                }
+            } else if state != "healthy" && p["mode"] == "task" {
+                "awaiting task".into()
+            } else {
+                String::new()
+            };
+            if !extra.is_empty() {
+                if row.width() + 2 + extra.len() > width.saturating_sub(2) {
+                    lines.push(row);
+                    row = Line::default();
+                }
+                row.push_span(format!("  {extra}").fg(CURSOR));
+            }
+            lines.push(row);
+        }
     }
     lines
 }
@@ -271,7 +327,9 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                 let order = items(&app.data["architects"]);
                 let mut entries: Vec<_> = values
                     .iter()
-                    .filter(|(id, _)| id.as_str() != "executorAccounts")
+                    .filter(|(id, _)| {
+                        !matches!(id.as_str(), "executorAccounts" | "executorPlatforms")
+                    })
                     .collect();
                 entries.sort_by_key(|(id, _)| {
                     order
@@ -293,6 +351,10 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                         now,
                     );
                     cards.push(card);
+                }
+                let sources = items(&data["executorPlatforms"]);
+                if !sources.is_empty() {
+                    cards.push(platforms(sources, width.saturating_sub(4) as usize, now));
                 }
                 let accounts = items(&data["executorAccounts"]);
                 if !accounts.is_empty() {

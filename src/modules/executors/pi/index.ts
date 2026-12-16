@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectArgs, withServers } from "./profile.ts";
 import { observation } from "./routing.ts";
+import { probe } from "./probe.ts";
 import type {
   ExecutorModule,
   ExecutorTarget,
@@ -41,6 +42,10 @@ export const pi: ExecutorModule = {
   workProfile: true,
   validateModel,
   observe: observation,
+  probe(alias, home, target, timeout, signal) {
+    const dir = directory(home, alias);
+    return probe(dir, model(dir, target), timeout, signal);
+  },
   validate(options) {
     if (Object.keys(options).some((k) => k !== "adapter"))
       throw Error("Configure Pi in its private agent directory");

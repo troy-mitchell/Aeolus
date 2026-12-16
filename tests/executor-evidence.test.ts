@@ -148,3 +148,31 @@ test("untrusted or partial evidence files never supply an observation", () => {
   symlinkSync(target, join(dir, "link"));
   assert.equal(observation(join(dir, "link")), undefined);
 });
+
+test("a minimal inference check caps supported payloads and refuses additional requests", (t) => {
+  t.mock.method(process, "exit", (code: number) => {
+    throw Error(String(code));
+  });
+  for (const payload of [
+    { max_output_tokens: 128 },
+    { max_completion_tokens: 64 },
+    { max_tokens: 8 },
+    { generationConfig: { maxOutputTokens: 4096 } },
+  ]) {
+    routed({
+      registerFlag() {},
+      getFlag(name) {
+        return name === "aeolus-target" ? "a/b" : "once";
+      },
+      on(name, fn) {
+        if (name !== "before_provider_request") return;
+        const ctx = { model: { provider: "a", id: "b" } };
+        assert.equal(fn({ payload }, ctx), payload);
+        assert(
+          JSON.stringify(payload).includes("16") || payload.max_tokens === 8,
+        );
+        assert.throws(() => fn({ payload }, ctx), /78/);
+      },
+    });
+  }
+});

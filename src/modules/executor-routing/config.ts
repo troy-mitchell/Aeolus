@@ -78,14 +78,21 @@ const failures = z
     threshold: count.default(4),
   })
   .refine((f) => f.minimumSamples <= f.samples && f.threshold <= f.samples);
-const recovery = z.strictObject({
-  mode: z.enum(["task"]).default("task"),
-  consecutiveSuccesses: count.default(3),
-});
+const consecutiveSuccesses = count.default(3);
+const active = {
+  consecutiveSuccesses,
+  interval: duration.prefault("15m"),
+  timeout: duration.pipe(z.number().max(60000)).prefault("15s"),
+};
+const recovery = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("task"), consecutiveSuccesses }),
+  z.strictObject({ mode: z.literal("script"), ...active, command }),
+  z.strictObject({ mode: z.literal("inference"), ...active }),
+]);
 const health = z.strictObject({
   failures: failures.prefault({}),
   cooldown: duration.prefault("10m"),
-  recovery: recovery.prefault({}),
+  recovery: recovery.prefault({ mode: "task" }),
 });
 export type HealthPolicy = z.output<typeof health>;
 const logicalModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,127}$/);
@@ -151,6 +158,10 @@ export function configuration(
     const adapter = executors.get(aliases[p.executor]);
     if (!adapter.validateModel)
       throw Error("Platform executor cannot select models");
+    const check = p.health.recovery;
+    if (check.mode === "script") check.command = resolve(dir, check.command);
+    if (check.mode === "inference" && !adapter.probe)
+      throw Error("Executor does not support inference checks");
     for (const id of Object.values(p.models)) adapter.validateModel(id);
     if (p.account && !Object.hasOwn(config.accounts, p.account))
       throw Error("Unknown platform account");

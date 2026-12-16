@@ -2093,7 +2093,7 @@ fn usage_separates_executor_accounts_and_keeps_cached_items_visible() {
     let mut a = app(json!({"architects":["native"]}));
     let now = crate::transcript::now_ms();
     let accounts = json!([
-        {"id":"team","checkedAt":now-23000,"stale":false,"budgets":[{"id":"daily","remaining":4.5,"reserved":2,"eligible":true},{"id":"other","reason":"unavailable"}],"items":[
+        {"id":"team","checkedAt":now-23000,"stale":false,"budgets":[{"id":"daily","remaining":4.5,"emergencyRemaining":12.5,"reserved":2,"eligible":true},{"id":"other","reason":"unavailable"}],"items":[
             {"name":"Allowance","remaining":60,"total":80,"unit":"credits","resetsAt":now/1000+3600},
             {"name":"Balance","remaining":14.75,"unit":"USD"},
             {"name":"Expired","remaining":340,"unit":"tokens","resetsAt":1}]},
@@ -2111,6 +2111,7 @@ fn usage_separates_executor_accounts_and_keeps_cached_items_visible() {
             "Executoraccounts",
             "teamcurrent",
             "Budgetdaily4.5left",
+            "Emergencyupto12.5",
             "2held",
             "Budgetotherunavailable",
             "60/80credits",
@@ -2173,4 +2174,34 @@ fn usage_scroll_survives_resize_and_clamps_on_a_shorter_snapshot() {
     assert_eq!(a.quota_scroll.get(), 0);
     press(&mut a, Esc);
     assert!(a.overlay.is_empty());
+}
+
+#[test]
+fn usage_exposes_unhealthy_models_without_listing_every_healthy_model() {
+    let mut a = app(json!({}));
+    a.overlay = "Architect quota".into();
+    let now = crate::transcript::now_ms();
+    a.quota = Some(json!({"executorPlatforms":[
+        {"id":"a","phase":"healthy","mode":"task","models":[
+            {"id":"normal","phase":"healthy"},{"id":"paused","phase":"recovering"}]},
+        {"id":"b","phase":"unhealthy","next":now+310000},
+        {"id":"c","phase":"healthy","blocked":"throttled","next":now+36000},
+        {"id":"d","phase":"recovering","trial":true}]}));
+    for width in [38, 110] {
+        let view = screen(&a, width);
+        for label in [
+            "Executorplatforms",
+            "ahealthy",
+            "pausedrecovering",
+            "awaitingtask",
+            "bunhealthy",
+            "retryin6m",
+            "cthrottled",
+            "drecovering",
+            "checking",
+        ] {
+            assert!(view.contains(label), "{label} at {width}: {view}");
+        }
+        assert!(!view.contains("normalhealthy"));
+    }
 }

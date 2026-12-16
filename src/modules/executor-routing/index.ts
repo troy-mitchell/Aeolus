@@ -8,6 +8,7 @@ import { Accounts } from "./accounts.ts";
 import { Budgets } from "./budgets.ts";
 import type { RoutingConfig } from "./config.ts";
 import { HealthChecks } from "./health.ts";
+import { Probes, profile } from "./probes.ts";
 import { fingerprint } from "../recovery/workspace.ts";
 import type {
   Admission,
@@ -19,6 +20,7 @@ export class ExecutorRouting {
   readonly accounts: Accounts;
   readonly budgets: Budgets;
   readonly health: HealthChecks;
+  readonly probes: Probes;
   private reconcileAt = 0;
   private db: Store;
   private cfg: Config;
@@ -31,7 +33,21 @@ export class ExecutorRouting {
     this.revision = digest(config);
     this.accounts = new Accounts(db, cfg.dir, config.accounts);
     this.budgets = new Budgets(db, this.accounts, config.budgets);
-    this.health = new HealthChecks(db, config.platforms);
+    const profiles = Object.fromEntries(
+      Object.keys(config.platforms).map((name) => [
+        name,
+        profile(cfg, config, name),
+      ]),
+    );
+    this.health = new HealthChecks(db, config.platforms, profiles);
+    this.probes = new Probes({
+      db,
+      cfg,
+      config,
+      health: this.health,
+      budgets: this.budgets,
+      profiles,
+    });
   }
   prepare(s: Subject, r: Run, attempt: string) {
     const assignment = r.executorRoute!;
@@ -146,9 +162,45 @@ export class ExecutorRouting {
     return true;
   }
   usage() {
+    const { platforms, routes } = this.policy;
+    const emergency = new Set<string>();
+    for (const route of Object.values(routes)) {
+      const trigger = route.emergency;
+      if (!trigger) continue;
+      const p = platforms[trigger.use];
+      if (
+        Object.keys(p.models).some((model) =>
+          this.health.outage(trigger.when.split(".")[0], model),
+        )
+      )
+        emergency.add(p.budget!);
+    }
     return this.accounts.list().map((account) => ({
       ...account,
-      budgets: this.budgets.list(account.id),
+      budgets: this.budgets
+        .list(account.id)
+        .map((value) =>
+          emergency.has(value.id)
+            ? {
+                ...value,
+                emergencyRemaining: this.budgets.view(value.id, true).remaining,
+              }
+            : value,
+        ),
+    }));
+  }
+  get hasPlatforms() {
+    return Object.keys(this.policy.platforms).length > 0;
+  }
+  platforms() {
+    return Object.entries(this.policy.platforms).map(([platform, p]) => ({
+      id: platform,
+      mode: p.health.recovery.mode,
+      ...this.health.view({ platform }),
+      models: Array.from(new Set(Object.values(p.models)), (modelId) => ({
+        id: modelId,
+        ...this.health.view({ platform, modelId }),
+      })),
     }));
   }
   tick() {
@@ -157,9 +209,11 @@ export class ExecutorRouting {
     if (Date.now() >= this.reconcileAt) {
       this.reconcileAt = Date.now() + 1000;
       this.health.reconcile();
+      this.probes.tick();
     }
   }
   stop() {
+    this.probes.stop();
     this.accounts.stop();
   }
 }

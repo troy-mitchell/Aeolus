@@ -250,6 +250,7 @@ export class Budgets {
     attempt: string,
     emergency = false,
     now = Date.now(),
+    probeDeadline?: number,
   ) {
     if (!this.db.db.isTransaction)
       throw Error("Reserve with the launch transaction");
@@ -261,7 +262,14 @@ export class Budgets {
     const book = readState<Book>(this.db, key)!;
     if (book.holds.some((h) => h.attempt === attempt))
       throw Error("Attempt already reserved");
-    book.holds.push({ run, attempt, amount: rule.reservation });
+    // Synthetic checks have no project run. Keep their estimate through
+    // the process deadline even if the daemon restarts during the check.
+    book.holds.push({
+      run,
+      attempt,
+      amount: rule.reservation,
+      finished: probeDeadline,
+    });
     saveState(this.db, key, book);
     return view;
   }

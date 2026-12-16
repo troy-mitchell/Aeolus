@@ -9,6 +9,7 @@ architect quota, console models and client protocols outside this module.
   reject late updates after disposal. Only a fresh observation can grant
   an allowance.
 - Select models in assignment order across the route. Pin revisions to their original provider and alias. Recheck the workspace after a wait.
+- Scope health by platform and native model. Ignore late probes. Only explicit inference mode may schedule a model request, with normal reservations.
 - Commit durable evidence through the daemon store. Never hold a writer
   claim or a transaction while awaiting an external decision.
 
