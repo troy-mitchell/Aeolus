@@ -5,6 +5,7 @@ import type { Observation } from "./work.ts";
 import type { Quota } from "./quota.ts";
 import type { Config } from "../core/config.ts";
 import type { Run } from "../core/db.ts";
+import type { Launch } from "./executor.ts";
 
 export const summaryLimit = 320;
 export type DelegationTool = {
@@ -23,7 +24,7 @@ export type Spec = {
   trackQuota?: boolean;
   delegation?: boolean;
   model?: string;
-  executor?: { command: string; args: string[] };
+  executor?: Launch;
   instructions?: string;
   session: string;
   resume: boolean;

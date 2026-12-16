@@ -440,7 +440,13 @@ export class Dispatcher {
       !r.parent || adapter?.workProfile
         ? workProfile(this.cfg.dir, s.cwd, s.key)
         : undefined;
-    const executor = adapter?.launch(options!, r, home, work);
+    const executor = adapter?.launch(
+      options!,
+      r,
+      home,
+      work,
+      r.executorTarget ? base({ ...r, attempt }) + ".service" : undefined,
+    );
     const instructions = r.parent
       ? undefined
       : this.collaboration?.prepare(r, this.cfg);

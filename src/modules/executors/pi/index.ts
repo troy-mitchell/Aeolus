@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectArgs, withServers } from "./profile.ts";
+import { observation } from "./routing.ts";
 import type {
   ExecutorModule,
   ExecutorTarget,
@@ -39,6 +40,7 @@ export const pi: ExecutorModule = {
   resumable: true,
   workProfile: true,
   validateModel,
+  observe: observation,
   validate(options) {
     if (Object.keys(options).some((k) => k !== "adapter"))
       throw Error("Configure Pi in its private agent directory");
@@ -56,7 +58,7 @@ export const pi: ExecutorModule = {
       return "unconfigured";
     }
   },
-  launch(_options, run, home, work) {
+  launch(_options, run, home, work, observationFile) {
     const dir = directory(home, run.executor!);
     const selected = model(dir, run.executorTarget);
     const sessions = join(dir, "sessions");
@@ -84,8 +86,12 @@ export const pi: ExecutorModule = {
         "--aeolus-target",
         selected,
       );
+    if (run.executorTarget && observationFile)
+      args.push("--aeolus-observation", observationFile);
     if (work) args.push(...projectArgs(work));
-    if (work?.mcp) return withServers(args, dir, sessions, work.mcp);
-    return { command: "pi", args: [...args, "--no-mcp"] };
+    const launch = work?.mcp
+      ? withServers(args, dir, sessions, work.mcp)
+      : { command: "pi", args: [...args, "--no-mcp"] };
+    return observationFile ? { ...launch, observed: true } : launch;
   },
 };

@@ -1,5 +1,22 @@
-// Explicit Pi extension for routed tasks. A fuzzy native match must never
-// silently spend usage on a different model.
+// Explicit Pi extension for routed tasks. Never use stdout, stderr or
+// assistant text as evidence for admission or replay.
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import type { ExecutorObservation } from "../../../contracts/executor.ts";
+
+type Event = {
+  message?: { role: string; stopReason: string; errorMessage?: string };
+  status?: number;
+  headers?: Record<string, string>;
+  payload?: Record<string, unknown>;
+  data?: unknown;
+};
 type Extension = {
   registerFlag(
     name: string,
@@ -9,17 +26,123 @@ type Extension = {
   on(
     name: string,
     callback: (
-      event: unknown,
+      event: Event,
       ctx: { model?: { provider: string; id: string } },
-    ) => void,
+    ) => unknown,
   ): void;
 };
+
+function retryTime(value: string | undefined) {
+  if (!value) return;
+  const at = /^\d+$/.test(value)
+    ? Date.now() + Number(value) * 1000
+    : Date.parse(value);
+  if (Number.isSafeInteger(at) && at > 0 && at <= 8640000000000000) return at;
+}
+function errorCode(data: unknown) {
+  if (!data || typeof data !== "object") return;
+  const source = "error" in data ? data.error : data;
+  if (!source || typeof source !== "object") return;
+  if ("code" in source && typeof source.code === "string") return source.code;
+  if ("type" in source && typeof source.type === "string") return source.type;
+}
+
+export function classify(
+  status: number | undefined,
+  error: string,
+  code?: string,
+): ExecutorObservation["kind"] | undefined {
+  // Some providers attach the structured response only to the native
+  // error message. Require the matching HTTP frame as independent evidence.
+  if (status && error.startsWith(status + ": ")) {
+    try {
+      code =
+        errorCode(JSON.parse(error.slice(String(status).length + 2))) ?? code;
+    } catch {}
+  }
+  if (
+    code &&
+    [
+      "insufficient_quota",
+      "credits_exhausted",
+      "billing_hard_limit_reached",
+    ].includes(code)
+  )
+    return "quota";
+  if (
+    code &&
+    [
+      "model_unavailable",
+      "model_not_found",
+      "model_overloaded",
+      "model_error",
+    ].includes(code)
+  )
+    return "model";
+  if (status === 429) return "throttled";
+  if (status === 401 || status === 403) return "authentication";
+  if (status === 402) return "quota";
+  if (status === 500 || status === 502 || status === 503 || status === 504)
+    return "platform";
+  if (
+    !status &&
+    /^Connection error\.: (ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN):/.test(
+      error,
+    )
+  )
+    return "platform";
+}
+
+export function observation(file: string): ExecutorObservation | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(
+      file,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > 512) return;
+    const data = JSON.parse(readFileSync(fd, "utf8"));
+    if (
+      !data ||
+      ![
+        "success",
+        "platform",
+        "model",
+        "throttled",
+        "authentication",
+        "quota",
+      ].includes(data.kind) ||
+      typeof data.rejected !== "boolean" ||
+      (data.retryAt !== undefined &&
+        (!Number.isSafeInteger(data.retryAt) || data.retryAt <= 0))
+    )
+      return;
+    return { kind: data.kind, rejected: data.rejected, retryAt: data.retryAt };
+  } catch {
+    return;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
 
 export default function routed(pi: Extension) {
   pi.registerFlag("aeolus-target", {
     type: "string",
     description: "Exact provider and model selected by Aeolus",
   });
+  pi.registerFlag("aeolus-observation", {
+    type: "string",
+    description: "Attempt-local service observation",
+  });
+  let requests = 0,
+    responses = 0;
+  let status: number | undefined,
+    retryAt: number | undefined,
+    code: string | undefined;
+  let effects = false,
+    stream = false;
+  let result: ExecutorObservation | undefined;
   pi.on("before_provider_request", (_, { model }) => {
     // Pi reports thrown handler errors and can continue to the provider.
     if (
@@ -27,5 +150,47 @@ export default function routed(pi: Extension) {
       model.provider + "/" + model.id !== pi.getFlag("aeolus-target")
     )
       process.exit(78);
+    requests++;
+    result = status = retryAt = code = undefined;
+  });
+  pi.on("tool_execution_start", () => {
+    effects = true;
+  });
+  pi.on("tool_call", () => {
+    effects = true;
+  });
+  pi.on("provider_stream_event", (e) => {
+    stream = true;
+    code = errorCode(e.data) ?? code;
+  });
+  pi.on("after_provider_response", (e) => {
+    responses++;
+    status = e.status;
+    retryAt = retryTime(e.headers?.["retry-after"]);
+  });
+  pi.on("message_end", ({ message }) => {
+    if (message?.role !== "assistant") return;
+    if (message.stopReason === "stop" || message.stopReason === "length")
+      result = { kind: "success", rejected: false };
+    else if (message.stopReason === "error") {
+      const kind = classify(status, message.errorMessage ?? "", code);
+      const rejected =
+        requests === 1 &&
+        responses === 1 &&
+        !effects &&
+        !stream &&
+        (status === 401 ||
+          status === 402 ||
+          status === 403 ||
+          status === 429 ||
+          status === 503 ||
+          ((status === 400 || status === 404) && kind === "model"));
+      result = kind ? { kind, rejected, retryAt } : undefined;
+    }
+  });
+  pi.on("session_shutdown", () => {
+    const file = pi.getFlag("aeolus-observation");
+    if (typeof file === "string")
+      writeFileSync(file, JSON.stringify(result ?? null), { mode: 0o600 });
   });
 }

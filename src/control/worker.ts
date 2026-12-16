@@ -330,7 +330,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     error =
       "Additional input conflicts with a handoff, question, or error. Check the run.";
   else if (!error && (code !== 0 || !outcome))
-    error = err || "Missing run result";
+    error = spec.executor?.observed
+      ? "Executor failed or did not return a report"
+      : err || "Missing run result";
   else if (!error && unconfirmed)
     error = "Check native input or reply delivery";
   const done: Outcome = error

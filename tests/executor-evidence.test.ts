@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { test, after } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import routed, {
+  classify,
+  observation,
+} from "../src/modules/executors/pi/routing.ts";
+const dir = mkdtempSync("/tmp/aeolus-evidence-");
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+test("the Pi adapter distinguishes service, model, account and temporary failures using native evidence", () => {
+  for (const status of [500, 502, 503, 504])
+    assert.equal(classify(status, ""), "platform");
+  for (const status of [401, 403])
+    assert.equal(classify(status, ""), "authentication");
+  assert.equal(classify(429, ""), "throttled");
+  assert.equal(classify(402, ""), "quota");
+  assert.equal(
+    classify(429, '429: {"error":{"code":"insufficient_quota"}}'),
+    "quota",
+  );
+  assert.equal(classify(404, '404: {"type":"model_not_found"}'), "model");
+  assert.equal(classify(503, "503: not-json"), "platform");
+  assert.equal(classify(200, "", "model_error"), "model");
+  assert.equal(
+    classify(undefined, "Connection error.: ETIMEDOUT: test"),
+    "platform",
+  );
+  for (const text of [
+    "503",
+    "Compiler: quota exhausted",
+    '404: {"code":"model_not_found"}',
+    "Model did not respond",
+  ]) {
+    assert.equal(classify(undefined, text), undefined);
+    assert.equal(classify(200, text), undefined);
+  }
+  assert.equal(classify(404, "Unknown endpoint"), undefined);
+});
+
+test("only a definitive initial refusal without tools or a stream can permit another launch", () => {
+  const signal = (events: [string, any][], stopReason = "error") => {
+    const file = join(dir, crypto.randomUUID());
+    type Handler = Parameters<Parameters<typeof routed>[0]["on"]>[1];
+    const handlers = new Map<string, Handler>();
+    routed({
+      registerFlag() {},
+      getFlag(name) {
+        return name === "aeolus-target"
+          ? "test/model"
+          : name === "aeolus-observation"
+            ? file
+            : undefined;
+      },
+      on: (name, fn) => handlers.set(name, fn),
+    });
+    const fire = (name: string, event: object = {}) =>
+      handlers.get(name)!(event, { model: { provider: "test", id: "model" } });
+    fire("before_provider_request");
+    for (const [name, event] of events) fire(name, event);
+    fire("message_end", { message: { role: "user" } });
+    fire("message_end", { message: { role: "assistant", stopReason } });
+    fire("session_shutdown");
+    return observation(file);
+  };
+  const http = "after_provider_response";
+  const unavailable: [string, object] = [
+    http,
+    { status: 503, headers: { "retry-after": "4" } },
+  ];
+  const before = Date.now();
+  const error = signal([unavailable]);
+  assert(error?.rejected && error.retryAt! >= before + 4000);
+  for (const status of [401, 402, 403, 429])
+    assert(signal([[http, { status }]])?.rejected);
+  for (const status of [500, 502, 504])
+    assert.equal(signal([[http, { status }]])?.rejected, false);
+  for (const event of [
+    "tool_call",
+    "tool_execution_start",
+    "before_provider_request",
+    http,
+    "provider_stream_event",
+  ]) {
+    assert.equal(signal([[event, {}], unavailable])?.rejected, false);
+  }
+  const stream = signal([
+    [http, { status: 200 }],
+    [
+      "provider_stream_event",
+      { data: { error: { code: "model_overloaded" } } },
+    ],
+  ]);
+  assert.equal(stream?.kind, "model");
+  assert.equal(stream?.rejected, false);
+  assert.equal(
+    signal([["provider_stream_event", { data: { error: 5 } }]]),
+    undefined,
+  );
+  assert.equal(
+    signal([[http, { status: 429, headers: { "retry-after": "invalid" } }]])
+      ?.retryAt,
+    undefined,
+  );
+  const later = "Mon, 01 Jan 2029 00:00:00 GMT";
+  assert.equal(
+    signal([[http, { status: 429, headers: { "retry-after": later } }]])
+      ?.retryAt,
+    Date.parse(later),
+  );
+  for (const stop of ["stop", "length"])
+    assert.equal(signal([], stop)?.kind, "success");
+  assert.equal(signal([], "aborted"), undefined);
+});
+test("untrusted or partial evidence files never supply an observation", () => {
+  const file = join(dir, "bad");
+  assert.equal(observation(file), undefined);
+  assert.equal(observation(dir), undefined);
+  for (const data of [
+    "x".repeat(513),
+    null,
+    { kind: "fake" },
+    { kind: "success", rejected: "wrong" },
+    { kind: "platform", rejected: true, retryAt: -1 },
+  ]) {
+    writeFileSync(file, JSON.stringify(data));
+    assert.equal(observation(file), undefined);
+  }
+  const target = join(dir, "target");
+  writeFileSync(target, JSON.stringify({ kind: "success", rejected: false }));
+  symlinkSync(target, join(dir, "link"));
+  assert.equal(observation(join(dir, "link")), undefined);
+});

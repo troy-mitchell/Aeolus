@@ -227,10 +227,10 @@ test("the native guard rejects a substituted model before sending a request", as
     throw Error(String(code));
   });
   routed({
-    registerFlag: (name) => assert.equal(name, "aeolus-target"),
+    registerFlag: (name) => assert(name.startsWith("aeolus-")),
     getFlag: () => "provider/id",
     on(name, check) {
-      assert.equal(name, "before_provider_request");
+      if (name !== "before_provider_request") return;
       check({}, { model: { provider: "provider", id: "id" } });
       assert.equal(exit.mock.callCount(), 0);
       for (const model of [

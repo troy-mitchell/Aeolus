@@ -1,5 +1,6 @@
 // Run only the installed Pi binary with disposable settings and a loopback provider.
 import assert from "node:assert/strict";
+import { observation } from "../src/modules/executors/pi/routing.ts";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -17,6 +18,19 @@ const server = createServer(async (req, res) => {
   const { model, tools } = JSON.parse(body);
   assert(!tools?.length);
   requests.push(model);
+  if (model === "unlisted") {
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        error: {
+          type: "invalid_request_error",
+          code: "model_not_found",
+          message: "Unavailable",
+        },
+      }),
+    );
+    return;
+  }
   if (model === "busy" || model === "limited") {
     res.writeHead(model === "busy" ? 503 : 429, {
       "content-type": "application/json",
@@ -49,7 +63,14 @@ try {
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address !== "string");
-  const models = ["first", "second", "busy", "limited", "disconnect"];
+  const models = [
+    "first",
+    "second",
+    "busy",
+    "limited",
+    "disconnect",
+    "unlisted",
+  ];
   const save = (file: string, data: unknown) =>
     writeFileSync(join(dir, file), JSON.stringify(data), { mode: 0o600 });
   save("settings.json", {
@@ -101,6 +122,8 @@ try {
         fileURLToPath(
           new URL("../src/modules/executors/pi/routing.ts", import.meta.url),
         ),
+        "--aeolus-observation",
+        join(dir, model + ".observation"),
         "--aeolus-target",
         "stub/" + model,
         "--extension",
@@ -123,7 +146,21 @@ try {
     });
     assert(stderr.includes("END " + model + " " + (failed ? "error" : "stop")));
     if (!failed) assert.equal(stdout.trim(), "OK");
+    const event = observation(join(dir, model + ".observation"));
+    assert.equal(
+      event?.kind,
+      model === "limited"
+        ? "throttled"
+        : model === "unlisted"
+          ? "model"
+          : failed
+            ? "platform"
+            : "success",
+    );
+    assert.equal(event?.rejected, failed && model !== "disconnect");
+    if (model === "busy" || model === "limited") assert(event?.retryAt);
     if (model === "disconnect") assert(!stderr.includes("HTTP "));
+    else if (model === "unlisted") assert(stderr.includes("HTTP 404"));
     else
       assert(
         stderr.includes(

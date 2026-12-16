@@ -23,6 +23,14 @@ export type ExecutorDecision = {
 export type Launch = {
   command: string;
   args: string[];
+  observed?: boolean;
+};
+export type ExecutorObservation = {
+  kind:
+    "success" | "platform" | "model" | "throttled" | "authentication" | "quota";
+  retryAt?: number;
+  // A single explicit refusal before streaming or starting any tool.
+  rejected: boolean;
 };
 export interface ExecutorModule {
   id: string;
@@ -31,10 +39,12 @@ export interface ExecutorModule {
   validateModel?(id: string): void;
   validate(options: ExecutorConfig): void;
   fingerprint?(alias: string, home: string, target?: ExecutorTarget): string;
+  observe?(file: string): ExecutorObservation | undefined;
   launch(
     options: ExecutorConfig,
     run: Run,
     home: string,
     work?: WorkProfile,
+    observationFile?: string,
   ): Launch;
 }
