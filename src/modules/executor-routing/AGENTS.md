@@ -12,7 +12,7 @@ architect quota, console models and client protocols outside this module.
 - Commit durable evidence through the daemon store. Never hold a writer
   claim or a transaction while awaiting an external decision.
 
-Run `node --test tests/executor-accounts.test.ts tests/executor-budgets.test.ts tests/executor-routing.test.ts`. Check disposal, malformed
+Run `node --test tests/executor-accounts.test.ts tests/executor-budgets.test.ts tests/executor-routing.test.ts tests/executor-health.test.ts`. Check disposal, malformed
 output, profile changes, restart and the disabled service path.
 
 See the [contract](../../../docs/specs/14-executor-routing.md) and

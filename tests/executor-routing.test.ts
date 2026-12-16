@@ -158,7 +158,9 @@ test("model order dominates platform preference, with no unrequested fallback an
   assert.equal(child.executor, undefined);
   assert.equal(child.executorSession, undefined);
   assert.deepEqual(
-    candidates(policy, service.budgets, child).map((c) => c.modelId),
+    candidates(policy, service.budgets, child, service.health).map(
+      (c) => c.modelId,
+    ),
     ["two"],
   );
   assert(prepare(child));
@@ -171,7 +173,9 @@ test("model order dominates platform preference, with no unrequested fallback an
   assert.equal(revision.executorSession, child.executorSession);
   assert.equal(revision.executorDecision?.reason, "resume");
   assert.deepEqual(
-    candidates(policy, service.budgets, revision).map((c) => c.modelId),
+    candidates(policy, service.budgets, revision, service.health).map(
+      (c) => c.modelId,
+    ),
     ["two"],
   );
   db.put("runs", { ...revision, status: "completed" });
@@ -244,6 +248,8 @@ test("an unavailable assignment can ask or wait without a claim, revalidate the 
 test("daemon dispatches exact per-task Pi models through the native delegation protocol", async (t) => {
   const f = await routedDaemon(t, standard);
   const run = await f.follow("develop");
+  await f.until((s) => s.runs[1]?.status === "completed");
+  await f.until((s) => s.runs[2]?.status === "completed");
   const snap = await f.until((s) => s.runs[0].status === "completed");
   assert.equal(f.jobs(), "fixture/one develop\nfixture/two-more verify\n");
   const [, code, tests] = snap.runs;
@@ -258,6 +264,77 @@ test("daemon dispatches exact per-task Pi models through the native delegation p
   );
   assert.doesNotMatch(instructions, /primary|meter|read$/);
   assert.equal(snap.runs.length, 3);
+});
+test("initial refusals exhaust each eligible platform and model pair at most once", () => {
+  db.db.exec("DELETE FROM executor_state");
+  const { s, child, prepare, service } = stage({
+    ...standard,
+    platforms: {
+      primary: {
+        executor: "first",
+        models: { native: "one", backup: "one-more" },
+      },
+      secondary: routing.platforms.secondary,
+    },
+  });
+  const refusal = { kind: "model" as const, rejected: true };
+  const error = { result: "", error: "Refused" };
+  const choices = ["one", "two", "one-more"];
+  for (const [index, model] of choices.entries()) {
+    const ticket = prepare(child, crypto.randomUUID())!;
+    assert.equal(child.executorTarget?.modelId, model);
+    child.attempt = ticket.attempt;
+    child.status = "running";
+    db.put("runs", child);
+    const old = { ...ticket, attempt: "superseded" };
+    const target = child.executorTarget!;
+    const previous = service.health.view(target);
+    assert(!service.complete(s, child, old, error, refusal));
+    assert.deepEqual(service.health.view(target), previous);
+    const again = db.tx(() =>
+      service.complete(s, child, ticket, error, refusal),
+    );
+    assert.equal(again, index < choices.length - 1);
+    if (again) {
+      assert.equal(db.run(child.id).status, "queued");
+      assert(!child.executorSession);
+      assert(!child.attempt);
+    }
+  }
+  assert.deepEqual(
+    child.executorDeclines?.map((d) => d.modelId),
+    choices,
+  );
+  service.stop();
+});
+test("a refusal cannot replay a partial report, a revision or an uncertain delivery", () => {
+  for (const mode of [
+    "partial",
+    "resume",
+    "uncertain",
+    "cancel",
+    "unconfirmed",
+    "changed",
+  ] as const) {
+    db.db.exec("DELETE FROM executor_state");
+    const { s, child, prepare, service } = stage();
+    const ticket = prepare(child)!;
+    child.attempt = ticket.attempt;
+    child.status = mode === "uncertain" ? "uncertain" : "running";
+    child.executorResume = mode === "resume";
+    child.cancel = mode === "cancel";
+    if (mode === "changed") writeFileSync(s.cwd + "/file", "change");
+    const result = {
+      result: mode === "partial" ? "progress" : "",
+      error: "Failed",
+      unconfirmed: mode === "unconfirmed",
+    };
+    const refusal = { kind: "platform" as const, rejected: true };
+    assert(!service.complete(s, child, ticket, result, refusal), mode);
+    assert.equal(child.executorDeclines, undefined, mode);
+    assert.equal(child.attempt, ticket.attempt);
+    service.stop();
+  }
 });
 test("an empty account waits through restart, wakes on a manual refresh, and cancels without sending", async (t) => {
   const f = await routedDaemon(
@@ -285,6 +362,8 @@ test("an empty account waits through restart, wakes on a manual refresh, and can
   await f.until((s) => s.runs[3]?.status === "waiting_quota");
   f.balance(4);
   await f.api("quota");
+  await f.until((s) => s.runs[3]?.status === "completed");
+  await f.until((s) => s.runs[4]?.status === "completed");
   await f.until((s) => s.runs[2].status === "completed");
   assert.equal(f.jobs(), "fixture/one develop\nfixture/two-more verify\n");
 });

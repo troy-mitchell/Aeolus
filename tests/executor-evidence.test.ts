@@ -22,6 +22,7 @@ test("the Pi adapter distinguishes service, model, account and temporary failure
   );
   assert.equal(classify(404, '404: {"type":"model_not_found"}'), "model");
   assert.equal(classify(503, "503: not-json"), "platform");
+  assert.equal(classify(503, "503: {}"), "platform");
   assert.equal(classify(200, "", "model_error"), "model");
   assert.equal(
     classify(undefined, "Connection error.: ETIMEDOUT: test"),
@@ -76,6 +77,8 @@ test("only a definitive initial refusal without tools or a stream can permit ano
     assert(signal([[http, { status }]])?.rejected);
   for (const status of [500, 502, 504])
     assert.equal(signal([[http, { status }]])?.rejected, false);
+  for (const status of [400, 404])
+    assert.equal(signal([[http, { status }]]), undefined);
   for (const event of [
     "tool_call",
     "tool_execution_start",
@@ -117,11 +120,24 @@ test("untrusted or partial evidence files never supply an observation", () => {
   const file = join(dir, "bad");
   assert.equal(observation(file), undefined);
   assert.equal(observation(dir), undefined);
+  writeFileSync(file, '{"kind":');
+  assert.equal(observation(file), undefined);
+  const row = JSON.stringify({ kind: "model", rejected: true });
+  writeFileSync(file, row.padEnd(512));
+  assert.equal(observation(file)?.kind, "model");
+  for (const size of [513, 4096]) {
+    writeFileSync(file, row.padEnd(size));
+    assert.equal(observation(file), undefined);
+  }
   for (const data of [
     "x".repeat(513),
     null,
     { kind: "fake" },
     { kind: "success", rejected: "wrong" },
+    { kind: "success", rejected: true },
+    { kind: "success", rejected: false, retryAt: 10 },
+    { kind: "model", rejected: true, extra: "unexpected" },
+    { kind: "quota", rejected: true, retryAt: Number.MAX_SAFE_INTEGER },
     { kind: "platform", rejected: true, retryAt: -1 },
   ]) {
     writeFileSync(file, JSON.stringify(data));

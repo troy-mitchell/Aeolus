@@ -68,11 +68,32 @@ const budget = z.discriminatedUnion("strategy", [
   }),
 ]);
 export type Budget = z.output<typeof budget>;
+const count = z.int().min(1).max(1000);
+const failures = z
+  .strictObject({
+    consecutive: count.default(3),
+    window: duration.prefault("2h"),
+    samples: count.default(10),
+    minimumSamples: count.default(5),
+    threshold: count.default(4),
+  })
+  .refine((f) => f.minimumSamples <= f.samples && f.threshold <= f.samples);
+const recovery = z.strictObject({
+  mode: z.enum(["task"]).default("task"),
+  consecutiveSuccesses: count.default(3),
+});
+const health = z.strictObject({
+  failures: failures.prefault({}),
+  cooldown: duration.prefault("10m"),
+  recovery: recovery.prefault({}),
+});
+export type HealthPolicy = z.output<typeof health>;
 const logicalModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,127}$/);
 const platform = z.strictObject({
   executor: z.string().min(1),
   account: key.optional(),
   budget: key.optional(),
+  health: health.prefault({}),
   models: z
     .record(logicalModel, z.string().min(1))
     .refine((m) => Object.keys(m).length > 0),
@@ -83,6 +104,12 @@ const priority = z
   .refine((v) => v.length === new Set(v).size);
 const route = z.strictObject({
   priority,
+  emergency: z
+    .strictObject({
+      when: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.unhealthy$/),
+      use: key,
+    })
+    .optional(),
   onUnavailable: z.enum(["wait", "ask"]).default("wait"),
 });
 export const routingSchema = z.strictObject({
@@ -141,6 +168,22 @@ export function configuration(
   for (const entry of Object.values(config.routes)) {
     if (entry.priority.some((id) => !Object.hasOwn(config.platforms, id)))
       throw Error("Unknown route platform");
+    if (entry.emergency) {
+      const { when, use } = entry.emergency;
+      const source = when.split(".")[0];
+      if (
+        use === source ||
+        !entry.priority.includes(use) ||
+        !entry.priority.includes(source)
+      )
+        throw Error(
+          "Emergency routing requires two distinct platforms in priority",
+        );
+      const id = config.platforms[use].budget;
+      const rule = id && config.budgets[id];
+      if (!rule || !("emergency" in rule) || !rule.emergency)
+        throw Error("Emergency routing needs a daily multiplier");
+    }
   }
   const names = Object.keys(config.routes);
   if (!config.defaultRoute && names.length === 1)

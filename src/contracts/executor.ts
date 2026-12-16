@@ -16,9 +16,23 @@ export type RoutedAssignment = {
 };
 export type ExecutorDecision = {
   route: string;
-  reason: "priority" | "alternate platform" | "fallback model" | "resume";
+  reason:
+    | "priority"
+    | "alternate platform"
+    | "fallback model"
+    | "resume"
+    | "emergency";
   budget?: string;
   reservation?: number;
+  emergency?: boolean;
+  trial?: boolean;
+};
+export type Admission = {
+  attempt: string;
+  platform: number;
+  model: number;
+  trial: boolean;
+  workspace?: string;
 };
 export type Launch = {
   command: string;

@@ -5,7 +5,7 @@ import {
   constants,
   fstatSync,
   openSync,
-  readFileSync,
+  readSync,
   writeFileSync,
 } from "node:fs";
 import type { ExecutorObservation } from "../../../contracts/executor.ts";
@@ -93,18 +93,37 @@ export function classify(
     return "platform";
 }
 
-export function observation(file: string): ExecutorObservation | undefined {
-  let fd: number | undefined;
+function readObservation(file: string) {
+  const fd = openSync(
+    file,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
   try {
-    fd = openSync(
-      file,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > 512) return;
-    const data = JSON.parse(readFileSync(fd, "utf8"));
+    if (!stat.isFile()) return;
+    // The file can change after stat. Bound the read itself and discard
+    // partial records, including a valid prefix followed by extra bytes.
+    const bytes = Buffer.alloc(513);
+    const length = readSync(fd, bytes, 0, bytes.length, 0);
+    if (length !== stat.size || length > 512) return;
+    return JSON.parse(
+      new TextDecoder("utf8", { fatal: true }).decode(
+        bytes.subarray(0, length),
+      ),
+    );
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function observation(file: string): ExecutorObservation | undefined {
+  try {
+    const data = readObservation(file);
     if (
       !data ||
+      Object.keys(data).some(
+        (k) => !["kind", "rejected", "retryAt"].includes(k),
+      ) ||
       ![
         "success",
         "platform",
@@ -114,15 +133,17 @@ export function observation(file: string): ExecutorObservation | undefined {
         "quota",
       ].includes(data.kind) ||
       typeof data.rejected !== "boolean" ||
+      (data.kind === "success" &&
+        (data.rejected || data.retryAt !== undefined)) ||
       (data.retryAt !== undefined &&
-        (!Number.isSafeInteger(data.retryAt) || data.retryAt <= 0))
+        (!Number.isSafeInteger(data.retryAt) ||
+          data.retryAt <= 0 ||
+          data.retryAt > 8640000000000000))
     )
       return;
     return { kind: data.kind, rejected: data.rejected, retryAt: data.retryAt };
   } catch {
     return;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
   }
 }
 

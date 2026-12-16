@@ -8,6 +8,7 @@ import { executors } from "../modules/executors/index.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
 import type { Quotas, Quota } from "../modules/quota/index.ts";
 import type { ExecutorRouting } from "../modules/executor-routing/index.ts";
+import type { Admission, ExecutorObservation } from "../contracts/executor.ts";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { existsSync, writeFileSync } from "node:fs";
@@ -36,6 +37,8 @@ type Attempt = {
   executor?: string;
   executorTarget?: Run["executorTarget"];
   executorDecision?: Run["executorDecision"];
+  admission?: Admission;
+  service?: ExecutorObservation;
   nativeSession?: string;
   offset?: number;
   request?: string;
@@ -391,12 +394,14 @@ export class Dispatcher {
       )
         return;
       const attempt = id();
+      let admission: Admission | undefined;
       if (r.executorRoute) {
         if (!this.collaboration || !this.routing)
           throw Error("Executor routing unavailable");
-        if (!this.routing.prepare(s, r, attempt)) return;
+        admission = this.routing.prepare(s, r, attempt);
+        if (!admission) return;
       }
-      return this.plan(r, s, attempt);
+      return this.plan(r, s, attempt, admission);
     });
     if (!launch) return;
     const { a, spec } = launch;
@@ -415,7 +420,7 @@ export class Dispatcher {
     worker.stdin.end(JSON.stringify(spec));
     worker.unref();
   }
-  private plan(r: Run, s: Subject, attempt: string) {
+  private plan(r: Run, s: Subject, attempt: string, admission?: Admission) {
     if (
       !this.catalog.has(s.adapter) ||
       (!r.parent && !this.architects.includes(s.adapter)) ||
@@ -460,6 +465,7 @@ export class Dispatcher {
       executor: r.executor,
       executorTarget: r.executorTarget,
       executorDecision: r.executorDecision,
+      admission,
     };
     let prompt = r.text;
     if (!r.parent) {
@@ -661,6 +667,23 @@ export class Dispatcher {
         settlePacket(this.db, r, a, status);
         if (status === "unknown" && !r.cancel) out.unconfirmed = true;
       } else this.db.put("attempts", a);
+      if (r.parent && r.executorTarget && a.admission && this.routing) {
+        const options = this.cfg.executors[r.executor!];
+        if (
+          options &&
+          !r.cancel &&
+          !out.unconfirmed &&
+          !out.issue &&
+          !unresolved
+        ) {
+          const evidence = executors.get(options).observe?.(path + ".service");
+          if (evidence && (evidence.kind === "success") === !out.error) {
+            a.service = evidence;
+            this.db.put("attempts", a);
+          }
+        }
+        if (this.routing.complete(s, r, a.admission, out, a.service)) return;
+      }
       if (out.usage && typeof out.usage === "object") {
         const totals: Record<string, number> = {
           ...(r.usage as Record<string, number>),

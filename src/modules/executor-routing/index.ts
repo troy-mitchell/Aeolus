@@ -7,10 +7,19 @@ import { wait, verify } from "./wait.ts";
 import { Accounts } from "./accounts.ts";
 import { Budgets } from "./budgets.ts";
 import type { RoutingConfig } from "./config.ts";
+import { HealthChecks } from "./health.ts";
+import { fingerprint } from "../recovery/workspace.ts";
+import type {
+  Admission,
+  ExecutorObservation,
+} from "../../contracts/executor.ts";
+import type { Outcome } from "../../contracts/architect.ts";
 
 export class ExecutorRouting {
   readonly accounts: Accounts;
   readonly budgets: Budgets;
+  readonly health: HealthChecks;
+  private reconcileAt = 0;
   private db: Store;
   private cfg: Config;
   private policy: RoutingConfig;
@@ -22,6 +31,7 @@ export class ExecutorRouting {
     this.revision = digest(config);
     this.accounts = new Accounts(db, cfg.dir, config.accounts);
     this.budgets = new Budgets(db, this.accounts, config.budgets);
+    this.health = new HealthChecks(db, config.platforms);
   }
   prepare(s: Subject, r: Run, attempt: string) {
     const assignment = r.executorRoute!;
@@ -30,15 +40,24 @@ export class ExecutorRouting {
         "Executor routing changed. Restart the daemon and review the assignment.",
       );
     const route = this.policy.routes[assignment.route];
-    const choice = candidates(this.policy, this.budgets, r)[0];
+    const choice = candidates(this.policy, this.budgets, r, this.health)[0];
     if (!choice) {
       if (route.onUnavailable === "ask")
         throw Error("No eligible executor for this assignment.");
+      const checks = route.priority.flatMap((platform) => {
+        const p = this.policy.platforms[platform];
+        return [
+          p.account ? this.accounts.view(p.account)!.next : undefined,
+          this.health.view({ platform }).next,
+          ...Object.values(p.models).map(
+            (modelId) => this.health.view({ platform, modelId }).next,
+          ),
+        ];
+      });
       const due = Math.min(
-        ...route.priority.map((id) => {
-          const name = this.policy.platforms[id].account;
-          return name ? this.accounts.view(name)!.next : Infinity;
-        }),
+        ...checks.filter(
+          (time): time is number => time !== undefined && time > Date.now(),
+        ),
       );
       wait(
         this.db,
@@ -46,7 +65,7 @@ export class ExecutorRouting {
         r,
         Number.isFinite(due) && due > Date.now() ? due : undefined,
       );
-      return false;
+      return;
     }
     verify(this.db, s, r);
     const { executor, reason, budget, ...target } = choice;
@@ -62,13 +81,68 @@ export class ExecutorRouting {
     r.executorBinding = binding;
     if (!r.executorResume)
       r.executorSession = executors.get(options).resumable ? id() : undefined;
-    if (budget) this.budgets.reserve(budget.id, r.id, attempt);
+    const admission = this.health.begin(target, r.id, attempt);
+    if (!r.executorResume) admission.workspace = fingerprint(s);
+    if (budget)
+      this.budgets.reserve(budget.id, r.id, attempt, budget.emergency);
     r.executorDecision = {
       reason,
       route: assignment.route,
       budget: budget?.id,
       reservation: budget?.reservation,
+      emergency: budget?.emergency,
+      trial: admission.trial,
     };
+    return admission;
+  }
+  complete(
+    s: Subject,
+    r: Run,
+    admission: Admission,
+    out: Outcome,
+    evidence: ExecutorObservation | undefined,
+  ) {
+    if (
+      r.executorRoute?.revision !== this.revision ||
+      admission.attempt !== r.attempt
+    )
+      return false;
+    const target = r.executorTarget!;
+    if (r.cancel || out.unconfirmed || out.issue) evidence = undefined;
+    this.health.finish(target, admission, evidence);
+    if (
+      !evidence?.rejected ||
+      !out.error ||
+      out.result ||
+      r.executorResume ||
+      r.status !== "running" ||
+      !admission.workspace ||
+      fingerprint(s) !== admission.workspace
+    )
+      return false;
+    r.executorDeclines = [
+      ...(r.executorDeclines ?? []),
+      { platform: target.platform, modelId: target.modelId },
+    ];
+    if (!candidates(this.policy, this.budgets, r, this.health).length)
+      return false;
+    r.executorTarget = undefined;
+    r.executorDecision = undefined;
+    r.executor = undefined;
+    r.executorSession = undefined;
+    r.executorBinding = undefined;
+    r.attempt = undefined;
+    r.status = "queued";
+    r.quotaWait = { workspace: admission.workspace, since: Date.now() };
+    r.progress = undefined;
+    this.db.put("runs", r);
+    this.db.entry(
+      s.id,
+      "Delegation",
+      "Executor declined before work started. Trying another eligible target.",
+      r.id,
+    );
+    this.db.event("delegation.reselect", r.id);
     return true;
   }
   usage() {
@@ -80,6 +154,10 @@ export class ExecutorRouting {
   tick() {
     this.accounts.tick();
     this.budgets.tick();
+    if (Date.now() >= this.reconcileAt) {
+      this.reconcileAt = Date.now() + 1000;
+      this.health.reconcile();
+    }
   }
   stop() {
     this.accounts.stop();

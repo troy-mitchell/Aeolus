@@ -105,6 +105,7 @@ export type Run = {
   executorTarget?: ExecutorTarget;
   executorRoute?: RoutedAssignment;
   executorDecision?: ExecutorDecision;
+  executorDeclines?: { platform: string; modelId: string }[];
   executorSession?: string;
   executorResume?: boolean;
   executorBinding?: string;

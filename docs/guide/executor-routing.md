@@ -186,3 +186,59 @@ the parent asks for review. With `ask` it asks immediately. Cancel with
 model and reason. The daemon records the selection with its attempt.
 Restart after changing routes or platforms. A pending request that no
 longer matches the loaded policy requires review.
+
+## Recover from service failures
+
+Each platform and each native model on that platform has a separate
+health record. Add `health` under the affected platform. These are the
+defaults.
+
+```yaml
+health:
+  failures:
+    consecutive: 3
+    window: 2h
+    samples: 10
+    minimumSamples: 5
+    threshold: 4
+  cooldown: 10m
+  recovery:
+    mode: task
+    consecutiveSuccesses: 3
+```
+
+Three consecutive failures or four failures in the most recent ten
+observations within two hours open the circuit. The second test needs
+at least five observations. Aliases of the same native model on the same
+platform share evidence. A platform outage prevents normal use of all
+its models. A model outage affects that model alone.
+
+Under `task`, the first eligible real job after cooldown tests the affected
+source. One trial can run at a time. Three consecutive successes restore
+normal use. A service failure restarts cooldown. This mode sends no
+synthetic requests. An idle service can remain in recovery until needed.
+
+Add this field under `routes.development` to use the multiplier on the
+primary budget while the secondary platform or matching model is unhealthy.
+
+```yaml
+emergency:
+  when: secondary.unhealthy
+  use: primary
+```
+
+Normal candidates for a model come first, then emergency capacity for
+that model, then the next explicitly listed fallback. Recovery removes
+the extra capacity for future starts. Running work stays where it began.
+
+Native service errors and explicit model errors contribute separate
+evidence. Rate limits honor `Retry-After` or pause for one minute. An
+authentication or quota refusal pauses the platform for cooldown unless
+the service gives a retry time. None of these account restrictions,
+script errors, cancellations or application failures qualify as outages.
+
+A new task can try another eligible target after a definitive initial
+refusal before tools or response content. The workspace must still match.
+Each platform and native model pair can be refused only once per job.
+Revisions, connection loss, possible effects and ambiguous results require
+review. A pause or failure never rolls back project changes.
