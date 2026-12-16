@@ -7,7 +7,7 @@ and behavior check, not a subscription call.
 
 | Level | Evidence | Starting point |
 | --- | --- | --- |
-| L1 Unit | Validation, parsing, normalization, pure transitions | `node --test tests/models.test.ts tests/core.test.ts` |
+| L1 Unit | Validation, parsing, normalization, pure transitions | `node --test tests/models.test.ts tests/core.test.ts tests/profiles.test.ts` |
 | L2 Integration | Daemon, SQLite, module graph, local transport | `node --test tests/daemon.test.ts tests/modules.test.ts` |
 | L3 Fault injection | Cancellation, lost input, broken pipes, races, restart | `node --test tests/faults.test.ts tests/lifecycle.test.ts tests/native.test.ts` |
 | L4 Terminal and native clients | Built terminal, real keys, pane navigation, actual CLI with loopback responses | [Terminal](../PROBES.md#terminal) and [MCP](../PROBES.md#native-mcp-delegation) |
@@ -36,6 +36,21 @@ The local fixtures exercise both architects and a real stdio MCP process.
 Run the [native probes](../PROBES.md#continuity-observations) separately
 when client versions change. The PTY script also exercises a wait,
 a retained draft and cancellation.
+
+## Console skills
+
+Run `node --test tests/profiles.test.ts tests/console-skills.test.ts tests/stage-daemon.test.ts tests/fast-opt-in.test.ts`.
+Inspect request counts, tool lists and the message delivered to the worker.
+Validate profile removal between exchanges and parallel selections.
+
+## Project profiles
+
+Run `node --test tests/work-profiles.test.ts tests/codex-profiles.test.ts tests/pi-profiles.test.ts tests/native.test.ts tests/mcp.test.ts tests/removal.test.ts`.
+Check the emitted native arguments, per-attempt cleanup, private work
+resources and unchanged subject input. Exercise the [installed clients](../PROBES.md#project-profiles)
+separately from the fixtures. Use the [delegation probes](../PROBES.md#native-mcp-delegation)
+to check both paths into Pi. Run the Pi mount check on a Linux host with
+Bubblewrap temporary overlays if the CI environment skips it.
 
 ## Subject retrieval
 

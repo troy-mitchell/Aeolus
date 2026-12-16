@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { displayTitle } from "../contracts/work.ts";
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { markRead, publish, withdraw } from "../core/inbox.ts";
+import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
 import type { Quotas, Quota } from "../modules/quota/index.ts";
@@ -36,6 +38,7 @@ type Attempt = {
   packet?: Sessions.Packet;
   generation?: string;
   resume?: boolean;
+  workRevision?: string;
   pid?: number;
   birth?: string;
   started: number;
@@ -408,7 +411,11 @@ export class Dispatcher {
       executors.binding(r.executor!, options!, home) !== r.executorBinding
     )
       throw Error("Executor configuration changed");
-    const executor = adapter?.launch(options!, r, home);
+    const work =
+      !r.parent || adapter?.workProfile
+        ? workProfile(this.cfg.dir, s.cwd, s.key)
+        : undefined;
+    const executor = adapter?.launch(options!, r, home, work);
     const instructions = r.parent
       ? undefined
       : this.collaboration?.prepare(r, this.cfg);
@@ -438,11 +445,15 @@ export class Dispatcher {
       this.db.put("subjects", s);
       r.generation = a.generation = s.generation;
       a.resume = s.resume;
+      const guidance =
+        client.instructions?.(instructions, delegation, work) ??
+        instructions ??
+        "";
+      // An older binding has no revision even if the user has no work file.
+      a.workRevision = createHash("sha256").update(guidance).digest("hex");
       const budget =
         (this.cfg.contextWindow ?? 64000) * 0.85 -
-        this.sessions.projected(
-          client.instructions?.(instructions, delegation) ?? instructions ?? "",
-        );
+        this.sessions.projected(guidance);
       const prepared = this.sessions.prepare(this.db, s, r, a.id, budget);
       a.packet = prepared.packet;
       a.request = prepared.source;
@@ -454,6 +465,11 @@ export class Dispatcher {
         : undefined;
     const spec: Spec = {
       commandId: a.id,
+      work: r.parent ? undefined : work,
+      refreshWork: !!(
+        a.resume &&
+        (s.firstResume || s.workRevision !== a.workRevision)
+      ),
       tool:
         evidence || (instructions && r.policy)
           ? {
@@ -652,6 +668,7 @@ export class Dispatcher {
       }
       if (a.generation && confirmed) {
         s.firstResume = undefined;
+        s.workRevision = a.workRevision;
         if (out.nativeSession) r.session = s.session = out.nativeSession;
         s.resume = true;
         s.seed = undefined;

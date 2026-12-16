@@ -87,6 +87,33 @@ follow-up uses `--resume`. The adapter can supply a model and append system
 instructions for the current run. It uses `--permission-mode bypassPermissions`.
 Run only in a trusted environment.
 
+The dispatcher resolves the [work profile](02-capability-hub.md#agent-profiles)
+on each project launch and counts its instructions against the outgoing
+context limit. Both architects receive the same preferences independently
+of delegation. A personal preference alone never enables delegation.
+
+Private launch input uses read-only descriptors numbered from 3. The
+launcher unlinks each empty file before writing and closes its descriptors
+even when spawning fails. Claude reads its combined prompt through
+`--append-system-prompt-file`. This keeps preferences and assignments out
+of the process arguments and avoids the per-argument size limit.
+
+Claude uses `--setting-sources project,local`, excludes instruction files
+above the workspace root, and requests both native instruction formats.
+It rebuilds its system prompt on resume. Strict MCP loading confines MCP
+registrations to the work file and the current internal tool. A native
+Read hook records revision hashes for applicable nested rule files.
+Below the working directory, Claude can load the rules on a regular
+file read. In sibling subtrees, count only a read of the rule itself.
+Before Write, Edit or NotebookEdit, a missing or changed revision requests
+a Read first. Compaction resets this evidence and worker completion removes
+it. An interrupted worker's hashes follow subject cleanup. This check
+supplements native file discovery and does not mediate shell commands.
+
+An idle Claude quota request uses a control-only client in safe and
+restricted mode with no tools, slash commands, MCP registrations or
+session persistence. A usage check must not trigger personal startup hooks.
+
 ## Codex CLI
 
 The `codex` adapter uses `codex app-server` over stdio. It opens or resumes
@@ -96,6 +123,25 @@ the expected turn ID. A matching steer response acknowledges acceptance.
 The adapter also checks the user message ID before reporting completion.
 An ambiguous delivery requires review. Only final agent messages can
 ask a question. Delegation uses the MCP tool.
+
+When a native user profile has personal resources, Bubblewrap masks
+them in a process-local view. The worker passes filtered TOML and
+replacement files over private descriptors. Login and session files
+retain their native paths. No persistent profile is generated.
+Preserve provider selection, account routing, project trust and hook
+approval state. Never approve a project hook on behalf of the user.
+
+Register work skills with `skills/extraRoots/set` before thread creation
+or resume. Work MCP servers travel in thread configuration alongside
+any internal tool. A resumed thread retains its previous developer
+instructions. On adoption, the first resume of an older binding or a
+change to current guidance, wait for `thread/inject_items` to acknowledge
+the current instructions before starting a turn. A rejected update
+cannot send project input. Track a
+SHA-256 revision of the complete guidance on the attempt and promote it
+only on confirmed input. The optional revision follows each native binding.
+An older binding receives the current guidance once, even with no personal
+preferences. No schema migration is required.
 
 The CLI owns the thread ID. A mismatched resume fails before submission.
 Changed delegation rules rotate the thread at the next run boundary.

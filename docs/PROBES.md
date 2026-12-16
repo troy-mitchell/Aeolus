@@ -137,10 +137,14 @@ requires tmux. Rebuild the debug binary before running them.
 
 ## Native MCP delegation
 
-Install Claude Code or Codex CLI and Pi Coding Agent. The probes below
+Install Claude Code or Codex CLI, Pi Coding Agent and Bubblewrap with
+user namespaces and temporary overlays. The probes below
 start the actual CLIs with temporary homes and loopback responses. They
 verify MCP job IDs, a revision in the same private Pi session, workspace
-release and two reviews. No console model is called.
+release and two reviews. Check the shared MCP service alongside the
+architect's private delegation tool, Pi's project extension and skill
+selection, and a nested write before and after the required read.
+No console model is called.
 
 ```sh
 node probes/delegation.ts claude
@@ -156,6 +160,27 @@ models or copy existing sessions. Pi edits a disposable project and
 writes regression tests. The architect model remains on loopback.
 The probe runs independent checks on the changes and verifies a marker
 from the original session. These probes are outside the default test suite.
+
+## Project profiles
+
+Run `node probes/profiles.ts claude` with Claude Code 2.1.310 and
+`node probes/profiles.ts codex` with Codex CLI 0.177.3 and Bubblewrap.
+The Codex probe checks the native thread after an edit, an unchanged
+turn and removal of the work preferences. Each probe uses
+a disposable home, a synthetic project and loopback model responses.
+The initial idle usage check must start no model calls, startup hooks or
+MCP processes. A signed-out client can report unknown availability.
+Check personal and sibling exclusions, shared skills, shared MCP and
+changed preferences on resume. The Claude probe also checks project and
+local hooks and direct writes before and after a nested Read. The Codex
+probe leaves native hook approval to the user. Both remove the shared
+MCP file and verify the next attempt leaves the old server stopped.
+
+Append `--nested` to each command to start in a subdirectory of a Git
+checkout. Verify the root and subdirectory instructions on the same
+request. The Claude probe attempts a write in a sibling subtree. A
+regular file read there must leave the write blocked until the actual
+instruction files have been read.
 
 ## Native CLI compatibility
 

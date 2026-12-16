@@ -65,11 +65,12 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
     dir + "/state/instructions/" + a.runId + "/delegation.md",
     "utf8",
   );
-  assert(data.every((c) => c.args.join(" ").includes(rules)));
+  assert(data.every((c) => c.system.includes(rules)));
+  assert(data.every((c) => !c.args.join(" ").includes(rules)));
   assert.equal(new Set(data.map((c) => c.session_id)).size, 1);
   await api("subjects/" + a.subjectId + "/send", { text: "next" });
   await until((s) => s.runs[3].status === "completed");
-  assert(!calls(cwd)[3].args.join(" ").includes(rules));
+  assert(!calls(cwd)[3].system.includes(rules));
   assert.equal(calls(cwd)[3].session_id, data[0].session_id);
   assert(!calls(cwd)[3].input.includes("while away"));
 });

@@ -1,3 +1,5 @@
+import type { WorkProfile } from "../../contracts/profile.ts";
+import { workInstructions } from "../profiles/index.ts";
 import { parseQuestion } from "../../contracts/question.ts";
 import { summaryLimit, type Outcome } from "../../contracts/architect.ts";
 
@@ -10,8 +12,13 @@ const protocol = [
   "If the user requests delegation and no assignment fits, ask for clarification. Otherwise, answer directly.",
 ].join("\n");
 // Optional answer formats do not invalidate older native sessions.
-export function rules(instructions?: string, delegation = true) {
+export function rules(
+  instructions?: string,
+  delegation = true,
+  work?: WorkProfile,
+) {
   return (
+    (work ? workInstructions(work) + "\n\n" : "") +
     compatibilityRules(instructions, delegation) +
     '\nFor a choice, use {"question":"Which targets?","choices":["First","Second"],"multiple":true,"custom":true}. Use 2–12 distinct short choices. Omit multiple for single selection and custom to restrict answers to the listed choices.'
   );

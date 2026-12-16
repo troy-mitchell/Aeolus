@@ -42,14 +42,15 @@ export const claude: ModelProvider = {
         model,
         "--max-turns",
         "1",
-        "--system-prompt",
-        system,
+        "--system-prompt-file",
+        "/proc/self/fd/3",
         "--output-format",
         "json",
         "-p",
       ],
       request.signal,
       {
+        files: [system],
         start: input,
         receive(line) {
           const result = parse(line);

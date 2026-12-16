@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import { test, after } from "node:test";
+import { spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { parse } from "smol-toml";
+import { architect, type Spec } from "../src/modules/architects/index.ts";
+import {
+  codexLaunch,
+  threadConfig,
+} from "../src/modules/architects/codex/profile.ts";
+import { workProfile } from "../src/modules/profiles/index.ts";
+import { runWorker } from "../src/control/worker.ts";
+const root = mkdtempSync("/tmp/aeolus-codex-profile-");
+after(() => rmSync(root, { force: true, recursive: true }));
+process.env.HOME = root;
+process.env.CODEX_HOME = join(root, ".codex");
+function put(file: string, contents: string) {
+  const path = join(root, file);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, contents, { mode: 0o700 });
+  return path;
+}
+const work = join(root, "work");
+put("work/AGENTS.md", "Worker preferences.");
+put("work/skills/example/SKILL.md", "Private body");
+const mcp = put(
+  "work/mcp.json",
+  JSON.stringify({
+    mcpServers: {
+      docs: {
+        type: "http",
+        url: "https://example.org/mcp",
+        headers: { Authorization: "private-value" },
+      },
+      system: {
+        command: "service",
+        args: ["stdio"],
+        env: { KEY: "private-value" },
+      },
+    },
+  }),
+);
+const spec: Spec = {
+  adapter: "codex",
+  prompt: "Original message.",
+  resume: true,
+  session: crypto.randomUUID(),
+  work: workProfile(root, root, root),
+  refreshWork: true,
+  timeoutMs: 5000,
+  commandId: crypto.randomUUID(),
+  tool: { categories: ["code"], jobId: "example", file: "fixture" },
+};
+function rpc(spec: Spec) {
+  const cli = architect(spec);
+  const sent: any[] = [];
+  const events: any[] = [];
+  cli.bind!(
+    (data) =>
+      sent.push(
+        ...data
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line)),
+      ),
+    (e) => events.push(e),
+  );
+  const send = (id: string, result?: object, error?: object) =>
+    cli.read(JSON.stringify({ id, result, error }));
+  cli.input(spec.commandId, spec.prompt);
+  send("init", {});
+  return { send, sent, events, cli };
+}
+
+test("Codex attaches work roots before resume and acknowledges preference changes before input", () => {
+  const { send, sent, cli } = rpc(spec);
+  assert.equal(sent.at(-1).method, "skills/extraRoots/set");
+  assert.deepEqual(sent.at(-1).params.extraRoots, [join(work, "skills")]);
+  assert.doesNotMatch(cli.args.join(" "), /private-value|Private body/);
+  send("skills", {});
+  const thread = sent.at(-1);
+  assert.equal(thread.method, "thread/resume");
+  const servers = thread.params.config.mcp_servers;
+  assert.deepEqual(servers.docs, {
+    url: "https://example.org/mcp",
+    http_headers: { Authorization: "private-value" },
+  });
+  assert.equal(servers.system.env.KEY, "private-value");
+  assert.equal(servers.aeolus.required, true);
+  assert.match(thread.params.developerInstructions, /Worker preferences/);
+  send("thread", { thread: { id: spec.session } });
+  assert.equal(sent.at(-1).method, "thread/inject_items");
+  assert.match(
+    sent.at(-1).params.items[0].content[0].text,
+    /Worker preferences/,
+  );
+  assert.equal(cli.input("early", "test"), "");
+  send("preferences", {});
+  assert.equal(sent.at(-1).method, "turn/start");
+  assert.equal(sent.at(-1).params.input[0].text, spec.prompt);
+  send("preferences", {});
+  assert.equal(sent.filter((v) => v.method === "turn/start").length, 1);
+});
+test("removed preferences have an explicit reset and unchanged ones cost no extra message", () => {
+  const work = {
+    ...spec.work!,
+    instructions: undefined,
+    skills: undefined,
+    mcp: undefined,
+  };
+  for (const refreshWork of [true, false]) {
+    const { send, sent } = rpc({ ...spec, work, refreshWork });
+    send("thread", { thread: { id: spec.session } });
+    if (refreshWork)
+      assert.match(
+        sent.at(-1).params.items[0].content[0].text,
+        /Clear previous/,
+      );
+    else assert.equal(sent.at(-1).method, "turn/start");
+  }
+  assert(!threadConfig({ ...spec, tool: undefined })!.mcp_servers.aeolus);
+});
+test("a rejected skill, thread or preference setup never sends project input or echoes its data", () => {
+  for (const phase of ["skills", "thread", "preferences"]) {
+    const { send, sent, events } = rpc(spec);
+    if (phase !== "skills") send("skills", {});
+    if (phase === "preferences")
+      send("thread", { thread: { id: spec.session } });
+    const result = send(phase, undefined, { message: "private-value" });
+    assert(result?.type === "reply" && result.outcome.error);
+    assert.doesNotMatch(result.outcome.error, /private-value/);
+    assert(!sent.some((v) => v.method === "turn/start"));
+    assert(events.some((e) => e.state === "rejected"));
+  }
+});
+
+const config =
+  'model_provider="testing"\ndeveloper_instructions="Personal instruction"\n[model_providers.testing]\nname="Fixture"\n[projects."/trusted"]\ntrust_level="trusted"\n[hooks.state.example]\nenabled=false\n[mcp_servers.personal]\ncommand="Personal server"\n';
+test("the personal Codex view preserves login, provider and project trust without inherited tools", () => {
+  const launch = () => codexLaunch(["app-server"]);
+  assert.equal(launch().bin, "codex");
+  put(".codex/config.toml", config);
+  put(".codex/hooks.json", "Personal hook");
+  put(".codex/AGENTS.md", "Personal instruction");
+  put(".codex/AGENTS.override.md", "Personal instruction");
+  put(".agents/skills/a/SKILL.md", "Personal routine");
+  put(".codex/skills/b/SKILL.md", "Personal routine");
+  const data = launch();
+  assert.equal(data.bin, "/usr/bin/bwrap");
+  assert.equal(data.files?.length, 4);
+  assert(data.args.includes(join(root, ".agents/skills")));
+  assert.doesNotMatch(JSON.stringify(data), /Personal/);
+  assert.deepEqual(JSON.parse(JSON.stringify(parse(data.files![0]))), {
+    model_provider: "testing",
+    model_providers: { testing: { name: "Fixture" } },
+    projects: { "/trusted": { trust_level: "trusted" } },
+    hooks: { state: { example: { enabled: false } } },
+  });
+  assert.equal(readFileSync(join(root, ".codex/config.toml"), "utf8"), config);
+  assert(!existsSync(join(root, ".codex/plugins")));
+  const bad = join(root, "invalid");
+  put("invalid/config.toml", "Private syntax error!");
+  assert.throws(
+    () => codexLaunch([], root, bad),
+    /Cannot isolate Codex settings/,
+  );
+  rmSync(join(bad, "config.toml"));
+  symlinkSync(mcp, join(bad, "config.toml"));
+  assert.throws(() => codexLaunch([], root, bad), /Unsupported personal/);
+});
+const available =
+  spawnSync("/usr/bin/bwrap", ["--dev-bind", "/", "/", "--", "/bin/true"])
+    .status === 0;
+test(
+  "the worker feeds private files to the mount namespace without changing native session storage",
+  { skip: available ? false : "Requires Bubblewrap with user namespaces" },
+  async (t) => {
+    const path = process.env.PATH;
+    t.after(() => {
+      process.env.PATH = path;
+    });
+    process.env.PATH = root + ":" + path;
+    put(".codex/config.toml", config);
+    put(".codex/hooks.json", "Personal hook");
+    put(".agents/skills/a/SKILL.md", "Personal routine");
+    put(
+      "codex",
+      `#!/usr/bin/env node
+const fs=require("node:fs"), base=process.env.HOME;
+const send=v=>console.log(JSON.stringify(v));
+if (fs.readFileSync(base+"/.codex/config.toml","utf8").includes("Personal") ||
+    fs.readFileSync(base+"/.codex/hooks.json","utf8").includes("Personal") ||
+    fs.readdirSync(base+"/.agents/skills").length)throw Error("inherited personal configuration");
+fs.writeFileSync(base+"/.codex/retained","yes");
+require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+ const {id}=JSON.parse(line);
+ if (id==="init")send({id,result:{}});
+ if (id==="skills")send({id,error:{message:"Intentional stop"}});
+});`,
+    );
+    const base = join(root, "attempt");
+    await runWorker(base, spec);
+    const outcome = JSON.parse(readFileSync(base + ".done", "utf8"));
+    assert.match(outcome.error, /rejected the work profile/);
+    assert.equal(readFileSync(join(root, ".codex/retained"), "utf8"), "yes");
+    assert.equal(
+      readFileSync(join(root, ".codex/config.toml"), "utf8"),
+      config,
+    );
+    assert.equal(
+      readFileSync(join(root, ".codex/hooks.json"), "utf8"),
+      "Personal hook",
+    );
+    assert.equal(
+      readFileSync(join(root, ".agents/skills/a/SKILL.md"), "utf8"),
+      "Personal routine",
+    );
+  },
+);

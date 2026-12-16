@@ -41,6 +41,7 @@ test("bindings survive restart, isolate usage and stop at the first unseen posit
     through: 0,
     turns: 82,
     nativeUsage: { input_tokens: 55 },
+    workRevision: "first-profile",
     context: 99000,
     resume: true,
     model: "original",
@@ -73,6 +74,8 @@ test("bindings survive restart, isolate usage and stop at the first unseen posit
   select(db, s, "second", null);
   assert.equal(s.through, 0);
   assert.equal(s.nativeUsage, undefined);
+  assert.equal(s.workRevision, undefined);
+  s.workRevision = "second-profile";
   assert.equal(s.context, undefined);
   const second = s.generation;
   s.resume = true;
@@ -86,6 +89,7 @@ test("bindings survive restart, isolate usage and stop at the first unseen posit
     assert.equal(reopened.session, "C1");
     assert.equal(reopened.generation, "c");
     assert.equal(reopened.model, "original");
+    assert.equal(reopened.workRevision, "first-profile");
     assert.equal(reopened.through, 1);
     assert.deepEqual(reopened.nativeUsage, { input_tokens: 55 });
     advance(db, reopened, 2);
@@ -100,6 +104,7 @@ test("bindings survive restart, isolate usage and stop at the first unseen posit
     select(db, reopened, "second", null);
     assert.notEqual(reopened.generation, second);
     assert.notEqual(reopened.session, "X1");
+    assert.equal(reopened.workRevision, undefined);
     assert.equal(reopened.resume, false);
     assert.equal(reopened.through, 0);
     assert.equal(
@@ -148,6 +153,53 @@ test("late attempts and receipts for a retired generation cannot change the curr
   } finally {
     close(db);
   }
+});
+
+test("a legacy Codex binding receives the current guidance once even without personal preferences", async (t) => {
+  const { follow, until, dir, cwd, api, close, restart } = await setup({
+    architect: { adapter: "codex" },
+    modules: { quota: { enabled: false } },
+  });
+  t.after(close);
+  writeFileSync(
+    dir + "/codex",
+    "#!/usr/bin/env node\n" + readFileSync("tests/fixtures/codex.cjs", "utf8"),
+    { mode: 0o700 },
+  );
+  const { subjectId } = await follow("First");
+  const initial = await until((s) => s.runs[0].status === "completed");
+  const db = new DatabaseSync(dir + "/state/state.sqlite");
+  try {
+    db.prepare(
+      "UPDATE subjects SET body=json_remove(body,'$.workRevision') WHERE id=?",
+    ).run(subjectId);
+  } finally {
+    db.close();
+  }
+  await restart();
+  for (const text of ["Next", "Again"]) {
+    const { runId } = await api("subjects/" + subjectId + "/send", { text });
+    const snapshot = await until((s) =>
+      s.runs.some((r: Run) => r.id === runId && r.status === "completed"),
+    );
+    assert.equal(snapshot.subjects[0].session, initial.subjects[0].session);
+  }
+  const calls = readFileSync(cwd + "/codex-calls", "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line).method);
+  assert.deepEqual(calls, [
+    "thread/start",
+    "thread/resume",
+    "thread/inject_items",
+    "thread/resume",
+  ]);
+  assert.equal(
+    readFileSync(cwd + "/codex-inputs", "utf8")
+      .trim()
+      .split("\n").length,
+    3,
+  );
 });
 
 test("a long session survives large past usage and a confirmed missing session is replaced once", async (t) => {

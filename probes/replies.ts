@@ -18,7 +18,7 @@ export function reply(
   b: any,
   index: number,
   text: string,
-  call?: { name: string; args: object },
+  call?: { name: string; args: object; native?: boolean },
 ) {
   if (adapter === "claude") {
     const usage = { input_tokens: 20, output_tokens: 10 };
@@ -43,7 +43,7 @@ export function reply(
           content_block: call
             ? {
                 type: "tool_use",
-                name: "mcp__aeolus__" + call.name,
+                name: call.native ? call.name : "mcp__aeolus__" + call.name,
                 id: "toolu_" + index,
                 input: {},
               }

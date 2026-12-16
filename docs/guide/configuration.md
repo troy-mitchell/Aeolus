@@ -9,9 +9,10 @@ Install one or both native CLIs and authenticate each one you enable.
 | Continue an existing subject directly | The architect CLI associated with that subject |
 | Delegate work to Pi or a command | An executor alias and [delegation rules](delegation.md) |
 
-The development build supports a Chat Completions endpoint or a
-[sandboxed local CLI](#use-a-local-cli-for-fast-inference). The released
-v0.1.1 build supports the endpoint only.
+The console supports a Chat Completions endpoint or a
+[sandboxed local CLI](#use-a-local-cli-for-fast-inference).
+Use [agent profiles](profiles.md) beside `config.json` to separate
+console preferences from shared project instructions, skills and MCP servers.
 
 ## Configure the architect
 

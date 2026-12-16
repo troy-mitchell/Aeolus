@@ -1,3 +1,4 @@
+import type { WorkProfile } from "./profile.ts";
 import type { SessionAccess } from "./session.ts";
 import type { Form } from "./question.ts";
 import type { Observation } from "./work.ts";
@@ -13,6 +14,10 @@ export type DelegationTool = {
   jobId: string;
 };
 export type Spec = {
+  work?: WorkProfile;
+  refreshWork?: boolean;
+  // Attempt-local prefix available to the detached worker only.
+  state?: string;
   tool?: DelegationTool;
   adapter: string;
   trackQuota?: boolean;
@@ -66,9 +71,12 @@ export type Update =
 export interface Invocation {
   bin: string;
   args: string[];
+  // Private launch data sent on file descriptors 3 and up, in order.
+  files?: string[];
   bind?(write: (frame: string) => void, emit: (update: Update) => void): void;
   input(id: string, prompt: string): string;
   read(line: string): Update | undefined;
+  dispose?(): void;
   cancel: NodeJS.Signals;
 }
 
@@ -76,7 +84,11 @@ export interface ArchitectAdapter {
   id: string;
   capabilities: { liveAppend: boolean; resume: boolean };
   sessionKey?(instructions?: string, delegation?: boolean): string;
-  instructions?(instructions?: string, delegation?: boolean): string;
+  instructions?(
+    instructions?: string,
+    delegation?: boolean,
+    work?: WorkProfile,
+  ): string;
   open(spec: Spec): Invocation;
 }
 

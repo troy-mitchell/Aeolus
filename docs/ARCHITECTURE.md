@@ -39,7 +39,11 @@ The endpoint provider uses Pi Agent Core in memory. Native providers
 launch an [isolated CLI](specs/10-model-providers.md#native-provider-requirements)
 per inference. The console has one durable history in `state.sqlite`.
 Architects retain their own project sessions. Pi executors use
-[private profiles](guide/delegation.md#use-pi-coding-agent).
+[private model and session settings](guide/delegation.md#use-pi-coding-agent).
+The [console profile](guide/profiles.md#console) supplies routing preferences
+and text skills for a single exchange. Architects and Pi executors resolve
+the same [work profile](guide/profiles.md#project-work) per launch. Each
+native client owns project discovery and skill loading.
 
 ## Startup and shutdown
 
@@ -116,6 +120,7 @@ a run can wait for quota without holding a workspace.
 | `src/modules/quota`, `src/modules/handoff` | Usage observations and verified transfers | [Quota handoff](specs/06-execution-policy.md#quota-handoff) |
 | `src/core`, `src/control` | Storage, ownership, and scheduling | [Runtime and control](specs/01-runtime-and-control.md) |
 | `src/core/config.ts`, `src/core/models.ts` | Settings and credential lookup | [Configuration](specs/02-capability-hub.md) |
+| `src/modules/profiles` | Scoped instructions, skill discovery and work MCP validation | [Agent profiles](specs/02-capability-hub.md#agent-profiles) |
 | `src/modules/models` | Inference lifecycle, endpoint and sandboxed clients | [Model service](specs/10-model-providers.md) |
 | `src/modules/topics` | Subject memory, local vectors and term ranking | [Retrieval](specs/13-subject-retrieval.md) |
 | `src/modules/mainstage` | Console context, routing, validation, and history | [Main console](specs/03-mainstage.md) |
@@ -140,6 +145,11 @@ untrusted input. Workspace coordination cannot contain a malicious tool.
 | --- | --- |
 | Claude Code | `--permission-mode bypassPermissions` |
 | Codex CLI | `sandbox: "danger-full-access"` and `approvalPolicy: "never"` |
+
+The [work profile](guide/profiles.md#project-work) supplies common preferences,
+skills and MCP servers. Client-specific filtering removes personal tool
+registrations from new launches. It does not erase history, block explicit
+file reads or override managed policy. Repository hooks can execute code.
 
 Both adapters can execute commands without an approval prompt. The subject
 directory sets the starting location. It does not restrict filesystem access.

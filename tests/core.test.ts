@@ -1,5 +1,8 @@
 import { test, after } from "node:test";
 import {
+  fstatSync,
+  readFileSync,
+  readdirSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -10,6 +13,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { withPrivateInputs } from "../src/core/launch.ts";
 import type { Run, Subject, NativeInput } from "../src/core/db.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ae-core-"));
@@ -25,6 +29,31 @@ mkdirSync(home + "/workers", { recursive: true });
 mkdirSync(root + "/config");
 mkdirSync(root + "/project");
 after(() => rmSync(root, { recursive: true, force: true }));
+test("private inputs have no directory entry and close even when spawning fails", () => {
+  const dir = mkdtempSync(join(root, "inputs-"));
+  const inputs = ["first", "second".repeat(32768)];
+  let descriptors: number[] = [];
+  assert.throws(
+    () =>
+      withPrivateInputs(dir, inputs, (fds) => {
+        descriptors = fds;
+        assert.deepEqual(readdirSync(dir), []);
+        assert.deepEqual(
+          fds.map((fd) => readFileSync(fd, "utf8")),
+          inputs,
+        );
+        for (const fd of fds) {
+          assert.equal(fstatSync(fd).nlink, 0);
+          assert.throws(() => writeFileSync(fd, "change"), { code: "EBADF" });
+        }
+        throw Error("Launch failed");
+      }),
+    /Launch failed/,
+  );
+  for (const fd of descriptors)
+    assert.throws(() => fstatSync(fd), { code: "EBADF" });
+  assert.deepEqual(readdirSync(dir), []);
+});
 test("validate configuration and private directories including symlinks", () => {
   assert.equal(config().architect.adapter, "claude");
   assert.equal(identity(-1), undefined);

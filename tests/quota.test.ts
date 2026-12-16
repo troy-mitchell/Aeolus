@@ -216,7 +216,7 @@ test("sparse updates never renew an omitted window indefinitely", () => {
   assert.equal(cache.current("codex").windows.length, 2);
 });
 
-test("Claude control requests ignore unrelated frames, errors and malformed replies", async () => {
+test("Claude quota disables personal hooks and tools and ignores unrelated frames, errors and malformed replies", async () => {
   const path = process.env.PATH;
   process.env.PATH = root;
   try {
@@ -228,6 +228,10 @@ test("Claude control requests ignore unrelated frames, errors and malformed repl
           process.execPath +
           "\n" +
           `
+ const args=process.argv.slice(2);
+ for(const flag of ["--safe-mode","--restricted","--no-session-persistence","--disable-slash-commands","--strict-mcp-config","--tools"])
+   if(!args.includes(flag))process.exit(1);
+ if(args[args.indexOf("--tools")+1]!==""||args.includes("--plugin-dir")||args.includes("--mcp-config"))process.exit(1);
  const log=o=>console.log(JSON.stringify(o));
  require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const {type,request_id,request}=JSON.parse(l);

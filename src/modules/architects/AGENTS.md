@@ -5,6 +5,7 @@ behavior in [Claude](claude/AGENTS.md) and [Codex](codex/AGENTS.md).
 
 - Register adapters through the catalog. Keep dispatcher and worker independent of client names.
 - Select from enabled adapters. Preserve a subject's binding across default changes.
+- Use the shared work profile on creation and resume. Exclude personal customization without replacing the native login or project rules.
 - Scope instructions and MCP registration to the current attempt. Leave user instruction files intact.
 - Use native live input when supported. Distinguish a written frame from accepted input.
 - Keep history discovery on demand and scoped to one project. Report observed activity during discovery. Recheck the selected native identity and activity before applying a user decision.

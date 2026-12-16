@@ -1,5 +1,6 @@
 import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
+import { codexLaunch, threadConfig } from "./profile.ts";
 import { codexQuota } from "./quota.ts";
 import { createHash } from "node:crypto";
 import type {
@@ -25,7 +26,14 @@ export const codex: ArchitectAdapter = {
     if (spec.resume && !threadId.test(spec.session))
       throw Error("Invalid Codex thread ID");
     let write: (frame: string) => void, emit: (update: Update) => void;
-    let phase: "init" | "thread" | "turn" | "active" | "done" = "init";
+    let phase:
+      | "init"
+      | "skills"
+      | "thread"
+      | "preferences"
+      | "turn"
+      | "active"
+      | "done" = "init";
     let session = "",
       turn = "",
       message = "";
@@ -37,6 +45,16 @@ export const codex: ArchitectAdapter = {
       accepted = [spec.commandId];
     const receipt = (id: string, state: "completed" | "started" | "rejected") =>
       emit({ type: "receipt", id, state });
+    function startTurn() {
+      phase = "turn";
+      write(
+        request(phase, "turn/start", {
+          threadId: session,
+          clientUserMessageId: spec.commandId,
+          input: text(spec.prompt),
+        }),
+      );
+    }
     function finish(outcome: Outcome, rejected = false): Update {
       phase = "done";
       for (const id of accepted) {
@@ -58,7 +76,9 @@ export const codex: ArchitectAdapter = {
       };
     }
     const args = ["app-server", "--listen", "stdio://"];
-    if (spec.tool) {
+    const config = threadConfig(spec);
+    const instructions = rules(spec.instructions, spec.delegation, spec.work);
+    if (spec.tool && !config) {
       const server = stdio(spec.tool);
       args.push(
         "-c",
@@ -70,8 +90,7 @@ export const codex: ArchitectAdapter = {
       );
     }
     return {
-      bin: "codex",
-      args,
+      ...(spec.work ? codexLaunch(args) : { bin: "codex", args }),
       cancel: "SIGTERM",
       bind(send, notify) {
         write = send;
@@ -116,11 +135,25 @@ export const codex: ArchitectAdapter = {
           return { type: "quota", quota: codexQuota(e.params) };
         }
         if (e.id === phase && phase !== "active") {
+          if (
+            (phase === "skills" || phase === "preferences") &&
+            (!e.result || e.error)
+          )
+            return finish(
+              {
+                result: "",
+                error: "Codex rejected the work profile during " + phase,
+              },
+              true,
+            );
           if (e.error)
             return finish(
               {
                 result: "",
-                error: e.error.message || "Codex request failed",
+                error:
+                  config && phase === "thread"
+                    ? "Codex refused the configured thread"
+                    : e.error.message || "Codex request failed",
                 ...(phase === "thread" &&
                 spec.resume &&
                 e.error.code === -32600 &&
@@ -131,20 +164,29 @@ export const codex: ArchitectAdapter = {
               },
               true,
             );
-          if (phase === "init") {
+          if (phase === "init" || phase === "skills") {
+            const hello = phase === "init" ? initialized() : "";
+            if (phase === "init" && spec.work?.skills) {
+              phase = "skills";
+              write(
+                hello +
+                  request(phase, "skills/extraRoots/set", {
+                    extraRoots: [spec.work.skills],
+                  }),
+              );
+              return;
+            }
             phase = "thread";
             write(
-              initialized() +
+              hello +
                 request(phase, spec.resume ? "thread/resume" : "thread/start", {
                   threadId: spec.resume ? spec.session : undefined,
                   model: spec.model,
+                  config,
                   cwd: process.cwd(),
                   approvalPolicy: "never",
                   sandbox: "danger-full-access",
-                  developerInstructions: rules(
-                    spec.instructions,
-                    spec.delegation,
-                  ),
+                  developerInstructions: instructions,
                 }),
             );
           } else if (phase === "thread") {
@@ -159,14 +201,33 @@ export const codex: ArchitectAdapter = {
                 true,
               );
             emit({ type: "session", id: session });
-            phase = "turn";
-            write(
-              request(phase, "turn/start", {
-                threadId: session,
-                clientUserMessageId: spec.commandId,
-                input: text(spec.prompt),
-              }),
-            );
+            // A resumed thread keeps its original developer message. An
+            // explicit update is a separate, acknowledged context item.
+            if (spec.resume && spec.refreshWork) {
+              const preface = spec.work?.instructions
+                ? "Replace previous Aeolus work preferences and protocol with the following."
+                : "Clear previous Aeolus work preferences. Keep the following protocol.";
+              phase = "preferences";
+              write(
+                request(phase, "thread/inject_items", {
+                  threadId: session,
+                  items: [
+                    {
+                      type: "message",
+                      role: "developer",
+                      content: [
+                        {
+                          type: "input_text",
+                          text: preface + "\n" + instructions,
+                        },
+                      ],
+                    },
+                  ],
+                }),
+              );
+            } else startTurn();
+          } else if (phase === "preferences") {
+            startTurn();
           } else {
             turn = e.result?.turn?.id;
             if (typeof turn !== "string" || !turn)

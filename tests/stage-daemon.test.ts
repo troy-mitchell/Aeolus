@@ -1,7 +1,7 @@
 import { calls, setup } from "./fixture.ts";
 import { test, after, type TestContext } from "node:test";
 import { strict as assert } from "node:assert";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -1553,4 +1553,34 @@ test("compaction receives the same filtered events as routing after a restart", 
   assert(!/legacy-private|hidden-partial|hidden-report/.test(calls));
   assert(calls.includes("routing conclusion"));
   assert(f.requests.some((r) => !r.tools?.length));
+});
+
+test("the endpoint receives one catalog then one selected skill and the unchanged message", async (t) => {
+  const dir = join(root, "console/skills/review");
+  mkdirSync(dir, { recursive: true });
+  t.after(() =>
+    rmSync(join(root, "console"), { recursive: true, force: true }),
+  );
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    "---\nname: review\ndescription: Review meeting notes\n---\nExtract pending decisions.",
+  );
+  let initial = true;
+  const f = await fixture(t, async (text, exchangeId) => {
+    if (!initial) return "Two open decisions";
+    initial = false;
+    return {
+      name: "load_console_skill",
+      args: { exchangeId, skill: "review" },
+    };
+  });
+  assert.equal((await f.ask("Review my notes")).answer, "Two open decisions");
+  assert.equal(f.requests.length, 2);
+  const [first, second] = f.requests;
+  assert.match(first.messages[0].content, /Review meeting notes/);
+  assert.doesNotMatch(first.messages[0].content, /Extract pending decisions/);
+  assert.match(second.messages[0].content, /Extract pending decisions/);
+  assert.deepEqual(second.messages.slice(1), first.messages.slice(1));
+  assert.equal(first.tools.length, second.tools.length + 1);
+  assert.deepEqual(f.actions, []);
 });
