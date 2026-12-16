@@ -15,6 +15,7 @@ export type Observation = {
 type Observer = (account: string, observation: Observation) => void;
 type RecordState = {
   source: string;
+  billing?: string;
   items: Item[];
   checkedAt?: number;
   attemptedAt?: number;
@@ -23,7 +24,10 @@ type RecordState = {
 };
 
 export function fresh(item: Item, now: number) {
-  return !item.resetAt || Date.parse(item.resetAt) > now;
+  return (
+    (!item.resetAt || Date.parse(item.resetAt) > now) &&
+    (!item.expiresAt || Date.parse(item.expiresAt) > now)
+  );
 }
 
 export class Accounts {
@@ -79,6 +83,7 @@ export class Accounts {
       checkedAt,
       attemptedAt,
       items,
+      ...(state.billing ? { billing: state.billing } : {}),
       next,
       checking: this.pending.has(id),
       failed: failures > 0,
@@ -91,8 +96,9 @@ export class Accounts {
       const view = this.view(id)!;
       return {
         ...view,
-        items: view.items.map(({ resetAt, ...item }) => ({
+        items: view.items.map(({ resetAt, expiresAt, ...item }) => ({
           ...item,
+          expiresAt: expiresAt ? Date.parse(expiresAt) / 1000 : undefined,
           resetsAt: resetAt ? Date.parse(resetAt) / 1000 : undefined,
         })),
       };
@@ -125,7 +131,7 @@ export class Accounts {
     const query = async () => {
       let next: RecordState;
       try {
-        const items = await readAccount(
+        const { items, billing } = await readAccount(
           config,
           this.dir,
           id,
@@ -134,16 +140,18 @@ export class Accounts {
         if (source !== digest(sourceIdentity(config, this.dir)))
           throw Error("Account credentials changed during refresh");
         const at = Date.now();
-        const resets = items.flatMap((i) =>
-          i.resetAt && fresh(i, at) ? [Date.parse(i.resetAt)] : [],
-        );
+        const deadlines = items
+          .flatMap((i) => [i.resetAt, i.expiresAt])
+          .flatMap((date) => (date ? [Date.parse(date)] : []))
+          .filter((deadline) => deadline > at);
         next = {
           source: state.source,
           items,
+          billing,
           attemptedAt,
           checkedAt: at,
           failures: 0,
-          next: Math.min(at + config.refresh, ...resets),
+          next: Math.min(at + config.refresh, ...deadlines),
         };
       } catch {
         const failures = state.failures + 1;

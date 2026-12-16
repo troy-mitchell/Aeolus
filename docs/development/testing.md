@@ -60,7 +60,9 @@ Run `node --test tests/executor-*.test.ts` for bounded local programs,
 allowances, admission, stale decisions, late results, restart and all
 three recovery modes. The Copilot suite resolves the short-lived helper
 against a local SDK fixture. Verify token isolation, cleanup and credential
-rotation without real logins. Check the [native client path](#executor-routing)
+rotation without real logins. New API checks use a loopback HTTP server
+and a disposable daemon. Verify all three endpoints, account units,
+expiry and failure isolation. Check the [native client path](#executor-routing)
 separately.
 
 Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts`

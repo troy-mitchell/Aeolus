@@ -21,6 +21,8 @@ running when you close the terminal.
   through MCP to Pi Coding Agent or a configured command, then review
   the report before continuing. [Executor routing](docs/guide/executor-routing.md)
   can choose a platform by model, allowance, health and local policy.
+  Check GitHub Copilot usage, New API subscriptions and wallet balances
+  or add a [local reader](docs/guide/executor-routing.md#local-command).
 - **Task continuity.** Enable [priority-based handoff](docs/guide/configuration.md#automatic-quota-handoff)
   to switch at a safe boundary or wait for quota. Each architect resumes
   its own session with the progress it missed.

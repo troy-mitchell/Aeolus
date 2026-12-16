@@ -212,7 +212,7 @@ export class Budgets {
     scheduled: boolean,
   ) {
     const item = q.items.find((i) => i.id === rule.item);
-    if (!item || item.unlimited) return;
+    if (!item || item.unlimited || item.displayOnly) return;
     const key = accountKey(rule);
     const prior = readState<Book>(this.db, key);
     if (prior && (prior.at > q.checkedAt || prior.unit !== item.unit)) return;

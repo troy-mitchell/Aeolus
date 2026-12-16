@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { site, user } from "./newapi/config.ts";
 
 export const key = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/);
 export const command = z
@@ -28,8 +29,16 @@ const copilot = z.strictObject({
   billing: z.enum(["ai-credits", "premium-requests"]).optional(),
   ...schedule,
 });
+const newapi = z.strictObject({
+  provider: z.literal("newapi"),
+  credential: key,
+  baseUrl: site,
+  userId: user,
+  ...schedule,
+});
+export type NewApiConfig = z.output<typeof newapi>;
 const script = z.strictObject({ command, ...schedule });
-export const account = z.union([script, copilot]);
+export const account = z.union([script, copilot, newapi]);
 export type CopilotConfig = z.output<typeof copilot>;
 export type CommandConfig = z.output<typeof script>;
 export type AccountConfig = z.output<typeof account>;

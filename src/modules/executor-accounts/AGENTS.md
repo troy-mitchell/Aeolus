@@ -2,7 +2,8 @@
 
 Translate third-layer account observations into validated items. Keep
 provider protocols here. [Routing](../executor-routing/AGENTS.md) owns
-caching, budgets, selection and durable state.
+caching, budgets, selection and durable state. See the
+[Copilot](copilot/AGENTS.md) and [New API](newapi/AGENTS.md) boundaries.
 
 - Resolve sources from the user's delegation policy. Keep project data,
   executor profiles, credentials and raw diagnostics out of observations.

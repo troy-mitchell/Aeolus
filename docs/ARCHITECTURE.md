@@ -163,7 +163,10 @@ file reads or override managed policy. Repository hooks can execute code.
 
 Built-in executor account readers receive only their configured credential.
 The Copilot reader passes it through a private pipe to a temporary SDK
-process. Access to the user's own files remains within the trust boundary.
+process. The New API reader sends its system token to two authenticated
+endpoints on the configured site. Provider responses and system tokens
+stay out of user prompts and the persistent cache. Only validated account
+measurements and timing information enter the cache.
 
 Treat [custom account readers, selectors and health checks](guide/executor-routing.md)
 as trusted local programs. They run with the daemon user's permissions.

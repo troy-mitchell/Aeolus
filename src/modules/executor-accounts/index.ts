@@ -1,6 +1,7 @@
 import { readCommand } from "./command.ts";
 import type { AccountConfig } from "./config.ts";
 import { credential, revision } from "./credential.ts";
+import { readNewApi } from "./newapi/index.ts";
 import { readCopilot } from "./copilot/index.ts";
 import { builtinItems, type Item } from "./items.ts";
 
@@ -19,10 +20,12 @@ export async function readAccount(
   dir: string,
   account: string,
   signal: AbortSignal,
-): Promise<Item[]> {
+): Promise<{ items: Item[]; billing?: string }> {
   signal.throwIfAborted();
-  if ("command" in config) return readCommand(config, dir, account, signal);
+  if ("command" in config)
+    return { items: await readCommand(config, dir, account, signal) };
   const token = credential(dir, config.credential);
+  if (config.provider === "newapi") return readNewApi(config, token, signal);
   const items = await readCopilot(config, token, signal);
-  return builtinItems.parse(items);
+  return { items: builtinItems.parse(items) };
 }

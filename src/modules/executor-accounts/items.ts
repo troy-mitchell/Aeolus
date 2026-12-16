@@ -31,7 +31,11 @@ export const scriptItem = z
   .strictObject(measured)
   .refine((i) => i.total === undefined || i.remaining <= i.total);
 
-const details = { used: amount.optional() };
+const details = {
+  used: amount.optional(),
+  expiresAt: z.iso.datetime({ offset: true }).optional(),
+  displayOnly: z.literal(true).optional(),
+};
 const limited = z
   .strictObject({
     ...measured,

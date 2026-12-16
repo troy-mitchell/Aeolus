@@ -74,11 +74,44 @@ It creates no agent session and sends no prompt. Without the SDK,
 a usable token or a valid snapshot this account is unavailable. Other
 readers and Pi execution remain independent.
 
+### New API
+
+Use your site's [system access token](https://docs.newapi.pro/en/docs/api/management/auth)
+and numeric user ID for account queries. Keep the model API key in Pi's
+private execution profile. Only give a system token to a site you trust.
+It may grant more access than these read-only requests need.
+
+```yaml
+accounts:
+  platform:
+    provider: newapi
+    baseUrl: https://api.example.org
+    userId: 123
+    credential: platform
+```
+
+Use the site root, including a reverse proxy prefix when required. HTTPS
+is required except on loopback. Each refresh makes one public request to
+`/api/status` and authenticated requests to `/api/user/self` and
+`/api/subscription/self`. Redirects and partial results fail the entire
+refresh. Check the site's management API version if a lookup fails.
+
+The wallet item is `wallet`. Each active subscription has its own
+`subscription-ID` item, usage, limit, reset and expiration. For example,
+use `subscription-42` for subscription 42. Budgets select one item.
+Expired, unlimited or explicitly excluded funding sources cannot grant a
+metered start. Charging order remains a site setting. Aeolus never sums
+balances or switches the site's billing preference.
+
+Amounts use the site's display unit and exchange rate. Sites without a
+declared currency report native units. A missing required exchange rate
+fails the refresh. Review budgets before changing the site's unit. Use a
+new account ID when amounts change meaning.
+
 ### Local command
 
-A single script can report several subscription
-windows, balances and other counters. An account can stand alone for
-display. Put this example in `delegation.yaml`.
+A single script can report several subscription windows, balances and
+other counters. Put this example in `delegation.yaml`.
 
 ```yaml
 accounts:
