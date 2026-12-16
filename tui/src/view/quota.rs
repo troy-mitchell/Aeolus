@@ -20,6 +20,30 @@ fn age(seconds: u64) -> String {
     }
 }
 
+fn heading(name: &str, state: Span<'static>, width: usize, elapsed: Option<u64>) -> Line<'static> {
+    let mut header = Line::from(vec![
+        "  ".into(),
+        name.to_owned().bold(),
+        "   ".into(),
+        state,
+    ]);
+    if let Some(ms) = elapsed {
+        let age = age(ms / 1000);
+        let room = width.saturating_sub(header.width() + 4);
+        if room > age.len() {
+            let label = if room > age.len() + "Updated ".len() {
+                format!("Updated {age}")
+            } else {
+                age
+            };
+            let pad = room - label.len();
+            header.push_span(" ".repeat(pad).fg(MUTED));
+            header.push_span(label.fg(ACCENT));
+        }
+    }
+    header
+}
+
 fn section(lines: &mut Vec<Line<'static>>, name: &str, q: &Value, width: usize, now: u64) {
     let windows = items(&q["windows"]);
     let elapsed = q["checkedAt"].as_u64().map(|t| now.saturating_sub(t));
@@ -35,30 +59,11 @@ fn section(lines: &mut Vec<Line<'static>>, name: &str, q: &Value, width: usize, 
         _ if !windows.is_empty() => "reported".fg(CURSOR),
         _ => "no current data".fg(MUTED),
     };
-    let mut header = Line::from(vec![
-        "  ".into(),
-        name.to_owned().bold(),
-        "   ".into(),
-        state,
-    ]);
-    // An empty unknown snapshot can carry the request time even without an observation.
-    if let Some(ms) = elapsed
-        && (!windows.is_empty() || matches!(q["state"].as_str(), Some("available" | "exhausted")))
-    {
-        let age = age(ms / 1000);
-        let room = width.saturating_sub(header.width() + 4);
-        if room > age.len() {
-            let label = if room > age.len() + "Updated ".len() {
-                format!("Updated {age}")
-            } else {
-                age
-            };
-            let pad = room - label.len();
-            header.push_span(" ".repeat(pad).fg(MUTED));
-            header.push_span(label.fg(ACCENT));
-        }
-    }
-    lines.push(header);
+    // Unknown windows can have a request timestamp but no observation.
+    let elapsed = elapsed.filter(|_| {
+        !windows.is_empty() || matches!(q["state"].as_str(), Some("available" | "exhausted"))
+    });
+    lines.push(heading(name, state, width, elapsed));
     if reset_due {
         return;
     }
@@ -108,10 +113,107 @@ fn section(lines: &mut Vec<Line<'static>>, name: &str, q: &Value, width: usize, 
     }
 }
 
+fn compact(label: &str, limit: usize) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    use unicode_width::UnicodeWidthStr;
+    if label.width() <= limit {
+        return label.to_owned();
+    }
+    let mut out = String::new();
+    for g in label.graphemes(true) {
+        if out.width() + g.width() >= limit {
+            break;
+        }
+        out.push_str(g);
+    }
+    out.push('…');
+    out
+}
+
+fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
+    let elapsed = q["checkedAt"].as_u64().map(|at| now.saturating_sub(at));
+    let state = if q["checking"] == true {
+        "checking".fg(CURSOR)
+    } else if q["failed"] == true && elapsed.is_none() {
+        "unavailable".fg(WARN)
+    } else if q["stale"] == true {
+        "stale".fg(WARN)
+    } else {
+        "current".fg(ACCENT)
+    };
+    let name = compact(
+        q["id"].as_str().unwrap_or_default(),
+        width.saturating_sub(17),
+    );
+    let mut lines = vec![heading(&name, state, width, elapsed)];
+    for item in items(&q["items"]) {
+        let until = item["resetsAt"]
+            .as_f64()
+            .map(|at| (at as u64).saturating_sub(now / 1000));
+        let name = item["name"].as_str().unwrap_or_default();
+        if until == Some(0) {
+            lines.push(
+                format!(
+                    "  {}  reset · refresh",
+                    compact(name, width.saturating_sub(20))
+                )
+                .fg(WARN)
+                .into(),
+            );
+            continue;
+        }
+        let left = item["remaining"].as_f64().unwrap_or_default();
+        let total = item["total"].as_f64();
+        let amount = match total {
+            Some(n) => format!("{left}/{n}"),
+            None => left.to_string(),
+        };
+        let unit = item["unit"].as_str().unwrap_or_default();
+        let amount = format!("{amount} {unit}");
+        let label = compact(name, width.saturating_sub(6).min(20));
+        let mut row = Line::from(vec!["  ".into(), label.fg(FG)]);
+        if row.width() + 2 + Line::from(amount.as_str()).width() > width.saturating_sub(2) {
+            lines.push(row);
+            row = Line::default();
+        }
+        row.push_span("  ");
+        let reset = until
+            .map(|secs| format!("  ↻ {}", reset(secs)))
+            .unwrap_or_default();
+        let used = row.width()
+            + Line::from(amount.as_str()).width()
+            + Line::from(reset.as_str()).width()
+            + 4;
+        let bar = width.saturating_sub(used).min(16);
+        if let Some(n) = total.filter(|n| *n > 0. && bar >= 6) {
+            let ratio = (left / n).clamp(0., 1.);
+            let fill = (ratio * bar as f64).round() as usize;
+            row.push_span(
+                "━"
+                    .repeat(fill)
+                    .fg(if ratio <= 0.1 { WARN } else { ACCENT }),
+            );
+            row.push_span("━".repeat(bar - fill).fg(SELECT));
+            row.push_span("  ");
+        }
+        row.push_span(amount.fg(if left == 0. { DANGER } else { FG }));
+        if row.width() + Line::from(reset.as_str()).width() > width.saturating_sub(2)
+            && !reset.is_empty()
+        {
+            lines.push(row);
+            row = Line::default();
+        }
+        row.push_span(reset.fg(CURSOR));
+        lines.push(row);
+    }
+    lines
+}
+
 pub(super) fn draw(f: &mut Frame, app: &App) {
     let area = f.area();
     let width = area.width.saturating_sub(2).min(70);
     let mut cards = Vec::new();
+    let mut accounts_at = None;
     let mut lines = Vec::new();
     match (&app.quota, &app.quota_error) {
         (None, _) if !app.online => lines.push("  Daemon offline".fg(WARN).into()),
@@ -138,7 +240,10 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
             let now = crate::transcript::now_ms();
             if let Some(values) = data.as_object() {
                 let order = items(&app.data["architects"]);
-                let mut entries: Vec<_> = values.iter().collect();
+                let mut entries: Vec<_> = values
+                    .iter()
+                    .filter(|(id, _)| id.as_str() != "executorAccounts")
+                    .collect();
                 entries.sort_by_key(|(id, _)| {
                     order
                         .iter()
@@ -160,10 +265,21 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                     );
                     cards.push(card);
                 }
+                let accounts = items(&data["executorAccounts"]);
+                if !accounts.is_empty() {
+                    accounts_at = Some(cards.len());
+                    cards.extend(
+                        accounts
+                            .iter()
+                            .map(|q| account(q, width.saturating_sub(4) as usize, now)),
+                    );
+                }
             }
         }
     }
-    let rows = lines.len() + cards.iter().map(Vec::len).sum::<usize>();
+    let rows = lines.len()
+        + usize::from(accounts_at.is_some())
+        + cards.iter().map(Vec::len).sum::<usize>();
     let framed = width >= 35 && rows + cards.len() * 2 + 3 <= area.height as usize;
     let height =
         (rows + if framed { cards.len() * 2 } else { 0 } + 3).min(area.height as usize) as u16;
@@ -178,27 +294,54 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
     let inner = outer.inner(r);
     f.render_widget(outer, r);
     let footer = inner.bottom().saturating_sub(1);
-    let mut y = inner.y + lines.len() as u16;
-    f.render_widget(Paragraph::new(lines), inner);
-    for card in cards {
-        let h = (card.len() as u16 + if framed { 2 } else { 0 }).min(footer.saturating_sub(y));
-        let rect = Rect::new(inner.x, y, inner.width, h);
-        let body = Paragraph::new(card);
-        if framed {
+    let available = inner.height.saturating_sub(1) as usize;
+    let max_scroll = rows.saturating_sub(available);
+    let offset = app.quota_scroll.get().min(max_scroll);
+    app.quota_scroll.set(offset);
+    let mut y = inner.y;
+    let group = || Line::from("  Executor accounts".fg(CURSOR).bold());
+    if framed {
+        y += lines.len() as u16;
+        f.render_widget(Paragraph::new(lines), inner);
+        for (index, card) in cards.into_iter().enumerate() {
+            if accounts_at == Some(index) {
+                f.render_widget(group(), Rect::new(inner.x, y, inner.width, 1));
+                y += 1;
+            }
+            let h = card.len() as u16 + 2;
+            let rect = Rect::new(inner.x, y, inner.width, h);
             let border = Block::bordered()
                 .border_type(ratatui::widgets::BorderType::Rounded)
                 .border_style(Style::default().fg(MUTED));
-            f.render_widget(body.block(border), rect.inner(Margin::new(1, 0)));
-        } else {
-            f.render_widget(body, rect);
+            f.render_widget(
+                Paragraph::new(card).block(border),
+                rect.inner(Margin::new(1, 0)),
+            );
+            y += h;
         }
-        y += h;
+    } else {
+        for (index, card) in cards.into_iter().enumerate() {
+            if accounts_at == Some(index) {
+                lines.push(group());
+            }
+            lines.extend(card);
+        }
+        let visible: Vec<_> = lines.into_iter().skip(offset).take(available).collect();
+        f.render_widget(Paragraph::new(visible), inner);
     }
     if inner.height > 0 {
         f.render_widget(
-            Line::from("r refresh   Esc close  ")
-                .right_aligned()
-                .fg(CURSOR),
+            Line::from(if max_scroll > 0 && inner.width < 30 {
+                "j/k  r  Esc "
+            } else if max_scroll > 0 && inner.width < 36 {
+                "j/k scroll r refresh Esc close"
+            } else if max_scroll > 0 {
+                "j/k scroll   r refresh   Esc close  "
+            } else {
+                "r refresh   Esc close  "
+            })
+            .right_aligned()
+            .fg(CURSOR),
             Rect::new(inner.x, footer, inner.width, 1),
         );
     }

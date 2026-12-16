@@ -22,7 +22,7 @@ waits for a valid action or Esc. Unrelated keys leave it open.
 | `Space e` | Toggle the subject tree with pending counts on the left |
 | `Space f` | Toggle activity on the right |
 | `Space n` | Open individual [inbox items](12-session-management.md) |
-| `Space u` (quota enabled) | Open [Usage](../guide/cli.md#inspect-architect-quota). Press `r` to refresh. |
+| `Space u` (usage available) | Open [Usage](../guide/cli.md#inspect-architect-quota). Scroll through accounts with `j/k` and press `r` to refresh. |
 | `Space h` | Show help |
 | Enter on a subject | Open a preview |
 | `p` in a preview | Pin the subject |

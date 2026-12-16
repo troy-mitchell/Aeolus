@@ -110,6 +110,18 @@ def smoke(home, tmux=False, codex=False, handoff=False, quota_wait=False):
     env = dict(HOME=str(home), PATH=str(home), TERM="xterm-256color",
                AEOLUS_HOME=str(state), AEOLUS_SOCKET=str(state / "aeolusd.sock"))
     if codex:
+        checker = config.parent / "balance"
+        checker.write_text(f"#!{sys.executable}\n" + """
+import json
+from pathlib import Path
+remaining = 7.25 if Path.home().joinpath("fresh").exists() else 51.25
+print(json.dumps(dict(version=1, items=[
+    dict(id="funds", name="Balance", type="balance", unit="USD", remaining=remaining),
+    *[dict(id=f"line{i}", name="FINISH" if i == 34 else f"Row-{i}", type="credits", unit="calls", remaining=i) for i in range(35)]
+])))
+""")
+        checker.chmod(0o700)
+        config.with_name("delegation.yaml").write_text("accounts:\n  sample:\n    command: ./balance\n")
         stub.write_text(stub.read_text().replace(
             "usedPercent: 16", 'usedPercent: fs.existsSync("updated") ? 63 : 16'))
     if tmux:
@@ -244,14 +256,21 @@ dest.write_bytes(sys.stdin.buffer.read())
         expect("Directory")
         if codex:
             send(" u")
-            expect("84%")
+            expect("84%", "Executor accounts", "51.25", "j/k scroll")
+            send("G")
+            expect("FINISH")
+            termios.tcsetwinsize(master, (24, 47))
+            send("g")
+            expect("51.25")
+            termios.tcsetwinsize(master, (28, 80))
+            (home / "fresh").touch()
             (state / "updated").touch()
             send("\x1b")
             time.sleep(0.2)
             send(" u")
             expect("84%")
             send("r")
-            expect("37")
+            expect("37", "7.25")
             send("\x1b")
             time.sleep(0.2)
         daemon.terminate()

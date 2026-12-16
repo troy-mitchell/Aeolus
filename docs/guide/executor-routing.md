@@ -53,7 +53,14 @@ JSON
   are ten minutes between checks and a ten-second timeout. The maximum
   interval is 30 days and the maximum timeout is one minute.
 
-Run `./bin/aeolus quota` to refresh manually. The daemon shares concurrent
+## Inspect usage
+
+Press `Space u` to see executor accounts below the architect cards. Each
+account has its own update time. Items show remaining amounts in their
+original units, with bars for known totals when space allows. Scroll with
+`j/k`, use `g/G` for the top or bottom, and press Esc to close.
+
+Press `r` or run `./bin/aeolus quota` to refresh manually. The daemon shares concurrent
 lookups, reuses observations across restarts, and backs off after errors.
 A failed check retains the last successful values and marks them stale.
 An observation also expires after two refresh intervals. The daemon stores

@@ -195,7 +195,7 @@ See [recovery](maintenance.md#session-removal) for details.
 | `Space e` | Toggle the subject tree. On wide screens, use Ctrl+H to focus it. |
 | `Space f` | Toggle activity. Use Ctrl+L to focus the right panel. |
 | `Space n` | List unread replies, questions, confirmations and reviews. |
-| `Space u` (quota enabled) | Check [architect quota](cli.md#inspect-architect-quota) without blocking the editor. |
+| `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Scroll with `j/k` and refresh with `r`. |
 | `j` / `k`, then Enter | Select an item and open its preview. |
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
 | `H` / `L` | Move between pinned tabs and the main console. |

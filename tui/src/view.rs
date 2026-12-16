@@ -282,7 +282,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 "Reader   v/V select   y copy   yy line   yi( inside parentheses".into(),
                 "R rotate   X cancel   q quit".into(),
                 if app.quota_enabled() {
-                    "Space b d close pinned tab   Space u usage"
+                    "Space b d close pinned tab   Space u usage (j/k scroll, r refresh)"
                 } else {
                     "Space b d close pinned tab"
                 }

@@ -71,6 +71,7 @@ pub struct App {
     pub(crate) quota_checked: Option<Instant>,
     pub(crate) quota_pending: bool,
     pub quota_manual: bool,
+    pub(crate) quota_scroll: std::cell::Cell<usize>,
 
     pub narrow: bool,
 }
@@ -477,6 +478,12 @@ impl App {
         }
         let seconds = if self.quota_error.is_some() {
             5
+        } else if self.quota.as_ref().is_some_and(|q| {
+            items(&q["executorAccounts"])
+                .iter()
+                .any(|a| a["checking"] == true)
+        }) {
+            1
         } else if self.overlay == "Architect quota" {
             15
         } else {
@@ -531,9 +538,21 @@ impl App {
             return false;
         }
         if !self.overlay.is_empty() {
-            if self.overlay == "Architect quota" && k.code == Char('r') {
-                self.quota_manual = !self.quota_pending;
-                self.quota_checked = None;
+            if self.overlay == "Architect quota" {
+                let at = self.quota_scroll.get();
+                match k.code {
+                    Char('r') => {
+                        self.quota_manual = !self.quota_pending;
+                        self.quota_checked = None;
+                    }
+                    Char('j') | Down => self.quota_scroll.set(at.saturating_add(1)),
+                    Char('k') | Up => self.quota_scroll.set(at.saturating_sub(1)),
+                    PageDown => self.quota_scroll.set(at.saturating_add(10)),
+                    PageUp => self.quota_scroll.set(at.saturating_sub(10)),
+                    Home | Char('g') => self.quota_scroll.set(0),
+                    End | Char('G') => self.quota_scroll.set(usize::MAX),
+                    _ => self.overlay.clear(),
+                }
                 return false;
             }
             if self.overlay == "Inbox" {
@@ -582,6 +601,7 @@ impl App {
                     self.overlay = "Review interrupted run".into();
                 }
                 (ShortcutMenu::Root, Char('u')) if self.quota_enabled() => {
+                    self.quota_scroll.set(0);
                     self.overlay = "Architect quota".into();
                 }
                 (ShortcutMenu::Root, Char('h')) => self.overlay = "Help".into(),

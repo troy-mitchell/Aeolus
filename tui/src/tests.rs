@@ -2080,3 +2080,87 @@ fn approval_requires_the_displayed_confirmation_and_is_never_the_enter_default()
     press(&mut a, Esc);
     assert!(a.prompt.is_none());
 }
+
+#[test]
+fn usage_separates_executor_accounts_and_keeps_cached_items_visible() {
+    let mut a = app(json!({"architects":["native"]}));
+    let now = crate::transcript::now_ms();
+    let accounts = json!([
+        {"id":"team","checkedAt":now-23000,"stale":false,"items":[
+            {"name":"Allowance","remaining":60,"total":80,"unit":"credits","resetsAt":now/1000+3600},
+            {"name":"Balance","remaining":14.75,"unit":"USD"},
+            {"name":"Expired","remaining":340,"unit":"tokens","resetsAt":1}]},
+        {"id":"spare","failed":true,"stale":true,"items":[]},
+        {"id":"checking","checking":true,"items":[]},
+        {"id":"backup","checkedAt":now-90000,"stale":true,"failed":true,"items":[{"name":"Last","remaining":0,"unit":"calls"}]}
+    ]);
+    a.quota =
+        Some(json!({"native":{"state":"available","checkedAt":now},"executorAccounts":accounts}));
+    press(&mut a, Char(' '));
+    press(&mut a, Char('u'));
+    for w in [35, 125] {
+        let text = screen(&a, w);
+        for label in [
+            "Executoraccounts",
+            "teamcurrent",
+            "60/80credits",
+            "1h0m",
+            "Balance",
+            "14.75USD",
+            "Expiredreset·refresh",
+            "spareunavailable",
+            "checkingchecking",
+            "backupstale",
+            "Last0calls",
+            "rrefreshEscclose",
+        ] {
+            assert!(text.contains(label), "{label} at {w}: {text}");
+        }
+        assert!(text.find("Nativeavailable").unwrap() < text.find("Executoraccounts").unwrap());
+        assert!(!text.contains("340tokens") && !text.contains("ExecutorAccountsnocurrentdata"));
+    }
+    let wide = screen(&a, 110);
+    assert!(wide.contains("teamcurrentUpdated23sago") && wide.contains("backupstaleUpdated1mago"));
+    let at = std::time::Instant::now();
+    a.quota_checked = Some(at);
+    assert!(a.poll_quota(at + std::time::Duration::from_secs(1)));
+    assert!(screen(&a, 100).contains("14.75USD"));
+}
+
+#[test]
+fn usage_scroll_survives_resize_and_clamps_on_a_shorter_snapshot() {
+    let mut a = app(json!({}));
+    a.overlay = "Architect quota".into();
+    let items: Vec<_> = (0..75)
+        .map(|i| json!({"name":format!("Counter-{i}"),"unit":"points","remaining":10}))
+        .collect();
+    a.quota = Some(
+        json!({"executorAccounts":[{"id":"a-very-long-account-identifier-that-will-be-clipped","items":items}]}),
+    );
+    assert!(screen(&a, 37).contains("j/kscroll"));
+    for (k, n) in [
+        (Char('j'), 1),
+        (Down, 2),
+        (Char('k'), 1),
+        (PageDown, 11),
+        (PageUp, 1),
+        (Up, 0),
+    ] {
+        press(&mut a, k);
+        assert_eq!(a.quota_scroll.get(), n);
+    }
+    press(&mut a, Char('G'));
+    assert!(screen(&a, 37).contains("Counter-74"));
+    let tail = a.quota_scroll.get();
+    press(&mut a, Char('k'));
+    assert_eq!(a.quota_scroll.get(), tail - 1);
+    press(&mut a, Home);
+    assert!(screen(&a, 80).contains("Counter-0"));
+    press(&mut a, End);
+    assert!(screen(&a, 80).contains("Counter-74"));
+    a.quota = Some(json!({"executorAccounts":[{"id":"short","items":[]}]}));
+    assert!(screen(&a, 55).contains("shortcurrent"));
+    assert_eq!(a.quota_scroll.get(), 0);
+    press(&mut a, Esc);
+    assert!(a.overlay.is_empty());
+}

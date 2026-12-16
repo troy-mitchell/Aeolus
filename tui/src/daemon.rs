@@ -15,8 +15,13 @@ fn connect() -> std::io::Result<UnixStream> {
 pub fn call(path: &str, body: Option<Value>) -> Result<Value, String> {
     let mut s = connect().map_err(|e| e.to_string())?;
     if path.starts_with("quota") {
-        s.set_read_timeout(Some(Duration::from_secs(10)))
-            .map_err(|e| e.to_string())?;
+        // Manual refresh can include a user-configured one-minute script.
+        s.set_read_timeout(Some(Duration::from_secs(if path == "quota" {
+            65
+        } else {
+            10
+        })))
+        .map_err(|e| e.to_string())?;
     }
     let method = if body.is_some() { "POST" } else { "GET" };
     let raw = body.map(|v| v.to_string()).unwrap_or_default();
