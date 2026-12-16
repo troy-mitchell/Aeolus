@@ -28,6 +28,32 @@ and behavior check, not a subscription call.
 4. Recheck after fixes. Compare failures with a clean baseline if the cause
    is uncertain. Do not silently exclude unstable tests or weaken assertions.
 
+## State compatibility
+
+Start with the existing offline storage cases.
+
+```sh
+node --test tests/core.test.ts tests/inbox.test.ts tests/executor-upgrade.test.ts
+```
+
+These fixtures exercise legacy records, pending decisions, executor
+bindings and rejection of newer schemas. They cover selected transitions.
+Use the [compatibility policy](compatibility.md) to choose the cases
+needed for each change.
+
+| Scenario | Evidence to collect |
+| --- | --- |
+| Fresh install and direct upgrade | Check defaults on an empty home. Upgrade synthetic state from the oldest supported format and the previous release. Compare with an upgrade through intermediate formats. |
+| Restart after upgrade | Reopen twice. Check native bindings, draft recipients, history order, pending questions, reservations and receipt IDs. Count launches to detect duplicate work. |
+| Older reader or writer | Use a disposable copy. For supported writers, edit an unrelated field with the older implementation, reopen with the newer one and compare the remaining data. |
+| Unsupported format | Compare schema, journal mode, version, ownership, records and side files before and after rejection. Include a database missing the usual base tables. |
+| Failed conversion | Interrupt a conversion before commit. Verify rollback and retry. Exercise backup failure and restore for destructive changes. |
+| Optional module or setting | Disable and re-enable the module. Check missing fields, invalid values and unknown settings independently. Preserve explicit choices and module state. |
+
+Use the actual older reader or writer for claims about a released binary.
+Record fixture provenance and which paths ran in CI. A version marker
+changed on a current database cannot reproduce every older layout.
+
 ## Continuity checks
 
 Run `node --test tests/executor-*.test.ts` for bounded local programs,

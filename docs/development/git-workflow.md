@@ -137,8 +137,10 @@ remote and check its CI results. If a follow-up commit is needed, review
 and test the new main tip and use that commit as `release_commit`.
 
 Prepare a Markdown file outside the checkout with a short summary, a
-changelog since the last release and any upgrade steps. Set `notes` to its
-path. The file becomes the signed tag annotation and the GitHub release
+changelog since the last release and any upgrade steps. For state or
+configuration changes, check the [compatibility evidence](compatibility.md#review-evidence)
+and describe backup requirements and downgrade limits. Set `notes` to
+the file path. The file becomes the signed tag annotation and the GitHub release
 body. Git's default tag cleanup removes lines beginning with `#`, including
 Markdown headings. Preserve the reviewed text with `--cleanup=verbatim`.
 

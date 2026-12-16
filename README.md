@@ -68,6 +68,15 @@ the system and links to the component specifications. See the
 
 ## TODO
 
+### Storage compatibility
+
+- [ ] Reject unsupported databases before changing any persistent state.
+- [ ] Track the oldest compatible [reader and writer](docs/development/compatibility.md#readers-and-writers) separately from the schema revision.
+- [ ] Let modules track their own storage revisions without forcing unrelated modules to upgrade.
+- [ ] Preserve settings, sessions, drafts and task history across upgrades and supported downgrades.
+- [ ] Back up state automatically before destructive migrations and verify recovery after interruption.
+- [ ] Test upgrades, supported downgrades and safe rejection across releases in CI.
+
 ### Build and distribution
 
 - [ ] Build the CLI, daemon, workers, and terminal with a single command.

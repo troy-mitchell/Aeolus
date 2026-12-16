@@ -20,10 +20,16 @@ revision. The daemon reports unknown Git fields as `null`.
 
 ## Update a source checkout
 
+The daemon upgrades supported databases automatically when it opens
+them. For example, v0.1.4 can open a v0.1.0 database without installing
+intermediate releases. Keep the same state directory to retain your
+conversations. No separate migration command is needed.
+
 1. Check `./bin/aeolus status`, let work finish, and save any drafts.
 2. Close the terminal and run `./bin/aeolus daemon stop`. Back up the
-   complete [state and configuration directories](configuration.md#storage-and-privacy).
-   Older binaries may be unable to open an upgraded database.
+   entire [state directory](configuration.md#storage-and-privacy) and
+   the directory containing `config.json`. Keep the backup private.
+   Include any custom locations selected by `AEOLUS_HOME` and `AEOLUS_CONFIG`.
 3. Update the source, then run the following commands. The launcher reuses
    an existing debug binary, so rebuild it explicitly.
 
@@ -35,13 +41,33 @@ cargo build --locked --manifest-path tui/Cargo.toml
 ./bin/aeolus
 ```
 
+## Database versions and downgrades
+
+Several releases can share one database format. Each row shows the
+format written by those releases after startup.
+
+| Release | SQLite schema | What changed |
+| --- | --- | --- |
+| v0.1.0 through v0.1.2 | 2 | Shared format for conversations, runs and native bindings |
+| v0.1.3 | 4 | Subject work history and architect quota records |
+| v0.1.4 | 7 | Inbox items, local cleanup journal and executor state |
+
+For example, v0.1.4 can open a v0.1.3 database. It keeps existing
+session bindings and pending questions. Opening the upgraded database
+with v0.1.3 fails because that release accepts schemas only through 4.
+
+To return to an older release, stop the daemon, preserve the current
+state separately and restore the matching pre-upgrade backup of state
+and configuration. Changes since the backup stay in the newer copy.
+Never lower the database version by hand or try an older binary on the
+only copy. Restoring Aeolus state cannot undo work in project directories
+or external clients. Check that work before sending another request.
+
 ## Recover an interrupted request
 
 On upgrade, Aeolus preserves each subject's native session and imports
 its visible history when work next starts. Older history lacks per-session
 receipts. Check the original project before repeating any uncertain steps.
-Schema 4 also stores quota observations and pending checks. Keep a complete
-backup of the previous state if you may need to downgrade.
 
 If the terminal disconnects, reconnect using the same `AEOLUS_HOME`.
 If the daemon stopped, restart it and inspect `./bin/aeolus status`.
@@ -81,13 +107,6 @@ Commits and tags remain separate steps. Rebuild from the clean release
 commit to embed the intended revision without a `-dirty` suffix.
 
 ## Session removal
-
-Schema 5 retains pending inbox items across clients. Schema 6 adds a
-journal for local file cleanup. Schema 7 adds private executor observations,
-reservations and health records. It preserves fixed assignments, private
-session bindings and architect quota history. Upgrades run when opening
-the state database. Back up the state before upgrading. An older release
-can reject the upgraded schema.
 
 Deleting a subject clears its links in the shared console and invalidates
 the derived routing summary. Original console messages remain. Used

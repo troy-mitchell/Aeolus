@@ -54,8 +54,10 @@ from its entry point to the component that owns the decision.
   Explain ownership, units and failure behavior where the code leaves doubt.
 - Keep generated files, credentials, private paths, personal notes and local
   configuration out of commits. Use synthetic examples and disposable state.
-- When changing configuration or persistent formats, check existing installs,
-  missing fields, invalid values and restart behavior. Document migrations.
+- Apply the [state compatibility policy](docs/development/compatibility.md)
+  to stored data, settings, defaults and changes in meaning. Identify the
+  owner and assess older readers and writers separately. Prefer compatible
+  additions. Justify any change that excludes an existing installation.
 - Give a new subsystem a short local AGENTS.md covering its responsibilities,
   constraints, verification and references. Link shared rules once.
 
@@ -68,6 +70,11 @@ overlaps. Run the focused case first, then the affected suites from the
 [test matrix](docs/development/testing.md).
 Check actual test counts, skips and coverage gaps. A green command that
 selected zero cases provides no evidence.
+
+For persistent changes, include the relevant [upgrade and downgrade
+checks](docs/development/testing.md#state-compatibility) in the same commit.
+Report what survives a restart, which older versions can write safely
+and how unsupported access fails. Document recovery for breaking changes.
 
 Review [CI](.github/workflows/ci.yml) for every feature or behavior change.
 Confirm the relevant jobs discover and run the new offline tests and have

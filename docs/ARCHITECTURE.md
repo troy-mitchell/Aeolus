@@ -53,6 +53,11 @@ The dispatcher owns run transitions and workspace claims. Detached workers
 resolve one native adapter from a code-owned catalog and never share the
 daemon container. Restarting the daemon preserves their result files.
 
+Core opens the [state database](specs/01-runtime-and-control.md#ownership-and-persistence).
+Modules interpret their records and the terminal manages drafts on disk.
+Review [state compatibility](development/compatibility.md) across these
+boundaries when a record or its meaning changes.
+
 ## Follow a request
 
 Suppose a user asks for a review in one project and immediately asks a

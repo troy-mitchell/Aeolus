@@ -5,6 +5,9 @@ system ownership in ARCHITECTURE.md, contracts in specs and contributor
 procedures in development. Keep command details in [PROBES](PROBES.md).
 
 - Describe shipped behavior in present tense. Keep unfinished features in the README TODO.
+- Document tested upgrade and downgrade paths in [maintenance](guide/maintenance.md).
+  Distinguish reader and writer support from the schema revision. Keep
+  contributor rules in the [compatibility policy](development/compatibility.md).
 - Check defaults, paths, model IDs, options and failure behavior against the implementation.
 - Use English and synthetic examples. Remove internal project references, personal paths, account details and private service names.
 - Review every affected client's permissions when documenting the trust boundary. Distinguish console isolation from project execution.

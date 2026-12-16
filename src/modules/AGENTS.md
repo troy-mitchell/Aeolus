@@ -11,12 +11,16 @@ through [bootstrap](../bootstrap/AGENTS.md). Keep optional dependencies explicit
 - Keep [executor accounts and admission](executor-routing/AGENTS.md) independent of architect usage.
 - Keep [quota](quota/AGENTS.md) observations separate from [handoff](handoff/AGENTS.md) decisions and [recovery](recovery/AGENTS.md) evidence.
 - Use lazy registration where supported. A disabled adapter must not launch or probe.
+- Own the format of private records. Coordinate shared changes with
+  [core](../core/AGENTS.md) and name the owner of each atomic transition.
+  Preserve durable state while disabled. Rebuild only derived data.
 - Give background work a shutdown path. Reject late results after disposal.
 
 ## Verification
 
 Run `node --test tests/modules.test.ts tests/features.test.ts`.
 Check startup and shutdown with the service enabled, disabled and failing.
+Re-enable a stateful module with records from the previous format.
 Verify consumers still expose existing records when a capability disappears.
 
 See the [related guide](../../docs/specs/04-module-system.md) and [repository rules](../../AGENTS.md).

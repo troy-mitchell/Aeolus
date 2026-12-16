@@ -5,6 +5,10 @@ Keep the default Node suite deterministic and isolated. Root-level
 
 - Use temporary homes, local sockets, synthetic settings and fixture responses. Isolate state before importing modules that capture paths.
 - Reproduce the smallest failing sequence and assert externally visible results plus cleanup.
+- For [persistent changes](../docs/development/testing.md#state-compatibility),
+  use a disposable copy of a representative older format. Check preserved
+  values after restart and after any supported older write. On refusal,
+  assert unchanged storage as well as the error.
 - Use controlled barriers for races. Test delivery, cancellation and restart at the boundary where evidence can be lost.
 - Count model requests, writes and dispatches when checking duplicate effects.
 - Preserve explicit skip reasons for missing host capabilities. Never silently fall back to a live client.

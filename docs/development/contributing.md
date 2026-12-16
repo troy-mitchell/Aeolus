@@ -26,8 +26,9 @@ permissions of the signed-in user.
 1. State what a caller observes today, what should change and which existing
    behavior must survive. Check the [regression guide](regression-guide.md).
 2. Trace the entry point, owner, persisted data and consumers. Review the
-   current spec and tests before changing an interface. Resolve conflicts
-   explicitly and keep the agreed scope small.
+   current spec and tests before changing an interface. For persistent
+   data and settings, record the [compatibility decision](compatibility.md#review-evidence).
+   Resolve conflicts explicitly and keep the agreed scope small.
 3. Reproduce failures locally. Change the owner and add a test that checks
    the outcome and failure path. For a module, verify registration, missing
    dependencies, disabled operation and disposal. For a client, inspect

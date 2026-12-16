@@ -31,6 +31,14 @@ or open question, required behavior and verification in the owning suite.
 | A failed provider consumes another request or uses an unintended model | Reject identity mismatches and stop on timeout. Count requests and resulting actions. | [Service](../../tests/model-service.test.ts) and [routing](../../tests/stage-daemon.test.ts) |
 | Test discovery loads live settings | Refuse missing opt-in before loading any model configuration. | [Opt-in](../../tests/fast-opt-in.test.ts) |
 
+## State compatibility
+
+| Failure mechanism | Required observation | Check |
+| --- | --- | --- |
+| Startup changes an unsupported database before rejecting it | Seed a newer schema with one unrelated table and a row in DELETE journal mode. After refusal, compare the table list, row, mode, version and ownership with the original. | [Core](../../tests/core.test.ts) checks refusal only. The [startup sequence](../specs/01-runtime-and-control.md#ownership-and-persistence) still permits earlier writes. |
+| Reopening a migrated inbox duplicates decisions or replays past successes | Preserve pending question IDs and transcript links on the second open. Keep historical successes out of the inbox. | [Inbox](../../tests/inbox.test.ts) |
+| A new executor table changes a fixed child binding or resets architect usage | Compare parent and child records and the existing quota observation after upgrade and restart. | [Executor upgrade](../../tests/executor-upgrade.test.ts) |
+
 ## Project work
 
 | Failure mechanism | Required observation | Check |

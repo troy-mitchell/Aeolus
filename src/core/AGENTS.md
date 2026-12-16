@@ -6,7 +6,14 @@ checks and version discovery. Keep scheduling in control.
 - Resolve settings at their documented boundary. Never infer project context from the launch directory.
 - Keep workspace identity canonical across aliases and nested paths.
 - Commit related state and event changes atomically. Keep asynchronous I/O outside transactions.
-- Preserve migrations and reject unsupported newer schemas before modifying data.
+- Follow the [state compatibility policy](../../docs/development/compatibility.md).
+  Keep existing upgrade paths. Explain any change to the global version
+  check in terms of the data an older reader or writer would mishandle.
+- Check compatibility before persistent journal changes, table creation
+  or owner writes. Commit conversions with their version markers. Never
+  lower a marker to let a rejected binary write.
+- Preserve existing behavior for missing optional settings. Validate
+  malformed input separately. Check for data loss on whole-record updates.
 - Use process birth identity when distinguishing an existing worker from a reused PID.
 - Pass private launch inputs over read-only descriptors. Cover failed launches and close every parent handle.
 - Keep inbox acknowledgements separate from stream cursors. Commit a notice with its source message.
@@ -16,7 +23,8 @@ checks and version discovery. Keep scheduling in control.
 ## Verification
 
 Run `node --test tests/core.test.ts tests/models.test.ts tests/version.test.ts`.
-Check upgrade, restart, invalid settings and operation outside Git. Include
-lifecycle tests when changing workspace identity.
+Check upgrade, restart, invalid settings and operation outside Git. For
+storage changes, compare persistent state across a failed open and test
+rollback and retry. Include lifecycle tests when changing workspace identity.
 
 See the [related guide](../../docs/guide/configuration.md) and [repository rules](../../AGENTS.md).

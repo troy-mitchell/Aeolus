@@ -9,6 +9,8 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Keep preview, pin, H/L navigation and Space b d independent of run lifetime.
 - Limit visual selection and text objects to the intended message. Preserve yy and yi( behavior.
 - Keep draft files private. Serialize compare-and-replace across clients and preserve recipient and retry identity.
+- For draft format changes, test restoring an older file and saving it
+  again. Preserve unfamiliar fields or refuse an unsafe overwrite.
 - Discard removed subject views without retargeting input. Respect draft retirement markers even while offline.
 - Check the selected inbox identity after refresh. Only an explicit user decision can confirm an action.
 - Never send a restored answer to a different question. Preserve unsent text on transport failure.

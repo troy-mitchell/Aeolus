@@ -17,6 +17,18 @@ command receipts, and events. Nested transactions use savepoints. Read the
 schema in `src/core/db.ts` and the console summary definition in
 `src/modules/mainstage/context.ts` before changing storage.
 
+The store checks SQLite's `user_version` and applies outstanding migrations
+in the ownership transaction. Schema 5 links pending inbox items to their
+transcript entries. Schema 6 adds the local cleanup journal. Schema 7
+stores executor observations, reservations and health separately from
+architect quota. These revisions are independent of the package version.
+
+The current startup path selects WAL mode and creates missing base tables
+before checking the version. Refusing a newer schema can therefore leave
+changes on disk. See the [rejection case](../development/regression-guide.md#state-compatibility)
+and the [compatibility policy](../development/compatibility.md) before
+changing this sequence.
+
 A successful command receipt identifies an accepted action. Check the run
 and its inputs for execution and delivery outcomes. See the
 [local protocol](07-event-delivery.md) for retry semantics.
