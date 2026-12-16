@@ -15,6 +15,8 @@ import {
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { Run } from "../src/core/db.ts";
+import { candidates } from "../src/modules/executor-routing/selection.ts";
 import { configuration } from "../src/modules/executor-routing/config.ts";
 import { readState } from "../src/modules/executor-routing/state.ts";
 import { credential } from "../src/modules/executor-accounts/credential.ts";
@@ -24,6 +26,7 @@ import { builtinItems } from "../src/modules/executor-accounts/items.ts";
 const root = mkdtempSync("/tmp/aeolus-test-accounts-");
 process.env.AEOLUS_HOME = join(root, "state");
 mkdirSync(process.env.AEOLUS_HOME, { mode: 0o700 });
+const { loadPolicy } = await import("../src/modules/delegation/policy.ts");
 const { Store } = await import("../src/core/db.ts");
 const db = new Store();
 after(() => {
@@ -93,6 +96,7 @@ writeFileSync(
       assert.deepEqual(args,{gitHubToken:"synthetic"});
       log("query");
       const action=readFileSync(${JSON.stringify(mode)},"utf8");
+      if(action==="spent") return {quotaSnapshots:{premium_interactions:{...${JSON.stringify(snapshot)}, usedRequests:160,remainingPercentage:68}}};
       if(action==="hang") return new Promise(()=>setInterval(()=>{},500));
       if(action==="error") throw Error("private response");
       if(action==="oversize") return {quotaSnapshots:{data:"x".repeat(70000)}};
@@ -341,4 +345,103 @@ test("removing a credential drops cached capacity without starting a helper", as
   assert.deepEqual(service.usage()[0].items, []);
   assert.equal(service.budgets.view("daily").reason, "unavailable");
   assert.deepEqual(calls(), before);
+});
+
+test("the published daily route shares usage, switches on exhaustion and retires emergency capacity on recovery", async (t) => {
+  const start = Date.parse("2098-12-22T12:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  const guide = readFileSync(
+    join(project, "docs/guide/executor-routing.md"),
+    "utf8",
+  );
+  const yaml = guide
+    .split("## Prefer a daily allowance")[1]
+    .split("```yaml")[1]
+    .split("```")[0];
+  writeFileSync(join(root, "delegation.yaml"), yaml);
+  const cfg = {
+    dir: root,
+    architect: { adapter: "claude" },
+    executors: {
+      "pi-copilot": { adapter: "pi" },
+      "pi-endpoint": { adapter: "pi" },
+    },
+  };
+  for (const [alias, defaultProvider] of [
+    ["pi-copilot", "github-copilot"],
+    ["pi-endpoint", "fixture"],
+  ]) {
+    const dir = join(process.env.AEOLUS_HOME!, "executors/pi", alias);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "settings.json"),
+      JSON.stringify({ defaultProvider }),
+    );
+  }
+  const { routing, policy } = loadPolicy(cfg);
+  assert.doesNotMatch(
+    policy.instructions!,
+    /github-copilot|personal|example.org|pi-endpoint/,
+  );
+  // Fail closed if a future edit to the guide points the fixture elsewhere.
+  assert.deepEqual(routing.accounts.copilot, {
+    ...source,
+    billing: "ai-credits",
+    refresh: 600000,
+    timeout: 10000,
+  });
+  assert.deepEqual(routing.accounts.site, {
+    provider: "newapi",
+    credential: "platform",
+    baseUrl: "https://api.example.org",
+    userId: 123,
+    refresh: 600000,
+    timeout: 10000,
+  });
+  const requests = t.mock.method(globalThis, "fetch", () => {
+    throw Error("The guide must not contact a real account");
+  });
+  const service = new ExecutorRouting(db, cfg, routing);
+  t.after(() => service.stop());
+  const select = (category: string) =>
+    candidates(
+      routing,
+      service.budgets,
+      { executorRoute: policy.targets[category] } as Run,
+      service.health,
+    )[0];
+  save("synthetic");
+  writeFileSync(mode, "ready");
+  await service.accounts.refresh("copilot");
+  assert.equal(service.budgets.view("daily").allowance, 38);
+  assert.equal(select("code").executor, "pi-copilot");
+  assert.equal(select("tests").executor, "pi-copilot");
+  writeFileSync(mode, "spent");
+  await service.accounts.refresh("copilot");
+  const secondary = select("tests");
+  assert.equal(secondary.executor, "pi-endpoint");
+  // Missing account credentials affect display, not service health.
+  await service.accounts.refresh("site");
+  assert(service.accounts.view("site")!.failed);
+  assert.equal(requests.mock.callCount(), 0);
+  assert.equal(select("code").reason, "alternate platform");
+  const submit = (kind: "platform" | "success") => {
+    const ticket = service.health.begin(secondary, "job", crypto.randomUUID());
+    service.health.finish(secondary, ticket, { kind, rejected: false });
+  };
+  for (let i = 0; i < 3; i++) submit("platform");
+  const fallback = select("code");
+  assert.equal(fallback.executor, "pi-copilot");
+  assert.equal(fallback.reason, "emergency");
+  assert.equal(fallback.budget?.remaining, 74);
+  assert.equal(service.usage()[0].budgets[0].emergencyRemaining, 74);
+  t.mock.timers.setTime(start + 600001);
+  for (let i = 0; i < 3; i++) submit("success");
+  assert.equal(select("tests").executor, "pi-endpoint");
+  assert.equal(service.usage()[0].budgets[0].emergencyRemaining, undefined);
+  assert.equal(fallback.executor, "pi-copilot");
+  writeFileSync(mode, "error");
+  await service.accounts.refresh("copilot");
+  for (let i = 0; i < 3; i++) submit("platform");
+  assert.equal(select("tests"), undefined);
 });

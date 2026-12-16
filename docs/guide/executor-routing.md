@@ -236,6 +236,73 @@ Only daily fixed and distributed rules allow emergency capacity.
 > and the provider may report usage late. Use provider-side controls for
 > a guaranteed billing limit.
 
+## Prefer a daily allowance
+
+The following standalone `delegation.yaml` uses a credit plan and an
+alternate provider. Register `pi-copilot` and `pi-endpoint` in
+[the executor catalog](delegation.md#use-pi-coding-agent). Configure the
+two private Pi profiles, replace the model IDs and supply credentials for
+the same payers that the executors use. Choose a reservation appropriate
+for the expected cost of one assignment.
+
+```yaml
+accounts:
+  copilot:
+    provider: github-copilot
+    credential: personal
+    billing: ai-credits
+  site:
+    provider: newapi
+    credential: platform
+    baseUrl: https://api.example.org
+    userId: 123
+
+budgets:
+  daily:
+    account: copilot
+    item: ai-credits
+    strategy: distribute
+    timezone: UTC
+    reservation: 2
+    emergency:
+      multiplier: 3
+
+platforms:
+  primary:
+    executor: pi-copilot
+    budget: daily
+    models:
+      code: COPILOT_MODEL_ID
+  secondary:
+    executor: pi-endpoint
+    account: site
+    models:
+      code: ENDPOINT_MODEL_ID
+
+routes:
+  development:
+    priority: [primary, secondary]
+    emergency:
+      when: secondary.unhealthy
+      use: primary
+    onUnavailable: ask
+
+assignments:
+  code:
+    scope: Implement the reviewed change
+    model: code
+  tests:
+    scope: Add and run the requested tests
+    model: code
+```
+
+Both assignments share the daily allowance. When the next reservation
+would exceed it, the secondary platform takes new work. Its account is
+for display and has no local cap. Only an observed outage of that platform
+or the requested model enables the higher primary limit. When service
+recovers, the next decision uses normal limits again. A failed quota
+lookup alone cannot trigger emergency spending.
+
 ## Route an assignment
 
 Register two [Pi executors](delegation.md#use-pi-coding-agent) named
