@@ -10,6 +10,7 @@ Before calling delegate, investigate the request yourself as the architect. Keep
 1. Read the relevant architecture and design documents where available. Trace the behavior through the implementation and tests to identify the owning subsystem.
 2. Read the applicable AGENTS.md and CLAUDE.md files from the project root through each affected directory, including tests, documentation and new files. Reuse current findings and recheck changed or newly affected paths.
 3. Choose the approach and boundaries. If ownership or scope remains unclear, investigate further or ask the user before delegating. Never pass this discovery to the executor.
+4. Choose the narrowest configured scope that covers the work and its risk. Even a small change can affect invariants, concurrency or public contracts. Keep implementation and related tests in the same assignment. For standalone work distinguish writing tests from running existing checks without edits.
 
 Give the executor one bounded task with the goal, owning subsystem, target files or symbols, design decision, applicable constraints, scope limits and acceptance checks.
 Review the changes and test results against that plan. Take particular care with permissions, data migrations and public interfaces. Avoid repeating completed work. Report any required executor that is unavailable.`;

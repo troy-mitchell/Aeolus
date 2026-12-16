@@ -185,6 +185,12 @@ service and grant the release job its scoped permissions.
 
 ### Executor routing
 
+Run `node --test tests/delegation.test.ts tests/executor-routing.test.ts`
+to check custom scopes and the [five-scope example](../guide/executor-routing.md#split-assignments-by-responsibility).
+These tests supply the selected category and check candidate order,
+including the loss of a preferred executor. They do not measure a model's
+ability to classify a request.
+
 Use the [Pi loopback probe](../PROBES.md#executor-routing) and both
 [native MCP probes](../PROBES.md#native-mcp-delegation) with `--routed`
 separately from CI. Verify the observed model, the number of requests,

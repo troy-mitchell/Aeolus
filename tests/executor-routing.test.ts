@@ -118,6 +118,60 @@ test("compile mixed fixed and routed assignments without exposing accounts, comm
     );
 });
 
+test("the guide's five scopes preserve model order and use only their own fallbacks", (t) => {
+  const guide = readFileSync(
+    new URL("../docs/guide/executor-routing.md", import.meta.url),
+    "utf8",
+  );
+  const yaml = guide
+    .split("## Split assignments by responsibility")[1]
+    ?.split("```yaml")[1]
+    ?.split("```")[0];
+  assert(yaml, "Missing assignment example");
+  const sample = {
+    ...cfg,
+    executors: { "worker-a": { adapter: "pi" }, "worker-b": { adapter: "pi" } },
+  };
+  for (const alias of Object.keys(sample.executors)) profile(home, alias);
+  writeFileSync(dir + "/delegation.yaml", yaml);
+  const { policy, routing } = loadPolicy(sample);
+  assert.deepEqual(Object.keys(routing.accounts), []);
+  const service = new ExecutorRouting(db, sample, routing);
+  t.after(() => service.stop());
+  const usual = ["general", "local", "reserve"];
+  const expected = {
+    "complex-code": ["specialist", ...usual],
+    code: usual,
+    test: usual,
+    verify: ["local", "reserve", "general"],
+    docs: usual,
+  };
+  assert.deepEqual(
+    Object.keys(policy.targets).sort(),
+    Object.keys(expected).sort(),
+  );
+  assert.doesNotMatch(
+    policy.instructions,
+    /worker-[ab]|provider-model|alternate-model/,
+  );
+  for (const [category, order] of Object.entries(expected)) {
+    const run = { executorRoute: policy.targets[category] } as Run;
+    const list = () =>
+      candidates(routing, service.budgets, run, service.health);
+    assert.deepEqual(
+      list().map((c) => c.model),
+      order,
+    );
+    run.executorDeclines = list()
+      .filter((c) => c.executor === "worker-a")
+      .map(({ platform, modelId }) => ({ platform, modelId }));
+    assert.deepEqual(
+      list().map((c) => c.model),
+      ["local", "reserve"],
+    );
+  }
+});
+
 function stage(doc: object = standard) {
   const id = crypto.randomUUID(),
     cwd = root + "/" + id;

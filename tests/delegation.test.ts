@@ -59,6 +59,24 @@ test("the architect owns investigation before both optional and required delegat
     assert.match(assignments, /Modify source files.*\n- tests · tests/);
   }
 });
+test("assignment choice depends on the investigated risk and user-defined scopes", () => {
+  const cfg = { dir: "", architect: { adapter: "claude" }, executors };
+  const policy = compile(
+    `assignments:
+  isolated: {scope: Bounded edits within one component, executor: a}
+  shared: {scope: Changes to shared contracts, executor: b}
+`,
+    cfg,
+  );
+  const [guidance, scopes] = policy.instructions.split("- isolated · ");
+  assert.match(guidance, /narrowest.*scope.*risk/i);
+  assert.match(guidance, /invariants.*concurrency.*public contracts/);
+  assert.match(guidance, /related tests.*same assignment/);
+  assert.match(guidance, /writing tests.*running existing checks/);
+  assert.doesNotMatch(guidance, /complex-code|isolated|shared|fallbackModels/);
+  assert.match(scopes, /Bounded edits.*→ a\n- shared · Changes.*→ b/);
+  assert.deepEqual(Object.keys(policy.targets), ["isolated", "shared"]);
+});
 test("serial handoffs share a snapshot, survive restart and re-read rules on new requests", async (t) => {
   const { follow, dir, cwd, api, close, until, restart } = await setup({
     executors,

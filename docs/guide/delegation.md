@@ -113,6 +113,8 @@ An explicit request to delegate still applies. Set `requireDelegation` to
 That setting requires at least one assignment.
 
 To choose by model across platforms, see [executor routing](executor-routing.md#route-an-assignment).
+For separate coding, test, verification and documentation preferences, see
+[the five-scope example](executor-routing.md#split-assignments-by-responsibility).
 
 ## What the architect checks
 
