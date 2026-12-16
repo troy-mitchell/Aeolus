@@ -245,6 +245,94 @@ test("an unavailable assignment can ask or wait without a claim, revalidate the 
   assert.throws(() => prepare(child), /Workspace changed/);
   service.stop();
 });
+test("active recovery withdraws triple capacity on the next start and leaves the admitted worker alone", async () => {
+  db.db.exec("DELETE FROM executor_state");
+  const { child, prepare, service, policy } = stage({
+    ...standard,
+    platforms: {
+      ...routing.platforms,
+      secondary: {
+        ...routing.platforms.secondary,
+        health: {
+          cooldown: "1s",
+          failures: { consecutive: 1 },
+          recovery: {
+            mode: "script",
+            command: "./check-health",
+            consecutiveSuccesses: 1,
+          },
+        },
+      },
+    },
+    routes: {
+      ...routing.routes,
+      normal: {
+        ...routing.routes.normal,
+        emergency: { when: "secondary.unhealthy", use: "primary" },
+      },
+    },
+  });
+  const read = async (remaining: number) => {
+    const result = {
+      version: 1,
+      items: [
+        {
+          id: "daily",
+          name: "Work",
+          type: "requests",
+          unit: "calls",
+          remaining,
+        },
+      ],
+    };
+    writeFileSync(
+      dir + "/read",
+      "#!/bin/sh\necho '" + JSON.stringify(result) + "'\n",
+      { mode: 0o700 },
+    );
+    await service.accounts.all();
+  };
+  const next = () =>
+    candidates(policy, service.budgets, child, service.health)[0];
+  const budget = () => service.usage()[0].budgets[0];
+  await read(10);
+  assert.equal(next().platform, "primary");
+  await read(8);
+  assert.equal(next().platform, "secondary");
+  const now = Date.now() - 2000;
+  const target = next();
+  const attempt = service.health.begin(target, "another", "failed", now);
+  service.health.finish(
+    target,
+    attempt,
+    { kind: "model", rejected: false },
+    now,
+  );
+  assert.equal(next().reason, "emergency");
+  assert.equal(budget().remaining, 0);
+  assert.equal(budget().emergencyRemaining, 4);
+  const start = prepare(child)!;
+  db.put("runs", { ...child, status: "running", attempt: start.attempt });
+  assert.equal(budget().emergencyRemaining, 3);
+  writeFileSync(
+    dir + "/check-health",
+    `#!/bin/sh
+echo '{"status":"healthy"}'
+`,
+    { mode: 0o700 },
+  );
+  service.probes.tick();
+  await service.probes.drain();
+  assert.equal(next().platform, "secondary");
+  assert.equal(budget().emergencyRemaining, undefined);
+  const running = db.run(child.id);
+  assert.equal(running.status, "running");
+  assert.equal(running.executorTarget?.platform, "primary");
+  assert(running.executorDecision?.emergency);
+  service.stop();
+  db.db.exec("DELETE FROM executor_state");
+  db.put("runs", { ...running, status: "completed" });
+});
 test("daemon dispatches exact per-task Pi models through the native delegation protocol", async (t) => {
   const f = await routedDaemon(t, standard);
   const run = await f.follow("develop");

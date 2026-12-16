@@ -209,14 +209,12 @@ export class ExecutorRouting {
     }
     return this.accounts.list().map((account) => ({
       ...account,
-      budgets: this.budgets.list(account.id).map((value) =>
-        emergency.has(value.id)
-          ? {
-              ...value,
-              emergencyRemaining: this.budgets.view(value.id, true).remaining,
-            }
-          : value,
-      ),
+      budgets: this.budgets.list(account.id).map((value) => ({
+        ...value,
+        emergencyRemaining: emergency.has(value.id)
+          ? this.budgets.view(value.id, true).remaining
+          : undefined,
+      })),
     }));
   }
   get hasPlatforms() {

@@ -66,6 +66,9 @@ minimal tool-free inference on the affected source. Only the latter mode
 authorizes automatic model requests by Aeolus. Stop probing on recovery.
 Count consecutive successes, restart cooldown on failure and reject stale
 results. Revoke emergency eligibility for new work on recovery.
+An automatic check holds the only check slot on its platform through
+completion or its deadline, including when the daemon restarts. Respect
+platform-wide retry times when checking individual models.
 
 ## Script boundary
 

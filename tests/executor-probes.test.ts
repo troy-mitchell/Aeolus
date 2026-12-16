@@ -44,13 +44,20 @@ const requests = () =>
     .map((s) => JSON.parse(s));
 function setup(
   recovery: object,
-  options: { metered?: boolean; scope?: "model" | "platform" } = {},
+  options: {
+    metered?: boolean;
+    scope?: "model" | "platform";
+    unused?: boolean;
+  } = {},
 ) {
   db.db.exec("DELETE FROM executor_state");
   writeFileSync(root + "/requests", "");
   const config = configuration(
     {
       ...routing,
+      routes: options.unused
+        ? { normal: { priority: ["primary"] } }
+        : routing.routes,
       platforms: {
         ...routing.platforms,
         secondary: {
@@ -74,7 +81,7 @@ function setup(
     { kind: options.scope ?? "platform", rejected: false },
     at,
   );
-  return { ...service, h, create, service, at };
+  return { probes: service.probes, h, create, service, at };
 }
 const recovery = {
   mode: "script",
@@ -153,6 +160,53 @@ test("shutdown and restart preserve the active lease and discard late completion
   assert(!restarted.health.view(source).eligible);
   restarted.stop();
 });
+test("a model check outstanding at restart also delays other checks on its platform", async () => {
+  script(healthy);
+  const { service, create, h, at } = setup(recovery, { scope: "model" });
+  const other = { ...target, model: "other", modelId: "two-more" };
+  const ticket = h.begin(other, "other", "attempt", at);
+  h.finish(other, ticket, { kind: "model", rejected: false }, at);
+  const now = Date.now();
+  h.claim(target, "outstanding", now, now + 15000);
+  service.stop();
+  const restarted = create();
+  restarted.probes.tick(now);
+  await restarted.probes.drain();
+  assert.equal(readFileSync(root + "/requests", "utf8"), "");
+  restarted.health.reconcile(now + 15000);
+  restarted.probes.tick(now + 15000);
+  await restarted.probes.drain();
+  assert.deepEqual(
+    requests().map((r) => r.modelId),
+    ["two-more"],
+  );
+  restarted.stop();
+});
+test("service errors during a model check respect platform retry timing and block narrower checks", async () => {
+  const { service, h, probes } = setup(recovery, { scope: "model" });
+  const now = Date.now();
+  const result = {
+    kind: "platform" as const,
+    rejected: false,
+    retryAt: now + 60000,
+  };
+  h.claim(target, "probe", now, now + 1000);
+  h.settle(target, "probe", result, now);
+  assert.equal(h.view(source).phase, "unhealthy");
+  assert.equal(h.view(source).blocked, "throttled");
+  assert(!h.due(source, now + 30000));
+  assert(!h.due(target, now + 30000));
+  assert(h.due(source, now + 60000));
+  script('echo \'{"status":"unhealthy"}\'');
+  probes.tick(now + 60000);
+  await probes.drain();
+  assert.equal(h.view(source).phase, "unhealthy");
+  assert.deepEqual(
+    requests().map((r) => r.scope),
+    ["platform"],
+  );
+  service.stop();
+});
 test("inference checks use the affected native model, share reservations and stop after recovery", async (t) => {
   let seen = 0;
   t.mock.method(
@@ -214,6 +268,11 @@ test("a new profile, an unused platform and passive mode do not run a script", a
   assert.equal(requestsWithoutBlank(), 0);
   service.stop();
   profile(root, "second");
+  const unused = setup(recovery, { unused: true });
+  unused.probes.tick();
+  await unused.probes.drain();
+  assert.equal(requestsWithoutBlank(), 0);
+  unused.service.stop();
   const passive = setup({ mode: "task" });
   passive.probes.tick();
   await passive.probes.drain();

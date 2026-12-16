@@ -230,13 +230,22 @@ export class HealthChecks {
       config.health.recovery.mode === "task" ||
       state.phase === "healthy" ||
       state.trial ||
-      (state.next ?? 0) > now ||
+      state.next === undefined ||
+      state.next > now ||
       (state.block?.until ?? 0) > now
     )
       return;
     if (
       source.modelId &&
       !this.view({ platform: source.platform }, now).eligible
+    )
+      return;
+    // A process restart clears the in-memory queue, but the old check
+    // can still be running on another model until its recorded deadline.
+    if (
+      Object.values(config.models).some(
+        (modelId) => this.read({ platform: source.platform, modelId }).trial,
+      )
     )
       return;
     const modelId = source.modelId ?? state.failedModel;
@@ -268,7 +277,7 @@ export class HealthChecks {
     const state = this.read(source);
     if (state.trial?.id !== id || !("deadline" in state.trial)) return;
     if (now > state.trial.deadline) result = undefined;
-    if (!result) state.successes = 0;
+    if (result?.kind !== "success") state.successes = 0;
     const modelId = state.failedModel!;
     this.record(source, state, result, modelId, now);
     if (
