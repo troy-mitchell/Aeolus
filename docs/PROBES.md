@@ -316,3 +316,13 @@ profile. Inspect the installed clients before changing session support.
 
 These checks establish local behavior for the versions shown. They cannot
 prove cross-process exclusion or erase remote copies.
+
+## Executor routing
+
+Run `node probes/executor-routing.ts` with Pi Coding Agent 1.9.1. The
+probe uses a disposable profile, no tools or persistent session and a
+loopback HTTP server. Verify both model IDs, 503, 429 with Retry-After,
+and a disconnected request. The native response hook reports HTTP status
+before streaming completes. A dropped connection can produce only a
+terminal provider error. A transport without a status hook needs separate
+evidence. Do not infer platform health from ordinary text output.

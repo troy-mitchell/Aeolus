@@ -119,3 +119,10 @@ Keep live inference outside CI.
   natural language. Report live usage only when measured.
 - Keep L5 out of routine checks. A skipped sandbox or missing tmux limits the
   claim to the cases that actually ran.
+
+### Executor routing
+
+Use the [Pi loopback probe](../PROBES.md#executor-routing) separately from
+CI. Verify the observed model, the number of requests and cleanup of the
+temporary profile. Keep automatic health checks away from live profiles
+during testing.
