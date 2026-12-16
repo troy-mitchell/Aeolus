@@ -163,8 +163,11 @@ the owned process group, including startup helpers.
 - Claude Code uses its [safe and restricted modes](https://code.claude.com/docs/en/cli-reference)
   with an empty tool set, strict MCP settings, no slash commands and
   no persisted session. A first-party subscription check precedes a
-  single print turn. Verify the returned model and parse a strict JSON
-  envelope. Review [vendor restrictions](https://code.claude.com/docs/en/legal-and-compliance)
+  single print turn. The console sends the system prompt through a
+  [private descriptor](04-module-system.md#claude-code). Reserve this
+  descriptor before numbering sandbox masks. Verify the returned model
+  and parse a strict JSON envelope.
+  Review [vendor restrictions](https://code.claude.com/docs/en/legal-and-compliance)
   before using a subscription in an integration.
 
 The native envelope contains a name and string value. A direct result

@@ -112,10 +112,11 @@ test("only an assigned architect receives an attempt-scoped MCP registration", (
       adapter,
       instructions: undefined,
       tool: undefined,
-    }).args.join(" ");
-    assert(!disabled.includes("mcp_servers.aeolus"));
-    assert(!disabled.includes("--mcp-config"));
-    assert(!disabled.includes("To delegate"));
+    });
+    const launch = [...disabled.args, ...(disabled.files ?? [])].join(" ");
+    assert(!launch.includes("mcp_servers.aeolus"));
+    assert(!launch.includes("--mcp-config"));
+    assert(!launch.includes("To delegate"));
   }
 });
 test("the worker validates the staged request independently of the tool process", (t) => {

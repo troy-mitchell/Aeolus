@@ -92,6 +92,12 @@ on each project launch and counts its instructions against the outgoing
 context limit. Both architects receive the same preferences independently
 of delegation. A personal preference alone never enables delegation.
 
+Private launch input uses read-only descriptors numbered from 3. The
+launcher unlinks each empty file before writing and closes its descriptors
+even when spawning fails. Claude reads its combined prompt through
+`--append-system-prompt-file`. This keeps preferences and assignments out
+of the process arguments and avoids the per-argument size limit.
+
 Claude uses `--setting-sources project,local`, excludes instruction files
 above the workspace root, and requests both native instruction formats.
 It rebuilds its system prompt on resume. Strict MCP loading confines MCP

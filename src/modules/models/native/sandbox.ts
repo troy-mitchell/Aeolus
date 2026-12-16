@@ -11,6 +11,7 @@ import {
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { home } from "../../../core/config.ts";
+import { withPrivateInputs } from "../../../core/launch.ts";
 
 export type Client = "claude" | "codex";
 
@@ -30,7 +31,7 @@ function executable(client: Client) {
 
 // The official CLI sees its existing profile at its usual absolute path.
 // Writes (including session indexes) are private to one mount namespace.
-export function sandbox(client: Client) {
+export function sandbox(client: Client, inputs = 0) {
   const user = homedir();
   const binary = executable(client);
   const profile = join(user, "." + client);
@@ -93,7 +94,7 @@ export function sandbox(client: Client) {
     if (!info) continue;
     if (!info.isFile())
       throw Error("Unsupported native profile entry: " + name);
-    args.push("--ro-bind-data", String(3 + files++), file);
+    args.push("--ro-bind-data", String(3 + inputs + files++), file);
   }
   for (const name of [
     "tmp",
@@ -144,6 +145,7 @@ export function sandbox(client: Client) {
 
 export type Conversation<T> = {
   start: string;
+  files?: string[];
   receive: (line: string, send: (data: string) => void) => T | undefined;
 };
 
@@ -156,18 +158,24 @@ export async function run<T>(
   conversation: Conversation<T>,
 ): Promise<T> {
   signal.throwIfAborted();
-  const { args, env, files } = sandbox(client);
+  const { args, env, files } = sandbox(client, conversation.files?.length);
   const fd = openSync("/dev/null", "r");
-  const launch = () =>
+  const launch = (inputs: number[]) =>
     spawn("/usr/bin/bwrap", [...args, ...flags], {
       env,
       cwd: "/",
-      stdio: ["pipe", "pipe", "ignore", ...Array<number>(files).fill(fd)],
+      stdio: [
+        "pipe",
+        "pipe",
+        "ignore",
+        ...inputs,
+        ...Array<number>(files).fill(fd),
+      ],
       detached: true,
     });
   const child = (() => {
     try {
-      return launch();
+      return withPrivateInputs(join(home, "fast"), conversation.files, launch);
     } finally {
       closeSync(fd);
     }

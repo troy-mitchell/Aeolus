@@ -117,7 +117,10 @@ test("Claude injects current instructions once, preserves native tools, input an
     assert.equal(option("--setting-sources"), "project,local");
     assert.equal(option("--system-prompt-snapshot"), "off");
     assert(cli.args.includes("--strict-mcp-config"));
-    const injected = option("--append-system-prompt");
+    assert.equal(option("--append-system-prompt-file"), "/proc/self/fd/3");
+    assert.equal(cli.files?.length, 1);
+    const injected = cli.files![0];
+    assert(!cli.args.join(" ").includes(instructions));
     assert.equal(injected.split(instructions).length, 2);
     assert.match(injected, /"question"/);
     assert.match(injected, /"delegate"/);

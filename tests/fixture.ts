@@ -35,7 +35,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const state=state=>log({type:"command_lifecycle",state,command_uuid:uuid})
  if (input==="reject-answer") return state("rejected")
  state("queued")
- fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args:process.argv.slice(2)})+"\n")
+ const args=process.argv.slice(2);
+ const system=fs.readFileSync(args[args.indexOf("--append-system-prompt-file")+1],"utf8");
+ fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args,system})+"\n")
  state("started")
  log({type:"assistant",message:{content:[{type:"tool_use",name:"read",id:"read-"+uuid}],usage:{input_tokens:20}}})
  log({type:"user",message:{content:[{type:"tool_result",tool_use_id:"read-"+uuid}]}})

@@ -37,8 +37,8 @@ export const claude: ArchitectAdapter = {
       "bypassPermissions",
       spec.resume ? "--resume" : "--session-id",
       spec.session,
-      "--append-system-prompt",
-      rules(spec.instructions, spec.delegation, spec.work),
+      "--append-system-prompt-file",
+      "/proc/self/fd/3",
     ];
     if (spec.work?.skills) args.push("--plugin-dir", dirname(spec.work.skills));
     if (spec.tool || spec.work?.mcp) args.push("--mcp-config");
@@ -54,6 +54,7 @@ export const claude: ArchitectAdapter = {
     return {
       bin: "claude",
       dispose,
+      files: [rules(spec.instructions, spec.delegation, spec.work)],
       args,
       cancel: "SIGTERM",
       bind(_, notify) {

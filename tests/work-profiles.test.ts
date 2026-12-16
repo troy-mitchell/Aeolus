@@ -65,10 +65,11 @@ test("Claude uses both project instruction formats and only the selected work re
     );
     assert(settings.claudeMdExcludes.includes(join(base, ".claude/CLAUDE.md")));
     assert(!settings.claudeMdExcludes.includes(join(root, "AGENTS.md")));
-    assert.match(option("--append-system-prompt"), /Common work preferences/);
+    assert.equal(option("--append-system-prompt-file"), "/proc/self/fd/3");
+    assert.match(invocation.files![0], /Common work preferences/);
     assert.doesNotMatch(
       invocation.args.join("\n"),
-      /Private skill body|hidden-value|To delegate/,
+      /Private skill body|hidden-value|Common work preferences|To delegate/,
     );
   }
   const withTool = architect({
@@ -79,7 +80,7 @@ test("Claude uses both project instruction formats and only the selected work re
   const index = withTool.args.indexOf("--mcp-config");
   assert(JSON.parse(withTool.args[index + 1]).mcpServers.aeolus);
   assert.equal(withTool.args[index + 2], join(dir, "work/mcp.json"));
-  assert.match(withTool.args.join("\n"), /To delegate/);
+  assert.match(withTool.files![0], /To delegate/);
 });
 
 test("the Claude hook checks nested rules on first write, after a change and after compaction", (t) => {
@@ -154,7 +155,8 @@ test("the daemon reloads work preferences on a native resume even without delega
   });
   t.after(close);
   put(join(dir, "config/console/AGENTS.md"), "Console only");
-  put(join(dir, "config/work/AGENTS.md"), "First preference");
+  const large = "First preference" + " example".repeat(16400);
+  put(join(dir, "config/work/AGENTS.md"), large);
   put(join(dir, "config/work/skills/example/SKILL.md"), "Skill instruction");
   const first = await follow("inspect");
   await until((s) => s.runs[0]?.status === "completed");
@@ -165,10 +167,14 @@ test("the daemon reloads work preferences on a native resume even without delega
   const [a, b] = calls(cwd);
   assert.equal(a.session_id, b.session_id);
   assert(b.args.includes("--resume"));
-  assert.match(a.args.join(" "), /First preference/);
-  assert.match(b.args.join(" "), /Revised preference/);
+  assert(a.system.includes(large));
+  assert.match(b.system, /Revised preference/);
   assert.doesNotMatch(
-    b.args.join(" "),
+    [...a.args, ...b.args].join(" "),
+    /First preference|Revised preference/,
+  );
+  assert.doesNotMatch(
+    b.system,
     /First preference|Console only|Skill instruction|To delegate/,
   );
   assert.equal(b.input, "continue");

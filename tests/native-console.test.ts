@@ -137,6 +137,10 @@ assert(args.includes("--safe-mode")&&args.includes("--restricted")&&args.include
 assert.equal(args[args.indexOf("--tools")+1],"");
 if(args.includes("auth")){console.log(JSON.stringify({loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty",subscriptionType:"pro"}));process.exit(0)}
 assert(args.includes("--no-session-persistence"));
+assert(!args.includes("--system-prompt"));
+const system=fs.readFileSync(args[args.indexOf("--system-prompt-file")+1],"utf8");
+assert(system.includes("Do not use client tools."));
+assert(!args.join(" ").includes("Do not use client tools."));
 const input=JSON.parse(fs.readFileSync(0,"utf8"));
 const model=args[args.indexOf("--model")+1];
 const result=JSON.stringify({name:"direct",value:input.currentRequest});

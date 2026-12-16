@@ -26,6 +26,7 @@ or open question, required behavior and verification in the owning suite.
 | Large reports are replayed on every inference | Keep full reports available to readers. Inspect bounded model input for both routing and compression. | [Concurrent reports](../../tests/stage-daemon.test.ts) |
 | A challenge to a completed result repeats the report | Check status twice with a long report and no conclusion. Verify the correction reaches the same subject once, with only the current input. | [Console routing](../../tests/stage-daemon.test.ts) and [opt-in follow-ups](../PROBES.md#live-fast-model-routing) |
 | Temporary client state contaminates another request or a personal profile | Run overlapping clients on the shared path. Inspect isolation and cleanup separately from durable history. | [Native sandbox](../../tests/native-console.test.ts) |
+| A long prompt prevents launch or appears in process arguments | Send more than 128 KiB of instructions, inspect the received prompt and fail a launch with private files open. | [Work profiles](../../tests/work-profiles.test.ts) and [launch cleanup](../../tests/core.test.ts) |
 | A failed provider consumes another request or uses an unintended model | Reject identity mismatches and stop on timeout. Count requests and resulting actions. | [Service](../../tests/model-service.test.ts) and [routing](../../tests/stage-daemon.test.ts) |
 | Test discovery loads live settings | Refuse missing opt-in before loading any model configuration. | [Opt-in](../../tests/fast-opt-in.test.ts) |
 

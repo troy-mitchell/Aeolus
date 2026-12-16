@@ -1,5 +1,5 @@
 // Resume a random ID with an empty profile and count any attempted inference.
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
 import { architect } from "../src/modules/architects/index.ts";
+import { withPrivateInputs } from "../src/core/launch.ts";
 
 const home = mkdtempSync(join(tmpdir(), "aeolus-missing-"));
 let calls = 0;
@@ -45,20 +46,26 @@ supports_websockets=false
       commandId,
       prompt,
     });
-    const child = spawn(client.bin, client.args, {
-      cwd: home,
-      timeout: 12000,
-      killSignal: "SIGKILL",
-      env: {
-        HOME: home,
-        PATH: process.env.PATH,
-        CLAUDE_CONFIG_DIR: home,
-        ANTHROPIC_BASE_URL: url,
-        ANTHROPIC_API_KEY: "probe",
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-        CODEX_HOME: home,
-      },
-    });
+    const child = withPrivateInputs(
+      home,
+      client.files,
+      (fds) =>
+        spawn(client.bin, client.args, {
+          stdio: ["pipe", "pipe", "pipe", ...fds],
+          cwd: home,
+          timeout: 12000,
+          killSignal: "SIGKILL",
+          env: {
+            HOME: home,
+            PATH: process.env.PATH,
+            CLAUDE_CONFIG_DIR: home,
+            ANTHROPIC_BASE_URL: url,
+            ANTHROPIC_API_KEY: "probe",
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+            CODEX_HOME: home,
+          },
+        }) as ChildProcessWithoutNullStreams,
+    );
     child.stderr.resume();
     child.stdin.on("error", () => {});
     const events: any[] = [];

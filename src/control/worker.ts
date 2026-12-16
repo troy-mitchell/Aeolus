@@ -1,6 +1,6 @@
 // A detached worker owns exactly one process group and never opens the database.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import type { Writable } from "node:stream";
+import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import { createServer } from "node:net";
@@ -22,6 +22,7 @@ import {
 } from "../modules/architects/index.ts";
 import { staged } from "../modules/delegation/bridge.ts";
 import { identity } from "../core/config.ts";
+import { withPrivateInputs } from "../core/launch.ts";
 
 export async function runWorker(base: string, spec: Spec, open = architect) {
   function publish(ext: string, data: unknown) {
@@ -46,17 +47,16 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
           input: (_, prompt) => prompt,
         }
       : open({ ...spec, state: base });
-    const files = invocation.files ?? [];
-    child = spawn(invocation.bin, invocation.args, {
-      detached: true,
-      stdio: ["pipe", "pipe", "pipe", ...files.map(() => "pipe" as const)],
-    });
-    for (const [i, data] of files.entries()) {
-      const pipe = child.stdio[i + 3] as Writable;
-      // A failed launch can close all descriptors before the worker writes.
-      // The normal process error/exit path reports the failed attempt.
-      pipe.on("error", () => {}).end(data);
-    }
+    // Node's typed three-pipe overload excludes additional descriptors.
+    child = withPrivateInputs(
+      dirname(base),
+      invocation.files,
+      (fds) =>
+        spawn(invocation.bin, invocation.args, {
+          detached: true,
+          stdio: ["pipe", "pipe", "pipe", ...fds],
+        }) as ChildProcessWithoutNullStreams,
+    );
   } catch (error) {
     if (!spec.executor) publish(".inputs", { [spec.commandId]: "rejected" });
     publish(".done", { result: "", error: String(error) });
