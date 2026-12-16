@@ -22,19 +22,32 @@ assignment.
 The first preparation of a run captures its assignments. The generated
 instructions combine two parts.
 
-1. Fixed guidance asks the architect to understand the goal, specify
-   acceptance checks, review results, and avoid repeating completed work.
-   It allows small, low-risk edits such as a typo fix. An explicit request
-   to delegate still applies. Changes to permissions, data, or public APIs
-   deserve scrutiny even when the diff is small.
-2. Generated rules list each category, scope, and executor or model. Required
-   delegation overrides the small-change exception for all execution work.
+1. Fixed guidance assigns investigation, design decisions and review to
+   the architect. Before calling `delegate`, the architect reads the
+   relevant architecture and design documents where available and traces
+   the behavior through the implementation and tests. It reads applicable
+   `AGENTS.md` and `CLAUDE.md` files from the root through each target
+   directory, including test, documentation and new file locations.
+   Current findings can be reused. A change in scope or instructions
+   requires another check of the affected paths.
+2. Generated rules list each category, scope, and executor or model.
+   Optional delegation allows direct work on unassigned tasks and small,
+   low-risk edits unless the user requests delegation. Required delegation
+   covers even minor execution work. The architect retains responsibility
+   for investigation and review.
+
+The architect resolves unclear ownership or scope before handing off work.
+It can ask the user about missing decisions. The task identifies the goal,
+owning subsystem, target files or symbols, chosen approach, constraints,
+scope limits and acceptance checks. The architect reviews the resulting
+changes and test evidence against that plan.
 
 Without assignments, no assignment prompt is added. With assignments,
 Aeolus writes a private copy to `instructions/<run-id>/delegation.md` under
 the state directory. Project instruction files remain untouched. The
-daemon checks the category when it receives a delegation. It cannot force
-the architect to request one.
+daemon validates the category and task format. It cannot force a delegation
+or verify that the architect read each file. Executors still follow their
+own project rules.
 
 ## Session rotation
 

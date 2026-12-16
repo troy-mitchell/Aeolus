@@ -113,6 +113,25 @@ That setting requires at least one assignment.
 
 To choose by model across platforms, see [executor routing](executor-routing.md#route-an-assignment).
 
+## What the architect checks
+
+Before handing off work, the architect reads the relevant design documents,
+locates the implementation and tests, and checks the project instructions
+down to each affected directory. This applies even with `requireDelegation`
+enabled. If the scope is unclear, the architect investigates further or
+asks you for a decision.
+
+For example, a request to fix an invoice total might lead to this assignment.
+
+> In the billing subsystem, update `sumLines` in `src/billing/totals.ts`.
+> Preserve an explicit zero quantity and default only missing quantities
+> to one. Keep rounding in the existing money helper. Leave the display
+> code unchanged. Cover both cases in `tests/billing/totals.test.ts` and
+> run the billing tests.
+
+The architect reviews the changes and test results. The executor still
+follows the project's own instructions.
+
 ## Follow a handoff
 
 Restart the daemon after changing executor settings. In the console,

@@ -4,6 +4,7 @@ Compile delegation.yaml into run-scoped instructions and stage a single
 assignment for the worker. The parent architect reviews the outcome.
 
 - Combine fixed guidance with validated categories and configured aliases. Capture routed models and route revision without exposing the platform policy. Preserve the explicit required-delegation override for minor work.
+- The architect must read the design and applicable project instructions and locate the owning subsystem before delegating. Check both native prompts and the MCP task description when changing these duties.
 - Keep prompt policy distinct from native tool permissions. Do not edit global client files.
 - Offer only assigned categories. Reject client overrides of executor, directory or identity.
 - Keep read_work independent of delegate. A history-only attempt exposes no assignment tool.
@@ -13,7 +14,7 @@ assignment for the worker. The parent architect reviews the outcome.
 
 ## Verification
 
-Run `node --test tests/delegation.test.ts tests/mcp.test.ts tests/executors.test.ts`.
+Run `node --test tests/delegation.test.ts tests/mcp.test.ts tests/executors.test.ts tests/codex-profiles.test.ts`.
 Race two servers, change policy, cancel after staging and verify the
 child report reaches review only after workspace release.
 

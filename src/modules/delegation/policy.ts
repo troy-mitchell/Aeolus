@@ -6,11 +6,16 @@ import type { Run } from "../../core/db.ts";
 import { capture, configuration } from "../executor-routing/config.ts";
 
 const fixed = `# Delegation rules
-Understand the request, break it into tasks, and verify the results.
-You may make very small changes yourself. For example, fix a typo directly if the impact is clear and easy to verify.
-A small diff can have a large impact. Take particular care with permissions, data migrations, and public interfaces.
-Use the assignments below for other work. You may handle unassigned work directly. Honor explicit delegation requests even for minor changes.
-Include the goal, constraints, and acceptance checks. Review existing results and finish only outstanding work. Report any required executor that is unavailable.`;
+Before calling delegate, investigate the request yourself as the architect. Keep this responsibility even when delegation is required.
+1. Read the relevant architecture and design documents where available. Trace the behavior through the implementation and tests to identify the owning subsystem.
+2. Read the applicable AGENTS.md and CLAUDE.md files from the project root through each affected directory, including tests, documentation and new files. Reuse current findings and recheck changed or newly affected paths.
+3. Choose the approach and boundaries. If ownership or scope remains unclear, investigate further or ask the user before delegating. Never pass this discovery to the executor.
+
+Give the executor one bounded task with the goal, owning subsystem, target files or symbols, design decision, applicable constraints, scope limits and acceptance checks.
+Review the changes and test results against that plan. Take particular care with permissions, data migrations and public interfaces. Avoid repeating completed work. Report any required executor that is unavailable.`;
+
+const optional = `Use the assignments below for matching work. You may handle unassigned work directly. You may make very small changes yourself, such as fixing a low-risk typo. Honor explicit delegation requests even for minor changes.`;
+
 function fields(obj: unknown, allowed: string[], name: string) {
   if (
     !obj ||
@@ -79,14 +84,17 @@ function parsePolicy(text: string, cfg: Config) {
   }
   if (requireDelegation && !lines.length)
     throw Error("Required delegation needs assignments");
-  if (requireDelegation)
-    lines.push("Delegate all execution work, including minor changes.");
+  const execution = requireDelegation
+    ? "Delegate all execution work, including minor changes."
+    : optional;
   return {
     routing,
     policy: {
       required: requireDelegation,
       targets,
-      instructions: lines.length ? [fixed, "", ...lines].join("\n") : "",
+      instructions: lines.length
+        ? [fixed, execution, "", ...lines].join("\n")
+        : "",
     },
   };
 }

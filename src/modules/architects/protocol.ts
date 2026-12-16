@@ -8,8 +8,8 @@ const question =
   'When you need user input, return only {"question":"Question"}';
 const protocol = [
   question,
-  'To delegate, call the Aeolus MCP tool "delegate" with category and task. Include the goal, constraints and checks. Use resume=true only to revise the last resumable assignment in that category. Stage one task, then immediately end this turn with a short acknowledgement. Never poll or run the delegated work. Aeolus will resume you for review. Never print delegation JSON.',
-  "If the user requests delegation and no assignment fits, ask for clarification. Otherwise, answer directly.",
+  'To delegate, call the Aeolus MCP tool "delegate" with category and task after your investigation. Use resume=true only to revise the last resumable assignment in that category. Stage one task, then immediately end this turn with a short acknowledgement. Never poll or run the delegated work. Aeolus will resume you for review. Never print delegation JSON.',
+  "If delegation is required or explicitly requested and no assignment fits, ask for clarification.",
 ].join("\n");
 // Optional answer formats do not invalidate older native sessions.
 export function rules(

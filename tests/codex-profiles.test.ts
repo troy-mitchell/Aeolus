@@ -18,6 +18,7 @@ import {
   threadConfig,
 } from "../src/modules/architects/codex/profile.ts";
 import { workProfile } from "../src/modules/profiles/index.ts";
+import { compile } from "../src/modules/delegation/policy.ts";
 import { runWorker } from "../src/control/worker.ts";
 const root = mkdtempSync("/tmp/aeolus-codex-profile-");
 after(() => rmSync(root, { force: true, recursive: true }));
@@ -81,6 +82,35 @@ function rpc(spec: Spec) {
   return { send, sent, events, cli };
 }
 
+test("Codex receives the architect's investigation rules before a routed assignment", () => {
+  const { instructions } = compile(
+    `platforms:
+  local: {executor: worker, models: {standard: example}}
+routes:
+  normal: {priority: [local]}
+assignments:
+  code: {scope: Implement changes, model: standard}`,
+    {
+      dir: root,
+      architect: { adapter: "codex" },
+      executors: { worker: { adapter: "pi" } },
+    },
+  );
+  for (const resume of [false, true]) {
+    const { send, sent } = rpc({ ...spec, instructions, resume });
+    send("skills", {});
+    const message = sent.at(-1).params.developerInstructions;
+    assert.match(message, /Before calling delegate.*yourself/);
+    assert(message.includes(instructions));
+    assert.match(message, /code · Implement changes → standard/);
+    if (resume) {
+      send("thread", { thread: { id: spec.session } });
+      assert(
+        sent.at(-1).params.items[0].content[0].text.includes(instructions),
+      );
+    }
+  }
+});
 test("Codex attaches work roots before resume and acknowledges preference changes before input", () => {
   const { send, sent, cli } = rpc(spec);
   assert.equal(sent.at(-1).method, "skills/extraRoots/set");

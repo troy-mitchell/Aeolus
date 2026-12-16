@@ -31,8 +31,33 @@ test("validate aliases, schemas and fixed + generated instructions", () => {
   const x = compile(yaml + "requireDelegation: true", config);
   assert(x.required);
   assert.match(x.instructions, /including minor changes/);
-  assert.match(x.instructions, /very small changes yourself/);
+  assert.doesNotMatch(x.instructions, /very small changes yourself/);
+  assert.match(
+    compile(yaml, config).instructions,
+    /very small changes yourself/,
+  );
   assert(!x.instructions.includes(process.execPath));
+});
+test("the architect owns investigation before both optional and required delegation", () => {
+  const config = { dir: "", architect: { adapter: "claude" }, executors };
+  for (const required of [false, true]) {
+    const { instructions } = compile(
+      yaml + "requireDelegation: " + required,
+      config,
+    );
+    const [guidance, assignments] = instructions.split("- code · ");
+    assert.match(guidance, /Before calling delegate, .*yourself/);
+    assert.match(guidance, /architecture and design/);
+    assert.match(guidance, /implementation and tests.*owning subsystem/);
+    assert.match(
+      guidance,
+      /AGENTS\.md and CLAUDE\.md.*root.*each affected directory/,
+    );
+    assert.match(guidance, /tests, documentation and new files/);
+    assert.match(guidance, /scope.*unclear.*ask/i);
+    assert.match(guidance, /target files.*constraints.*acceptance checks/);
+    assert.match(assignments, /Modify source files.*\n- tests · tests/);
+  }
 });
 test("serial handoffs share a snapshot, survive restart and re-read rules on new requests", async (t) => {
   const { follow, dir, cwd, api, close, until, restart } = await setup({
@@ -65,7 +90,11 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
     dir + "/state/instructions/" + a.runId + "/delegation.md",
     "utf8",
   );
+  assert.match(rules, /Before calling delegate/);
   assert(data.every((c) => c.system.includes(rules)));
+  assert(
+    data.every((c) => c.system.split("Before calling delegate").length === 2),
+  );
   assert(data.every((c) => !c.args.join(" ").includes(rules)));
   assert.equal(new Set(data.map((c) => c.session_id)).size, 1);
   await api("subjects/" + a.subjectId + "/send", { text: "next" });

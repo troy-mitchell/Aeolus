@@ -51,6 +51,11 @@ test("the MCP server advertises only assigned categories and rejects all overrid
     list.tools.map((x) => x.name),
     ["delegate"],
   );
+  assert.match(list.tools[0].description!, /after .*design.*instructions/i);
+  assert.match(
+    (list.tools[0].inputSchema.properties?.task as any).description,
+    /target files.*constraints.*acceptance checks/,
+  );
   assert.deepEqual(
     (list.tools[0].inputSchema.properties?.category as any).enum,
     tool.categories,
