@@ -24,7 +24,7 @@ function parsePolicy(text: string, cfg: Config) {
   const doc = parse(text, { maxAliasCount: 0, prettyErrors: false });
   fields(
     doc,
-    ["assignments", "requireDelegation", "accounts"],
+    ["assignments", "requireDelegation", "accounts", "budgets"],
     "delegation.yaml",
   );
   const { assignments = {}, requireDelegation = false, ...options } = doc;

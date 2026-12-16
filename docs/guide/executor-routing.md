@@ -66,3 +66,57 @@ A failed check retains the last successful values and marks them stale.
 An observation also expires after two refresh intervals. The daemon stores
 validated values and timing in its private database. It discards diagnostics.
 Disable delegation to stop executor queries.
+
+## Plan a shared allowance
+
+Each metered rule tracks one item on one account. Share the rule across
+all platforms and models drawing on it. Add this section beside `accounts`.
+
+```yaml
+budgets:
+  daily:
+    account: shared
+    item: premium
+    strategy: distribute
+    timezone: Europe/London
+    reservation: 1
+    hardLimit: 18
+    emergency:
+      multiplier: 3
+  balance:
+    account: shared
+    item: funds
+    strategy: reserve
+    reserve: 5
+    reservation: 0.25
+  unrestricted:
+    strategy: unlimited
+```
+
+| Strategy | How it controls starts |
+| --- | --- |
+| `distribute` | Divide the first fresh remaining amount of the local day by the calendar days until `resetAt`, including today and excluding the reset date. Count at least one day. |
+| `fixed` | Set `limit` and optionally `period: day` (default) or `period: cycle`. A cycle requires `resetAt` and includes already reported consumption when `total` is present. |
+| `reserve` | Keep at least `reserve` units unspent. |
+| `unlimited` | Apply no local limit. No account item is required. |
+
+A day starts at local midnight in `timezone` (default UTC). A reset within
+the day also starts a fresh period. Use a new item ID if the unit changes.
+The first observation after midnight or reset establishes a new baseline.
+Failed, missing and expired observations block metered starts.
+
+`reservation` estimates the cost of starting one task in the item's units
+(default 1). The allowance covers observed spending and outstanding
+reservations, including uncertain attempts. The daemon requests a new
+observation after completion. An older in-flight query cannot release the
+hold. Check the normal amount left and held in Usage.
+
+For a daily limit of 10 with 8 spent and 1 held, a multiplier of 3 allows
+21 more units during an eligible outage. A `hardLimit` of 18 reduces that
+to 9. Neither the hard ceiling nor the account balance is multiplied.
+Only daily fixed and distributed rules allow emergency capacity.
+
+> [!IMPORTANT]
+> These checks govern new starts. A native task can make several requests
+> and the provider may report usage late. Use provider-side controls for
+> a guaranteed billing limit.

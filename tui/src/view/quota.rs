@@ -206,6 +206,35 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
         row.push_span(reset.fg(CURSOR));
         lines.push(row);
     }
+    for b in items(&q["budgets"]) {
+        let id = compact(
+            b["id"].as_str().unwrap_or_default(),
+            width.saturating_sub(19).min(16),
+        );
+        let amount = |n: f64| {
+            format!("{n:.4}")
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned()
+        };
+        let label = match b["remaining"].as_f64() {
+            Some(n) => format!("{} left", amount(n)),
+            None => "unavailable".to_owned(),
+        };
+        let mut row = Line::from(vec![
+            format!("  Budget {id}  ").fg(MUTED),
+            label.fg(if b["eligible"] == true { FG } else { WARN }),
+        ]);
+        if let Some(held) = b["reserved"].as_f64().filter(|n| *n > 0.) {
+            let suffix = format!("  {} held", amount(held));
+            if row.width() + suffix.len() > width.saturating_sub(2) {
+                lines.push(row);
+                row = Line::default();
+            }
+            row.push_span(suffix.fg(CURSOR));
+        }
+        lines.push(row);
+    }
     lines
 }
 

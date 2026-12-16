@@ -2086,7 +2086,7 @@ fn usage_separates_executor_accounts_and_keeps_cached_items_visible() {
     let mut a = app(json!({"architects":["native"]}));
     let now = crate::transcript::now_ms();
     let accounts = json!([
-        {"id":"team","checkedAt":now-23000,"stale":false,"items":[
+        {"id":"team","checkedAt":now-23000,"stale":false,"budgets":[{"id":"daily","remaining":4.5,"reserved":2,"eligible":true},{"id":"other","reason":"unavailable"}],"items":[
             {"name":"Allowance","remaining":60,"total":80,"unit":"credits","resetsAt":now/1000+3600},
             {"name":"Balance","remaining":14.75,"unit":"USD"},
             {"name":"Expired","remaining":340,"unit":"tokens","resetsAt":1}]},
@@ -2103,6 +2103,9 @@ fn usage_separates_executor_accounts_and_keeps_cached_items_visible() {
         for label in [
             "Executoraccounts",
             "teamcurrent",
+            "Budgetdaily4.5left",
+            "2held",
+            "Budgetotherunavailable",
             "60/80credits",
             "1h0m",
             "Balance",

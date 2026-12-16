@@ -31,7 +31,9 @@ export function api(d: Dispatcher) {
           ]);
           return json({
             ...architects,
-            executorAccounts: accounts?.enabled ? accounts.list() : undefined,
+            executorAccounts: accounts?.enabled
+              ? d.routing!.usage()
+              : undefined,
           });
         }
         if (url === "/v1/snapshot")

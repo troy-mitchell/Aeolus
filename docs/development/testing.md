@@ -30,7 +30,7 @@ and behavior check, not a subscription call.
 
 ## Continuity checks
 
-Run `node --test tests/executor-accounts.test.ts` for bounded local account
+Run `node --test tests/executor-accounts.test.ts tests/executor-budgets.test.ts` for bounded local account
 programs, cache expiry, daemon restart, coalescing and disposal.
 
 Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts`
