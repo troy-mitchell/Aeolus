@@ -3,7 +3,7 @@
 Compile delegation.yaml into run-scoped instructions and stage a single
 assignment for the worker. The parent architect reviews the outcome.
 
-- Combine fixed guidance with validated categories and configured aliases. Preserve the explicit required-delegation override for minor work.
+- Combine fixed guidance with validated categories and configured aliases. Capture routed models and route revision without exposing the platform policy. Preserve the explicit required-delegation override for minor work.
 - Keep prompt policy distinct from native tool permissions. Do not edit global client files.
 - Offer only assigned categories. Reject client overrides of executor, directory or identity.
 - Keep read_work independent of delegate. A history-only attempt exposes no assignment tool.

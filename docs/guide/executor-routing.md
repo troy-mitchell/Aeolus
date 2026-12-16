@@ -120,3 +120,69 @@ Only daily fixed and distributed rules allow emergency capacity.
 > These checks govern new starts. A native task can make several requests
 > and the provider may report usage late. Use provider-side controls for
 > a guaranteed billing limit.
+
+## Route an assignment
+
+Register two [Pi executors](delegation.md#use-pi-coding-agent) named
+`worker-a` and `worker-b` in `config.json`. Each alias has its own native
+provider, credentials and session directory. Replace the example native
+model IDs with exact IDs from that profile. Append these sections to the
+account and budget examples.
+
+```yaml
+defaultRoute: development
+platforms:
+  primary:
+    executor: worker-a
+    budget: daily
+    models:
+      code: provider-model-1
+      compact: provider-model-2
+  secondary:
+    executor: worker-b
+    budget: unrestricted
+    models:
+      code: alternate-model-1
+      compact: alternate-model-2
+
+routes:
+  development:
+    priority: [primary, secondary]
+    onUnavailable: wait
+  verification:
+    priority: [secondary, primary]
+    onUnavailable: ask
+
+assignments:
+  code:
+    scope: Implement source changes
+    model: code
+    fallbackModels: [compact]
+  tests:
+    scope: Run focused tests
+    model: compact
+    route: verification
+```
+
+For a code task, Aeolus tries `code` on primary, then `code` on secondary,
+then `compact` on primary and secondary. Only models explicitly listed in
+the assignment are eligible. Test tasks use the verification order and
+have no model fallback. A sole route is the implicit default. For several
+routes set `defaultRoute` or choose one per assignment. Fixed `executor`
+assignments can coexist with routed categories. Choose one form per
+category. A command executor supports only the fixed form.
+
+A platform can name a display-only `account`. A metered `budget` supplies
+its account automatically. Specify the same account if both are present.
+The platform map selects the exact model under Pi's private
+`defaultProvider`. Multiple tasks can use different models without
+rewriting the profile. A revision stays on its original platform, alias,
+native model and session.
+
+The default `onUnavailable: wait` releases the workspace when no candidate
+qualifies. Refresh Usage to recheck a balance. If the workspace changed,
+the parent asks for review. With `ask` it asks immediately. Cancel with
+`X` or the CLI. Open the subject details to see the selected platform,
+model and reason. The daemon records the selection with its attempt.
+Restart after changing routes or platforms. A pending request that no
+longer matches the loaded policy requires review.

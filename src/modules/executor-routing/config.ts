@@ -1,5 +1,11 @@
 import { resolve } from "node:path";
 import { z } from "zod";
+import type {
+  ExecutorConfig,
+  RoutedAssignment,
+} from "../../contracts/executor.ts";
+import { executors } from "../executors/index.ts";
+import { digest } from "./state.ts";
 
 export const key = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/);
 export const command = z
@@ -62,12 +68,36 @@ const budget = z.discriminatedUnion("strategy", [
   }),
 ]);
 export type Budget = z.output<typeof budget>;
+const logicalModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,127}$/);
+const platform = z.strictObject({
+  executor: z.string().min(1),
+  account: key.optional(),
+  budget: key.optional(),
+  models: z
+    .record(logicalModel, z.string().min(1))
+    .refine((m) => Object.keys(m).length > 0),
+});
+const priority = z
+  .array(key)
+  .min(1)
+  .refine((v) => v.length === new Set(v).size);
+const route = z.strictObject({
+  priority,
+  onUnavailable: z.enum(["wait", "ask"]).default("wait"),
+});
 export const routingSchema = z.strictObject({
   accounts: z.record(key, account).default({}),
   budgets: z.record(key, budget).default({}),
+  platforms: z.record(key, platform).default({}),
+  routes: z.record(key, route).default({}),
+  defaultRoute: key.optional(),
 });
 
-export function configuration(raw: unknown, dir: string) {
+export function configuration(
+  raw: unknown,
+  dir: string,
+  aliases: Record<string, ExecutorConfig> = {},
+) {
   const result = routingSchema.safeParse(raw);
   if (!result.success)
     throw Error(
@@ -88,6 +118,62 @@ export function configuration(raw: unknown, dir: string) {
     if (rule.strategy === "fixed" && rule.period === "cycle" && rule.emergency)
       throw Error("Emergency allowances require a daily budget");
   }
+  for (const p of Object.values(config.platforms)) {
+    if (!Object.hasOwn(aliases, p.executor))
+      throw Error("Unknown platform executor");
+    const adapter = executors.get(aliases[p.executor]);
+    if (!adapter.validateModel)
+      throw Error("Platform executor cannot select models");
+    for (const id of Object.values(p.models)) adapter.validateModel(id);
+    if (p.account && !Object.hasOwn(config.accounts, p.account))
+      throw Error("Unknown platform account");
+    if (p.budget) {
+      if (!Object.hasOwn(config.budgets, p.budget))
+        throw Error("Unknown platform budget");
+      const rule = config.budgets[p.budget];
+      if (rule.strategy !== "unlimited") {
+        if (p.account && p.account !== rule.account)
+          throw Error("Platform and budget accounts differ");
+        p.account = rule.account;
+      }
+    }
+  }
+  for (const entry of Object.values(config.routes)) {
+    if (entry.priority.some((id) => !Object.hasOwn(config.platforms, id)))
+      throw Error("Unknown route platform");
+  }
+  const names = Object.keys(config.routes);
+  if (!config.defaultRoute && names.length === 1)
+    config.defaultRoute = names[0];
+  if (config.defaultRoute && !Object.hasOwn(config.routes, config.defaultRoute))
+    throw Error("Unknown default route");
   return config;
 }
 export type RoutingConfig = ReturnType<typeof configuration>;
+
+const assignment = z.object({
+  route: key.optional(),
+  model: logicalModel,
+  fallbackModels: z.array(logicalModel).default([]),
+});
+
+export function capture(raw: unknown, config: RoutingConfig): RoutedAssignment {
+  const parsed = assignment.safeParse(raw);
+  if (!parsed.success)
+    throw Error("Expected a model and optional route and fallbackModels");
+  const { model, fallbackModels } = parsed.data;
+  const route = parsed.data.route ?? config.defaultRoute;
+  if (!route || !Object.hasOwn(config.routes, route))
+    throw Error("Choose a configured route or defaultRoute");
+  const names = [model, ...fallbackModels];
+  if (names.length !== new Set(names).size)
+    throw Error("Duplicate assignment model");
+  for (const name of names)
+    if (
+      !config.routes[route].priority.some((id) =>
+        Object.hasOwn(config.platforms[id].models, name),
+      )
+    )
+      throw Error("Assignment model is unavailable on this route");
+  return { model, fallbackModels, route, revision: digest(config) };
+}

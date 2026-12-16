@@ -3,7 +3,7 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { home, type Config } from "../../core/config.ts";
 import type { Run } from "../../core/db.ts";
-import { configuration } from "../executor-routing/config.ts";
+import { capture, configuration } from "../executor-routing/config.ts";
 
 const fixed = `# Delegation rules
 Understand the request, break it into tasks, and verify the results.
@@ -24,11 +24,19 @@ function parsePolicy(text: string, cfg: Config) {
   const doc = parse(text, { maxAliasCount: 0, prettyErrors: false });
   fields(
     doc,
-    ["assignments", "requireDelegation", "accounts", "budgets"],
+    [
+      "assignments",
+      "requireDelegation",
+      "accounts",
+      "budgets",
+      "platforms",
+      "routes",
+      "defaultRoute",
+    ],
     "delegation.yaml",
   );
   const { assignments = {}, requireDelegation = false, ...options } = doc;
-  const routing = configuration(options, cfg.dir);
+  const routing = configuration(options, cfg.dir, cfg.executors);
   if (typeof requireDelegation !== "boolean")
     throw Error("requireDelegation must be a boolean");
   if (
@@ -37,10 +45,17 @@ function parsePolicy(text: string, cfg: Config) {
     Array.isArray(assignments)
   )
     throw Error("Invalid assignments");
-  const targets: Record<string, string> = Object.create(null);
+  const targets: NonNullable<Run["policy"]>["targets"] = Object.create(null);
   const lines: string[] = [];
   for (const [category, item] of Object.entries<any>(assignments)) {
-    fields(item, ["scope", "executor"], category);
+    const fixedAlias = item && Object.hasOwn(item, "executor");
+    fields(
+      item,
+      fixedAlias
+        ? ["scope", "executor"]
+        : ["scope", "model", "route", "fallbackModels"],
+      category,
+    );
     if (
       !/^[\p{L}\p{N}_-]+$/u.test(category) ||
       typeof item.scope !== "string" ||
@@ -48,6 +63,12 @@ function parsePolicy(text: string, cfg: Config) {
       /[\n\r]/.test(item.scope)
     )
       throw Error("Invalid assignments." + category + ".scope");
+    if (!fixedAlias) {
+      const target = capture(item, routing);
+      targets[category] = target;
+      lines.push("- " + category + " · " + item.scope + " → " + target.model);
+      continue;
+    }
     if (
       typeof item.executor !== "string" ||
       !Object.hasOwn(cfg.executors, item.executor)

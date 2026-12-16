@@ -15,22 +15,26 @@ export const collaboration = {
     cfg: Config,
   ) {
     const targets = parent.policy?.targets;
-    const executor =
+    const target =
       targets && Object.hasOwn(targets, task.category)
         ? targets[task.category]
         : undefined;
+    const previous =
+      task.resume && parent.child ? db.run(parent.child) : undefined;
+    const route = typeof target === "object" ? target : undefined;
+    const executor = typeof target === "string" ? target : previous?.executor;
     const key = JSON.stringify([
       task.category,
       task.task.trim().replace(/\s+/g, " "),
     ]);
     if (
-      !executor ||
-      !Object.hasOwn(cfg.executors, executor) ||
+      !target ||
+      (executor !== undefined && !Object.hasOwn(cfg.executors, executor)) ||
       parent.history?.includes(key)
     ) {
       parent.questionId = id();
       parent.question =
-        executor && parent.history?.includes(key)
+        target && parent.history?.includes(key)
           ? "This task was already delegated. Specify a new goal or cancel the run."
           : "The assignment is unavailable. Check the category or cancel and update the configuration.";
       finish(db, parent, "waiting", parent.question);
@@ -44,15 +48,24 @@ export const collaboration = {
       finish(db, parent, "waiting", parent.question);
       return;
     }
-    const options = cfg.executors[executor];
-    const adapter = executors.get(options);
-    const binding = executors.binding(executor, options, home);
-    const previous =
-      task.resume && parent.child ? db.run(parent.child) : undefined;
+    const options = executor && cfg.executors[executor];
+    const adapter = options ? executors.get(options) : undefined;
+    const binding =
+      executor && options
+        ? executors.binding(
+            executor,
+            options,
+            home,
+            route && previous?.executorTarget,
+          )
+        : undefined;
     if (
       task.resume &&
-      (!adapter.resumable ||
+      (!adapter?.resumable ||
         !previous?.executorSession ||
+        (route &&
+          (!previous.executorTarget ||
+            previous.executorRoute?.revision !== route.revision)) ||
         previous.parent !== parent.id ||
         previous.status !== "completed" ||
         previous.category !== task.category ||
@@ -71,8 +84,10 @@ export const collaboration = {
       parent: parent.id,
       category: task.category,
       executor,
+      executorRoute: route,
+      executorTarget: route && previous?.executorTarget,
       executorBinding: binding,
-      executorSession: adapter.resumable
+      executorSession: adapter?.resumable
         ? (previous?.executorSession ?? id())
         : undefined,
       executorResume: task.resume,

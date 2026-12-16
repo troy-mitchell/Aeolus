@@ -25,7 +25,9 @@ cannot settle a newer question.
    after the architect exits and its process group drains. A conflicting
    question or extra input requires review. A failed or cancelled attempt
    cannot authorize a new child.
-2. The daemon checks the captured assignments and the executor binding.
+2. The daemon checks the captured assignment. A fixed assignment binds
+   its executor immediately. A [routed assignment](14-executor-routing.md)
+   binds at launch after checking eligibility.
    The parent enters `delegated`. The daemon records the child run and the
    parent link together. The parent holds no writer reservation at this
    point, so the child can acquire the same checkout.
@@ -35,7 +37,7 @@ cannot settle a newer question.
 4. The architect verifies the result against the original task. It can
    finish, ask a question, or request a different handoff.
 
-An unavailable assignment, a failed child, or a repeated task pauses the
+A missing assignment, a failed child, or a repeated task pauses the
 parent for input. Duplicate detection compares category and task after
 trimming and collapsing whitespace. Cancelling a delegated parent also
 targets its current child. Cancellation cannot roll back external effects.

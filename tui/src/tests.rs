@@ -1486,6 +1486,13 @@ fn delegation_keeps_one_activity_row_and_exposes_child_recovery_and_review() {
     press(&mut a, Enter);
     let details = screen(&a, 140);
     assert!(details.contains("Executorworker·code·parentroot") && details.contains("Spacer"));
+    a.data["runs"][1]["status"] = json!("waiting_quota");
+    assert!(screen(&a, 140).contains("Waitingforexecutor"));
+    assert!(a.request().unwrap_err().contains("Waiting for executor"));
+    a.data["runs"][1]["executorTarget"] =
+        json!({"platform":"primary","model":"code","modelId":"native-id"});
+    a.data["runs"][1]["executorDecision"] = json!({"reason":"fallback model"});
+    assert!(screen(&a, 140).contains("primary·code→native-id·fallbackmodel"));
     a.data["runs"][1]["status"] = json!("completed");
     a.data["runs"][0]["status"] = json!("queued");
     a.data["runs"][0]["review"] = json!("report");

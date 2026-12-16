@@ -48,8 +48,9 @@ Set the following fields in that directory's `settings.json`.
 For a custom endpoint, define the provider and its models in Pi's
 `models.json` in the same directory. Pi manages credentials in `auth.json`.
 Keep credential files private (mode 0600). Aeolus never generates or
-rewrites these files. The executor requires both settings and does not
-resolve console model roles. Changing the selected provider, model or
+rewrites these files. Fixed assignments require both settings. [Routed assignments](executor-routing.md#route-an-assignment)
+use the private provider and an exact configured model ID. Neither uses
+console model roles. Changing the selected provider, model or
 contents of `models.json` invalidates a pending execution or revision.
 Then [assign a category](#assign-a-category).
 
@@ -109,6 +110,8 @@ With this policy, the architect may handle small, low-risk changes directly.
 An explicit request to delegate still applies. Set `requireDelegation` to
 `true` to instruct the architect to delegate even minor execution work.
 That setting requires at least one assignment.
+
+To choose by model across platforms, see [executor routing](executor-routing.md#route-an-assignment).
 
 ## Follow a handoff
 

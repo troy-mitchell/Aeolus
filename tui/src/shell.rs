@@ -150,7 +150,7 @@ impl App {
                     )
             })
             .min_by_key(|r| match r["status"].as_str() {
-                Some("waiting" | "uncertain") => 0,
+                Some("waiting" | "uncertain" | "waiting_quota") => 0,
                 Some("delegated") => 1,
                 Some("queued") => 3,
                 _ => 2,
@@ -325,13 +325,14 @@ impl App {
         if self.uncertain().is_some() {
             return Err("Needs review. Draft kept. Press Esc then Space r.".into());
         }
-        if self
+        if let Some(r) = self
             .active(self.current())
-            .is_some_and(|r| r["status"] == "waiting_quota")
+            .filter(|r| r["status"] == "waiting_quota")
         {
-            return Err(
-                "Waiting for quota. Draft kept. Press Esc then X to cancel the run.".into(),
-            );
+            return Err(format!(
+                "{}. Draft kept. Press Esc then X to cancel the run.",
+                crate::transcript::state(r)
+            ));
         }
         let recipient = self.recipient();
         let (path, mut body) = recipient.clone();

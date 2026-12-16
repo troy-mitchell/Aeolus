@@ -33,6 +33,9 @@ import type * as Recovery from "../modules/recovery/index.ts";
 type Attempt = {
   id: string;
   run: string;
+  executor?: string;
+  executorTarget?: Run["executorTarget"];
+  executorDecision?: Run["executorDecision"];
   nativeSession?: string;
   offset?: number;
   request?: string;
@@ -320,7 +323,7 @@ export class Dispatcher {
       .filter((r) => r.status === "running" || r.status === "uncertain")
       .map((r) => this.db.subject(r.subject).key);
     for (const r of active) {
-      if (r.status === "waiting_quota") {
+      if (r.status === "waiting_quota" && !r.parent) {
         if (
           !this.handoffs ||
           !this.quotas ||
@@ -328,8 +331,20 @@ export class Dispatcher {
           !this.handoffs.ready(this.quotas, this.architects, r)
         )
           continue;
-      } else if (r.status !== "queued") continue;
-      if (r.parent && this.db.run(r.parent).status !== "delegated") continue;
+      } else if (
+        r.status !== "queued" &&
+        !(r.status === "waiting_quota" && r.executorRoute)
+      )
+        continue;
+      if (r.parent) {
+        const parent = this.db.run(r.parent);
+        if (
+          parent.status !== "delegated" ||
+          parent.child !== r.id ||
+          parent.cancel
+        )
+          continue;
+      }
       const s = this.db.subject(r.subject);
       if (held.some((key) => overlaps(key, s.key))) continue;
       const previous = r.attempt;
@@ -375,7 +390,13 @@ export class Dispatcher {
         !this.handoffs.prepare(this.db, this.cfg, this.quotas, s, r)
       )
         return;
-      return this.plan(r, s);
+      const attempt = id();
+      if (r.executorRoute) {
+        if (!this.collaboration || !this.routing)
+          throw Error("Executor routing unavailable");
+        if (!this.routing.prepare(s, r, attempt)) return;
+      }
+      return this.plan(r, s, attempt);
     });
     if (!launch) return;
     const { a, spec } = launch;
@@ -394,7 +415,7 @@ export class Dispatcher {
     worker.stdin.end(JSON.stringify(spec));
     worker.unref();
   }
-  private plan(r: Run, s: Subject) {
+  private plan(r: Run, s: Subject, attempt: string) {
     if (
       !this.catalog.has(s.adapter) ||
       (!r.parent && !this.architects.includes(s.adapter)) ||
@@ -426,7 +447,14 @@ export class Dispatcher {
     const delegation = !!this.collaboration;
     const client = this.catalog.get(s.adapter);
     const sessionKey = client.sessionKey?.(instructions, delegation);
-    const a: Attempt = { id: id(), run: r.id, started: Date.now() };
+    const a: Attempt = {
+      id: attempt,
+      run: r.id,
+      started: Date.now(),
+      executor: r.executor,
+      executorTarget: r.executorTarget,
+      executorDecision: r.executorDecision,
+    };
     let prompt = r.text;
     if (!r.parent) {
       this.sessions.adopt(this.db, s);

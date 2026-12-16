@@ -116,7 +116,7 @@ export function daemonServices(cfg: Config): Service[] {
             await import("../modules/delegation/policy.ts");
           return (dispatcher.routing = new ExecutorRouting(
             storage,
-            cfg.dir,
+            cfg,
             loadPolicy(cfg).routing,
           ));
         },

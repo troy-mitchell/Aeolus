@@ -8,6 +8,18 @@ export type ExecutorTarget = {
   modelId: string;
   account?: string;
 };
+export type RoutedAssignment = {
+  route: string;
+  model: string;
+  fallbackModels: string[];
+  revision: string;
+};
+export type ExecutorDecision = {
+  route: string;
+  reason: "priority" | "alternate platform" | "fallback model" | "resume";
+  budget?: string;
+  reservation?: number;
+};
 export type Launch = {
   command: string;
   args: string[];

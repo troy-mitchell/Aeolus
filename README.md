@@ -50,7 +50,7 @@ before starting new work. You can enable both architects.
 | [Terminal](docs/guide/terminal.md) | Navigate subjects, pin tabs, and copy text |
 | [Command line](docs/guide/cli.md) | Submit tasks, inspect runs, and manage the daemon |
 | [Delegation](docs/guide/delegation.md) | Configure Pi or a command and assign work categories |
-| [Executor accounts](docs/guide/executor-routing.md) | Display subscription windows and balances from a local script |
+| [Executor routing](docs/guide/executor-routing.md) | Inspect balances and select models across platforms with shared allowances |
 | [Updates and recovery](docs/guide/maintenance.md) | Check versions, update a checkout, and recover interrupted work |
 
 ## Development

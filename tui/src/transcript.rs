@@ -209,6 +209,7 @@ pub fn state(r: &Value) -> &str {
         Some("running") => "Running",
         Some("delegated") => "Delegating",
         Some("waiting") => "Waiting",
+        Some("waiting_quota") if r["parent"].is_string() => "Waiting for executor",
         Some("waiting_quota") => "Waiting for quota",
         Some("completed") => "Completed",
         Some("failed") => "Failed",
@@ -316,6 +317,16 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                 )
                 .fg(MUTED),
             ));
+            if let Some(platform) = r["executorTarget"]["platform"].as_str() {
+                let target = &r["executorTarget"];
+                let decision = &r["executorDecision"];
+                let model = target["model"].as_str().unwrap_or("?");
+                let native = target["modelId"].as_str().unwrap_or("?");
+                let reason = decision["reason"].as_str().unwrap_or("bound session");
+                lines.push(Line::from(
+                    format!("   {platform} · {model} → {native} · {reason}").fg(CURSOR),
+                ));
+            }
             if r["status"] == "waiting_quota" {
                 let check = r["quotaWait"]["checkAt"]
                     .as_u64()
@@ -323,7 +334,13 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                         let seconds = at.saturating_sub(now_ms()).div_ceil(1000);
                         format!("Next quota check in {seconds}s")
                     })
-                    .unwrap_or_else(|| "Waiting for fresh quota evidence".into());
+                    .unwrap_or_else(|| {
+                        if r["parent"].is_string() {
+                            "Waiting for executor availability".into()
+                        } else {
+                            "Waiting for fresh quota evidence".into()
+                        }
+                    });
                 lines.push(Line::from(format!("   {check} · X to cancel").fg(WARN)));
             }
             if r["reviewStartedAt"].is_number() {

@@ -1,7 +1,7 @@
 # Execution policy
 
 The architect can work directly. Optional assignments tell it when to hand
-work to a named executor. The adapter appends these instructions to the
+work to an executor or logical model. The adapter appends these instructions to the
 native prompt. The architect retains its native tool permissions even when
 delegation is required.
 
@@ -12,7 +12,8 @@ of an executor alias and the corresponding YAML assignment.
 
 An executor alias uses ASCII letters, digits, underscores, or hyphens.
 A category may also use Unicode letters and numbers. Each assignment needs
-a nonempty, single-line scope and an existing executor alias. Unknown fields
+a nonempty, single-line scope and either an existing executor alias or a
+[logical model on a route](14-executor-routing.md). Unknown fields
 are rejected. Setting `requireDelegation` to `true` requires at least one
 assignment.
 
@@ -26,7 +27,7 @@ instructions combine two parts.
    It allows small, low-risk edits such as a typo fix. An explicit request
    to delegate still applies. Changes to permissions, data, or public APIs
    deserve scrutiny even when the diff is small.
-2. Generated rules list each category, scope, and executor. Required
+2. Generated rules list each category, scope, and executor or model. Required
    delegation overrides the small-change exception for all execution work.
 
 Without assignments, no assignment prompt is added. With assignments,
@@ -59,8 +60,7 @@ is independent of this process.
 
 When enabled, an exhausted architect can be skipped before dispatch or
 replaced after a confirmed quota failure. Transient throttling, error text,
-timeouts and uncertain delivery never trigger an automatic retry. Executor
-runs do not switch. The dispatcher checks workspace ownership and cancellation
+timeouts and uncertain delivery never trigger an automatic retry. Executor admission is independent of architect handoff. The dispatcher checks workspace ownership and cancellation
 again after the availability lookup. Observations expire after one minute or
 at the first reported reset, whichever comes first. If the daemon was
 offline at exhaustion, the completed attempt still establishes that the
