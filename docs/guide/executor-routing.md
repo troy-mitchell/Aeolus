@@ -244,6 +244,8 @@ script errors, cancellations or application failures qualify as outages.
 A new task can try another eligible target after a definitive initial
 refusal before tools or response content. The workspace must still match.
 Each platform and native model pair can be refused only once per job.
+Pi can create a private session even for a rejected request. A fallback
+starts a separate session. The next revision resumes the successful one.
 Revisions, connection loss, possible effects and ambiguous results require
 review. A pause or failure never rolls back project changes.
 

@@ -151,9 +151,21 @@ node probes/delegation.ts claude
 node probes/delegation.ts codex
 ```
 
-For a paid test, obtain explicit approval, set `AEOLUS_PROBE_PI_DIR`
-to a trusted Pi agent directory and append `--allow-live` to one of
-these commands. The probe copies the profile's `settings.json`,
+For routed delegation, install Git as well. These variants run a local
+account reader and selector in the temporary fixture. The first model
+returns a structured 404. Verify one refusal, a healthy platform, an
+unhealthy model and a reserved fallback distinct from the profile
+default. Inspect the two private histories to ensure only the successful
+session receives the revision. Both variants use loopback responses.
+
+```sh
+node probes/delegation.ts claude --routed
+node probes/delegation.ts codex --routed
+```
+
+For a paid fixed-assignment test, obtain explicit approval, set
+`AEOLUS_PROBE_PI_DIR` to a trusted Pi agent directory and use
+`--allow-live` as the sole flag. The probe copies the profile's `settings.json`,
 `models.json` and `auth.json` when available into temporary private
 state. Use a self-contained profile. The probe does not load console
 models or copy existing sessions. Pi edits a disposable project and
@@ -322,8 +334,8 @@ prove cross-process exclusion or erase remote copies.
 Run `node probes/executor-routing.ts` with Pi Coding Agent 1.9.1. The
 probe uses a disposable profile, no tools or persistent session and a
 loopback HTTP server. Verify both model IDs, a structured model-specific
-404, 503, 429 with Retry-After,
-and a disconnected request. The native response hook reports HTTP status
+404, 503, 429 with Retry-After, and a disconnected request. The native
+response hook reports HTTP status
 before streaming completes. A dropped connection can produce only a
 terminal provider error. A transport without a status hook needs separate
 evidence. Do not infer platform health from ordinary text output.

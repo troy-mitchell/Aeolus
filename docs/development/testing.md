@@ -127,7 +127,8 @@ Keep live inference outside CI.
 
 ### Executor routing
 
-Use the [Pi loopback probe](../PROBES.md#executor-routing) separately from
-CI. Verify the observed model, the number of requests and cleanup of the
-temporary profile. Keep automatic health checks away from live profiles
-during testing.
+Use the [Pi loopback probe](../PROBES.md#executor-routing) and both
+[native MCP probes](../PROBES.md#native-mcp-delegation) with `--routed`
+separately from CI. Verify the observed model, the number of requests,
+revision identity and cleanup of the temporary profile. Keep automatic
+health checks away from live profiles during testing.

@@ -21,11 +21,12 @@ import assert from "node:assert/strict";
 const [adapter, flag, ...extra] = process.argv.slice(2);
 assert(
   ["claude", "codex"].includes(adapter) &&
-    (!flag || flag === "--allow-live") &&
+    (!flag || flag === "--allow-live" || flag === "--routed") &&
     !extra.length,
-  "Choose claude or codex and optionally --allow-live",
+  "Choose claude or codex and optionally --routed or --allow-live",
 );
 const live = flag === "--allow-live";
+const routed = flag === "--routed";
 const profile = live ? process.env.AEOLUS_PROBE_PI_DIR : undefined;
 if (live) assert(profile, "Specify AEOLUS_PROBE_PI_DIR");
 const nonce = crypto.randomUUID();
@@ -35,6 +36,7 @@ const tasks = [
   "Revise your previous work: reject negative quantities with RangeError. Add a regression assertion and run node --test tests.mjs. Return the exact revision marker from the previous request in your final report. Do not store it in files.",
 ];
 let turns = 0,
+  refusals = 0,
   piCalls = 0;
 const receipts: string[] = [];
 const piRequests: string[] = [];
@@ -70,8 +72,19 @@ const server = createServer(async (req, res) => {
     return void res.writeHead(404).end();
   const b = JSON.parse(raw);
   if (path === "/v1/chat/completions") {
-    assert.equal(b.model, "local");
     assert.equal(req.headers.authorization, "Bearer fixture-key");
+    if (routed && b.model === "unavailable") {
+      assert.equal(refusals++, 0);
+      assert.equal(piCalls, 0);
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: { code: "model_not_found", message: "Unavailable" },
+        }),
+      );
+      return;
+    }
+    assert.equal(b.model, "local");
     const action = tools[piCalls++];
     piRequests.push(raw);
     const toolDelta = action
@@ -151,7 +164,10 @@ try {
   } else {
     save(
       "settings.json",
-      JSON.stringify({ defaultProvider: "private", defaultModel: "local" }),
+      JSON.stringify({
+        defaultProvider: "private",
+        defaultModel: routed ? "unused" : "local",
+      }),
     );
     save(
       "auth.json",
@@ -164,14 +180,15 @@ try {
           private: {
             baseUrl: url + "/v1",
             api: "openai-completions",
-            models: [
-              {
-                id: "local",
-                name: "local",
-                contextWindow: 128000,
-                maxTokens: 4096,
-              },
-            ],
+            models: (routed
+              ? ["unused", "unavailable", "local"]
+              : ["local"]
+            ).map((id) => ({
+              id,
+              name: id,
+              contextWindow: 128000,
+              maxTokens: 4096,
+            })),
           },
         },
       }),
@@ -199,9 +216,65 @@ try {
     );
   }
   unlinkSync(dir + "/claude");
+  if (routed) {
+    writeFileSync(
+      dir + "/config/balance",
+      "#!/bin/sh\necho '" +
+        JSON.stringify({
+          version: 1,
+          items: [
+            {
+              id: "jobs",
+              type: "requests",
+              unit: "calls",
+              name: "Work",
+              remaining: 10,
+            },
+          ],
+        }) +
+        "'\n",
+      { mode: 0o700 },
+    );
+    writeFileSync(
+      dir + "/config/select",
+      `#!/usr/bin/env node
+const { executor, model } = JSON.parse(require("node:fs").readFileSync(0, "utf8")).candidates[0];
+console.log(JSON.stringify({ executor, model }));
+`,
+      { mode: 0o700 },
+    );
+  }
   writeFileSync(
     dir + "/config/delegation.yaml",
-    "assignments:\n  code: {scope: Develop and verify changes, executor: worker}\n",
+    routed
+      ? JSON.stringify({
+          accounts: { synthetic: { command: "./balance" } },
+          budgets: {
+            day: {
+              strategy: "fixed",
+              account: "synthetic",
+              item: "jobs",
+              limit: 8,
+            },
+          },
+          platforms: {
+            loopback: {
+              executor: "worker",
+              models: { code: "unavailable", other: "local" },
+              budget: "day",
+              health: { failures: { consecutive: 1 } },
+            },
+          },
+          routes: { work: { priority: ["loopback"], selector: "./select" } },
+          assignments: {
+            code: {
+              scope: "Develop and verify changes",
+              model: "code",
+              fallbackModels: ["other"],
+            },
+          },
+        })
+      : "assignments:\n  code: {scope: Develop and verify changes, executor: worker}\n",
   );
   if (adapter === "codex") {
     mkdirSync(dir + "/.codex");
@@ -226,6 +299,15 @@ supports_websockets=false
     cwd + "/tests.mjs",
     'import assert from "node:assert/strict";import {total} from "./lib.mjs";assert.equal(total([{price:2}]),2);\n',
   );
+  if (routed) {
+    // The profile fixture has only a root marker. Waiting for a local
+    // selection also requires a checkout Git can actually verify.
+    execFileSync("git", ["init", "--quiet", "--template="], {
+      cwd,
+      env: { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1" },
+    });
+    await instance.restart();
+  }
   await follow(
     "Delegate the requested implementation, review it and request a revision.",
   );
@@ -259,16 +341,45 @@ supports_websockets=false
           first.executorSession === second.executorSession,
       );
       assert(second.executorResume);
+      if (routed) {
+        assert.equal(refusals, 1);
+        assert.deepEqual(first.executorDeclines, [
+          { platform: "loopback", modelId: "unavailable" },
+        ]);
+        assert.equal(first.executorTarget.modelId, "local");
+        assert.equal(first.executorDecision.reason, "fallback model");
+        assert.equal(first.executorDecision.reservation, 1);
+        assert(first.executorDecision.selected);
+        assert.equal(second.executorDecision.reason, "resume");
+        assert.deepEqual(first.executorTarget, second.executorTarget);
+        const usage = await api("quota?poll=1");
+        assert.equal(usage.executorPlatforms[0].phase, "healthy");
+        assert(usage.executorPlatforms[0].lastAt);
+        assert.equal(usage.executorPlatforms[0].models[0].phase, "unhealthy");
+        assert.equal(usage.executorPlatforms[0].models[1].phase, "healthy");
+      }
       assert(
         second.result.includes(nonce),
         "Revision lost native session history",
       );
       assert(!existsSync(dir + "/.pi/agent/sessions"));
-      const sessions = readdirSync(
-        dir + "/state/executors/pi/worker/sessions",
-        { recursive: true },
-      ).filter((x) => String(x).endsWith(".jsonl"));
-      assert.equal(sessions.length, 1);
+      const sessionDir = join(agent, "sessions");
+      const sessions = readdirSync(sessionDir, { recursive: true })
+        .map(String)
+        .filter((name) => name.endsWith(".jsonl"));
+      // Pi creates a private history even for the rejected first attempt.
+      // Only the admitted fallback session may receive the revision.
+      assert.equal(sessions.length, 1 + refusals);
+      if (routed) {
+        const histories = sessions.map((name) =>
+          readFileSync(join(sessionDir, name), "utf8"),
+        );
+        const revisions = histories.filter((text) => text.includes(tasks[1]));
+        assert.equal(revisions.length, 1);
+        assert(revisions[0].includes(first.executorSession));
+        assert(revisions[0].includes(tasks[0]));
+        assert(!revisions[0].includes("model_not_found"));
+      }
       if (live) {
         const checks = {
           cwd,
@@ -317,7 +428,7 @@ supports_websockets=false
       console.log(
         "PASS",
         adapter,
-        live ? "live Pi" : "loopback Pi",
+        live ? "live Pi" : routed ? "routed loopback Pi" : "loopback Pi",
         "two MCP jobs, isolated session, revision and review",
         [first, second].map((r) => r.ended - r.started),
       );
