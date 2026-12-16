@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 import type {
   ExecutorConfig,
   ExecutorModule,
+  ExecutorTarget,
 } from "../../contracts/executor.ts";
 import { pi } from "./pi/index.ts";
 
@@ -35,11 +36,24 @@ export class Executors {
       this.modules.set(m.id, m);
     }
   }
-  binding(alias: string, options: ExecutorConfig, home: string) {
-    const fingerprint = this.get(options).fingerprint?.(alias, home);
-    return createHash("sha256")
-      .update(JSON.stringify([alias, options, fingerprint]))
-      .digest("hex");
+  binding(
+    alias: string,
+    options: ExecutorConfig,
+    home: string,
+    target?: ExecutorTarget,
+  ) {
+    const adapter = this.get(options);
+    if (target) {
+      if (!adapter.validateModel)
+        throw Error("Executor does not support model selection");
+      adapter.validateModel(target.modelId);
+    }
+    const fingerprint = adapter.fingerprint?.(alias, home, target);
+    // Keep the exact pre-routing tuple for existing fixed sessions.
+    const parts: unknown[] = [alias, options, fingerprint];
+    if (target)
+      parts.push(target.platform, target.model, target.modelId, target.account);
+    return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
   }
   get(options: ExecutorConfig) {
     const m = this.modules.get(options.adapter ?? "command");

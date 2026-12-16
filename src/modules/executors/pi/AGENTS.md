@@ -3,7 +3,8 @@
 Use the installed Pi Coding Agent harness with a private agent directory
 per configured executor alias.
 
-- Read defaultProvider and defaultModel from that alias's settings.json.
+- Read the provider and fixed default from the alias settings. Routed tasks
+  pin an exact native model and verify Pi resolved it before transport.
 - Never derive executor credentials, model or context settings from console roles.
 - Leave the user's personal Pi directory and the executor profile unchanged by configuration loading.
 - Keep session files scoped to delegated work. Check profile identity before revision.

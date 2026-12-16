@@ -156,3 +156,89 @@ test("a revision can reuse only the last completed matching child of its own par
     /configuration changed/,
   );
 });
+
+test("one Pi profile can serve exact concurrent targets without changing its default or sharing sessions", () => {
+  const alias = "multi";
+  const dir = join(root, "executors/pi", alias);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "settings.json");
+  const original = JSON.stringify({
+    defaultProvider: "isolated",
+    defaultModel: "default",
+  });
+  writeFileSync(file, original);
+  const target = {
+    platform: "first",
+    account: "shared",
+    model: "logical",
+    modelId: "vendor/one:2",
+  };
+  const binding = executors.binding(alias, options, root, target);
+  const launch = (modelId: string, session: string) =>
+    pi.launch(
+      options,
+      {
+        executor: alias,
+        executorTarget: { ...target, modelId },
+        executorSession: session,
+      } as Run,
+      root,
+    );
+  const first = launch(target.modelId, "one");
+  const second = launch("other-id", "two");
+  assert(first.args.includes("isolated/vendor/one:2"));
+  assert(first.args.includes("--aeolus-target"));
+  assert(first.args.includes("one"));
+  assert(!first.args.includes("two"));
+  assert(second.args.includes("isolated/other-id"));
+  assert.equal(readFileSync(file, "utf8"), original);
+  for (const change of [
+    { model: "other" },
+    { modelId: "other" },
+    { account: "other" },
+    { platform: "other" },
+  ])
+    assert.notEqual(
+      executors.binding(alias, options, root, { ...target, ...change }),
+      binding,
+    );
+  assert.throws(
+    () =>
+      executors.binding(
+        alias,
+        { command: "/bin/true", args: [] },
+        root,
+        target,
+      ),
+    /model selection/,
+  );
+  for (const invalid of ["", "bad name", "*", "x,y", "--help", "id\n"])
+    assert.throws(() => launch(invalid, "one"), /exact Pi/);
+  writeFileSync(file, JSON.stringify({ defaultProvider: "isolated" }));
+  assert.equal(executors.binding(alias, options, root, target), binding);
+  assert.deepEqual(launch(target.modelId, "one"), first);
+  writeFileSync(file, JSON.stringify({ defaultProvider: "different" }));
+  assert.notEqual(executors.binding(alias, options, root, target), binding);
+});
+test("the native guard rejects a substituted model before sending a request", async (t) => {
+  const { default: routed } =
+    await import("../src/modules/executors/pi/routing.ts");
+  const exit = t.mock.method(process, "exit", (code: number) => {
+    throw Error(String(code));
+  });
+  routed({
+    registerFlag: (name) => assert.equal(name, "aeolus-target"),
+    getFlag: () => "provider/id",
+    on(name, check) {
+      assert.equal(name, "before_provider_request");
+      check({}, { model: { provider: "provider", id: "id" } });
+      assert.equal(exit.mock.callCount(), 0);
+      for (const model of [
+        undefined,
+        { provider: "other", id: "id" },
+        { provider: "provider", id: "id-latest" },
+      ])
+        assert.throws(() => check({}, { model }), /78/);
+    },
+  });
+});

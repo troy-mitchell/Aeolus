@@ -6,6 +6,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const dir = mkdtempSync(join(tmpdir(), "aeolus-pi-route-"));
@@ -96,6 +97,12 @@ try {
         "--no-prompt-templates",
         "--no-mcp",
         "--no-approve",
+        "--extension",
+        fileURLToPath(
+          new URL("../src/modules/executors/pi/routing.ts", import.meta.url),
+        ),
+        "--aeolus-target",
+        "stub/" + model,
         "--extension",
         file,
         "--system-prompt",

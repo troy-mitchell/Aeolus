@@ -1,4 +1,5 @@
 import type { SessionJob } from "../contracts/session.ts";
+import type { ExecutorTarget } from "../contracts/executor.ts";
 import type { Form } from "../contracts/question.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
@@ -97,6 +98,7 @@ export type Run = {
   form?: Form;
   category?: string;
   executor?: string;
+  executorTarget?: ExecutorTarget;
   executorSession?: string;
   executorResume?: boolean;
   executorBinding?: string;

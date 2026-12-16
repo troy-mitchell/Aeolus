@@ -1,13 +1,22 @@
 import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { projectArgs, withServers } from "./profile.ts";
-import type { ExecutorModule } from "../../../contracts/executor.ts";
+import type {
+  ExecutorModule,
+  ExecutorTarget,
+} from "../../../contracts/executor.ts";
 
 function directory(home: string, alias: string) {
   return join(home, "executors", "pi", alias);
 }
 
-function model(dir: string) {
+function validateModel(id: string) {
+  if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.:/@+-]{0,255}$/.test(id))
+    throw Error("Expected an exact Pi model ID");
+}
+
+function model(dir: string, target?: ExecutorTarget) {
   const path = join(dir, "settings.json");
   const { defaultProvider, defaultModel } = JSON.parse(
     readFileSync(path, "utf8"),
@@ -15,28 +24,31 @@ function model(dir: string) {
   if (
     typeof defaultProvider !== "string" ||
     !/^[\w.-]+$/.test(defaultProvider) ||
-    typeof defaultModel !== "string" ||
-    !defaultModel.trim() ||
-    defaultModel !== defaultModel.trim()
+    (!target &&
+      (typeof defaultModel !== "string" ||
+        !defaultModel.trim() ||
+        defaultModel !== defaultModel.trim()))
   )
     throw Error("Set defaultProvider and defaultModel in " + path);
-  return defaultProvider + "/" + defaultModel;
+  if (target) validateModel(target.modelId);
+  return defaultProvider + "/" + (target?.modelId ?? defaultModel);
 }
 
 export const pi: ExecutorModule = {
   id: "pi",
   resumable: true,
   workProfile: true,
+  validateModel,
   validate(options) {
     if (Object.keys(options).some((k) => k !== "adapter"))
       throw Error("Configure Pi in its private agent directory");
   },
-  fingerprint(alias, home) {
+  fingerprint(alias, home, target) {
     const dir = directory(home, alias);
     const file = join(dir, "models.json");
     try {
       return JSON.stringify([
-        model(dir),
+        model(dir, target),
         existsSync(file) ? readFileSync(file, "utf8") : null,
       ]);
     } catch {
@@ -46,7 +58,7 @@ export const pi: ExecutorModule = {
   },
   launch(_options, run, home, work) {
     const dir = directory(home, run.executor!);
-    const selected = model(dir);
+    const selected = model(dir, run.executorTarget);
     const sessions = join(dir, "sessions");
     mkdirSync(sessions, { recursive: true, mode: 0o700 });
     const args = [
@@ -65,6 +77,13 @@ export const pi: ExecutorModule = {
       "--no-approve",
       "--print",
     ];
+    if (run.executorTarget)
+      args.push(
+        "--extension",
+        fileURLToPath(new URL("./routing.ts", import.meta.url)),
+        "--aeolus-target",
+        selected,
+      );
     if (work) args.push(...projectArgs(work));
     if (work?.mcp) return withServers(args, dir, sessions, work.mcp);
     return { command: "pi", args: [...args, "--no-mcp"] };

@@ -408,7 +408,8 @@ export class Dispatcher {
     if (
       adapter &&
       r.executorBinding &&
-      executors.binding(r.executor!, options!, home) !== r.executorBinding
+      executors.binding(r.executor!, options!, home, r.executorTarget) !==
+        r.executorBinding
     )
       throw Error("Executor configuration changed");
     const work =
