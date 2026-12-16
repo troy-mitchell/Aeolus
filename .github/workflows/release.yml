@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the annotated tag, main history and package versions
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Expected a stable version tag."
+          tag=$(git rev-parse --verify "${GITHUB_REF}^{tag}") || fail "Expected an annotated tag."
+          commit=$(git rev-parse HEAD)
+          test "$(git rev-parse "${GITHUB_SHA}^{commit}")" = "$commit" || fail "Checkout differs from the push."
+          test "$(git rev-parse "${tag}^{commit}")" = "$commit" || fail "Tag differs from the checkout."
+          git merge-base --is-ancestor "$commit" origin/main || fail "Push the release commit to main first."
+
+          # The setter must be a no-op on all three version fields.
+          node scripts/set-version.ts "${GITHUB_REF_NAME#v}"
+          git diff --exit-code -- package.json tui/Cargo.toml tui/Cargo.lock ||
+            fail "The tag and package versions must match."
+          printf 'tag=%s\ncommit=%s\n' "$tag" "$commit" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [prepare, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the verified tag annotation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_OBJECT: ${{ needs.prepare.outputs.tag }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          repo="repos/$GITHUB_REPOSITORY"
+          notes="$RUNNER_TEMP/release.md"
+          # The verified payload contains the tag headers and the original
+          # Markdown. The API's message field also includes the signature.
+          gh api "$repo/git/tags/$TAG_OBJECT" |
+            jq -ej --arg tag "$GITHUB_REF_NAME" --arg commit "$COMMIT" '
+              select(.tag == $tag and .object.type == "commit" and .object.sha == $commit)
+              | .verification
+              | select(.verified == true and (.signature | startswith("-----BEGIN PGP SIGNATURE-----")))
+              | .payload' | sed '1,/^$/d' > "$notes" ||
+            fail "Expected a GitHub-verified OpenPGP tag on the tested commit."
+          grep -q '[^[:space:]]' "$notes" || fail "The signed tag has no release notes."
+
+          # Recheck the live ref after CI. Never recreate a removed tag.
+          current=$(gh api "$repo/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
+          test "$current" = "$TAG_OBJECT" || fail "Tag changed while CI was running."
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists. Leaving it unchanged."
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Aeolus $GITHUB_REF_NAME" --notes-file "$notes" --latest

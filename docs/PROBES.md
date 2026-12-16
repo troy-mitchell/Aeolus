@@ -6,6 +6,9 @@ state, spawn processes, and exercise cancellation.
 
 ## TypeScript
 
+Install Git, Bash and jq for the [release checks](development/testing.md#release-checks).
+Those tests use a local substitute for the GitHub CLI.
+
 ```sh
 pnpm typecheck
 node probes/cordis.ts

@@ -130,16 +130,45 @@ git verify-commit "$release_commit"
 git show --stat "$release_commit"
 ```
 
-Review the signed commit, then tag that exact object when authorized.
+## Publish a stable release
+
+Review the signed commit. When authorized, push main to the GitHub
+remote and check its CI results. If a follow-up commit is needed, review
+and test the new main tip and use that commit as `release_commit`.
+
+Prepare a Markdown file outside the checkout with a short summary, a
+changelog since the last release and any upgrade steps. Set `notes` to its
+path. The file becomes the signed tag annotation and the GitHub release
+body. Git's default tag cleanup removes lines beginning with `#`, including
+Markdown headings. Preserve the reviewed text with `--cleanup=verbatim`.
 
 ```sh
 set -eu
 test "$(git rev-parse HEAD)" = "$release_commit"
 git verify-commit "$release_commit"
-git tag -s "v$version" "$release_commit" -m "Aeolus v$version"
+test -s "${notes:?Set the path to the reviewed release notes}"
+git -c gpg.format=openpgp tag -s --cleanup=verbatim -F "$notes" "v$version" "$release_commit"
 git verify-tag "v$version"
 test "$(git rev-parse "v$version^{commit}")" = "$release_commit"
 ```
 
-For tags, lowercase `-s` creates a signed annotated tag. Publishing branches
-and tags is a separate action requiring authorization.
+For tags, lowercase `-s` creates a signed annotated tag. Use an OpenPGP
+key GitHub can verify. Publishing branches and tags requires separate
+authorization. Push only the reviewed tag to the selected GitHub remote.
+
+```sh
+git push "${remote:?Set the GitHub remote name}" "refs/tags/v$version"
+```
+
+Creating a stable `vMAJOR.MINOR.PATCH` tag starts the
+[release workflow](../../.github/workflows/release.yml). It checks that
+the tagged commit is on main and that all three package versions match.
+It runs the same Runtime and Terminal suites against that commit, even
+when main already passed. After both succeed, it checks the GitHub
+signature verification result, the signed annotation and the current tag
+object, then creates the latest GitHub Release. The workflow leaves
+existing releases intact. It does not upload prebuilt binaries.
+
+Inspect the failed job before retrying. Rerun the workflow for a transient
+failure with an unchanged tag. Never move an already published tag to
+deliver a fix.

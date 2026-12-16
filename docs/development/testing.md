@@ -85,19 +85,20 @@ separately. Keep the probe on disposable profiles and loopback responses.
 
 ## Continuous integration
 
-[CI](../../.github/workflows/ci.yml) runs on pull requests, pushes to main
-and manual dispatch. Runtime checks types, the Cordis lifecycle and Node
+[CI](../../.github/workflows/ci.yml) runs on pull requests, pushes to main,
+manual dispatch and calls from the [release workflow](../../.github/workflows/release.yml).
+Runtime checks types, the Cordis lifecycle and Node
 coverage. Terminal runs Rust formatting, Clippy and tests, builds the debug
 binary and drives it through a PTY and tmux. Both install the daemon's
 dependencies from the lockfile. Neither suite needs a model login.
 
 For a local workflow check, use a disposable checkout containing only the
 intended files. Install actionlint, Docker and act. Map ubuntu-latest to
-a runner image with Node, npm, Git, Python 3.11+, a C toolchain, rustup
+a runner image with Node, npm, Git, Bash, jq, Python 3.11+, a C toolchain, rustup
 and sudo. Run these commands from the checkout root.
 
 ```sh
-actionlint .github/workflows/ci.yml
+actionlint .github/workflows/*.yml
 act push -W .github/workflows/ci.yml --container-daemon-socket - \
   -P "ubuntu-latest=${RUNNER_IMAGE:?Set the local runner image}"
 ```
@@ -105,9 +106,26 @@ act push -W .github/workflows/ci.yml --container-daemon-socket - \
 For an image built locally, add `--pull=false`. Append `--matrix suite:Runtime`
 or `--matrix suite:Terminal` to isolate a failure. Check the test summary for
 skipped cases. When a container disallows user namespaces, run
-`node --test tests/native-console.test.ts` separately on a Linux host with
-Bubblewrap, user namespaces and /usr/bin/node. Verify the sandbox cases ran.
+`node --test tests/native-console.test.ts tests/codex-profiles.test.ts tests/pi-profiles.test.ts`
+separately on a Linux host with Bubblewrap, user namespaces, temporary overlay
+support and /usr/bin/node. Verify the sandbox cases ran.
 Keep live inference outside CI.
+
+### Release checks
+
+Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
+suite includes these cases. They execute the workflow commands with
+temporary repositories and a local GitHub CLI stub. Check the stable tag
+filter, version fields, main ancestry, signature results, unchanged tag
+identity and preservation of Markdown headings.
+
+For a full rehearsal, use an isolated clone with a matching `origin/main`,
+an annotated stable tag and an act push event with `created: true`.
+Run act against `.github/workflows/release.yml` using the same runner
+settings and an image with a stub `gh` on its PATH. Keep real tokens and
+signing keys out of the rehearsal. Confirm that a failed check prevents
+publication. Only GitHub can exercise the actual signature verification
+service and grant the release job its scoped permissions.
 
 ## Evidence to record
 

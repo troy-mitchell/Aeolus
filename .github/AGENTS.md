@@ -1,8 +1,8 @@
 # Continuous integration
 
-Keep workflow permissions read-only. Run checks on pull requests without
-repository secrets or write access. Pin external actions to reviewed commit
-IDs and record the major version next to each pin.
+Keep workflow defaults and all CI jobs read-only. Run pull request checks
+without repository secrets or write access. Pin external actions to reviewed
+commit IDs and record the major version next to each pin.
 
 - Keep runtime and terminal results independent. Both need the daemon's
   locked dependencies because PTY tests launch the CLI.
@@ -10,6 +10,9 @@ IDs and record the major version next to each pin.
   subscription probes, personal profiles and signing material.
 - Use the commands in the [test matrix](../docs/development/testing.md).
   Report skipped capabilities and keep builds out of the source tree.
+- Reuse both CI suites for stable tags. Only the final release job may
+  request `contents: write`. Keep repository code, checkouts and package
+  installation out of that job. Treat signed release notes as data.
 
 ## Verification
 
@@ -17,4 +20,5 @@ For workflow changes, run actionlint and exercise both suites with act in
 a disposable checkout. Check job conditions, test discovery and runner
 prerequisites. Confirm the new cases actually ran and investigate unexpected
 skips. Distinguish local runner limitations from results on GitHub-hosted
-runners. See the [repository rules](../AGENTS.md).
+runners. Exercise publication with a stub GitHub CLI and no token.
+See the [repository rules](../AGENTS.md).
