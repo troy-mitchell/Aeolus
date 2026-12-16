@@ -1,10 +1,6 @@
 import type { Store } from "../../core/db.ts";
-import {
-  fresh,
-  type Accounts,
-  type Item,
-  type Observation,
-} from "./accounts.ts";
+import { fresh, type Accounts, type Observation } from "./accounts.ts";
+import type { Item } from "../executor-accounts/index.ts";
 import type { Budget } from "./config.ts";
 import { readState, saveState } from "./state.ts";
 

@@ -9,7 +9,7 @@ import { executors } from "../executors/index.ts";
 import type { RoutingConfig } from "./config.ts";
 import type { Source, HealthChecks } from "./health.ts";
 import type { Budgets } from "./budgets.ts";
-import { program } from "./program.ts";
+import { runJsonProgram } from "../../core/program.ts";
 
 const reply = z.strictObject({ status: z.enum(["healthy", "unhealthy"]) });
 
@@ -54,7 +54,7 @@ export class Probes {
     const recovery = p.health.recovery;
     const signal = this.controller.signal;
     if (recovery.mode === "script") {
-      const result = await program(
+      const result = await runJsonProgram(
         recovery.command,
         cfg.dir,
         {

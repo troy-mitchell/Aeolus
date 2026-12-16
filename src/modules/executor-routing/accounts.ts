@@ -1,44 +1,12 @@
-import { z } from "zod";
 import type { Store } from "../../core/db.ts";
-import { key, type AccountConfig } from "./config.ts";
+import {
+  readAccount,
+  sourceIdentity,
+  type AccountConfig,
+  type Item,
+} from "../executor-accounts/index.ts";
 import { digest, readState, saveState } from "./state.ts";
-import { program } from "./program.ts";
 
-const label = z
-  .string()
-  .trim()
-  .min(1)
-  .max(96)
-  .regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
-const amount = z.number().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const item = z
-  .strictObject({
-    id: key,
-    name: label,
-    type: z.enum([
-      "subscription",
-      "balance",
-      "credits",
-      "requests",
-      "tokens",
-      "window",
-    ]),
-    unit: label,
-    remaining: amount,
-    total: amount.optional(),
-    resetAt: z.iso.datetime({ offset: true }).optional(),
-  })
-  .refine((i) => i.total === undefined || i.remaining <= i.total);
-const response = z.strictObject({
-  version: z.literal(1),
-  items: z
-    .array(item)
-    .min(1)
-    .max(128)
-    .refine((items) => new Set(items.map((i) => i.id)).size === items.length),
-});
-
-export type Item = z.output<typeof item>;
 export type Observation = {
   items: Item[];
   attemptedAt: number;
@@ -77,7 +45,7 @@ export class Accounts {
     this.configs = configs;
     this.observe = observe;
     for (const [id, config] of Object.entries(configs)) {
-      const source = digest(config.command);
+      const source = digest(sourceIdentity(config));
       const saved = readState<RecordState>(db, "account:" + id);
       this.cache.set(
         id,
@@ -152,14 +120,12 @@ export class Accounts {
     const query = async () => {
       let next: RecordState;
       try {
-        const raw = await program(
-          config.command,
+        const items = await readAccount(
+          config,
           this.dir,
-          { version: 1, account: id },
-          config.timeout,
+          id,
           this.stopSignal.signal,
         );
-        const { items } = response.parse(raw);
         const at = Date.now();
         const resets = items.flatMap((i) =>
           i.resetAt && fresh(i, at) ? [Date.parse(i.resetAt)] : [],

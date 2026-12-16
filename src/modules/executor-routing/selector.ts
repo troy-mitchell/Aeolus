@@ -5,7 +5,7 @@ import { executors } from "../executors/index.ts";
 import type { Candidate } from "./selection.ts";
 import type { Accounts } from "./accounts.ts";
 import type { HealthChecks } from "./health.ts";
-import { program } from "./program.ts";
+import { runJsonProgram } from "../../core/program.ts";
 import { digest } from "./state.ts";
 
 const answer = z.union([
@@ -147,7 +147,7 @@ export class Selectors {
         return;
       }
       const result = answer.parse(
-        await program(
+        await runJsonProgram(
           script.command,
           cfg.dir,
           input,

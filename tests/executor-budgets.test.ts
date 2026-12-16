@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { configuration } from "../src/modules/executor-routing/config.ts";
 import { Budgets } from "../src/modules/executor-routing/budgets.ts";
-import type { Item } from "../src/modules/executor-routing/accounts.ts";
+import type { Item } from "../src/modules/executor-accounts/index.ts";
 
 const root = mkdtempSync("/tmp/aeolus-ledger-");
 process.env.AEOLUS_HOME = root;

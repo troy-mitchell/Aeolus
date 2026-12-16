@@ -29,6 +29,7 @@ No account data enters the console or architect prompt.
 
 ## Observations and accounting
 
+Account readers validate observations before they enter the routing cache.
 A trusted local program supplies versioned JSON with named items. Keep
 each item's unit, remaining amount, optional total and reset independent.
 Several platforms can share one account observation and its reservations.
