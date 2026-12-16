@@ -1,0 +1,175 @@
+import { test, type TestContext } from "node:test";
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { architect, type Spec } from "../src/modules/architects/index.ts";
+import { workProfile } from "../src/modules/profiles/index.ts";
+import { calls, setup } from "./fixture.ts";
+
+function put(path: string, text: string) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+function fixture(t: TestContext) {
+  const base = mkdtempSync("/tmp/aeolus-client-");
+  t.after(() => rmSync(base, { force: true, recursive: true }));
+  const root = join(base, "a project 'example'");
+  const cwd = join(root, "library");
+  mkdirSync(cwd, { recursive: true });
+  const dir = join(base, "config");
+  put(join(dir, "work/AGENTS.md"), "Common work preferences");
+  put(join(dir, "work/skills/example/SKILL.md"), "Private skill body");
+  put(
+    join(dir, "work/mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        example: { command: "fixture", env: { TOKEN: "hidden-value" } },
+      },
+    }),
+  );
+  const spec: Spec = {
+    adapter: "claude",
+    commandId: crypto.randomUUID(),
+    session: crypto.randomUUID(),
+    state: join(base, "a worker's state"),
+    prompt: "Request",
+    resume: false,
+    timeoutMs: 1000,
+    work: workProfile(dir, cwd, root),
+  };
+  return { base, root, cwd, dir, spec };
+}
+
+test("Claude uses both project instruction formats and only the selected work resources on launch and resume", (t) => {
+  const { spec, base, dir, root } = fixture(t);
+  for (const resume of [false, true]) {
+    const invocation = architect({ ...spec, resume });
+    const option = (name: string) =>
+      invocation.args[invocation.args.indexOf(name) + 1];
+    assert.equal(option("--setting-sources"), "project,local");
+    assert.equal(option("--plugin-dir"), join(dir, "work"));
+    assert.equal(option("--mcp-config"), join(dir, "work/mcp.json"));
+    const settings = JSON.parse(option("--settings"));
+    assert.equal(
+      settings.pluginConfigs["cc-plugin-agents-md@builtin"].options
+        .instructionFiles,
+      "claude-md-and-agents-md",
+    );
+    assert(settings.claudeMdExcludes.includes(join(base, ".claude/CLAUDE.md")));
+    assert(!settings.claudeMdExcludes.includes(join(root, "AGENTS.md")));
+    assert.match(option("--append-system-prompt"), /Common work preferences/);
+    assert.doesNotMatch(
+      invocation.args.join("\n"),
+      /Private skill body|hidden-value|To delegate/,
+    );
+  }
+  const withTool = architect({
+    ...spec,
+    instructions: "Assignments",
+    tool: { jobId: "job", file: "file", categories: ["code"] },
+  });
+  const index = withTool.args.indexOf("--mcp-config");
+  assert(JSON.parse(withTool.args[index + 1]).mcpServers.aeolus);
+  assert.equal(withTool.args[index + 2], join(dir, "work/mcp.json"));
+  assert.match(withTool.args.join("\n"), /To delegate/);
+});
+
+test("the Claude hook checks nested rules on first write, after a change and after compaction", (t) => {
+  const { spec, cwd, root, base } = fixture(t);
+  const invoke = architect(spec);
+  const settings = JSON.parse(
+    invoke.args[invoke.args.indexOf("--settings") + 1],
+  );
+  const check = (name: string, file?: string, kind = "file_path") => {
+    const script = settings.hooks[name][0].hooks[0].command;
+    const result = spawnSync("/bin/sh", ["-c", script], {
+      cwd,
+      encoding: "utf8",
+      input:
+        kind === "invalid"
+          ? "invalid json"
+          : JSON.stringify({
+              hook_event_name: name,
+              tool_input: kind === "missing" ? undefined : { [kind]: file },
+            }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    if (!result.stdout) return "";
+    const action = JSON.parse(result.stdout).hookSpecificOutput;
+    assert.equal(action.permissionDecision, "deny");
+    return action.permissionDecisionReason as string;
+  };
+  put(join(root, "AGENTS.md"), "Root rules");
+  put(join(cwd, "AGENTS.md"), "Current rules");
+  put(join(cwd, "src/AGENTS.md"), "Inner rules");
+  put(join(cwd, "src/deep/CLAUDE.md"), "Leaf rules");
+  put(join(root, "tests/AGENTS.md"), "Other rules");
+  const target = "src/deep/generated/new.ts";
+  const read = new RegExp(settings.hooks.PostToolUse[0].matcher);
+  const edit = new RegExp(settings.hooks.PreToolUse[0].matcher);
+  assert(read.test("Read") && !read.test("mcp__docs__Read"));
+  assert(edit.test("NotebookEdit") && !edit.test("mcp__docs__Edit"));
+  assert.equal(check("SessionStart"), "");
+  assert.equal(check("PostToolUse", undefined, "missing"), "");
+  assert.equal(check("PostToolUse"), "");
+  assert.match(check("PreToolUse", undefined, "invalid"), /Could not verify/);
+  assert.match(
+    check("PreToolUse", "src/notebook.ipynb", "notebook_path"),
+    /src\/AGENTS.md/,
+  );
+  assert.equal(check("PreToolUse", "lib.ts"), "");
+  assert.equal(check("PreToolUse", join(base, "outside.ts")), "");
+  const denied = check("PreToolUse", target);
+  assert.match(denied, /src\/AGENTS.md/);
+  assert.match(denied, /deep\/CLAUDE.md/);
+  assert.doesNotMatch(denied, /tests|Inner rules|Leaf rules/);
+  check("PostToolUse", "src/sample.ts");
+  assert.doesNotMatch(check("PreToolUse", target), /src\/AGENTS.md/);
+  check("PostToolUse", "src/deep/CLAUDE.md");
+  assert.equal(check("PreToolUse", target), "");
+  assert.match(check("PreToolUse", "../tests/example.ts"), /tests\/AGENTS.md/);
+  put(join(cwd, "src/AGENTS.md"), "Updated inner rules");
+  assert.match(check("PreToolUse", target), /src\/AGENTS.md/);
+  check("SessionStart");
+  assert.match(check("PreToolUse", target), /deep\/CLAUDE.md/);
+  check("PostToolUse", "src/deep/CLAUDE.md");
+  const log = spec.state + ".rules";
+  assert.match(readFileSync(log, "utf8"), /^([a-f0-9]{64}\n)+$/);
+  invoke.dispose!();
+  assert(!existsSync(log));
+  invoke.dispose!();
+});
+
+test("the daemon reloads work preferences on a native resume even without delegation", async (t) => {
+  const { dir, cwd, close, follow, api, until, restart } = await setup({
+    modules: { delegation: { enabled: false }, quota: { enabled: false } },
+  });
+  t.after(close);
+  put(join(dir, "config/console/AGENTS.md"), "Console only");
+  put(join(dir, "config/work/AGENTS.md"), "First preference");
+  put(join(dir, "config/work/skills/example/SKILL.md"), "Skill instruction");
+  const first = await follow("inspect");
+  await until((s) => s.runs[0]?.status === "completed");
+  put(join(dir, "config/work/AGENTS.md"), "Revised preference");
+  await restart();
+  await api("subjects/" + first.subjectId + "/send", { text: "continue" });
+  await until((s) => s.runs[1]?.status === "completed");
+  const [a, b] = calls(cwd);
+  assert.equal(a.session_id, b.session_id);
+  assert(b.args.includes("--resume"));
+  assert.match(a.args.join(" "), /First preference/);
+  assert.match(b.args.join(" "), /Revised preference/);
+  assert.doesNotMatch(
+    b.args.join(" "),
+    /First preference|Console only|Skill instruction|To delegate/,
+  );
+  assert.equal(b.input, "continue");
+});

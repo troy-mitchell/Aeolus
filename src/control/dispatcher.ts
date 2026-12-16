@@ -2,6 +2,7 @@ import { displayTitle } from "../contracts/work.ts";
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { markRead, publish, withdraw } from "../core/inbox.ts";
+import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
 import type { Quotas, Quota } from "../modules/quota/index.ts";
@@ -408,6 +409,7 @@ export class Dispatcher {
       executors.binding(r.executor!, options!, home) !== r.executorBinding
     )
       throw Error("Executor configuration changed");
+    const work = r.parent ? undefined : workProfile(this.cfg.dir, s.cwd, s.key);
     const executor = adapter?.launch(options!, r, home);
     const instructions = r.parent
       ? undefined
@@ -441,7 +443,9 @@ export class Dispatcher {
       const budget =
         (this.cfg.contextWindow ?? 64000) * 0.85 -
         this.sessions.projected(
-          client.instructions?.(instructions, delegation) ?? instructions ?? "",
+          client.instructions?.(instructions, delegation, work) ??
+            instructions ??
+            "",
         );
       const prepared = this.sessions.prepare(this.db, s, r, a.id, budget);
       a.packet = prepared.packet;
@@ -454,6 +458,7 @@ export class Dispatcher {
         : undefined;
     const spec: Spec = {
       commandId: a.id,
+      work,
       tool:
         evidence || (instructions && r.policy)
           ? {

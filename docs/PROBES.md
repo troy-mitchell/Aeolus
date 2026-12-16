@@ -157,6 +157,14 @@ writes regression tests. The architect model remains on loopback.
 The probe runs independent checks on the changes and verifies a marker
 from the original session. These probes are outside the default test suite.
 
+## Project profiles
+
+Run `node probes/profiles.ts` with Claude Code 2.1.310. The probe uses
+a disposable home, a synthetic project and loopback model responses.
+Check personal and sibling exclusions, shared skills, project and local
+hooks, direct writes before and after a nested Read, and a changed
+preference after resume.
+
 ## Native CLI compatibility
 
 Run `pnpm probe` with the Claude Code CLI on `PATH`. The probe starts the

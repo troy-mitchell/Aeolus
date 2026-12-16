@@ -44,7 +44,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
           cancel: "SIGTERM",
           input: (_, prompt) => prompt,
         }
-      : open(spec);
+      : open({ ...spec, state: base });
     child = spawn(invocation.bin, invocation.args, {
       detached: true,
       stdio: "pipe",
@@ -275,6 +275,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     for (let n = 0; n < 40 && groupAlive(); n++) await delay(50);
   }
   const alive = groupAlive();
+  invocation.dispose?.();
   if (spec.executor && output.trim()) outcome = { result: output.trim() };
   if (!pid && !spec.executor) {
     receipts[spec.commandId] = "rejected";

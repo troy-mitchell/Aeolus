@@ -134,6 +134,7 @@ test("deleting one local conversation retires its draft and receipts and preserv
   const cleanup = [
     "workers/target.done",
     "workers/target.work",
+    "workers/target.rules",
     "drafts/draft-" + s.id + ".json",
     "drafts/draft-" + s.id + "." + crypto.randomUUID() + ".tmp",
     "instructions/" + runId + "/delegation.md",

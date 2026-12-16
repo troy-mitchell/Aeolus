@@ -3,6 +3,7 @@
 Dispatcher owns admission and run transitions. worker.ts manages native
 processes. inputs.ts tracks delivery to a specific attempt.
 
+- Resolve the work profile for each native launch. Keep scoped resources out of durable records and release per-attempt files after exit.
 - Serialize writers in overlapping workspaces. Allow unrelated workspaces to progress.
 - Check the current attempt before accepting receipts, completion or cancellation.
 - Keep submitted, acknowledged and uncertain delivery distinct. Never synthesize acknowledgement on disconnect.

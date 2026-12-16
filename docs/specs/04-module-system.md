@@ -87,6 +87,21 @@ follow-up uses `--resume`. The adapter can supply a model and append system
 instructions for the current run. It uses `--permission-mode bypassPermissions`.
 Run only in a trusted environment.
 
+The dispatcher resolves the [work profile](02-capability-hub.md#agent-profiles)
+on each project launch and counts its instructions against the outgoing
+context limit. Both architects receive the same preferences independently
+of delegation. A personal preference alone never enables delegation.
+
+Claude uses `--setting-sources project,local`, excludes instruction files
+above the workspace root, and requests both native instruction formats.
+It rebuilds its system prompt on resume. Strict MCP loading confines MCP
+registrations to the work file and the current internal tool. A native
+Read hook records revision hashes for applicable nested rule files.
+Before Write, Edit or NotebookEdit, a missing or changed revision requests
+a Read first. Compaction resets this evidence and worker completion removes
+it. An interrupted worker's hashes follow subject cleanup. This check
+supplements native file discovery and does not mediate shell commands.
+
 ## Codex CLI
 
 The `codex` adapter uses `codex app-server` over stdio. It opens or resumes

@@ -43,6 +43,13 @@ Run `node --test tests/profiles.test.ts tests/console-skills.test.ts tests/stage
 Inspect request counts, tool lists and the message delivered to the worker.
 Validate profile removal between exchanges and parallel selections.
 
+## Project profiles
+
+Run `node --test tests/work-profiles.test.ts tests/native.test.ts tests/mcp.test.ts tests/removal.test.ts`.
+Check the emitted native arguments, per-attempt cleanup, private work
+resources and unchanged subject input. Exercise the [installed clients](../PROBES.md#project-profiles)
+separately from the fixtures.
+
 ## Subject retrieval
 
 Run `node --test tests/topics.test.ts tests/topic-encoder.test.ts tests/topic-search.test.ts tests/semantic-routing.test.ts tests/path-references.test.ts`.

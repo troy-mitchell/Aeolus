@@ -1,3 +1,5 @@
+import { dirname } from "node:path";
+import { projectSettings } from "./instructions.ts";
 import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
 import { claudeQuota } from "./quota.ts";
@@ -15,6 +17,7 @@ export const claude: ArchitectAdapter = {
   instructions: rules,
   capabilities: { liveAppend: true, resume: true },
   open(spec) {
+    const { settings, dispose } = projectSettings(spec.work, spec.state);
     const args = [
       "-p",
       "--verbose",
@@ -23,18 +26,25 @@ export const claude: ArchitectAdapter = {
       "--output-format",
       "stream-json",
       "--replay-user-messages",
+      "--setting-sources",
+      "project,local",
+      "--strict-mcp-config",
+      "--system-prompt-snapshot",
+      "off",
+      "--settings",
+      settings,
       "--permission-mode",
       "bypassPermissions",
       spec.resume ? "--resume" : "--session-id",
       spec.session,
       "--append-system-prompt",
-      rules(spec.instructions, spec.delegation),
+      rules(spec.instructions, spec.delegation, spec.work),
     ];
+    if (spec.work?.skills) args.push("--plugin-dir", dirname(spec.work.skills));
+    if (spec.tool || spec.work?.mcp) args.push("--mcp-config");
     if (spec.tool)
-      args.push(
-        "--mcp-config",
-        JSON.stringify({ mcpServers: { aeolus: stdio(spec.tool) } }),
-      );
+      args.push(JSON.stringify({ mcpServers: { aeolus: stdio(spec.tool) } }));
+    if (spec.work?.mcp) args.push(spec.work.mcp);
     if (spec.model) args.push("--model", spec.model);
     const work = observations();
     let active = false;
@@ -43,6 +53,7 @@ export const claude: ArchitectAdapter = {
     let context: number | undefined;
     return {
       bin: "claude",
+      dispose,
       args,
       cancel: "SIGTERM",
       bind(_, notify) {

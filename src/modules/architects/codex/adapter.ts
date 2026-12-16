@@ -144,6 +144,7 @@ export const codex: ArchitectAdapter = {
                   developerInstructions: rules(
                     spec.instructions,
                     spec.delegation,
+                    spec.work,
                   ),
                 }),
             );

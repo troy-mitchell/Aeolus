@@ -85,6 +85,7 @@ function files({ subject, runs, attempts }: Cleanup, remove: boolean) {
         "progress",
         "quota",
         "session",
+        "rules",
         "tmp",
         "work",
       ])

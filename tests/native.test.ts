@@ -110,12 +110,13 @@ test("Claude injects current instructions once, preserves native tools, input an
     for (const arg of [
       "--tools",
       "--disallowedTools",
-      "--setting-sources",
       "--bare",
-      "--strict-mcp-config",
       "--disable-slash-commands",
     ])
       assert(!cli.args.includes(arg));
+    assert.equal(option("--setting-sources"), "project,local");
+    assert.equal(option("--system-prompt-snapshot"), "off");
+    assert(cli.args.includes("--strict-mcp-config"));
     const injected = option("--append-system-prompt");
     assert.equal(injected.split(instructions).length, 2);
     assert.match(injected, /"question"/);

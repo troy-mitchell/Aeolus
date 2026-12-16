@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
+import type { WorkProfile } from "../../contracts/profile.ts";
 import { z } from "zod";
 
 function directory(path: string) {
@@ -172,11 +173,23 @@ export function servers(file: string) {
   );
 }
 
-export function workProfile(base: string, cwd: string, root: string) {
+export function workProfile(
+  base: string,
+  cwd: string,
+  root: string,
+): WorkProfile {
   const work = profile(base, "work");
   const file = join(base, "work", "mcp.json");
   const mcp = lstatSync(file, { throwIfNoEntry: false }) ? file : undefined;
   if (mcp) servers(mcp);
   return { ...work, cwd, root, mcp };
 }
-export type WorkProfile = ReturnType<typeof workProfile>;
+
+export function workInstructions(profile: WorkProfile) {
+  return [
+    profile.instructions,
+    "Before changing a file, check the applicable AGENTS.md and CLAUDE.md instructions from the project root through the target directory. Include new files and changes made with shell commands. Recheck on directory changes. More specific guidance applies within its scope.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
