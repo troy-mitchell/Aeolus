@@ -4,13 +4,35 @@ The main console holds one conversation across projects. It has no working
 directory. Starting Aeolus inside a checkout does not select that checkout.
 Use an absolute path or a path beginning with `~/` for new work. Quote paths
 containing spaces. For example, ask `Review "~/projects/example app" for
-startup failures`. After dispatch, use the subject ID to distinguish related
-tasks in the same directory.
+startup failures`. Follow-ups can refer to earlier tasks without repeating
+the path. A subject ID disambiguates related tasks in the same directory.
 
-The console sends both turns and summaries through the
+The console can resume a subject through its existing Aeolus binding.
+For a request to use a separate native conversation, use
+[explicit adoption](12-session-management.md#discover-and-adopt).
+A directory narrows a search. Only a confirmed native ID can identify
+the session to resume.
+
+The console sends turns, summaries and titles through the
 [model service](10-model-providers.md). A shared set of strict schemas
 defines proposal tools and validates their returned arguments. The
 router still checks the current exchange and workspace before dispatch.
+
+## Console instructions and skills
+
+The mainstage discovers the [console profile](02-capability-hub.md#agent-profiles)
+after handling local commands. Include the instructions, skill descriptions
+and tool schema in the context estimate before selecting history. A model
+can propose `load_console_skill` for one advertised name and the current
+exchange ID. Validate the selection locally. Reject a replaced or edited
+file even if its description stayed the same. Recheck the size of the
+original snapshot with the selected instructions before the next call.
+
+Only that exchange receives the skill body. The second call uses the same
+fast provider and the original routing tools without the loader. An invalid
+selection, a missing file or cancellation has no dispatch effect. Neither
+the selection nor its contents become history, project input, title input
+or summary input. Each exchange produces at most one final proposal.
 
 ## Concurrent exchanges
 
@@ -43,33 +65,108 @@ of routing.
 | --- | --- |
 | `dispatch_to_subject` | Validate the exchange ID and exactly one of `subjectId` or `newTopic`. Forward the original text. |
 | `clarify_target` | List possible subjects or flag an unfinished dependency. |
-| `answer_question` | Show waiting questions and the explicit reply command. |
+| `manage_subject` | Resolve a label change against visible subjects. Require a literal new title or an explicit regeneration request. Bind detach, restore and delete to an addressed user confirmation. Require a second confirmation for the current native session. |
+| `find_sessions` | Validate the named project and optional adapter. Link a managed conversation or offer an external session for confirmation. Ask the user to choose among multiple matches. Start no run. |
+| `continue_adoption` | Report client closure and choose no work, saved work or current work independently for one [pending selection](12-session-management.md#discover-and-adopt). The daemon owns the recipient and validates the source text. |
+| `ask_user` | Ask a question with optional single or multiple selections and a custom answer. |
+| `answer_question` | Propose the original message as an answer to a visible question. Without a target show the explicit reply command. |
 | `cancel_run` | Show the cancellation command for each eligible run of the proposed subject. |
-| `subject_list`, `subject_detail`, `inbox_list` | Read state from the daemon and render the result locally. |
+| `subject_list`, `subject_status`, `inbox_list` | Read task state or pending [inbox items](12-session-management.md) locally. A single status shows the title, state and any pending action. |
+
+Questions about a project result, including corrections and challenges,
+go to the relevant subject even after its run completes. A missing
+conclusion in the console history does not erase the subject's context.
+An explicit status query leaves the current subject in focus and never
+replays its report. The full report remains available in the transcript.
 
 Pi copies the workspace from the user's words into `newTopic.cwd` for a
-new task or `cwd` for a follow-up that names a directory. It can separate
+new task or `cwd` for a follow-up that explicitly names a workspace. It can separate
 a path from adjacent prose without requiring spaces. The daemon checks
 literal evidence, conflicting paths, [workspace eligibility](09-workspaces.md)
 and the existing subject's bound directory. A missing directory for new
 work prompts for clarification. A path suggested only in model output
 cannot select a project. For an explicit request to start another task in
-the same project, `newTopic.sameProjectAs` can reference the focused
-subject when all previous dispatches share one directory. A clarification
-about a missing directory requires an explicit path.
+the same project, `newTopic.sameProjectAs` references an offered subject.
+The daemon uses its bound directory even if the conversation spans several
+projects. Ask for clarification when the reference is ambiguous.
+
+Files, diagnostic output and quoted reports may mention paths outside
+the project. For an ordinary dispatch Pi can list up to 32 literal paths
+in `pathReferences`, each up to 1,024 UTF-16 code units. The daemon checks
+complete spans of the current message, including quotes around paths
+with spaces. It treats repeated references as one and excludes verified
+spans only when checking the workspace. A literal mention of the proposed
+or already bound workspace stays visible to that check even if Pi lists it
+among the references. The daemon never opens referenced files
+during routing. A reference cannot cover a known project directory, supply
+a missing workspace or release a pending directory clarification. An
+unresolved conflict requires clarification. The architect receives the
+original text once, including paths and line numbers.
+
+If a follow-up still has unexplained paths, the daemon can verify a
+pasted passage locally. It compares adjacent nonempty lines with the
+selected subject's last architect reply before the user sent the request.
+It reads at most 32,768 characters, ignores Markdown code spans and table
+padding for comparison, and requires a separate instruction. Neither a
+single repeated path nor a reply arriving during inference is sufficient.
+This fallback cannot change recipients, override a named workspace or
+release earlier work. The comparison adds no model call or report text
+to the model input.
+
+[Local retrieval](13-subject-retrieval.md) ranks topics from all visible
+subjects before limiting suggestions. A named directory narrows the search
+to that workspace. Remove only its verified span from the local query so
+adjacent topic words survive even without whitespace. Preserve the original
+request for delivery. An explicit subject ID takes precedence. A literal title
+is a hint. Keep recent subject IDs in user message order for references such
+as "the previous one". The model can return to older work by selecting a
+retrieved subject outside this recent set. A topic match or shared
+directory alone does not expose another subject's pending questions.
+
+Offer a choice if several conversations fit. If a directory contains more
+subjects than fit in the shortlist, require a distinguishing clue before
+suggesting a recipient. Creation order carries no evidence of intent.
+An addressed selection sends the original request without appending the
+menu's ID. When there are too many possible targets, ask for a more
+specific topic. A generated reference
+must occur in the user's own request. Recheck visibility and manual title
+revisions before sending a search hint, publishing choices or dispatching
+the request.
+
+An external session selection suspends the older implicit focus. It
+remains possible to address other projects explicitly while that decision
+is pending. A short reply cannot silently resume the older project.
 
 A reply to a project or subject clarification carries its exchange ID in
-`replyTo`. The daemon validates that link and combines the original user
-messages in order. Competing replies must claim the source chain
-transactionally, so two clients cannot dispatch the same request twice.
+`replyTo`. To supply a missing directory for earlier work, the reply must
+contain only the exact path, optionally quoted. A sentence mentioning that
+path cannot authorize the earlier task. A failed attempt stays visible in
+the transcript and is excluded from subsequent instructions.
+For an existing subject with unresolved paths, the inbox offers its bound
+directory as an explicit choice. Selecting it treats the other paths as
+references. The daemon rechecks the binding and forwards the original
+request without menu choices. The local directory selection stays out
+of inference and compaction. Competing replies must claim the source
+chain transactionally, so two clients cannot dispatch the request twice.
 An independent request omits the link. A model can reference the previous
 direct reply with `includePriorAnswer`. It remains untrusted context.
 
-Only the literal console commands `answer QUESTION_ID TEXT` and
-`cancel RUN_ID` authorize these actions from the console. The daemon checks
-the live question or run before committing. Natural language and tool
-arguments alone cannot approve work or cancel a run. Direct terminal
-actions and CLI commands use their existing control endpoints.
+The literal commands `answer QUESTION_ID TEXT` and `cancel RUN_ID` remain
+available. The [inbox](12-session-management.md) also accepts addressed
+answers. A natural language proposal previews the original reply and its
+recipient for confirmation. The user can decline without closing the
+original question. The daemon checks
+the live question or run before committing. Other confirmations and
+cancellation still require their addressed controls.
+
+For a selected external session, the model reports whether the user says
+the other client has closed (`clientClosed`) separately from the request
+to send (`work`). An availability question stays in the console (`none`).
+A closure report alone can release earlier work (`saved`). A new project
+question or instruction takes precedence (`current`). When it accompanies
+closure, `taskText` must identify the complete request and its constraints
+as one unique excerpt of this turn. The daemon reads that span from the
+original message. It never uses a model paraphrase as input to the client.
 
 ## History
 
@@ -77,15 +174,23 @@ The console transcript retains full replies. Inference and compaction use
 the same smaller view of that transcript.
 
 - Keep console requests, direct Pi replies, exchange state and routing IDs.
+  When a later reply releases earlier work, link the dispatch to the
+  original request by turn number without repeating its contents.
   Leave local menus, status tables and dispatch receipts in the UI.
 - For a project result, keep the subject ID, run ID, state and an optional
   conclusion of at most 320 Unicode code points. A short reply can serve as
   its own conclusion. A long reply without a usable conclusion contributes
   only metadata. No extra model call is needed to process a result.
 - Exclude intermediate replies, direct conversations inside a subject and
-  native session histories. Routing hints carry the focused ID,
-  a pending clarification reference, up to eight candidate IDs and titles,
-  and up to four relevant questions clipped to 240 UTF-16 code units each.
+  native session histories from the global history and summaries. Per-turn
+  routing hints can include up to six matching subject IDs with titles,
+  project names mentioned in the request and short topic terms. Other hints
+  include up to six recent IDs, the focused ID, a pending
+  clarification with its ordered choices, and up to four relevant questions
+  clipped to 240 UTF-16 code units each. A pending adoption adds the
+  selection and lookup turn numbers, observed activity and at most 480
+  UTF-16 code units of saved or unresolved work.
+  Native IDs, client labels, terminals and private action payloads stay local.
 
 The context compiler can summarize a settled prefix of the conversation.
 It keeps recent exchanges and stops before unfinished work. Summary progress

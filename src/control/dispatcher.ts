@@ -1,3 +1,9 @@
+import { createHash } from "node:crypto";
+import { displayTitle } from "../contracts/work.ts";
+import { answerText } from "../contracts/question.ts";
+import type { Notice } from "../core/inbox.ts";
+import { markRead, publish, withdraw } from "../core/inbox.ts";
+import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
 import type { Quotas, Quota } from "../modules/quota/index.ts";
@@ -32,6 +38,7 @@ type Attempt = {
   packet?: Sessions.Packet;
   generation?: string;
   resume?: boolean;
+  workRevision?: string;
   pid?: number;
   birth?: string;
   started: number;
@@ -43,6 +50,7 @@ type Receipt = {
   subjectId?: string;
   runId?: string;
   inputId?: string;
+  itemId?: string;
   delivery?: "sending" | "rejected";
 };
 
@@ -86,7 +94,15 @@ export class Dispatcher {
 
   db: Store;
   cfg: Config;
-  stage?: { accept(text: string): { exchangeId: string }; tick(): void };
+  stage?: {
+    accept(text: string): { exchangeId: string };
+    respond(
+      item: Notice,
+      body: Record<string, unknown>,
+    ): Receipt & { exchangeId?: string };
+    tick(): void;
+    stop(): void;
+  };
   collaboration?: Collaboration;
   constructor(
     db: Store,
@@ -120,6 +136,20 @@ export class Dispatcher {
       ("cwd" in b && (kind !== "subjects" || key))
     )
       throw Error("Session settings cannot be overridden");
+    if (kind === "inbox" && action === "read") return markRead(this.db, key);
+    if (kind === "inbox" && action === "answer") {
+      const item = this.db.get<Notice>("inbox", key);
+      if (!item.questionId || item.questionId !== b.questionId)
+        throw Error("Question changed");
+      if (item.subject === "main") {
+        if (!this.stage)
+          throw Error("Main console module disabled or unavailable");
+        return this.stage.respond(item, b);
+      }
+      if (b.decision !== undefined)
+        throw Error("Answer or cancel the waiting run");
+      return this.action("/v1/runs/" + item.source + "/answer", b, notify);
+    }
     if (kind === "mainstage") {
       if (!this.stage)
         throw Error("Main console module disabled or unavailable");
@@ -127,7 +157,7 @@ export class Dispatcher {
     }
     if (kind === "subjects") {
       if (action === "rotate") {
-        const s = this.db.subject(key);
+        const s = this.db.managed(key);
         if (this.db.active().some((r) => r.subject === s.id)) {
           s.rotatePending = true;
           s.rotateTarget = s.adapter;
@@ -142,10 +172,11 @@ export class Dispatcher {
         const adapter = this.cfg.architect.adapter;
         s = {
           id: id(),
-          title: (
-            (typeof b.title === "string" && b.title.trim()) ||
-            text
-          ).slice(0, 80),
+          naming: "awaiting",
+          title:
+            displayTitle(
+              (typeof b.title === "string" && b.title.trim()) || text,
+            ) || "New conversation",
           ...workspace(String(b.cwd ?? "")),
           adapter,
           model: this.cfg.architect.model ?? null,
@@ -157,7 +188,7 @@ export class Dispatcher {
         };
         this.db.create(s);
       } else {
-        s = this.db.subject(key);
+        s = this.db.managed(key);
         let active = this.db
           .active()
           .find((r) => r.subject === key && !r.parent);
@@ -192,15 +223,16 @@ export class Dispatcher {
     } else if (
       action === "answer" &&
       r.status === "waiting" &&
-      text &&
+      r.questionId &&
       r.questionId === b.questionId
     ) {
       r.status = "queued";
-      r.answer = text;
+      r.answer = answerText(r.form, b);
       r.answerId = id();
       r.consecutiveHandoffs = 0;
       // Keep the question recoverable until the native CLI accepts the reply.
       r.notify ||= notify;
+      withdraw(this.db, r.id);
       this.db.event("run.answer_queued", r.id);
       this.db.put("runs", r);
     } else if (
@@ -334,6 +366,7 @@ export class Dispatcher {
       if (r.handoffPending && !this.handoffs)
         throw Error("Quota exhausted. Automatic handoff disabled.");
       if (
+        !s.firstResume &&
         this.handoffs &&
         this.quotas &&
         !this.handoffs.prepare(this.db, this.cfg, this.quotas, s, r)
@@ -378,7 +411,11 @@ export class Dispatcher {
       executors.binding(r.executor!, options!, home) !== r.executorBinding
     )
       throw Error("Executor configuration changed");
-    const executor = adapter?.launch(options!, r, home);
+    const work =
+      !r.parent || adapter?.workProfile
+        ? workProfile(this.cfg.dir, s.cwd, s.key)
+        : undefined;
+    const executor = adapter?.launch(options!, r, home, work);
     const instructions = r.parent
       ? undefined
       : this.collaboration?.prepare(r, this.cfg);
@@ -389,22 +426,34 @@ export class Dispatcher {
     let prompt = r.text;
     if (!r.parent) {
       this.sessions.adopt(this.db, s);
+      if (s.profile && s.profile !== client.sessions?.profile())
+        throw Error(
+          "Native profile changed. Restore the original profile or rotate.",
+        );
+      s.profile = client.sessions?.profile();
       if (
         s.resume &&
         s.sessionKey !== sessionKey &&
         s.sessionKey !== undefined
       ) {
+        if (s.firstResume)
+          throw Error("Native instructions changed before the first resume.");
         this.sessions.replace(this.db, s, "Incompatible native instructions");
+        s.profile = client.sessions?.profile();
       }
       s.sessionKey = sessionKey;
       this.db.put("subjects", s);
       r.generation = a.generation = s.generation;
       a.resume = s.resume;
+      const guidance =
+        client.instructions?.(instructions, delegation, work) ??
+        instructions ??
+        "";
+      // An older binding has no revision even if the user has no work file.
+      a.workRevision = createHash("sha256").update(guidance).digest("hex");
       const budget =
         (this.cfg.contextWindow ?? 64000) * 0.85 -
-        this.sessions.projected(
-          client.instructions?.(instructions, delegation) ?? instructions ?? "",
-        );
+        this.sessions.projected(guidance);
       const prepared = this.sessions.prepare(this.db, s, r, a.id, budget);
       a.packet = prepared.packet;
       a.request = prepared.source;
@@ -416,6 +465,11 @@ export class Dispatcher {
         : undefined;
     const spec: Spec = {
       commandId: a.id,
+      work: r.parent ? undefined : work,
+      refreshWork: !!(
+        a.resume &&
+        (s.firstResume || s.workRevision !== a.workRevision)
+      ),
       tool:
         evidence || (instructions && r.policy)
           ? {
@@ -550,6 +604,7 @@ export class Dispatcher {
       r.issue = out.issue;
       if (r.status === "uncertain") {
         r.result = undefined;
+        withdraw(this.db, r.id);
         this.db.event("run.reconciled", r.id);
       }
       a.finished = Date.now();
@@ -590,6 +645,7 @@ export class Dispatcher {
       if (
         !r.parent &&
         a.resume &&
+        !s.firstResume &&
         out.resumeFailure &&
         !r.cancel &&
         !out.unconfirmed &&
@@ -611,6 +667,8 @@ export class Dispatcher {
         return;
       }
       if (a.generation && confirmed) {
+        s.firstResume = undefined;
+        s.workRevision = a.workRevision;
         if (out.nativeSession) r.session = s.session = out.nativeSession;
         s.resume = true;
         s.seed = undefined;
@@ -626,7 +684,7 @@ export class Dispatcher {
           owner: a.generation,
           outcome: "reported",
         });
-        this.db.entry(
+        const key = this.db.entry(
           s.id,
           "Architect",
           reply.text,
@@ -634,6 +692,14 @@ export class Dispatcher {
           reply.commandIds[0],
           reply.commandIds,
         );
+        if (!r.parent)
+          publish(this.db, {
+            id: key,
+            source: key,
+            subject: s.id,
+            kind: "unread",
+            text: reply.text,
+          });
         if (r.notify)
           this.db.entry(
             "main",
@@ -643,6 +709,7 @@ export class Dispatcher {
             undefined,
             reply.commandIds,
             null,
+            key,
           );
       }
       if (a.generation && confirmed)
@@ -650,6 +717,7 @@ export class Dispatcher {
       if (
         !r.parent &&
         out.exhausted &&
+        !s.firstResume &&
         out.error &&
         !r.cancel &&
         !out.unconfirmed &&
@@ -666,6 +734,7 @@ export class Dispatcher {
           this.db.put("subjects", s);
           if (r.answer && receipt !== "rejected") {
             this.db.entry(r.subject, "You", r.answer, r.id, undefined, [a.id]);
+            r.form = undefined;
             r.question = r.questionId = r.answer = r.answerId = undefined;
           }
           // The report is durable evidence. A later receiver may already
@@ -706,6 +775,7 @@ export class Dispatcher {
           undefined,
           [a.id],
         );
+      r.form = undefined;
       r.question = r.questionId = r.answer = r.answerId = undefined;
       r.continuation = undefined;
       r.review = undefined;
@@ -724,6 +794,7 @@ export class Dispatcher {
           if (out.nativeSession) r.session = s.session = out.nativeSession;
           s.nativeUsage = out.totals;
           s.resume = true;
+          s.firstResume = undefined;
           s.turns++;
           s.context = out.context;
           s.seed = undefined;
@@ -744,6 +815,7 @@ export class Dispatcher {
       if (!r.parent && out.question) {
         r.questionId = id();
         r.question = out.question;
+        r.form = out.form;
         return this.sessions.finish(this.db, r, "waiting", out.question);
       }
       if (r.parent) this.end(r, "completed", out.result);

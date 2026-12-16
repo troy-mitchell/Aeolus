@@ -39,7 +39,11 @@ The endpoint provider uses Pi Agent Core in memory. Native providers
 launch an [isolated CLI](specs/10-model-providers.md#native-provider-requirements)
 per inference. The console has one durable history in `state.sqlite`.
 Architects retain their own project sessions. Pi executors use
-[private profiles](guide/delegation.md#use-pi-coding-agent).
+[private model and session settings](guide/delegation.md#use-pi-coding-agent).
+The [console profile](guide/profiles.md#console) supplies routing preferences
+and text skills for a single exchange. Architects and Pi executors resolve
+the same [work profile](guide/profiles.md#project-work) per launch. Each
+native client owns project discovery and skill loading.
 
 ## Startup and shutdown
 
@@ -59,6 +63,12 @@ and merges both into one history. The transcript keeps full project
 reports. Pi receives [bounded conclusions](specs/03-mainstage.md#history)
 alongside the console conversation. Each architect retains its own native
 session history.
+
+[Subject retrieval](specs/13-subject-retrieval.md) compares a follow-up
+with visible conversations in the local ledger. It gives Pi a shortlist of
+labels and topic terms. No additional inference provider or native session
+lookup is involved. The console can find work discussed inside a subject
+even if no reference survives in the global transcript.
 
 Pi interprets intent and identifies path boundaries. The router checks
 the structured proposal against the user's message and the candidates
@@ -88,7 +98,8 @@ describes how the daemon keeps those steps separate.
 | Input | One follow-up offered to a busy native process | Has its own delivery receipt |
 | Event | A committed state change | Ordered by a daemon sequence number |
 
-A tab is a client view. Closing it releases no workspace and cancels no run.
+The [session management contract](specs/12-session-management.md) separates
+attention, ownership and native identity. A tab is a client view. Closing it releases no workspace and cancels no run.
 A directory alone cannot distinguish two subjects in the same checkout.
 
 ### Task continuity
@@ -109,7 +120,9 @@ a run can wait for quota without holding a workspace.
 | `src/modules/quota`, `src/modules/handoff` | Usage observations and verified transfers | [Quota handoff](specs/06-execution-policy.md#quota-handoff) |
 | `src/core`, `src/control` | Storage, ownership, and scheduling | [Runtime and control](specs/01-runtime-and-control.md) |
 | `src/core/config.ts`, `src/core/models.ts` | Settings and credential lookup | [Configuration](specs/02-capability-hub.md) |
+| `src/modules/profiles` | Scoped instructions, skill discovery and work MCP validation | [Agent profiles](specs/02-capability-hub.md#agent-profiles) |
 | `src/modules/models` | Inference lifecycle, endpoint and sandboxed clients | [Model service](specs/10-model-providers.md) |
+| `src/modules/topics` | Subject memory, local vectors and term ranking | [Retrieval](specs/13-subject-retrieval.md) |
 | `src/modules/mainstage` | Console context, routing, validation, and history | [Main console](specs/03-mainstage.md) |
 | `src/contracts`, `src/modules/architects` | Native architect protocol | [Adapter contract](specs/04-module-system.md) |
 | `tui/src`, `src/cli` | Interactive and command-line clients | [Terminal](specs/05-tui.md) |
@@ -132,6 +145,11 @@ untrusted input. Workspace coordination cannot contain a malicious tool.
 | --- | --- |
 | Claude Code | `--permission-mode bypassPermissions` |
 | Codex CLI | `sandbox: "danger-full-access"` and `approvalPolicy: "never"` |
+
+The [work profile](guide/profiles.md#project-work) supplies common preferences,
+skills and MCP servers. Client-specific filtering removes personal tool
+registrations from new launches. It does not erase history, block explicit
+file reads or override managed policy. Repository hooks can execute code.
 
 Both adapters can execute commands without an approval prompt. The subject
 directory sets the starting location. It does not restrict filesystem access.

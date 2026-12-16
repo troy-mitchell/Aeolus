@@ -35,7 +35,7 @@ test("module settings are explicit and handoff depends on quota", () => {
   assert(names().includes("quota"));
   assert.deepEqual(
     daemonServices(cfg).find((s) => s.name === "mainstage")?.needs,
-    ["dispatcher", "storage", "models"],
+    ["dispatcher", "storage", "models", "architects"],
   );
   assert(names().indexOf("models") < names().indexOf("mainstage"));
   assert(!names().includes("handoff"));
@@ -92,8 +92,8 @@ test("existing subjects stay available without optional services and never probe
   }
   assert.equal(calls(cwd).length, 3);
   for (const call of calls(cwd)) {
-    assert.doesNotMatch(call.args.join(" "), /To delegate/);
-    assert.match(call.args.join(" "), /question/);
+    assert.doesNotMatch(call.system, /To delegate/);
+    assert.match(call.system, /question/);
   }
   assert(
     !readdirSync(dir + "/state/workers").some((x) => x.endsWith(".quota")),

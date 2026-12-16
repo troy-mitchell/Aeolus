@@ -1,10 +1,53 @@
-import { homedir } from "node:os";
+import type { TopicLedger } from "../topics/ledger.ts";
+import { type TopicSearch, type Match, shortlist } from "../topics/search.ts";
+import { prose, word } from "../topics/memory.ts";
+import { estimate, precedingReply } from "./context.ts";
+import type {
+  Adoption,
+  Management,
+  SessionOption,
+} from "../../contracts/session.ts";
+import {
+  adoptionContext,
+  adoptionHint,
+  replyToAdoption,
+  selectionStatus,
+  type PendingAdoption,
+} from "./adoption.ts";
+import { chooseSubject } from "./management.ts";
+import { validTitle } from "./titles.ts";
+import type { Lookup, Attachment } from "../sessions/external.ts";
+import { parseQuestion, type Form } from "../../contracts/question.ts";
+import type { Notice, Decision } from "../../core/inbox.ts";
+import {
+  directoryReply,
+  pathEvidence,
+  workspaceMention,
+  workspaceHint,
+  withoutReferences,
+  withoutQuotedPaths,
+} from "./paths.ts";
 import type { Store, Run, Subject } from "../../core/db.ts";
 import type { Exchange, Proposal } from "./types.ts";
 import { workspace } from "../../core/config.ts";
 
 type Clues = { ids?: string[]; urls?: string[]; names?: string[] };
 type Topic = Subject & { clues?: Clues };
+type Binding = Pick<Subject, "id" | "cwd" | "key" | "titleRevision">;
+function binding({ id, cwd, key, titleRevision }: Subject): Binding {
+  return { id, cwd, key, titleRevision };
+}
+
+export function checkBinding(db: Store, previous: Binding) {
+  const current = db.managed(previous.id);
+  if (
+    current.cwd !== previous.cwd ||
+    current.key !== previous.key ||
+    current.titleRevision !== previous.titleRevision
+  )
+    throw Error("Conversation changed while routing. Please try again.");
+}
+
 export type Plan = Pick<
   Exchange,
   | "kind"
@@ -16,39 +59,23 @@ export type Plan = Pick<
   | "clarify"
   | "candidates"
 > & {
+  management?: Management;
+  lookup?: Lookup;
+  link?: SessionOption;
+  attachment?: Attachment;
+  adoption?: Adoption;
+  requestRange?: Adoption["requestRange"];
+  clarification?: string;
+  consumes?: string;
+  form?: Form;
+  action?: Decision;
   cwd?: string;
   title?: string;
   refs?: string[];
+  bindings?: Binding[];
   questionId?: string;
 };
 
-// Verify a proposed span without deriving a project name from prose.
-// A model may omit adjacent prose, but cannot substitute a parent, a
-// sibling, a URL fragment or one of several conflicting workspaces.
-function pathEvidence(text: string, cwd?: string) {
-  const marker = /(?:^|[^\w.:/~])(?:~|\.{1,2})?\//u;
-  if (!cwd) return !marker.test(text);
-  if (!(cwd.startsWith("/") || cwd.startsWith("~/"))) return false;
-  const offset = text.indexOf(cwd);
-  if (offset < 0) return false;
-  const before = text.slice(0, offset),
-    after = text.slice(offset + cwd.length);
-  const quote = before.at(-1);
-  if (quote && ['"', "'", "`", "“"].includes(quote)) {
-    if (after[0] !== (quote === "“" ? "”" : quote)) return false;
-  } else if (/[\w.:/~+-]$/.test(before) || /^[\w/~+-]|^\.[\w.]/.test(after))
-    return false;
-  return !marker.test(before) && !marker.test(after);
-}
-
-function word(text: string, name: string) {
-  if (!name) return false;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(
-    "(?<![a-zA-Z0-9_-])" + escaped + "(?![a-zA-Z0-9_-])",
-    "i",
-  ).test(text);
-}
 function questionKey(r: Run) {
   return r.questionId ?? r.id;
 }
@@ -61,87 +88,254 @@ export class Router {
   active: Run[];
   questions: Run[];
   focus?: Topic;
+  readonly adoption?: PendingAdoption;
+  private readonly selecting: boolean;
+  private readonly recent: Topic[];
   matches: Topic[];
   named: Topic[];
   last?: Exchange;
   text: string;
-  constructor(db: Store, x: Exchange) {
+  private readonly catalog: Topic[];
+  private readonly scoped: Topic[];
+  private readonly inbox: Notice[];
+  private suggested: Topic[] = [];
+  private recipients: Topic[] = [];
+  private readonly linked: Exchange[];
+  private readonly evidence: string;
+  private offered = new Set<string>();
+  private adapters: string[];
+  constructor(db: Store, x: Exchange, adapters: string[] = []) {
+    this.adapters = adapters;
     this.db = db;
     this.x = x;
-    this.previous = db.all<Exchange>("exchanges").filter((p) => p.seq < x.seq);
-    this.last = this.previous.findLast(
-      (p) => p.status === "done" && p.kind !== "status",
+    const subjects = db.all<Topic>("subjects");
+    this.catalog = subjects;
+    this.topics = subjects.filter((t) => !t.detached && !t.removing);
+    const hidden = new Set(
+      subjects.filter((t) => t.detached || t.removing).map((t) => t.id),
     );
-    const focus = this.previous.findLast(
-      (p) => p.subject && ["dispatch", "answer"].includes(p.kind!),
+    this.previous = db
+      .all<Exchange>("exchanges")
+      .filter((p) => p.seq < x.seq && (!p.subject || !hidden.has(p.subject)));
+    this.last = this.previous.findLast((p) =>
+      x.respondingTo
+        ? p.id === x.respondingTo
+        : p.status === "done" && p.kind !== "status",
     );
-    this.topics = db.all<Topic>("subjects");
-    this.focus = this.topics.find((t) => t.id === focus?.subject);
+    this.inbox = x.respondingTo ? [] : db.all<Notice>("inbox");
+    const { pending, selections } = adoptionContext(this.previous, this.inbox);
+    this.adoption = pending;
+    // The last external selection supersedes the earlier implicit focus
+    // without making an unconfirmed session a routable subject.
+    const byId = new Map(this.topics.map((t) => [t.id, t]));
+    const recent = new Set<Topic>();
+    let selecting = false;
+    for (
+      let i = this.previous.length - 1;
+      i >= 0 && recent.size < shortlist;
+      i--
+    ) {
+      const p = this.previous[i];
+      if (selections.has(p.id)) {
+        selecting = !recent.size;
+        break;
+      }
+      if (p.subject && ["dispatch", "answer", "managed"].includes(p.kind!)) {
+        const t = byId.get(p.subject);
+        if (t) recent.add(t);
+      }
+    }
+    this.selecting = selecting;
+    this.recent = [...recent];
+    this.focus = this.recent[0];
     this.text = x.text.trim();
+    // Bind an addressed answer to the user's earlier words. Neither model
+    // questions nor unrelated intervening turns can supply a path or ID.
+    const sources = new Set(
+      x.respondingTo && this.last?.kind === "ask" ? this.last.sources : [],
+    );
+    this.linked = this.previous.filter((p) => sources.has(p.id));
+    this.evidence = [...this.linked, x].map((p) => p.text).join("\n");
     this.active = db.active();
     this.questions = this.active.filter((r) => r.status === "waiting");
     // Literal identifiers and labels narrow the snapshot, never select an action.
-    this.named = this.topics.filter((t) => word(this.text, t.id));
+    this.named = this.topics.filter((t) => word(this.evidence, t.id));
     this.matches = this.named.length
       ? this.named
       : this.topics.filter((t) =>
           [t.title, ...Object.values(t.clues ?? {}).flat()].some((label) =>
-            word(this.text, label),
+            word(this.evidence, label),
           ),
         );
+    const locate =
+      this.selecting || this.adoption ? workspaceMention : workspaceHint;
+    this.scoped = this.named.length
+      ? this.named
+      : this.topics.filter((t) => locate(this.evidence, t.cwd));
   }
-  hints() {
-    // A literal workspace match can suggest an existing subject. It never
-    // supplies a new path or authorizes a dispatch by itself.
-    const home = homedir() + "/";
-    const candidates = (
-      this.matches.length
-        ? this.matches
-        : this.topics.filter(
+  async suggest(
+    ledger: TopicLedger,
+    search: TopicSearch,
+    signal: AbortSignal,
+    room: number,
+  ) {
+    // A pending adoption suspends implicit routing. A named path or subject
+    // narrows retrieval without authorizing work in that workspace.
+    if (
+      this.named.length ||
+      this.selecting ||
+      this.adoption ||
+      this.scoped.length === 1 ||
+      !this.topics.length
+    )
+      return this.hints([], room);
+    const all = ledger.snapshot(this.topics);
+    const scope = new Set(this.scoped.map((s) => s.id));
+    const eligible = scope.size ? all.filter((m) => scope.has(m.id)) : all;
+    // Generic path redaction consumes text up to the next space. A known
+    // workspace gives us an exact boundary even in unspaced requests.
+    const location =
+      scope.size && this.scoped.every((s) => s.cwd === this.scoped[0].cwd)
+        ? workspaceHint(this.evidence, this.scoped[0].cwd)
+        : undefined;
+    const query = location
+      ? this.evidence.replace(location, " ")
+      : this.evidence;
+    const hits = await search.find(query, eligible, signal);
+    signal.throwIfAborted();
+    return this.hints(hits, room);
+  }
+  hints(hits: Match[] = [], room = Infinity) {
+    const allowed = this.scoped.length ? this.scoped : this.topics;
+    const byId = new Map(allowed.map((t) => [t.id, t]));
+    const ranked = hits.flatMap((h) => byId.get(h.subjectId) ?? []);
+    // Keep titles and term hints within the available window. Removing a
+    // candidate from the prompt also removes it as a proposed recipient.
+    const literal = this.matches.filter((t) => byId.has(t.id));
+    const pool =
+      literal.length === 1 ? [...literal, ...ranked] : [...ranked, ...literal];
+    // Only show an unranked directory listing when the whole set fits.
+    // Otherwise the first subjects created would look like topic matches.
+    if (this.scoped.length <= shortlist) pool.push(...this.scoped);
+    const candidates = [...new Set(pool)].slice(0, shortlist);
+    const details = new Map(hits.map((h) => [h.subjectId, h]));
+    const recent = this.scoped.length ? [] : [...this.recent];
+    for (;;) {
+      this.suggested = candidates;
+      this.recipients = [...new Set([...candidates, ...recent])];
+      const payload = this.render(candidates, details, recent);
+      if (estimate(payload) <= room) return payload;
+      if (recent.length > 1) recent.pop();
+      else if (details.size) details.clear();
+      else if (!candidates.length) return payload;
+      else candidates.pop();
+    }
+  }
+  checkCandidates() {
+    // A local search or compaction can yield to a confirmation on another
+    // client. Do not send stale topic hints after the subject disappears.
+    for (const t of this.recipients) checkBinding(this.db, t);
+  }
+  private render(
+    candidates: Topic[],
+    details: Map<string, Match>,
+    recent: Topic[],
+  ) {
+    const focus =
+      this.focus && this.recipients.includes(this.focus)
+        ? this.focus
+        : undefined;
+    const visible = this.questions
+      .filter(
+        (r) =>
+          r.subject === focus?.id ||
+          candidates.some(
             (t) =>
-              this.text.includes(t.cwd) ||
-              (t.cwd.startsWith(home) &&
-                this.text.includes("~/" + t.cwd.slice(home.length))),
-          )
-    ).slice(0, 8);
+              t.id === r.subject &&
+              ((this.scoped.length === 1 &&
+                this.scoped[0] === t &&
+                workspaceMention(this.evidence, t.cwd)) ||
+                this.matches.includes(t)),
+          ) ||
+          word(this.text, questionKey(r)),
+      )
+      .slice(0, 4);
+    const current =
+      this.last?.kind === "ask" &&
+      !this.x.respondingTo &&
+      this.inbox.some((i) => i.source === this.last!.id)
+        ? this.last
+        : undefined;
+    this.offered = new Set(visible.map(questionKey));
+    if (current) this.offered.add(current.id);
     return JSON.stringify({
-      focus: this.focus?.id,
+      pendingAdoption: this.adoption && adoptionHint(this.adoption),
+      reply:
+        this.x.respondingTo && this.last
+          ? {
+              request: (this.linked.length
+                ? this.linked.map((p) => p.text).join("\n")
+                : this.last.text
+              ).slice(0, 640),
+              question: this.last.answer?.slice(0, 640),
+            }
+          : undefined,
+      consoleQuestion: current && {
+        questionId: current.id,
+        question: current.answer!.slice(0, 240),
+      },
+      focus: focus?.id,
+      recentSubjectIds: recent.length > 1 ? recent.map((t) => t.id) : undefined,
       candidates: candidates.map((t) => ({
         subjectId: t.id,
-        title: t.title.slice(0, 80),
+        title: prose(t.title).slice(0, 80),
+        project: details.get(t.id)?.project,
+        workspaceMatch:
+          (!this.named.length && this.scoped.includes(t)) || undefined,
+        terms: details.get(t.id)?.terms.length
+          ? details.get(t.id)!.terms
+          : undefined,
       })),
       clarification:
-        this.last?.kind === "clarify"
+        this.last?.kind === "clarify" &&
+        (this.x.respondingTo ||
+          this.inbox.some((i) => i.source === this.last!.id))
           ? {
               id: this.last.id,
               field: this.last.clarify,
               subjectId: this.last.subject,
+              choices: this.last.candidates
+                ?.slice(0, 12)
+                .map((id) =>
+                  this.topics.find((s) => s.id === id) ? id : null,
+                ),
             }
           : undefined,
-      questions: this.questions
-        .filter(
-          (r) =>
-            r.subject === this.focus?.id ||
-            candidates.some((t) => t.id === r.subject) ||
-            word(this.text, questionKey(r)),
-        )
-        .slice(0, 4)
-        .map((r) => ({
-          questionId: questionKey(r),
-          subject: r.subject,
-          question: r.question?.slice(0, 240),
-        })),
+      questions: visible.map((r) => ({
+        questionId: questionKey(r),
+        subject: r.subject,
+        question: r.question?.slice(0, 240),
+      })),
     });
   }
   ask(
     clarify: "project" | "subject" | "dependency" | "question",
-    sources = [this.x.id],
+    sources = [...this.linked.map((p) => p.id), this.x.id],
     prior?: string,
   ): Plan {
-    const choices = this.matches.length ? this.matches : this.topics;
+    const explicit = this.scoped.length ? this.scoped : this.matches;
+    let choices = this.topics.length <= 12 ? this.topics : this.recipients;
+    if (explicit.length)
+      choices = explicit.length <= 12 ? explicit : this.suggested;
+    else if (this.suggested.length > 1) choices = this.suggested;
+    if (clarify === "subject" && !choices.length && this.topics.length > 12)
+      return {
+        kind: "ask",
+        answer: "Which project or earlier topic should I continue?",
+      };
     const answer =
       clarify === "project"
-        ? "Specify the project directory using an absolute path or ~/ path."
+        ? "Which project should receive this request? Reply with only the directory (absolute or ~/). Quote paths containing spaces."
         : clarify === "dependency"
           ? "The previous request has no subject yet. Wait or specify a subject ID."
           : clarify === "question"
@@ -149,7 +343,7 @@ export class Router {
               this.questions
                 .map((r) => questionKey(r) + " · " + r.question)
                 .join("\n")
-            : "Specify the subject to resume by ID.\n" +
+            : "Which conversation should I continue? Choose in Space n or reply with an ID.\n" +
               choices.map((t) => t.id + " · " + t.title).join("\n");
     return {
       kind: "clarify",
@@ -158,40 +352,71 @@ export class Router {
       sources,
       prior,
       candidates: clarify === "subject" ? choices.map((t) => t.id) : undefined,
+      bindings: clarify === "subject" ? choices.map(binding) : undefined,
     };
   }
   inspect(id?: string, inbox = false): Plan {
+    if (inbox) {
+      const labels = new Map(this.topics.map((t) => [t.id, t.title]));
+      const items = this.db
+        .pendingNotices()
+        .map((item) =>
+          [item.kind, labels.get(item.subject) ?? "Console", item.text].join(
+            " · ",
+          ),
+        );
+      return { kind: "status", answer: items.join("\n") || "No pending items" };
+    }
     const runs = this.db.all<Run>("runs");
     const lines = this.topics
       .filter((t) => !id || t.id === id)
       .flatMap((t) => {
         const r = runs.findLast((r) => r.subject === t.id && !r.parent);
-        if (inbox && r?.status !== "waiting") return [];
         const detail =
           r?.status === "waiting_quota"
             ? "Waiting for architect quota · cancel " + r.id
-            : r?.question
+            : r?.status === "waiting" && r.question
               ? questionKey(r) + " · " + r.question
-              : id
-                ? r?.result?.slice(-1500)
-                : "";
+              : "";
+        const label = id ? [t.title] : [t.id, t.title, t.cwd];
         return [
-          [t.id, t.title, t.cwd, r?.status ?? "idle", detail]
-            .filter(Boolean)
-            .join(" · "),
+          [...label, r?.status ?? "idle", detail].filter(Boolean).join(" · "),
         ];
       });
     return {
       kind: "status",
-      answer:
-        lines.join("\n") ||
-        (inbox ? "No pending questions" : "No matching subjects"),
+      answer: lines.join("\n") || "No matching subjects",
     };
   }
 
   // These are literal user commands. A model proposal cannot authorize
   // cancellation or supply the user's answer to a waiting architect.
   command(): Plan | undefined {
+    if (this.x.respondingTo) {
+      const p = this.last;
+      if (!p) throw Error("The original question is no longer available.");
+      if (p.clarify === "subject") {
+        return this.resolve({
+          name: "dispatch_to_subject",
+          exchangeId: this.x.id,
+          subjectId: this.text,
+          replyTo: p.id,
+        });
+      }
+      if (p.clarify === "project") {
+        const cwd = this.text.replace(/^["'`“]|["'`”]$/gu, "");
+        return this.resolve({
+          name: "dispatch_to_subject",
+          exchangeId: this.x.id,
+          replyTo: p.id,
+          cwd,
+          ...(p.subject
+            ? { subjectId: p.subject }
+            : { newTopic: { title: p.text.slice(0, 80) } }),
+        });
+      }
+      return;
+    }
     const [verb, key, ...body] = this.text.split(/\s+/);
     if (
       !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(
@@ -217,21 +442,179 @@ export class Router {
     }
   }
 
+  private dispatchEvidence(
+    proposal: Extract<Proposal, { name: "dispatch_to_subject" }>,
+    target?: Topic,
+    prior?: Exchange,
+  ) {
+    // References belong to the current turn. A saved request still needs
+    // a standalone directory, and a separate subject needs its own scope.
+    const { x } = this;
+    const { pathReferences, newTopic, cwd } = proposal;
+    const directory = prior?.clarify === "project";
+    if (pathReferences?.length && (directory || newTopic?.sameProjectAs))
+      return;
+    const current = withoutReferences(
+      x.text,
+      pathReferences,
+      this.topics,
+      newTopic?.cwd ?? cwd ?? (target && workspaceHint(x.text, target.cwd)),
+    );
+    if (current === undefined) return;
+    if (prior && !directory) return prior.text + "\n" + current;
+    if (x.respondingTo)
+      return [...this.linked.map((p) => p.text), current].join("\n");
+
+    // A model can miss a line in pasted output. Only corroborate an
+    // unscoped continuation after the recipient passed snapshot checks.
+    if (
+      !target ||
+      prior ||
+      cwd ||
+      this.scoped.length ||
+      this.selecting ||
+      this.adoption
+    )
+      return current;
+    if (!current.includes("\n") || pathEvidence(current)) return current;
+    return withoutQuotedPaths(
+      x.text,
+      current,
+      precedingReply(this.db, target.id, x.id),
+    );
+  }
+
   resolve(proposal: Proposal): Plan {
     const { x, last } = this;
     if ("exchangeId" in proposal && proposal.exchangeId !== x.id)
       throw Error("Mismatched console exchange");
+    // Replaying the original lookup cannot replace a saved request, create
+    // another selection or become a project instruction on a routing error.
+    if (this.adoption?.lookup?.text.trim() === this.text)
+      return selectionStatus(this.adoption);
     switch (proposal.name) {
       case "direct":
         return { kind: "direct", answer: proposal.text };
       case "subject_list":
         return this.inspect();
-      case "subject_detail":
+      case "subject_status":
         return this.inspect(proposal.subjectId);
       case "inbox_list":
         return this.inspect(undefined, true);
-      case "answer_question":
-        return this.ask("question");
+      case "manage_subject": {
+        const { operation, title, subjectId, includeNative } = proposal;
+        if (operation !== "delete" && includeNative !== undefined)
+          throw Error("Unexpected native scope");
+        if (
+          operation === "rename"
+            ? !title || !validTitle(title) || !this.text.includes(title)
+            : title !== undefined
+        )
+          throw Error("Specify the exact new title in your message.");
+        // The proposed new name is not evidence of the current target.
+        const at = title ? this.text.lastIndexOf(title) : -1;
+        const text = title
+          ? this.text.slice(0, at) + this.text.slice(at + title.length)
+          : this.text;
+        // Retiring subjects stay reserved for management checks. A second
+        // deletion must fail as busy, never retarget another conversation.
+        const topics = this.catalog.filter(
+          (t) => !!t.detached === (operation === "restore"),
+        );
+        const labels = topics.filter((t) => word(text, t.title));
+        const paths = topics.filter((t) => workspaceMention(text, t.cwd));
+        const ids = topics.filter((t) => word(text, t.id));
+        const identified = ids.length ? ids : labels;
+        const hasPath = !pathEvidence(text);
+        const matches = !hasPath
+          ? identified
+          : identified.length
+            ? identified.filter((t) => paths.includes(t))
+            : paths;
+        if (hasPath && !matches.length)
+          throw Error("No matching conversation in that project.");
+        const options = matches.length
+          ? matches
+          : operation !== "restore" && subjectId && subjectId === this.focus?.id
+            ? [this.focus]
+            : topics;
+        if (subjectId && !options.some((t) => t.id === subjectId))
+          throw Error(
+            "Unknown or conflicting subject. Specify its title or ID.",
+          );
+        return chooseSubject(
+          options,
+          operation === "rename"
+            ? { operation, title: title! }
+            : operation === "delete"
+              ? { operation, includeNative }
+              : { operation },
+        );
+      }
+      case "find_sessions": {
+        const { cwd, adapter } = proposal;
+        const request = x.text.replace(cwd, " ");
+        if (!pathEvidence(x.text, cwd) || (adapter && !word(request, adapter)))
+          throw Error("Name the project and requested architect explicitly.");
+        // A missing model field must not widen a single-client request.
+        const named = this.adapters.filter((id) => word(request, id));
+        const client = adapter ?? (named.length === 1 ? named[0] : undefined);
+        return { lookup: { cwd: workspace(cwd).cwd, adapter: client } };
+      }
+      case "continue_adoption": {
+        const pending = this.adoption;
+        if (!pending) throw Error("No unique pending session.");
+        const cwd = pending.action.candidate.cwd;
+        const fits = (text: string) =>
+          pathEvidence(text) || workspaceMention(text, cwd);
+        if (
+          this.named.length ||
+          !fits(x.text) ||
+          (proposal.work === "saved" &&
+            proposal.clientClosed &&
+            pending.unresolved &&
+            (!fits(pending.unresolved.text) ||
+              this.topics.some((t) => word(pending.unresolved!.text, t.id))))
+        )
+          throw Error("The request conflicts with the selected session.");
+        return replyToAdoption(pending, x, proposal);
+      }
+      case "ask_user": {
+        const { name, exchangeId, ...question } = proposal;
+        const parsed = parseQuestion(question);
+        if (!parsed) throw Error("Invalid console question");
+        return { kind: "ask", answer: parsed.question, form: parsed.form };
+      }
+      case "answer_question": {
+        const target = proposal.questionId;
+        if (!target || !this.offered.has(target)) return this.ask("question");
+        const item = this.db
+          .all<Notice>("inbox")
+          .find((i) => i.questionId === target && i.kind === "question");
+        if (!item) throw Error("Question changed");
+        // A notice is a preview. Show the complete question before sending
+        // the caller's words to another conversation.
+        const question =
+          item.subject === "main"
+            ? this.db.get<Exchange>("exchanges", item.source).answer
+            : this.db.run(item.source).question;
+        if (!question) throw Error("Question no longer available");
+        const title =
+          item.subject === "main"
+            ? "Console"
+            : this.db.subject(item.subject).title;
+        return {
+          kind: "confirm",
+          action: { type: "send", target: item.id },
+          answer:
+            "Send this reply to " +
+            title +
+            "?\n" +
+            question +
+            "\n\nYour reply\n" +
+            x.text,
+        };
+      }
       case "cancel_run": {
         const runs = this.active.filter(
           (r) => !r.parent && r.subject === proposal.subjectId,
@@ -268,82 +651,121 @@ export class Router {
         if (includePriorAnswer && last?.kind !== "direct")
           return this.ask("dependency");
         const prior = replyTo || includePriorAnswer ? last : undefined;
-        const sources = [
-          ...(prior?.sources ?? (prior ? [prior.id] : [])),
-          x.id,
-        ];
+        const previous =
+          prior?.sources ?? (prior ? [prior.id] : this.linked.map((p) => p.id));
         const reply = includePriorAnswer ? prior!.id : prior?.prior;
-        const ask = () => ({
-          ...this.ask("project", sources, reply),
-          subject: subjectId,
-        });
+        const resolvingProject = prior?.clarify === "project";
         const target = this.topics.find((t) => t.id === subjectId);
+        // Keep local choices out of the worker request, including retries.
+        const choice =
+          (prior?.clarify === "subject" && this.text === subjectId) ||
+          (resolvingProject && x.respondingTo && target);
+        const sources = choice ? previous : [...previous, x.id];
+        // Rejected directory attempts stay visible in the ledger but must
+        // never become instructions or select a different subject on retry.
+        const ask = (): Plan => {
+          const subject = resolvingProject ? prior.subject : subjectId;
+          const plan = {
+            ...this.ask(
+              "project",
+              resolvingProject ? previous : sources,
+              reply,
+            ),
+            consumes: replyTo,
+            subject,
+          };
+          if (!target || subject !== target.id) return plan;
+          return {
+            ...plan,
+            answer: `Continue “${target.title}” in its current project and treat the other paths as references? Select the project in Space n, or dismiss the question and send a separate request.`,
+            form: { choices: [target.cwd], custom: true },
+            bindings: [binding(target)],
+          };
+        };
+        if (
+          this.selecting &&
+          !prior &&
+          !this.matches.length &&
+          pathEvidence(this.text)
+        )
+          return {
+            kind: "status",
+            answer:
+              "A session selection is pending in Space n. Close the original client before continuing. No work has started.",
+          };
         // A choice must satisfy both the original clarification and
         // the explicit IDs in this message. Titles alone are only hints.
         if (prior?.subject && prior.subject !== subjectId)
           return this.ask("subject");
         if (prior?.candidates && !prior.candidates.includes(subjectId!))
           return this.ask("subject");
-        if (this.named.some((t) => t.id !== subjectId))
+        const selectedId = subjectId ?? newTopic?.sameProjectAs;
+        if (this.named.some((t) => t.id !== selectedId))
           return this.ask("subject");
+        const offered = this.recipients;
         if (
           subjectId &&
           (!target ||
             !(
-              target === this.focus ||
-              this.matches.includes(target) ||
-              proposal.cwd ||
+              offered.includes(target) ||
               (prior && (prior.subject || prior.candidates))
             ))
         )
           return this.ask("subject");
+        const evidence = this.dispatchEvidence(proposal, target, prior);
+        if (evidence === undefined) return ask();
+        const explicit = target && workspaceMention(evidence, target.cwd);
         if (newTopic?.cwd && proposal.cwd && proposal.cwd !== newTopic.cwd)
           return ask();
         const cwd = newTopic?.cwd ?? proposal.cwd;
-        const evidence =
-          prior && prior.clarify !== "project"
-            ? prior.text + "\n" + x.text
-            : x.text;
-        if (!pathEvidence(evidence, cwd)) return ask();
+        if (resolvingProject && !directoryReply(this.text, cwd)) return ask();
+        // For an existing binding the model may omit an explicit path
+        // or repeat a known directory the user omitted. Never substitute
+        // another workspace or infer a new one from model output.
+        if (
+          !(explicit && !cwd) &&
+          !pathEvidence(evidence, cwd) &&
+          !(
+            target &&
+            offered.includes(target) &&
+            cwd === target.cwd &&
+            pathEvidence(evidence)
+          )
+        )
+          return ask();
+        let recipient = target;
         let directory: string | undefined;
         if (newTopic?.sameProjectAs) {
-          // Only an unambiguous previously routed project can be inherited.
-          const projects = new Set(
-            this.previous.flatMap((p) =>
-              p.kind === "dispatch" && p.subject
-                ? [this.db.subject(p.subject).cwd]
-                : [],
-            ),
-          );
-          if (
-            cwd ||
-            projects.size !== 1 ||
-            this.focus?.id !== newTopic.sameProjectAs ||
-            replyTo
-          )
-            return ask();
-          directory = this.focus.cwd;
-        } else if (!cwd && (!target || prior?.clarify === "project"))
-          return ask();
-        if (cwd) {
+          // The referenced subject owns its directory even if other
+          // projects have appeared in the same console.
+          const anchor = offered.find((t) => t.id === newTopic.sameProjectAs);
+          if (!anchor || cwd || replyTo) return ask();
+          recipient = anchor;
+          directory = anchor.cwd;
+        } else if (!cwd && (!target || resolvingProject)) return ask();
+        const path = cwd ?? (explicit ? target.cwd : undefined);
+        if (path) {
           try {
-            directory = workspace(cwd).cwd;
+            directory = workspace(path).cwd;
           } catch {
+            if (target) return ask();
             return {
               ...ask(),
-              answer: `Cannot use directory ${cwd}. Check the path and permissions. Quote paths containing spaces.`,
+              answer: `Cannot use directory ${path}. Check the path and permissions. Reply with only the directory. Quote paths containing spaces.`,
             };
           }
           if (target && directory !== target.cwd) return ask();
         }
         return {
           kind: "dispatch",
+          bindings: recipient ? [binding(recipient)] : undefined,
+          consumes: replyTo,
           subject: subjectId,
           cwd: directory,
           title: newTopic?.title.slice(0, 80),
           sources,
           prior: reply,
-          refs,
+          refs: refs?.filter((ref) => this.evidence.includes(ref)),
         };
       }
     }

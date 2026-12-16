@@ -1,15 +1,24 @@
+import type { SessionJob } from "../contracts/session.ts";
+import type { Form } from "../contracts/question.ts";
+import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { home, id, identity, overlaps } from "./config.ts";
 export type Subject = {
   id: string;
   title: string;
+  naming?: "awaiting" | "ready" | "running" | "generated" | "manual" | "failed";
+  titleRevision?: string;
+  detached?: boolean;
+  removing?: string;
   cwd: string;
   key: string;
   rotatePending?: boolean;
   rotateTarget?: string;
 } & Binding;
 export type Binding = {
+  profile?: string;
+  firstResume?: boolean;
   adapter: string;
   generation?: string;
   through?: number;
@@ -19,16 +28,23 @@ export type Binding = {
   resume: boolean;
   turns: number;
   sessionKey?: string;
+  // Fingerprint of the full guidance last confirmed on this binding.
+  workRevision?: string;
   nativeUsage?: Record<string, number>;
   context?: number;
   seed?: string;
 };
 export type Exchange = {
+  job?: SessionJob;
   id: string;
   seq: number;
   text: string;
   status: "queued" | "running" | "done";
   kind?:
+    | "managed"
+    | "choose"
+    | "ask"
+    | "confirm"
     | "direct"
     | "clarify"
     | "status"
@@ -38,6 +54,7 @@ export type Exchange = {
     | "failed"
     | "interrupted";
   answer?: string;
+  respondingTo?: string;
   subject?: string;
   run?: string;
   inputId?: string;
@@ -77,6 +94,7 @@ export type Run = {
   review?: string;
   reviewStartedAt?: number;
   questionId?: string;
+  form?: Form;
   category?: string;
   executor?: string;
   executorSession?: string;
@@ -126,6 +144,7 @@ export type Run = {
 // A null routing record marks a display-only reply. Legacy entries lack the field.
 export type RoutingResult = { status: Run["status"]; summary?: string };
 export type Entry = {
+  id?: string;
   routing?: RoutingResult | null;
   subject: string;
   role: string;
@@ -174,7 +193,7 @@ export class Store {
       const version = Number(
         this.db.prepare("PRAGMA user_version").get()?.user_version,
       );
-      if (version > 4) throw Error("Database created by a newer version");
+      if (version > 6) throw Error("Database created by a newer version");
       if (version < 2) {
         // The first schema used local profile names for a single native adapter.
         this.db.exec(`
@@ -194,6 +213,11 @@ export class Store {
         this.db.exec(`
         CREATE TABLE quota_state(adapter TEXT PRIMARY KEY, body TEXT NOT NULL);
         PRAGMA user_version=4;`);
+      if (version < 5) migrateInbox(this);
+      if (version < 6)
+        this.db
+          .exec(`CREATE TABLE IF NOT EXISTS local_cleanup(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+        PRAGMA user_version=6;`);
     });
   }
   tx<T>(f: () => T): T {
@@ -257,7 +281,13 @@ export class Store {
   }
   get<T>(
     table:
-      "subjects" | "runs" | "attempts" | "exchanges" | "inputs" | "sessions",
+      | "inbox"
+      | "subjects"
+      | "runs"
+      | "attempts"
+      | "exchanges"
+      | "inputs"
+      | "sessions",
     key: string,
   ): T {
     const row = this.db
@@ -269,12 +299,24 @@ export class Store {
   subject(key: string) {
     return this.get<Subject>("subjects", key);
   }
+  managed(key: string) {
+    const s = this.subject(key);
+    if (s.removing) throw Error("Conversation deletion is in progress.");
+    if (s.detached) throw Error("Conversation detached. Restore it first.");
+    return s;
+  }
   run(key: string) {
     return this.get<Run>("runs", key);
   }
   all<T>(
     table:
-      "subjects" | "runs" | "entries" | "exchanges" | "inputs" | "sessions",
+      | "inbox"
+      | "subjects"
+      | "runs"
+      | "entries"
+      | "exchanges"
+      | "inputs"
+      | "sessions",
     active = false,
   ): T[] {
     const where = active
@@ -317,9 +359,11 @@ export class Store {
     inputId?: string,
     commandIds?: string[],
     routing?: RoutingResult | null,
+    messageId: string = id(),
   ) {
     this.db.prepare("INSERT INTO entries VALUES(?)").run(
       JSON.stringify({
+        id: messageId,
         subject,
         role,
         text,
@@ -331,19 +375,52 @@ export class Store {
       }),
     );
     this.event("message", subject);
+    return messageId;
+  }
+  pendingNotices() {
+    return this.db
+      .prepare(
+        `SELECT i.body FROM inbox i
+      LEFT JOIN subjects s ON json_extract(i.body,'$.subject')=s.id
+      WHERE json_extract(s.body,'$.detached') IS NOT 1 ORDER BY i.rowid`,
+      )
+      .all()
+      .map((r) => JSON.parse(String(r.body)) as Notice);
   }
   snapshot() {
-    const subjects = this.all<Subject>("subjects");
+    const allSubjects = this.all<Subject>("subjects");
+    const detached = new Set(
+      allSubjects.filter((s) => s.detached).map((s) => s.id),
+    );
+    const subjects = allSubjects.filter((s) => !s.detached);
     const keys = new Map(subjects.map((s) => [s.id, s.key]));
-    const runs = this.all<Run>("runs");
+    const allRuns = this.all<Run>("runs");
+    const runs = allRuns.filter((r) => !detached.has(r.subject));
+    const hidden = new Set(
+      allRuns.filter((r) => detached.has(r.subject)).map((r) => r.id),
+    );
+    const titles = new Map(subjects.map((s) => [s.id, s.title]));
+    const labels = new Map(runs.map((r) => [r.id, titles.get(r.subject)]));
     const writers = runs.filter(
       (r) => r.status === "running" || r.status === "uncertain",
     );
     return {
       throughSeq: this.seq(),
-      exchanges: this.all<Exchange>("exchanges"),
+      inbox: this.pendingNotices().map(({ action, ...item }) => item),
+      exchanges: this.all<Exchange>("exchanges").map(({ job, ...x }) => {
+        if (x.subject && detached.has(x.subject)) {
+          delete x.subject;
+          delete x.run;
+          delete x.inputId;
+        }
+        if (x.candidates)
+          x.candidates = x.candidates.filter((id) => keys.has(id));
+        return x;
+      }),
       subjects,
-      inputs: this.all<NativeInput>("inputs"),
+      inputs: this.all<NativeInput>("inputs").filter(
+        (i) => !detached.has(i.subject),
+      ),
       runs: runs.map(({ policy, ...run }) => {
         if (run.status !== "queued") return run;
         const key = keys.get(run.subject)!;
@@ -352,7 +429,17 @@ export class Store {
           .map((w) => w.id);
         return { ...run, blockedBy };
       }),
-      entries: this.all<Entry>("entries"),
+      entries: this.all<Entry>("entries")
+        .filter((e) =>
+          e.subject === "main"
+            ? !e.run || !hidden.has(e.run)
+            : !detached.has(e.subject),
+        )
+        .map((e) => {
+          if (e.subject === "main" && e.run && labels.get(e.run) !== undefined)
+            e.role = labels.get(e.run)!;
+          return e;
+        }),
       events: this.db
         .prepare("SELECT * FROM events ORDER BY seq DESC LIMIT 30")
         .all(),

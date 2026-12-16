@@ -4,10 +4,13 @@ Translate Claude Code's streaming session, control and usage events.
 This adapter runs project work with bypassPermissions.
 
 - Keep session creation distinct from resumption. Ignore events for foreign sessions.
+- Keep project and local settings. Test first writes, compaction and resume. Run `node probes/profiles.ts claude` both with and without `--nested` to distinguish descendant discovery from explicit reads in sibling directories.
 - Inject current policy once and preserve native tools.
 - Correlate follow-up receipts with the submitted command. A final reply alone cannot acknowledge an input.
 - Deduplicate usage and preserve the meaning of partial rate-limit events.
-- Keep quota reads independent of starting a project turn.
+- Check both directory and session IDs in local history. Treat project slugs as non-unique. List open clients and refuse a selected session while another client holds it. Terminal hints never authorize a resume.
+- Restrict confirmed deletion to the verified transcript. Never use project purge or worktree removal.
+- Keep quota reads independent of project turns, personal startup hooks and MCP resources. Exercise the control path before starting the project probe.
 
 ## Verification
 

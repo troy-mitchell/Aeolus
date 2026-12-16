@@ -5,7 +5,7 @@ export type ModelInput = {
   text: string;
   history: string;
 } & (
-  | { kind: "summary"; tools: [] }
+  | { kind: "summary" | "title"; tools: [] }
   | {
       kind: "turn";
       tools: { name: string; description: string; parameters: object }[];

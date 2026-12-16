@@ -15,6 +15,11 @@ import { setTimeout as wait } from "node:timers/promises";
 const fixture = String.raw`#!/usr/bin/env node
 const fs=require("node:fs")
 const log=v=>console.log(JSON.stringify(v))
+if(process.argv[2]==="agents"){
+ fs.appendFileSync(process.env.HOME+"/lookups",JSON.stringify(process.argv.slice(2))+"\n")
+ log([])
+ process.exit(0)
+}
 require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const {uuid,message,session_id,request,request_id}=JSON.parse(l);
  if(request) {
@@ -30,7 +35,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const state=state=>log({type:"command_lifecycle",state,command_uuid:uuid})
  if (input==="reject-answer") return state("rejected")
  state("queued")
- fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args:process.argv.slice(2)})+"\n")
+ const args=process.argv.slice(2);
+ const system=fs.readFileSync(args[args.indexOf("--append-system-prompt-file")+1],"utf8");
+ fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args,system})+"\n")
  state("started")
  log({type:"assistant",message:{content:[{type:"tool_use",name:"read",id:"read-"+uuid}],usage:{input_tokens:20}}})
  log({type:"user",message:{content:[{type:"tool_result",tool_use_id:"read-"+uuid}]}})
@@ -42,6 +49,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  }
  let result="ok "+input
  if(input.includes("long-report"))result=JSON.stringify({report:"Full review "+"x".repeat(5000)+" end of review",summary:"Two fixes recommended."})
+ if(input==="select")result=JSON.stringify({question:"Which targets?",choices:["Library","Terminal","Worker"],multiple:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask
  if(["develop","repeat","missing","bad"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input}
@@ -146,19 +154,19 @@ export async function setup(
     async follow(
       text: string,
       adapter = (config as any)?.architect?.adapter ?? "claude",
+      cwd = dir + "/project",
     ) {
       const id = crypto.randomUUID();
       const db = new DatabaseSync(dir + "/state/state.sqlite");
       try {
         db.exec("PRAGMA busy_timeout=3000");
-        const cwd = dir + "/project";
         db.prepare("INSERT INTO subjects VALUES(?,?)").run(
           id,
           JSON.stringify({
             id,
             title: text,
             cwd,
-            key: cwd,
+            key: dir + "/project",
             adapter,
             session: crypto.randomUUID(),
             turns: 0,

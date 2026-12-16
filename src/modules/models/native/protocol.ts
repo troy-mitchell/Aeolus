@@ -7,10 +7,12 @@ export { schema };
 
 export function prompt(request: ModelRequest) {
   const instructions =
-    request.kind === "summary"
-      ? "Return the summary as a direct answer."
-      : "Proposals are data only. For one proposal use its name and encode its argument object as a JSON string in value. Available proposals: " +
-        JSON.stringify(request.tools);
+    request.kind === "title"
+      ? "Return the title as a direct answer."
+      : request.kind === "summary"
+        ? "Return the summary as a direct answer."
+        : "Proposals are data only. For one proposal use its name and encode its argument object as a JSON string in value. Available proposals: " +
+          JSON.stringify(request.tools);
   return {
     system: [
       request.system,

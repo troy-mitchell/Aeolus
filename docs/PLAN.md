@@ -13,6 +13,8 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
   that can disconnect while work continues.
 - Native Claude Code and Codex adapters with session resume and
   manual rotation or replacement of incompatible and missing sessions.
+- Separate [console and work profiles](guide/profiles.md). The project
+  architects and Pi executors share preferences, skills and MCP servers.
 - Built-in modules for the console, quota tracking and delegation, with
   opt-in priority scheduling, handoff and quota waits.
 - Serial MCP delegation to Pi Coding Agent or a foreground command. The
@@ -63,6 +65,20 @@ Use the [test matrix](development/testing.md). Keep local fixtures in CI.
 Live provider comparisons require separate approval. Compare time to first
 useful action, repeated work and reported input, cache and output usage
 against the same task without a transfer. Record missing data as unknown.
+
+## Managed conversations
+
+Use the [session management contract](specs/12-session-management.md) and
+the following checks to review ownership changes.
+
+| Phase | Boundary | Acceptance check |
+| --- | --- | --- |
+| 0 | Native capabilities | Verify scoped discovery, resume and deletion limits with disposable profiles. |
+| 1 | Inbox | Read one of two results in the same subject and reconnect. Preserve the other item. |
+| 2 | Interaction | Answer a specific question once across concurrent clients. Keep unrelated work moving. |
+| 3 | Adoption | Choose one external session, confirm it and resume its original history on the next turn. |
+| 4 | Naming | Generate a title from bounded content and preserve a manual rename against late results. |
+| 5 | Removal | Confirm the exact scope, reject active work and distinguish unpinning, detaching and deleting. |
 
 ## Possible extensions
 

@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { projectArgs, withServers } from "./profile.ts";
 import type { ExecutorModule } from "../../../contracts/executor.ts";
 
 function directory(home: string, alias: string) {
@@ -25,6 +26,7 @@ function model(dir: string) {
 export const pi: ExecutorModule = {
   id: "pi",
   resumable: true,
+  workProfile: true,
   validate(options) {
     if (Object.keys(options).some((k) => k !== "adapter"))
       throw Error("Configure Pi in its private agent directory");
@@ -42,29 +44,29 @@ export const pi: ExecutorModule = {
       return "unconfigured";
     }
   },
-  launch(_options, run, home) {
+  launch(_options, run, home, work) {
     const dir = directory(home, run.executor!);
     const selected = model(dir);
     const sessions = join(dir, "sessions");
     mkdirSync(sessions, { recursive: true, mode: 0o700 });
-    return {
-      command: "pi",
-      args: [
-        "--agent-dir",
-        dir,
-        "--session-dir",
-        sessions,
-        run.executorResume ? "--session" : "--session-id",
-        run.executorSession!,
-        "--model",
-        selected,
-        "--no-extensions",
-        "--no-mcp",
-        "--no-skills",
-        "--no-prompt-templates",
-        "--no-approve",
-        "--print",
-      ],
-    };
+    const args = [
+      "--agent-dir",
+      dir,
+      "--session-dir",
+      sessions,
+      run.executorResume ? "--session" : "--session-id",
+      run.executorSession!,
+      "--model",
+      selected,
+      "--no-extensions",
+      "--no-skills",
+      "--no-context-files",
+      "--no-prompt-templates",
+      "--no-approve",
+      "--print",
+    ];
+    if (work) args.push(...projectArgs(work));
+    if (work?.mcp) return withServers(args, dir, sessions, work.mcp);
+    return { command: "pi", args: [...args, "--no-mcp"] };
   },
 };

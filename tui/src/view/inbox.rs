@@ -1,0 +1,172 @@
+use super::{App, panel};
+use crate::shell::items;
+use crate::theme::*;
+use ratatui::{
+    prelude::*,
+    widgets::{Clear, Paragraph},
+};
+
+pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
+    let rect = middle.centered(Constraint::Max(92), Constraint::Max(24));
+    let block = panel("Inbox", true)
+        .title_bottom(Line::from(" j/k select · Enter open · Esc close ").fg(MUTED));
+    let inner = block.inner(rect);
+    f.render_widget(Clear, rect);
+    f.render_widget(block, rect);
+    let selected = app.inbox_index();
+    let visible = (inner.height as usize / 2).max(1);
+    let first = (selected.unwrap_or_default() + 1).saturating_sub(visible);
+    let mut lines = vec![];
+    let now = crate::transcript::now_ms();
+    for (i, item) in app.inbox().iter().enumerate().skip(first).take(visible) {
+        let (label, color) = match item["kind"].as_str() {
+            Some("question") => ("Question", WARN),
+            Some("confirmation") => ("Confirm", DANGER),
+            Some("review") => ("Review", DANGER),
+            _ => ("Unread", ACCENT),
+        };
+        let seconds = now.saturating_sub(item["at"].as_u64().unwrap_or(now)) / 1000;
+        let age = match seconds {
+            0..60 => format!("{seconds}s"),
+            60..3600 => format!("{}m", seconds / 60),
+            3600..86400 => format!("{}h", seconds / 3600),
+            _ => format!("{}d", seconds / 86400),
+        };
+        let title = app.title(item["subject"].as_str().unwrap_or_default());
+        let text = item["text"]
+            .as_str()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let heading = Line::from(vec![
+            format!(" {label:<8} ").fg(color),
+            format!("{age:>4} · ").fg(MUTED),
+            title.bold(),
+        ]);
+        let detail = Line::from(format!("   {text}").fg(MUTED));
+        if selected == Some(i) {
+            lines.extend([heading.bg(SELECT), detail.bg(SELECT)]);
+        } else {
+            lines.extend([heading, detail]);
+        }
+    }
+    if lines.is_empty() {
+        lines.push(" No pending items".fg(MUTED).into());
+    }
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
+    let p = app.prompt.as_ref().unwrap();
+    let rect = middle.centered(Constraint::Max(86), Constraint::Max(28));
+    let confirm = p.item["kind"] == "confirmation";
+    let title = if confirm { "Confirm" } else { "Question" };
+    let block = panel(title, true);
+    let inner = block.inner(rect);
+    f.render_widget(Clear, rect);
+    f.render_widget(block, rect);
+    p.seen.set(false);
+    if !p.current(app) {
+        f.render_widget("Question changed. Esc to close.".fg(WARN), inner);
+        return;
+    }
+    let width = usize::from(inner.width.max(1));
+    let question = items(&app.data["entries"])
+        .iter()
+        .find(|e| e["id"] == p.item["id"] && e["subject"] == p.item["subject"])
+        .and_then(|e| e["text"].as_str())
+        .filter(|text| !text.trim().is_empty());
+    if confirm && question.is_none() {
+        f.render_widget(
+            "Full confirmation unavailable. Esc to close.".fg(WARN),
+            inner,
+        );
+        return;
+    }
+    let question = question
+        .or_else(|| p.item["text"].as_str())
+        .unwrap_or_default();
+    let wrap = |text: &str| crate::markdown::wrap_plain_limited(text, width, usize::MAX);
+    let lines = wrap(question);
+    let mut labels = vec![];
+    let mut selected = 0;
+    for (i, choice) in p.choices().iter().enumerate() {
+        let mark = if p.multiple() {
+            if p.checked.contains(&i) {
+                "[x] "
+            } else {
+                "[ ] "
+            }
+        } else if p.selected == i {
+            "> "
+        } else {
+            "  "
+        };
+        if p.selected == i {
+            selected = labels.len()
+        }
+        for s in wrap(&format!("{mark}{}", choice.as_str().unwrap_or_default())) {
+            labels.push(Line::from(if i == p.selected {
+                s.bg(SELECT).bold()
+            } else {
+                s.fg(FG)
+            }));
+        }
+    }
+    let mut hints = vec![];
+    if confirm {
+        hints.push("Y approve");
+    }
+    if !labels.is_empty() {
+        hints.push("j/k select");
+        if p.multiple() {
+            hints.push("Space toggle");
+        }
+        hints.push("Enter send");
+    }
+    if p.can_type() {
+        hints.push("i type");
+    }
+    if p.item["subject"] == "main" {
+        hints.push("N decline");
+    }
+    hints.push("Esc close");
+    let footer = if p.error.is_empty() {
+        hints.join(" · ")
+    } else {
+        p.error.clone()
+    };
+    let footer = wrap(&footer);
+    let options = (labels.len() as u16).min(inner.height / 2);
+    let [body, list, help] = Layout::vertical([
+        Constraint::Min(1),
+        Constraint::Length(options),
+        Constraint::Length((footer.len() as u16).min(3)),
+    ])
+    .areas(inner);
+    let end = lines.len().saturating_sub(body.height as usize);
+    let top = p.scroll.min(end);
+    p.end.set(end);
+    p.seen.set(top == end && !body.is_empty());
+    let text: Vec<_> = lines
+        .into_iter()
+        .skip(top)
+        .take(body.height.into())
+        .map(Line::from)
+        .collect();
+    f.render_widget(Paragraph::new(text), body);
+    let start = selected.min(labels.len().saturating_sub(list.height.into()));
+    f.render_widget(
+        Paragraph::new(labels.into_iter().skip(start).collect::<Vec<_>>()),
+        list,
+    );
+    let color = if p.error.is_empty() { ACCENT } else { WARN };
+    f.render_widget(Paragraph::new(footer.join("\n")).fg(color), help);
+    if end > 0 {
+        f.render_widget(
+            Line::from(" PgUp/PgDn scroll ").right_aligned().fg(WARN),
+            Rect::new(rect.x, rect.bottom().saturating_sub(1), rect.width, 1),
+        );
+    }
+}

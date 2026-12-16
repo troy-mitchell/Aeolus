@@ -8,6 +8,10 @@ The header shows the TUI build version when there is room next to the tabs
 and counters. A `-dirty` suffix indicates tracked changes at build time.
 Press `Space h` for the build revision and license, even when offline.
 
+When another client detaches a subject or removes it, discard the
+corresponding preview, pins and cached editors. Return to the console in
+NORMAL if the active editor disappeared. Keep other drafts intact.
+
 ## Panels and tabs
 
 Press Space to show available actions in the lower-right corner. The menu
@@ -15,9 +19,9 @@ waits for a valid action or Esc. Unrelated keys leave it open.
 
 | Keys | Action |
 | --- | --- |
-| `Space e` | Toggle the subject tree on the left |
+| `Space e` | Toggle the subject tree with pending counts on the left |
 | `Space f` | Toggle activity on the right |
-| `Space n` | Open the inbox |
+| `Space n` | Open individual [inbox items](12-session-management.md) |
 | `Space u` (quota enabled) | Open [Usage](../guide/cli.md#inspect-architect-quota). Press `r` to refresh. |
 | `Space h` | Show help |
 | Enter on a subject | Open a preview |
@@ -35,11 +39,21 @@ run details with the next check when known. Press `X` in NORMAL mode to
 cancel the run. Use [Usage](../guide/cli.md#inspect-architect-quota) for
 individual availability.
 
+## Interaction
+
+Use [the question dialog](../guide/terminal.md#answer-a-question) for
+choices and confirmations. Bind the displayed item by identity across
+refreshes. A dismissed dialog preserves its question. A custom text
+answer uses the ordinary draft, preserving its original recipient.
+
 ## Reading and copying
 
 Ctrl+K focuses the transcript. The highlighted line and cursor mark the
 current position. Moving down at the last line keeps focus in the reader.
 The reader operates on rendered text, including wrapped Markdown lines.
+The transcript follows the latest reply while the draft has focus.
+Returning to the reader restores the reading position. Both views use
+the same line breaks, and copying a line omits soft wraps.
 
 | Keys | Action |
 | --- | --- |

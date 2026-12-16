@@ -1,3 +1,4 @@
+import { notifyRun } from "../../core/inbox.ts";
 import { record } from "./work.ts";
 import { replace, select, advance } from "./bindings.ts";
 export { replace, select, advance };
@@ -59,8 +60,14 @@ export function finish(
   if (status !== "waiting") {
     r.result = message;
     // Keep a pending question recoverable if a late receipt rejects its answer.
-    if (status !== "uncertain" || !r.answer)
+    if (status !== "uncertain" || !r.answer) {
+      r.form = undefined;
       r.question = r.questionId = undefined;
+    }
+  }
+  if (status === "completed" && !r.parent && message.trim()) {
+    const s = db.subject(r.subject);
+    if (s.naming === "awaiting") db.put("subjects", { ...s, naming: "ready" });
   }
   db.put("runs", r);
   const role = r.parent
@@ -68,7 +75,8 @@ export function finish(
     : status === "uncertain"
       ? "Needs review"
       : "Architect";
-  db.entry(r.subject, role, message, r.id, undefined, commandIds);
+  const key = db.entry(r.subject, role, message, r.id, undefined, commandIds);
+  notifyRun(db, r, key, message);
   if (r.notify)
     db.entry(
       "main",
@@ -78,6 +86,7 @@ export function finish(
       undefined,
       commandIds,
       { status, summary },
+      key,
     );
   db.event("run." + status, r.id);
 }

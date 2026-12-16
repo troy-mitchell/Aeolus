@@ -39,11 +39,18 @@ fn main() -> std::io::Result<()> {
         }
         app.open("main".into());
         let (quota_tx, quota_rx) = mpsc::channel();
+        let (read_tx, read_rx) = mpsc::channel::<(String, serde_json::Value)>();
+        std::thread::spawn(move || {
+            for (path, body) in read_rx {
+                // A failed read leaves the notice pending on the next snapshot.
+                let _ = daemon::call(&path, Some(body));
+            }
+        });
         let mut redraw = true;
         let mut clock = std::time::Instant::now();
         loop {
             if clock.elapsed() >= Duration::from_secs(1)
-                && (app.overlay == "Architect quota"
+                && (matches!(app.overlay.as_str(), "Architect quota" | "Inbox")
                     || app.feed
                     || app.draft().details
                     || app.active(app.current()).is_some())
@@ -55,7 +62,7 @@ fn main() -> std::io::Result<()> {
                 redraw = true;
                 app.online = !v.is_null();
                 if app.online {
-                    app.data = v;
+                    app.update_snapshot(v);
                 }
             }
             if app.poll_quota(std::time::Instant::now()) {
@@ -88,6 +95,9 @@ fn main() -> std::io::Result<()> {
                     app.narrow = f.area().width < 100;
                     view::render(f, &app)
                 })?;
+                if let Some(command) = app.take_read() {
+                    let _ = read_tx.send(command);
+                }
                 redraw = false;
             }
             if event::poll(Duration::from_millis(120))? {

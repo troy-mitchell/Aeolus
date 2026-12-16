@@ -73,6 +73,15 @@ The first launch or rotation imports the subject's visible legacy history
 once. Missing correction receipts remain unknown. A queued future request
 stays outside the import.
 
+### First resume after adoption
+
+For an [external session](12-session-management.md#discover-and-adopt),
+the first turn must reach the confirmed binding. Skip preflight priority
+selection and refuse silent replacement if the client rejects that
+resume. Imported messages already belong to this generation. Other
+generations can receive them through the normal checkpoint. Record the
+profile fingerprint with the binding and reject a changed profile.
+
 ## How the daemon builds a handoff
 
 ### Capture work as it happens

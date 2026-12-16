@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
+import { withPrivateInputs } from "../src/core/launch.ts";
 
 assert.equal(process.argv.length, 2, "This probe only supports loopback");
 const home = mkdtempSync(join(tmpdir(), "aeolus-inference-"));
@@ -75,6 +76,7 @@ const server = createServer(async (req, res) => {
     ms: Date.now() - started,
   });
   if (provider === "claude") {
+    assert(raw.includes("Answer in JSON."));
     // Stop before any tool loop. The request itself is the evidence.
     res.writeHead(400, { "content-type": "application/json" }).end(
       JSON.stringify({
@@ -208,39 +210,47 @@ async function codex(url: string) {
 }
 async function claude(url: string) {
   started = Date.now();
-  const box = sandbox("claude");
-  const child = spawn(
-    "/usr/bin/bwrap",
-    [
-      ...box.args,
-      "--safe-mode",
-      "--restricted",
-      "-p",
-      "--model",
-      models.claude,
-      "--no-session-persistence",
-      "--tools",
-      "",
-      "--strict-mcp-config",
-      "--disable-slash-commands",
-      "--system-prompt",
-      "Answer in JSON.",
-      "--max-turns",
-      "1",
-      "--output-format",
-      "json",
-    ],
-    {
-      cwd,
-      env: {
-        ...box.env,
-        ANTHROPIC_API_KEY: "fixture",
-        ANTHROPIC_BASE_URL: url,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  const box = sandbox("claude", 1);
+  const child = withPrivateInputs(home, ["Answer in JSON."], (inputs) =>
+    spawn(
+      "/usr/bin/bwrap",
+      [
+        ...box.args,
+        "--safe-mode",
+        "--restricted",
+        "-p",
+        "--model",
+        models.claude,
+        "--no-session-persistence",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--system-prompt-file",
+        "/proc/self/fd/3",
+        "--max-turns",
+        "1",
+        "--output-format",
+        "json",
+      ],
+      {
+        cwd,
+        env: {
+          ...box.env,
+          ANTHROPIC_API_KEY: "fixture",
+          ANTHROPIC_BASE_URL: url,
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        },
+        timeout: 20000,
+        stdio: [
+          "pipe",
+          "ignore",
+          "pipe",
+          ...inputs,
+          ...Array(box.files).fill(fd),
+        ],
       },
-      timeout: 20000,
-      stdio: ["pipe", "ignore", "pipe", ...Array(box.files).fill(fd)],
-    },
+    ),
   );
   child.stderr!.resume();
   child.stdin!.end("Say ok");

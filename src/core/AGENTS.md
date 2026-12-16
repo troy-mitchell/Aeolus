@@ -8,6 +8,9 @@ checks and version discovery. Keep scheduling in control.
 - Commit related state and event changes atomically. Keep asynchronous I/O outside transactions.
 - Preserve migrations and reject unsupported newer schemas before modifying data.
 - Use process birth identity when distinguishing an existing worker from a reused PID.
+- Pass private launch inputs over read-only descriptors. Cover failed launches and close every parent handle.
+- Keep inbox acknowledgements separate from stream cursors. Commit a notice with its source message.
+- Retire used request IDs during deletion. Journal only local cleanup handles and never replay a native write during recovery.
 - Keep dirty checkout detection separate from the published package version.
 
 ## Verification

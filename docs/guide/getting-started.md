@@ -16,6 +16,8 @@ Start in the Aeolus repository root, where `bin/aeolus`, `package.json`,
 and `tui/` are present. Install Git, Node.js 24.12 or later, pnpm, and a
 Rust toolchain that supports the 2024 edition. Install at least one architect CLI on
 your `PATH` and sign in to each CLI you plan to use. You can use both.
+For Codex, install Bubblewrap with user namespaces to isolate
+[personal configuration](profiles.md#codex-cli).
 Aeolus defaults to `claude`. To use `codex` by default,
 [configure the architect](configuration.md#configure-the-architect).
 

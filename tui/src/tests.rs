@@ -137,6 +137,7 @@ fn narrow_tree_and_disconnected_drafts() {
 fn jump_to_question_and_guard_stale_draft() {
     let mut a = app(json!({
         "subjects":[{"id":"s","title":"Question"},{"id":"f","title":"Failed"}],
+        "inbox":[{"kind":"review","subject":"f","id":"failed"},{"kind":"question","id":"ask","subject":"s","questionId":"q1"}],
         "runs":[{"id":"r","subject":"s","status":"waiting","questionId":"q1"},{"id":"e","subject":"f","status":"failed"}]
     }));
     press(&mut a, Esc);
@@ -778,6 +779,95 @@ fn markdown_is_styled_in_replies_and_user_input_is_literal() {
         assert!(
             !page.contains("#Heading") && !page.contains("**bold**") && !page.contains("`inline`")
         );
+    }
+}
+
+#[test]
+fn draft_shows_the_latest_reply_before_reader_focus() {
+    // Each history line fits the outer panel but wraps inside its borders.
+    let history = format!("Prior {}\n", "x".repeat(26)).repeat(5);
+    let mut a = app(json!({
+        "exchanges":[{"id":"a","status":"done","text":history},
+                     {"id":"b","status":"running","text":"Inspect ~/sample and review the report"}]
+    }));
+    let mut t = Terminal::new(TestBackend::new(34, 15)).unwrap();
+    t.draw(|f| view::render(f, &a)).unwrap();
+    a.data["exchanges"][1]["status"] = json!("done");
+    a.data["entries"] = json!([
+        {"subject":"main","role":"Console","run":"b","text":"**Checks passed**. See the detailed result."}
+    ]);
+    t.draw(|f| view::render(f, &a)).unwrap();
+    let draft = t.backend().buffer();
+    assert!(!draft.content.iter().any(|c| c.bg == crate::theme::CURSOR));
+    let text = draft.content.iter().map(|c| c.symbol()).collect::<String>();
+    assert!(text.contains("result."), "{draft:?}");
+    ctrl(&mut a, 'k');
+    t.draw(|f| view::render(f, &a)).unwrap();
+    keys(&mut a, "yy");
+    assert_eq!(
+        a.clipboard.as_deref(),
+        Some("Checks passed. See the detailed result.")
+    );
+}
+
+#[test]
+fn a_single_visible_row_follows_the_tail_without_moving_the_reader() {
+    let mut a = app(json!({"entries":[{"subject":"main","role":"You","text":"first\nlast"}]}));
+    let mut t = Terminal::new(TestBackend::new(32, 8)).unwrap();
+    ctrl(&mut a, 'k');
+    t.draw(|f| view::render(f, &a)).unwrap();
+    keys(&mut a, "ggj");
+    t.draw(|f| view::render(f, &a)).unwrap();
+    assert_eq!(t.backend().buffer()[(2, 2)].symbol(), "f");
+    ctrl(&mut a, 'j');
+    t.draw(|f| view::render(f, &a)).unwrap();
+    assert_eq!(t.backend().buffer()[(2, 2)].symbol(), "l");
+    ctrl(&mut a, 'k');
+    t.draw(|f| view::render(f, &a)).unwrap();
+    assert_eq!(t.backend().buffer()[(2, 2)].bg, crate::theme::CURSOR);
+    keys(&mut a, "yy");
+    assert_eq!(a.clipboard.as_deref(), Some("first"));
+}
+
+#[test]
+fn transcript_wraps_stay_put_across_focus_changes_and_resize() {
+    let text = "Earlier line\n".repeat(20)
+        + "Check ~/sample 🦀🦀🦀🦀 for changes in cafe\u{301} and report back.";
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Example","cwd":"/sample"}],
+        "entries":[{"subject":"main","role":"You","text":text},
+                   {"subject":"s","role":"You","text":text}]
+    }));
+    for mode in ["console", "preview", "pinned"] {
+        match mode {
+            "preview" => a.open("s".into()),
+            "pinned" => press(&mut a, Char('p')),
+            _ => {}
+        }
+        for width in [120, 36, 81, 48] {
+            let mut t = Terminal::new(TestBackend::new(width, 22)).unwrap();
+            let mut rows = |a: &App| {
+                t.draw(|f| view::render(f, a)).unwrap();
+                t.backend()
+                    .buffer()
+                    .content
+                    .chunks_exact(width as usize)
+                    .take(21)
+                    .map(|row| {
+                        row.iter()
+                            .map(|c| c.symbol())
+                            .collect::<String>()
+                            .replace('▎', " ")
+                    })
+                    .collect::<Vec<_>>()
+            };
+            if a.focus == Focus::Read {
+                ctrl(&mut a, 'j');
+            }
+            let draft = rows(&a);
+            ctrl(&mut a, 'k');
+            assert_eq!(draft, rows(&a), "{mode} at width {width}");
+        }
     }
 }
 
@@ -1435,7 +1525,7 @@ fn wrapped_text_objects_and_visual_line_navigation() {
     for c in "Gk0fz".chars() {
         reader.key(Char(c));
         terminal
-            .draw(|f| reader.paint(f, f.area(), &lines))
+            .draw(|f| reader.paint(f, f.area(), &lines, true))
             .unwrap();
     }
 }
@@ -1451,7 +1541,7 @@ fn draft_motion_and_empty_panels() {
     for c in " n".chars() {
         press(&mut a, Char(c));
     }
-    assert!(screen(&a, 110).contains("Nosubjectsneedinput"));
+    assert!(screen(&a, 110).contains("Nopendingitems"));
     press(&mut a, Esc);
     a.open("s".into());
     press(&mut a, Char('L'));
@@ -1803,4 +1893,190 @@ fn quota_wait_keeps_the_run_cancellable_and_the_draft_unsent() {
     let (path, body) = a.request().unwrap();
     assert_eq!(path, "subjects/s/send");
     assert_eq!(body["text"], "keep this");
+}
+
+#[test]
+fn inbox_counts_messages_and_seeks_a_specific_reply_after_reordering() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Project"}],
+        "runs":[{"subject":"s","status":"running"}],
+        "entries":[
+            {"id":"console","subject":"main","role":"Console","text":"One thought"},
+            {"id":"old","subject":"s","role":"Architect","text":"First finding"},
+            {"id":"new","subject":"s","role":"Architect","text":"Later finding"}
+        ],
+        "inbox":[
+            {"id":"console","subject":"main","kind":"unread","text":"One thought"},
+            {"id":"old","subject":"s","kind":"unread","text":"First finding"},
+            {"id":"new","subject":"s","kind":"unread","text":"Later finding"}
+        ]
+    }));
+    keys(&mut a, " e");
+    let t = screen(&a, 140);
+    assert!(t.contains("Inbox3") && t.contains("Running1") && t.contains("2·Project"));
+    keys(&mut a, " nj");
+    let t = screen(&a, 44);
+    assert!(t.contains("Firstfinding") && t.contains("Laterfinding"));
+    assert_eq!(a.take_read(), None);
+    a.data["inbox"].as_array_mut().unwrap().swap(1, 2);
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    assert!(a.preview.is_some());
+    assert_eq!(a.take_read(), None);
+    screen(&a, 80);
+    assert_eq!(a.take_read().unwrap().0, "inbox/old/read");
+    keys(&mut a, "jyy");
+    assert_eq!(a.clipboard.take().unwrap(), "First finding");
+    screen(&a, 120);
+    assert_eq!(a.take_read(), None);
+    keys(&mut a, "p n");
+    press(&mut a, Enter);
+    screen(&a, 120);
+    assert_eq!(a.current(), "main");
+    assert_eq!(a.take_read().unwrap().0, "inbox/console/read");
+    keys(&mut a, " nj");
+    press(&mut a, Enter);
+    screen(&a, 120);
+    assert!(a.preview.is_none());
+    assert_eq!(a.current(), "s");
+    assert_eq!(a.take_read().unwrap().0, "inbox/new/read");
+}
+#[test]
+fn stale_inbox_selection_never_opens_another_item_or_acknowledges_a_question() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Pending"}],
+        "inbox":[{"id":"old","subject":"s","kind":"unread"},{"id":"q","subject":"s","kind":"question"}],
+        "entries":[{"id":"q","subject":"s","role":"Architect","text":"Which destination?"}]
+    }));
+    keys(&mut a, " n");
+    a.data["inbox"].as_array_mut().unwrap().remove(0);
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "main");
+    assert_eq!(a.overlay, "Inbox");
+    press(&mut a, Enter);
+    screen(&a, 80);
+    assert_eq!(a.current(), "s");
+    assert_eq!(a.take_read(), None);
+    for (kind, resolve, online) in [("review", true, true), ("unread", false, false)] {
+        a.data["inbox"][0]["kind"] = json!(kind);
+        a.data["inbox"][0]["requiresResolution"] = json!(resolve);
+        a.online = online;
+        keys(&mut a, " n");
+        press(&mut a, Enter);
+        screen(&a, 80);
+        assert_eq!(a.take_read(), None);
+    }
+}
+
+fn prompt_app(form: Value) -> App {
+    app(json!({
+        "entries":[{"subject":"main","run":"one","role":"Console","text":"Select targets","id":"item"}],
+        "exchanges":[{"id":"one","text":"Offer targets","status":"done"}],
+        "inbox":[{"id":"item","subject":"main","kind":"question","questionId":"question","form":form}]
+    }))
+}
+
+#[test]
+fn choice_dialog_uses_stable_indices_and_reuses_only_an_identical_retry() {
+    let mut a = prompt_app(json!({"choices":["Core","Terminal"],"multiple":true}));
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    assert!(screen(&a, 64).contains("Spacetoggle"));
+    press(&mut a, Enter);
+    assert!(screen(&a, 64).contains("atleastone"));
+    keys(&mut a, " j ");
+    let p = a.prompt.as_mut().unwrap();
+    let first = p.request(Enter).unwrap();
+    assert_eq!(first.0, "inbox/item/answer");
+    assert_eq!(first.1["choices"], json!([0, 1]));
+    assert_eq!(first, p.request(Enter).unwrap());
+    press(&mut a, Char(' '));
+    let changed = a.prompt.as_mut().unwrap().request(Enter).unwrap();
+    assert_ne!(first.1["requestId"], changed.1["requestId"]);
+    a.online = false;
+    press(&mut a, Enter);
+    assert!(screen(&a, 55).contains("Offline"));
+    a.data["inbox"][0]["questionId"] = json!("other");
+    assert!(screen(&a, 55).contains("Questionchanged"));
+    press(&mut a, Enter);
+    assert!(a.prompt.is_none());
+    assert!(a.info.contains("changed"));
+    let mut a = prompt_app(json!({"choices":["Core","Terminal"]}));
+    ctrl(&mut a, 'k');
+    screen(&a, 60);
+    press(&mut a, Enter);
+    keys(&mut a, "ji");
+    assert!(!a.inserting());
+    assert_eq!(
+        a.prompt.as_mut().unwrap().request(Enter).unwrap().1["choices"],
+        json!([1])
+    );
+    press(&mut a, Esc);
+    assert!(a.prompt.is_none());
+    assert_eq!(a.inbox().len(), 1);
+}
+
+#[test]
+fn custom_console_answer_cannot_be_sent_to_a_later_question_or_overwrite_a_draft() {
+    let mut a = prompt_app(json!({"choices":["Core","Terminal"],"custom":true}));
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    press(&mut a, Char('i'));
+    assert!(a.inserting());
+    a.paste("Other");
+    let (path, b) = a.request().unwrap();
+    assert_eq!(path, "inbox/item/answer");
+    assert_eq!(b["questionId"], "question");
+    assert_eq!(b["text"], "Other");
+    a.data["inbox"][0]["questionId"] = json!("other");
+    assert!(a.request().is_err());
+    press(&mut a, Esc);
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    press(&mut a, Char('i'));
+    assert!(screen(&a, 64).contains("existingdraft"));
+    assert_eq!(a.editor().lines(), ["Other"]);
+    press(&mut a, Esc);
+    ctrl(&mut a, 'j');
+    keys(&mut a, "dd");
+    assert!(!a.addressing());
+}
+
+#[test]
+fn approval_requires_the_displayed_confirmation_and_is_never_the_enter_default() {
+    let mut a = prompt_app(Value::Null);
+    a.data["inbox"][0]["kind"] = json!("confirmation");
+    a.data["entries"][0]["text"] = json!("A line of context\n".repeat(45) + "Last detail");
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    let s = screen(&a, 50);
+    assert!(s.contains("Yapprove") && s.contains("Ndecline"));
+    press(&mut a, Char('Y'));
+    assert!(screen(&a, 50).contains("fullprompt"));
+    for _ in 0..50 {
+        press(&mut a, PageDown);
+    }
+    assert!(screen(&a, 50).contains("Lastdetail"));
+    a.online = false;
+    for modifier in [
+        KeyModifiers::ALT,
+        KeyModifiers::CONTROL,
+        KeyModifiers::SUPER,
+    ] {
+        a.key(KeyEvent::new(Char('Y'), modifier));
+    }
+    let mut repeated = KeyEvent::new(Char('Y'), KeyModifiers::SHIFT);
+    repeated.kind = ratatui::crossterm::event::KeyEventKind::Repeat;
+    a.key(repeated);
+    assert!(a.prompt.as_ref().unwrap().error.is_empty());
+    let p = a.prompt.as_mut().unwrap();
+    assert!(p.request(Enter).is_none());
+    assert!(p.request(Char('y')).is_none());
+    assert_eq!(p.request(Char('Y')).unwrap().1["decision"], "approve");
+    assert_eq!(p.request(Char('N')).unwrap().1["decision"], "decline");
+    a.data["entries"] = json!([]);
+    assert!(screen(&a, 50).contains("Fullconfirmationunavailable"));
+    assert!(a.prompt.as_mut().unwrap().request(Char('Y')).is_none());
+    press(&mut a, Esc);
+    assert!(a.prompt.is_none());
 }

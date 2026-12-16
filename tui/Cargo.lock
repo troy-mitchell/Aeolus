@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "aeolus-tui"
-version = "0.1.3"
+version = "0.1.4-dev"
 dependencies = [
  "base64",
  "pulldown-cmark",

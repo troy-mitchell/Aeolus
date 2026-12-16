@@ -21,6 +21,12 @@ export function readClaude(cfg: Config, timeout = 8000, signal?: AbortSignal) {
       "--output-format",
       "stream-json",
       "--no-session-persistence",
+      // A control-only startup can run personal SessionStart hooks.
+      "--safe-mode",
+      "--restricted",
+      "--tools",
+      "",
+      "--disable-slash-commands",
       "--strict-mcp-config",
     ],
     timeout,

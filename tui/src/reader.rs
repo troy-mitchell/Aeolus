@@ -37,13 +37,23 @@ impl Row {
 }
 
 #[derive(Default)]
+enum Viewport {
+    // No cursor to restore until the reader has been focused.
+    #[default]
+    Unseen,
+    // A resize can change the row number of the tail.
+    Tail,
+    Scrolled(usize),
+}
+
+#[derive(Default)]
 pub struct Reader {
     rows: Vec<Row>,
     cursor: Pos,
     anchor: Option<Pos>,
     linewise: bool,
     pending: String,
-    top: usize,
+    viewport: Viewport,
     width: usize,
 }
 pub enum Action {
@@ -57,6 +67,9 @@ impl Reader {
     pub fn cancel(&mut self) {
         self.pending.clear();
         self.anchor = None;
+    }
+    pub(crate) fn message(&self) -> Option<Message> {
+        self.rows.get(self.cursor.0).map(|row| row.message)
     }
     pub fn mode(&self) -> &str {
         if self.anchor.is_none() {
@@ -129,7 +142,10 @@ impl Reader {
             })?;
             Some((row, c))
         };
-        let cursor = restore(self.cursor);
+        let cursor = match self.viewport {
+            Viewport::Unseen => None,
+            _ => restore(self.cursor),
+        };
         let anchor = self.anchor.and_then(restore);
         self.rows = rows;
         if let Some(pos) = cursor {
@@ -138,8 +154,18 @@ impl Reader {
         } else {
             self.cancel();
             self.cursor = self.end();
-            self.top = usize::MAX;
+            self.viewport = Viewport::Unseen;
         }
+    }
+    pub(crate) fn locate(&mut self, message: Message) -> bool {
+        let Some(index) = self.rows.iter().position(|row| row.message == message) else {
+            return false;
+        };
+        self.cancel();
+        self.cursor = (index, 0);
+        let top = self.rows[..index].iter().map(|row| row.wraps.len()).sum();
+        self.viewport = Viewport::Scrolled(top);
+        true
     }
     fn end(&self) -> Pos {
         let r = self.bottom();
@@ -417,7 +443,12 @@ impl Reader {
 }
 
 impl Reader {
-    pub fn paint(&mut self, f: &mut Frame, area: Rect, lines: &[Line<'_>]) {
+    fn viewport_top(&mut self, height: usize, focused: bool) -> usize {
+        let total = self.rows.iter().map(|row| row.wraps.len()).sum::<usize>();
+        let tail = total.saturating_sub(height);
+        if !focused {
+            return tail;
+        }
         let (r, c) = self.cursor;
         let cursor_y = self.rows[..r]
             .iter()
@@ -425,43 +456,56 @@ impl Reader {
             .sum::<usize>()
             + self.rows[r].wraps.partition_point(|&v| v <= c)
             - 1;
+        let top = match self.viewport {
+            Viewport::Scrolled(row) => row.min(tail),
+            _ => tail,
+        }
+        .clamp((cursor_y + 1).saturating_sub(height), cursor_y);
+        self.viewport = if top == tail {
+            Viewport::Tail
+        } else {
+            Viewport::Scrolled(top)
+        };
+        top
+    }
+    pub fn paint(&mut self, f: &mut Frame, area: Rect, lines: &[Line<'_>], focused: bool) {
+        if area.is_empty() {
+            return;
+        }
         let height = usize::from(area.height);
-        let total = self.rows.iter().map(|row| row.wraps.len()).sum::<usize>();
-        self.top = self
-            .top
-            .min(total.saturating_sub(height))
-            .min(cursor_y)
-            .max((cursor_y + 1).saturating_sub(height));
+        let top = self.viewport_top(height, focused);
+        let cursor = focused.then_some(self.cursor);
+        let current = cursor.map(|(r, _)| self.rows[r].message);
+        let selection = cursor.and_then(|_| self.selection());
         let mut y = 0;
-        let selection = self.selection();
         for (i, (line, row)) in lines.iter().zip(&self.rows).enumerate() {
-            if y >= self.top + height {
+            if y >= top + height {
                 break;
             }
-            if y + row.wraps.len() <= self.top {
+            if y + row.wraps.len() <= top {
                 y += row.wraps.len();
                 continue;
             }
-            let active = row.message == self.rows[r].message;
+            let active = Some(row.message) == current;
             let mut chars = line.styled_graphemes(Style::default()).peekable();
             if chars.peek().is_some_and(|g| g.symbol == " ") {
                 chars.next();
             }
             for (part, &start) in row.wraps.iter().enumerate() {
                 let end = row.wraps.get(part + 1).copied().unwrap_or(row.len());
-                if y < self.top {
+                if y < top {
                     // Skip exactly the graphemes belonging to this hidden segment.
                     chars.by_ref().take(end - start).for_each(drop);
                     y += 1;
                     continue;
                 }
-                if y >= self.top + height {
+                if y >= top + height {
                     return;
                 }
                 let mut spans = vec![Span::raw(if active { "▎" } else { " " }).fg(ACCENT)];
                 for (col, g) in (start..end).zip(chars.by_ref()) {
                     let mut style = g.style;
-                    if (i, col) == self.cursor {
+                    if Some((i, col)) == cursor {
                         style = style.bg(CURSOR).fg(Color::Rgb(0x1a, 0x1b, 0x26));
                     } else if selection.is_some_and(|(a, b)| a <= (i, col) && (i, col) <= b) {
                         style = style.bg(ACCENT).fg(Color::Black);
@@ -470,10 +514,10 @@ impl Reader {
                     }
                     spans.push(Span::styled(g.symbol, style));
                 }
-                if row.len() == 0 && i == r {
+                if row.len() == 0 && cursor == Some((i, 0)) {
                     spans.push(" ".bg(CURSOR));
                 }
-                let rect = Rect::new(area.x, area.y + (y - self.top) as u16, area.width, 1);
+                let rect = Rect::new(area.x, area.y + (y - top) as u16, area.width, 1);
                 if active {
                     f.buffer_mut().set_style(rect, Style::default().bg(SELECT));
                 }

@@ -27,7 +27,8 @@ your account's permissions without asking first.
 The receipt contains an `exchangeId`. Find the corresponding record in
 `exchanges` after routing completes. For a dispatched request, `subject`
 identifies the conversation and `run` identifies the task. If the console
-asks for clarification, reply with `ask`. Use the full IDs for follow-ups.
+asks for a missing project, reply with just the path, for example
+`./bin/aeolus ask '~/projects/example'`. Use the full IDs for follow-ups.
 
 ```sh
 SUBJECT_ID='replace-with-subject-id'

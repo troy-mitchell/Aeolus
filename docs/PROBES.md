@@ -28,6 +28,16 @@ reports. It inspects the next model request for bounded conclusions and
 checks that the original reports survive in the transcript. Separate tests
 exercise the same boundary after a daemon restart and during compaction.
 
+### Subject retrieval
+
+Run `node probes/topics.ts` for an offline scale check. The probe builds
+300 synthetic subjects and 12,000 messages in a temporary SQLite database.
+It measures the first local lookup and the median of eleven warm lookups,
+then adds a new subject reply and checks that the next request finds it.
+Inspect the rank, candidate count and serialized size of the search hints.
+Timing depends on the host. The probe opens no model service or native
+client. It measures retrieval separately from the final routing decision.
+
 ## Live fast-model routing
 
 This optional suite sends synthetic prompts to the configured
@@ -46,6 +56,52 @@ or misspelled directories, and status requests. It stops at the routing
 plan before any architect or executor starts. Live model behavior can vary.
 Reproduce failures with a local fixture when possible.
 
+For a separately approved follow-up check, run
+`pnpm test:fast --allow-live --follow-ups`. It checks a scoped external session
+lookup proposal, a correction after a long report, a status request and the
+repeated correction. This mode stops at the first mismatch, rejects
+compression and allows at most four fast calls. Stop before native discovery
+and record the usage totals. The two modes run independently.
+
+For an independently approved session management check, run
+`pnpm test:fast --allow-live --management MODEL_ID` with the exact
+approved endpoint model ID. The runner makes at most four requests
+and stops at the first mismatch. It uses synthetic data, checks the
+lookup, rename, detach and local deletion proposals, and executes none
+of them. It cannot access personal session history.
+
+For an independently approved conversation check, run
+`pnpm test:fast --allow-live --conversation MODEL_ID` with the exact
+approved endpoint model ID. Eight sequential calls cover a saved request,
+waiting, reported closure, a pending project question, a conversational
+detour, an earlier topic, a separate task and a status check. It stops
+on the first mismatch. The selection is synthetic. No native client or
+project worker runs.
+
+For a separately approved adoption check, run
+`pnpm test:fast --allow-live --adoption MODEL_ID` with the exact approved
+endpoint model ID. At most six calls cover repeated and rephrased session
+questions, saved work, closure alone and new work reported with closure.
+The runner checks the exact text selected for delivery and stops on the
+first mismatch. All selections are synthetic. It runs no discovery,
+adoption or project work.
+
+For a separately approved topic check, run
+`pnpm test:fast --allow-live --topics MODEL_ID` with the exact approved
+endpoint model ID. Up to six sequential calls check an older subject,
+similar work in one project, a direct message, a cleared console,
+a paraphrase after a rename and two equally plausible recipients.
+The runner checks local eligibility before sending a prompt, rejects
+unexpected actions and stops at the first mismatch. It never starts work.
+
+For a separately approved path check, run
+`pnpm test:fast --allow-live --paths MODEL_ID` with the exact approved
+endpoint model ID. Up to six sequential calls cover a pasted table,
+repeated stack frames, relative logs, a quoted filename with spaces,
+a named workspace and a different project alongside a log. The runner
+checks the proposed recipient, the validated directory and the exact
+request text. It stops before dispatch and ends on the first mismatch.
+
 ## Terminal
 
 ```sh
@@ -63,18 +119,32 @@ requires tmux. Rebuild the debug binary before running them.
 - Rust tests inspect rendered cells, selection boundaries, task ordering,
   inactive controls, timeouts, and transport errors.
 - The terminal test drives the binary through a pseudoterminal. It checks
-  native input, reconnects, draft restoration, and clipboard output. A
+  native input, reconnects, draft restoration and clipboard output.
+  It declines a suggested workspace, then accepts a fresh suggestion
+  and verifies a single delivery to the existing subject. A
   substitute command checks tmux clipboard handling without writing to a
   user's clipboard.
 - The pane test starts a separate tmux server on a temporary socket. It
   checks movement between three panes with each sidebar open and closed.
+  A second server hosts a scripted busy client and the built terminal.
+  One test checks the pane location and requires fresh manual approval
+  when the client writes on exit. It then looks up the managed session
+  again and opens the original conversation without starting work.
+  Another sends the saved request by
+  reporting closure. A third repeats the lookup and asks a new question
+  while reporting closure. Both dispatch cases check the receipt, resumed
+  ID and exact input. The router uses loopback responses.
 
 ## Native MCP delegation
 
-Install Claude Code or Codex CLI and Pi Coding Agent. The probes below
+Install Claude Code or Codex CLI, Pi Coding Agent and Bubblewrap with
+user namespaces and temporary overlays. The probes below
 start the actual CLIs with temporary homes and loopback responses. They
 verify MCP job IDs, a revision in the same private Pi session, workspace
-release and two reviews. No console model is called.
+release and two reviews. Check the shared MCP service alongside the
+architect's private delegation tool, Pi's project extension and skill
+selection, and a nested write before and after the required read.
+No console model is called.
 
 ```sh
 node probes/delegation.ts claude
@@ -90,6 +160,27 @@ models or copy existing sessions. Pi edits a disposable project and
 writes regression tests. The architect model remains on loopback.
 The probe runs independent checks on the changes and verifies a marker
 from the original session. These probes are outside the default test suite.
+
+## Project profiles
+
+Run `node probes/profiles.ts claude` with Claude Code 2.1.310 and
+`node probes/profiles.ts codex` with Codex CLI 0.177.3 and Bubblewrap.
+The Codex probe checks the native thread after an edit, an unchanged
+turn and removal of the work preferences. Each probe uses
+a disposable home, a synthetic project and loopback model responses.
+The initial idle usage check must start no model calls, startup hooks or
+MCP processes. A signed-out client can report unknown availability.
+Check personal and sibling exclusions, shared skills, shared MCP and
+changed preferences on resume. The Claude probe also checks project and
+local hooks and direct writes before and after a nested Read. The Codex
+probe leaves native hook approval to the user. Both remove the shared
+MCP file and verify the next attempt leaves the old server stopped.
+
+Append `--nested` to each command to start in a subdirectory of a Git
+checkout. Verify the root and subdirectory instructions on the same
+request. The Claude probe attempts a write in a sibling subtree. A
+regular file read there must leave the write blocked until the actual
+instruction files have been read.
 
 ## Native CLI compatibility
 
@@ -186,3 +277,42 @@ Publish the results and known limitations for each candidate before
 selecting a transport. Compare latency and accuracy with the baseline
 separately. Any wrong-project dispatch, credential exposure or unexpected
 billing path blocks release regardless of aggregate accuracy.
+
+## Local session capabilities
+
+Run `node probes/sessions.ts` with both clients installed. It creates an
+external session in each disposable profile, confirms adoption, sends a
+follow-up through a detached worker and checks the actual request for
+the original visible exchange. It asks the console about a term first
+used in that direct follow-up and verifies delivery to the same native
+session. It then confirms native deletion separately and checks that the
+selected ID no longer appears. Responses come from loopback. The fast
+provider returns a scripted proposal. The probe
+restricts Git to local file transport so a fresh profile cannot keep
+the worker alive with a background fetch.
+
+Use disposable home and client profile directories, a synthetic project
+and loopback model responses. Do not point a deletion probe at a personal
+profile. Inspect the installed clients before changing session support.
+
+- Claude Code 2.1.310 wrote a project-scoped JSONL transcript. The
+  transcript carried the session ID and working directory on user and
+  assistant records. A second print-mode request with `--resume` sent the
+  original prompt and response to loopback. `claude agents --json --cwd`
+  omitted the finished print-mode session. It listed an interactive
+  session both while idle and during a turn. Exiting that client appended
+  records and changed the transcript revision. `claude rm` can remove a
+  worktree and `claude purge` targets project state. Neither command is a
+  general single-transcript delete operation.
+- Codex CLI 0.177.3 accepted App Server `thread/list` with an exact
+  `cwd`, `useStateDbOnly` and `includedThreadIds`. `thread/turns/list`
+  returned the synthetic user and assistant messages. During a separate
+  `codex exec resume` request held open at loopback, a fresh App Server
+  reported `notLoaded` and an `interrupted` turn. The active process held
+  the rollout file open for writing until it exited. `thread/delete`
+  accepted a single disposable thread ID. Generate the installed schema
+  with `codex app-server generate-json-schema --out DIR` to check filters
+  and request shapes.
+
+These checks establish local behavior for the versions shown. They cannot
+prove cross-process exclusion or erase remote copies.

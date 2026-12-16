@@ -1,5 +1,6 @@
 // A detached worker owns exactly one process group and never opens the database.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import { createServer } from "node:net";
@@ -21,6 +22,7 @@ import {
 } from "../modules/architects/index.ts";
 import { staged } from "../modules/delegation/bridge.ts";
 import { identity } from "../core/config.ts";
+import { withPrivateInputs } from "../core/launch.ts";
 
 export async function runWorker(base: string, spec: Spec, open = architect) {
   function publish(ext: string, data: unknown) {
@@ -44,11 +46,17 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
           cancel: "SIGTERM",
           input: (_, prompt) => prompt,
         }
-      : open(spec);
-    child = spawn(invocation.bin, invocation.args, {
-      detached: true,
-      stdio: "pipe",
-    });
+      : open({ ...spec, state: base });
+    // Node's typed three-pipe overload excludes additional descriptors.
+    child = withPrivateInputs(
+      dirname(base),
+      invocation.files,
+      (fds) =>
+        spawn(invocation.bin, invocation.args, {
+          detached: true,
+          stdio: ["pipe", "pipe", "pipe", ...fds],
+        }) as ChildProcessWithoutNullStreams,
+    );
   } catch (error) {
     if (!spec.executor) publish(".inputs", { [spec.commandId]: "rejected" });
     publish(".done", { result: "", error: String(error) });
@@ -269,12 +277,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   }
   if (timer && groupAlive()) signal("SIGKILL");
   clearTimeout(timer);
-  // A native MCP client can exit before its stdio server observes EOF.
-  // Retain the workspace until the entire process group has drained.
-  if (spec.tool && !stopped) {
+  // A client may exit just before its native helpers or MCP servers.
+  // Keep the workspace until they drain, even without a delegation tool.
+  if (!stopped) {
     for (let n = 0; n < 40 && groupAlive(); n++) await delay(50);
   }
   const alive = groupAlive();
+  invocation.dispose?.();
   if (spec.executor && output.trim()) outcome = { result: output.trim() };
   if (!pid && !spec.executor) {
     receipts[spec.commandId] = "rejected";

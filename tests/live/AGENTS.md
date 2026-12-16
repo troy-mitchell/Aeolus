@@ -16,7 +16,39 @@ The full suite registers eight independent cases with nine calls to
 `ask`. These are routing attempts, not a billing cap. A failed case
 does not prevent later cases from starting. Do not use the full command
 under a smaller allowance or a stop-on-first-failure requirement.
-The runner replaces HOME with a disposable directory. It cannot assume
+
+The separate `--follow-ups` mode runs one sequential scenario with at most
+four fast turns. It blocks summary requests and stops on the first routing
+mismatch. Check the scoped lookup proposal and target IDs. Never execute native discovery in the live runner.
+
+The independent `--management MODEL_ID` mode requires the exact approved
+endpoint model ID and stops after at most four routing turns. It checks
+discovery, rename, detach and local deletion proposals. Never submit these
+proposals or supply confirmations from a live runner.
+
+The independent `--conversation MODEL_ID` mode checks eight turns in
+synthetic conversations. Stop on the first mismatch. Seed the selection
+locally, record only the proposed recipient and never run adoption or
+dispatch. Keep names, native IDs and personal messages out of requests.
+
+The independent `--adoption MODEL_ID` mode checks at most six turns.
+Verify repeated and rephrased availability questions, closure alone and
+closure with new work. Check the original text selected by the proposal,
+including constraints. Use a synthetic pending selection, stop on the first
+mismatch and never load native history or dispatch work.
+
+The independent `--topics MODEL_ID` mode checks at most six fast turns.
+Keep subject messages synthetic. Check the shortlist before each call,
+then inspect both the raw proposal and the validated plan. Do not count
+a rejected recipient as a successful clarification. Stop at the first
+unexpected result and never merge the plan.
+
+The independent `--paths MODEL_ID` mode checks at most six fast turns.
+Seed a completed synthetic report locally. Verify the proposed target,
+the validated workspace and the exact compiled user request. Stop on the
+first mismatch. Never read referenced files or execute the proposal.
+
+The runner uses a temporary profile root so personal preferences and skill requests cannot enter the test. It replaces HOME with a disposable directory. It cannot assume
 access to an existing native CLI login. Never copy credentials into fixtures.
 
 ## Verification

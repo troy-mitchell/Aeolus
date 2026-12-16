@@ -14,20 +14,89 @@ export async function router() {
     )?.[1];
     const text = data.messages.at(-1).content[0].text;
     const cwd = text.split('"')[1] ?? text.split(" ").at(-1);
-    const args = { exchangeId, newTopic: { title: "Inspect project", cwd } };
+    // Script only the provider response. The daemon still validates the tool
+    // arguments and owns all state changes, including the selected client ID.
+    const action = (name: string, args: object): [string, object] => [
+      name,
+      { exchangeId, ...args },
+    ];
+    const replies = new Map<string, [string, object]>([
+      [
+        "Rename Inspect project to Compiler review",
+        action("manage_subject", {
+          operation: "rename",
+          title: "Compiler review",
+        }),
+      ],
+      [
+        "Detach Compiler review",
+        action("manage_subject", { operation: "detach" }),
+      ],
+      [
+        "Restore Compiler review",
+        action("manage_subject", { operation: "restore" }),
+      ],
+      [
+        "Delete Compiler review",
+        action("manage_subject", { operation: "delete" }),
+      ],
+      [
+        "Yes, that one. Check why the details do not expand.",
+        action("continue_adoption", { work: "current", clientClosed: false }),
+      ],
+      [
+        "I have closed the other terminal.",
+        action("continue_adoption", { work: "saved", clientClosed: true }),
+      ],
+      [
+        "How far along is the import? The other client has closed.",
+        action("continue_adoption", {
+          work: "current",
+          clientClosed: true,
+          taskText: "How far along is the import?",
+        }),
+      ],
+      [
+        "Offer targets",
+        action("ask_user", {
+          question: "Which targets?",
+          choices: ["Core", "Terminal"],
+          multiple: true,
+        }),
+      ],
+      ["Core\nTerminal", ["subject_list", {}]],
+    ]);
+    if (text === "Continue" || text === "Inspect /tmp/trace.log") {
+      const history = data.messages[1].content;
+      const last = (Array.isArray(history) ? history[0].text : history)
+        .split("\n")
+        .at(-1);
+      const { focus } = JSON.parse(last);
+      replies.set(text, action("dispatch_to_subject", { subjectId: focus }));
+    }
+    const [name, args] =
+      replies.get(text) ??
+      (text.startsWith("Find a Claude session in ")
+        ? action("find_sessions", { cwd, adapter: "claude" })
+        : action("dispatch_to_subject", {
+            newTopic: { title: "Inspect project", cwd },
+          }));
     const tool = {
       index: 0,
       id: "call",
       type: "function",
       function: {
-        name: "dispatch_to_subject",
+        name,
         arguments: JSON.stringify(args),
       },
     };
     res.writeHead(200, { "content-type": "text/event-stream" });
+    const answer = exchangeId
+      ? { tool_calls: [tool] }
+      : { content: "Inspect project" };
     for (const [delta, finish_reason] of [
-      [{ role: "assistant", tool_calls: [tool] }, null],
-      [{}, "tool_calls"],
+      [{ role: "assistant", ...answer }, null],
+      [{}, exchangeId ? "tool_calls" : "stop"],
     ]) {
       res.write(
         "data: " +

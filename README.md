@@ -35,7 +35,8 @@ before starting new work. You can enable both architects.
 > Project architects run Claude Code with `bypassPermissions` and Codex CLI with
 > `danger-full-access` and approval policy `never`. Both can run commands
 > and modify files with your account's permissions without asking first.
-> Delegated executors also run with your account's permissions.
+> Delegated executors, project hooks, extensions and configured MCP servers
+> can also run with your account's permissions.
 > Use a trusted environment and review the
 > [trust boundary](docs/ARCHITECTURE.md#trust-boundary).
 
@@ -45,6 +46,7 @@ before starting new work. You can enable both architects.
 | --- | --- |
 | [Getting started](docs/guide/getting-started.md) | Build from source and start your first project conversation |
 | [Configuration](docs/guide/configuration.md) | Configure models, credentials, and local storage |
+| [Agent profiles](docs/guide/profiles.md) | Separate console skills from shared project instructions, skills and MCP servers |
 | [Terminal](docs/guide/terminal.md) | Navigate subjects, pin tabs, and copy text |
 | [Command line](docs/guide/cli.md) | Submit tasks, inspect runs, and manage the daemon |
 | [Delegation](docs/guide/delegation.md) | Configure Pi or a command and assign work categories |
@@ -76,6 +78,16 @@ the system and links to the component specifications. See the
 - [ ] Show which steps completed before a run was interrupted.
 - [ ] Help users resume unfinished work without repeating completed actions.
 - [x] Restore unsent drafts in the console and project conversations after a restart.
+
+### Conversations
+
+- [x] Find earlier [subject topics](docs/specs/13-subject-retrieval.md) across projects, including conversations held directly with an architect.
+- [x] Track individual replies and pending decisions in the [inbox](docs/guide/terminal.md#work-through-the-inbox).
+- [x] [Answer questions](docs/guide/terminal.md#answer-a-question) from the console or a project architect.
+- [x] [Name conversations](docs/guide/terminal.md#name-a-conversation) from their contents or a manual label.
+- [x] [Delete a conversation](docs/guide/terminal.md#delete-a-conversation) with a separate confirmation for native history.
+- [x] [Detach and restore](docs/guide/terminal.md#detach-and-restore) a subject without losing its history.
+- [x] [Resume a local session](docs/guide/terminal.md#adopt-a-local-session) with a saved or updated request when the original client closes.
 
 ### Architect support
 

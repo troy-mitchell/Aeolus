@@ -42,6 +42,22 @@ targets its current child. Cancellation cannot roll back external effects.
 
 ## Executor protocol
 
+An adapter can opt in to the [work profile](02-capability-hub.md#agent-profiles)
+at launch. A command executor owns its configuration. The Pi adapter
+loads the shared instructions, skills and MCP servers without receiving
+the architect's delegation bridge. Each revision resolves those resources
+again without changing the alias's model or native session identity.
+
+Pi disables ambient resource discovery, prompt templates and automatic
+project approval. It passes project instructions and extension entry
+points explicitly, from the workspace root through the working directory.
+Project skills precede work skills. A native extension checks nested
+instruction revisions on write and edit. A successful read supplies
+evidence for the selected file until a change or compaction. Shell
+operations rely on instructions. A process-local overlay presents a
+configured MCP file at Pi's native path and retains the writable sessions
+directory. See [Pi setup](../guide/profiles.md#pi-coding-agent).
+
 Aeolus launches the configured executable with its argument array. The
 command must run in the foreground, read task text from stdin, write a
 report to stdout, and exit. Success requires exit status zero and a

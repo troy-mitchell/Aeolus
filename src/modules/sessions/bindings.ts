@@ -6,6 +6,8 @@ import type { Store, Subject, Binding } from "../../core/db.ts";
 function binding(s: Subject): Binding {
   const {
     adapter,
+    profile,
+    firstResume,
     model,
     generation,
     through,
@@ -15,10 +17,13 @@ function binding(s: Subject): Binding {
     context,
     nativeUsage,
     sessionKey,
+    workRevision,
     seed,
   } = s;
   return {
     adapter,
+    profile,
+    firstResume,
     model,
     generation,
     through,
@@ -28,6 +33,7 @@ function binding(s: Subject): Binding {
     context,
     nativeUsage,
     sessionKey,
+    workRevision,
     seed,
   };
 }
@@ -49,11 +55,14 @@ function assign(s: Subject, b: Binding) {
   Object.assign(
     s,
     {
+      profile: undefined,
+      firstResume: undefined,
       generation: undefined,
       through: undefined,
       context: undefined,
       nativeUsage: undefined,
       sessionKey: undefined,
+      workRevision: undefined,
       seed: undefined,
       model: undefined,
     },

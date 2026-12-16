@@ -51,3 +51,13 @@ export function excerpt(text: string, limit = 4096) {
     .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
   return clean.length <= limit ? clean : clean.slice(0, limit) + " [excerpt]";
 }
+
+// Provisional labels can appear in the subject tree and confirmation dialogs.
+export function displayTitle(value: unknown) {
+  return typeof value === "string"
+    ? excerpt(value, 120)
+        .replace(/[\s\p{Cc}\p{Cf}]+/gu, " ")
+        .trim()
+        .slice(0, 80)
+    : "";
+}

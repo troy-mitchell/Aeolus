@@ -10,12 +10,38 @@ Existing subjects accept direct replies even when routing is unavailable.
 | --- | --- |
 | `~/.config/aeolus/config.json` | Models, architect, executor aliases, and lifecycle settings |
 | `credentials.env` beside the JSON file | Optional local credential values |
+| `console/AGENTS.md` and `console/skills/` | Personal console instructions and text skills |
+| `work/AGENTS.md`, `work/skills/` and `work/mcp.json` | Shared resources for native project clients |
 | `delegation.yaml` beside the JSON file | Optional task categories and assignments |
 | `~/.local/state/aeolus/` | Private database, socket, worker files, and generated instructions |
 
 Set `AEOLUS_CONFIG` to the JSON file path and `AEOLUS_HOME` to the state
 directory. Keep the configuration in a dedicated directory outside your
 projects. Clients and the daemon must agree on the state directory.
+
+## Agent profiles
+
+Profile directories are optional siblings of the configured JSON file.
+They have no registration list. An absent directory contributes nothing.
+The console reads its profile per routed exchange, project clients per
+launch. Changes leave in-flight requests and historical messages intact.
+
+Use regular files and directories for the role folders, instructions and
+console skills. A text file read by Aeolus can contain up to 1 MiB.
+Console metadata must fit in the first 16 KiB of `skills/<name>/SKILL.md`.
+A portable name has up to 64 lower-case letters, digits and separating
+hyphens. The YAML header must declare that name and a description of
+1 to 1024 characters. Hidden directories and skills with
+`disable-model-invocation: true` are absent from the model catalog.
+The native clients interpret their own work skills.
+
+The portable work MCP file has one `mcpServers` map. Each key names a
+server using letters, digits, underscores and hyphens. Reserve `aeolus`
+for the internal per-attempt tool. A stdio entry has a `command`, optional
+`type: "stdio"`, string `args` array and string-valued `env` map. A
+streamable HTTP entry uses `type: "http"`, an HTTP(S) `url` without
+embedded credentials and optional string-valued `headers`. Invalid files
+fail the affected operation without including their contents in the error.
 
 ## Top-level JSON fields
 

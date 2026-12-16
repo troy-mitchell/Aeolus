@@ -118,12 +118,22 @@ impl App {
         }
         let lock = File::open(path.parent().unwrap())?;
         lock.lock()?;
+        let retired = path.with_extension("retired");
+        if retired.try_exists()? {
+            return Err(io::Error::other("conversation deleted"));
+        }
         if read(&path)? != draft.saved {
             return Err(io::Error::other("draft changed in another client"));
         }
         if next != draft.saved {
             if let Some(data) = &next {
                 replace(&path, data)?;
+                // The daemon can retire this ID while a disconnected editor
+                // is holding the local draft lock.
+                if retired.try_exists()? {
+                    let _ = fs::remove_file(&path);
+                    return Err(io::Error::other("conversation deleted"));
+                }
             } else {
                 fs::remove_file(&path)?;
             }
@@ -161,5 +171,21 @@ fn failed_atomic_replace_removes_temporary_file() {
     fs::create_dir(&target).unwrap();
     assert!(replace(&target, b"private").is_err());
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_retired_draft_cannot_be_recreated_by_an_offline_editor() {
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let mut app = App::default();
+    app.enable_drafts(&dir);
+    app.open("main".into());
+    app.open("example".into());
+    let path = app.draft_path().unwrap().unwrap();
+    fs::write(path.with_extension("retired"), []).unwrap();
+    app.draft_mut().text.insert_str("Stale edit");
+    assert!(app.save().unwrap_err().contains("deleted"));
+    assert!(!path.exists());
     fs::remove_dir_all(dir).unwrap();
 }

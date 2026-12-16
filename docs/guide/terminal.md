@@ -17,24 +17,176 @@ Review "~/projects/example app" and explain how it loads settings.
 ```
 
 You can send a second request while the first is running. The console keeps
-each reply with its request. For a follow-up, open the relevant subject to
-avoid ambiguity when several tasks share a directory.
+each reply with its request. You can refer to an earlier task in your own
+words, even after discussing another project. For example, ask "Why does
+that parser still reject empty files?" You can omit the path. Open the
+subject to choose the recipient yourself when several tasks sound alike.
+
+You can paste a table, log or stack trace into a follow-up. For example,
+ask "Why does the preview still fail? Compare /tmp/preview.log with
+../logs/server.log." The console can keep working in the same project.
+If a path might refer to a different project, open the question with
+`Space n` and Enter. Review the suggested directory. Press Enter to send
+the original request there, or `N` to decline and start a separate request.
+
+When asked for a missing project, reply with just the directory to continue
+the original request. Quote a path containing spaces. A separate question
+about a directory does not confirm the earlier request.
 
 The console displays the full report for work it routed. For future
 requests Pi keeps the task reference, status and a short conclusion when
-available. Open the subject to discuss details of a long report. Replies
-sent there stay in that subject.
+available. You can question a result from the console after the task
+finishes. A status check shows the current state without repeating the
+report. Open the subject to choose the recipient explicitly. Replies
+sent there stay in that subject. The console can later find their topics
+using [local retrieval](../specs/13-subject-retrieval.md).
+
+For example, suppose two conversations in one checkout cover a drawing
+editor and a report generator. After discussing the editor directly, ask
+the console "Why does clicking a shape still select the wrong layer?"
+You can refer back to the report later without repeating the directory.
+When the console asks which conversation you meant, open `Space n` and
+choose the recipient. Aeolus sends the original request once.
+
+A topic match can be wrong. Check the dispatch label and open the subject
+directly when a specific recipient matters. A new task still needs a
+project or an explicit reference to a known project.
 
 Ask for a separate task to start an independent subject in the same
 directory. If either a new or existing subject would work, say so.
 Pi chooses a target and Aeolus checks it against the supplied directory.
-Quote paths containing spaces. If the console asks for a missing path,
-reply with the directory.
 
-For cancellation or a reply to a waiting architect, the console shows the
-command to confirm the action. Enter `cancel RUN_ID` or
-`answer QUESTION_ID TEXT` with the displayed ID. You can also use the
-[CLI controls](cli.md) directly.
+Use the [inbox](#answer-a-question) for a waiting architect. The console
+can also propose an answer for confirmation. To address a run or question
+directly, enter `cancel RUN_ID` or `answer QUESTION_ID TEXT` with the
+displayed ID. The [CLI controls](cli.md) accept explicit IDs too.
+
+## Adopt a local session
+
+Name the project in the console. You can search while the external client
+is still running.
+
+```text
+Can you use my existing Claude session in ~/projects/example?
+```
+
+If you see **Already managed**, Aeolus found the original conversation.
+Ask your next question directly in the console, or press Ctrl+K and
+Enter to open it. The lookup starts no work and sends no message to
+the architect.
+
+If several sessions match, open the request with `Space n` and Enter.
+Select **Managed** to continue an existing conversation or **External**
+to review a session for adoption.
+
+For an external session, follow these steps.
+
+1. Open the confirmation with `Space n` and Enter.
+2. Check the directory, client, time and native ID. **Busy** means the
+   client reports active work. **Open** means the client still has the
+   session open. When available, **Terminal** shows the tmux pane or
+   terminal device so you can find the client.
+3. If that client is open, describe the work in the console. For example,
+   "Yes, that one. Check why the table stopped expanding after a refresh."
+   Look for **Your request is saved**. No work starts while you wait.
+   A new request for that session replaces the saved one. Check the
+   displayed text before continuing.
+4. Let the client finish and close it. **Reporting closure authorizes
+   Aeolus to resume the selected session and send your request.** Aeolus
+   rechecks the client first. If it is still open, the request stays
+   pending. Tell the console again after closing it.
+
+Asking again whether you can use the session leaves your saved work
+intact. Say "I closed it" to send that work. To change the request, you
+can say "I closed it. How far along is the import? Leave the files alone."
+Only the progress question and its constraint go to the project. Check
+**Request** under the dispatch receipt for a preview of what was sent.
+The conversation title may describe earlier work.
+
+You can also use `Space n` and Enter to review a pending decision. Press
+`Y` to adopt and send any displayed request, or `N` to decline. Approving
+without a saved request only adopts the session. Send your next message
+from the console or the subject. If **Session changed** appears, review
+the updated confirmation before approving. A failed first resume leaves
+the original binding intact.
+
+The search covers enabled clients in the requested directory. Include
+the client name to limit the search to one. Aeolus shows up to twelve
+recent sessions. Opening a panel starts no discovery. Activity reflects
+the last lookup. For Codex, installing `lsof` helps Aeolus detect a
+writer in another process that the App Server may miss. Close other
+clients before confirming even when no activity is shown.
+Aeolus imports up to six recent visible messages as local evidence.
+The original client retains its own history. Other native sessions stay
+outside `Space e`. Avoid using the same session from another client
+while it is managed. See [client requirements](../specs/04-module-system.md#local-session-discovery).
+
+## Name a conversation
+
+A new subject has a provisional label. After its first useful report
+Aeolus asks the fast model once for a short title. An adopted session
+with a visible answer is eligible as soon as you confirm adoption.
+The request uses a short sample of the goal and result. It has no tools
+or console history. If it fails, the existing label stays in place.
+
+Ask in the console to set a name or request another suggestion.
+
+```text
+Rename the current conversation to Parser investigation.
+Generate a better title for Parser investigation from its contents.
+```
+
+When several subjects match, select one in `Space n`. A manual title
+takes precedence over an earlier suggestion. Labels change only in
+Aeolus. The project, native session and draft stay associated with the
+same subject ID.
+
+## Detach and restore
+
+Ask the console to hide a conversation from the subject list.
+
+```text
+Detach Parser investigation.
+Restore Parser investigation.
+```
+
+Select the target if necessary and confirm the requested change in
+`Space n`. Detaching hides the subject, its pending results and its
+open tabs in connected terminals. Local history, drafts and native
+bindings remain available for restoration. Shared console messages
+remain visible. Finish or resolve active work first. A new run or
+changed binding invalidates the old confirmation.
+
+## Delete a conversation
+
+Ask in the console and check the confirmation in `Space n`. Press
+`Y` to approve, `N` to decline or Esc to leave the decision pending.
+An ordinary chat reply cannot approve deletion.
+
+```text
+Delete the Parser investigation conversation.
+```
+
+The default removes local subject history, run records, saved bindings
+and its draft. It keeps the project and every native conversation.
+`Space b d` only closes a pinned tab.
+
+To remove the current native conversation as well, say so explicitly.
+
+```text
+Delete Parser investigation and its current native session too.
+```
+
+1. Confirm the target to request a native check. This step deletes nothing.
+2. Close other clients and review the second prompt. Verify the project,
+   client and exact native ID before confirming permanent removal.
+
+Claude Code removal covers one local JSONL transcript. Codex removal
+requests deletion of one thread. Older generations, other clients,
+executor histories, attachments, shared console messages and backups
+have separate lifetimes. If verification fails, local history stays
+available. Check the native client after an interrupted deletion.
+See [recovery](maintenance.md#session-removal) for details.
 
 ## Find a conversation
 
@@ -42,7 +194,7 @@ command to confirm the action. Enter `cancel RUN_ID` or
 | --- | --- |
 | `Space e` | Toggle the subject tree. On wide screens, use Ctrl+H to focus it. |
 | `Space f` | Toggle activity. Use Ctrl+L to focus the right panel. |
-| `Space n` | Find subjects waiting for input. |
+| `Space n` | List unread replies, questions, confirmations and reviews. |
 | `Space u` (quota enabled) | Check [architect quota](cli.md#inspect-architect-quota) without blocking the editor. |
 | `j` / `k`, then Enter | Select an item and open its preview. |
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
@@ -52,6 +204,41 @@ command to confirm the action. Enter `cancel RUN_ID` or
 Return to NORMAL mode before using shortcuts. Pin or dismiss the preview
 before opening a sidebar. Ctrl+H and Ctrl+L move between visible panes.
 At an outer edge, Aeolus can pass navigation to the adjacent tmux pane.
+
+## Work through the inbox
+
+`Space e` groups subjects and shows their pending counts. The console
+appears there when it has pending items. `Space n` lists each item with
+its age, origin and a preview. Select with `j` or `k` and press Enter to
+open that message. Opening the list leaves all items pending. The header
+counts messages, so one subject can have several items.
+
+Opening a reply or failure acknowledges that item across connected
+clients. A question remains until answered or cancelled. Uncertain work
+requires [review](maintenance.md). Activity and delivery receipts stay
+out of the inbox.
+
+## Answer a question
+
+Open a question from `Space n` or press Enter on its transcript message.
+For a plain architect question, type in its subject draft. In a question
+dialog, use `i` for text when available. A console reply keeps the original
+question as its recipient, even after another conversation advances.
+
+| Key | Action |
+| --- | --- |
+| `j` / `k` | Move between choices |
+| Space | Toggle an option in a multiple selection |
+| Enter | Send the selected answer |
+| Page Up / Page Down | Scroll a long question or confirmation |
+| `Y` / `N` | Approve or decline the displayed confirmation |
+| `N` on a console question | Dismiss the request |
+| Esc | Leave the question pending |
+
+For a long confirmation, scroll to the end before pressing uppercase
+`Y`. Enter never approves a confirmation. A proposed natural language
+answer shows the recipient, the full question and your original message. Declining the proposal leaves the original question open.
+Cancel a waiting project run with `X` in its subject.
 
 ## Read and reply
 

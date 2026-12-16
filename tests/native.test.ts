@@ -110,13 +110,17 @@ test("Claude injects current instructions once, preserves native tools, input an
     for (const arg of [
       "--tools",
       "--disallowedTools",
-      "--setting-sources",
       "--bare",
-      "--strict-mcp-config",
       "--disable-slash-commands",
     ])
       assert(!cli.args.includes(arg));
-    const injected = option("--append-system-prompt");
+    assert.equal(option("--setting-sources"), "project,local");
+    assert.equal(option("--system-prompt-snapshot"), "off");
+    assert(cli.args.includes("--strict-mcp-config"));
+    assert.equal(option("--append-system-prompt-file"), "/proc/self/fd/3");
+    assert.equal(cli.files?.length, 1);
+    const injected = cli.files![0];
+    assert(!cli.args.join(" ").includes(instructions));
     assert.equal(injected.split(instructions).length, 2);
     assert.match(injected, /"question"/);
     assert.match(injected, /"delegate"/);
@@ -482,6 +486,31 @@ test("an uncooperative foreground command is killed after the grace period", asy
   assert.equal(read(base + ".done").error, "cancelled");
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });
+test("native helpers can drain after normal client exit without delegation", async (t) => {
+  const base = temp(t);
+  const kill = process.kill.bind(process);
+  let probes = 0;
+  t.mock.method(
+    process,
+    "kill",
+    (pid: number, signal: number | NodeJS.Signals) => {
+      if (pid === -read(base + ".pid").pid && signal === 0 && ++probes === 1)
+        return true;
+      return kill(pid, signal);
+    },
+  );
+  await runWorker(base, spec(), () => ({
+    live: false,
+    bin: process.execPath,
+    args: ["-e", 'console.log("report")'],
+    cancel: "SIGTERM",
+    input: () => "",
+    read: (line) => ({ type: "reply", outcome: { result: line } }),
+  }));
+  assert(probes >= 2);
+  assert.deepEqual(read(base + ".done"), { result: "report" });
+});
+
 test("a process group still visible at cancellation remains unconfirmed", async (t) => {
   const base = temp(t),
     worker = start(base, spec("block"));

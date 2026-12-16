@@ -7,6 +7,7 @@ console role separate from the project architect adapters.
 - Use the common private fast path with a separate temporary mount per invocation.
 - Preserve the sandbox, restricted client options and environment filtering. Fail closed when prerequisites are missing.
 - Keep project contents, personal history, tools and configuration out of requests.
+- Keep system prompts off command lines. Reserve input file descriptors before allocating sandbox masks.
 - Pass the current request separately from untrusted history. Decode only the expected result.
 - Terminate children on timeout or cancellation. Keep persistent context in Aeolus.
 

@@ -7,7 +7,7 @@ and behavior check, not a subscription call.
 
 | Level | Evidence | Starting point |
 | --- | --- | --- |
-| L1 Unit | Validation, parsing, normalization, pure transitions | `node --test tests/models.test.ts tests/core.test.ts` |
+| L1 Unit | Validation, parsing, normalization, pure transitions | `node --test tests/models.test.ts tests/core.test.ts tests/profiles.test.ts` |
 | L2 Integration | Daemon, SQLite, module graph, local transport | `node --test tests/daemon.test.ts tests/modules.test.ts` |
 | L3 Fault injection | Cancellation, lost input, broken pipes, races, restart | `node --test tests/faults.test.ts tests/lifecycle.test.ts tests/native.test.ts` |
 | L4 Terminal and native clients | Built terminal, real keys, pane navigation, actual CLI with loopback responses | [Terminal](../PROBES.md#terminal) and [MCP](../PROBES.md#native-mcp-delegation) |
@@ -36,6 +36,47 @@ The local fixtures exercise both architects and a real stdio MCP process.
 Run the [native probes](../PROBES.md#continuity-observations) separately
 when client versions change. The PTY script also exercises a wait,
 a retained draft and cancellation.
+
+## Console skills
+
+Run `node --test tests/profiles.test.ts tests/console-skills.test.ts tests/stage-daemon.test.ts tests/fast-opt-in.test.ts`.
+Inspect request counts, tool lists and the message delivered to the worker.
+Validate profile removal between exchanges and parallel selections.
+
+## Project profiles
+
+Run `node --test tests/work-profiles.test.ts tests/codex-profiles.test.ts tests/pi-profiles.test.ts tests/native.test.ts tests/mcp.test.ts tests/removal.test.ts`.
+Check the emitted native arguments, per-attempt cleanup, private work
+resources and unchanged subject input. Exercise the [installed clients](../PROBES.md#project-profiles)
+separately from the fixtures. Use the [delegation probes](../PROBES.md#native-mcp-delegation)
+to check both paths into Pi. Run the Pi mount check on a Linux host with
+Bubblewrap temporary overlays if the CI environment skips it.
+
+## Subject retrieval
+
+Run `node --test tests/topics.test.ts tests/topic-encoder.test.ts tests/topic-search.test.ts tests/semantic-routing.test.ts tests/path-references.test.ts`.
+These checks use the installed local table, synthetic transcripts and
+scripted routing proposals. Verify old and recent subjects, repeated terms,
+direct messages, adoption, explicit scope, stale results and cleanup.
+Include paths from a pasted report, a stack trace and an explicit project
+change. Check the input sent to the worker after an inbox selection.
+A passing retrieval test measures shortlist membership. A scripted proposal
+can verify delivery but cannot measure a provider's interpretation.
+Use the [offline scale probe](../PROBES.md#subject-retrieval) to measure
+cold and warm lookups. Follow the [approval rules](../../tests/live/AGENTS.md)
+for separate [topic and path checks](../PROBES.md#live-fast-model-routing)
+with a live provider.
+
+## Managed conversations
+
+Run `node --test tests/{inbox,console-questions,interaction,session-clients,adoption,titles,visibility,removal}.test.ts`
+in a shell with brace expansion. Check terminal question delivery, pending
+items, title changes, detach, restoration and deletion in the PTY suite.
+The tmux suite checks discovery in a real pane with a scripted client,
+manual confirmation and delivery of a saved request after reported
+closure. Verify that a second project does not redirect the request.
+Exercise [installed client resume and deletion](../PROBES.md#local-session-capabilities)
+separately. Keep the probe on disposable profiles and loopback responses.
 
 ## Continuous integration
 

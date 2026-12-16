@@ -1,7 +1,7 @@
 import { calls, setup } from "./fixture.ts";
 import { test, after, type TestContext } from "node:test";
 import { strict as assert } from "node:assert";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -15,6 +15,7 @@ process.env.AEOLUS_HOME = join(root, "private");
 process.env.AEOLUS_CONFIG = join(root, "config", "config.json");
 mkdirSync(project);
 after(() => rmSync(root, { recursive: true, force: true }));
+const { finish } = await import("../src/modules/sessions/index.ts");
 const { Store } = await import("../src/core/db.ts");
 const { loadModels } = await import("../src/core/models.ts");
 const { MainStage } = await import("../src/modules/mainstage/queue.ts");
@@ -88,7 +89,9 @@ async function fixture(
           exchangeId,
           JSON.parse(b.messages[1].content.split("\n").at(-1)),
         )
-      : summary;
+      : b.messages[0].content.startsWith("Write a concise conversation title")
+        ? "Project investigation"
+        : summary;
     const delta =
       typeof result === "string"
         ? {
@@ -145,6 +148,7 @@ async function fixture(
   t.after(() => {
     http.closeAllConnections();
     http.close();
+    stage.stop();
     db.db.close();
     rmSync(process.env.AEOLUS_HOME!, { recursive: true, force: true });
   });
@@ -182,6 +186,7 @@ async function fixture(
     });
   let stage = make();
   function restart() {
+    stage.stop();
     db.db.exec("DELETE FROM owner");
     db.db.close();
     db = new Store();
@@ -290,7 +295,7 @@ test("clarify once, deliver original chain, same directory follow-up, status and
   const a = await f.ask(project);
   assert.equal(
     f.actions[0].body.text,
-    "  investigate slow startup  \n./relative\n" + project,
+    "  investigate slow startup  \n" + project,
   );
   const b = await f.ask("new task in " + project + " inspect packaging");
   assert.notEqual(a.subject, b.subject);
@@ -488,11 +493,13 @@ test("summary barrier, dependent branch, late events, replay, interrupted and le
 });
 
 test("daemon: global ledger, replay, project clarification, follow-up and replies through actual socket", async (t) => {
-  const loop = await fixture(t, async (text, key, h) =>
-    text.startsWith("continue")
-      ? resume(key, h.focus!)
-      : resolveProject(key, h, text.startsWith("/") ? text : undefined),
-  );
+  const correction = "We checked those logs already. Why repeat the check?";
+  const loop = await fixture(t, async (text, key, h) => {
+    if (text === "status")
+      return { name: "subject_status", args: { subjectId: h.focus } };
+    if (text === correction) return resume(key, h.focus!);
+    return resolveProject(key, h, text.startsWith("/") ? text : undefined);
+  });
   const { follow, api, until, restart, close, cwd, dir } = await setup({
     models: {
       fast: { model: "fast", baseUrl: loop.stage.cfg.models!.fast.baseUrl },
@@ -527,10 +534,20 @@ test("daemon: global ledger, replay, project clarification, follow-up and replie
       .length,
     1,
   );
+  await until((s) => s.subjects[0].naming === "generated");
   await restart();
-  assert.equal((await wait("continue reading logs")).subject, b.subject);
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      (await wait("status")).answer,
+      "Project investigation · completed",
+    );
+  assert.equal((await api()).runs.length, 1);
+  assert.equal((await wait(correction)).subject, b.subject);
   await until((s) => s.runs[1]?.status === "completed");
-  assert.equal(calls(cwd)[1].input, "continue reading logs");
+  const [initial, resumed] = calls(cwd);
+  assert.equal(resumed.input, correction);
+  assert(resumed.args.includes("--resume"));
+  assert.equal(resumed.session_id, initial.session_id);
   const q = await follow("ask");
   await until((s) => s.runs[2]?.status === "waiting");
   assert.equal(
@@ -539,7 +556,15 @@ test("daemon: global ledger, replay, project clarification, follow-up and replie
   );
   await until((s) => s.runs[2]?.status === "completed");
   assert.equal((await api()).runs.length, 3);
-  assert.equal(loop.requests.length, 3);
+  assert.equal(loop.requests.filter((r) => r.tools?.length).length, 5);
+  const titles = loop.requests.filter((r) => !r.tools?.length);
+  assert.equal(titles.length, 1);
+  assert.equal(titles[0].max_tokens, 128);
+  assert.equal(titles[0].messages.length, 2);
+  assert.match(
+    titles[0].messages[1].content[0].text,
+    /inspect current project/,
+  );
   assert(!JSON.stringify(loop.requests[0]).includes(dir));
 });
 
@@ -634,6 +659,47 @@ test("concurrent directory replies from two clients consume the same clarificati
   assert.equal(f.db.all("subjects").length, 1);
 });
 
+test("a directory in a new question cannot release an earlier request", async (t) => {
+  const f = await fixture(t, async (text, key, h) =>
+    resolveProject(key, h, text.includes(project) ? project : undefined),
+  );
+  const original = await f.ask("Investigate the failing tests");
+  assert.equal(original.clarify, "project");
+  for (const text of [
+    "Can you reuse a session in " + project + "?",
+    project + " already contains a session. Can you use it?",
+    "Review " + project + " instead",
+    '"' + project + '"\nDo not start yet.',
+  ]) {
+    const reply = await f.ask(text);
+    assert.equal(reply.clarify, "project");
+    assert.deepEqual(reply.sources, [original.id]);
+    assert.equal(f.db.snapshot().inbox.length, 1);
+    assert.match(reply.answer!, /only the directory/);
+  }
+  assert.equal(f.actions.length, 0);
+  f.restart();
+  const resolved = await f.ask('"' + project + '"');
+  assert.equal(resolved.kind, "dispatch");
+  assert.deepEqual(resolved.sources, [original.id, resolved.id]);
+  assert.equal(f.actions.length, 1);
+  assert.equal(f.actions[0].body.text, original.text + "\n" + resolved.text);
+});
+
+test("a new request with its own target leaves a previous clarification behind", async (t) => {
+  const f = await fixture(t, async (text, key, h) =>
+    text.startsWith("Inspect") ? create(key) : resolveProject(key, h),
+  );
+  const original = await f.ask("Run all checks");
+  assert.equal(original.clarify, "project");
+  const next = await f.ask("Inspect " + project + " without running checks");
+  assert.deepEqual(next.sources, [next.id]);
+  assert.deepEqual(
+    f.actions.map((a) => a.body.text),
+    [next.text],
+  );
+});
+
 test("a mention of a question or subject ID is not an answer command", async (t) => {
   const f = await fixture(t, async (text, key) =>
     text.startsWith("one") || text.startsWith("two")
@@ -670,6 +736,42 @@ test("a mention of a question or subject ID is not an answer command", async (t)
   assert.equal(f.actions.length, 4);
 });
 
+test("status never replays a report and corrections reach the completed subject", async (t) => {
+  const { finish } = await import("../src/modules/sessions/index.ts");
+  const f = await fixture(t, async (text, key, h) => {
+    if (text.startsWith("Inspect")) return create(key, "Export review");
+    if (text === "Is the review running?")
+      return { name: "subject_status", args: { subjectId: h.focus } };
+    return resume(key, h.focus!);
+  });
+  const first = await f.ask("Inspect the export in " + project);
+  const run = f.db.run(first.run!);
+  const report = "Send the dimensions. ".repeat(32);
+  run.notify = true;
+  finish(f.db, run, "completed", report);
+  f.restart();
+  for (let i = 0; i < 2; i++) {
+    const status = await f.ask("Is the review running?");
+    assert.equal(status.kind, "status");
+    assert.equal(status.answer, "Export review · completed");
+  }
+  assert.equal(f.actions.length, 1);
+  const correction = await f.ask(
+    "We already exported it. Why ask for dimensions again?",
+  );
+  assert.equal(correction.kind, "dispatch");
+  assert.equal(correction.subject, first.subject);
+  assert.deepEqual(f.actions[1], {
+    path: "/v1/subjects/" + first.subject + "/send",
+    body: { text: correction.text },
+  });
+  assert.equal(f.requests.length, 4);
+  assert(
+    !JSON.stringify(f.requests.at(-1).messages).includes("Send the dimensions"),
+  );
+  assert.equal(f.db.run(first.run!).result, report);
+});
+
 test("read-only tools, untrusted targets, cancellation disambiguation and negation", async (t) => {
   const subjectId = id();
   const f = await fixture(t, async (text, exchangeId) => {
@@ -677,15 +779,16 @@ test("read-only tools, untrusted targets, cancellation disambiguation and negati
       return { name: "cancel_run", args: { exchangeId, subjectId } };
     if (text.startsWith("do not")) return "No changes made.";
     if (text === "list jobs") return { name: "subject_list", args: {} };
-    if (text === "details")
-      return { name: "subject_detail", args: { subjectId } };
+    if (text === "show status")
+      return { name: "subject_status", args: { subjectId } };
     if (text === "pending") return { name: "inbox_list", args: {} };
     return { name: "dispatch_to_subject", args: { exchangeId, subjectId } };
   });
+  assert.match((await f.ask("pending")).answer!, /No pending/);
   assert.equal((await f.ask("continue")).clarify, "subject");
   assert.match((await f.ask("cancel")).answer!, /No cancellable/);
   assert.match((await f.ask("list jobs")).answer!, /No matching/);
-  assert.match((await f.ask("pending")).answer!, /No pending/);
+  assert.match((await f.ask("pending")).answer!, /question · Console/);
   const subjects = [subjectId, id()].map((key, i) => {
     const subject = {
       id: key,
@@ -701,13 +804,14 @@ test("read-only tools, untrusted targets, cancellation disambiguation and negati
     const run = f.db.run(f.db.enqueue(subject, "original").runId);
     if (i) {
       run.question = "Allow?";
-      run.status = "waiting";
+      run.questionId = id();
+      finish(f.db, run, "waiting", run.question);
     } else run.result = "first evidence";
     f.db.put("runs", run);
     return subject;
   });
   assert.match((await f.ask("pending")).answer!, /Allow/);
-  assert.match((await f.ask("details")).answer!, /first evidence/);
+  assert.equal((await f.ask("show status")).answer, "first topic · queued");
   assert.match((await f.ask("list jobs")).answer!, /second topic/);
   assert.equal((await f.ask("unknown target")).clarify, "subject");
   assert.equal((await f.ask("do not cancel " + subjectId)).kind, "direct");
@@ -743,7 +847,7 @@ test("project provenance rejects invented, partial, relative and private paths",
 test("topic aliases are candidates, strong clues bind a subject and a conflicting approval cannot cross subjects", async (t) => {
   const f = await fixture(t, async (text, key) => {
     if (text.endsWith(" status"))
-      return { name: "subject_detail", args: { subjectId: s.id } };
+      return { name: "subject_status", args: { subjectId: s.id } };
     if (text.endsWith(" yes"))
       return {
         name: "answer_question",
@@ -871,10 +975,7 @@ test("concurrent subject clarification replies resume only once, even after proj
   const resumed = await f.ask(project);
   assert.equal(resumed.subject, a.subject);
   assert.equal(f.db.all("subjects").length, 2);
-  assert.equal(
-    f.actions.at(-1)!.body.text,
-    [follow, "/var", project].join("\n"),
-  );
+  assert.equal(f.actions.at(-1)!.body.text, [follow, project].join("\n"));
 });
 
 test("guard compaction budgets, late result cursors, missing models and replay after completion", async (t) => {
@@ -1187,7 +1288,7 @@ test("the model cannot redirect an explicit subject or silently omit a conflicti
   assert.equal(f.actions.length, 3);
 });
 
-test("only an unambiguous focused project can supply a directory for a separate task", async (t) => {
+test("a separate task can reference its own project across multiple workspaces", async (t) => {
   const f = await fixture(t, async (text, exchangeId, h) => {
     if (text === "first " + project) return create(exchangeId);
     if (text === "inspect /tmp") return create(exchangeId, "different", "/tmp");
@@ -1207,9 +1308,54 @@ test("only an unambiguous focused project can supply a directory for a separate 
   const next = await f.ask("another task here");
   assert.notEqual(first.subject, next.subject);
   assert.equal(f.db.subject(next.subject!).cwd, project);
-  await f.ask("inspect /tmp");
-  assert.equal((await f.ask("same project")).clarify, "project");
-  assert.equal(f.actions.length, 3);
+  const different = await f.ask("inspect /tmp");
+  const another = await f.ask("Another task in that same project");
+  assert.notEqual(another.subject, different.subject);
+  assert.equal(f.db.subject(another.subject!).cwd, "/tmp");
+  assert.equal(f.actions.length, 4);
+});
+
+test("a follow-up can return to earlier work by meaning after a detour without repeating its path or title", async (t) => {
+  let parser: string;
+  const f = await fixture(t, async (text, key) => {
+    if (text.startsWith("Review"))
+      return create(key, "Format support", project);
+    if (text.startsWith("Trace"))
+      return create(key, "Startup sequence", "/tmp");
+    if (text === "What does EOF mean?") return "End of file.";
+    if (text.startsWith("Separately"))
+      return {
+        name: "dispatch_to_subject",
+        args: {
+          exchangeId: key,
+          newTopic: { title: "More tests", sameProjectAs: parser },
+        },
+      };
+    return resume(key, parser, text.startsWith("Still") ? project : undefined);
+  });
+  const first = await f.ask("Review empty inputs in " + project);
+  parser = first.subject!;
+  await f.ask("Trace initialization in /tmp");
+  await f.ask("What does EOF mean?");
+  const reply =
+    "Didn't we handle the empty file earlier? Why does the reader fail again?";
+  const follow = await f.ask(reply);
+  assert.equal(follow.subject, parser);
+  assert.equal(f.actions.at(-1)!.body.text, reply);
+  assert.equal(
+    (await f.ask("Still broken after reloading, check again.")).subject,
+    parser,
+  );
+  await f.ask("Trace another issue in /tmp");
+  const explicit = await f.ask("Check the reader again in " + project);
+  assert.equal(explicit.subject, parser);
+  assert.equal(f.actions.at(-1)!.body.text, explicit.text);
+  await f.ask("Trace the new issue in /tmp");
+  const separate = await f.ask(
+    "Separately, add edge cases in that reader project.",
+  );
+  assert.notEqual(separate.subject, parser);
+  assert.equal(f.db.subject(separate.subject!).cwd, project);
 });
 
 test("a clarification authorizes only its listed subject and cannot change project bindings", async (t) => {
@@ -1407,4 +1553,34 @@ test("compaction receives the same filtered events as routing after a restart", 
   assert(!/legacy-private|hidden-partial|hidden-report/.test(calls));
   assert(calls.includes("routing conclusion"));
   assert(f.requests.some((r) => !r.tools?.length));
+});
+
+test("the endpoint receives one catalog then one selected skill and the unchanged message", async (t) => {
+  const dir = join(root, "console/skills/review");
+  mkdirSync(dir, { recursive: true });
+  t.after(() =>
+    rmSync(join(root, "console"), { recursive: true, force: true }),
+  );
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    "---\nname: review\ndescription: Review meeting notes\n---\nExtract pending decisions.",
+  );
+  let initial = true;
+  const f = await fixture(t, async (text, exchangeId) => {
+    if (!initial) return "Two open decisions";
+    initial = false;
+    return {
+      name: "load_console_skill",
+      args: { exchangeId, skill: "review" },
+    };
+  });
+  assert.equal((await f.ask("Review my notes")).answer, "Two open decisions");
+  assert.equal(f.requests.length, 2);
+  const [first, second] = f.requests;
+  assert.match(first.messages[0].content, /Review meeting notes/);
+  assert.doesNotMatch(first.messages[0].content, /Extract pending decisions/);
+  assert.match(second.messages[0].content, /Extract pending decisions/);
+  assert.deepEqual(second.messages.slice(1), first.messages.slice(1));
+  assert.equal(first.tools.length, second.tools.length + 1);
+  assert.deepEqual(f.actions, []);
 });

@@ -1,17 +1,49 @@
+import { consoleProfile } from "../profiles/index.ts";
+import { TopicLedger } from "../topics/ledger.ts";
+import { TopicSearch } from "../topics/search.ts";
+import { cleanFiles } from "../../core/cleanup.ts";
+import { claim, completeRemoval, prepareRemoval, release } from "./removal.ts";
+import {
+  SessionOccupied,
+  type Adoption,
+  type Removal,
+  type SessionJob,
+} from "../../contracts/session.ts";
+import { Architects } from "../architects/index.ts";
+import {
+  attach,
+  loadSelected,
+  discover,
+  verifyManaged,
+} from "../sessions/external.ts";
+import { Titles } from "./titles.ts";
+import {
+  confirmSession,
+  discovered,
+  selectSession,
+  selectSubject,
+  rename,
+  currentTarget,
+  proposeChange,
+  changeVisibility,
+} from "./management.ts";
+import { answerText } from "../../contracts/question.ts";
+import { excerpt } from "../../contracts/work.ts";
+import { publish, withdraw, type Notice } from "../../core/inbox.ts";
 import { estimate, History } from "./context.ts";
 import type { Store } from "../../core/db.ts";
 import { id, type Config } from "../../core/config.ts";
 import { infer, overhead } from "./inference.ts";
 import { createModelService } from "../models/index.ts";
 import { compile } from "./compiler.ts";
-import { Router, type Plan } from "./router.ts";
+import { checkBinding, Router, type Plan } from "./router.ts";
 import type { Exchange } from "./types.ts";
 
 type Result = {
   subjectId?: string;
   runId?: string;
   inputId?: string;
-  delivery?: string;
+  delivery?: "sending" | "rejected";
 };
 type Action = (path: string, body: Record<string, unknown>) => Result;
 
@@ -20,18 +52,27 @@ export class MainStage {
   cfg: Config;
   action: Action;
   history: History;
+  private readonly lifetime = new AbortController();
+  private readonly titles: Titles;
+  private readonly ledger: TopicLedger;
+  private readonly search = new TopicSearch();
+  private readonly architects: Architects;
   private readonly models: ReturnType<typeof createModelService>;
   constructor(
     db: Store,
     cfg: Config,
     action: Action,
     models = createModelService(),
+    architects = new Architects(),
   ) {
     this.db = db;
     this.cfg = cfg;
     this.action = action;
     this.models = models;
+    this.architects = architects;
     this.history = new History(db, models);
+    this.ledger = new TopicLedger(db);
+    this.titles = new Titles(db, models, this.lifetime.signal);
     db.tx(() => {
       // Original per-directory summaries overlap; rebuild from the raw ledger.
       // Preserve subject links but never import launch paths or profile names.
@@ -63,26 +104,121 @@ export class MainStage {
         }
       }
       for (const x of db.pendingExchanges())
-        if (x.status === "running") this.interrupt(x);
+        if (x.status === "running" || x.job?.type === "remove")
+          this.interrupt(x);
     });
+    cleanFiles(db);
+  }
+  stop() {
+    this.lifetime.abort();
+    this.search.close();
   }
   interrupt(x: Exchange) {
+    if (x.job?.type === "remove") {
+      release(this.db, x.job, x.id);
+      this.save(x, {
+        kind: "interrupted",
+        answer:
+          "Deletion interrupted. Local history kept. Check the native client before trying again. The request was not repeated.",
+      });
+      return;
+    }
     this.save(x, {
       kind: "interrupted",
       answer: "Console stopped before completion. The request was not resent.",
     });
   }
-  accept(text: string) {
+  respond(
+    item: Notice,
+    body: Record<string, unknown>,
+  ): Result & { exchangeId?: string } {
+    if (body.decision === "decline") {
+      withdraw(this.db, item.source);
+      this.db.entry("main", "Console", "Declined.", item.source);
+      return { exchangeId: item.source };
+    }
+    if (item.action?.type === "selectSubject") {
+      const job = selectSubject(item, body);
+      withdraw(this.db, item.source);
+      return this.accept("Select a subject", undefined, job);
+    }
+    if (item.action?.type === "selectSession") {
+      const plan = selectSession(item, body);
+      withdraw(this.db, item.source);
+      const result = this.accept("Select a session");
+      this.save(this.db.get<Exchange>("exchanges", result.exchangeId), plan);
+      return result;
+    }
+    if (item.action) {
+      if (
+        body.decision !== "approve" ||
+        body.text !== undefined ||
+        body.choices !== undefined
+      )
+        throw Error("Explicit confirmation required");
+      if (item.action.type === "confirmChange") {
+        if (item.action.operation === "delete") {
+          const request = item.action;
+          const review = request.includeNative && !request.nativeRevision;
+          const job: Removal = {
+            type: review ? "reviewRemoval" : "remove",
+            request,
+          };
+          const result = this.accept(
+            review ? "Review native deletion" : "Confirm deletion",
+            undefined,
+            job,
+          );
+          claim(this.db, job, result.exchangeId);
+          withdraw(this.db, item.source);
+          return result;
+        }
+        const plan = changeVisibility(this.db, item.action);
+        this.ledger.forget(item.action.target.id);
+        const result = this.accept("Confirm " + item.action.operation);
+        this.save(this.db.get<Exchange>("exchanges", result.exchangeId), plan);
+        return result;
+      }
+      if (item.action.type === "adopt") {
+        withdraw(this.db, item.source);
+        return this.accept("Adopt selected session", undefined, item.action);
+      }
+      const target = this.db.get<Notice>("inbox", item.action.target);
+      const exchange = this.db.get<Exchange>("exchanges", item.source);
+      return this.action("/v1/inbox/" + target.id + "/answer", {
+        questionId: target.questionId,
+        text: exchange.text,
+      });
+    }
+    if (body.decision !== undefined) throw Error("Enter a reply");
+    const text = answerText(item.form, body);
+    const source = this.db.get<Exchange>("exchanges", item.source);
+    const reply =
+      source.clarify === "subject" && item.form
+        ? source.candidates![item.form.choices.indexOf(text)]
+        : text;
+    const result = this.accept(reply, item.source);
+    withdraw(this.db, item.source);
+    return result;
+  }
+  accept(text: string, respondingTo?: string, job?: SessionJob) {
     if (typeof text !== "string" || !text.trim())
       throw Error("Enter a message");
-    if (!this.cfg.models?.fast)
+    if (!job && !this.cfg.models?.fast)
       throw Error("Configure models.fast to route new work");
     const seq = Number(
       this.db.db
         .prepare("SELECT coalesce(max(rowid),0)+1 seq FROM exchanges")
         .get()!.seq,
     );
-    const x: Exchange = { id: id(), text, seq, status: "queued" };
+    const x: Exchange = {
+      id: id(),
+      text,
+      seq,
+      status: "queued",
+      respondingTo,
+      job,
+    };
     this.db.put("exchanges", x);
     this.db.entry("main", "You", text, x.id);
     return { exchangeId: x.id };
@@ -92,36 +228,174 @@ export class MainStage {
       if (x.status !== "queued") continue;
       x.status = "running";
       this.db.put("exchanges", x);
-      void this.branch(x)
+      void this.prepare(x)
         .then((plan) => this.merge(x.id, plan))
         .catch((error) => {
           this.merge(x.id, { kind: "failed", answer: String(error) });
         });
     }
+    this.titles.tick(this.cfg.models?.fast);
   }
-  async branch(x: Exchange) {
+  private async adopt(job: Adoption, afterClose: boolean): Promise<Plan> {
+    const request = job.request
+      ? this.db.get<Exchange>("exchanges", job.request)
+      : undefined;
+    const { lookupId, requestRange } = job;
+    const preview = { lookupId, request, requestRange };
+    try {
+      const attachment = await loadSelected(
+        this.db,
+        this.cfg,
+        this.architects,
+        this.lifetime.signal,
+        job.candidate,
+        afterClose,
+      );
+      if ("review" in attachment)
+        return confirmSession(attachment.review, {
+          ...preview,
+          refreshed: true,
+        });
+      return request
+        ? { kind: "dispatch", attachment, sources: [request.id], requestRange }
+        : { kind: "managed", attachment };
+    } catch (error) {
+      if (!(error instanceof SessionOccupied)) throw error;
+      return confirmSession(
+        { ...job.candidate, activity: error.activity },
+        preview,
+      );
+    }
+  }
+  private claims(x: Exchange, plan: Plan) {
+    const sources: string[] = [];
+    for (const source of [plan.consumes, plan.clarification]) {
+      if (!source || source === x.respondingTo) continue;
+      const pending = this.db.db
+        .prepare("SELECT 1 FROM inbox WHERE source=?")
+        .get(source);
+      if (!pending) throw Error("Request already accepted or dismissed.");
+      sources.push(source);
+    }
+    return sources;
+  }
+  private async prepare(x: Exchange): Promise<Plan> {
+    const signal = this.lifetime.signal;
+    if (x.job?.type === "remove" || x.job?.type === "reviewRemoval")
+      return prepareRemoval(
+        this.db,
+        this.cfg,
+        this.architects,
+        signal,
+        x.job,
+        x.id,
+      );
+    if (x.job?.type === "adopt") return this.adopt(x.job, false);
+    const plan: Plan = x.job ? { management: x.job } : await this.branch(x);
+    if (plan.adoption) {
+      // Don't open the selected session after a decline during inference.
+      this.claims(x, plan);
+      const { consumes, clarification } = plan;
+      return {
+        ...(await this.adopt(plan.adoption, true)),
+        consumes,
+        clarification,
+      };
+    }
+    if (plan.management) {
+      const { target, change } = plan.management;
+      const s = currentTarget(this.db, target);
+      if (change.operation === "delete")
+        return proposeChange(this.db, s, "delete", change.includeNative);
+      if (change.operation === "detach" || change.operation === "restore")
+        return proposeChange(this.db, s, change.operation);
+      if (change.operation === "regenerate")
+        plan.title = await this.titles.suggest(this.cfg.models!.fast!, s.id);
+      return plan;
+    }
+    if (!plan.lookup) return plan;
+    signal.throwIfAborted();
+    const { options, unavailable } = await discover(
+      this.db,
+      this.cfg,
+      this.architects,
+      signal,
+      plan.lookup,
+    );
+    return discovered(options, unavailable, x.id);
+  }
+  async branch(x: Exchange): Promise<Plan> {
     const fast = this.cfg.models?.fast;
     if (!fast) throw Error("Configure models.fast");
     if (estimate(x.text) + overhead(fast) > fast.contextWindow - fast.maxTokens)
       throw Error("Input too long. Split the message.");
-    const router = new Router(this.db, x);
+    const router = new Router(this.db, x, this.architects.ids());
     const local = router.command();
     if (local) return local;
+    const profile = consoleProfile(this.cfg.dir);
     const history = await this.history.prepare(
       fast,
       x,
       router.previous,
-      router.hints(),
+      (room) =>
+        router.suggest(this.ledger, this.search, this.lifetime.signal, room),
+      !!router.adoption,
+      profile,
     );
-    const result = await infer(this.models, fast, x.text, x.id, history);
+    this.lifetime.signal.throwIfAborted();
+    router.checkCandidates();
+    const result = await infer(
+      this.models,
+      fast,
+      x.text,
+      x.id,
+      history,
+      !!router.adoption,
+      profile,
+      this.lifetime.signal,
+    );
     return router.resolve(result);
   }
   merge(exchangeId: string, plan: Plan) {
     const db = this.db;
-    if (!db.db.isOpen) return;
+    if (!db.db.isOpen || this.lifetime.signal.aborted) return;
+    let cleanup = false;
     db.tx(() => {
       const x = db.get<Exchange>("exchanges", exchangeId);
       if (x.status !== "running") return;
+      if (x.job?.type === "remove") {
+        if (plan.kind === "managed") {
+          completeRemoval(db, x.job, x.id);
+          this.ledger.forget(x.job.request.target.id);
+          cleanup = true;
+        } else {
+          release(db, x.job, x.id);
+          plan.answer =
+            "Local history kept. " +
+            plan.answer +
+            (x.job.request.includeNative
+              ? " Check the native client before trying again."
+              : "");
+        }
+      }
+      for (const target of plan.bindings ?? []) checkBinding(db, target);
+      if (plan.management) {
+        const subject = rename(db, plan.management, plan.title);
+        plan.kind = "managed";
+        plan.subject = subject.id;
+        plan.answer = "Renamed · " + subject.title;
+      }
+      // Consume the exact decisions from the routing snapshot. A concurrent
+      // decline, replacement or second reply invalidates the whole operation.
+      for (const source of this.claims(x, plan)) withdraw(db, source);
+      if (plan.attachment) {
+        const subject = attach(db, this.cfg, plan.attachment);
+        plan.subject = subject.id;
+        plan.answer =
+          "Adopted · " +
+          subject.title +
+          " · Your next message will resume the original session.";
+      }
       if (
         plan.kind === "dispatch" ||
         plan.kind === "cancel" ||
@@ -136,11 +410,22 @@ export class MainStage {
         const body =
           plan.kind === "dispatch"
             ? {
-                text: compile(db, plan.sources!, plan.prior, plan.refs),
+                text: compile(
+                  db,
+                  plan.sources!,
+                  plan.prior,
+                  plan.refs,
+                  plan.requestRange,
+                ),
                 ...(!plan.subject ? { cwd: plan.cwd, title: plan.title } : {}),
               }
             : plan.kind === "answer"
-              ? { text: x.text, questionId: plan.questionId }
+              ? {
+                  text: db.run(plan.run!).form
+                    ? x.text.trim().replace(/^answer\s+\S+\s+/, "")
+                    : x.text,
+                  questionId: plan.questionId,
+                }
               : {};
         // Claim the whole source chain and the action receipt atomically.
         // A duplicate clarification must never create a second subject.
@@ -179,16 +464,48 @@ export class MainStage {
                   : "Dispatched · " +
                     db.subject(plan.subject!).title +
                     " · Press Enter to view";
+        if (plan.attachment)
+          plan.answer += "\n\nRequest · " + excerpt(body.text!, 160);
       }
       this.save(x, plan);
     });
+    if (cleanup) cleanFiles(db, exchangeId);
   }
   save(
     x: Exchange,
-    { kind, answer, subject, run, clarify, sources, prior, candidates }: Plan,
+    {
+      kind,
+      answer,
+      subject,
+      run,
+      clarify,
+      sources,
+      prior,
+      candidates,
+      form,
+      action,
+      link,
+    }: Plan,
   ) {
+    if (link) verifyManaged(this.db, this.cfg, this.architects, link);
+    if (kind === "ask") {
+      const original = x.respondingTo
+        ? this.db.get<Exchange>("exchanges", x.respondingTo)
+        : undefined;
+      sources = [...(original?.sources ?? []), x.id];
+    }
+    if (
+      clarify === "subject" &&
+      candidates?.length &&
+      candidates.length <= 12
+    ) {
+      form = {
+        choices: candidates.map((id) => this.db.subject(id).title + " · " + id),
+      };
+    }
+    const { job, ...saved } = x;
     const completed: Exchange = {
-      ...x,
+      ...saved,
       kind,
       answer,
       subject: subject ?? x.subject,
@@ -200,6 +517,39 @@ export class MainStage {
       status: "done",
     };
     this.db.put("exchanges", completed);
-    this.db.entry("main", "Console", answer!, x.id);
+    const key = this.db.entry("main", "Console", answer!, x.id);
+    if (
+      kind === "managed" ||
+      kind === "choose" ||
+      kind === "ask" ||
+      kind === "confirm" ||
+      kind === "direct" ||
+      kind === "failed" ||
+      kind === "interrupted" ||
+      kind === "clarify"
+    ) {
+      const prompt =
+        kind === "ask" ||
+        kind === "choose" ||
+        clarify === "subject" ||
+        clarify === "project";
+      publish(this.db, {
+        questionId: prompt || kind === "confirm" ? x.id : undefined,
+        form,
+        action,
+        id: key,
+        source: x.id,
+        subject: "main",
+        text: answer!,
+        kind:
+          kind === "confirm"
+            ? "confirmation"
+            : prompt
+              ? "question"
+              : kind === "failed" || kind === "interrupted"
+                ? "review"
+                : "unread",
+      });
+    }
   }
 }

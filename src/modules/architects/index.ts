@@ -20,6 +20,9 @@ export class Architects {
       this.loaders.set(id, factory);
     }
   }
+  ids() {
+    return [...this.loaders.keys()];
+  }
   has(id: string) {
     return this.loaders.has(id);
   }

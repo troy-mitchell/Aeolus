@@ -136,7 +136,18 @@ test("every transport must satisfy the same console and summary schemas", async 
   assert.deepEqual(await ask(), { name: "subject_list" });
   assert.equal(requests[2].kind, "turn");
   assert.equal(requests[2].history, "bounded history");
-  assert.equal(requests[2].tools.length, 7);
+  assert.deepEqual(requests[2].tools.map((t) => t.name).sort(), [
+    "answer_question",
+    "ask_user",
+    "cancel_run",
+    "clarify_target",
+    "dispatch_to_subject",
+    "find_sessions",
+    "inbox_list",
+    "manage_subject",
+    "subject_list",
+    "subject_status",
+  ]);
   for (const call of [
     { name: "__proto__", arguments: {} },
     { name: "exec", arguments: {} },

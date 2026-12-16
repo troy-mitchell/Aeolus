@@ -79,3 +79,24 @@ The command updates `package.json`, `tui/Cargo.toml`, and the Aeolus entry
 in `tui/Cargo.lock`. Review the diff and run the [test suite](../PROBES.md).
 Commits and tags remain separate steps. Rebuild from the clean release
 commit to embed the intended revision without a `-dirty` suffix.
+
+## Session removal
+
+Schema 5 retains pending inbox items across clients. Schema 6 adds a
+journal for local file cleanup. Both upgrades run when opening the state
+database. Back up the state before upgrading. An older release can reject
+the upgraded schema.
+
+Deleting a subject clears its links in the shared console and invalidates
+the derived routing summary. Original console messages remain. Used
+request IDs stay reserved to reject duplicate writes. An empty
+`drafts/draft-ID.retired` marker prevents a disconnected terminal from
+recreating the deleted draft. Local deletion is logical removal, with no
+guarantee of erasure from database pages, other clients or backups.
+
+If local file cleanup fails, inspect the private state directory for
+unsafe links or permissions. Restart after correcting the cause. The
+daemon retries only cleanup for the recorded local IDs. An interrupted
+native request may already have succeeded. The daemon preserves the
+local subject in that case and never resends the deletion. Check the
+client and the exact session ID before requesting further action.

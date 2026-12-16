@@ -7,7 +7,7 @@ The mainstage owns history and applies validated proposals.
 - Keep native and endpoint settings separate. Validate returned model identity.
 - Apply cancellation and deadlines across provider loading and inference.
 - Stop outstanding requests on disposal. Distinguish missing usage from measured zero.
-- Keep turns and summary requests distinct. Reject invalid outputs before routing.
+- Keep turns, summaries and titles distinct. Reject invalid outputs before routing.
 - Review [native clients](native/AGENTS.md) or [Pi endpoint support](openai-compatible/AGENTS.md) for provider changes.
 
 ## Verification

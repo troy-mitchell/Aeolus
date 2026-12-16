@@ -27,7 +27,7 @@ fn entry(lines: &mut Lines, e: &Value, width: usize) {
         lines.extend(
             crate::markdown::logical(
                 e["text"].as_str().unwrap_or_default(),
-                width.saturating_sub(1).max(1),
+                width,
                 &Theme::default(),
             )
             .into_iter()

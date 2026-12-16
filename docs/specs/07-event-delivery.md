@@ -20,15 +20,37 @@ The health response contains `ok`, `version`, `commit`, and `dirty`. The daemon
 captures this information at startup. Both `commit` and `dirty` are null
 when Git metadata is unavailable.
 
-A snapshot includes `throughSeq`, exchanges, subjects, inputs, runs,
-transcript entries, the latest 30 events, and the `mainstage` availability
-flag. The `architects` array lists enabled adapter IDs. Snapshot runs omit the assignment policy. Treat all responses as
-private because they can include project text.
+A snapshot includes `throughSeq`, the pending `inbox`, exchanges, subjects,
+inputs, runs, transcript entries, the latest 30 events, and the `mainstage`
+availability flag. The `architects` array lists enabled adapter IDs. Snapshot
+runs omit the assignment policy. Treat all responses as private because
+they can include project text.
 
 A `waiting_quota` run includes `quotaWait.since` and an optional
 `quotaWait.checkAt` in Unix milliseconds. A scheduled check cannot establish
 availability. The UI event cursor is independent of subject work positions
 and native delivery receipts.
+
+## Attention
+
+Each [inbox item](12-session-management.md) carries its transcript entry
+`id`, `source`, `subject`, `kind`, preview `text` and `at` in Unix
+milliseconds. A console mirror shares the source entry ID. Read one
+ordinary reply or failure by ID. Questions, confirmations and uncertain
+work require their own resolution. A snapshot, stream read or list query
+never acknowledges a message. Schema 5 imports current waiting and
+uncertain runs and each subject's latest failure where applicable.
+
+For a question, send the displayed `questionId` along with the answer.
+Choices refer to the original stored labels. The inbox endpoint requires
+`decision` set to `approve` or `decline` with the confirmation's question
+ID. Declining an ordinary console question closes it. Cancelling a run
+uses the run control endpoint. A model cannot submit a decision.
+
+A [report of client closure](12-session-management.md#discover-and-adopt)
+arrives as a new console exchange. The daemon rechecks the selected
+session before claiming the pending request. A successful claim retires
+the corresponding inbox items for all clients.
 
 ## Follow changes
 
@@ -55,9 +77,11 @@ ID. The table lists additional body fields.
 | POST path | Fields |
 | --- | --- |
 | `/v1/mainstage/send` | `text` |
+| `/v1/inbox/:id/read` | None |
+| `/v1/inbox/:id/answer` | `questionId` and one of `text`, `choices` (zero-based indices), or `decision` for a console prompt |
 | `/v1/subjects/:id/send` | `text` |
 | `/v1/subjects/:id/rotate` | None |
-| `/v1/runs/:id/answer` | `questionId`, `text` |
+| `/v1/runs/:id/answer` | `questionId` and either `text` or `choices` (zero-based indices) |
 | `/v1/runs/:id/cancel` | None |
 | `/v1/runs/:id/resolve` | `confirmStopped` set to `true` after [manual verification](01-runtime-and-control.md#recovery) |
 

@@ -8,6 +8,7 @@ import pty
 import re
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -191,6 +192,17 @@ dest.write_bytes(sys.stdin.buffer.read())
         expect(f"\x1b]52;c;{payload}\x07")
         send("\x0a")  # Ctrl+J, distinct from Enter (CR).
         expect("ft")
+        if not codex and not handoff:
+            send("iOffer targets\r")
+            expect("Which targets?")
+            send(" n\r")
+            expect("Space toggle")
+            send(" j \r")
+            expect("No matching subjects")
+            snap = json.loads(subprocess.check_output(
+                [NODE, ROOT / "bin/aeolus", "status"], env=env))
+            assert not snap["inbox"]
+            assert snap["exchanges"][-1]["text"] == "Core\nTerminal"
         send('iReview "~/project A"\r')
         if quota_wait:
             expect("Waiting for architect quota")
@@ -212,6 +224,22 @@ dest.write_bytes(sys.stdin.buffer.read())
             assert ui.wait(timeout=4) == 0
             return
         expect("fixture-result")
+        send(" n")
+        expect("Unread", "fixture-result")
+        snap = json.loads(subprocess.check_output(
+            [NODE, ROOT / "bin/aeolus", "status"], env=env))
+        assert len(snap["inbox"]) == 1
+        send("\r")
+        expect("Directory")
+        for _ in range(30):
+            snap = json.loads(subprocess.check_output(
+                [NODE, ROOT / "bin/aeolus", "status"], env=env))
+            if not snap["inbox"]:
+                break
+            time.sleep(0.05)
+        assert not snap["inbox"]
+        send("\x1b")
+        time.sleep(0.2)
         send("\x0b\r")
         expect("Directory")
         if codex:
@@ -276,6 +304,88 @@ dest.write_bytes(sys.stdin.buffer.read())
         expect("draft-only")
         send("yy")
         expect(f"\x1b]52;c;{reply}\x07")
+        if not codex and not handoff:
+            subject = snap["subjects"][0]["id"]
+            draft = state / "drafts" / f"draft-{subject}.json"
+            assert draft.exists()
+            send("pH f")
+            expect("Console")
+
+            def status(ready):
+                deadline = time.monotonic() + 10
+                output = bytearray()
+                while True:
+                    # Keep reading the PTY while polling durable state. A full
+                    # output buffer otherwise stops the terminal reading keys.
+                    if select.select([master], [], [], 0.05)[0]:
+                        output.extend(os.read(master, 65536))
+                    with socket.socket(socket.AF_UNIX) as client:
+                        client.settimeout(4)
+                        client.connect(env["AEOLUS_SOCKET"])
+                        client.sendall(b"GET /v1/snapshot HTTP/1.0\r\n\r\n")
+                        with client.makefile("rb") as body:
+                            current = json.loads(body.read().split(b"\r\n\r\n", 1)[1])
+                    if ready(current):
+                        return current
+                    assert time.monotonic() < deadline, (
+                        current["exchanges"][-1], ANSI.sub(b"", output)[-500:])
+
+            def ask(text):
+                before = status(lambda _: True)["exchanges"][-1]["id"]
+                send("\x0b\x0ai" + text + "\r")
+                return status(lambda s: s["exchanges"][-1]["id"] != before
+                              and s["exchanges"][-1]["text"] == text
+                              and s["exchanges"][-1]["status"] == "done")
+
+            def decision(text, key, workspace=False):
+                pending = ask(text)
+                notice = pending["inbox"][-1]
+                if workspace:
+                    assert notice["kind"] == "question"
+                    assert notice["form"]["choices"] == [str(project)]
+                    assert pending["exchanges"][-1]["clarify"] == "project"
+                else:
+                    assert notice["kind"] == "confirmation"
+                # Allow the pending event to reach the terminal before
+                # selecting the newest item, including after an unread reply.
+                time.sleep(0.4)
+                send(" n")
+                expect("Inbox")
+                send("j" * len(pending["inbox"]) + "\r")
+                expect("N decline" if workspace else "Y approve")
+                send(key)
+                expect("Response accepted")
+
+            # A path the router did not classify must offer the existing
+            # workspace, including when its name contains a space.
+            message = "Inspect /tmp/trace.log"
+            count = len(status(lambda _: True)["runs"])
+            decision(message, "N", workspace=True)
+            declined = status(lambda s: not any(n["kind"] == "question" for n in s["inbox"]))
+            assert len(declined["runs"]) == count
+            decision(message, "\r", workspace=True)
+            completed = status(lambda s: len(s["runs"]) > count
+                               and s["runs"][-1]["status"] == "completed")
+            assert len(completed["runs"]) == count + 1
+            assert completed["runs"][-1]["subject"] == subject
+            assert completed["runs"][-1]["text"] == message
+            assert completed["exchanges"][-1]["kind"] == "dispatch"
+
+            renamed = ask("Rename Inspect project to Compiler review")
+            assert renamed["subjects"][0]["title"] == "Compiler review"
+            assert renamed["subjects"][0]["id"] == subject
+            decision("Detach Compiler review", "Y")
+            status(lambda s: not s["subjects"])
+            assert draft.exists()
+            decision("Restore Compiler review", "Y")
+            status(lambda s: s["subjects"] and s["subjects"][0]["id"] == subject)
+            assert draft.exists()
+            decision("Delete Compiler review", "N")
+            assert len(status(lambda s: not any(n["kind"] == "confirmation"
+                       for n in s["inbox"]))["subjects"]) == 1
+            decision("Delete Compiler review", "Y")
+            status(lambda s: not s["subjects"] and not s["runs"])
+            assert not draft.exists()
         send("\x03")
         assert ui.wait(timeout=4) == 0
     finally:

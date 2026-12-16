@@ -11,6 +11,27 @@ export function probe(
   receive: (event: any) => string | Quota | undefined,
   signal?: AbortSignal,
 ): Promise<Quota> {
+  return query<Quota>(
+    cfg,
+    adapter,
+    args,
+    timeout,
+    initial,
+    receive,
+    signal,
+  ).then((value) => value ?? unknown());
+}
+
+export function query<T extends object>(
+  cfg: Config,
+  adapter: string,
+  args: string[],
+  timeout: number,
+  initial: string,
+  receive: (event: any) => string | T | undefined,
+  signal?: AbortSignal,
+): Promise<T | undefined> {
+  if (signal?.aborted) return Promise.resolve(undefined);
   return new Promise((resolve) => {
     const env = { ...process.env };
     for (const name of cfg.models?.secretNames ?? []) delete env[name];
@@ -22,8 +43,8 @@ export function probe(
     });
     let raw = "",
       settled = false;
-    const timer = setTimeout(() => finish(unknown()), timeout);
-    function finish(value: Quota) {
+    const timer = setTimeout(() => finish(undefined), timeout);
+    function finish(value: T | undefined) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -35,7 +56,7 @@ export function probe(
         } catch {}
       resolve(value);
     }
-    const unavailable = () => finish(unknown());
+    const unavailable = () => finish(undefined);
     signal?.addEventListener("abort", unavailable, { once: true });
     child.on("error", unavailable).on("close", unavailable);
     child.stdin.on("error", unavailable);

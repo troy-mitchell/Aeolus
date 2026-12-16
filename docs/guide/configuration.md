@@ -9,9 +9,10 @@ Install one or both native CLIs and authenticate each one you enable.
 | Continue an existing subject directly | The architect CLI associated with that subject |
 | Delegate work to Pi or a command | An executor alias and [delegation rules](delegation.md) |
 
-The development build supports a Chat Completions endpoint or a
-[sandboxed local CLI](#use-a-local-cli-for-fast-inference). The released
-v0.1.1 build supports the endpoint only.
+The console supports a Chat Completions endpoint or a
+[sandboxed local CLI](#use-a-local-cli-for-fast-inference).
+Use [agent profiles](profiles.md) beside `config.json` to separate
+console preferences from shared project instructions, skills and MCP servers.
 
 ## Configure the architect
 
@@ -217,6 +218,23 @@ your account with mode `0700`.
 Configured model services, the architect CLI, and delegated commands can
 receive task content. Review the [trust boundary](../ARCHITECTURE.md#trust-boundary)
 before working with sensitive projects.
+
+### Local subject retrieval
+
+Topic search runs on the CPU using a table installed with the daemon
+dependencies (about 87 MiB on disk). It needs no API key or additional
+model configuration. The first lookup after a restart can take longer
+while the daemon rebuilds its index from the local subject transcripts.
+
+The configured fast provider may receive titles, project labels you
+mentioned and a few relevant terms of matching subjects. This
+includes direct project conversations and the visible excerpts of
+conversations you explicitly adopted. Treat those terms as potentially
+sensitive. Retrieval does not send full transcripts or inspect other
+client sessions. Detach a subject to exclude it from future searches.
+Clearing or compacting the console history does not remove subject data.
+See [subject retrieval](../specs/13-subject-retrieval.md)
+and [deletion scope](terminal.md#delete-a-conversation).
 
 ## Automatic quota handoff
 

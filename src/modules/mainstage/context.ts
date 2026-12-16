@@ -1,19 +1,12 @@
 import { summaryLimit } from "../../contracts/architect.ts";
 import type { Store } from "../../core/db.ts";
 import type { ModelSettings } from "../../core/models.ts";
-import { infer, overhead, nativeFraming } from "./inference.ts";
+import type { ConsoleProfile } from "../profiles/index.ts";
+import { estimate, infer, overhead, nativeFraming } from "./inference.ts";
 import type { ModelService } from "../models/index.ts";
 import type { Exchange } from "./types.ts";
 
-// Local estimates include tool declarations and framing. Never bill these.
-export function estimate(text: string) {
-  let ascii = 0,
-    wide = 0;
-  for (const c of text)
-    if (c.codePointAt(0)! < 128) ascii++;
-    else wide++;
-  return Math.ceil(ascii / 3 + wide * 1.25);
-}
+export { estimate } from "./inference.ts";
 type Summary = {
   version: number;
   through: number;
@@ -21,6 +14,25 @@ type Summary = {
   summary: string;
 };
 type Row = { seq: number; line: string; event: boolean; done: boolean };
+
+// Consult only the selected subject's last visible reply as it stood
+// before the user sent this turn. Raw report text stays local.
+export function precedingReply(db: Store, subject: string, exchange: string) {
+  const row = db.db
+    .prepare(
+      `SELECT substr(json_extract(e.body,'$.text'),1,32768) AS reply
+      FROM entries e LEFT JOIN runs r ON r.id=json_extract(e.body,'$.run')
+      WHERE json_extract(e.body,'$.subject')=?
+        AND json_extract(e.body,'$.role')='Architect'
+        AND json_extract(r.body,'$.parent') IS NULL
+        AND e.rowid < (SELECT rowid FROM entries WHERE json_extract(body,'$.subject')='main'
+          AND json_extract(body,'$.run')=? AND json_extract(body,'$.role')='You'
+          ORDER BY rowid DESC LIMIT 1)
+      ORDER BY e.rowid DESC LIMIT 1`,
+    )
+    .get(subject, exchange);
+  return String(row?.reply ?? "");
+}
 
 export class History {
   db: Store;
@@ -39,23 +51,40 @@ export class History {
       .get() as Summary;
   }
   snapshot(x: Exchange, previous: Exchange[], start: Summary) {
+    const turns = new Map(previous.map((p) => [p.id, p]));
     const rows: Row[] = previous
       .filter((p) => p.seq > start.through && p.seq < x.seq)
-      .map(({ seq, text, answer, status, kind, subject, run }) => ({
-        seq,
-        event: false,
-        done: status === "done",
-        // Local status tables, dispatch receipts and clarification menus stay in the UI.
-        line: JSON.stringify({
+      .map((p) => {
+        const { id, seq, text, answer, status, kind, subject, run, sources } =
+          p;
+        const question = p.respondingTo ? turns.get(p.respondingTo) : undefined;
+        // Keep local workspace selections out of concurrent inference and
+        // later compaction, including before the selection has settled.
+        const local =
+          p.respondingTo &&
+          (!question ||
+            question.clarify === "project" ||
+            question.clarify === "subject");
+        return {
           seq,
-          text,
-          answer: kind === "direct" ? answer : undefined,
-          status,
-          kind,
-          subject,
-          run,
-        }),
-      }));
+          event: false,
+          done: status === "done",
+          line: JSON.stringify({
+            seq,
+            text: local ? undefined : text,
+            answer: kind === "direct" ? answer : undefined,
+            status,
+            kind,
+            subject,
+            run,
+            // Link to the original request without repeating its contents.
+            requestTurn:
+              kind === "dispatch" && sources?.length && sources[0] !== id
+                ? turns.get(sources[0])?.seq
+                : undefined,
+          }),
+        };
+      });
     // Events have an independent high-water mark: a late result can belong to
     // a run whose dispatch was already included in an older summary.
     // SQLite length() stops at an embedded NUL, so exclude such text explicitly.
@@ -71,7 +100,9 @@ export class History {
            THEN json_extract(e.body,'$.text')
            ELSE NULL END result
       FROM entries e JOIN runs r ON r.id=json_extract(e.body,'$.run')
+      LEFT JOIN subjects s ON s.id=json_extract(r.body,'$.subject')
       WHERE e.rowid>? AND json_extract(e.body,'$.subject')='main'
+        AND json_extract(s.body,'$.detached') IS NOT 1
         AND json_type(e.body,'$.routing') IS NOT 'null' ORDER BY e.rowid`,
       )
       .all(summaryLimit, summaryLimit, start.eventThrough)) {
@@ -88,14 +119,31 @@ export class History {
     model: ModelSettings,
     x: Exchange,
     previous: Exchange[],
-    hints: string,
+    hints: string | ((room: number) => Promise<string>),
+    adoption = false,
+    profile?: ConsoleProfile,
   ) {
-    const fixed = overhead(model) + estimate(x.text) + estimate(hints);
-    const budget = model.contextWindow - model.maxTokens;
-    if (fixed > budget)
-      throw Error("Input exceeds the fast model context. Split the message.");
+    // Snapshot events before a cold local lookup yields to another exchange.
     let state = this.current();
     const snapshot = this.snapshot(x, previous, state);
+    const frame = overhead(model, adoption, profile) + estimate(x.text);
+    const budget = model.contextWindow - model.maxTokens;
+    if (typeof hints === "function") {
+      const pending = snapshot.findIndex((row) => !row.done);
+      const tail =
+        pending === -1
+          ? 0
+          : snapshot
+              .slice(pending)
+              .reduce((n, r) => n + estimate(r.line) + 1, 0);
+      const summary = state.summary
+        ? estimate(JSON.stringify({ summary: state.summary })) + 1
+        : 0;
+      hints = await hints(budget - frame - summary - tail);
+    }
+    const fixed = frame + estimate(hints);
+    if (fixed > budget)
+      throw Error("Input exceeds the fast model context. Split the message.");
     for (;;) {
       const rows = snapshot.filter(
         (r) => r.seq > (r.event ? state.eventThrough : state.through),
@@ -106,7 +154,7 @@ export class History {
       const history = [summary, ...rows.map((r) => r.line), hints]
         .filter(Boolean)
         .join("\n");
-      const used = overhead(model) + estimate(x.text) + estimate(history);
+      const used = frame + estimate(history);
       if (used < model.threshold || !rows.length) {
         if (used > budget)
           throw Error("Insufficient context. Split the message.");
@@ -194,7 +242,11 @@ export class History {
           state.through,
           state.eventThrough,
         );
-      if (update.changes) this.db.event("mainstage.compacted", String(through));
+      // Deletion can invalidate the snapshot while inference is in flight.
+      // Never retry that snapshot against a newer generation.
+      if (!update.changes)
+        throw Error("Console history changed during compaction. Try again.");
+      this.db.event("mainstage.compacted", String(through));
     });
   }
 }

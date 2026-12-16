@@ -117,17 +117,18 @@ export function daemonServices(cfg: Config): Service[] {
       ),
       define(
         "mainstage",
-        ["dispatcher", "storage", "models"],
-        async ({ dispatcher, storage, models }) => {
+        ["dispatcher", "storage", "models", "architects"],
+        async ({ dispatcher, storage, models, architects }) => {
           const { MainStage } = await import("../modules/mainstage/queue.ts");
           return (dispatcher.stage = new MainStage(
             storage,
             cfg,
             (path, b) => dispatcher.action(path, b, true),
             models,
+            architects,
           ));
         },
-        { optional: true },
+        { optional: true, stop: (stage) => stage.stop() },
       ),
     );
   // Publish the socket only after all configured extensions have had a chance to start.

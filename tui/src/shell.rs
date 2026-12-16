@@ -1,6 +1,7 @@
 mod drafts;
+mod inbox;
 use crate::daemon;
-use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyModifiers as M};
+use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyEventKind, KeyModifiers as M};
 use ratatui_textarea::{CursorMove, TextArea};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -31,6 +32,7 @@ pub struct Draft {
     pub id: String,
     pub(crate) reader: std::cell::RefCell<crate::reader::Reader>,
     pub details: bool,
+    pub(crate) seek: std::cell::RefCell<Option<String>>,
     pub text: TextArea<'static>,
     // Pin the recipient while typing, even when another client answers a question.
     recipient: Option<(String, Value)>,
@@ -49,6 +51,8 @@ pub struct App {
     pub focus: Focus,
     pub pane_move: Option<PaneDirection>,
     pub selected: usize,
+    pub(crate) inbox_target: Option<String>,
+    pub(crate) viewed: std::cell::Cell<Option<String>>,
     pub tree_open: bool,
     pub shortcuts: Option<ShortcutMenu>,
     pub insert_mode: bool,
@@ -59,6 +63,7 @@ pub struct App {
     pub feed_target: Option<String>,
     pub pending_delete: bool,
     pub overlay: String,
+    pub(crate) prompt: Option<inbox::Prompt>,
     pub(crate) recovery: Option<(String, Value, Value)>,
     pub info: String,
     pub(crate) quota: Option<Value>,
@@ -73,6 +78,30 @@ pub fn items(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 impl App {
+    pub fn update_snapshot(&mut self, next: Value) {
+        // Other clients can detach or delete a subject. Drop its in-memory
+        // editors without saving a stale draft or targeting the next tab.
+        let present =
+            |id: &str| id == "main" || items(&next["subjects"]).iter().any(|s| s["id"] == id);
+        let pinned = self.tabs[self.tab].id.clone();
+        let lost = !present(self.current());
+        self.tabs.retain(|d| present(&d.id));
+        self.parked.retain(|id, _| present(id));
+        self.tab = self.tabs.iter().position(|d| d.id == pinned).unwrap_or(0);
+        if lost {
+            self.preview = None;
+            self.tab = 0;
+            self.feed_target = None;
+            self.overlay.clear();
+            self.prompt = None;
+            self.recovery = None;
+            self.shortcuts = None;
+            self.focus(Focus::Read);
+            self.info = "Conversation removed from the subject list".into();
+        }
+        self.data = next;
+        self.selected = self.selected.min(self.tree().len().saturating_sub(1));
+    }
     pub fn draft(&self) -> &Draft {
         self.preview
             .as_ref()
@@ -148,18 +177,12 @@ impl App {
         )
     }
     pub fn group(&self, id: &str) -> usize {
-        match self.active(id).and_then(|r| r["status"].as_str()) {
-            Some("waiting" | "uncertain") => 0,
-            Some(_) => 1,
-            None if items(&self.data["runs"])
-                .iter()
-                .rev()
-                .find(|r| r["subject"] == id && r["parent"].is_null())
-                .is_some_and(|r| r["status"] == "failed") =>
-            {
-                0
-            }
-            None => 2,
+        if self.count(id) > 0 {
+            0
+        } else if self.active(id).is_some() {
+            1
+        } else {
+            2
         }
     }
     pub fn tree(&self) -> Vec<String> {
@@ -168,6 +191,9 @@ impl App {
             .rev()
             .filter_map(|s| s["id"].as_str().map(String::from))
             .collect();
+        if self.count("main") > 0 {
+            ids.insert(0, "main".into());
+        }
         ids.sort_by_key(|id| self.group(id));
         ids
     }
@@ -263,9 +289,27 @@ impl App {
         self.feed_target = None;
         self.focus(Focus::Read)
     }
+    pub(crate) fn addressing(&self) -> bool {
+        self.current() == "main"
+            && self
+                .draft()
+                .recipient
+                .as_ref()
+                .is_some_and(|(path, _)| path.starts_with("inbox/"))
+    }
     fn recipient(&self) -> (String, Value) {
         let id = self.current();
         if id == "main" {
+            if let Some((path, body)) = &self.draft().recipient
+                && self.inbox().iter().any(|i| {
+                    i["subject"] == "main"
+                        && i["kind"] == "question"
+                        && i["questionId"] == body["questionId"]
+                        && *path == format!("inbox/{}/answer", i["id"].as_str().unwrap_or_default())
+                })
+            {
+                return (path.clone(), body.clone());
+            }
             ("mainstage/send".into(), json!({}))
         } else if let Some(r) = self.active(id).filter(|r| r["status"] == "waiting") {
             (
@@ -467,6 +511,15 @@ impl App {
         if k.modifiers.contains(M::CONTROL) && k.code == Char('c') {
             return true;
         }
+        if self.prompt.is_some() {
+            if matches!(k.code, Char('Y' | 'N'))
+                && (k.kind != KeyEventKind::Press || !(k.modifiers - M::SHIFT).is_empty())
+            {
+                return false;
+            }
+            self.prompt_key(k.code);
+            return false;
+        }
         if let Some((id, issue, attempt)) = self.recovery.take() {
             self.overlay.clear();
             if k.code == Char('Y') && !k.modifiers.intersects(M::CONTROL | M::ALT) {
@@ -484,21 +537,8 @@ impl App {
                 return false;
             }
             if self.overlay == "Inbox" {
-                let ids = self.tree();
-                let n = ids.iter().take_while(|id| self.group(id) == 0).count();
-                self.selected = self.selected.min(n.saturating_sub(1));
-                match k.code {
-                    Down | Char('j') => {
-                        self.selected = (self.selected + 1).min(n.saturating_sub(1));
-                        return false;
-                    }
-                    Up | Char('k') => {
-                        self.selected = self.selected.saturating_sub(1);
-                        return false;
-                    }
-                    Enter if n > 0 => self.open(ids[self.selected].clone()),
-                    _ => {}
-                }
+                self.inbox_key(k.code);
+                return false;
             }
             self.overlay.clear();
             return false;
@@ -545,10 +585,7 @@ impl App {
                     self.overlay = "Architect quota".into();
                 }
                 (ShortcutMenu::Root, Char('h')) => self.overlay = "Help".into(),
-                (ShortcutMenu::Root, Char('n')) => {
-                    self.selected = 0;
-                    self.overlay = "Inbox".into()
-                }
+                (ShortcutMenu::Root, Char('n')) => self.show_inbox(),
                 (_, Esc) => {}
                 _ => return false,
             }
@@ -568,13 +605,25 @@ impl App {
         }
         if self.inserting() {
             match k.code {
-                Esc => self.focus(Focus::Input),
+                Esc => {
+                    if self.editor().lines().iter().all(String::is_empty) {
+                        self.draft_mut().recipient = None;
+                    }
+                    self.focus(Focus::Input);
+                }
                 Enter if k.modifiers.is_empty() => self.submit(),
                 Enter => self.edit(|t| t.insert_newline()),
                 _ => self.edit(|t| {
                     t.input(k);
                 }),
             }
+            return false;
+        }
+        if self.focus == Focus::Read
+            && k.code == Enter
+            && let Some(item) = self.question_here()
+        {
+            self.open_notice(&item);
             return false;
         }
         if self.focus == Focus::Read {
@@ -650,7 +699,16 @@ impl App {
             }
             Enter if self.focus == Focus::Tree => {
                 if let Some(id) = self.tree().get(self.selected) {
-                    self.open(id.clone())
+                    if let Some(item) = self
+                        .inbox()
+                        .iter()
+                        .find(|row| row["subject"] == *id)
+                        .cloned()
+                    {
+                        self.open_notice(&item);
+                    } else {
+                        self.open(id.clone());
+                    }
                 }
             }
             Enter if self.current() == "main" => {
@@ -682,4 +740,33 @@ impl App {
         }
         false
     }
+}
+
+#[test]
+fn a_missing_subject_closes_only_its_own_buffers_and_never_retargets_input() {
+    let mut app = App::default();
+    app.open("main".into());
+    app.open("first".into());
+    app.pin();
+    app.open("second".into());
+    app.pin();
+    app.open("parked".into());
+    app.dismiss();
+    app.insert_mode = true;
+    app.update_snapshot(json!({"subjects":[{"id":"second"}]}));
+    assert_eq!(app.current(), "second");
+    assert_eq!(app.tab, 1);
+    assert!(app.parked.is_empty());
+    assert!(app.insert_mode);
+    app.open("third".into());
+    app.insert_mode = true;
+    app.update_snapshot(json!({"subjects":[{"id":"second"}]}));
+    assert_eq!(app.current(), "main");
+    assert!(app.preview.is_none());
+    assert!(!app.insert_mode);
+    assert_eq!(app.tabs.len(), 2);
+    app.open("second".into());
+    app.update_snapshot(json!({"subjects":[]}));
+    assert_eq!(app.current(), "main");
+    assert_eq!(app.tabs.len(), 1);
 }
