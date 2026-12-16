@@ -50,6 +50,13 @@ Refreshing a separate command account with v0.1.4 preserves the built-in
 account's cached record for a later upgrade. This check covers account
 records only. Review captured assignments after changing a policy.
 
+Reasoning effort uses optional configuration and existing schema 7
+records. Old settings and model strings need no conversion. Older
+clients do not support `architect.efforts` or object-valued platform
+models. Finish affected assignments and retain a matching backup before
+changing versions. A pending job that captured different routing rules
+requires review.
+
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the

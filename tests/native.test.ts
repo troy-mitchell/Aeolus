@@ -589,10 +589,11 @@ test("stream executor progress before a long line ends and retain just the tail"
   assert.equal(read(base + ".done").result, "x".repeat(63997) + "end");
 });
 
-function rpc(resume = true) {
+function rpc(resume = true, effort?: string) {
   const s = {
     ...spec(),
     adapter: "codex",
+    effort,
     resume,
     previousUsage: { input_tokens: 10, output_tokens: 20 },
   };
@@ -634,6 +635,29 @@ function rpc(resume = true) {
     notify("turn/completed", { turn: { id: "active", status } });
   return { s, cli, feed, notify, complete, start, sent, events };
 }
+test("architect effort applies on launch and resume, leaving prompts and steering unchanged", () => {
+  for (const resume of [false, true]) {
+    const input = { ...spec(), resume };
+    const previous = architect(input);
+    assert(!previous.args.includes("--effort"));
+    const current = architect({ ...input, effort: "high" });
+    assert.equal(current.args.filter((v) => v === "--effort").length, 1);
+    assert.equal(current.args[current.args.indexOf("--effort") + 1], "high");
+    assert.deepEqual(current.files, previous.files);
+    assert.throws(() => architect({ ...input, effort: "invalid" }), /effort/);
+
+    for (const level of [undefined, "xhigh"]) {
+      const { cli, start, sent } = rpc(resume, level);
+      start();
+      assert(
+        !("effort" in sent.find((m) => m.method.startsWith("thread/")).params),
+      );
+      assert.equal(sent.at(-1).method, "turn/start");
+      assert.equal(sent.at(-1).params.effort, level);
+      assert(!("effort" in JSON.parse(cli.input("more", "extra")).params));
+    }
+  }
+});
 test("Codex scopes steering, final answers and usage to one native turn", () => {
   const { s, cli, start, feed, notify, complete, sent, events } = rpc();
   assert.throws(() => architect({ ...s, session: "--last" }), /thread ID/);

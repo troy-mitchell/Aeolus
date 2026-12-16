@@ -78,15 +78,36 @@ const health = z.strictObject({
 });
 export type HealthPolicy = z.output<typeof health>;
 const logicalModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,127}$/);
-const platform = z.strictObject({
-  executor: z.string().min(1),
-  account: key.optional(),
-  budget: key.optional(),
-  health: health.prefault({}),
-  models: z
-    .record(logicalModel, z.string().min(1))
-    .refine((m) => Object.keys(m).length > 0),
-});
+const nativeId = z.string().min(1);
+const modelSpec = z.union([
+  nativeId,
+  z.strictObject({ id: nativeId, effort: z.string().min(1).optional() }),
+]);
+const platform = z
+  .strictObject({
+    executor: z.string().min(1),
+    account: key.optional(),
+    budget: key.optional(),
+    health: health.prefault({}),
+    models: z
+      .record(logicalModel, modelSpec)
+      .refine((m) => Object.keys(m).length > 0),
+  })
+  .transform((p) => {
+    // Keep the original ID map for health, probes and existing route digests.
+    const models: Record<string, string> = Object.create(null);
+    const efforts: Record<string, string> = Object.create(null);
+    for (const [name, spec] of Object.entries(p.models)) {
+      models[name] = typeof spec === "string" ? spec : spec.id;
+      if (typeof spec !== "string" && spec.effort !== undefined)
+        efforts[name] = spec.effort;
+    }
+    return {
+      ...p,
+      models,
+      ...(Object.keys(efforts).length ? { efforts } : {}),
+    };
+  });
 const priority = z
   .array(key)
   .min(1)
@@ -153,7 +174,8 @@ export function configuration(
     if (check.mode === "script") check.command = resolve(dir, check.command);
     if (check.mode === "inference" && !adapter.probe)
       throw Error("Executor does not support inference checks");
-    for (const id of Object.values(p.models)) adapter.validateModel(id);
+    for (const [name, id] of Object.entries(p.models))
+      adapter.validateModel(id, p.efforts?.[name]);
     if (p.account && !Object.hasOwn(config.accounts, p.account))
       throw Error("Unknown platform account");
     if (p.budget) {

@@ -6,6 +6,7 @@ export type ExecutorTarget = {
   platform: string;
   model: string;
   modelId: string;
+  effort?: string;
   account?: string;
 };
 export type RoutedAssignment = {
@@ -52,7 +53,7 @@ export interface ExecutorModule {
   id: string;
   resumable: boolean;
   workProfile?: boolean;
-  validateModel?(id: string): void;
+  validateModel?(id: string, effort?: string): void;
   validate(options: ExecutorConfig): void;
   fingerprint?(alias: string, home: string, target?: ExecutorTarget): string;
   observe?(file: string): ExecutorObservation | undefined;

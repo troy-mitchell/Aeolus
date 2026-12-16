@@ -21,6 +21,7 @@ export type Config = {
     enabled?: string[];
     autoHandoff?: boolean;
     priorities?: Record<string, Priority>;
+    efforts?: Record<string, string>;
   };
   timeoutMs?: number;
   contextWindow?: number;
@@ -32,6 +33,25 @@ export const configFile = () =>
   resolve(
     process.env.AEOLUS_CONFIG || join(homedir(), ".config/aeolus/config.json"),
   );
+function adapterSettings(
+  settings: unknown,
+  enabled: string[] | undefined,
+  valid: (value: string) => boolean,
+) {
+  return (
+    settings === undefined ||
+    (settings !== null &&
+      typeof settings === "object" &&
+      !Array.isArray(settings) &&
+      Object.entries(settings).every(
+        ([key, value]) =>
+          /^[a-zA-Z0-9_-]+$/.test(key) &&
+          (!enabled || enabled.includes(key)) &&
+          typeof value === "string" &&
+          valid(value),
+      ))
+  );
+}
 export function config(file = configFile()): Config {
   const dir = dirname(file);
   const raw = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
@@ -73,21 +93,22 @@ export function config(file = configFile()): Config {
         new Set(architect.enabled).size !== architect.enabled.length)) ||
     (architect.autoHandoff !== undefined &&
       typeof architect.autoHandoff !== "boolean") ||
-    (architect.priorities !== undefined &&
-      (!architect.priorities ||
-        typeof architect.priorities !== "object" ||
-        Array.isArray(architect.priorities) ||
-        Object.entries(architect.priorities).some(
-          ([key, value]) =>
-            !/^[a-zA-Z0-9_-]+$/.test(key) ||
-            (architect.enabled && !architect.enabled.includes(key)) ||
-            !["high", "medium", "low"].includes(value as string),
-        ))) ||
+    !adapterSettings(architect.priorities, architect.enabled, (value) =>
+      ["high", "medium", "low"].includes(value),
+    ) ||
+    !adapterSettings(architect.efforts, architect.enabled, (value) =>
+      /^[a-z][a-z0-9_-]*$/.test(value),
+    ) ||
     Object.keys(architect).some(
       (k) =>
-        !["adapter", "model", "enabled", "autoHandoff", "priorities"].includes(
-          k,
-        ),
+        ![
+          "adapter",
+          "model",
+          "enabled",
+          "autoHandoff",
+          "priorities",
+          "efforts",
+        ].includes(k),
     )
   )
     throw Error("Invalid architect configuration");

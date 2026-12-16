@@ -58,6 +58,11 @@ adapter on demand. Each worker resolves only the adapter for its attempt.
 - Declare `liveAppend` only when the process can accept further commands on
   the open stream. Declare `resume` only for tools that can reopen a native
   session. The registry rejects unsupported resume requests.
+- Advertise supported reasoning levels in `capabilities.efforts` when the
+  client can request one. Validate configured levels before starting work.
+  Pass `spec.effort` on creation and resume. Claude Code uses `--effort`
+  and Codex uses `turn/start`'s `effort` field. Leave the native option
+  absent when unset. Keep it out of instructions, quota checks and steering.
 - Implement `readQuota(config, signal)` with a bounded, cancellable lookup.
   Return an unknown state when evidence is insufficient. Keep account
   details out of the normalized quota result.

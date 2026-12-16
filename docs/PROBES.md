@@ -161,8 +161,10 @@ For routed delegation, install Git as well. These variants run a local
 account reader and selector in the temporary fixture. The first model
 returns a structured 404. Verify one refusal, a healthy platform, an
 unhealthy model and a reserved fallback distinct from the profile
-default. Inspect the two private histories to ensure only the successful
-session receives the revision. Both variants use loopback responses.
+default. Check the architect's requested reasoning level and Pi's
+provider payload before and after fallback. Inspect the two private
+histories to ensure only the successful session receives the revision
+with its selected level. Both variants use loopback responses.
 
 ```sh
 node probes/delegation.ts claude --routed

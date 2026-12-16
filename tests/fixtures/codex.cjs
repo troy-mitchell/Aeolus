@@ -31,8 +31,13 @@ require("node:readline")
       );
       return reply({ thread: { id: threadId } });
     }
-    if (method === "turn/start") reply({ turn: { id: turnId } });
-    else if (method === "turn/steer" && params.expectedTurnId === turnId)
+    if (method === "turn/start") {
+      fs.appendFileSync(
+        "codex-efforts",
+        JSON.stringify(params.effort ?? null) + "\n",
+      );
+      reply({ turn: { id: turnId } });
+    } else if (method === "turn/steer" && params.expectedTurnId === turnId)
       reply({ turnId });
     else throw Error(method);
     notify("item/completed", {

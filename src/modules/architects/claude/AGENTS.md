@@ -6,6 +6,7 @@ This adapter runs project work with bypassPermissions.
 - Keep session creation distinct from resumption. Ignore events for foreign sessions.
 - Keep project and local settings. Test first writes, compaction and resume. Run `node probes/profiles.ts claude` both with and without `--nested` to distinguish descendant discovery from explicit reads in sibling directories.
 - Inject current policy once and preserve native tools.
+- Request explicit effort with the native launch flag. Leave it out of quota lookups and omit the flag entirely when unset.
 - Correlate follow-up receipts with the submitted command. A final reply alone cannot acknowledge an input.
 - Deduplicate usage and preserve the meaning of partial rate-limit events.
 - Check both directory and session IDs in local history. Treat project slugs as non-unique. List open clients and refuse a selected session while another client holds it. Terminal hints never authorize a resume.

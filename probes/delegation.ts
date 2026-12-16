@@ -27,6 +27,9 @@ assert(
 );
 const live = flag === "--allow-live";
 const routed = flag === "--routed";
+const effort = adapter === "claude" ? "high" : "xhigh";
+const architectEfforts: unknown[] = [];
+const executorEfforts: unknown[] = [];
 const profile = live ? process.env.AEOLUS_PROBE_PI_DIR : undefined;
 if (live) assert(profile, "Specify AEOLUS_PROBE_PI_DIR");
 const nonce = crypto.randomUUID();
@@ -73,6 +76,8 @@ const server = createServer(async (req, res) => {
   const b = JSON.parse(raw);
   if (path === "/v1/chat/completions") {
     assert.equal(req.headers.authorization, "Bearer fixture-key");
+    if (routed)
+      executorEfforts.push([b.model, b.reasoning_effort, b.thinking?.type]);
     if (routed && b.model === "unavailable") {
       assert.equal(refusals++, 0);
       assert.equal(piCalls, 0);
@@ -126,6 +131,10 @@ const server = createServer(async (req, res) => {
     res.end("data: [DONE]\n\n");
     return;
   }
+  if (routed)
+    architectEfforts.push(
+      adapter === "claude" ? b.output_config?.effort : b.reasoning?.effort,
+    );
   architectReply(res, b, raw);
 });
 server.listen(0, "127.0.0.1");
@@ -137,6 +146,8 @@ const url = "http://127.0.0.1:" + addr.port;
 const env: NodeJS.ProcessEnv = {
   PATH: process.env.PATH,
   LANG: "C.UTF-8",
+  // Keep background catalog fetches out of the disposable client process group.
+  GIT_ALLOW_PROTOCOL: "file",
   PI_SKIP_VERSION_CHECK: "1",
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
   ANTHROPIC_API_KEY: "placeholder",
@@ -144,7 +155,7 @@ const env: NodeJS.ProcessEnv = {
 };
 const instance = await setup(
   {
-    architect: { adapter },
+    architect: { adapter, efforts: routed ? { [adapter]: effort } : undefined },
     modules: { mainstage: { enabled: false }, quota: { enabled: false } },
     executors: { worker: { adapter: "pi" } },
   },
@@ -186,6 +197,14 @@ try {
             ).map((id) => ({
               id,
               name: id,
+              ...(routed && {
+                reasoning: true,
+                thinkingLevelMap: { off: null, max: "max" },
+                compat: {
+                  thinkingFormat: "zai",
+                  supportsReasoningEffort: true,
+                },
+              }),
               contextWindow: 128000,
               maxTokens: 4096,
             })),
@@ -260,7 +279,10 @@ console.log(JSON.stringify({ executor, model }));
           platforms: {
             loopback: {
               executor: "worker",
-              models: { code: "unavailable", other: "local" },
+              models: {
+                code: { id: "unavailable", effort: "high" },
+                other: { id: "local", effort: "max" },
+              },
               budget: "day",
               health: { failures: { consecutive: 1 } },
             },
@@ -343,10 +365,16 @@ supports_websockets=false
       assert(second.executorResume);
       if (routed) {
         assert.equal(refusals, 1);
+        assert.deepEqual(architectEfforts, Array(turns).fill(effort));
+        assert.deepEqual(executorEfforts, [
+          ["unavailable", "high", "enabled"],
+          ...Array(piCalls).fill(["local", "max", "enabled"]),
+        ]);
         assert.deepEqual(first.executorDeclines, [
           { platform: "loopback", modelId: "unavailable" },
         ]);
         assert.equal(first.executorTarget.modelId, "local");
+        assert.equal(first.executorTarget.effort, "max");
         assert.equal(first.executorDecision.reason, "fallback model");
         assert.equal(first.executorDecision.reservation, 1);
         assert(first.executorDecision.selected);

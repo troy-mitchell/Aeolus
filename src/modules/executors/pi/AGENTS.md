@@ -5,6 +5,7 @@ per configured executor alias.
 
 - Read the provider and fixed default from the alias settings. Routed tasks
   pin an exact native model and verify Pi resolved it before transport.
+- Pass explicit task effort through Pi's thinking option and check the resolved level before transport. Exercise clamping, fallback and revision without rewriting private settings.
 - Never derive executor credentials, model or context settings from console roles.
 - Leave the user's personal Pi directory and the executor profile unchanged by configuration loading.
 - Read provider evidence from the attempt-local shutdown hook. Never infer a refusal from output text, a lost connection or a partial stream.

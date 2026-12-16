@@ -11,7 +11,8 @@ No account data enters the console or architect prompt.
 
 1. Resolve the assignment's route or `defaultRoute`. For each logical
    model in order, try platforms in route order. Each maps the logical
-   name to an exact native ID on a particular executor alias.
+   name to an exact native ID and optional reasoning effort on a
+   particular executor alias.
 2. Check the platform, that model on the platform, the shared account and
    the applicable budget. A blocked primary platform can activate the
    route's emergency allowance before the next model is considered.
@@ -20,12 +21,19 @@ No account data enters the console or architect prompt.
    transaction or a workspace. Recompute eligibility before committing.
 4. Record the choice, reason, reservation and attempt together. Keep the
    binding through launch. A revision resumes only the matching completed
-   child, on its original platform, executor, model and private profile.
+   child, on its original platform, executor, model, effort and private profile.
    An incompatible configuration requires review.
 5. Wait without a writer claim when no candidate is available. Check the
    request, cancellation and workspace again on wake. Never preempt a
    running process. Never replay a task on uncertain delivery or after
    possible tool effects. Preserve the evidence for review.
+
+Reasoning effort belongs to a platform's logical model entry. A fallback
+uses its own setting. The selector can choose a candidate but cannot
+supply a different effort. Include an explicit effort in the policy
+revision and executor binding. Preserve the previous identities for
+string IDs and entries with no effort. Health and recovery probes stay
+scoped to the platform and native model, independent of task effort.
 
 ## Observations and accounting
 

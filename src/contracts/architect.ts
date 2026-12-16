@@ -24,6 +24,7 @@ export type Spec = {
   trackQuota?: boolean;
   delegation?: boolean;
   model?: string;
+  effort?: string;
   executor?: Launch;
   instructions?: string;
   session: string;
@@ -83,7 +84,11 @@ export interface Invocation {
 
 export interface ArchitectAdapter {
   id: string;
-  capabilities: { liveAppend: boolean; resume: boolean };
+  capabilities: {
+    liveAppend: boolean;
+    resume: boolean;
+    efforts?: readonly string[];
+  };
   sessionKey?(instructions?: string, delegation?: boolean): string;
   instructions?(
     instructions?: string,

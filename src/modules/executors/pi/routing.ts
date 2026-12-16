@@ -23,6 +23,7 @@ type Extension = {
     options: { type: "string"; description: string },
   ): void;
   getFlag(name: string): unknown;
+  getThinkingLevel?(): string;
   on(
     name: string,
     callback: (
@@ -152,6 +153,10 @@ export default function routed(pi: Extension) {
     type: "string",
     description: "Exact provider and model selected by Aeolus",
   });
+  pi.registerFlag("aeolus-effort", {
+    type: "string",
+    description: "Required Pi thinking level for this assignment",
+  });
   pi.registerFlag("aeolus-observation", {
     type: "string",
     description: "Attempt-local service observation",
@@ -170,9 +175,11 @@ export default function routed(pi: Extension) {
   });
   pi.on("before_provider_request", (event, { model }) => {
     // Pi reports thrown handler errors and can continue to the provider.
+    const effort = pi.getFlag("aeolus-effort");
     if (
       !model ||
-      model.provider + "/" + model.id !== pi.getFlag("aeolus-target")
+      model.provider + "/" + model.id !== pi.getFlag("aeolus-target") ||
+      (effort !== undefined && effort !== pi.getThinkingLevel?.())
     )
       process.exit(78);
     requests++;

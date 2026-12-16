@@ -140,6 +140,7 @@ export class Dispatcher {
       "adapter" in b ||
       "architectId" in b ||
       "model" in b ||
+      "effort" in b ||
       "mode" in b ||
       ("cwd" in b && (kind !== "subjects" || key))
     )
@@ -529,6 +530,7 @@ export class Dispatcher {
       delegation,
       previousUsage: s.nativeUsage,
       adapter: s.adapter,
+      effort: r.parent ? undefined : this.cfg.architect.efforts?.[s.adapter],
       model:
         s.model === undefined && s.adapter === this.cfg.architect.adapter
           ? this.cfg.architect.model
