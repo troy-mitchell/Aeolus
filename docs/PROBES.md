@@ -168,6 +168,8 @@ Run `node probes/profiles.ts claude` with Claude Code 2.1.310 and
 The Codex probe checks the native thread after an edit, an unchanged
 turn and removal of the work preferences. Each probe uses
 a disposable home, a synthetic project and loopback model responses.
+Each first requests idle usage with no model calls, startup hooks or
+MCP processes. An unsigned-in client can report unknown availability.
 Check personal and sibling exclusions, shared skills, shared MCP and
 changed preferences on resume. The Claude probe also checks project and
 local hooks and direct writes before and after a nested Read. The Codex

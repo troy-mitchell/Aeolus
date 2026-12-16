@@ -32,9 +32,9 @@ assert(address && typeof address !== "string");
 const url = "http://127.0.0.1:" + address.port;
 const instance = await setup(
   {
-    architect: { adapter },
+    architect: { adapter, enabled: [adapter] },
     timeoutMs: 14000,
-    modules: { quota: { enabled: false }, mainstage: { enabled: false } },
+    modules: { mainstage: { enabled: false } },
   },
   {
     PATH: process.env.PATH,
@@ -84,6 +84,18 @@ env={SERVICE_FILE="${dir}/personal-started"}
     skill(".codex", "personal-other");
     skill("project/.agents", "project-example");
   } else {
+    put(
+      ".claude.json",
+      JSON.stringify({
+        mcpServers: {
+          personal: {
+            command: process.execPath,
+            args: [join(dir, "service.mjs")],
+            env: { SERVICE_FILE: join(dir, "personal-started") },
+          },
+        },
+      }),
+    );
     put(".claude/CLAUDE.md", "Personal preference.");
     put(".claude/settings.json", hook("personal-hook"));
     put("project/.claude/settings.json", hook("project-hook"));
@@ -111,6 +123,19 @@ env={SERVICE_FILE="${dir}/personal-started"}
       write,
     );
   }
+  const quota = await api("quota");
+  assert(Object.hasOwn(quota, adapter));
+  assert.equal(requests.length, 0);
+  for (const marker of [
+    "project-hook",
+    "personal-hook",
+    "personal-started",
+    "manuals-started",
+  ])
+    assert(
+      !existsSync(join(dir, marker)),
+      "Unexpected idle resource " + marker,
+    );
   const first = await follow("Check the project.");
   const done = await until(
     (s) =>
@@ -134,7 +159,6 @@ env={SERVICE_FILE="${dir}/personal-started"}
     );
   } else {
     assert.equal(requests.length, 1);
-    assert(!existsSync(join(dir, "personal-started")));
     assert(
       readFileSync(join(dir, ".codex/config.toml"), "utf8").includes(
         "Personal preference.",
@@ -146,6 +170,7 @@ env={SERVICE_FILE="${dir}/personal-started"}
     "Shared work server did not start.",
   );
   assert(!existsSync(join(dir, "personal-hook")));
+  assert(!existsSync(join(dir, "personal-started")));
   for (const marker of [
     "Root project preference.",
     "Work preference one.",

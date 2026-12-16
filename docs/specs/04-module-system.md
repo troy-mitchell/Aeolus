@@ -108,6 +108,10 @@ a Read first. Compaction resets this evidence and worker completion removes
 it. An interrupted worker's hashes follow subject cleanup. This check
 supplements native file discovery and does not mediate shell commands.
 
+An idle Claude quota request uses a control-only client in safe and
+restricted mode with no tools, slash commands, MCP registrations or
+session persistence. A usage check must not trigger personal startup hooks.
+
 ## Codex CLI
 
 The `codex` adapter uses `codex app-server` over stdio. It opens or resumes
