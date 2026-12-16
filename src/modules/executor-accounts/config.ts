@@ -18,9 +18,18 @@ export const duration = z
   )
   .pipe(z.number().max(86400000 * 30));
 
-export const account = z.strictObject({
-  command,
+const schedule = {
   refresh: duration.prefault("10m"),
   timeout: duration.pipe(z.number().max(60000)).prefault("10s"),
+};
+const copilot = z.strictObject({
+  provider: z.literal("github-copilot"),
+  credential: key,
+  billing: z.enum(["ai-credits", "premium-requests"]).optional(),
+  ...schedule,
 });
+const script = z.strictObject({ command, ...schedule });
+export const account = z.union([script, copilot]);
+export type CopilotConfig = z.output<typeof copilot>;
+export type CommandConfig = z.output<typeof script>;
 export type AccountConfig = z.output<typeof account>;

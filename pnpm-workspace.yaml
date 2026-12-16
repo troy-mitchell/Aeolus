@@ -5,4 +5,5 @@ minimumReleaseAgeExclude:
   - '@earendil-works/pi-telemetry@1.10.0'
 
 allowBuilds:
+  koffi: false
   protobufjs: false

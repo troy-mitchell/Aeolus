@@ -45,7 +45,7 @@ export class Accounts {
     this.configs = configs;
     this.observe = observe;
     for (const [id, config] of Object.entries(configs)) {
-      const source = digest(sourceIdentity(config));
+      const source = digest(sourceIdentity(config, dir));
       const saved = readState<RecordState>(db, "account:" + id);
       this.cache.set(
         id,
@@ -111,11 +111,16 @@ export class Accounts {
     await Promise.all(Array.from(this.cache.keys(), (id) => this.refresh(id)));
   }
   refresh(id: string): Promise<void> {
-    const state = this.cache.get(id);
+    let state = this.cache.get(id);
     if (!state || this.stopSignal.signal.aborted) return Promise.resolve();
     const current = this.pending.get(id);
     if (current) return current;
     const config = this.configs[id];
+    const source = digest(sourceIdentity(config, this.dir));
+    if (source !== state.source) {
+      state = { source, items: [], failures: 0, next: 0 };
+      this.cache.set(id, state);
+    }
     const attemptedAt = Date.now();
     const query = async () => {
       let next: RecordState;
@@ -126,6 +131,8 @@ export class Accounts {
           id,
           this.stopSignal.signal,
         );
+        if (source !== digest(sourceIdentity(config, this.dir)))
+          throw Error("Account credentials changed during refresh");
         const at = Date.now();
         const resets = items.flatMap((i) =>
           i.resetAt && fresh(i, at) ? [Date.parse(i.resetAt)] : [],

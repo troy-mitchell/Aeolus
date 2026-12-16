@@ -161,7 +161,11 @@ skills and MCP servers. Client-specific filtering removes personal tool
 registrations from new launches. It does not erase history, block explicit
 file reads or override managed policy. Repository hooks can execute code.
 
-Treat [executor account readers, selectors and health checks](guide/executor-routing.md)
+Built-in executor account readers receive only their configured credential.
+The Copilot reader passes it through a private pipe to a temporary SDK
+process. Access to the user's own files remains within the trust boundary.
+
+Treat [custom account readers, selectors and health checks](guide/executor-routing.md)
 as trusted local programs. They run with the daemon user's permissions.
 The daemon validates their replies and omits project text and credentials
 from the requests. Programs can still read local files and contact services.

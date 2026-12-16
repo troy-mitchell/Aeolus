@@ -32,5 +32,8 @@
   },
   "bin": {
     "aeolus": "./bin/aeolus"
+  },
+  "optionalDependencies": {
+    "@microsoft/copilot-sdk": "2.0.13"
   }
 }

@@ -130,7 +130,7 @@ export function configuration(
     );
   const config = result.data;
   for (const account of Object.values(config.accounts)) {
-    account.command = resolve(dir, account.command);
+    if ("command" in account) account.command = resolve(dir, account.command);
   }
   const used = new Set<string>();
   for (const rule of Object.values(config.budgets)) {

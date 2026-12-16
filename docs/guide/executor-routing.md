@@ -7,7 +7,76 @@ Restart the daemon after changing account settings.
 
 ## Read an account
 
-Add one entry per account. A single script can report several subscription
+Use one account per shared allowance, even across models. An account
+supplies observations for display and optional budgets. Adding one starts
+periodic checks when delegation is enabled. It does not switch executors
+or override the provider's spending settings.
+
+### Private credentials
+
+Built-in readers accept a credential name. Put the token alone on one line
+in `credentials/NAME.token` beside `config.json`, outside the project.
+For example, `credential: personal` resolves to
+`~/.config/aeolus/credentials/personal.token` with the default configuration.
+The daemon user must own both the directory (0700) and the regular file
+(0600 or 0400). Symlinks are rejected. Keep tokens out of YAML, command
+arguments and logs. Replacing a token invalidates its cached observation
+on the next check or restart. Use a new account ID for a different payer.
+
+### GitHub Copilot
+
+For [execution through Pi](delegation.md#use-pi-coding-agent), register a
+Pi alias such as `pi-copilot`. Sign into the private alias from a terminal.
+
+```sh
+agent="${AEOLUS_HOME:-$HOME/.local/state/aeolus}/executors/pi/pi-copilot"
+mkdir -p -m 700 "$agent"
+pi --agent-dir "$agent" auth login github-copilot
+pi --agent-dir "$agent" auth check --provider github-copilot --no-refresh
+pi --agent-dir "$agent" --list-models
+```
+
+For GitHub.com, press Enter at the GitHub Enterprise domain prompt. On
+a machine without a browser, append `--no-browser` to the login command.
+Open the verification URL printed by Pi on another device and enter the
+one-time code there.
+
+Set `defaultProvider` to `github-copilot` in that alias's `settings.json`.
+Map one or more supported model IDs under the platform. A fixed assignment
+also needs `defaultModel`. Pi owns its login and session history.
+
+For **account usage**, use a [supported GitHub token](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+for the same payer, such as a personal fine-grained token with Copilot
+Requests permission. The reader never extracts tokens from Pi. If you
+already authenticate Pi with a compatible API key, Pi can reference
+the same private file through its [credential command](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/providers.md#load-an-api-key-from-a-command).
+Do not overwrite an existing OAuth login.
+
+```yaml
+accounts:
+  coding:
+    provider: github-copilot
+    credential: personal
+    billing: ai-credits
+```
+
+Use `billing: ai-credits` for AI credits or `billing: premium-requests`
+for a request plan. The chosen value is also the budget item ID. Omit
+`billing` to keep the raw `premium` counter in provider units. Confirm the
+unit with the payer before setting a reservation. Overage permission adds
+no capacity to the included amount. Chat and completion windows are
+independent. An unlimited item is for display only.
+
+The optional Microsoft Copilot SDK ships with its native runtime on
+supported platforms. Only a configured reader starts a short-lived helper
+and calls [account.getQuota](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing).
+It creates no agent session and sends no prompt. Without the SDK,
+a usable token or a valid snapshot this account is unavailable. Other
+readers and Pi execution remain independent.
+
+### Local command
+
+A single script can report several subscription
 windows, balances and other counters. An account can stand alone for
 display. Put this example in `delegation.yaml`.
 

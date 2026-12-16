@@ -30,7 +30,12 @@ No account data enters the console or architect prompt.
 ## Observations and accounting
 
 Account readers validate observations before they enter the routing cache.
-A trusted local program supplies versioned JSON with named items. Keep
+Choose exactly one source per account. A trusted local command supplies
+versioned JSON. A built-in reader has a provider and a private credential
+reference. Changes in source identity invalidate cached observations.
+A Copilot reader asks the SDK for account quota in a fresh process.
+Preserve the configured unit. Exclude paid overages and unlimited
+counters from finite allowances. A missing reset blocks distribution. Keep
 each item's unit, remaining amount, optional total and reset independent.
 Several platforms can share one account observation and its reservations.
 Store only validated values and timestamps. Coalesce refreshes, bound

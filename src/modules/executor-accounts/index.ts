@@ -1,12 +1,17 @@
 import { readCommand } from "./command.ts";
 import type { AccountConfig } from "./config.ts";
+import { credential, revision } from "./credential.ts";
+import { readCopilot } from "./copilot/index.ts";
+import { builtinItems, type Item } from "./items.ts";
 
-export type { Item } from "./command.ts";
+export type { Item } from "./items.ts";
 export type { AccountConfig };
 
 // Preserve the legacy path identity independently of scheduling changes.
-export function sourceIdentity(config: AccountConfig) {
-  return config.command;
+export function sourceIdentity(config: AccountConfig, dir: string) {
+  if ("command" in config) return config.command;
+  const { refresh, timeout, ...source } = config;
+  return [source, revision(dir, source.credential)];
 }
 
 export async function readAccount(
@@ -14,6 +19,10 @@ export async function readAccount(
   dir: string,
   account: string,
   signal: AbortSignal,
-) {
-  return readCommand(config, dir, account, signal);
+): Promise<Item[]> {
+  signal.throwIfAborted();
+  if ("command" in config) return readCommand(config, dir, account, signal);
+  const token = credential(dir, config.credential);
+  const items = await readCopilot(config, token, signal);
+  return builtinItems.parse(items);
 }

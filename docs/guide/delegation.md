@@ -10,7 +10,8 @@ architect supplies the task and reviews the resulting report.
 > you trust to run with your account's permissions.
 
 Use [executor accounts](executor-routing.md) to collect independent usage
-from a local program.
+from a built-in reader or a trusted local program. See the
+[Copilot setup](executor-routing.md#github-copilot) for a private Pi login.
 
 ## Use Pi Coding Agent
 
