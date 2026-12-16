@@ -4,7 +4,7 @@ Translate Claude Code's streaming session, control and usage events.
 This adapter runs project work with bypassPermissions.
 
 - Keep session creation distinct from resumption. Ignore events for foreign sessions.
-- Keep project and local settings. Verify nested rule checks on the first write, compaction and resume with `node probes/profiles.ts`.
+- Keep project and local settings. Test first writes, compaction and resume. Run `node probes/profiles.ts claude` both with and without `--nested` to distinguish descendant discovery from explicit reads in sibling directories.
 - Inject current policy once and preserve native tools.
 - Correlate follow-up receipts with the submitted command. A final reply alone cannot acknowledge an input.
 - Deduplicate usage and preserve the meaning of partial rate-limit events.

@@ -1,7 +1,7 @@
 // Real client, disposable files and loopback responses. No native login.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { profileFixture } from "./profile-fixture.ts";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -10,6 +10,8 @@ import { reply } from "./replies.ts";
 
 const adapter = process.argv[2] ?? "claude";
 assert(adapter === "claude" || adapter === "codex");
+const nested = process.argv[3] === "--nested";
+assert(process.argv.length <= 3 || (nested && process.argv.length === 4));
 const requests: string[] = [];
 const actions: { name: string; args: object; native: true }[] = [];
 const server = createServer(async (req, res) => {
@@ -57,6 +59,12 @@ try {
   unlinkSync(join(dir, "claude"));
   const { put, skill } = profileFixture(dir);
   const target = join(cwd, "src/lib/new.txt");
+  const start = nested ? join(cwd, "child") : cwd;
+  if (nested) {
+    // Make the fixture a valid Git root for workspace admission.
+    for (const part of ["objects", "refs"]) mkdirSync(join(cwd, ".git", part));
+    put("project/child/AGENTS.md", "Nested project preference.");
+  }
   if (adapter === "codex") {
     put(
       ".codex/config.toml",
@@ -98,7 +106,12 @@ env={SERVICE_FILE="${dir}/personal-started"}
     );
     put(".claude/CLAUDE.md", "Personal preference.");
     put(".claude/settings.json", hook("personal-hook"));
-    put("project/.claude/settings.json", hook("project-hook"));
+    put(
+      nested
+        ? "project/child/.claude/settings.json"
+        : "project/.claude/settings.json",
+      hook("project-hook"),
+    );
     put("project/.claude/settings.local.json", hook("local-hook"));
     put("project/CLAUDE.md", "Claude project preference.");
     skill(".claude", "personal-example");
@@ -113,15 +126,14 @@ env={SERVICE_FILE="${dir}/personal-started"}
       args: { file_path: target, content: "Reviewed." },
       native: true,
     } as const;
-    actions.push(
-      write,
-      {
-        name: "Read",
-        args: { file_path: join(cwd, "src/lib/sample.txt") },
-        native: true,
-      },
-      write,
-    );
+    const read = (file: string) => ({
+      name: "Read",
+      args: { file_path: join(cwd, file) },
+      native: true as const,
+    });
+    actions.push(write, read("src/lib/sample.txt"), write);
+    if (nested)
+      actions.push(read("src/AGENTS.md"), read("src/lib/AGENTS.md"), write);
   }
   const quota = await api("quota");
   assert(Object.hasOwn(quota, adapter));
@@ -136,21 +148,26 @@ env={SERVICE_FILE="${dir}/personal-started"}
       !existsSync(join(dir, marker)),
       "Unexpected idle resource " + marker,
     );
-  const first = await follow("Check the project.");
+  const first = await follow("Check the project.", adapter, start);
   const done = await until(
     (s) =>
       s.runs[0] &&
       ["failed", "completed", "uncertain"].includes(s.runs[0].status),
   );
   assert.equal(done.runs[0].status, "completed", done.runs[0].result);
+  if (nested) assert(requests[0].includes("Nested project preference."));
   if (adapter === "claude") {
-    assert.equal(requests.length, 4);
+    assert.equal(requests.length, actions.length + 1);
     assert(requests[0].includes("Claude project preference."));
     assert(!requests[0].includes("Library preference."));
     assert(requests[1].includes("Use Read to review"));
+    if (nested) {
+      assert.equal(requests[3].split("Use Read to review").length, 3);
+    }
+    const reviewed = requests[actions.length - 1];
     assert(
-      requests[2].includes("Library preference.") &&
-        requests[2].includes("Source preference."),
+      reviewed.includes("Library preference.") &&
+        reviewed.includes("Source preference."),
     );
     assert.equal(readFileSync(target, "utf8"), "Reviewed.");
     assert(
@@ -178,6 +195,8 @@ env={SERVICE_FILE="${dir}/personal-started"}
     "project-example",
   ])
     assert(requests[0].includes(marker), "Missing " + marker);
+  unlinkSync(join(dir, "config/work/mcp.json"));
+  unlinkSync(join(dir, "manuals-started"));
   put("config/work/AGENTS.md", "Work preference two.");
   skill("config/work", "additional-example");
   put("project/AGENTS.md", "Replacement preference.");
@@ -187,6 +206,10 @@ env={SERVICE_FILE="${dir}/personal-started"}
   );
   assert.equal(resumed.runs[1].status, "completed", resumed.runs[1].result);
   assert.equal(resumed.runs[0].session, resumed.runs[1].session);
+  assert(
+    !existsSync(join(dir, "manuals-started")),
+    "Removed shared server restarted",
+  );
   const second = requests.at(-1)!;
   for (const marker of [
     "Work preference two.",
@@ -214,6 +237,7 @@ env={SERVICE_FILE="${dir}/personal-started"}
   console.log(
     "PASS",
     adapter,
+    nested ? "subdirectory" : "project root",
     "work and project profiles, shared MCP and resume",
     requests.length,
   );

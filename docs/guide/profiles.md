@@ -103,9 +103,11 @@ Claude reads repository and project-local settings, including skills and
 hooks. The work directory is a local Claude plugin root when it contains
 a skills directory. Use the skill names Claude advertises, which may
 include a plugin prefix. The adapter uses both `CLAUDE.md` and `AGENTS.md`.
-A native read normally picks up nested instructions. A write into a new
-subtree may first require the architect to read its rules. This check
-cannot determine the files modified by arbitrary shell commands.
+A native read normally picks up instructions below the working directory.
+When a task starts in one subdirectory and edits a sibling subtree, the
+architect must explicitly read the sibling's applicable rules before a
+native edit or write. This check cannot determine the files modified by
+arbitrary shell commands.
 
 ### Codex CLI
 

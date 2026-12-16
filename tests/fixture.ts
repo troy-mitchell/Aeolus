@@ -154,19 +154,19 @@ export async function setup(
     async follow(
       text: string,
       adapter = (config as any)?.architect?.adapter ?? "claude",
+      cwd = dir + "/project",
     ) {
       const id = crypto.randomUUID();
       const db = new DatabaseSync(dir + "/state/state.sqlite");
       try {
         db.exec("PRAGMA busy_timeout=3000");
-        const cwd = dir + "/project";
         db.prepare("INSERT INTO subjects VALUES(?,?)").run(
           id,
           JSON.stringify({
             id,
             title: text,
             cwd,
-            key: cwd,
+            key: dir + "/project",
             adapter,
             session: crypto.randomUUID(),
             turns: 0,

@@ -1,7 +1,7 @@
 // This file also runs as a short-lived Claude Code hook. Avoid loading the daemon.
 import { revisions } from "../../profiles/revisions.ts";
 import { appendFileSync, existsSync, readFileSync, unlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WorkProfile } from "../../../contracts/profile.ts";
 
@@ -67,7 +67,6 @@ export function projectSettings(work?: WorkProfile, state?: string) {
   };
 }
 
-// A successful native Read brings the directory's instructions into context.
 // Keep only revision fingerprints. An edit or a new file may precede any Read.
 function guard(
   root: string,
@@ -87,7 +86,14 @@ function guard(
   const rules = revisions(root, cwd, file, files);
   if (!rules.size) return;
   if (event.hook_event_name === "PostToolUse") {
-    appendFileSync(log, [...rules.values()].join("\n") + "\n", { mode: 0o600 });
+    // Claude discovers rules below its working directory. Reading a
+    // sibling file in the same checkout does not load that branch's rules.
+    const read = resolve(cwd, file);
+    const observed = [...rules]
+      .filter(([path]) => path === read || path.startsWith(cwd + sep))
+      .map(([, key]) => key);
+    if (observed.length)
+      appendFileSync(log, observed.join("\n") + "\n", { mode: 0o600 });
     return;
   }
   const loaded = new Set(

@@ -137,6 +137,16 @@ test("the Claude hook checks nested rules on first write, after a change and aft
   check("PostToolUse", "src/deep/CLAUDE.md");
   assert.equal(check("PreToolUse", target), "");
   assert.match(check("PreToolUse", "../tests/example.ts"), /tests\/AGENTS.md/);
+  put(join(root, "tests/unit/AGENTS.md"), "Unit rules");
+  put(join(root, "tests/unit/sample.ts"), "Sample text");
+  check("PostToolUse", "../tests/unit/sample.ts");
+  const sibling = "../tests/unit/example.ts";
+  assert.match(check("PreToolUse", sibling), /tests\/AGENTS.md/);
+  check("PostToolUse", "../tests/AGENTS.md");
+  assert.doesNotMatch(check("PreToolUse", sibling), /tests\/AGENTS.md/);
+  assert.match(check("PreToolUse", sibling), /unit\/AGENTS.md/);
+  check("PostToolUse", join(root, "tests/unit/AGENTS.md"));
+  assert.equal(check("PreToolUse", sibling), "");
   put(join(cwd, "src/AGENTS.md"), "Updated inner rules");
   assert.match(check("PreToolUse", target), /src\/AGENTS.md/);
   check("SessionStart");

@@ -168,12 +168,19 @@ Run `node probes/profiles.ts claude` with Claude Code 2.1.310 and
 The Codex probe checks the native thread after an edit, an unchanged
 turn and removal of the work preferences. Each probe uses
 a disposable home, a synthetic project and loopback model responses.
-Each first requests idle usage with no model calls, startup hooks or
-MCP processes. An unsigned-in client can report unknown availability.
+The initial idle usage check must start no model calls, startup hooks or
+MCP processes. A signed-out client can report unknown availability.
 Check personal and sibling exclusions, shared skills, shared MCP and
 changed preferences on resume. The Claude probe also checks project and
 local hooks and direct writes before and after a nested Read. The Codex
-probe leaves native hook approval to the user.
+probe leaves native hook approval to the user. Both remove the shared
+MCP file and verify the next attempt leaves the old server stopped.
+
+Append `--nested` to each command to start in a subdirectory of a Git
+checkout. Verify the root and subdirectory instructions on the same
+request. The Claude probe attempts a write in a sibling subtree. A
+regular file read there must leave the write blocked until the actual
+instruction files have been read.
 
 ## Native CLI compatibility
 

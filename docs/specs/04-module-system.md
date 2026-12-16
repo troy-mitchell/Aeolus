@@ -103,6 +103,8 @@ above the workspace root, and requests both native instruction formats.
 It rebuilds its system prompt on resume. Strict MCP loading confines MCP
 registrations to the work file and the current internal tool. A native
 Read hook records revision hashes for applicable nested rule files.
+Below the working directory, Claude can load the rules on a regular
+file read. In sibling subtrees, count only a read of the rule itself.
 Before Write, Edit or NotebookEdit, a missing or changed revision requests
 a Read first. Compaction resets this evidence and worker completion removes
 it. An interrupted worker's hashes follow subject cleanup. This check
