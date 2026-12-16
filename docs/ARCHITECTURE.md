@@ -142,6 +142,11 @@ untrusted input. Workspace coordination cannot contain a malicious tool.
 | Claude Code | `--permission-mode bypassPermissions` |
 | Codex CLI | `sandbox: "danger-full-access"` and `approvalPolicy: "never"` |
 
+The [work profile](guide/profiles.md#project-work) supplies common preferences,
+skills and MCP servers. Client-specific filtering removes personal tool
+registrations from new launches. It does not erase history, block explicit
+file reads or override managed policy. Repository hooks can execute code.
+
 Both adapters can execute commands without an approval prompt. The subject
 directory sets the starting location. It does not restrict filesystem access.
 Use an isolated environment when a project should have limited access.

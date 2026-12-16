@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { displayTitle } from "../contracts/work.ts";
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
@@ -37,6 +38,7 @@ type Attempt = {
   packet?: Sessions.Packet;
   generation?: string;
   resume?: boolean;
+  workRevision?: string;
   pid?: number;
   birth?: string;
   started: number;
@@ -440,13 +442,15 @@ export class Dispatcher {
       this.db.put("subjects", s);
       r.generation = a.generation = s.generation;
       a.resume = s.resume;
+      const guidance =
+        client.instructions?.(instructions, delegation, work) ??
+        instructions ??
+        "";
+      // An older binding has no revision even if the user has no work file.
+      a.workRevision = createHash("sha256").update(guidance).digest("hex");
       const budget =
         (this.cfg.contextWindow ?? 64000) * 0.85 -
-        this.sessions.projected(
-          client.instructions?.(instructions, delegation, work) ??
-            instructions ??
-            "",
-        );
+        this.sessions.projected(guidance);
       const prepared = this.sessions.prepare(this.db, s, r, a.id, budget);
       a.packet = prepared.packet;
       a.request = prepared.source;
@@ -459,6 +463,10 @@ export class Dispatcher {
     const spec: Spec = {
       commandId: a.id,
       work,
+      refreshWork: !!(
+        a.resume &&
+        (s.firstResume || s.workRevision !== a.workRevision)
+      ),
       tool:
         evidence || (instructions && r.policy)
           ? {
@@ -657,6 +665,7 @@ export class Dispatcher {
       }
       if (a.generation && confirmed) {
         s.firstResume = undefined;
+        s.workRevision = a.workRevision;
         if (out.nativeSession) r.session = s.session = out.nativeSession;
         s.resume = true;
         s.seed = undefined;

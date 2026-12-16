@@ -15,6 +15,7 @@ export type DelegationTool = {
 };
 export type Spec = {
   work?: WorkProfile;
+  refreshWork?: boolean;
   // Attempt-local prefix available to the detached worker only.
   state?: string;
   tool?: DelegationTool;
@@ -70,6 +71,8 @@ export type Update =
 export interface Invocation {
   bin: string;
   args: string[];
+  // Private launch data sent on file descriptors 3 and up, in order.
+  files?: string[];
   bind?(write: (frame: string) => void, emit: (update: Update) => void): void;
   input(id: string, prompt: string): string;
   read(line: string): Update | undefined;

@@ -112,6 +112,25 @@ The adapter also checks the user message ID before reporting completion.
 An ambiguous delivery requires review. Only final agent messages can
 ask a question. Delegation uses the MCP tool.
 
+When a native user profile has personal resources, Bubblewrap masks
+them in a process-local view. The worker passes filtered TOML and
+replacement files over private descriptors. Login and session files
+retain their native paths. No persistent profile is generated.
+Preserve provider selection, account routing, project trust and hook
+approval state. Never approve a project hook on behalf of the user.
+
+Register work skills with `skills/extraRoots/set` before thread creation
+or resume. Work MCP servers travel in thread configuration alongside
+any internal tool. A resumed thread retains its previous developer
+instructions. On adoption, the first resume of an older binding or a
+change to current guidance, wait for `thread/inject_items` to acknowledge
+the current instructions before
+starting a turn. A rejected update cannot send project input. Track a
+SHA-256 revision of the complete guidance on the attempt and promote it
+only on confirmed input. The optional revision follows each native binding.
+An older binding receives the current guidance once, even with no personal
+preferences. No schema migration is required.
+
 The CLI owns the thread ID. A mismatched resume fails before submission.
 Changed delegation rules rotate the thread at the next run boundary.
 Usage is the change in cumulative thread counters. Context occupancy uses

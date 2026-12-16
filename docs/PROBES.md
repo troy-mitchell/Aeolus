@@ -159,7 +159,10 @@ from the original session. These probes are outside the default test suite.
 
 ## Project profiles
 
-Run `node probes/profiles.ts` with Claude Code 2.1.310. The probe uses
+Run `node probes/profiles.ts claude` with Claude Code 2.1.310 and
+`node probes/profiles.ts codex` with Codex CLI 0.177.3 and Bubblewrap.
+The Codex probe checks the native thread after an edit, an unchanged
+turn and removal of the work preferences. Each probe uses
 a disposable home, a synthetic project and loopback model responses.
 Check personal and sibling exclusions, shared skills, project and local
 hooks, direct writes before and after a nested Read, and a changed

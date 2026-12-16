@@ -45,7 +45,7 @@ Validate profile removal between exchanges and parallel selections.
 
 ## Project profiles
 
-Run `node --test tests/work-profiles.test.ts tests/native.test.ts tests/mcp.test.ts tests/removal.test.ts`.
+Run `node --test tests/work-profiles.test.ts tests/codex-profiles.test.ts tests/native.test.ts tests/mcp.test.ts tests/removal.test.ts`.
 Check the emitted native arguments, per-attempt cleanup, private work
 resources and unchanged subject input. Exercise the [installed clients](../PROBES.md#project-profiles)
 separately from the fixtures.

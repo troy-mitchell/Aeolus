@@ -17,6 +17,7 @@ function binding(s: Subject): Binding {
     context,
     nativeUsage,
     sessionKey,
+    workRevision,
     seed,
   } = s;
   return {
@@ -32,6 +33,7 @@ function binding(s: Subject): Binding {
     context,
     nativeUsage,
     sessionKey,
+    workRevision,
     seed,
   };
 }
@@ -60,6 +62,7 @@ function assign(s: Subject, b: Binding) {
       context: undefined,
       nativeUsage: undefined,
       sessionKey: undefined,
+      workRevision: undefined,
       seed: undefined,
       model: undefined,
     },

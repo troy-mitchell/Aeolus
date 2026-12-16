@@ -28,6 +28,8 @@ export type Binding = {
   resume: boolean;
   turns: number;
   sessionKey?: string;
+  // Fingerprint of the full guidance last confirmed on this binding.
+  workRevision?: string;
   nativeUsage?: Record<string, number>;
   context?: number;
   seed?: string;

@@ -85,3 +85,27 @@ Existing installations should move the desired personal instructions,
 skills and server definitions into the work profile. Personal client
 files stay untouched. New launches and resumes rebuild current guidance.
 Earlier messages remain in native session history.
+
+### Codex CLI
+
+Install Bubblewrap at `/usr/bin/bwrap` and enable Linux user namespaces.
+Codex runs with a mount view specific to its process. Personal skills,
+hooks, plugins, rules and instruction files stay outside this view. The
+adapter retains the native account, provider connection, model, project
+trust decisions and writable session storage. A failure to establish the
+view fails the launch. The mount view does not limit project commands.
+
+Codex discovers the work skills alongside repository skills. Review new
+or changed project hooks with `/hooks` in the native client. Codex loads
+its [project instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md)
+through the working directory. For deeper directories, Aeolus instructs
+the architect to check applicable files before editing. Codex controls
+[hook approval](https://learn.chatgpt.com/docs/hooks) and Aeolus cannot
+guarantee a read before every edit.
+
+On adoption, first resume after upgrade or a change to `work/AGENTS.md`,
+the adapter updates the existing thread before sending the next user
+message. Removing the file withdraws the personal preferences.
+Past instructions can remain
+in the history. Changes to delegation policy still follow the separate
+[rotation rules](../specs/06-execution-policy.md#session-rotation).
