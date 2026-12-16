@@ -26,10 +26,18 @@ availability flag. The `architects` array lists enabled adapter IDs. Snapshot
 runs omit the assignment policy. Treat all responses as private because
 they can include project text.
 
+Both quota responses can include `executorAccounts` with observations and
+allowances and `executorPlatforms` with platform and model health. Each
+section appears only when configured. Polling reads the daemon's executor
+cache. A manual refresh queries accounts and never forces a health probe.
+
 A `waiting_quota` run includes `quotaWait.since` and an optional
 `quotaWait.checkAt` in Unix milliseconds. A scheduled check cannot establish
-availability. The UI event cursor is independent of subject work positions
-and native delivery receipts.
+availability. On a delegated child, `quotaWait.selector` can be `pending`
+while a program runs or `paused` until a requested retry. The child's
+`executorTarget` and `executorDecision` describe the admitted choice.
+See [executor routing](14-executor-routing.md). The UI event cursor is
+independent of subject work positions and native delivery receipts.
 
 ## Attention
 

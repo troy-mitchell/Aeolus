@@ -5,6 +5,7 @@ processes. inputs.ts tracks delivery to a specific attempt.
 
 - Resolve the work profile for each native launch. Keep scoped resources out of durable records and release per-attempt files after exit.
 - Serialize writers in overlapping workspaces. Allow unrelated workspaces to progress.
+- Keep executor selection and quota waits outside the writer claim. Commit the selection, reservation and attempt together before launch.
 - Check the current attempt before accepting receipts, completion or cancellation.
 - Keep submitted, acknowledged and uncertain delivery distinct. Never synthesize acknowledgement on disconnect.
 - Consume a pending answer once. Preserve it when validation fails before dispatch.
@@ -15,5 +16,6 @@ processes. inputs.ts tracks delivery to a specific attempt.
 Run `node --test tests/lifecycle.test.ts tests/daemon.test.ts tests/faults.test.ts`.
 Cover launch failure, conflicting writers, late completion, broken input
 channels and restart between sending and acknowledgement.
+For delegated admission also run `node --test tests/executor-*.test.ts`.
 
 See the [related guide](../../docs/specs/01-runtime-and-control.md) and [repository rules](../../AGENTS.md).

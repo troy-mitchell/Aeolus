@@ -83,7 +83,13 @@ export type Run = {
   generation?: string;
   handoffPending?: boolean;
   exhaustedAt?: number;
-  quotaWait?: { since: number; checkAt?: number; workspace?: string };
+  quotaWait?: {
+    since: number;
+    checkAt?: number;
+    workspace?: string;
+    selector?: "pending" | "paused";
+    announced?: true;
+  };
   continuation?: boolean;
   answerId?: string;
   handoff?: {

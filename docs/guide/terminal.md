@@ -271,6 +271,14 @@ While a subject shows `Waiting for quota`, open it and press Enter for
 the next scheduled check. Press `X` to cancel the wait. Aeolus keeps
 drafts unsent until the [wait ends](configuration.md#when-all-architects-are-exhausted).
 
+For a delegated task, `Selecting executor` means a local program is
+choosing a target. `Waiting for executor` means the program requested a
+pause or no target qualifies. Expand the details to see the requested
+route and model, then the admitted platform and actual model. Emergency
+capacity and recovery trials appear separately from any selector note.
+Use [Usage](executor-routing.md#inspect-usage) to check the account
+and platform status.
+
 ## Diagnose a delay
 
 Open a subject, focus the reader with Ctrl+K and press Enter to expand

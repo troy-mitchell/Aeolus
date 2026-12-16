@@ -26,6 +26,8 @@ export type ExecutorDecision = {
   reservation?: number;
   emergency?: boolean;
   trial?: boolean;
+  selected?: boolean;
+  explanation?: string;
 };
 export type Admission = {
   attempt: string;

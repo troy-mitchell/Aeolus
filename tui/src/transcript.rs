@@ -209,6 +209,7 @@ pub fn state(r: &Value) -> &str {
         Some("running") => "Running",
         Some("delegated") => "Delegating",
         Some("waiting") => "Waiting",
+        Some("waiting_quota") if r["quotaWait"]["selector"] == "pending" => "Selecting executor",
         Some("waiting_quota") if r["parent"].is_string() => "Waiting for executor",
         Some("waiting_quota") => "Waiting for quota",
         Some("completed") => "Completed",
@@ -295,9 +296,17 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
         for (index, r) in runs.enumerate() {
             starts.push((lines.len(), Message::Run(index)));
             let role = if let Some(parent) = r["parent"].as_str() {
+                let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
+                    (Some(alias), _) => format!("Executor {alias}"),
+                    (_, route) if route.is_object() => format!(
+                        "Route {} · {}",
+                        route["route"].as_str().unwrap_or("?"),
+                        route["model"].as_str().unwrap_or("?")
+                    ),
+                    _ => "Executor ?".into(),
+                };
                 format!(
-                    "  ↳ Executor {} · {} · parent {:.8}",
-                    r["executor"].as_str().unwrap_or("?"),
+                    "  ↳ {owner} · {} · parent {:.8}",
                     r["category"].as_str().unwrap_or("?"),
                     parent
                 )
@@ -322,20 +331,42 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                 let decision = &r["executorDecision"];
                 let model = target["model"].as_str().unwrap_or("?");
                 let native = target["modelId"].as_str().unwrap_or("?");
-                let reason = decision["reason"].as_str().unwrap_or("bound session");
+                let reason = if decision["emergency"] == true {
+                    "emergency allowance"
+                } else {
+                    decision["reason"].as_str().unwrap_or("bound session")
+                };
+                let trial = if decision["trial"] == true {
+                    " · recovery trial"
+                } else {
+                    ""
+                };
                 lines.push(Line::from(
-                    format!("   {platform} · {model} → {native} · {reason}").fg(CURSOR),
+                    format!("   {platform} · {model} → {native} · {reason}{trial}").fg(CURSOR),
                 ));
+                if decision["selected"] == true {
+                    let note = decision["explanation"]
+                        .as_str()
+                        .map(|s| format!(" · {s}"))
+                        .unwrap_or_default();
+                    lines.push(Line::from(format!("   Local selector{note}").fg(MUTED)));
+                }
             }
             if r["status"] == "waiting_quota" {
                 let check = r["quotaWait"]["checkAt"]
                     .as_u64()
                     .map(|at| {
                         let seconds = at.saturating_sub(now_ms()).div_ceil(1000);
-                        format!("Next quota check in {seconds}s")
+                        if r["quotaWait"]["selector"] == "paused" {
+                            format!("Next selection in {seconds}s")
+                        } else {
+                            format!("Next quota check in {seconds}s")
+                        }
                     })
                     .unwrap_or_else(|| {
-                        if r["parent"].is_string() {
+                        if r["quotaWait"]["selector"] == "pending" {
+                            "Waiting for local selector".into()
+                        } else if r["parent"].is_string() {
                             "Waiting for executor availability".into()
                         } else {
                             "Waiting for fresh quota evidence".into()

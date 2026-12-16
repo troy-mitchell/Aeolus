@@ -30,11 +30,10 @@ and behavior check, not a subscription call.
 
 ## Continuity checks
 
-Run `node --test tests/executor-health.test.ts tests/executor-evidence.test.ts tests/executor-probes.test.ts tests/executor-routing.test.ts` for admission,
-late results, restart and both active recovery modes.
-
-Run `node --test tests/executor-accounts.test.ts tests/executor-budgets.test.ts` for bounded local account
-programs, cache expiry, daemon restart, coalescing and disposal.
+Run `node --test tests/executor-*.test.ts` for bounded local programs,
+allowances, admission, stale decisions, late results, restart and all
+three recovery modes. Check the [native client path](#executor-routing)
+separately.
 
 Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts`
 for native evidence, restart, cursor gaps, repeated transfers and quota recovery.

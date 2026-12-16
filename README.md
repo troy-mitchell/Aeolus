@@ -19,7 +19,8 @@ running when you close the terminal.
   directories in the same Git checkout.
 - **Optional delegation.** The architect can work directly or hand a task
   through MCP to Pi Coding Agent or a configured command, then review
-  the report before continuing.
+  the report before continuing. [Executor routing](docs/guide/executor-routing.md)
+  can choose a platform by model, allowance, health and local policy.
 - **Task continuity.** Enable [priority-based handoff](docs/guide/configuration.md#automatic-quota-handoff)
   to switch at a safe boundary or wait for quota. Each architect resumes
   its own session with the progress it missed.

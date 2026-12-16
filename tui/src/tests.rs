@@ -1489,10 +1489,22 @@ fn delegation_keeps_one_activity_row_and_exposes_child_recovery_and_review() {
     a.data["runs"][1]["status"] = json!("waiting_quota");
     assert!(screen(&a, 140).contains("Waitingforexecutor"));
     assert!(a.request().unwrap_err().contains("Waiting for executor"));
+    a.data["runs"][1]["executor"] = Value::Null;
+    a.data["runs"][1]["executorRoute"] = json!({"route":"development","model":"compact"});
+    assert!(screen(&a, 140).contains("Routedevelopment·compact·code·parentroot"));
+    a.data["runs"][1]["executor"] = json!("worker");
     a.data["runs"][1]["executorTarget"] =
         json!({"platform":"primary","model":"code","modelId":"native-id"});
     a.data["runs"][1]["executorDecision"] = json!({"reason":"fallback model"});
     assert!(screen(&a, 140).contains("primary·code→native-id·fallbackmodel"));
+    a.data["runs"][1]["quotaWait"] = json!({"selector":"pending"});
+    assert!(screen(&a, 140).contains("Selectingexecutor"));
+    a.data["runs"][1]["quotaWait"] = json!({"selector":"paused","checkAt":1});
+    a.data["runs"][1]["executorDecision"] = json!({"reason":"emergency","emergency":true,"trial":true,"selected":true,"explanation":"Least busy"});
+    let selected = screen(&a, 140);
+    assert!(selected.contains("Nextselectionin0s"));
+    assert!(selected.contains("emergencyallowance·recoverytrial"));
+    assert!(selected.contains("Localselector·Leastbusy"));
     a.data["runs"][1]["status"] = json!("completed");
     a.data["runs"][0]["status"] = json!("queued");
     a.data["runs"][0]["review"] = json!("report");

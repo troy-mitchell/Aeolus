@@ -39,6 +39,11 @@ run details with the next check when known. Press `X` in NORMAL mode to
 cancel the run. Use [Usage](../guide/cli.md#inspect-architect-quota) for
 individual availability.
 
+Keep executor waits distinct from architect quota waits. Show the pending
+route, model and retry time in run details. Once admitted, show the native
+target, emergency use and recovery trials even when a local selector
+supplies its own explanation. See [executor routing](14-executor-routing.md).
+
 ## Interaction
 
 Use [the question dialog](../guide/terminal.md#answer-a-question) for

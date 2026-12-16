@@ -78,5 +78,12 @@ budgets, reservations and health. Validate its answer against the same
 policy immediately before dispatch. A bad script cannot silently choose
 another target. Scripts are trusted local code and can access user files.
 
+Persist a selector's requested retry time. Discard outstanding decisions
+on shutdown or cancellation. A changed candidate, account observation,
+load, health state or private binding invalidates the proposal. Only the
+daemon can reserve the allowance and start the task. The
+[selector guide](../guide/executor-routing.md#choose-with-a-local-program)
+describes the request and response formats.
+
 See [integration probes](../PROBES.md#executor-routing) for the client
 capabilities used at this boundary.

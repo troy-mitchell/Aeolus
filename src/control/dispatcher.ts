@@ -224,6 +224,7 @@ export class Dispatcher {
       ["queued", "running", "waiting", "waiting_quota"].includes(r.status)
     ) {
       r.cancel = true;
+      if (r.executorRoute) this.routing?.cancel(r.id);
       if (r.status === "running") {
         this.db.put("runs", r);
         this.db.event("run.cancelling", r.id);

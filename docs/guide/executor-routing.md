@@ -289,3 +289,60 @@ Local launch errors or unsupported responses cannot restore availability.
 Usage shows platform states, blocked models and retry times. A manual
 balance refresh never forces inference. Check the setup with
 [local integration probes](../PROBES.md#executor-routing).
+
+## Choose with a local program
+
+A route can use its own selection policy. Add this under
+`routes.development` to choose from the eligible candidates.
+
+```yaml
+selector:
+  command: ./quota/select
+  timeout: 10s
+```
+
+The shorthand `selector: ./quota/select` uses the default ten-second
+timeout. The [account program rules](#read-an-account) apply. Aeolus
+invokes the program only when it has at least one candidate. It supplies
+one JSON object on stdin with these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `version`, `category`, `route` | Version 1 and the assignment and route keys |
+| `accounts` | Accounts referenced by eligible candidates, with items, `stale`, `failed`, `checking` and observation times in Unix milliseconds. Items keep their original ISO `resetAt`. |
+| `candidates` | Eligible choices in built-in order. Each has `platform`, `executor`, logical `model`, native `modelId`, `reason` and an optional `account`. |
+| `candidates[].budget` | Applicable allowance, including estimated `reservation`, `reserved`, `spent`, `remaining` and `emergency` for a metered choice |
+| `candidates[].health` | Separate `platform` and `model` observations |
+| `candidates[].inFlight`, `executorInFlight` | Running or uncertain jobs for this native model on this platform and for this executor across models |
+
+For example, make `quota/select` executable with the following contents.
+This policy keeps the first available logical model, prefers ordinary
+capacity and breaks ties by executor load, then route order.
+
+```python
+#!/usr/bin/env python3
+import json
+import sys
+
+choices = json.load(sys.stdin)["candidates"]
+preferred = (c for c in choices if c["model"] == choices[0]["model"])
+choice = min(preferred, key=lambda c: (
+    c["reason"] == "emergency", c["executorInFlight"]
+))
+result = {key: choice[key] for key in ("executor", "platform", "model")}
+result["reason"] = "Least busy eligible executor"
+print(json.dumps(result))
+```
+
+Return an `executor` and enough of `platform` and logical `model` to identify
+exactly one choice. A selector may choose an explicitly allowed fallback.
+A revision has only its original target. The optional `reason` is visible
+in task details. Keep it to 160 characters without secrets or line breaks.
+
+Return `{"action":"wait","retryAfter":300}` to ask again in five minutes.
+The delay accepts 1 to 86400 seconds and survives a daemon restart.
+During selection and pauses, the job holds neither a reservation nor
+the workspace. A changed candidate snapshot invalidates the proposal.
+An ambiguous or ineligible answer, timeout or program error stops the job
+for review. Aeolus never passes the task text or project directory in the
+request. As with account readers, use only trusted local programs.

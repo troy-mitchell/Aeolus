@@ -2,6 +2,7 @@ import type { Store, Run, Subject } from "../../core/db.ts";
 import { home, id, type Config } from "../../core/config.ts";
 import { executors } from "../executors/index.ts";
 import { candidates } from "./selection.ts";
+import { Selectors } from "./selector.ts";
 import { digest } from "./state.ts";
 import { wait, verify } from "./wait.ts";
 import { Accounts } from "./accounts.ts";
@@ -21,6 +22,7 @@ export class ExecutorRouting {
   readonly budgets: Budgets;
   readonly health: HealthChecks;
   readonly probes: Probes;
+  private selectors: Selectors;
   private reconcileAt = 0;
   private db: Store;
   private cfg: Config;
@@ -40,6 +42,12 @@ export class ExecutorRouting {
       ]),
     );
     this.health = new HealthChecks(db, config.platforms, profiles);
+    this.selectors = new Selectors({
+      db,
+      cfg,
+      accounts: this.accounts,
+      health: this.health,
+    });
     this.probes = new Probes({
       db,
       cfg,
@@ -56,8 +64,14 @@ export class ExecutorRouting {
         "Executor routing changed. Restart the daemon and review the assignment.",
       );
     const route = this.policy.routes[assignment.route];
-    const choice = candidates(this.policy, this.budgets, r, this.health)[0];
-    if (!choice) {
+    if (
+      r.quotaWait?.selector === "paused" &&
+      (r.quotaWait.checkAt ?? 0) > Date.now()
+    )
+      return;
+    const choices = candidates(this.policy, this.budgets, r, this.health);
+    if (!choices.length) {
+      this.selectors.cancel(r.id);
       if (route.onUnavailable === "ask")
         throw Error("No eligible executor for this assignment.");
       const checks = route.priority.flatMap((platform) => {
@@ -82,6 +96,17 @@ export class ExecutorRouting {
         Number.isFinite(due) && due > Date.now() ? due : undefined,
       );
       return;
+    }
+    let choice = choices[0];
+    let explanation: string | undefined;
+    if (route.selector) {
+      const selection = this.selectors.select(r, route.selector, choices);
+      if (!selection?.choice) {
+        wait(this.db, s, r, selection?.until, selection ? "paused" : "pending");
+        return;
+      }
+      choice = selection.choice;
+      explanation = selection.explanation;
     }
     verify(this.db, s, r);
     const { executor, reason, budget, ...target } = choice;
@@ -108,6 +133,8 @@ export class ExecutorRouting {
       reservation: budget?.reservation,
       emergency: budget?.emergency,
       trial: admission.trial,
+      selected: route.selector ? true : undefined,
+      explanation,
     };
     return admission;
   }
@@ -177,16 +204,14 @@ export class ExecutorRouting {
     }
     return this.accounts.list().map((account) => ({
       ...account,
-      budgets: this.budgets
-        .list(account.id)
-        .map((value) =>
-          emergency.has(value.id)
-            ? {
-                ...value,
-                emergencyRemaining: this.budgets.view(value.id, true).remaining,
-              }
-            : value,
-        ),
+      budgets: this.budgets.list(account.id).map((value) =>
+        emergency.has(value.id)
+          ? {
+              ...value,
+              emergencyRemaining: this.budgets.view(value.id, true).remaining,
+            }
+          : value,
+      ),
     }));
   }
   get hasPlatforms() {
@@ -213,7 +238,11 @@ export class ExecutorRouting {
     }
   }
   stop() {
+    this.selectors.stop();
     this.probes.stop();
     this.accounts.stop();
+  }
+  cancel(run: string) {
+    this.selectors.cancel(run);
   }
 }

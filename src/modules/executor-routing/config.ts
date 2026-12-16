@@ -111,6 +111,15 @@ const priority = z
   .refine((v) => v.length === new Set(v).size);
 const route = z.strictObject({
   priority,
+  selector: z
+    .union([
+      command.transform((path) => ({ command: path, timeout: 10000 })),
+      z.strictObject({
+        command,
+        timeout: duration.pipe(z.number().max(60000)).prefault("10s"),
+      }),
+    ])
+    .optional(),
   emergency: z
     .strictObject({
       when: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.unhealthy$/),
@@ -177,6 +186,8 @@ export function configuration(
     }
   }
   for (const entry of Object.values(config.routes)) {
+    if (entry.selector)
+      entry.selector.command = resolve(dir, entry.selector.command);
     if (entry.priority.some((id) => !Object.hasOwn(config.platforms, id)))
       throw Error("Unknown route platform");
     if (entry.emergency) {
