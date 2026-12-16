@@ -39,6 +39,12 @@ const response = z.strictObject({
 });
 
 export type Item = z.output<typeof item>;
+export type Observation = {
+  items: Item[];
+  attemptedAt: number;
+  checkedAt: number;
+};
+type Observer = (account: string, observation: Observation) => void;
 type RecordState = {
   source: string;
   items: Item[];
@@ -59,10 +65,17 @@ export class Accounts {
   private db: Store;
   private dir: string;
   private configs: Record<string, AccountConfig>;
-  constructor(db: Store, dir: string, configs: Record<string, AccountConfig>) {
+  private observe?: Observer;
+  constructor(
+    db: Store,
+    dir: string,
+    configs: Record<string, AccountConfig>,
+    observe?: Observer,
+  ) {
     this.db = db;
     this.dir = dir;
     this.configs = configs;
+    this.observe = observe;
     for (const [id, config] of Object.entries(configs)) {
       const source = digest(config.command);
       const saved = readState<RecordState>(db, "account:" + id);
@@ -168,7 +181,17 @@ export class Accounts {
         next = { ...state, attemptedAt, failures, next: Date.now() + delay };
       }
       if (this.stopSignal.signal.aborted) return;
-      saveState(this.db, "account:" + id, next);
+      this.db.tx(() => {
+        saveState(this.db, "account:" + id, next);
+        // Another manual refresh may arrive before the next scheduler
+        // tick. Commit the balance and its ledger change together.
+        if (!next.failures)
+          this.observe?.(id, {
+            items: next.items,
+            attemptedAt,
+            checkedAt: next.checkedAt!,
+          });
+      });
       this.cache.set(id, next);
     };
     const pending = query().finally(() => this.pending.delete(id));

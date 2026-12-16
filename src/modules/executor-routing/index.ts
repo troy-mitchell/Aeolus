@@ -33,7 +33,12 @@ export class ExecutorRouting {
     this.cfg = cfg;
     this.policy = config;
     this.revision = digest(config);
-    this.accounts = new Accounts(db, cfg.dir, config.accounts);
+    this.accounts = new Accounts(
+      db,
+      cfg.dir,
+      config.accounts,
+      (account, observation) => this.budgets.observe(account, observation),
+    );
     this.budgets = new Budgets(db, this.accounts, config.budgets);
     const profiles = Object.fromEntries(
       Object.keys(config.platforms).map((name) => [

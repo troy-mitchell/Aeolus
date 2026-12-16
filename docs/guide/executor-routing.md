@@ -103,7 +103,9 @@ budgets:
 A day starts at local midnight in `timezone` (default UTC). A reset within
 the day also starts a fresh period. Use a new item ID if the unit changes.
 The first observation after midnight or reset establishes a new baseline.
-Failed, missing and expired observations block metered starts.
+Each successful refresh records the change before another query can
+replace the balance. A top-up does not erase consumption already observed
+in this period. Failed, missing and expired observations block metered starts.
 
 `reservation` estimates the cost of starting one task in the item's units
 (default 1). The allowance covers observed spending and outstanding

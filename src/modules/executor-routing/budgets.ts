@@ -1,5 +1,10 @@
 import type { Store } from "../../core/db.ts";
-import { fresh, type Accounts, type Item } from "./accounts.ts";
+import {
+  fresh,
+  type Accounts,
+  type Item,
+  type Observation,
+} from "./accounts.ts";
 import type { Budget } from "./config.ts";
 import { readState, saveState } from "./state.ts";
 
@@ -117,10 +122,17 @@ function allowance(
       ? (rule.emergency?.multiplier ?? 1)
       : 1;
   const limit = Math.min(base * multiplier, rule.hardLimit ?? Infinity);
-  const remaining = Math.max(
+  const available = Math.max(
     0,
     Math.min(last - floor, limit - spent) - reserved,
   );
+  // Permit an exact decimal boundary such as 0.3 - 0.1 = 0.2. Bound
+  // the tolerance by the reservation, even for a large account.
+  const remaining =
+    Math.abs(available - rule.reservation) <=
+    16 * Number.EPSILON * rule.reservation
+      ? rule.reservation
+      : available;
   const eligible = remaining >= rule.reservation;
   return {
     id,
@@ -176,17 +188,35 @@ export class Budgets {
       (h) => h.finished === undefined || observed <= h.finished,
     );
   }
+  observe(account: string, observation: Observation) {
+    for (const rule of Object.values(this.rules))
+      if (rule.strategy !== "unlimited" && rule.account === account)
+        this.update(rule, observation, observation.checkedAt, false);
+  }
   private sync(rule: Metered, now: number, scheduled: boolean) {
     const q = this.accounts.view(rule.account, now);
-    const item = q?.items.find((i) => i.id === rule.item);
     if (
       !q ||
       q.stale ||
       q.attemptedAt === undefined ||
-      q.checkedAt === undefined ||
-      !item
+      q.checkedAt === undefined
     )
       return;
+    return this.update(
+      rule,
+      { items: q.items, attemptedAt: q.attemptedAt, checkedAt: q.checkedAt },
+      now,
+      scheduled,
+    );
+  }
+  private update(
+    rule: Metered,
+    q: Observation,
+    now: number,
+    scheduled: boolean,
+  ) {
+    const item = q.items.find((i) => i.id === rule.item);
+    if (!item) return;
     const key = accountKey(rule);
     const prior = readState<Book>(this.db, key);
     if (prior && (prior.at > q.checkedAt || prior.unit !== item.unit)) return;

@@ -1,6 +1,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { configuration } from "../src/modules/executor-routing/config.ts";
 import { Budgets } from "../src/modules/executor-routing/budgets.ts";
 import type { Item } from "../src/modules/executor-routing/accounts.ts";
@@ -8,6 +8,8 @@ import type { Item } from "../src/modules/executor-routing/accounts.ts";
 const root = mkdtempSync("/tmp/aeolus-ledger-");
 process.env.AEOLUS_HOME = root;
 const { Store } = await import("../src/core/db.ts");
+const { ExecutorRouting } =
+  await import("../src/modules/executor-routing/index.ts");
 const db = new Store();
 after(() => {
   db.db.close();
@@ -75,6 +77,66 @@ const distributed = {
   timezone: "Europe/London",
   emergency: { multiplier: 3 },
 };
+test("every successful refresh advances the ledger before another query or daemon restart", async () => {
+  const policy = configuration(
+    {
+      accounts,
+      budgets: {
+        daily: {
+          strategy: "fixed",
+          limit: 4,
+          account: "team",
+          item: "available",
+        },
+      },
+    },
+    root,
+  );
+  const start = () =>
+    new ExecutorRouting(
+      db,
+      {
+        dir: root,
+        architect: { adapter: "claude" },
+        executors: {},
+      },
+      policy,
+    );
+  const service = start();
+  for (const remaining of [100, 98, 101, 99]) {
+    const result = {
+      version: 1,
+      items: [
+        {
+          id: "available",
+          name: "Balance",
+          unit: "calls",
+          type: "requests",
+          remaining,
+        },
+      ],
+    };
+    writeFileSync(
+      root + "/balance",
+      "#!/bin/sh\necho '" + JSON.stringify(result) + "'\n",
+      { mode: 0o700 },
+    );
+    await service.accounts.all();
+  }
+  service.stop();
+  const restarted = start();
+  const daily = restarted.budgets.view("daily");
+  assert.equal(daily.opening, 100);
+  assert.equal(daily.spent, 4);
+  assert.equal(daily.remaining, 0);
+  assert(!daily.eligible);
+  restarted.stop();
+});
+test("an exact fractional balance can cover the last reservation without rounding up a shortfall", () => {
+  const floor = setup({ strategy: "reserve", reserve: 0.1, reservation: 0.2 });
+  assert(floor.observe(0.3).eligible);
+  assert(!floor.observe(0.299999).eligible);
+});
 test("metered rules require a single owner per item, a real zone and a bounded strategy", () => {
   const good = {
     strategy: "fixed",
