@@ -14,6 +14,10 @@ function directory(home: string, alias: string) {
 }
 
 const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const verification = `Stay within the assigned scope. For code or test changes, implement and run tests for the acceptance criteria. For verification only, make no source or test edits.
+For regressions, show the check fail before the fix and pass after it when safe. Never undo other work to reproduce a failure. Never weaken assertions or skip checks to obtain a pass.
+Report the commands run, actual results, failures, skips and evidence gaps.`;
+
 function validateModel(id: string, effort?: string) {
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.:/@+-]{0,255}$/.test(id))
     throw Error("Expected an exact Pi model ID");
@@ -86,6 +90,8 @@ export const pi: ExecutorModule = {
       "--no-prompt-templates",
       "--no-approve",
       "--print",
+      "--append-system-prompt",
+      verification,
     ];
     if (run.executorTarget)
       args.push(

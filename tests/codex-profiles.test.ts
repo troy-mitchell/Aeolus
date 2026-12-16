@@ -101,6 +101,8 @@ assignments:
     send("skills", {});
     const message = sent.at(-1).params.developerInstructions;
     assert.match(message, /Before calling delegate.*yourself/);
+    assert.match(message, /Define.*expected behavior/);
+    assert.match(message, /assertions.*faulty implementation/);
     assert(message.includes(instructions));
     assert.match(message, /code · Implement changes → standard/);
     if (resume) {

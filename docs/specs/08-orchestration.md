@@ -34,8 +34,10 @@ cannot settle a newer question.
 3. The child executes in the subject directory. A successful report queues
    the parent for review. The architect resumes only after it can acquire
    the workspace again.
-4. The architect verifies the result against the original task. It can
-   finish, ask a question, or request a different handoff.
+4. The architect verifies the result against the original task. Both
+   inline reports and references to longer reports prompt a review of
+   the diff and the faults that the assertions would catch. The architect
+   can finish, ask a question or request a focused revision.
 
 A missing assignment, a failed child, or a repeated task pauses the
 parent for input. Duplicate detection compares category and task after
@@ -49,6 +51,12 @@ at launch. A command executor owns its configuration. The Pi adapter
 loads the shared instructions, skills and MCP servers without receiving
 the architect's delegation bridge. Each revision resolves those resources
 again without changing the alias's model or native session identity.
+
+Pi receives a separate instruction to implement and run checks within
+the assigned scope, keep verification-only tasks free of source and
+test edits, and report failures, skips and missing evidence. For a
+regression, show the failure before the fix when safe. Preserve other
+work in the checkout. See [assignment responsibilities](06-execution-policy.md#assignment-responsibilities).
 
 Pi disables ambient resource discovery, prompt templates and automatic
 project approval. It passes project instructions and extension entry

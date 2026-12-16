@@ -43,6 +43,8 @@ let turns = 0,
   piCalls = 0;
 const receipts: string[] = [];
 const piRequests: string[] = [];
+let acceptance = false;
+const reviews: boolean[] = [];
 const write = {
   name: "write",
   args: { path: "src/new.txt", content: "Checked." },
@@ -55,6 +57,12 @@ function architectReply(res: ServerResponse, b: any, raw: string) {
   const args = { category: "code", task: tasks[n], resume: n === 1 };
   const text = index === 4 ? "Review completed" : "Staged";
   if (!call && index < 4) receipts.push(raw);
+  if (index === 0)
+    acceptance = raw.includes("Define observable acceptance checks yourself");
+  if (index === 2 || index === 4)
+    reviews.push(
+      raw.includes("assertions would catch a faulty implementation"),
+    );
   reply(
     res,
     adapter,
@@ -429,6 +437,8 @@ supports_websockets=false
         assert(readFileSync(cwd + "/tests.mjs", "utf8").includes("throws"));
       } else {
         assert.equal(piCalls, 5);
+        assert(acceptance, "Missing initial acceptance instructions");
+        assert.deepEqual(reviews, [true, true]);
         assert(existsSync(join(dir, "pi-hook")));
         assert(!existsSync(join(agent, "mcp.json")));
         assert.equal(
@@ -439,6 +449,8 @@ supports_websockets=false
         assert.match(piRequests[2], /Nested rules for new files/);
         for (const req of piRequests) {
           for (const marker of [
+            "implement and run tests for the acceptance criteria",
+            "Never weaken assertions",
             "Work preference one.",
             "shared-example",
             "Root project preference.",
@@ -449,7 +461,7 @@ supports_websockets=false
             assert(req.includes(marker), "Missing Pi marker " + marker);
           assert.doesNotMatch(
             req,
-            /personal-example|console-example|Personal preference|Console preference|Ancestor preference|Private skill body|mcp__aeolus__/,
+            /Before calling delegate|Delegation rules|personal-example|console-example|Personal preference|Console preference|Ancestor preference|Private skill body|mcp__aeolus__/,
           );
         }
       }

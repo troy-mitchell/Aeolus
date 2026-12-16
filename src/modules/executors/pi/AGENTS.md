@@ -11,6 +11,7 @@ per configured executor alias.
 - Read provider evidence from the attempt-local shutdown hook. Never infer a refusal from output text, a lost connection or a partial stream.
 - Run opt-in checks without project resources, tools or session storage. Preserve the private profile and disable automatic retries.
 - Keep session files scoped to delegated work. Check profile identity before revision.
+- Keep testing duties specific to the executor on launch and revision. Preserve verification-only scope and exclude the architect's private instructions and tools.
 - Reject unsupported inline options and incomplete profiles before launching.
 - Load work and project skills explicitly. Keep project extensions independent of project model settings.
 - Test nested instruction checks on new files and after compaction. A shared MCP view must preserve private sessions and leave alias configuration intact.

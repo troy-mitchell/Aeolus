@@ -147,10 +147,15 @@ Install Claude Code or Codex CLI, Pi Coding Agent and Bubblewrap with
 user namespaces and temporary overlays. The probes below
 start the actual CLIs with temporary homes and loopback responses. They
 verify MCP job IDs, a revision in the same private Pi session, workspace
-release and two reviews. Check the shared MCP service alongside the
+release and two reviews. These probes and the project profile probes
+allow only local Git transport so a background catalog fetch cannot
+hold the workspace open. Check the shared MCP service alongside the
 architect's private delegation tool, Pi's project extension and skill
 selection, and a nested write before and after the required read.
-No console model is called.
+Inspect the architect's acceptance and review instructions separately
+from Pi's testing guidance. The responses are scripted. These probes
+verify delivery without measuring model judgment or calling a console
+model.
 
 ```sh
 node probes/delegation.ts claude
