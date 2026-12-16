@@ -91,6 +91,9 @@ command receipts, snapshots, and event streaming.
 
 ## Inspect architect quota
 
+The same command refreshes configured [executor accounts](executor-routing.md)
+and returns them under `executorAccounts` even when architect checks are disabled.
+
 With the [quota module](configuration.md#enable-built-in-modules) enabled,
 run `./bin/aeolus quota` with the daemon running or press `Space u` in
 the terminal. The usage panel shows remaining capacity and time until

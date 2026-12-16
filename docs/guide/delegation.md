@@ -9,6 +9,9 @@ architect supplies the task and reviews the resulting report.
 > the architect retains its native tool permissions. Only configure commands
 > you trust to run with your account's permissions.
 
+Use [executor accounts](executor-routing.md) to collect independent usage
+from a local program.
+
 ## Use Pi Coding Agent
 
 Install the `pi` CLI on the daemon's `PATH`. The native integration has

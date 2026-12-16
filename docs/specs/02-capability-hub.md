@@ -53,7 +53,7 @@ fail the affected operation without including their contents in the error.
 | `architect.priorities` | `medium` | Map enabled IDs to `high`, `medium` or `low` |
 | `architect.model` | Omitted | Optional model argument passed to the native CLI |
 | `modules.mainstage.enabled` | `true` | Start the console and model service |
-| `modules.quota.enabled` | `true` | Collect usage and permit quota checks |
+| `modules.quota.enabled` | `true` | Collect architect usage and permit architect quota checks |
 | `modules.delegation.enabled` | `true` | Generate assignment rules and start delegated work |
 | `models` | Omitted | Main console model settings |
 | `executors` | `{}` | Map of aliases to [executor settings](../guide/delegation.md) |

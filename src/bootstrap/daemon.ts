@@ -18,6 +18,7 @@ type Services = {
   quota: NonNullable<Dispatcher["quotas"]>;
   handoff: NonNullable<Dispatcher["handoffs"]>;
   delegation: NonNullable<Dispatcher["collaboration"]>;
+  executorRouting: NonNullable<Dispatcher["routing"]>;
   models: import("../modules/models/index.ts").ModelService;
   mainstage: NonNullable<Dispatcher["stage"]>;
   transport: { close(): void };
@@ -104,6 +105,22 @@ export function daemonServices(cfg: Config): Service[] {
           return (dispatcher.collaboration = collaboration);
         },
         { optional: true },
+      ),
+      define(
+        "executorRouting",
+        ["dispatcher", "storage", "delegation"],
+        async ({ dispatcher, storage }) => {
+          const { ExecutorRouting } =
+            await import("../modules/executor-routing/index.ts");
+          const { loadPolicy } =
+            await import("../modules/delegation/policy.ts");
+          return (dispatcher.routing = new ExecutorRouting(
+            storage,
+            cfg.dir,
+            loadPolicy(cfg).routing,
+          ));
+        },
+        { optional: true, stop: (routing) => routing.stop() },
       ),
     );
   if (cfg.modules?.mainstage?.enabled !== false)

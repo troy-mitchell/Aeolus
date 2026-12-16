@@ -74,8 +74,8 @@ after changing the file. The switches have the following effects.
 | Disabled module | Behavior |
 | --- | --- |
 | `mainstage` | New subjects cannot start. Existing subjects still accept direct replies. |
-| `quota` | Usage polling, the `Space u` shortcut, and automatic transfers stop. Direct requests still work. |
-| `delegation` | New attempts omit assignment rules. Running children can finish. Queued children cannot launch and their parents receive a failure for review. |
+| `quota` | Architect usage polling and automatic transfers stop. Configured [executor accounts](executor-routing.md) stay available. |
+| `delegation` | Executor account checks stop and new attempts omit assignment rules. Running children can finish. Queued children cannot launch and their parents receive a failure for review. |
 
 Keep using `architect.enabled` to select providers. [Automatic handoff](#automatic-quota-handoff)
 requires both `architect.autoHandoff` and the quota module. A transfer still

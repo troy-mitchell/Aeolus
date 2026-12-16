@@ -83,9 +83,11 @@ commit to embed the intended revision without a `-dirty` suffix.
 ## Session removal
 
 Schema 5 retains pending inbox items across clients. Schema 6 adds a
-journal for local file cleanup. Both upgrades run when opening the state
-database. Back up the state before upgrading. An older release can reject
-the upgraded schema.
+journal for local file cleanup. Schema 7 adds private executor observations,
+reservations and health records. It preserves fixed assignments, private
+session bindings and architect quota history. Upgrades run when opening
+the state database. Back up the state before upgrading. An older release
+can reject the upgraded schema.
 
 Deleting a subject clears its links in the shared console and invalidates
 the derived routing summary. Original console messages remain. Used

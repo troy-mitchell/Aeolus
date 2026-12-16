@@ -1,0 +1,18 @@
+# Executor routing
+
+Own third-layer account observations and pre-launch admission. Keep
+architect quota, console models and client protocols outside this module.
+
+- Read trusted local programs only from validated delegation configuration.
+  Never send project data, task text or credentials. Bound runtime and output.
+- Coalesce account requests. Retain stale observations for display and
+  reject late updates after disposal. Only a fresh observation can grant
+  an allowance.
+- Commit durable evidence through the daemon store. Never hold a writer
+  claim or a transaction while awaiting an external decision.
+
+Run `node --test tests/executor-accounts.test.ts`. Check disposal, malformed
+output, profile changes, restart and the disabled service path.
+
+See the [contract](../../../docs/specs/14-executor-routing.md) and
+[repository rules](../../../AGENTS.md).

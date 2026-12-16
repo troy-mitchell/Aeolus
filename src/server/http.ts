@@ -19,21 +19,26 @@ export function api(d: Dispatcher) {
     };
     try {
       if (req.method === "GET") {
-        if (url === "/v1/quota" || url === "/v1/quota?poll=1")
-          return d.quotas
-            ? json(
-                await d.quotas.refresh(
-                  d.cfg,
-                  undefined,
-                  url.endsWith("?poll=1"),
-                ),
-              )
-            : json({ error: "Quota module disabled" }, 503);
+        const accounts = d.routing?.accounts;
+        const quotaEnabled = !!d.quotas || !!accounts?.enabled;
+        if (url === "/v1/quota" || url === "/v1/quota?poll=1") {
+          if (!quotaEnabled)
+            return json({ error: "Quota module disabled" }, 503);
+          const automatic = url.endsWith("?poll=1");
+          const [architects] = await Promise.all([
+            d.quotas?.refresh(d.cfg, undefined, automatic),
+            automatic ? undefined : accounts?.all(),
+          ]);
+          return json({
+            ...architects,
+            executorAccounts: accounts?.enabled ? accounts.list() : undefined,
+          });
+        }
         if (url === "/v1/snapshot")
           return json({
             ...db.snapshot(),
             architects: d.architects,
-            quotaEnabled: !!d.quotas,
+            quotaEnabled,
             mainstage: !!d.stage && !!d.cfg.models,
           });
         if (/^\/v1\/runs\/[\w-]+$/.test(url))

@@ -7,6 +7,7 @@ import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
 import type { Quotas, Quota } from "../modules/quota/index.ts";
+import type { ExecutorRouting } from "../modules/executor-routing/index.ts";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { existsSync, writeFileSync } from "node:fs";
@@ -87,6 +88,7 @@ interface Collaboration {
 export class Dispatcher {
   private catalog: Architects;
   quotas?: Quotas;
+  routing?: ExecutorRouting;
   handoffs?: Handoffs;
   private sessions: typeof Sessions;
   private recovery: typeof Recovery;
@@ -288,6 +290,7 @@ export class Dispatcher {
     );
   }
   tick() {
+    this.routing?.tick();
     this.stage?.tick();
     for (const r of this.db.active())
       if (

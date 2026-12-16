@@ -128,6 +128,7 @@ a run can wait for quota without holding a workspace.
 | `tui/src`, `src/cli` | Interactive and command-line clients | [Terminal](specs/05-tui.md) |
 | `src/modules/delegation/policy.ts` | Assignment rules and instruction generation | [Execution policy](specs/06-execution-policy.md) |
 | `src/server`, `src/daemon.ts` | Local API and event stream | [Event delivery](specs/07-event-delivery.md) |
+| `src/modules/executor-routing` | Executor account observations | [Executor routing](specs/14-executor-routing.md) |
 | `src/modules/executors` | Executor catalog, command adapter and Pi Coding Agent | [Delegation](guide/delegation.md) |
 | `src/modules/delegation/mcp.ts` | Per-attempt MCP tool | [Tool protocol](specs/04-module-system.md#delegation-tool) |
 | `src/modules/delegation/index.ts` | Child scheduling and parent review | [Orchestration](specs/08-orchestration.md) |

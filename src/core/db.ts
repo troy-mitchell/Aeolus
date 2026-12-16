@@ -195,7 +195,7 @@ export class Store {
       const version = Number(
         this.db.prepare("PRAGMA user_version").get()?.user_version,
       );
-      if (version > 6) throw Error("Database created by a newer version");
+      if (version > 7) throw Error("Database created by a newer version");
       if (version < 2) {
         // The first schema used local profile names for a single native adapter.
         this.db.exec(`
@@ -220,6 +220,10 @@ export class Store {
         this.db
           .exec(`CREATE TABLE IF NOT EXISTS local_cleanup(id TEXT PRIMARY KEY,body TEXT NOT NULL);
         PRAGMA user_version=6;`);
+      if (version < 7)
+        this.db
+          .exec(`CREATE TABLE IF NOT EXISTS executor_state(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+        PRAGMA user_version=7;`);
     });
   }
   tx<T>(f: () => T): T {

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { home, type Config } from "../../core/config.ts";
 import type { Run } from "../../core/db.ts";
+import { configuration } from "../executor-routing/config.ts";
 
 const fixed = `# Delegation rules
 Understand the request, break it into tasks, and verify the results.
@@ -19,10 +20,15 @@ function fields(obj: unknown, allowed: string[], name: string) {
   )
     throw Error("Invalid assignment field " + name);
 }
-export function compile(text: string, cfg: Config): NonNullable<Run["policy"]> {
+function parsePolicy(text: string, cfg: Config) {
   const doc = parse(text, { maxAliasCount: 0, prettyErrors: false });
-  fields(doc, ["assignments", "requireDelegation"], "delegation.yaml");
-  const { assignments = {}, requireDelegation = false } = doc;
+  fields(
+    doc,
+    ["assignments", "requireDelegation", "accounts"],
+    "delegation.yaml",
+  );
+  const { assignments = {}, requireDelegation = false, ...options } = doc;
+  const routing = configuration(options, cfg.dir);
   if (typeof requireDelegation !== "boolean")
     throw Error("requireDelegation must be a boolean");
   if (
@@ -55,18 +61,23 @@ export function compile(text: string, cfg: Config): NonNullable<Run["policy"]> {
   if (requireDelegation)
     lines.push("Delegate all execution work, including minor changes.");
   return {
-    required: requireDelegation,
-    targets,
-    instructions: lines.length ? [fixed, "", ...lines].join("\n") : "",
+    routing,
+    policy: {
+      required: requireDelegation,
+      targets,
+      instructions: lines.length ? [fixed, "", ...lines].join("\n") : "",
+    },
   };
 }
-export function preparePolicy(r: Run, cfg: Config) {
+export function compile(text: string, cfg: Config): NonNullable<Run["policy"]> {
+  return parsePolicy(text, cfg).policy;
+}
+export function loadPolicy(cfg: Config) {
   const file = join(cfg.dir, "delegation.yaml");
-  if (!r.policy)
-    r.policy = compile(
-      existsSync(file) ? readFileSync(file, "utf8") : "{}",
-      cfg,
-    );
+  return parsePolicy(existsSync(file) ? readFileSync(file, "utf8") : "{}", cfg);
+}
+export function preparePolicy(r: Run, cfg: Config) {
+  r.policy ??= loadPolicy(cfg).policy;
   if (!r.policy.instructions) return;
   const dir = join(home, "instructions", r.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });

@@ -11,7 +11,7 @@ project work. Keep the directory and socket private.
 | --- | --- |
 | `/v1/health` | Daemon availability and startup version |
 | `/v1/quota?poll=1` | Shared automatic usage snapshot with per-adapter reset and retry times |
-| `/v1/quota` | Architect availability and usage windows, without account identifiers |
+| `/v1/quota` | Refresh architect usage and [configured executor accounts](../guide/executor-routing.md) |
 | `/v1/snapshot` | Current state and its event cursor |
 | `/v1/runs/:id` | A single run |
 | `/v1/events/stream` | Server-sent events after a cursor |

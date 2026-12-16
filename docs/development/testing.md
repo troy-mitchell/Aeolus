@@ -30,6 +30,9 @@ and behavior check, not a subscription call.
 
 ## Continuity checks
 
+Run `node --test tests/executor-accounts.test.ts` for bounded local account
+programs, cache expiry, daemon restart, coalescing and disposal.
+
 Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts`
 for native evidence, restart, cursor gaps, repeated transfers and quota recovery.
 The local fixtures exercise both architects and a real stdio MCP process.
