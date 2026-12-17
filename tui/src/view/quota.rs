@@ -1,5 +1,7 @@
 use super::*;
+use ratatui::widgets::{BorderType, Borders};
 use serde_json::Value;
+use unicode_width::UnicodeWidthStr;
 
 fn reset(seconds: u64) -> String {
     let minutes = seconds.div_ceil(60);
@@ -21,12 +23,11 @@ fn age(seconds: u64) -> String {
 }
 
 fn heading(name: &str, state: Span<'static>, width: usize, elapsed: Option<u64>) -> Line<'static> {
-    let mut header = Line::from(vec![
-        "  ".into(),
-        name.to_owned().bold(),
-        "   ".into(),
-        state,
-    ]);
+    let mut header = Line::from(vec!["  ".into(), name.to_owned().bold()]);
+    if state.width() > 0 {
+        header.push_span("   ");
+        header.push_span(state);
+    }
     if let Some(ms) = elapsed {
         let age = age(ms / 1000);
         let room = width.saturating_sub(header.width() + 4);
@@ -97,11 +98,7 @@ fn section(lines: &mut Vec<Line<'static>>, name: &str, q: &Value, width: usize, 
                 row.push("━".repeat(count - fill).fg(SELECT));
                 row.push("  ".into());
             }
-            let percent = if n.fract() == 0.0 {
-                format!("{n:.0}")
-            } else {
-                format!("{n:.2}").trim_end_matches('0').to_owned()
-            };
+            let percent = quantity(n);
             row.push(format!("{percent:>3}% left").fg(FG));
         } else {
             row.push("—".fg(MUTED));
@@ -122,7 +119,6 @@ fn section(lines: &mut Vec<Line<'static>>, name: &str, q: &Value, width: usize, 
 
 fn compact(label: &str, limit: usize) -> String {
     use unicode_segmentation::UnicodeSegmentation;
-    use unicode_width::UnicodeWidthStr;
     if label.width() <= limit {
         return label.to_owned();
     }
@@ -138,10 +134,10 @@ fn compact(label: &str, limit: usize) -> String {
 }
 
 fn quantity(n: f64) -> String {
-    if n > 0. && n < 0.000001 {
-        return "<0.000001".to_owned();
+    if n > 0. && n < 0.01 {
+        return "<0.01".to_owned();
     }
-    format!("{n:.6}")
+    format!("{n:.2}")
         .trim_end_matches('0')
         .trim_end_matches('.')
         .to_owned()
@@ -167,6 +163,11 @@ fn field(
 }
 
 fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64) {
+    let used = item["used"].as_f64();
+    let unlimited = item["unlimited"] == true;
+    if unlimited && used.is_none_or(|n| n == 0.) {
+        return;
+    }
     let until = |key: &str| {
         item[key]
             .as_f64()
@@ -190,8 +191,6 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
         return;
     }
 
-    let used = item["used"].as_f64();
-    let unlimited = item["unlimited"] == true;
     if unlimited {
         field(lines, &mut row, width, "Unlimited".fg(ACCENT));
     } else if let Some(left) = item["remaining"].as_f64() {
@@ -204,10 +203,14 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
         let amount = amount.fg(if left == 0. { DANGER } else { FG });
         if let Some(total) = total.filter(|n| *n > 0.) {
             let ratio = (left / total).clamp(0., 1.);
-            let pct = format!("{:.1}%", ratio * 100.);
+            let pct = if ratio > 0. && ratio < 0.001 {
+                "<0.1%".to_owned()
+            } else {
+                format!("{:.1}%", ratio * 100.)
+            };
             let extra = if used.is_some() { pct.len() + 2 } else { 0 };
             let bar = width
-                .saturating_sub(row.width() + amount.width() + extra + 6)
+                .saturating_sub(row.width() + amount.width() + extra + 8)
                 .min(16);
             if bar >= 6 {
                 let fill = (ratio * bar as f64).round() as usize;
@@ -220,8 +223,16 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
                 row.push_span("━".repeat(bar - fill).fg(SELECT));
             }
             field(lines, &mut row, width, amount);
-            if used.is_some() && row.width() + extra + 2 <= width {
-                field(lines, &mut row, width, pct.fg(MUTED));
+            if used.is_some() {
+                if row.width() + extra + 4 <= width {
+                    let space = width - row.width() - pct.len() - 4;
+                    row.push_span(" ".repeat(space));
+                    row.push_span(pct.fg(MUTED));
+                    lines.push(std::mem::take(&mut row));
+                } else {
+                    lines.push(std::mem::take(&mut row));
+                    field(lines, &mut row, width, format!("{pct} left").fg(MUTED));
+                }
             }
         } else {
             field(lines, &mut row, width, amount);
@@ -229,7 +240,7 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
     } else {
         field(lines, &mut row, width, "unavailable".fg(WARN));
     }
-    if let Some(n) = used.filter(|n| !unlimited || *n > 0.) {
+    if let Some(n) = used {
         field(
             lines,
             &mut row,
@@ -258,15 +269,24 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
     let elapsed = q["checkedAt"].as_u64().map(|at| now.saturating_sub(at));
     let state = if q["checking"] == true {
         "checking".fg(CURSOR)
-    } else if q["failed"] == true && elapsed.is_none() {
-        "unavailable".fg(WARN)
+    } else if q["failed"] == true {
+        if elapsed.is_some() {
+            "failed"
+        } else {
+            "unavailable"
+        }
+        .fg(WARN)
     } else if q["stale"] == true {
         "stale".fg(WARN)
     } else {
-        "current".fg(ACCENT)
+        Span::default()
     };
     let reserved = if elapsed.is_some() {
-        state.width() + 12
+        if state.width() == 0 {
+            9
+        } else {
+            state.width() + 12
+        }
     } else {
         17
     };
@@ -277,9 +297,6 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
     let mut lines = vec![heading(&name, state, width, elapsed)];
     if let Some(billing) = q["billing"].as_str() {
         lines.push(format!("  {billing}").fg(MUTED).into());
-    }
-    for item in items(&q["items"]) {
-        counter(&mut lines, item, width, now);
     }
     for b in items(&q["budgets"]) {
         let id = compact(
@@ -322,31 +339,80 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
             );
         }
     }
+    // Keep wallet balances visible before long subscription lists.
+    let counters = items(&q["items"]);
+    for item in counters
+        .iter()
+        .filter(|i| i["type"] == "balance")
+        .chain(counters.iter().filter(|i| i["type"] != "balance"))
+    {
+        counter(&mut lines, item, width, now);
+    }
     lines
 }
 
-fn platforms(values: &[Value], width: usize, now: u64) -> Vec<Line<'static>> {
-    let mut lines = vec![Line::from("  Executor platforms".fg(CURSOR).bold())];
-    for p in values {
-        let models = items(&p["models"])
+fn platforms(values: &[Value], runs: &[Value], width: usize, now: u64) -> Vec<Line<'static>> {
+    // Activity comes from the live run snapshot, independent of quota polling.
+    let mut active = std::collections::HashMap::<&str, usize>::new();
+    for run in runs {
+        if run["status"] == "running"
+            && run["parent"].is_string()
+            && let Some(platform) = run["executorTarget"]["platform"].as_str()
+        {
+            *active.entry(platform).or_default() += 1;
+        }
+    }
+    let mut lines = Vec::new();
+    let healthy = |source: &Value| {
+        source["phase"] == "healthy"
+            && !source["blocked"].is_string()
+            && source["trial"] != true
+            && !source["next"].is_u64()
+    };
+    if active.is_empty()
+        && values
             .iter()
-            .filter(|m| m["phase"] != "healthy" || m["blocked"].is_string());
-        for (level, source) in std::iter::once(p).chain(models).enumerate() {
-            let id = compact(
-                source["id"].as_str().unwrap_or_default(),
-                width.saturating_sub(21).min(25),
+            .all(|p| healthy(p) && items(&p["models"]).iter().all(healthy))
+    {
+        let mut row = Line::from("  Healthy".fg(ACCENT));
+        for p in values {
+            let name = compact(
+                p["id"].as_str().unwrap_or_default(),
+                width.saturating_sub(4),
             );
+            field(&mut lines, &mut row, width, name.fg(FG));
+        }
+        lines.push(row);
+        return lines;
+    }
+    for p in values {
+        let models = items(&p["models"]).iter().filter(|m| !healthy(m));
+        for (level, source) in std::iter::once(p).chain(models).enumerate() {
             let state = source["blocked"]
                 .as_str()
                 .or_else(|| source["phase"].as_str())
                 .unwrap_or("unknown");
             let indent = if level == 0 { "  " } else { "    ↳ " };
+            let id = compact(
+                source["id"].as_str().unwrap_or_default(),
+                width.saturating_sub(indent.width() + state.width() + 4),
+            );
             let mut row = Line::from(vec![
                 format!("{indent}{id}  ").fg(FG),
                 state
                     .to_owned()
                     .fg(if state == "healthy" { ACCENT } else { WARN }),
             ]);
+            if level == 0
+                && let Some(count) = p["id"].as_str().and_then(|id| active.get(id))
+            {
+                let label = if *count == 1 {
+                    "● Active".to_owned()
+                } else {
+                    format!("● Active × {count}")
+                };
+                field(&mut lines, &mut row, width, label.fg(ACCENT).bold());
+            }
             let extra = if source["trial"] == true {
                 "checking".into()
             } else if let Some(next) = source["next"].as_u64() {
@@ -374,11 +440,62 @@ fn platforms(values: &[Value], width: usize, now: u64) -> Vec<Line<'static>> {
     lines
 }
 
+enum Part {
+    Row(Line<'static>),
+    Card(Vec<Line<'static>>),
+}
+
+impl Part {
+    fn group(label: &str, width: usize) -> Self {
+        let mut line = Line::from(format!("  {label}  ").fg(CURSOR).bold());
+        line.push_span("─".repeat(width.saturating_sub(line.width())).fg(MUTED));
+        Self::Row(line)
+    }
+
+    fn height(&self) -> usize {
+        match self {
+            Self::Row(_) => 1,
+            // The first line is the top border's title.
+            Self::Card(lines) => lines.len() + 1,
+        }
+    }
+
+    fn draw(self, f: &mut Frame, area: Rect, offset: usize) {
+        match self {
+            Self::Row(line) => f.render_widget(line, area),
+            Self::Card(lines) => {
+                let end = offset + area.height as usize;
+                let mut borders = Borders::LEFT | Borders::RIGHT;
+                if end > lines.len() {
+                    borders |= Borders::BOTTOM;
+                }
+                let mut frame = Block::default()
+                    .border_type(BorderType::Rounded)
+                    .border_style(Style::default().fg(MUTED));
+                // Repeat the title after scrolling, provided a body row still fits.
+                let mut start = offset;
+                if start == 0 || start + 1 < end.min(lines.len()) {
+                    borders |= Borders::TOP;
+                    let mut title = lines[0].clone();
+                    title.push_span(" ");
+                    frame = frame.title(title);
+                    start += 1;
+                }
+                let body: Vec<_> = lines.into_iter().skip(start).take(end - start).collect();
+                f.render_widget(
+                    Paragraph::new(body).block(frame.borders(borders)),
+                    area.inner(Margin::new(1, 0)),
+                );
+            }
+        }
+    }
+}
+
 pub(super) fn draw(f: &mut Frame, app: &App) {
     let area = f.area();
     let width = area.width.saturating_sub(2).min(70);
-    let mut cards = Vec::new();
-    let mut accounts_at = None;
+    let content = width.saturating_sub(4) as usize;
+    let mut parts = Vec::new();
     let mut lines = Vec::new();
     match (&app.quota, &app.quota_error) {
         (None, _) if !app.online => lines.push("  Daemon offline".fg(WARN).into()),
@@ -417,43 +534,44 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                         .position(|v| v == id.as_str())
                         .unwrap_or(usize::MAX)
                 });
+                if !entries.is_empty() {
+                    parts.push(Part::group("Architects", content));
+                }
                 for (id, quota) in entries {
                     let mut name = id.clone();
                     if let Some(first) = name.get_mut(..1) {
                         first.make_ascii_uppercase();
                     }
                     let mut card = Vec::new();
-                    section(
-                        &mut card,
-                        &name,
-                        quota,
-                        width.saturating_sub(4) as usize,
-                        now,
-                    );
-                    cards.push(card);
-                }
-                let sources = items(&data["executorPlatforms"]);
-                if !sources.is_empty() {
-                    cards.push(platforms(sources, width.saturating_sub(4) as usize, now));
+                    section(&mut card, &name, quota, content, now);
+                    parts.push(Part::Card(card));
                 }
                 let accounts = items(&data["executorAccounts"]);
                 if !accounts.is_empty() {
-                    accounts_at = Some(cards.len());
-                    cards.extend(
-                        accounts
-                            .iter()
-                            .map(|q| account(q, width.saturating_sub(4) as usize, now)),
+                    parts.push(Part::group("Executor accounts", content));
+                    for q in accounts {
+                        parts.push(Part::Card(account(q, content, now)));
+                    }
+                }
+                let sources = items(&data["executorPlatforms"]);
+                if !sources.is_empty() {
+                    parts.push(Part::group("Executor platforms", content));
+                    let runs = if app.online {
+                        items(&app.data["runs"])
+                    } else {
+                        &[]
+                    };
+                    parts.extend(
+                        platforms(sources, runs, content, now)
+                            .into_iter()
+                            .map(Part::Row),
                     );
                 }
             }
         }
     }
-    let rows = lines.len()
-        + usize::from(accounts_at.is_some())
-        + cards.iter().map(Vec::len).sum::<usize>();
-    let framed = width >= 35 && rows + cards.len() * 2 + 3 <= area.height as usize;
-    let height =
-        (rows + if framed { cards.len() * 2 } else { 0 } + 3).min(area.height as usize) as u16;
+    let rows = lines.len() + parts.iter().map(Part::height).sum::<usize>();
+    let height = (rows + 3).min(area.height as usize) as u16;
     let r = Rect::new(
         area.x + (area.width - width) / 2,
         area.y + (area.height - height) / 2,
@@ -467,38 +585,22 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
     let footer = inner.bottom().saturating_sub(1);
     let available = inner.height.saturating_sub(1) as usize;
     let max_scroll = rows.saturating_sub(available);
-    let offset = app.quota_scroll.get().min(max_scroll);
+    let mut offset = app.quota_scroll.get().min(max_scroll);
     app.quota_scroll.set(offset);
     let mut y = inner.y;
-    let group = || Line::from("  Executor accounts".fg(CURSOR).bold());
-    if framed {
-        y += lines.len() as u16;
-        f.render_widget(Paragraph::new(lines), inner);
-        for (index, card) in cards.into_iter().enumerate() {
-            if accounts_at == Some(index) {
-                f.render_widget(group(), Rect::new(inner.x, y, inner.width, 1));
-                y += 1;
-            }
-            let h = card.len() as u16 + 2;
-            let rect = Rect::new(inner.x, y, inner.width, h);
-            let border = Block::bordered()
-                .border_type(ratatui::widgets::BorderType::Rounded)
-                .border_style(Style::default().fg(MUTED));
-            f.render_widget(
-                Paragraph::new(card).block(border),
-                rect.inner(Margin::new(1, 0)),
-            );
-            y += h;
+    for part in lines.into_iter().map(Part::Row).chain(parts) {
+        if y >= footer {
+            break;
         }
-    } else {
-        for (index, card) in cards.into_iter().enumerate() {
-            if accounts_at == Some(index) {
-                lines.push(group());
-            }
-            lines.extend(card);
+        let height = part.height();
+        if offset >= height {
+            offset -= height;
+            continue;
         }
-        let visible: Vec<_> = lines.into_iter().skip(offset).take(available).collect();
-        f.render_widget(Paragraph::new(visible), inner);
+        let visible = (height - offset).min((footer - y) as usize) as u16;
+        part.draw(f, Rect::new(inner.x, y, inner.width, visible), offset);
+        offset = 0;
+        y += visible;
     }
     if inner.height > 0 {
         f.render_widget(
@@ -522,6 +624,24 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn usage_rounds_amounts_and_distinguishes_small_balances_from_zero() {
+        for (n, label) in [
+            (0., "0"),
+            (0.0000001, "<0.01"),
+            (0.0099, "<0.01"),
+            (0.01, "0.01"),
+            (0.4199, "0.42"),
+            (1.2, "1.2"),
+            (49.876, "49.88"),
+            (72.000002, "72"),
+            (9876.999998, "9877"),
+            (10_000. / 3., "3333.33"),
+        ] {
+            assert_eq!(quantity(n), label);
+        }
+    }
 
     #[test]
     fn usage_age_tracks_each_observation_and_fits_the_header() {

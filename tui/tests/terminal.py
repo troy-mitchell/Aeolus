@@ -94,16 +94,20 @@ class AccountSite(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/status":
-            data = {"quota_display_type": "USD", "quota_per_unit": 100}
+            data = {"quota_display_type": "CNY", "quota_per_unit": 500000, "usd_exchange_rate": 7}
         elif self.headers.get("Authorization") != "Bearer fixture-only":
             return self.send_error(403)
         elif self.path == "/api/user/self":
-            data = {"id": 1, "quota": 975}
+            data = {"id": 1, "quota": 696429}
         elif self.path == "/api/subscription/self":
             data = dict(billing_preference="subscription_only", subscriptions=[
-                dict(id=24, status="active", amount_used=200, amount_total=500,
+                dict(id=24, status="active", amount_used=142857, amount_total=357143,
                      next_reset_time=int(time.time()) + 3600, end_time=int(time.time()) + 172800),
-                dict(id=25, status="active", amount_used=0, amount_total=0),
+                dict(id=25, status="active", amount_used=500000, amount_total=0),
+                dict(id=28, status="active", amount_used=0, amount_total=0),
+                # Integer quotas can convert to just below a whole display unit.
+                dict(id=26, status="active", amount_used=0, amount_total=21428571),
+                dict(id=27, status="active", amount_used=214285714, amount_total=214285714),
             ])
         else:
             return self.send_error(404)
@@ -140,7 +144,7 @@ def smoke(home, tmux=False, codex=False, handoff=False, quota_wait=False, site=N
         checker.write_text(f"#!{sys.executable}\n" + """
 import json
 from pathlib import Path
-remaining = 7.25 if Path.home().joinpath("fresh").exists() else 51.25
+remaining = 7.24993 if Path.home().joinpath("fresh").exists() else 51.2468
 print(json.dumps(dict(version=1, items=[
     dict(id="funds", name="Balance", type="balance", unit="USD", remaining=remaining),
     *[dict(id=f"line{i}", name="FINISH" if i == 34 else f"Row-{i}", type="credits", unit="calls", remaining=i) for i in range(35)]
@@ -191,6 +195,7 @@ dest.write_bytes(sys.stdin.buffer.read())
                 raise AssertionError((text, ANSI.sub(b"", output).decode(errors="replace")[-500:]))
             if select.select([master], [], [], 0.1)[0]:
                 output += os.read(master, 65536)
+        return ANSI.sub(b"", output)
 
     def send(keys):
         os.write(master, keys.encode())
@@ -290,10 +295,14 @@ dest.write_bytes(sys.stdin.buffer.read())
         expect("Directory")
         if codex:
             send(" u")
-            expect("84%", "Executor accounts", "Subscriptions only", "Subscription #24",
-                   "3/5 USD", "expires in", "Unlimited", "display only", "51.25", "j/k scroll")
+            usage = expect("Architects", "84%", "Executor accounts", "Subscriptions only",
+                           "Subscription #24", "9.75 CNY", "3/5 CNY", "expires in", "Unlimited",
+                           "7 used", "display only", "300/300 CNY", "0/3000 CNY", "51.25 USD", "j/k scroll")
+            accounts = usage.split(b"Executor accounts", 1)[1]
+            assert b"Subscription #28" not in accounts
+            assert not re.search(rb"(plans|sample)\s+current\b", accounts)
             send("G")
-            expect("FINISH")
+            expect("sample", "FINISH")
             termios.tcsetwinsize(master, (24, 47))
             send("g")
             expect("51.25")

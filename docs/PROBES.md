@@ -124,8 +124,8 @@ requires tmux. Rebuild the debug binary before running them.
 - The terminal test drives the binary through a pseudoterminal. It checks
   native input, reconnects, draft restoration and clipboard output.
   A loopback New API site and a local command populate Usage. Check
-  subscription expiry, unlimited items, cached amounts and refresh
-  across a terminal resize.
+  rounded amounts after currency conversion, subscription expiry,
+  used and unused unlimited items, account headers on scroll and refresh across a resize.
   It declines a suggested workspace, then accepts a fresh suggestion
   and verifies a single delivery to the existing subject. A
   substitute command checks tmux clipboard handling without writing to a

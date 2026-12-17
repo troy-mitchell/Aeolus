@@ -44,6 +44,17 @@ route, model and retry time in run details. Once admitted, show the native
 target, emergency use and recovery trials even when a local selector
 supplies its own explanation. See [executor routing](14-executor-routing.md).
 
+Group [Usage](../guide/executor-routing.md#inspect-usage) by architects,
+executor accounts and executor platforms. Keep account frames visible
+while scrolling and repeat the header when a detail row still fits.
+Show the age of the last successful check on each account. Omit a normal
+status label and hide unlimited counters without recorded use. Round
+amounts only for display and distinguish small positive balances from zero.
+
+Count running children by their admitted platform from the live run
+snapshot. Suppress activity while offline. Combine idle, healthy platforms
+only when no platform or model has a block, trial or scheduled retry.
+
 ## Interaction
 
 Use [the question dialog](../guide/terminal.md#answer-a-question) for
