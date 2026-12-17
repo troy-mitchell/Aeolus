@@ -1918,10 +1918,11 @@ fn usage_frames_follow_the_daemon_list_and_keep_shortcuts_on_their_own_row() {
 
 #[test]
 fn usage_distinguishes_both_agy_pools_from_the_claude_subscription() {
-    let mut a = app(json!({"architects":["agy","claude"]}));
+    let mut a = app(json!({"architects":["agy","claude","codex"]}));
     a.overlay = "Architect quota".into();
     let now = crate::transcript::now_ms();
     a.quota = Some(json!({
+        "codex":{"state":"available","checkedAt":now,"windows":[{"minutes":300,"usedPercent":48}]},
         "agy":{"state":"exhausted","checkedAt":now,"windows":[{"minutes":300,"usedPercent":100}],
             "groups":[
                 {"name":"Gemini","state":"available","checkedAt":now,"windows":[
@@ -1943,9 +1944,27 @@ fn usage_distinguishes_both_agy_pools_from_the_claude_subscription() {
             second.contains("exhausted") && second.contains("0%left") && second.contains("99%left")
         );
         assert!(last.contains("62%left"));
-        assert_eq!(frame.matches("5h").count(), 3);
+        assert!(last.contains("Codexavailable") && last.contains("52%left"));
+        assert_eq!(frame.matches("5h").count(), 4);
         assert_eq!(frame.matches("7d").count(), 2);
     }
+    let mut t = Terminal::new(TestBackend::new(47, 9)).unwrap();
+    let mut seen = String::new();
+    for _ in 0..24 {
+        t.draw(|f| view::render(f, &a)).unwrap();
+        seen.extend(t.backend().buffer().content.iter().map(|c| c.symbol()));
+        press(&mut a, Char('j'));
+    }
+    for label in [
+        "Agy · Gemini",
+        "Agy · Claude / GPT",
+        "Claude ",
+        "Codex",
+        "52% left",
+    ] {
+        assert!(seen.contains(label), "{label}");
+    }
+    press(&mut a, Char('k'));
 }
 
 #[test]
@@ -2272,7 +2291,9 @@ fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
             "BuildsUnlimited",
             "4used",
             "Uncertainunavailable",
-            "6/10used",
+            "4/10",
+            "40.0%",
+            "6used",
             "secondarystale",
             "Subscriptionsonly",
             "Subscription#5",
@@ -2338,11 +2359,11 @@ fn usage_groups_accounts_and_rounds_amounts_even_when_the_panel_scrolls() {
         for id in ["First", "primary", "backup"] {
             assert!(top[position(id)].contains('╭'), "{id} has no frame at {w}");
         }
-        assert!(position("249.67 left") < position("Requests"));
+        assert!(position("249.67/250.67") < position("Requests"));
         assert!(position("1234.57 USD") < position("Plan #0"));
-        position("1/250.67 used");
-        position("<0.01/200 USD");
-        position("<0.1%");
+        position("1 used");
+        position("0/200 USD");
+        position("0.0%");
         position("j/k scroll");
         press(&mut a, End);
         let tail = rows(&a, w, 18);
@@ -2372,6 +2393,98 @@ fn usage_groups_accounts_and_rounds_amounts_even_when_the_panel_scrolls() {
         assert!(seen.contains(&format!("Plan #{i} ")), "missing plan {i}");
     }
     assert_eq!(a.quota.as_ref(), Some(&data));
+}
+
+#[test]
+fn usage_remaining_styles_and_cells_follow_the_display_amount() {
+    use crate::theme::{ACCENT, DANGER, FG, SELECT, WARN};
+    let mut a = app(json!({}));
+    keys(&mut a, " u");
+    let mut t = Terminal::new(TestBackend::new(110, 25)).unwrap();
+    for (left, total, amount, pct, fill) in [
+        (0., 80., "0/80", "0.0%", 0),
+        (0.00002, 0.00004, "0/<0.01", "0.0%", 0),
+        (0.004999, 83., "0/83", "0.0%", 0),
+        (0.005, 83., "<0.01/83", "<0.1%", 0),
+        (0.00501, 83., "<0.01/83", "<0.1%", 0),
+        (0.01, 3000., "0.01/3000", "<0.1%", 0),
+        (5., 80., "5/80", "6.2%", 1),
+        (60., 80., "60/80", "75.0%", 12),
+    ] {
+        let data = json!({"executorAccounts":[{"id":"a","items":[{"type":"subscription","name":"Tier","unit":"CNY","remaining":left,"total":total,"used":total-left}],
+"budgets":[{"id":"cap","remaining":25,"allowance":100,"spent":2,"reserved":3,"eligible":true,"unit":"USD"},{"id":"out","remaining":0,"allowance":17,"eligible":false}]}]});
+        a.quota = Some(data.clone());
+        t.draw(|f| view::render(f, &a)).unwrap();
+        for (label, value, pct, n, color) in [
+            (
+                "Tier",
+                amount,
+                pct,
+                fill,
+                if left < 0.005 { DANGER } else { FG },
+            ),
+            ("Budget cap", "25/100 USD", "25.0%", 4, FG),
+            ("Budget out", "0/17", "0.0%", 0, WARN),
+        ] {
+            let (row, text) = t
+                .backend()
+                .buffer()
+                .content
+                .chunks(110)
+                .map(|row| (row, row.iter().map(|c| c.symbol()).collect::<String>()))
+                .find(|(_, line)| line.contains(label))
+                .unwrap();
+            assert!(text.contains(pct), "{text}");
+            assert_eq!(
+                row[text[..text.find(value).expect(&text)].chars().count()].fg,
+                color
+            );
+            assert_eq!(
+                row.iter()
+                    .filter(|c| c.symbol() == "━" && c.fg == if n <= 1 { WARN } else { ACCENT })
+                    .count(),
+                n
+            );
+            assert_eq!(
+                row.iter()
+                    .filter(|c| c.symbol() == "─" && c.fg == SELECT)
+                    .count(),
+                16 - n
+            );
+        }
+        assert_eq!(a.quota.as_ref(), Some(&data));
+    }
+}
+
+#[test]
+fn usage_unknown_limits_and_non_currency_counters_keep_their_units() {
+    let mut a = app(json!({}));
+    keys(&mut a, " u");
+    a.quota = Some(json!({"executorAccounts":[{"id":"demo","items":[
+{"name":"Small","type":"subscription","remaining":0.0001,"unit":"tokens","total":20},
+{"name":"Other","type":"subscription","remaining":0.001,"unit":"pts","total":3},
+{"name":"Calls","type":"counter","remaining":0.003,"unit":"USD","total":8}],
+"budgets":[{"id":"large","remaining":123456789.12,"allowance":999999999.98,"unit":"credits","eligible":true},{"id":"zero","remaining":0,"allowance":0},{"id":"free","reason":"unlimited"},{"id":"hold","remaining":8,"reserved":3,"spent":1,"unit":"USD","allowance":32,"eligible":true,"emergencyRemaining":9}]}]}));
+    for width in [35, 110] {
+        let text = screen(&a, width);
+        for label in [
+            "<0.01/20tokens",
+            "<0.01/3pts",
+            "<0.01/8USD",
+            "123456789.12/",
+            "999999999.98credits",
+            "Budgetzero0/0",
+            "BudgetfreeUnlimited",
+            "8/32USD",
+            "25.0%",
+            "3held",
+            "1used",
+            "Emergencyupto9",
+        ] {
+            assert!(text.contains(label), "{label} at {width} {text}");
+        }
+        assert!(!text.contains("NaN") && !text.contains("0.0%"));
+    }
 }
 
 #[test]

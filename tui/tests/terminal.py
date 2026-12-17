@@ -119,7 +119,7 @@ class AccountSite(BaseHTTPRequestHandler):
                 dict(id=28, status="active", amount_used=0, amount_total=0),
                 # Integer quotas can convert to just below a whole display unit.
                 dict(id=26, status="active", amount_used=0, amount_total=21428571),
-                dict(id=27, status="active", amount_used=214285714, amount_total=214285714),
+                dict(id=27, status="active", amount_used=214285713, amount_total=214285714),
             ])
         else:
             return self.send_error(404)
@@ -141,7 +141,10 @@ def smoke(home, tmux=False, codex=False, handoff=False, quota_wait=False, site=N
     architect = {"adapter": "codex" if codex else "claude", "autoHandoff": handoff}
     grouped = not (codex or handoff or tmux)
     if grouped:
-        architect["enabled"] = ["agy", "claude"]
+        architect["enabled"] = ["claude", "codex", "agy"]
+        reader = home / "codex"
+        reader.write_text(f"#!{NODE}\n" + CODEX)
+        reader.chmod(0o700)
         agy = home / "agy"
         agy.write_text(f"#!{sys.executable}\n" + """
 import json, sys
@@ -187,7 +190,7 @@ print(json.dumps(dict(version=1, items=[
         config.with_name("delegation.yaml").write_text(json.dumps({"accounts": {
             "plans": dict(provider="newapi", baseUrl=site, credential="site", userId=1),
             "sample": {"command": "./balance"}
-        }}))
+        }, "budgets": {"daily": dict(account="sample", item="funds", strategy="fixed", limit=100)}}))
         stub.write_text(stub.read_text().replace(
             "usedPercent: 16", 'usedPercent: fs.existsSync("updated") ? 63 : 16'))
     if tmux:
@@ -340,23 +343,25 @@ dest.write_bytes(sys.stdin.buffer.read())
         expect("Directory")
         if grouped:
             send(" u")
-            expect("Gemini", "87.5%", "77%", "GPT", "exhausted", "65%", "42%", "54%")
+            expect("Claude", "Codex", "84%", "Gemini", "87.5%", "77%", "GPT", "exhausted", "65%", "42%", "54%")
             send("\x1b")
             expect("Enter to expand")
         if codex:
+            termios.tcsetwinsize(master, (34, 80))
             send(" u")
             usage = expect("Architects", "84%", "Executor accounts", "Subscriptions only",
                            "Subscription #24", "9.75 CNY", "3/5 CNY", "expires in", "Unlimited",
-                           "7 used", "display only", "300/300 CNY", "0/3000 CNY", "51.25 USD", "j/k scroll")
+                           "7 used", "display only", "300/300 CNY", "0/3000 CNY", "51.25 USD",
+                           "Budget daily", "51.25/100 USD", "51.2%", "j/k scroll")
             accounts = usage.split(b"Executor accounts", 1)[1]
             assert b"Subscription #28" not in accounts
             assert not re.search(rb"(plans|sample)\s+current\b", accounts)
             send("G")
             expect("sample", "FINISH")
-            termios.tcsetwinsize(master, (24, 47))
+            termios.tcsetwinsize(master, (29, 47))
             send("g")
             expect("51.25")
-            termios.tcsetwinsize(master, (28, 80))
+            termios.tcsetwinsize(master, (34, 80))
             (home / "fresh").touch()
             (state / "updated").touch()
             send("\x1b")
@@ -365,6 +370,7 @@ dest.write_bytes(sys.stdin.buffer.read())
             expect("84%")
             send("r")
             expect("37", "7.25")
+            termios.tcsetwinsize(master, (28, 80))
             send("\x1b")
             time.sleep(0.2)
         daemon.terminate()

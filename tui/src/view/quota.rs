@@ -162,6 +162,65 @@ fn field(
     row.push_span(value);
 }
 
+fn progress(
+    lines: &mut Vec<Line<'static>>,
+    row: &mut Line<'static>,
+    width: usize,
+    amount: Span<'static>,
+    ratio: f64,
+    percent: bool,
+) {
+    let ratio = ratio.clamp(0., 1.);
+    let pct = if ratio > 0. && ratio < 0.001 {
+        "<0.1%".to_owned()
+    } else {
+        format!("{:.1}%", ratio * 100.)
+    };
+    let extra = if percent { pct.len() + 2 } else { 0 };
+    let bar = width
+        .saturating_sub(row.width() + amount.width() + extra + 8)
+        .min(16);
+    if bar >= 6 {
+        let fill = (ratio * bar as f64).round() as usize;
+        row.push_span("  ");
+        row.push_span(
+            "━"
+                .repeat(fill)
+                .fg(if ratio <= 0.1 { WARN } else { ACCENT }),
+        );
+        row.push_span("─".repeat(bar - fill).fg(SELECT));
+    }
+    if amount.width() + 2 > width
+        && let Some((left, total)) = amount.content.split_once('/')
+    {
+        field(
+            lines,
+            row,
+            width,
+            Span::styled(format!("{left}/"), amount.style),
+        );
+        field(
+            lines,
+            row,
+            width,
+            Span::styled(total.to_owned(), amount.style),
+        );
+    } else {
+        field(lines, row, width, amount);
+    }
+    if percent {
+        if row.width() + extra + 4 <= width {
+            let space = width - row.width() - pct.len() - 4;
+            row.push_span(" ".repeat(space));
+            row.push_span(pct.fg(MUTED));
+            lines.push(std::mem::take(row));
+        } else {
+            lines.push(std::mem::take(row));
+            field(lines, row, width, format!("{pct} left").fg(MUTED));
+        }
+    }
+}
+
 fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64) {
     let used = item["used"].as_f64();
     let unlimited = item["unlimited"] == true;
@@ -196,44 +255,31 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
     } else if let Some(left) = item["remaining"].as_f64() {
         let total = item["total"].as_f64();
         let unit = item["unit"].as_str().unwrap_or_default();
+        // Use one display value for text, color and fill. Custom units have no
+        // declared monetary precision, so retain their small-value marker.
+        let left = if item["type"] == "subscription"
+            && matches!(unit, "CNY" | "USD")
+            && total.is_some_and(|n| n > 0.)
+            && (0.0..0.005).contains(&left)
+        {
+            0.
+        } else {
+            left
+        };
         let amount = match total {
             Some(n) => format!("{}/{} {unit}", quantity(left), quantity(n)),
             None => format!("{} {unit}", quantity(left)),
         };
         let amount = amount.fg(if left == 0. { DANGER } else { FG });
         if let Some(total) = total.filter(|n| *n > 0.) {
-            let ratio = (left / total).clamp(0., 1.);
-            let pct = if ratio > 0. && ratio < 0.001 {
-                "<0.1%".to_owned()
-            } else {
-                format!("{:.1}%", ratio * 100.)
-            };
-            let extra = if used.is_some() { pct.len() + 2 } else { 0 };
-            let bar = width
-                .saturating_sub(row.width() + amount.width() + extra + 8)
-                .min(16);
-            if bar >= 6 {
-                let fill = (ratio * bar as f64).round() as usize;
-                row.push_span("  ");
-                row.push_span(
-                    "━"
-                        .repeat(fill)
-                        .fg(if ratio <= 0.1 { WARN } else { ACCENT }),
-                );
-                row.push_span("━".repeat(bar - fill).fg(SELECT));
-            }
-            field(lines, &mut row, width, amount);
-            if used.is_some() {
-                if row.width() + extra + 4 <= width {
-                    let space = width - row.width() - pct.len() - 4;
-                    row.push_span(" ".repeat(space));
-                    row.push_span(pct.fg(MUTED));
-                    lines.push(std::mem::take(&mut row));
-                } else {
-                    lines.push(std::mem::take(&mut row));
-                    field(lines, &mut row, width, format!("{pct} left").fg(MUTED));
-                }
-            }
+            progress(
+                lines,
+                &mut row,
+                width,
+                amount,
+                left / total,
+                used.is_some() || item["type"] == "subscription",
+            );
         } else {
             field(lines, &mut row, width, amount);
         }
@@ -303,17 +349,37 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
             b["id"].as_str().unwrap_or_default(),
             width.saturating_sub(19).min(16),
         );
-        let label = match b["remaining"].as_f64() {
-            Some(n) => format!("{} left", quantity(n)),
-            None => "unavailable".to_owned(),
-        };
         let mut row = Line::from(format!("  Budget {id}").fg(MUTED));
-        field(
-            &mut lines,
-            &mut row,
-            width,
-            label.fg(if b["eligible"] == true { FG } else { WARN }),
-        );
+        let unit = b["unit"]
+            .as_str()
+            .map(|s| format!(" {s}"))
+            .unwrap_or_default();
+        let color = if b["eligible"] == true { FG } else { WARN };
+        match (b["remaining"].as_f64(), b["allowance"].as_f64()) {
+            _ if b["reason"] == "unlimited" => {
+                field(&mut lines, &mut row, width, "Unlimited".fg(ACCENT))
+            }
+            _ if b["reason"] == "unavailable" => {
+                field(&mut lines, &mut row, width, "unavailable".fg(WARN))
+            }
+            (Some(left), Some(limit)) if limit > 0. => {
+                let amount = format!("{}/{}{unit}", quantity(left), quantity(limit)).fg(color);
+                progress(&mut lines, &mut row, width, amount, left / limit, true);
+            }
+            (Some(left), Some(limit)) => field(
+                &mut lines,
+                &mut row,
+                width,
+                format!("{}/{}{unit}", quantity(left), quantity(limit)).fg(WARN),
+            ),
+            (Some(left), None) => field(
+                &mut lines,
+                &mut row,
+                width,
+                format!("{}{unit} left", quantity(left)).fg(color),
+            ),
+            _ => field(&mut lines, &mut row, width, "unavailable".fg(WARN)),
+        }
         if let Some(held) = b["reserved"].as_f64().filter(|n| *n > 0.) {
             field(
                 &mut lines,
@@ -322,15 +388,17 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
                 format!("{} held", quantity(held)).fg(CURSOR),
             );
         }
-        if let (Some(spent), Some(limit)) = (b["spent"].as_f64(), b["allowance"].as_f64()) {
+        if let Some(spent) = b["spent"].as_f64() {
             field(
                 &mut lines,
                 &mut row,
                 width,
-                format!("{}/{} used", quantity(spent), quantity(limit)).fg(MUTED),
+                format!("{} used", quantity(spent)).fg(MUTED),
             );
         }
-        lines.push(row);
+        if row.width() > 0 {
+            lines.push(row);
+        }
         if let Some(extra) = b["emergencyRemaining"].as_f64() {
             lines.push(
                 format!("  Emergency up to {}", quantity(extra))
