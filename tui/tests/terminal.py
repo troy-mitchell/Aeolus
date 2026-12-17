@@ -103,7 +103,8 @@ class AccountSite(BaseHTTPRequestHandler):
             data = dict(billing_preference="subscription_only", subscriptions=[
                 dict(id=24, status="active", amount_used=142857, amount_total=357143,
                      next_reset_time=int(time.time()) + 3600, end_time=int(time.time()) + 172800),
-                dict(id=25, status="active", amount_used=0, amount_total=0),
+                dict(id=25, status="active", amount_used=500000, amount_total=0),
+                dict(id=28, status="active", amount_used=0, amount_total=0),
                 # Integer quotas can convert to just below a whole display unit.
                 dict(id=26, status="active", amount_used=0, amount_total=21428571),
                 dict(id=27, status="active", amount_used=214285714, amount_total=214285714),
@@ -194,6 +195,7 @@ dest.write_bytes(sys.stdin.buffer.read())
                 raise AssertionError((text, ANSI.sub(b"", output).decode(errors="replace")[-500:]))
             if select.select([master], [], [], 0.1)[0]:
                 output += os.read(master, 65536)
+        return ANSI.sub(b"", output)
 
     def send(keys):
         os.write(master, keys.encode())
@@ -293,9 +295,12 @@ dest.write_bytes(sys.stdin.buffer.read())
         expect("Directory")
         if codex:
             send(" u")
-            expect("Architects", "84%", "Executor accounts", "Subscriptions only", "Subscription #24",
-                   "9.75 CNY", "3/5 CNY", "expires in", "Unlimited", "display only",
-                   "300/300 CNY", "0/3000 CNY", "51.25 USD", "j/k scroll")
+            usage = expect("Architects", "84%", "Executor accounts", "Subscriptions only",
+                           "Subscription #24", "9.75 CNY", "3/5 CNY", "expires in", "Unlimited",
+                           "7 used", "display only", "300/300 CNY", "0/3000 CNY", "51.25 USD", "j/k scroll")
+            accounts = usage.split(b"Executor accounts", 1)[1]
+            assert b"Subscription #28" not in accounts
+            assert not re.search(rb"(plans|sample)\s+current\b", accounts)
             send("G")
             expect("sample", "FINISH")
             termios.tcsetwinsize(master, (24, 47))

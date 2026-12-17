@@ -2121,7 +2121,7 @@ fn usage_separates_executor_accounts_and_keeps_cached_items_visible() {
         let text = screen(&a, w);
         for label in [
             "Executoraccounts",
-            "teamcurrent",
+            "team",
             "Budgetdaily4.5left",
             "Emergencyupto12.5",
             "2held",
@@ -2133,17 +2133,17 @@ fn usage_separates_executor_accounts_and_keeps_cached_items_visible() {
             "Expiredreset·refresh",
             "spareunavailable",
             "checkingchecking",
-            "backupstale",
+            "backupfailed",
             "Last0calls",
             "rrefreshEscclose",
         ] {
             assert!(text.contains(label), "{label} at {w}: {text}");
         }
         assert!(text.find("Nativeavailable").unwrap() < text.find("Executoraccounts").unwrap());
-        assert!(!text.contains("340tokens") && !text.contains("ExecutorAccountsnocurrentdata"));
+        assert!(!text.contains("340tokens") && !text.contains("current"));
     }
     let wide = screen(&a, 110);
-    assert!(wide.contains("teamcurrentUpdated23sago") && wide.contains("backupstaleUpdated1mago"));
+    assert!(wide.contains("teamUpdated23sago") && wide.contains("backupfailedUpdated1mago"));
     let at = std::time::Instant::now();
     a.quota_checked = Some(at);
     assert!(a.poll_quota(at + std::time::Duration::from_secs(1)));
@@ -2158,6 +2158,8 @@ fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
         {"id":"primary","checkedAt":now-8000,"items":[
             {"name":"Premium","remaining":380,"total":500,"used":120,"unit":"AI credits"},
             {"name":"Chat","unlimited":true,"used":0,"unit":"requests"},
+            {"name":"Unused","unlimited":true,"unit":"requests"},
+            {"name":"Builds","unlimited":true,"used":4,"unit":"requests"},
             {"name":"Uncertain","unit":"calls"}
         ],"budgets":[{"id":"day","remaining":4,"eligible":true,"spent":6,"allowance":10}]},
         {"id":"secondary","checkedAt":now-180000,"stale":true,"billing":"Subscriptions only","items":[
@@ -2175,7 +2177,8 @@ fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
             "380/500AIcredits",
             "76.0%",
             "120used",
-            "ChatUnlimited",
+            "BuildsUnlimited",
+            "4used",
             "Uncertainunavailable",
             "6/10used",
             "secondarystale",
@@ -2194,6 +2197,7 @@ fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
             assert!(rendered.contains(text), "{text} at {width}: {rendered}");
         }
         assert!(!rendered.contains("949") && !rendered.contains("0requests"));
+        assert!(!rendered.contains("Chat") && !rendered.contains("Unused"));
     }
 }
 
@@ -2222,7 +2226,7 @@ fn usage_groups_accounts_and_rounds_amounts_even_when_the_panel_scrolls() {
     let data = json!({
         "first":{"state":"available","checkedAt":now},
         "executorAccounts":[
-            {"id":"primary","checkedAt":now,"items":[{"name":"Requests","unlimited":true}],
+            {"id":"primary","checkedAt":now,"items":[{"name":"Requests","unlimited":true,"used":1}],
              "budgets":[{"id":"day","remaining":249.6666667,"allowance":250.6666667,"spent":1,"eligible":true}]},
             {"id":"backup","checkedAt":now-120000,"items":items}
         ],
@@ -2310,10 +2314,46 @@ fn usage_scroll_survives_resize_and_clamps_on_a_shorter_snapshot() {
     press(&mut a, End);
     assert!(screen(&a, 80).contains("Counter-74"));
     a.quota = Some(json!({"executorAccounts":[{"id":"short","items":[]}]}));
-    assert!(screen(&a, 55).contains("shortcurrent"));
+    assert!(screen(&a, 55).contains("short"));
     assert_eq!(a.quota_scroll.get(), 0);
     press(&mut a, Esc);
     assert!(a.overlay.is_empty());
+}
+
+#[test]
+fn usage_reports_running_children_per_platform_from_the_live_snapshot() {
+    let child = |platform: &str, status: &str| json!({"parent":"owner","status":status,"executorTarget":{"platform":platform}});
+    let mut a = app(json!({"runs":[
+        child("north","running"),child("north","running"),child("east","running"),
+        child("south","queued"),child("south","delegated"),child("south","uncertain"),
+        child("south","waiting_quota"),child("south","completed"),child("south","cancelled"),
+        {"status":"running","executorTarget":{"platform":"south"}},
+        {"parent":"owner","status":"running","executor":"south"}
+    ]}));
+    a.quota = Some(json!({"executorPlatforms":[
+        {"id":"north","phase":"healthy","models":[{"id":"one","phase":"healthy"}]},
+        {"id":"south","phase":"healthy"},
+        {"id":"east","phase":"healthy"}
+    ]}));
+    keys(&mut a, " u");
+    for width in [35, 90] {
+        let text = screen(&a, width);
+        assert_eq!(text.matches("●Active").count(), 2, "{text}");
+        let (_, platforms) = text.split_once("northhealthy").unwrap();
+        let (north, rest) = platforms.split_once("southhealthy").unwrap();
+        let (south, east) = rest.split_once("easthealthy").unwrap();
+        assert!(north.contains("●Active×2"));
+        assert!(!south.contains("●Active"));
+        assert!(east.contains("●Active") && !east.contains("●Active×"));
+    }
+    a.quota.as_mut().unwrap()["executorPlatforms"][0]["blocked"] = json!("throttled");
+    let text = screen(&a, 90);
+    assert!(text.contains("norththrottled●Active×2"));
+    a.online = false;
+    assert!(!screen(&a, 90).contains("●Active"));
+    a.online = true;
+    a.data["runs"] = json!([]);
+    assert!(!screen(&a, 90).contains("●Active"));
 }
 
 #[test]

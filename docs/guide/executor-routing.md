@@ -165,8 +165,9 @@ JSON
 Press `Space u` to see architect usage, executor accounts and platform
 health. Each account has its own card with budgets and wallet balances
 above the subscriptions. A timestamp such as `3m` means three minutes
-since the last successful check. Scroll with `j/k`, use `g/G` for the
-top or bottom, and press Esc to close.
+since the last successful check. Account headers flag checks in progress,
+stale data and failed or unavailable readings. Scroll with `j/k`, use
+`g/G` for the top or bottom, and press Esc to close.
 
 Items show the remaining amount and, when available, the total,
 percentage left and amount used. Usage rounds amounts to at most two
@@ -175,10 +176,17 @@ amount below `0.01` appears as `<0.01`. The daemon uses the original
 values for routing and reports them through `./bin/aeolus quota`.
 
 A renewal (↻) resets the allowance. An expiration ends the subscription.
-`Unlimited` means there is no finite entitlement to reserve.
+`Unlimited` means there is no finite entitlement to reserve. Usage hides
+unlimited items until they report positive use. The quota command still
+lists them.
 `display only` marks an item excluded by the site's billing rules.
 A budget shows its available amount, holds and recorded spending against
 the allowance.
+
+The platform list marks running delegated tasks with `● Active` or a count
+such as `● Active × 3`. Several platforms can be active at once. This
+indicator follows task updates independently of account refreshes and
+disappears while the terminal is offline.
 
 Press `r` or run `./bin/aeolus quota` to refresh manually. The daemon shares concurrent
 lookups, reuses observations across restarts, and backs off after errors.

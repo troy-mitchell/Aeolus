@@ -125,7 +125,7 @@ requires tmux. Rebuild the debug binary before running them.
   native input, reconnects, draft restoration and clipboard output.
   A loopback New API site and a local command populate Usage. Check
   rounded amounts after currency conversion, subscription expiry,
-  unlimited items, account headers on scroll and refresh across a resize.
+  used and unused unlimited items, account headers on scroll and refresh across a resize.
   It declines a suggested workspace, then accepts a fresh suggestion
   and verifies a single delivery to the existing subject. A
   substitute command checks tmux clipboard handling without writing to a

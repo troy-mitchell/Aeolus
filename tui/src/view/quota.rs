@@ -23,12 +23,11 @@ fn age(seconds: u64) -> String {
 }
 
 fn heading(name: &str, state: Span<'static>, width: usize, elapsed: Option<u64>) -> Line<'static> {
-    let mut header = Line::from(vec![
-        "  ".into(),
-        name.to_owned().bold(),
-        "   ".into(),
-        state,
-    ]);
+    let mut header = Line::from(vec!["  ".into(), name.to_owned().bold()]);
+    if state.width() > 0 {
+        header.push_span("   ");
+        header.push_span(state);
+    }
     if let Some(ms) = elapsed {
         let age = age(ms / 1000);
         let room = width.saturating_sub(header.width() + 4);
@@ -164,6 +163,11 @@ fn field(
 }
 
 fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64) {
+    let used = item["used"].as_f64();
+    let unlimited = item["unlimited"] == true;
+    if unlimited && used.is_none_or(|n| n == 0.) {
+        return;
+    }
     let until = |key: &str| {
         item[key]
             .as_f64()
@@ -187,8 +191,6 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
         return;
     }
 
-    let used = item["used"].as_f64();
-    let unlimited = item["unlimited"] == true;
     if unlimited {
         field(lines, &mut row, width, "Unlimited".fg(ACCENT));
     } else if let Some(left) = item["remaining"].as_f64() {
@@ -238,7 +240,7 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
     } else {
         field(lines, &mut row, width, "unavailable".fg(WARN));
     }
-    if let Some(n) = used.filter(|n| !unlimited || *n > 0.) {
+    if let Some(n) = used {
         field(
             lines,
             &mut row,
@@ -267,15 +269,24 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
     let elapsed = q["checkedAt"].as_u64().map(|at| now.saturating_sub(at));
     let state = if q["checking"] == true {
         "checking".fg(CURSOR)
-    } else if q["failed"] == true && elapsed.is_none() {
-        "unavailable".fg(WARN)
+    } else if q["failed"] == true {
+        if elapsed.is_some() {
+            "failed"
+        } else {
+            "unavailable"
+        }
+        .fg(WARN)
     } else if q["stale"] == true {
         "stale".fg(WARN)
     } else {
-        "current".fg(ACCENT)
+        Span::default()
     };
     let reserved = if elapsed.is_some() {
-        state.width() + 12
+        if state.width() == 0 {
+            9
+        } else {
+            state.width() + 12
+        }
     } else {
         17
     };
@@ -340,7 +351,17 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
     lines
 }
 
-fn platforms(values: &[Value], width: usize, now: u64) -> Vec<Line<'static>> {
+fn platforms(values: &[Value], runs: &[Value], width: usize, now: u64) -> Vec<Line<'static>> {
+    // Activity comes from the live run snapshot, independent of quota polling.
+    let mut active = std::collections::HashMap::<&str, usize>::new();
+    for run in runs {
+        if run["status"] == "running"
+            && run["parent"].is_string()
+            && let Some(platform) = run["executorTarget"]["platform"].as_str()
+        {
+            *active.entry(platform).or_default() += 1;
+        }
+    }
     let mut lines = Vec::new();
     let healthy = |source: &Value| {
         source["phase"] == "healthy"
@@ -348,9 +369,10 @@ fn platforms(values: &[Value], width: usize, now: u64) -> Vec<Line<'static>> {
             && source["trial"] != true
             && !source["next"].is_u64()
     };
-    if values
-        .iter()
-        .all(|p| healthy(p) && items(&p["models"]).iter().all(healthy))
+    if active.is_empty()
+        && values
+            .iter()
+            .all(|p| healthy(p) && items(&p["models"]).iter().all(healthy))
     {
         let mut row = Line::from("  Healthy".fg(ACCENT));
         for p in values {
@@ -381,6 +403,16 @@ fn platforms(values: &[Value], width: usize, now: u64) -> Vec<Line<'static>> {
                     .to_owned()
                     .fg(if state == "healthy" { ACCENT } else { WARN }),
             ]);
+            if level == 0
+                && let Some(count) = p["id"].as_str().and_then(|id| active.get(id))
+            {
+                let label = if *count == 1 {
+                    "● Active".to_owned()
+                } else {
+                    format!("● Active × {count}")
+                };
+                field(&mut lines, &mut row, width, label.fg(ACCENT).bold());
+            }
             let extra = if source["trial"] == true {
                 "checking".into()
             } else if let Some(next) = source["next"].as_u64() {
@@ -524,7 +556,16 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                 let sources = items(&data["executorPlatforms"]);
                 if !sources.is_empty() {
                     parts.push(Part::group("Executor platforms", content));
-                    parts.extend(platforms(sources, content, now).into_iter().map(Part::Row));
+                    let runs = if app.online {
+                        items(&app.data["runs"])
+                    } else {
+                        &[]
+                    };
+                    parts.extend(
+                        platforms(sources, runs, content, now)
+                            .into_iter()
+                            .map(Part::Row),
+                    );
                 }
             }
         }

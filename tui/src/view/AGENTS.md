@@ -8,6 +8,7 @@ state from the selected conversation, current layout and daemon snapshot.
 - Keep activity readable at subject level and put delivery details in the matching view.
 - Build usage frames from the daemon list. Keep observation age with its adapter or account and reserve a separate shortcut row. Preserve grouping when counters overflow the screen.
 - Format usage amounts only in the view. Keep a small positive balance distinguishable from zero and leave the daemon snapshot intact.
+- Derive platform activity from running children in the live snapshot. Account freshness and health checks cannot indicate active work.
 - Keep daemon-reported emergency use and recovery trials visible alongside any local selector explanation.
 - Keep reset and expiry separate. Show unlimited and unavailable amounts
   explicitly. Never turn missing data into a zero balance.
