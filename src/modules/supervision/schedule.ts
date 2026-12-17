@@ -1,0 +1,189 @@
+// Deterministic next-check calculation for one delegated attempt. Every
+// function takes the current time explicitly. Callers persist the result
+// together with the decision that produced it.
+
+import {
+  minute,
+  type Decision,
+  type Policy,
+} from "../../contracts/supervision.ts";
+
+export { defaults } from "../../contracts/supervision.ts";
+const backoff = [5, 10, 20, 40, 60].map((n) => n * minute);
+
+export type Supervision = {
+  v: 1;
+  attempt: string;
+  idleMs: number;
+  deferralLimit: number;
+  startedAt: number;
+  // Captured at launch, even if the operator edits the configuration later.
+  hardLimitMs?: number;
+  lastProgressAt: number;
+  // Increments once per effective progress event.
+  progressSeq: number;
+  // A first check planned at delegation. A floor until it passes.
+  plannedAt?: number;
+  // An accepted deferral. Effective progress invalidates it.
+  deferredAt?: number;
+  // An accepted `continue`. The next ordinary check counts from here.
+  continuedAt?: number;
+  checkAt?: number;
+  checkReason?: "idle" | "planned" | "deferred" | "continue" | "retry";
+  // Increments whenever checkAt changes meaning. Binds inspection claims.
+  revision: number;
+  deferrals: number;
+  // Automatic inspection stopped after repeated quiet deferrals.
+  paused?: boolean;
+  reason?: string;
+  inspection?: {
+    id: string;
+    revision: number;
+    progressSeq: number;
+    claimedAt: number;
+    owner: string;
+  };
+  last?: { at: number; decision: Decision["decision"]; reason?: string };
+  failures: number;
+  unavailable?: { reason: string; retryAt: number };
+};
+
+export function arm(
+  attempt: string,
+  policy: Policy,
+  startedAt: number,
+  plannedMs?: number,
+): Supervision {
+  return recompute({
+    v: 1,
+    attempt,
+    idleMs: policy.idleMs,
+    deferralLimit: policy.deferralLimit,
+    startedAt,
+    lastProgressAt: startedAt,
+    progressSeq: 0,
+    plannedAt: plannedMs === undefined ? undefined : startedAt + plannedMs,
+    revision: 0,
+    deferrals: 0,
+    failures: 0,
+  });
+}
+
+function recompute(s: Supervision): Supervision {
+  const before = [s.checkAt, s.checkReason];
+  const ordinary = Math.max(s.lastProgressAt, s.continuedAt ?? 0) + s.idleMs;
+  if (s.paused) {
+    s.checkAt = s.checkReason = undefined;
+  } else if (s.deferredAt !== undefined) {
+    // Replace the ordinary deadline. Never take the earlier of the two.
+    s.checkAt = s.deferredAt;
+    s.checkReason = "deferred";
+  } else if (s.plannedAt !== undefined && s.plannedAt >= ordinary) {
+    s.checkAt = s.plannedAt;
+    s.checkReason = "planned";
+  } else {
+    s.checkAt = ordinary;
+    s.checkReason =
+      s.continuedAt !== undefined && s.continuedAt >= s.lastProgressAt
+        ? "continue"
+        : "idle";
+  }
+  if (
+    s.checkAt !== undefined &&
+    s.unavailable &&
+    s.unavailable.retryAt > s.checkAt
+  ) {
+    s.checkAt = s.unavailable.retryAt;
+    s.checkReason = "retry";
+  }
+  if (before[0] !== s.checkAt || before[1] !== s.checkReason) s.revision++;
+  return s;
+}
+
+// Effective progress at `at`. Duplicates and older evidence change nothing.
+export function progress(s: Supervision, at: number) {
+  if (at <= s.lastProgressAt) return s;
+  s.lastProgressAt = at;
+  s.progressSeq++;
+  s.deferredAt = undefined;
+  s.continuedAt = undefined;
+  s.deferrals = 0;
+  s.paused = undefined;
+  s.reason = undefined;
+  s.unavailable = undefined;
+  s.failures = 0;
+  // A claim tied to older evidence is now stale.
+  s.inspection = undefined;
+  return recompute(s);
+}
+
+export function due(s: Supervision, now: number) {
+  return !s.inspection && s.checkAt !== undefined && now >= s.checkAt;
+}
+
+export function claim(s: Supervision, id: string, now: number, owner: string) {
+  s.inspection = {
+    id,
+    revision: s.revision,
+    progressSeq: s.progressSeq,
+    claimedAt: now,
+    owner,
+  };
+  return s;
+}
+
+// The claim must still describe the same evidence and deadline.
+export function current(s: Supervision, inspection: string) {
+  return (
+    s.inspection?.id === inspection &&
+    s.inspection.revision === s.revision &&
+    s.inspection.progressSeq === s.progressSeq
+  );
+}
+
+function consumePlan(s: Supervision, now: number) {
+  if (s.plannedAt !== undefined && s.plannedAt <= now) s.plannedAt = undefined;
+}
+
+// The inspection could not run or returned nothing usable.
+export function unavailable(s: Supervision, reason: string, now: number) {
+  s.inspection = undefined;
+  s.failures++;
+  const delay = backoff[Math.min(s.failures, backoff.length) - 1];
+  s.unavailable = { reason, retryAt: now + delay };
+  consumePlan(s, now);
+  return recompute(s);
+}
+
+// Apply a validated decision. Returns false when the deferral limit is
+// reached and automatic inspection stops for this attempt.
+export function decide(s: Supervision, d: Decision, now: number) {
+  s.inspection = undefined;
+  s.unavailable = undefined;
+  s.failures = 0;
+  consumePlan(s, now);
+  s.last = { at: now, decision: d.decision, reason: d.reason };
+  if (d.decision === "continue" || d.decision === "defer") {
+    s.deferrals++;
+    s.deferredAt = d.decision === "defer" ? d.at : undefined;
+    s.continuedAt = d.decision === "continue" ? now : undefined;
+    s.reason = d.reason;
+  } else {
+    // Stop proposals and user questions wait for a person. Keep checking
+    // at the ordinary interval so new evidence can retire the request.
+    s.deferredAt = undefined;
+    s.continuedAt = now;
+    s.reason = d.reason;
+  }
+  if (s.deferrals >= s.deferralLimit) s.paused = true;
+  recompute(s);
+  return !s.paused;
+}
+
+// A claim left by an earlier daemon process cannot finish. Release it
+// without applying anything and allow one catch-up after backoff.
+export function abandon(s: Supervision, owner: string, now: number) {
+  if (!s.inspection || s.inspection.owner === owner) return false;
+  unavailable(s, "Previous inspection interrupted by a daemon restart", now);
+  return true;
+}

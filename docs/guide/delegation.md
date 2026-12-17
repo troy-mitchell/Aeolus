@@ -163,6 +163,33 @@ under `$AEOLUS_HOME/instructions/<run-id>/` and leaves project instruction
 files unchanged. See [execution policy](../specs/06-execution-policy.md)
 for the fixed instructions and assignment validation rules.
 
+## Run long jobs
+
+A delegated job has no elapsed time limit unless you set `timeoutMs` in
+`config.json`. That setting stops every attempt after the given number of
+milliseconds, including architect turns. Instead, Aeolus checks a job
+that has made no progress for the inactivity interval. Progress means a
+completed tool call or a finished reply. Output alone does not count, and
+neither does a repeated identical failure.
+
+```yaml
+supervision:
+  idleTimeout: 60m
+  deferralLimit: 3
+```
+
+The interval accepts a whole number with `s`, `m`, `h` or `d`, from `10s`
+to `7d`. When the architect knows a step will wait, for example eight
+hours for a scheduled measurement, it can pass `checkAfter: 8h` to
+`delegate`. The first check then waits at least that long after the job
+starts, even if setup finishes earlier.
+
+Open the subject, focus the reader and press Enter to see when the next
+check is due. A check never stops a job by itself. This release cannot
+inspect a job yet, so a due check shows `Inspection unavailable` in the
+details and tries again after 5, 10, 20, 40 and then every 60 minutes.
+Cancel a job you no longer need.
+
 ## Inspect progress and review
 
 Activity keeps one row per request. During a handoff it shows the current

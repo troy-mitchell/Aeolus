@@ -59,7 +59,7 @@ fail the affected operation without including their contents in the error.
 | `modules.delegation.enabled` | `true` | Generate assignment rules, run configured executor checks and start delegated work |
 | `models` | Omitted | Main console model settings |
 | `executors` | `{}` | Map of aliases to [executor settings](../guide/delegation.md) |
-| `timeoutMs` | 900000 | Worker attempt timeout in milliseconds |
+| `timeoutMs` | Omitted | Optional hard limit per attempt in milliseconds. Omitted means no elapsed limit; see [execution supervision](15-execution-supervision.md#clocks) |
 | `rotateAfterTurns` | Ignored | Legacy positive integer accepted for compatibility |
 | `contextWindow` | 64000 | Window for outgoing architect input checks in tokens |
 

@@ -3,6 +3,7 @@ import type { Run, Store } from "../../core/db.ts";
 import { home, id, type Config } from "../../core/config.ts";
 import { preparePolicy } from "./policy.ts";
 import type { Outcome } from "../../contracts/architect.ts";
+import { validateDelegation } from "./bridge.ts";
 import { record } from "../sessions/work.ts";
 import { finish } from "../sessions/index.ts";
 
@@ -14,6 +15,21 @@ export const collaboration = {
     task: NonNullable<Outcome["delegate"]>,
     cfg: Config,
   ) {
+    let checkAfterMs;
+    try {
+      checkAfterMs = validateDelegation(task);
+      if (
+        task.jobId &&
+        db.db.prepare("SELECT 1 FROM runs WHERE id=?").get(task.jobId)
+      )
+        throw Error("Duplicate job");
+    } catch {
+      parent.questionId = id();
+      parent.question =
+        "Invalid delegation receipt. Review the assignment or cancel.";
+      finish(db, parent, "waiting", parent.question);
+      return;
+    }
     const targets = parent.policy?.targets;
     const target =
       targets && Object.hasOwn(targets, task.category)
@@ -91,6 +107,7 @@ export const collaboration = {
         ? (previous?.executorSession ?? id())
         : undefined,
       executorResume: task.resume,
+      checkAfterMs,
       status: "queued",
       text: task.task,
     };

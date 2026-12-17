@@ -76,10 +76,15 @@ test("the MCP server advertises only assigned categories and rejects all overrid
     { model: "other" },
     { effort: "low" },
     { sessionId: "other" },
+    { checkAfter: "0m" },
+    { checkAfter: "30s" },
+    { checkAfter: "8d" },
+    { checkAfter: "1.5h" },
+    { checkAfter: 60 },
   ]) {
     assert((await send(body)).isError, JSON.stringify(Object.keys(body)));
   }
-  const result = await send({ resume: true });
+  const result = await send({ resume: true, checkAfter: "8h" });
   assert(!result.isError);
   assert(JSON.stringify(result.content).includes(tool.jobId));
   assert.equal(statSync(tool.file).mode & 0o777, 0o600);
@@ -88,6 +93,7 @@ test("the MCP server advertises only assigned categories and rejects all overrid
     category: "code",
     task: "inspect",
     resume: true,
+    checkAfter: "8h",
     jobId: tool.jobId,
   });
 });
@@ -135,6 +141,9 @@ test("the worker validates the staged request independently of the tool process"
     { task: " " },
     { task: "x".repeat(32001) },
     { resume: 1 },
+    { checkAfter: "59s" },
+    { checkAfter: "8d" },
+    { checkAfter: 3600 },
   ]) {
     writeFileSync(
       tool.file,

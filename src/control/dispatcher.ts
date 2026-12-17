@@ -31,6 +31,7 @@ import { record, ingest, delivery } from "../modules/sessions/work.ts";
 import type * as Sessions from "../modules/sessions/index.ts";
 import type * as Recovery from "../modules/recovery/index.ts";
 import { activityView, track } from "../modules/supervision/activity.ts";
+import { Supervisor } from "../modules/supervision/index.ts";
 import { summary, type AttemptActivity } from "../contracts/activity.ts";
 
 type Attempt = {
@@ -102,6 +103,8 @@ export class Dispatcher {
   private sessions: typeof Sessions;
   private recovery: typeof Recovery;
   readonly architects: string[];
+  // Owns inactivity checks for delegated children.
+  readonly supervisor: Supervisor;
 
   db: Store;
   cfg: Config;
@@ -131,6 +134,9 @@ export class Dispatcher {
         throw Error("Priority for unknown or disabled architect: " + name);
     this.db = db;
     this.cfg = cfg;
+    this.supervisor = new Supervisor(db);
+    this.supervisor.reconcile = (r) => this.observe(r, true);
+    this.supervisor.recover();
   }
   action(
     path: string,
@@ -309,6 +315,8 @@ export class Dispatcher {
         (this.recovery.awaitingResult(r) && existsSync(base(r) + ".done"))
       )
         this.observe(r);
+    // Due checks are claimed only after every attempt was reconciled.
+    this.supervisor.tick();
     const active = this.db.active();
     for (const s of this.db.all<Subject>("subjects")) {
       if (s.rotatePending && !active.some((r) => r.subject === s.id)) {
@@ -543,7 +551,7 @@ export class Dispatcher {
       session: s.session,
       resume: s.resume,
       instructions,
-      timeoutMs: this.cfg.timeoutMs ?? 900000,
+      timeoutMs: this.cfg.timeoutMs,
       prompt,
     };
     this.db.tx(() => {
@@ -555,6 +563,14 @@ export class Dispatcher {
       r.session = s.session;
       r.progress = undefined;
       r.activity = undefined;
+      if (r.parent)
+        this.supervisor.arm(
+          r,
+          a.id,
+          a.started,
+          this.db.run(r.parent).policy?.supervision,
+          spec.timeoutMs,
+        );
       if (r.review && r.child) {
         const child = this.db.run(r.child);
         child.reviewStartedAt = a.started;
@@ -579,7 +595,7 @@ export class Dispatcher {
   activity(id: string) {
     return activityView(this.db, id);
   }
-  observe(r: Run) {
+  observe(r: Run, beforeCheck = false) {
     const current = this.db.run(r.id);
     if (current.attempt !== r.attempt || current.status !== r.status) return;
     // Cancellation can arrive locally or through another control request.
@@ -648,6 +664,7 @@ export class Dispatcher {
           a.started,
           Date.now(),
           !!out || lost,
+          beforeCheck,
         );
         if (update) {
           a.activity = update.activity;
@@ -656,11 +673,14 @@ export class Dispatcher {
             r.activityAt ?? 0,
             update.activity.lastActivityAt ?? 0,
           );
+          if (update.progress && update.activity.lastProgressAt)
+            this.supervisor.progress(r, update.activity.lastProgressAt);
           this.db.put("attempts", a);
           this.db.put("runs", r);
           this.db.event("run.activity", r.id);
         }
       }
+      if (r.parent && (lost || out)) this.supervisor.settle(r);
       if (lost) {
         settlePacket(this.db, r, a, "unknown");
         r.issue = "worker_lost";

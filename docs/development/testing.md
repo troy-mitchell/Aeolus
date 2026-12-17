@@ -125,11 +125,14 @@ separately. Keep the probe on disposable profiles and loopback responses.
 
 ## Execution supervision
 
-Run `node --test tests/activity.test.ts tests/executor-activity.test.ts`.
+Run `node --test tests/activity.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts`.
 The first file checks record validation, clock bounds, gaps, bursts,
 coalesced writes and the Pi extension without a model. The second drives
 a fake `pi` through fixed and routed launches and a daemon restart, and
-checks that a command executor gets no activity file. Run
+checks that a command executor gets no activity file. The schedule
+tests use a controlled clock for the deadline rules. The supervision
+tests drive a real store with a fake inspector through claims,
+deferrals, restarts, stale answers and the unavailable fallback. Run
 `node probes/executor-activity.ts` to confirm the installed Pi reports a
 stalled request, its retry, a tool and the recovery through a loopback
 provider. See the [contract](../specs/15-execution-supervision.md).

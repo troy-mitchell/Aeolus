@@ -30,7 +30,8 @@ export type Spec = {
   session: string;
   resume: boolean;
   prompt: string;
-  timeoutMs: number;
+  // Explicit operator hard limit. Omitted means no elapsed limit.
+  timeoutMs?: number;
   commandId: string;
   previousUsage?: Record<string, number>;
 };
@@ -55,6 +56,8 @@ export type Outcome = {
     task: string;
     resume?: boolean;
     jobId?: string;
+    // A validated duration such as 8h for the first inactivity check.
+    checkAfter?: string;
   };
   commandIds?: string[];
   replies?: { commandIds: string[]; text: string }[];

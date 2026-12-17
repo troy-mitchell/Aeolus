@@ -8,6 +8,7 @@ through [bootstrap](../bootstrap/AGENTS.md). Keep optional dependencies explicit
 - Keep derived subject memory and local ranking in [topics](topics/AGENTS.md).
 - Use [architects](architects/AGENTS.md) for project clients and [sessions](sessions/AGENTS.md) for durable continuity.
 - Keep assignment in [delegation](delegation/AGENTS.md) and launch details in [executors](executors/AGENTS.md).
+- Keep executor activity and inactivity checks in [supervision](supervision/AGENTS.md).
 - Keep [executor account readers](executor-accounts/AGENTS.md) and
   [admission](executor-routing/AGENTS.md) independent of architect usage.
 - Keep [quota](quota/AGENTS.md) observations separate from [handoff](handoff/AGENTS.md) decisions and [recovery](recovery/AGENTS.md) evidence.

@@ -6,6 +6,8 @@ import type {
 } from "../contracts/executor.ts";
 import type { Form } from "../contracts/question.ts";
 import type { RunActivity } from "../contracts/activity.ts";
+import type { Policy as SupervisionPolicy } from "../contracts/supervision.ts";
+import type { Supervision } from "../modules/supervision/schedule.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -120,7 +122,12 @@ export type Run = {
     instructions: string;
     targets: Record<string, string | RoutedAssignment>;
     required: boolean;
+    supervision?: SupervisionPolicy;
   };
+  // First check proposed at delegation, counted from the child's start.
+  checkAfterMs?: number;
+  // Daemon-owned inactivity checks for the current child attempt.
+  supervision?: Supervision;
   history?: string[];
   consecutiveHandoffs?: number;
   notify?: boolean;

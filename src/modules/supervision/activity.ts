@@ -264,9 +264,11 @@ export function track(
   started: number,
   now: number,
   final = false,
+  reconcile = false,
 ) {
   if (
     !final &&
+    !reconcile &&
     previous?.persistedAt !== undefined &&
     now - previous.persistedAt < persistEvery
   )
@@ -276,7 +278,7 @@ export function track(
     previous,
     started,
     now,
-    final ? activityLimits.file : undefined,
+    final || reconcile ? activityLimits.file : undefined,
     final,
   );
   if (!result.changed) return;

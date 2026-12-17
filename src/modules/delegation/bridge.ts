@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import type { DelegationTool, Outcome } from "../../contracts/architect.ts";
+import { duration, minute } from "../../contracts/supervision.ts";
 
 export function stdio(tool: DelegationTool) {
   return {
@@ -15,16 +16,32 @@ export function stdio(tool: DelegationTool) {
 // The server can stage work but never runs it. Only a clean architect exit
 // allows the worker to include this request in its final atomic receipt.
 export function staged(tool: DelegationTool): NonNullable<Outcome["delegate"]> {
-  const { category, task, resume } = JSON.parse(
-    readFileSync(tool.file, "utf8"),
-  );
+  const value = JSON.parse(readFileSync(tool.file, "utf8"));
+  validateDelegation(value);
+  const { category, task, resume, checkAfter } = value;
+  if (!tool.categories.includes(category))
+    throw Error("Invalid delegation receipt");
+  return { category, task, resume, checkAfter, jobId: tool.jobId };
+}
+
+// The worker and the daemon may have different versions. Validate a
+// recovered receipt at the consuming boundary too, before changing state.
+export function validateDelegation(value: NonNullable<Outcome["delegate"]>) {
+  const { category, task, resume, checkAfter, jobId } = value;
   if (
-    !tool.categories.includes(category) ||
+    typeof category !== "string" ||
+    !category ||
     typeof task !== "string" ||
     !task.trim() ||
     task.length > 32000 ||
-    (resume !== undefined && typeof resume !== "boolean")
+    (resume !== undefined && typeof resume !== "boolean") ||
+    (jobId !== undefined &&
+      (typeof jobId !== "string" || !/^[\w-]{1,128}$/.test(jobId)))
   )
     throw Error("Invalid delegation receipt");
-  return { category, task, resume, jobId: tool.jobId };
+  try {
+    return checkAfter === undefined ? undefined : duration(checkAfter, minute);
+  } catch {
+    throw Error("Invalid delegation receipt");
+  }
 }

@@ -218,6 +218,54 @@ pub fn state(r: &Value) -> &str {
         _ => "Needs review",
     }
 }
+// A short span such as 45s, 12m or 8h 5m.
+pub(crate) fn span(ms: u64) -> String {
+    let s = ms.div_ceil(1000);
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m", s / 60),
+        _ if s % 3600 / 60 == 0 => format!("{}h", s / 3600),
+        _ => format!("{}h {}m", s / 3600, s % 3600 / 60),
+    }
+}
+// The daemon's next inactivity check for a running delegated child.
+fn supervision(r: &Value) -> Option<String> {
+    let s = &r["supervision"];
+    if r["status"] != "running" || !s.is_object() || s["attempt"] != r["attempt"] {
+        return None;
+    }
+    let now = now_ms();
+    let warning = match (
+        s["startedAt"].as_u64(),
+        s["hardLimitMs"].as_u64(),
+        s["checkAt"].as_u64(),
+    ) {
+        (Some(start), Some(limit), Some(at)) if start.saturating_add(limit) <= at => {
+            format!("Hard limit {} before check · ", span(limit))
+        }
+        _ => String::new(),
+    };
+    if let Some(reason) = s["unavailable"]["reason"].as_str() {
+        let retry = s["unavailable"]["retryAt"].as_u64().unwrap_or(now);
+        return Some(format!(
+            "{warning}Inspection unavailable · {reason} · next try in {}",
+            span(retry.saturating_sub(now))
+        ));
+    }
+    if s["paused"] == true {
+        return Some("Automatic checks paused · review or cancel".into());
+    }
+    let at = s["checkAt"].as_u64()?;
+    let planned = if s["checkReason"] == "planned" {
+        "planned "
+    } else {
+        ""
+    };
+    Some(format!(
+        "{warning}Next {planned}check in {}",
+        span(at.saturating_sub(now))
+    ))
+}
 pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -373,6 +421,9 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                         }
                     });
                 lines.push(Line::from(format!("   {check} · X to cancel").fg(WARN)));
+            }
+            if let Some(check) = supervision(r) {
+                lines.push(Line::from(format!("   {check}").fg(MUTED)));
             }
             if r["reviewStartedAt"].is_number() {
                 lines.push(Line::from("   Architect review started".fg(MUTED)));

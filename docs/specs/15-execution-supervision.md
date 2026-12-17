@@ -156,14 +156,15 @@ or work records. `GET /v1/runs/:id/activity` returns the tail for the
 
 ## Clocks
 
-*Ships in Phase 2.*
+*Shipped in Phase 2.* Until [inspection](#read-only-inspection) ships,
+every due check records `Inspection unavailable` and backs off.
 
 | Clock | Owner | On expiry |
 | --- | --- | --- |
 | Native transport timeout and retry | Native client | Native retry or an evidenced error |
 | Effective inactivity | Daemon | Reconcile, then request a read-only inspection |
 | Planned or deferred check | Daemon | Reconcile once at the deadline, then inspect if still quiet |
-| Explicit hard limit (`timeoutMs`) | Worker, only when configured | Stop with cause `execution_deadline` and preserve partial work |
+| Explicit hard limit (`timeoutMs`) | Worker, only when configured | Stop with issue `timeout` and preserve partial work |
 | Inspection deadline | Restricted inspection | Stop that inspection only |
 | Stop grace period | Worker | Existing process-group shutdown |
 
@@ -187,7 +188,7 @@ limit in milliseconds for every attempt. **Omitting it no longer applies a
 15-minute limit.** An explicit value, including `900000`, keeps its
 documented meaning and is never reinterpreted as idle time. When an
 explicit limit would end an attempt before a requested check, the check
-is still accepted and the card shows the conflict.
+is still accepted and the card shows the conflict. The attempt retains its original `hardLimitMs` through configuration changes and restarts.
 
 Direct architect attempts have no implicit limit either. Aeolus never
 wakes an architect to inspect itself. Their last activity remains visible
@@ -200,7 +201,7 @@ The `delegate` tool accepts an optional `checkAfter` duration for the
 first check. An inspection can return a deferral with `checkAfter` or an
 absolute `checkAt` written as `YYYY-MM-DDTHH:MM:SSZ`. The two fields are
 mutually exclusive. A proposed check must be at least one minute and at
-most seven days away. The daemon stores the accepted deadline as absolute
+most seven days away. The daemon checks saved delegation receipts on recovery too. An invalid proposal produces one question and launches no child. The daemon stores the accepted deadline as absolute
 Unix milliseconds. A model cannot change hard limits, defaults, accounts,
 executors or cancellation.
 
@@ -234,6 +235,8 @@ All values are daemon-owned. `idle` is the captured `idleTimeout`.
    increment `deferrals`. At `deferralLimit` the daemon stops automatic
    inspections for that attempt and publishes one review notice naming the
    quiet period. The executor keeps running. New progress resets the count.
+
+Before claiming a check or acting on its reply, the dispatcher reconciles the receipt and the full bounded activity backlog, even inside the coalescing window. The parent must still own the running child.
 
 The daemon keeps the earliest deadline in memory and compares it on each
 existing tick, so ticks perform no model call, database write, process
