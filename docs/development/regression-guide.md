@@ -44,6 +44,11 @@ or open question, required behavior and verification in the owning suite.
 
 ## Project work
 
+A client can finish a turn without the matching tool end. Stop the
+display clock and keep evidence of the gap. Cover overlapping starts,
+missing results, redaction and restart in the
+[activity tests](../../tests/architect-activity.test.ts).
+
 An acknowledged steer may still be absent from the next model request
 when the turn is interrupted during a tool call. Track native consumption
 separately from acceptance. Check both clients with the

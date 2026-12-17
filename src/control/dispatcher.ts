@@ -655,6 +655,7 @@ export class Dispatcher {
       r.session = s.session;
       r.progress = undefined;
       r.activity = undefined;
+      if (!r.parent) r.architect = s.adapter;
       if (r.parent)
         this.supervisor.arm(
           r,
@@ -763,15 +764,20 @@ export class Dispatcher {
       const progress = read<{ text: string; at?: number }>(path + ".progress");
       if (
         progress &&
+        (r.parent ||
+          !a.activity?.persistedAt ||
+          !!out ||
+          lost ||
+          Date.now() - a.activity.persistedAt >= 1000) &&
         (progress.text !== r.progress ||
           (progress.at && progress.at > (r.activityAt ?? 0)))
       ) {
         r.progress = progress.text;
-        r.activityAt = progress.at ?? Date.now();
+        r.activityAt = Math.max(r.activityAt ?? 0, progress.at ?? Date.now());
         this.db.put("runs", r);
         this.db.event("run.progress", r.id);
       }
-      if (r.parent) {
+      {
         const update = track(
           path + ".activity",
           a.activity,
@@ -787,12 +793,20 @@ export class Dispatcher {
             r.activityAt ?? 0,
             update.activity.lastActivityAt ?? 0,
           );
-          if (update.progress && update.activity.lastProgressAt)
+          if (r.parent && update.progress && update.activity.lastProgressAt)
             this.supervisor.progress(r, update.activity.lastProgressAt);
           this.db.put("attempts", a);
           this.db.put("runs", r);
           this.db.event("run.activity", r.id);
         }
+      }
+      if (!r.parent && (out || lost) && a.activity?.open.length && r.activity) {
+        // A terminal client frame can omit a tool result. Keep the open
+        // evidence for review, but stop presenting it as a live command.
+        a.activity.gap = r.activity.gap = true;
+        r.activity.current = undefined;
+        this.db.put("attempts", a);
+        this.db.put("runs", r);
       }
       if (r.parent && (lost || out)) this.supervisor.settle(r);
       if (lost) {
@@ -928,7 +942,7 @@ export class Dispatcher {
         });
         const key = this.db.entry(
           s.id,
-          "Architect",
+          { role: "Architect", architect: s.adapter },
           reply.text,
           r.id,
           reply.commandIds[0],
@@ -945,7 +959,7 @@ export class Dispatcher {
         if (r.notify)
           this.db.entry(
             "main",
-            s.title,
+            { role: s.title, architect: s.adapter },
             reply.text,
             r.id,
             undefined,

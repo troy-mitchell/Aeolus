@@ -1,9 +1,14 @@
 import { createHash } from "node:crypto";
+import { activityLimits, displayTool } from "../../contracts/activity.ts";
+import { commandSummary } from "../../contracts/command-summary.ts";
 import { excerpt, type Observation } from "../../contracts/work.ts";
 import type { Update } from "../../contracts/architect.ts";
 
 // Never copy an entire native frame, command, reasoning block or tool result.
 export function observations() {
+  // Results can omit names. Pair by a bounded, opaque handle so even a
+  // native ID containing user data never reaches the activity file.
+  const open = new Map<string, string>();
   let notify: ((event: Update) => void) | undefined;
   function send(event: Observation) {
     notify?.({ type: "observation", event });
@@ -26,6 +31,7 @@ export function observations() {
       name: string,
       path?: unknown,
       mayWrite?: boolean,
+      step?: { tool: string; command?: unknown },
     ) {
       if (
         typeof id !== "string" ||
@@ -38,6 +44,37 @@ export function observations() {
           text: "Cannot correlate a tool operation. Verify its outcome.",
         });
         return;
+      }
+      const operation = createHash("sha256").update(id).digest("hex");
+      if (outcome === "started") {
+        const tool = displayTool(step?.tool);
+        if (!open.has(operation)) {
+          if (open.size === activityLimits.open)
+            open.delete(open.keys().next().value!);
+          open.set(operation, tool);
+          notify?.({
+            type: "activity",
+            event: {
+              kind: "tool.started",
+              operation,
+              tool,
+              label:
+                tool === "bash"
+                  ? (commandSummary(step?.command) ?? "Bash")
+                  : undefined,
+            },
+          });
+        }
+      } else {
+        const tool = open.get(operation) ?? displayTool(step?.tool);
+        open.delete(operation);
+        notify?.({
+          type: "activity",
+          event:
+            outcome === "unknown"
+              ? { kind: "tool.unconfirmed", operation, tool }
+              : { kind: "tool.ended", operation, tool, outcome },
+        });
       }
       const text =
         name.slice(0, 128) +

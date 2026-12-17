@@ -14,7 +14,7 @@ project work. Keep the directory and socket private.
 | `/v1/quota` | Refresh architect usage and [configured executor accounts](../guide/executor-routing.md) |
 | `/v1/snapshot` | Current state and its event cursor |
 | `/v1/runs/:id` | A single run |
-| `/v1/runs/:id/activity` | Bounded activity tail of a delegated child |
+| `/v1/runs/:id/activity` | Bounded activity tail of a visible architect run or delegated child |
 | `/v1/events/stream` | Server-sent events after a cursor |
 
 The health response contains `ok`, `version`, `commit`, and `dirty`. The daemon
@@ -137,7 +137,7 @@ attempt start, tool progress, sampled executor output, or result. Repeated
 tool names can advance it. Silence alone cannot prove a process has stopped.
 Older records may lack this field.
 
-A delegated child whose executor reports [activity](15-execution-supervision.md#activity-evidence)
+An architect or delegated child reporting [activity](15-execution-supervision.md#activity-evidence)
 also carries `activity`. It contains the current operation with its tool,
 label and start, the number of open operations, `lastActivityAt`,
 `lastProgressAt`, completed and failed tool counts, `retry` as `retrying`
@@ -145,8 +145,13 @@ or `recovered` and `gap` when evidence is incomplete. Times are Unix
 milliseconds. Activity updates emit `run.activity` at most once per second.
 The final update of an attempt includes every remaining record.
 
-The activity endpoint returns the attempt ID, the native session ID the
-executor reported, the counters and up to 40 display records. Each record
+The optional `architect` field identifies the adapter for the latest
+attempt on a parent run and the producing adapter on a reply or console
+mirror. The stored role and project title remain unchanged.
+
+The activity endpoint returns the attempt ID, a matching executor session
+ID when available, the counters and up to 40 display records. Each record
 has a sequence number, a time, a kind and optionally a tool, a label
-that Aeolus derives from the tool name, an outcome or an error class. It never contains tool arguments,
-output, prompts or paths. Runs of a detached subject return 404.
+derived from the tool name or a [safe command summary](16-architect-turns.md#activity-and-time),
+an outcome or an error class. It never contains raw arguments, output,
+prompts or paths. Runs of a detached subject return 404.

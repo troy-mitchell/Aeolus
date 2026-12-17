@@ -84,6 +84,8 @@ export type NativeInput = {
   reason?: string;
 };
 export type Run = {
+  // Client bound for the latest attempt of this turn.
+  architect?: string;
   generation?: string;
   handoffPending?: boolean;
   exhaustedAt?: number;
@@ -186,6 +188,7 @@ export type Run = {
 export type RoutingResult = { status: Run["status"]; summary?: string };
 export type EntryKind = "assignment" | "job_result" | "status";
 export type Entry = {
+  architect?: string;
   id?: string;
   kind?: EntryKind;
   routing?: RoutingResult | null;
@@ -400,7 +403,7 @@ export class Store {
   }
   entry(
     subject: string,
-    author: string | Pick<Entry, "role" | "kind">,
+    author: string | Pick<Entry, "role" | "kind" | "architect">,
     text: string,
     run?: string,
     inputId?: string,
@@ -413,6 +416,7 @@ export class Store {
     this.db.prepare("INSERT INTO entries VALUES(?)").run(
       JSON.stringify({
         id: messageId,
+        architect: typeof author === "string" ? undefined : author.architect,
         kind,
         subject,
         role,
@@ -587,7 +591,14 @@ export class Store {
     this.event("subject.created", s.id);
   }
   enqueue(s: Subject, text: string, notify = false) {
-    const r: Run = { id: id(), subject: s.id, text, notify, status: "queued" };
+    const r: Run = {
+      id: id(),
+      subject: s.id,
+      architect: s.adapter,
+      text,
+      notify,
+      status: "queued",
+    };
     this.put("runs", r);
     this.entry(s.id, "You", text, r.id);
     this.event("run.queued", r.id);

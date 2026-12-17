@@ -51,8 +51,17 @@ export function output() {
                   ? "started"
                   : undefined;
           if (!outcome) return;
-          // Titles, inputs and results may include entire commands or secrets.
-          work.tool(event.toolCallId, outcome, "Agy tool", undefined, true);
+          // Only a recognized shell command can contribute a display summary.
+          const tool =
+            event.kind === "execute"
+              ? "bash"
+              : event.kind === "search"
+                ? "grep"
+                : event.kind;
+          work.tool(event.toolCallId, outcome, "Agy tool", undefined, true, {
+            tool,
+            command: event.rawInput?.command,
+          });
           return "Agy tool " + outcome;
         }
         case "usage_update":

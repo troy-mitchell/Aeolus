@@ -180,7 +180,13 @@ test("a generic command executor keeps its report and exposes no tool timeline",
   assert.equal(child.result.trim(), "plain report");
   assert.equal(child.activity, undefined);
   const files = readdirSync(f.dir + "/state/workers");
-  assert(!files.some((n) => n.endsWith(".activity")), files.join(" "));
+  // Parent architects report their tools even when the executor has no channel.
+  const parent = done.runs.find((r: any) => r.id === a.runId);
+  const timelines = files.filter((n) => n.endsWith(".activity"));
+  assert(timelines.includes(parent.attempt + ".activity"));
+  for (const name of timelines)
+    assert(files.includes(name.replace(/\.activity$/, ".work")), name);
+  assert.equal(parent.activity.completed, 1);
   assert(!existsSync(f.dir + "/state/workers/" + child.attempt + ".activity"));
 });
 

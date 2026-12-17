@@ -6,6 +6,31 @@ import { claudeQuota } from "./quota.ts";
 import type { ArchitectAdapter } from "../../../contracts/architect.ts";
 import { rules, decode } from "../protocol.ts";
 
+// Native extension names may include project or server identifiers.
+const nativeTools = new Set([
+  "Read",
+  "Edit",
+  "Write",
+  "Bash",
+  "Grep",
+  "Glob",
+  "WebFetch",
+  "WebSearch",
+  "Agent",
+  "Task",
+  "TodoWrite",
+  "Skill",
+  "AskUserQuestion",
+  "NotebookEdit",
+  "ToolSearch",
+  "ExitPlanMode",
+]);
+function safeName(name: string) {
+  return nativeTools.has(name) ||
+    nativeTools.has(name[0]?.toUpperCase() + name.slice(1))
+    ? name
+    : "Tool";
+}
 const tokens = [
   "input_tokens",
   "output_tokens",
@@ -112,11 +137,17 @@ export const claude: ArchitectAdapter = {
               work.tool(
                 part.id,
                 "started",
-                part.name,
-                part.input?.file_path,
+                safeName(part.name),
+                ["Read", "Write", "Edit", "NotebookEdit"].includes(part.name)
+                  ? part.input?.file_path
+                  : undefined,
                 !["Read", "Grep", "Glob", "WebFetch", "WebSearch"].includes(
                   part.name,
                 ),
+                {
+                  tool: part.name === "Glob" ? "find" : part.name.toLowerCase(),
+                  command: part.input?.command,
+                },
               );
             if (e.type === "user" && part?.type === "tool_result")
               work.tool(
@@ -138,7 +169,7 @@ export const claude: ArchitectAdapter = {
               (p: any) => p?.type === "tool_use",
             );
             if (typeof part?.name === "string")
-              return { type: "progress", text: part.name };
+              return { type: "progress", text: safeName(part.name) };
           }
         }
         if (e.type !== "result") return;

@@ -13,6 +13,7 @@ state from the selected conversation, current layout and daemon snapshot.
 - Keep reset and expiry separate. Show unlimited and unavailable amounts
   explicitly. Never turn missing data into a zero balance.
 - Preserve cached values during refresh. Hide disabled actions and handle missing or stale data.
+- Keep the producing architect visible in both transcripts. Derive running tool time from its start and refresh locally. Reject an activity response for a replaced attempt.
 - Show one compact card per delegated child. Keep the full assignment,
   report and bounded tool history in details loaded on demand. Mark cached
   details stale while offline and drop activity from an earlier attempt.

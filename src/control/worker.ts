@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import { createServer } from "node:net";
+import { activityWriter } from "../modules/supervision/writer.ts";
 import { excerpt } from "../contracts/work.ts";
 import {
   appendFileSync,
@@ -30,6 +31,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     writeFileSync(base + ".tmp", JSON.stringify(data), { mode: 0o600 });
     renameSync(base + ".tmp", base + ext);
   }
+  const activity = activityWriter(() => base + ".activity");
   const receipts: Record<string, Receipt> = Object.create(null);
   const cancelled = () => existsSync(base + ".cancel");
   let invocation: Omit<Invocation, "read"> & {
@@ -190,6 +192,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     });
   }
   function handle(event: Update) {
+    if (event.type === "activity") {
+      activity.emit(event.event);
+      return;
+    }
     if (event.type === "observation") {
       const frame = { ...event.event, text: excerpt(event.event.text) };
       const line = JSON.stringify(frame) + "\n";
@@ -276,6 +282,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   clearInterval(check);
   process.off("SIGTERM", cancel);
   await drained;
+  activity.close();
   function groupAlive() {
     if (!pid) return false;
     try {

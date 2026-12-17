@@ -1,3 +1,4 @@
+import type { ActivityRecord } from "./activity.ts";
 import type { WorkProfile } from "./profile.ts";
 import type { SessionAccess } from "./session.ts";
 import type { Form } from "./question.ts";
@@ -69,6 +70,7 @@ export type Outcome = {
 export type Receipt =
   "queued" | "started" | "completed" | "unknown" | "rejected";
 export type Update =
+  | { type: "activity"; event: Omit<ActivityRecord, "v" | "seq" | "at"> }
   | { type: "observation"; event: Observation }
   | { type: "quota"; quota: Quota; rejected?: boolean }
   | { type: "receipt"; id: string; state: Receipt }

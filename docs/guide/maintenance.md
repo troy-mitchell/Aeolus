@@ -63,6 +63,11 @@ keep their enabled clients. Older daemons cannot launch `agy` and older
 terminals may show only its top-level state. Keep a matching configuration
 and backup before switching versions. Finish or cancel active work first.
 
+Architect activity and client labels add optional fields to runs, attempts
+and replies in schema 7. Earlier readers can omit the extra detail. A
+schema 7 writer can retain these fields across unrelated edits but cannot
+track a new worker's activity. Finish active turns before changing versions.
+
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the

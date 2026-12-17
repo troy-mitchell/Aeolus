@@ -1,4 +1,6 @@
-// Executor activity crosses a private, attempt-local file. Every record is
+import { commandSummary } from "./command-summary.ts";
+
+// Tool activity crosses a private, attempt-local file. Every record is
 // untrusted input even when a local extension produced it.
 export const activityLimits = {
   line: 1024,
@@ -19,6 +21,7 @@ export type ActivityRecord = {
     | "retry.scheduled"
     | "tool.started"
     | "tool.ended"
+    | "tool.unconfirmed"
     | "overflow";
   operation?: string;
   tool?: string;
@@ -48,7 +51,13 @@ export type AttemptActivity = {
   seq: number;
   lastActivityAt?: number;
   lastProgressAt?: number;
-  open: { operation: string; tool: string; label: string; at: number }[];
+  open: {
+    operation: string;
+    tool: string;
+    label: string;
+    at: number;
+    seq?: number;
+  }[];
   completed: number;
   failed: number;
   retries: number;
@@ -85,6 +94,7 @@ const kinds = new Set<string>([
   "retry.scheduled",
   "tool.started",
   "tool.ended",
+  "tool.unconfirmed",
   "overflow",
 ]);
 const fields = new Set([
@@ -103,9 +113,8 @@ const errors = new Set(["timeout", "aborted", "provider", "other"]);
 const toolName = /^[A-Za-z0-9_.:-]{1,64}$/;
 const operationId = /^[\w.:-]{1,128}$/;
 const sessionId = /^[A-Za-z0-9][\w.-]{0,126}[A-Za-z0-9]$/;
-// The extension may send a label, but the daemon never displays it. It
-// derives the label from the tool name instead. Reject anything that could
-// carry a path, terminal control sequences or long free text.
+// Traditional extension labels are ignored. A command summary must round
+// trip through the same closed vocabulary that generated it.
 const safeLabel = /^[\p{L}\p{N} ._:()-]{1,80}$/u;
 
 const labels: Record<string, string> = {
@@ -124,8 +133,13 @@ export function displayTool(name: unknown) {
     ? name
     : "tool";
 }
-// Fixed display text for a validated tool name.
-export function activityLabel(tool: string) {
+export function activityLabel(tool: string, candidate?: string) {
+  if (
+    tool === "bash" &&
+    candidate &&
+    (candidate === "Bash" || candidate === commandSummary(candidate))
+  )
+    return candidate;
   return Object.hasOwn(labels, tool) ? labels[tool] : "Running tool";
 }
 
@@ -150,7 +164,7 @@ export function parseActivity(line: string): ActivityRecord | undefined {
     !kinds.has(data.kind)
   )
     return;
-  const tool = data.kind === "tool.started" || data.kind === "tool.ended";
+  const tool = data.kind.startsWith("tool.");
   if (tool) {
     if (
       typeof data.operation !== "string" ||
@@ -164,7 +178,8 @@ export function parseActivity(line: string): ActivityRecord | undefined {
     data.label !== undefined &&
     (data.kind !== "tool.started" ||
       typeof data.label !== "string" ||
-      !safeLabel.test(data.label))
+      (!safeLabel.test(data.label) &&
+        !(data.tool === "bash" && data.label === commandSummary(data.label))))
   )
     return;
   if (
@@ -206,7 +221,7 @@ export function summary(a: AttemptActivity): RunActivity {
   return {
     current: current && {
       tool: displayTool(current.tool),
-      label: activityLabel(current.tool),
+      label: activityLabel(current.tool, current.label),
       at: current.at,
     },
     operations: a.open.length,

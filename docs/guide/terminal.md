@@ -304,6 +304,19 @@ capacity and recovery trials appear separately from any selector note.
 Use [Usage](executor-routing.md#inspect-usage) to check the account
 and platform status.
 
+## Follow an architect step
+
+A subject card names its client and short run ID. For example,
+`Architect-Claude abcdef01` can show `Bash · running 7m 12s · git fetch …`.
+The clock starts when the tool opens. It advances independently of the
+turn clock. An ellipsis indicates omitted command details. Unknown
+commands show only the tool name. The summary never includes paths,
+hosts, arguments, output or prompt text.
+
+Use `Space f` to inspect recent tools and their outcomes. Open the subject
+reader and press Enter for longer history. A missing result leaves a gap.
+Each new reply keeps the client that wrote it, including in the console.
+
 ## Inspect a delegated task
 
 The subject shows one card per delegated job. It follows the executor,
@@ -322,5 +335,5 @@ panel is too narrow. Press Enter again to return to the compact view.
 Open a subject, focus the reader with Ctrl+K and press Enter to expand
 run details. A workspace wait lists the blocking subjects and directories.
 Check their status before starting another task in the same checkout.
-The activity timer measures observed progress. A quiet tool may still be
+The tool timer measures time since that operation started. A quiet tool may still be
 working.

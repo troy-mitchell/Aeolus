@@ -157,7 +157,7 @@ a run can wait for quota without holding a workspace.
 | `src/modules/executor-accounts` | Account readers and observation validation | [Executor accounts](guide/executor-routing.md) |
 | `src/modules/executor-routing` | Account cache, budget reservations and executor admission | [Executor routing](specs/14-executor-routing.md) |
 | `src/modules/executors` | Executor catalog, command adapter and Pi Coding Agent | [Delegation](guide/delegation.md) |
-| `src/modules/supervision` | Executor activity, deadlines and restricted inspection | [Execution supervision](specs/15-execution-supervision.md) |
+| `src/modules/supervision` | Architect and executor activity, deadlines and restricted executor inspection | [Execution supervision](specs/15-execution-supervision.md) |
 | `src/modules/delegation/mcp.ts` | Per-attempt MCP tool | [Tool protocol](specs/04-module-system.md#delegation-tool) |
 | `src/modules/delegation/index.ts` | Child scheduling and parent review | [Orchestration](specs/08-orchestration.md) |
 | `src/core/config.ts`, `src/control/dispatcher.ts` | Canonical paths and writer exclusion | [Workspaces](specs/09-workspaces.md) |

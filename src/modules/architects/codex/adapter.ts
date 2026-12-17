@@ -335,18 +335,28 @@ export const codex: ArchitectAdapter = {
                 : item.status === "completed" || code === 0
                   ? "succeeded"
                   : "unknown";
-          const paths = Array.isArray(item.changes)
-            ? item.changes
-                .map((c: any) => c?.path)
-                .filter((path: unknown) => typeof path === "string")
-                .join(", ")
-            : undefined;
+          const paths =
+            item.type === "fileChange" && Array.isArray(item.changes)
+              ? item.changes
+                  .map((c: any) => c?.path)
+                  .filter((path: unknown) => typeof path === "string")
+                  .join(", ")
+              : undefined;
           work.tool(
             item.id,
             state,
             item.type + (code === undefined ? "" : " exit " + code),
             paths,
             item.type !== "webSearch",
+            {
+              tool:
+                item.type === "commandExecution"
+                  ? "bash"
+                  : item.type === "fileChange"
+                    ? "edit"
+                    : "tool",
+              command: item.command,
+            },
           );
         }
         if (e.method === "item/completed" && p.item?.type === "userMessage") {
@@ -355,7 +365,23 @@ export const codex: ArchitectAdapter = {
           message = "";
         }
         if (e.method === "item/started" && typeof p.item?.type === "string")
-          return { type: "progress", text: p.item.type.slice(0, 100) };
+          return {
+            type: "progress",
+            text: [
+              "commandExecution",
+              "fileChange",
+              "mcpToolCall",
+              "webSearch",
+              "dynamicToolCall",
+              "collabAgentToolCall",
+              "userMessage",
+              "plan",
+              "agentMessage",
+              "reasoning",
+            ].includes(p.item.type)
+              ? p.item.type
+              : "Tool",
+          };
         if (
           e.method === "item/completed" &&
           p.item?.type === "agentMessage" &&

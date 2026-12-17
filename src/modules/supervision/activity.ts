@@ -1,4 +1,4 @@
-// Apply executor activity records to the attempt summary. The dispatcher
+// Apply validated activity records to the attempt summary. The dispatcher
 // calls this from its observation tick and persists the result.
 import { closeSync, fstatSync, openSync, readSync, constants } from "node:fs";
 import {
@@ -91,12 +91,13 @@ export function apply(
         gap(a, now);
       }
       const tool = displayTool(r.tool);
-      const label = activityLabel(tool);
-      a.open.push({ operation: r.operation!, tool, label, at });
+      const label = activityLabel(tool, r.label);
+      a.open.push({ operation: r.operation!, tool, label, at, seq: r.seq });
       remember(a, { seq: r.seq, at, kind: r.kind, tool, label });
       out.transition = true;
       break;
     }
+    case "tool.unconfirmed":
     case "tool.ended": {
       const index = a.open.findIndex((o) => o.operation === r.operation);
       // A new envelope sequence is not a new result. A matching open
@@ -107,7 +108,12 @@ export function apply(
         out.transition = true;
         break;
       }
-      a.open.splice(index, 1);
+      const [opened] = a.open.splice(index, 1);
+      if (r.kind === "tool.unconfirmed") {
+        gap(a, at);
+        out.transition = true;
+        break;
+      }
       if (r.outcome === "failed") a.failed++;
       else a.completed++;
       if (a.requestFailed) a.recovered = true;
@@ -117,7 +123,7 @@ export function apply(
         at,
         kind: r.kind,
         tool,
-        label: activityLabel(tool),
+        label: activityLabel(tool, opened.label),
         outcome: r.outcome,
       });
       out.transition = true;
@@ -288,13 +294,12 @@ export function track(
   return { activity: a, progress };
 }
 
-// Read-only display view of a delegated child's current attempt. Returns
-// undefined for unknown runs, architect runs and detached subjects.
+// Only expose the current attempt for a visible run.
 export function activityView(db: Store, id: string) {
   let run, attempt;
   try {
     run = db.run(id);
-    if (!run.parent || db.subject(run.subject).detached) return;
+    if (db.subject(run.subject).detached) return;
     attempt = run.attempt
       ? db.get<{ run?: string; activity?: AttemptActivity }>(
           "attempts",
@@ -304,12 +309,18 @@ export function activityView(db: Store, id: string) {
   } catch {
     return;
   }
-  if (attempt?.run !== undefined && attempt.run !== run.id) return;
+  if (
+    attempt &&
+    (attempt.run !== undefined || !run.parent) &&
+    attempt.run !== run.id
+  )
+    return;
   const a = attempt?.activity;
   return {
     run: run.id,
     attempt: run.attempt,
-    session: a?.session === run.executorSession ? a?.session : undefined,
+    session:
+      run.parent && a?.session === run.executorSession ? a?.session : undefined,
     summary: run.activity,
     retries: a?.retries ?? 0,
     tail: a?.tail ?? [],

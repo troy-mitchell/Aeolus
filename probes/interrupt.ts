@@ -123,7 +123,10 @@ async function exercise(adapter: "claude" | "codex") {
     proc.stderr.resume();
     proc.stdin.on("error", () => {});
     const write = (line: string) => proc.stdin.write(line);
-    cli.bind!(write, () => {});
+    const activity: string[] = [];
+    cli.bind!(write, (update) => {
+      if (update.type === "activity") activity.push(update.event.kind);
+    });
     const starts: string[] = [],
       ends: string[] = [];
     let threadId = "",
@@ -176,6 +179,7 @@ async function exercise(adapter: "claude" | "codex") {
       write(cli.input(commandId, prompt));
       for await (const line of createInterface({ input: proc.stdout })) {
         const e = JSON.parse(line);
+        if (!interrupt) cli.read(line);
         if (claude) {
           const blocks = e.message?.content;
           if (Array.isArray(blocks))
@@ -203,7 +207,6 @@ async function exercise(adapter: "claude" | "codex") {
           )
             replies++;
         } else {
-          if (!interrupt) cli.read(line);
           const p = e.params;
           if (e.method === "turn/started" && !interrupt) {
             threadId = p.threadId;
@@ -249,6 +252,7 @@ async function exercise(adapter: "claude" | "codex") {
     } finally {
       clearInterval(check);
     }
+    assert.deepEqual(activity, ["tool.started", "tool.ended", "tool.started"]);
     assert.equal(starts.length, 2);
     assert.equal(new Set(starts).size, 2);
     assert.deepEqual(ends, [starts[0]]);

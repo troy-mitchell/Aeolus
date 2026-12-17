@@ -99,6 +99,13 @@ Keep ambiguous delivery explicit. A process exit alone cannot identify which
 of several outstanding commands it completed. Check [recovery](01-runtime-and-control.md#recovery)
 and [protocol tests](../PROBES.md) before enabling live input.
 
+For [architect activity](16-architect-turns.md#activity-and-time), adapters
+emit a separate update carrying a safe tool event. Claude Code matches
+top-level calls to results by ID. Codex matches the active thread, turn and
+item. Antigravity matches ACP calls and updates in the selected session.
+Unknown tool names become a generic label. The worker timestamps and
+sequences each record in its own attempt file.
+
 The [architect turn contract](16-architect-turns.md) covers tool evidence,
 interrupt capability and correlation of follow-up receipts. Verify changes
 with the [native probes](../PROBES.md#native-cli-compatibility).

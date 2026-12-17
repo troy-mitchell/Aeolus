@@ -594,14 +594,12 @@ impl App {
             };
             // Bound automatic requests even in a long conversation. Navigating
             // to an earlier assignment or detail row loads that job as well.
-            let children = runs
-                .iter()
-                .rev()
-                .filter(|r| r["subject"] == current && r["parent"].is_string());
-            for r in children
-                .take(4)
-                .chain(selected.filter(|r| r["subject"] == current && r["parent"].is_string()))
-            {
+            let recent = runs.iter().rev().filter(|r| {
+                r["subject"] == current && (r["parent"].is_string() || r["activity"].is_object())
+            });
+            for r in recent.take(4).chain(selected.filter(|r| {
+                r["subject"] == current && (r["parent"].is_string() || r["activity"].is_object())
+            })) {
                 if let Some(id) = r["id"].as_str()
                     && !targets.iter().any(|t| t == id)
                 {
@@ -613,11 +611,20 @@ impl App {
             let tab_id = self.tabs[self.tab].id.clone();
             let rows = crate::feed::rows(&self.data, &tab_id);
             let cursor = crate::feed::selection(&rows, self.feed_target.as_deref());
-            if let Some(row) = rows.get(cursor)
-                && let Some(child_id) = row.child(&self.data).and_then(|c| c["id"].as_str())
-                && !targets.iter().any(|id| id == child_id)
-            {
-                targets.push(child_id.to_owned());
+            if let Some(row) = rows.get(cursor) {
+                for r in [
+                    Some(row.run).filter(|r| r["activity"].is_object()),
+                    row.child(&self.data),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if let Some(id) = r["id"].as_str()
+                        && !targets.iter().any(|t| t == id)
+                    {
+                        targets.push(id.to_owned());
+                    }
+                }
             }
         }
         let seq = self.data["throughSeq"].as_u64().unwrap_or(0);
