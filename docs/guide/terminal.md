@@ -251,6 +251,20 @@ Check the project, question and original wording. Choosing a directory
 only selects the workspace. Approve the reply with `Y` or decline with `N`.
 A changed question requires a fresh reply.
 
+To keep a project decision open, use `?` for an explanation or `+` to add
+context. In a project question, type the message and press Enter. In a
+console confirmation, check the heading and press `Y` to send the proposed
+text in that mode. Press the same shortcut again to clear the mode before
+sending. After a successful discussion, the explanation appears with the
+original question and choices. Review them and give your decision separately.
+These shortcuts require a question that accepts text. They are unavailable
+for session management and job inspections.
+
+Review the [downgrade notes](maintenance.md#database-versions-and-downgrades)
+before first use. The architect is asked to avoid changes during discussion.
+Aeolus blocks new delegation from that response. Native tools still run
+with the permissions of the configured client.
+
 If the console cannot offer a reply, it shows **This project is waiting for your answer** with a short excerpt
 and a command containing the question ID. The project has received no
 new input. Review the full question in `Space n` and answer it there, or

@@ -194,3 +194,17 @@ has a sequence number, a time, a kind and optionally a tool, a label
 derived from the tool name or a [safe command summary](16-architect-turns.md#activity-and-time),
 an outcome or an error class. It never contains raw arguments, output,
 prompts or paths. Runs of a detached subject return 404.
+
+## Discussion before a decision
+
+A project question accepting text and its console preview advertise
+`replyOptions`. On the existing answer endpoint, `mode` may be `clarify`
+or `supplement` with text, or with explicit approval of the preview.
+Validate the recipient again on delivery. Preserve the exact user entry.
+Include the non-approval instruction in the architect packet and work
+history so that a handoff retains the intent. Preserve it across quota
+waits. On success reissue the original form at a fresh address, even if
+the architect returned a new question or requested delegation. A prior
+address cannot decide the reissued question. Existing rejection and
+unknown-delivery handling still apply. See the
+[database guard](../guide/maintenance.md#database-versions-and-downgrades).

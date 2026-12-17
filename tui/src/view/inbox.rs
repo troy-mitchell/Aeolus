@@ -104,7 +104,12 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
     let p = app.prompt.as_ref().unwrap();
     let rect = middle.centered(Constraint::Max(86), Constraint::Max(28));
     let confirm = p.item["kind"] == "confirmation";
-    let title = if confirm { "Confirm" } else { "Question" };
+    let title = match p.discussion {
+        Some("clarify") => "Clarify · decision stays open",
+        Some("supplement") => "Supplement · decision stays open",
+        _ if confirm => "Confirm",
+        _ => "Question",
+    };
     let block = panel(title, true);
     let inner = block.inner(rect);
     f.render_widget(Clear, rect);
@@ -161,7 +166,11 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
     }
     let mut hints = vec![];
     if confirm {
-        hints.push("Y approve");
+        hints.push(if p.discussion.is_some() {
+            "Y send"
+        } else {
+            "Y approve"
+        });
     }
     if !labels.is_empty() {
         hints.push(if p.multiple() {
@@ -173,6 +182,9 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
             hints.push("Space toggle");
         }
         hints.push("Enter send");
+    }
+    if p.item["replyOptions"] == true {
+        hints.push("? clarify · + supplement");
     }
     if p.can_type() {
         hints.push("i type");

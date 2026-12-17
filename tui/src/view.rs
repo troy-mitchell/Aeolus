@@ -166,7 +166,16 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
             .active(&draft.id)
             .is_some_and(|r| r["status"] == "waiting")
     {
-        format!("Answer · {}", app.title(&draft.id))
+        let label = match draft
+            .recipient
+            .as_ref()
+            .and_then(|(_, v)| v["mode"].as_str())
+        {
+            Some("clarify") => "Clarify",
+            Some("supplement") => "Supplement",
+            _ => "Answer",
+        };
+        format!("{label} · {}", app.title(&draft.id))
     } else {
         format!("To {}", app.title(&draft.id))
     };

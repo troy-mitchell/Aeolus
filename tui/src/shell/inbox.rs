@@ -266,7 +266,10 @@ impl App {
             self.open(subject.to_owned());
             *self.draft_mut().seek.get_mut() = Some(key.to_owned());
             if item["questionId"].is_string()
-                && (subject == "main" || item["form"].is_object() || item["kind"] == "confirmation")
+                && (subject == "main"
+                    || item["replyOptions"] == true
+                    || item["form"].is_object()
+                    || item["kind"] == "confirmation")
             {
                 self.overlay = "Question".into();
                 self.prompt = Some(Prompt {
@@ -343,6 +346,7 @@ pub(crate) struct Prompt {
     pub item: Value,
     pub selected: usize,
     pub chosen: bool,
+    pub discussion: Option<&'static str>,
     pub page: std::cell::Cell<usize>,
     pub checked: Vec<usize>,
     pub scroll: usize,
@@ -404,6 +408,9 @@ impl Prompt {
                     return None;
                 }
                 body["decision"] = json!("approve");
+                if let Some(mode) = self.discussion {
+                    body["mode"] = json!(mode);
+                }
             }
             Enter if !self.choices().is_empty() => {
                 if !self.seen.get() {
@@ -460,6 +467,12 @@ impl App {
             return;
         }
         prompt.error.clear();
+        let discussion = match key {
+            Char('?') => Some("clarify"),
+            Char('+') => Some("supplement"),
+            _ => None,
+        }
+        .filter(|_| prompt.item["replyOptions"] == true);
         let has_choices = !prompt.choices().is_empty();
         if has_choices && matches!(key, Up | Down | Char('j' | 'k' | ' ')) {
             prompt.chosen = true;
@@ -483,16 +496,27 @@ impl App {
                     prompt.checked.push(n);
                 }
             }
-            Char('i') if prompt.can_type() => {
-                let item = &prompt.item;
-                let recipient = if self.current() == "main" || prompt.inbox_answer() {
-                    (
-                        format!("inbox/{}/answer", item["id"].as_str().unwrap()),
-                        json!({"questionId":item["questionId"]}),
-                    )
+            _ if discussion.is_some() && prompt.item["kind"] == "confirmation" => {
+                prompt.discussion = if prompt.discussion == discussion {
+                    None
                 } else {
-                    self.recipient()
+                    discussion
                 };
+            }
+            _ if (key == Char('i') || discussion.is_some()) && prompt.can_type() => {
+                let item = &prompt.item;
+                let mut recipient =
+                    if discussion.is_some() || self.current() == "main" || prompt.inbox_answer() {
+                        (
+                            format!("inbox/{}/answer", item["id"].as_str().unwrap()),
+                            json!({"questionId":item["questionId"]}),
+                        )
+                    } else {
+                        self.recipient()
+                    };
+                if let Some(mode) = discussion {
+                    recipient.1["mode"] = json!(mode);
+                }
                 if self
                     .draft()
                     .recipient

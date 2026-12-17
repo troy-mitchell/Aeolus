@@ -48,7 +48,7 @@ pub struct Draft {
     pub(crate) seek: std::cell::RefCell<Option<String>>,
     pub text: TextArea<'static>,
     // Pin the recipient while typing, even when another client answers a question.
-    recipient: Option<(String, Value)>,
+    pub(crate) recipient: Option<(String, Value)>,
     pub(crate) save_error: Option<String>,
     saved: Option<Vec<u8>>,
     retry: Option<(String, Value)>,
@@ -379,6 +379,7 @@ impl App {
                 i["subject"] == id
                     && i["kind"] == "question"
                     && i["questionId"] == body["questionId"]
+                    && (!body["mode"].is_string() || i["replyOptions"] == true)
                     && *path == format!("inbox/{}/answer", i["id"].as_str().unwrap_or_default())
             })
         {
@@ -532,7 +533,14 @@ impl App {
         let draft = self.draft_mut();
         action(&mut draft.text);
         if draft.text.lines().iter().all(String::is_empty) {
-            draft.recipient = None;
+            // Replacing all text must not silently turn a clarification into consent.
+            if !draft
+                .recipient
+                .as_ref()
+                .is_some_and(|(path, body)| path.starts_with("inbox/") && body["mode"].is_string())
+            {
+                draft.recipient = None;
+            }
             draft.retry = None;
         } else {
             draft.recipient.get_or_insert(target);
@@ -785,7 +793,7 @@ impl App {
             return false;
         }
         if self.prompt.is_some() {
-            if matches!(k.code, Char('Y' | 'N') | Enter | Char(' '))
+            if matches!(k.code, Char('Y' | 'N' | '?' | '+') | Enter | Char(' '))
                 && (k.kind != KeyEventKind::Press || !(k.modifiers - M::SHIFT).is_empty())
             {
                 return false;

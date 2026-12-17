@@ -14,7 +14,7 @@ import { setup } from "./fixture.ts";
 import { home, identity } from "../src/core/config.ts";
 import type { NativeInput, Run, Entry } from "../src/core/db.ts";
 import { base } from "../src/control/inputs.ts";
-import { finish } from "../src/modules/sessions/index.ts";
+import { finish, prepare } from "../src/modules/sessions/index.ts";
 import { history } from "../src/modules/sessions/work.ts";
 
 function target(r: Run) {
@@ -334,7 +334,7 @@ test("a newer database is refused without changing the journal, tables or owner"
   const path = join(home, "state.sqlite");
   const db = new DatabaseSync(path);
   db.exec(
-    "PRAGMA journal_mode=DELETE; CREATE TABLE owner(pid INTEGER,birth TEXT); INSERT INTO owner VALUES(2,'original'); PRAGMA user_version=9",
+    "PRAGMA journal_mode=DELETE; CREATE TABLE owner(pid INTEGER,birth TEXT); INSERT INTO owner VALUES(2,'original'); PRAGMA user_version=10",
   );
   db.close();
   const original = readFileSync(path);
@@ -608,3 +608,95 @@ test("pending and settled answers stay beside the question when a correction arr
   f.restart();
   assert(!check().pendingAnswer);
 });
+
+for (const mode of ["clarify", "supplement"]) {
+  test(
+    mode +
+      " preserves the decision, answer address and evidence across restart",
+    (t) => {
+      const { f, run, version } = running(t);
+      const questionId = crypto.randomUUID(),
+        question = "Enable tracing?",
+        form = { choices: ["Yes", "No"], custom: true };
+      f.db.tx(() =>
+        finish(
+          f.db,
+          { ...run, questionId, question, form },
+          "waiting",
+          question,
+        ),
+      );
+      const path = "/v1/runs/" + run.id + "/answer";
+      const text = "  Consider the logs.\nExample  ";
+      const send = () => f.dispatcher.action(path, { questionId, text, mode });
+      assert.throws(
+        () => f.dispatcher.action(path, { questionId, choices: [0], mode }),
+        /unavailable/,
+      );
+      assert.throws(
+        () =>
+          f.db.tx(() => {
+            send();
+            throw Error("rollback");
+          }),
+        /rollback/,
+      );
+      assert.equal(version(), 7);
+      send();
+      f.restart();
+      assert.equal(version(), 9);
+      const active = f.db.run(run.id);
+      assert.equal(active.discussion, mode);
+      active.attempt = crypto.randomUUID();
+      active.status = "running";
+      const packet = prepare(
+        f.db,
+        f.db.subject(run.subject),
+        active,
+        active.attempt,
+        8000,
+      );
+      assert.match(packet.prompt, /not a decision or approval/);
+      assert(packet.prompt.includes(text));
+      f.db.put("runs", active);
+      f.db.put("attempts", {
+        id: active.attempt,
+        run: run.id,
+        started: Date.now(),
+        pid: process.pid,
+        birth: identity(process.pid),
+      });
+      writeFileSync(
+        base(active) + ".inputs",
+        JSON.stringify({ [active.attempt]: "completed" }),
+      );
+      writeFileSync(
+        base(active) + ".done",
+        JSON.stringify(
+          mode === "clarify"
+            ? { result: "Details" }
+            : { result: "Ignored", delegate: { category: "test", task: "no" } },
+        ),
+      );
+      f.dispatcher.observe(active);
+      f.restart();
+      const again = f.db.run(run.id);
+      assert.equal(again.status, "waiting");
+      assert.equal(again.question, question);
+      assert.deepEqual(again.form, form);
+      assert.notEqual(again.questionId, questionId);
+      assert.equal(again.discussion, undefined);
+      assert.equal(
+        f.db.all<Entry>("entries").filter((e) => e.text === text).length,
+        1,
+      );
+      assert.match(
+        f.db.pendingNotices()[0].text,
+        mode === "clarify" ? /Details/ : /withheld/,
+      );
+      assert.throws(send);
+      f.dispatcher.action(path, { questionId: again.questionId, choices: [1] });
+      assert.equal(f.db.run(run.id).answer, "No");
+    },
+  );
+}

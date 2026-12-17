@@ -133,3 +133,23 @@ test("a preview cannot address a changed question even if its old entry survives
   assert.equal(f.db.run(r.id).answer, undefined);
   assert.equal(preview.source, x.id);
 });
+
+test("console discussion applies only to the addressed reply, independent of workspace selection", async (t) => {
+  const { f, r, select } = await setup(t);
+  const x = await select();
+  const rows = f.db.snapshot().inbox;
+  assert.equal(rows.length, 2);
+  assert(rows.every((i) => "replyOptions" in i && i.replyOptions === true));
+  const item = rows.find((i) => i.source === x.id)!;
+  assert.throws(() => f.answer(item, { decision: "decline", mode: "clarify" }));
+  f.answer(item, { decision: "approve", mode: "clarify" });
+  assert.equal(f.db.run(r.id).discussion, "clarify");
+  assert.equal(f.db.run(r.id).answer, original);
+});
+test("listed choices cannot be repurposed as a discussion", async (t) => {
+  const { f, r } = await setup(t, false);
+  const [item] = f.db.snapshot().inbox;
+  assert(!("replyOptions" in item));
+  assert.throws(() => f.answer(item, { text: "Yes", mode: "supplement" }));
+  assert.equal(f.db.run(r.id).status, "waiting");
+});

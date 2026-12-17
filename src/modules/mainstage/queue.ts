@@ -196,6 +196,7 @@ export class MainStage {
         this.db.managed(target.subject);
         const receipt = this.action("/v1/inbox/" + entry + "/answer", {
           questionId,
+          ...(body.mode ? { mode: body.mode } : {}),
           text,
         });
         this.db.entry(
@@ -211,6 +212,7 @@ export class MainStage {
       return this.action("/v1/inbox/" + target.id + "/answer", {
         questionId: target.questionId,
         text: exchange.text,
+        ...(body.mode ? { mode: body.mode } : {}),
       });
     }
     if (body.decision !== undefined) throw Error("Enter a reply");

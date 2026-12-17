@@ -88,6 +88,7 @@ export function finish(
     r.result = message;
     // Keep a pending question recoverable if a late receipt rejects its answer.
     if (status !== "uncertain" || !r.answer) {
+      r.discussion = undefined;
       r.form = undefined;
       r.question = r.questionId = undefined;
     }

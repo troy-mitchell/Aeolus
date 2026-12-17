@@ -96,7 +96,7 @@ Removing the setting changes future bindings only.
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the
-format used by those releases. The development daemon enables schema 8
+format used by those releases. The development daemon enables schemas 8 and 9
 on demand.
 
 | Release | SQLite schema | What changed |
@@ -104,7 +104,7 @@ on demand.
 | v0.1.0 through v0.1.2 | 2 | Shared format for conversations, runs and native bindings |
 | v0.1.3 | 4 | Subject work history and architect quota records |
 | v0.1.4 | 7 | Inbox items, local cleanup journal and executor state |
-| Development version | 7 or 8 | The first accepted interrupt or held turn requires 8 |
+| Development version | 7, 8 or 9 | Interrupts and held turns require 8. Clarifications and supplements require 9. |
 
 Opening schema 7 and sending ordinary messages or answers keeps version
 7. The first accepted [Ctrl+X or Ctrl+E](terminal.md#send-during-a-project-turn)
@@ -112,6 +112,13 @@ request commits version 8 with the input and receipt. Earlier daemons
 cannot coordinate the ordered queue or interpret an interrupted command.
 They refuse both reading and writing after this change, even when the
 queue has drained. Keep the backup from before first use for a downgrade.
+
+The first accepted [clarification or supplement](terminal.md#answer-a-question)
+commits version 9 with the reply. Daemons through schema 8 could send it
+as a decision and lose the original question. Both reading and writing
+therefore require a schema 9 daemon after first use. Opening the dialog,
+declining and submitting an invalid answer leave the version unchanged.
+Restore a backup for downgrade. Never lower the database marker.
 
 On a disposable schema 7 database, an earlier writer preserved a pending
 answer during an unrelated edit. After enabling schema 8 the same writer

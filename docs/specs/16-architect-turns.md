@@ -112,3 +112,12 @@ timestamp. An equal or missing start time gets no label.
 For a labeled run with `issue: "timeout"` and no recorded explicit hard
 limit, explain that the 15-minute limit no longer applies. Never infer
 the cause from a message, elapsed time or current settings.
+
+## Sequential decisions
+
+Request one independent decision per question, with the decision first
+and concise context. For a known checklist retain the source item ID
+and show review progress. Treat these as authoring instructions. The
+terminal displays the actual text and never fabricates a total from
+message counts. Follow-ups and additional context preserve existing
+constraints unless the user explicitly changes them.

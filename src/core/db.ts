@@ -205,6 +205,7 @@ export type Run = {
   usage?: unknown;
   cancel?: boolean;
   question?: string;
+  discussion?: "clarify" | "supplement";
   answer?: string;
   session?: string;
 };
@@ -349,15 +350,18 @@ export class Store {
     const version = Number(
       this.db.prepare("PRAGMA user_version").get()?.user_version,
     );
-    if (version > 8) throw Error("Database created by a newer version");
+    if (version > 9) throw Error("Database created by a newer version");
     return version;
   }
   // Writers through schema 7 cannot drain held turns or interpret an
   // interrupted receipt. Exclude them only when the feature is first used.
-  protectDelivery() {
+  protectDelivery(discussion = false) {
     if (!this.db.isTransaction)
       throw Error("Delivery must be recorded atomically");
-    if (this.checkVersion() < 8) this.db.exec("PRAGMA user_version=8");
+    // Earlier writers would deliver a discussion as an ordinary answer.
+    if (discussion && this.checkVersion() < 9)
+      this.db.exec("PRAGMA user_version=9");
+    else if (this.checkVersion() < 8) this.db.exec("PRAGMA user_version=8");
   }
   tx<T>(f: () => T): T {
     const nested = this.db.isTransaction;
@@ -630,10 +634,30 @@ export class Store {
           });
       }
     }
+    const notices = this.pendingNotices(true);
+    const discussions = new Set(
+      notices
+        .filter(
+          (i) =>
+            i.kind === "question" &&
+            i.subject !== "main" &&
+            !i.source.startsWith("inspection:") &&
+            (!i.form || i.form.custom),
+        )
+        .map((i) => i.id),
+    );
     return {
       throughSeq: this.seq(),
       features: { inbox: ["ignore", "restore"], send: ["queue", "interrupt"] },
-      inbox: this.pendingNotices(true).map(({ action, ...item }) => item),
+      inbox: notices.map(({ action, ...item }) => {
+        const target =
+          action?.type === "send"
+            ? action.target
+            : action?.type === "reply"
+              ? action.entry
+              : item.id;
+        return discussions.has(target) ? { ...item, replyOptions: true } : item;
+      }),
       exchanges: this.all<Exchange>("exchanges").map(({ job, ...x }) => {
         if (x.subject && detached.has(x.subject)) {
           delete x.subject;

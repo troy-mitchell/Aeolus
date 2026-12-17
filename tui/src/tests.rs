@@ -4105,3 +4105,54 @@ fn single_choice_requires_intent_and_page_review_before_submission() {
         json!([0])
     );
 }
+
+#[test]
+fn discussion_pins_the_project_question_and_intent() {
+    for (key, mode, label) in [
+        ('?', "clarify", "Clarify"),
+        ('+', "supplement", "Supplement"),
+    ] {
+        let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Test"}],
+        "runs":[{"id":"p","subject":"s","status":"waiting","questionId":"q"}],
+        "entries":[{"subject":"s","run":"p","role":"Architect","text":"Proceed?","id":"ask"}],
+        "inbox":[{"id":"ask","subject":"s","kind":"question","questionId":"q","source":"p","replyOptions":true}]
+        }));
+        keys(&mut a, " n");
+        press(&mut a, Enter);
+        assert!(screen(&a, 70).contains("?clarify"));
+        press(&mut a, Char(key));
+        assert!(a.inserting());
+        a.paste("x");
+        press(&mut a, Backspace);
+        a.paste("more");
+        assert!(screen(&a, 70).contains(label));
+        let (path, body) = a.request().unwrap();
+        assert_eq!(path, "inbox/ask/answer");
+        assert_eq!(body["mode"], mode);
+        assert_eq!(body["text"], "more");
+        a.data["inbox"][0]["questionId"] = json!("other");
+        assert!(a.request().is_err());
+    }
+}
+#[test]
+fn discussion_in_a_console_confirmation_requires_explicit_send() {
+    let mut a = prompt_app(Value::Null);
+    a.data["inbox"][0]["kind"] = json!("confirmation");
+    a.data["inbox"][0]["replyOptions"] = json!(true);
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    press(&mut a, Char('?'));
+    assert!(screen(&a, 72).contains("decisionstaysopen"));
+    let p = a.prompt.as_mut().unwrap();
+    assert!(p.request(Enter).is_none());
+    let first = p.request(Char('Y')).unwrap().1;
+    assert_eq!(first["mode"], "clarify");
+    assert!(p.request(Char('N')).unwrap().1["mode"].is_null());
+    press(&mut a, Char('+'));
+    let next = a.prompt.as_mut().unwrap().request(Char('Y')).unwrap().1;
+    assert_eq!(next["mode"], "supplement");
+    assert_ne!(first["requestId"], next["requestId"]);
+    press(&mut a, Char('+'));
+    assert!(a.prompt.as_mut().unwrap().request(Char('Y')).unwrap().1["mode"].is_null());
+}

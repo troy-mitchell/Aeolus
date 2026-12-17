@@ -102,6 +102,15 @@ export function prepare(
   attempt: string,
   limit: number,
 ) {
+  const intent =
+    r.discussion === "clarify"
+      ? "The user requests clarification."
+      : "The user supplies additional context.";
+  const discussion = r.discussion
+    ? intent +
+      " This is not a decision or approval. Explain or acknowledge only. Do not make changes or delegate. Aeolus will ask the original question again.\n\n" +
+      (r.answer ?? "Continue the interrupted discussion.")
+    : undefined;
   const source = r.answer
     ? "answer:" + (r.answerId ??= id())
     : r.review || r.continuation
@@ -114,7 +123,7 @@ export function prepare(
       kind: r.answer ? "answer" : "request",
       origin: "user",
       outcome: "pending",
-      text: r.answer ?? r.text,
+      text: discussion ?? r.answer ?? r.text,
     });
     // A proven rejection can lead to another attempt with the same input ID.
     delivery(db, s.id, source, "pending");
@@ -132,6 +141,7 @@ export function prepare(
     status: "pending",
   };
   const current =
+    discussion ??
     r.answer ??
     (r.review
       ? ""
