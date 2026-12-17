@@ -166,6 +166,10 @@ handling. Outside these conditions, including addressed inbox replies,
 preserve the text, selection, clipboard and cursor. Ignore repeats and
 releases. Keep End and NORMAL `$` for end-of-line movement.
 
+During delegation or queued review, offer Enter and Ctrl+E for the
+next turn only with `queueAfterReview` and queue support. Keep a draft
+on an older daemon that cannot accept the delegated send.
+
 Pin the delivery mode, run and attempt with the saved request identity
 before sending. Never change the recipient or mode on a lost response.
 Use the [message states](16-architect-turns.md#delivery-while-running)

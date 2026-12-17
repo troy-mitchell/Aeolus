@@ -106,9 +106,13 @@ on demand.
 | v0.1.4 | 7 | Inbox items, local cleanup journal and executor state |
 | Development version | 7, 8 or 9 | Interrupts and held turns require 8. Clarifications and supplements require 9. |
 
-Opening schema 7 and sending ordinary messages or answers keeps version
-7. The first accepted [Ctrl+X or Ctrl+E](terminal.md#send-during-a-project-turn)
-request commits version 8 with the input and receipt. Earlier daemons
+Opening schema 7 and sending ordinary messages outside delegation or
+answering questions keeps version 7. The first accepted [Ctrl+X or Ctrl+E](terminal.md#send-during-a-project-turn)
+request commits version 8 with the input and receipt. This also applies
+to messages automatically held during delegation, including console sends.
+Schema 8 daemons predating automatic queueing still deliver held turns.
+They can omit the console copy of the result. Check the project transcript.
+Daemons through schema 7
 cannot coordinate the ordered queue or interpret an interrupted command.
 They refuse both reading and writing after this change, even when the
 queue has drained. Keep the backup from before first use for a downgrade.

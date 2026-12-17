@@ -324,6 +324,12 @@ and no selection, choose when the architect should read the message.
 | Ctrl+X | Interrupt the native step and send a correction. **Interrupting…** lasts until the client starts or refuses it. |
 | Ctrl+E | Start a new turn after this one finishes. **Waiting for this turn to finish** includes any delegated work and questions. |
 
+During delegation and while the review is queued, Enter and Ctrl+E both
+hold your message for the next architect turn. A console dispatch to the
+same project also waits and returns its result to the console. The executor
+does not receive these messages. Ctrl+X is unavailable until the architect
+is running again. After a change of attempt, review the draft before sending.
+
 The draft shows the available shortcuts. Claude Code, Codex and Antigravity support
 native interrupts. Antigravity requires a single outstanding prompt and
 waits for confirmed cancellation. Older workers may lack that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
@@ -338,7 +344,7 @@ cannot undo effects that already occurred. If a send lost its response,
 check the transcript and use the same key on the unchanged draft to
 retry the original request while the same attempt is active.
 
-Before first use of Ctrl+E or Ctrl+X, review the
+Before sending during delegation or first using Ctrl+E or Ctrl+X, review the
 [database upgrade and downgrade procedure](maintenance.md#database-versions-and-downgrades).
 
 ## Manage a subject

@@ -22,7 +22,7 @@ import {
   workspace,
   type Config,
 } from "../core/config.ts";
-import { Store, type Subject, type Run } from "../core/db.ts";
+import { queueAfterReview, Store, type Subject, type Run } from "../core/db.ts";
 import {
   Architects,
   type Outcome,
@@ -272,7 +272,8 @@ export class Dispatcher {
         if (
           mode &&
           (!active ||
-            active.status !== "running" ||
+            (active.status !== "running" &&
+              !(mode === "queue" && queueAfterReview(active))) ||
             !active.attempt ||
             active.cancel ||
             active.id !== b.expectedRun ||

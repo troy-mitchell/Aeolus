@@ -586,13 +586,15 @@ export class MainStage {
             ? "Cancellation requested. Waiting for confirmation."
             : result.delivery === "rejected"
               ? "Not delivered. Check the subject status."
-              : result.delivery === "sending"
-                ? "Sending. Waiting for a native receipt."
-                : plan.kind === "answer"
-                  ? "Answer accepted."
-                  : "Dispatched · " +
-                    db.subject(plan.subject!).title +
-                    " · Press Enter to view";
+              : result.delivery === "held"
+                ? "Queued for the next turn after delegated work and review."
+                : result.delivery === "sending"
+                  ? "Sending. Waiting for a native receipt."
+                  : plan.kind === "answer"
+                    ? "Answer accepted."
+                    : "Dispatched · " +
+                      db.subject(plan.subject!).title +
+                      " · Press Enter to view";
         if (plan.attachment)
           plan.answer += "\n\nRequest · " + excerpt(body.text!, 160);
       }

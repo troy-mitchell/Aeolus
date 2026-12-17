@@ -4156,3 +4156,32 @@ fn discussion_in_a_console_confirmation_requires_explicit_send() {
     press(&mut a, Char('+'));
     assert!(a.prompt.as_mut().unwrap().request(Char('Y')).unwrap().1["mode"].is_null());
 }
+
+#[test]
+fn delegated_send_requires_the_parent_and_keeps_one_request_across_keys() {
+    use crate::shell::SendMode::*;
+    let mut a = running_project();
+    a.data["runs"][0]["status"] = json!("delegated");
+    a.paste("later");
+    assert!(a.request().is_err());
+    a.data["runs"][0]["queueAfterReview"] = json!(true);
+    assert!(a.supports_send(Queue));
+    assert!(!a.supports_send(Interrupt));
+    assert!(screen(&a, 110).contains("queueafterreview"));
+    assert!(a.request_mode(Some(Interrupt)).is_err());
+    a.data["runs"].as_array_mut().unwrap().push(json!({"id":"child","subject":"s","status":"waiting_quota","parent":"current","attempt":"executor"}));
+    let first = a.request().unwrap();
+    assert_eq!(first.1["expectedRun"], "current");
+    a.data["runs"].as_array_mut().unwrap().pop();
+    assert_eq!(first.1["expectedAttempt"], "worker");
+    assert_eq!(first.1["mode"], "queue");
+    assert_eq!(first, a.request_mode(Some(Queue)).unwrap());
+    a.data["runs"][0]["status"] = json!("queued");
+    assert_eq!(first, a.request().unwrap());
+    a.data["runs"][0]["status"] = json!("running");
+    a.data["runs"][0]["queueAfterReview"] = Value::Null;
+    a.data["runs"][0]["attempt"] = json!("review");
+    assert!(a.request().is_err());
+    assert!(a.request_mode(Some(Queue)).is_err());
+    assert_eq!(a.editor().lines(), &["later"]);
+}

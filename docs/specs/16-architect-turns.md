@@ -56,7 +56,13 @@ native client and evidence of consumption. Never replay an uncertain write.
 | Ctrl+X | Interrupting… | Interrupt the step, then deliver one correction |
 | Ctrl+E | Waiting for this turn to finish | Hold for the next turn, in submission order |
 
-Reserve both control keys for sending. Require a running subject, a
+When the parent advertises `queueAfterReview` during delegation or
+queued review, bind Enter and Ctrl+E to the parent's queue. The console
+and ordinary subject sends use the same queue. Preserve console notification
+per message through promotion. Neither the executor nor the review receives
+held text. Disable interrupts until the architect is running again.
+
+Reserve both control keys for sending. Require an eligible subject, a
 nonblank INSERT draft, no selection and support for the requested mode.
 Explain missing native interrupt support. Ignore ineligible keys without
 changing the editor or dismissing a panel. An interrupt records the actor and time. It neither

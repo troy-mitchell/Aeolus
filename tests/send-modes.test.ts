@@ -700,3 +700,131 @@ for (const mode of ["clarify", "supplement"]) {
     },
   );
 }
+
+test("delegated console and project sends queue on the parent and never enter a child or its review", (t) => {
+  const { f, run, send, version } = running(t);
+  const child: Run = {
+    id: crypto.randomUUID(),
+    parent: run.id,
+    status: "running",
+    subject: run.subject,
+    text: "job",
+    attempt: crypto.randomUUID(),
+  };
+  const parent: Run = { ...run, status: "delegated", child: child.id };
+  f.db.put("runs", parent);
+  f.db.put("runs", child);
+  assert(
+    f.db.snapshot().runs.find((r) => r.id === parent.id)?.queueAfterReview,
+  );
+  assert.throws(
+    () => send({ ...target(run), mode: "interrupt" }),
+    /turn changed/,
+  );
+  assert.throws(
+    () => send({ ...target(child), mode: "queue" }),
+    /turn changed/,
+  );
+  assert.throws(
+    () => send({ ...target(run), expectedAttempt: "stale", mode: "queue" }),
+    /turn changed/,
+  );
+  assert.equal(version(), 7);
+  const path = "/v1/subjects/" + run.subject + "/send";
+  const consoleSend = () =>
+    f.dispatcher.action(path, { text: "console note" }, true);
+  assert.throws(
+    () =>
+      f.db.tx(() => {
+        consoleSend();
+        throw Error("rollback");
+      }),
+    /rollback/,
+  );
+  assert.equal(version(), 7);
+  const first = send({ text: "direct note" });
+  assert.equal(version(), 8);
+  const second = consoleSend();
+  const third = send({ ...target(run), mode: "queue", text: "queued note" });
+  for (const receipt of [first, second, third]) {
+    assert.equal(receipt.delivery, "held");
+    assert.equal(receipt.runId, run.id);
+  }
+  f.restart();
+  const snapshot = f.db.snapshot();
+  assert.equal(snapshot.inputs.length, 3);
+  assert(
+    snapshot.inputs.every(
+      (i) => i.mode === "queue" && i.status === "held" && !i.attempt,
+    ),
+  );
+  assert.equal(
+    snapshot.entries.filter((e) => e.text.endsWith(" note")).length,
+    3,
+  );
+  assert.deepEqual(f.db.run(child.id), child);
+  assert.equal(f.db.run(run.id).notify, run.notify);
+  assert.equal(history(f.db, run.subject).length, 0);
+  f.db.tx(() => f.dispatcher.end(child, "completed", "report"));
+  const review = f.db.run(run.id);
+  assert.equal(review.status, "queued");
+  assert(!review.review?.includes("note"));
+  assert.equal(
+    send({ ...target(run), mode: "queue", text: "review note" }).delivery,
+    "held",
+  );
+  assert.equal(send({ text: "late note" }).delivery, "held");
+  f.db.put("runs", {
+    ...f.db.run(run.id),
+    status: "running",
+    attempt: crypto.randomUUID(),
+  });
+  assert.throws(() => send({ ...target(run), mode: "queue" }), /turn changed/);
+  for (const text of [
+    "direct note",
+    "console note",
+    "queued note",
+    "review note",
+    "late note",
+  ]) {
+    const active = f.db.active()[0];
+    f.db.tx(() => f.dispatcher.end(active, "completed", "reviewed"));
+    f.restart();
+    const [next] = f.db.active();
+    assert.equal(next.text, text);
+    assert.equal(next.notify, text === "console note");
+    assert.equal(
+      f.db.snapshot().entries.filter((e) => e.text === text).length,
+      1,
+    );
+  }
+});
+test("cancelling during delegation rejects both new messages without replay", (t) => {
+  const { f, run, send } = running(t);
+  const child: Run = {
+    id: crypto.randomUUID(),
+    parent: run.id,
+    status: "running",
+    subject: run.subject,
+    text: "job",
+  };
+  f.db.put("runs", { ...run, status: "delegated", child: child.id });
+  f.db.put("runs", child);
+  send({ text: "first" });
+  f.dispatcher.action(
+    "/v1/subjects/" + run.subject + "/send",
+    { text: "second" },
+    true,
+  );
+  f.dispatcher.action("/v1/runs/" + run.id + "/cancel", {});
+  assert.throws(() => send({ ...target(run), mode: "queue" }));
+  f.restart();
+  assert.deepEqual(
+    f.db.snapshot().inputs.map((i) => i.status),
+    ["rejected", "rejected"],
+  );
+  assert.equal(
+    f.db.snapshot().entries.filter((e) => e.role === "Not delivered").length,
+    2,
+  );
+});

@@ -140,19 +140,25 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
   const pending = await api("subjects/" + a.subjectId + "/send", {
     text: "while away",
   });
-  assert.equal(pending.delivery, "rejected");
+  assert.equal(pending.delivery, "held");
   await restart();
-  const done = await until((s) => s.runs[0].status === "completed");
-  assert.equal(done.runs.length, 3);
-  for (const child of done.runs.slice(1)) {
+  const done = await until((s) => s.runs[3]?.status === "completed");
+  assert.equal(done.runs.length, 4);
+  assert.equal(done.runs[0].status, "completed");
+  assert.equal(
+    done.inputs.find((i: any) => i.id === pending.inputId).run,
+    done.runs[3].id,
+  );
+  for (const child of done.runs.slice(1, 3)) {
     assert.equal(child.parent, a.runId);
     assert(child.reviewStartedAt >= child.ended);
     assert(child.reviewStartedAt <= done.runs[0].ended);
   }
   assert.equal(done.runs[0].usage.output_tokens, 15);
   assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:develop\nb:verify\n");
-  const data = calls(cwd);
-  assert.equal(data.length, 3);
+  const data = calls(cwd).slice(0, 3);
+  assert(data.every((c) => !c.input.includes("while away")));
+  assert.equal(calls(cwd).length, 4);
   const rules = readFileSync(
     dir + "/state/instructions/" + a.runId + "/delegation.md",
     "utf8",
@@ -169,11 +175,10 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
   );
   assert(data.every((c) => !c.args.join(" ").includes(rules)));
   assert.equal(new Set(data.map((c) => c.session_id)).size, 1);
-  await api("subjects/" + a.subjectId + "/send", { text: "next" });
-  await until((s) => s.runs[3].status === "completed");
+
   assert(!calls(cwd)[3].system.includes(rules));
   assert.equal(calls(cwd)[3].session_id, data[0].session_id);
-  assert(!calls(cwd)[3].input.includes("while away"));
+  assert.equal(calls(cwd)[3].input, "while away");
 });
 test("repeat and missing target wait for a decision", async (t) => {
   const { follow, api, until, dir, cwd, close } = await setup({ executors });

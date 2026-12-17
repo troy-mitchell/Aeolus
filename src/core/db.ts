@@ -75,6 +75,19 @@ export type Exchange = {
   candidates?: string[];
   clarify?: "project" | "subject" | "question" | "dependency" | "cancel";
 };
+// The previous architect attempt is closed until the delegated report
+// reaches review. A follow-up must never target the executor's socket.
+export function queueAfterReview(
+  r: Pick<Run, "status" | "child" | "review" | "parent" | "cancel" | "attempt">,
+) {
+  return !!(
+    !r.parent &&
+    !r.cancel &&
+    r.attempt &&
+    r.child &&
+    (r.status === "delegated" || (r.status === "queued" && r.review))
+  );
+}
 export type NativeInput = {
   id: string;
   subject: string;
@@ -83,6 +96,8 @@ export type NativeInput = {
   text: string;
   mode?: "step" | "interrupt" | "queue";
   actor?: "user";
+  // Return only this held turn's result to the originating console.
+  notify?: true;
   at?: number;
   // Released means promoted into a normal run, without claiming native delivery.
   status:
@@ -695,6 +710,7 @@ export class Store {
               !recorded.get(fields.id)
                 ? true
                 : undefined,
+            queueAfterReview: queueAfterReview(fields) || undefined,
             canInterrupt:
               interruptAttempt &&
               fields.attempt === interruptAttempt &&

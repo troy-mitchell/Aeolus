@@ -396,6 +396,14 @@ impl App {
             (format!("subjects/{id}/send"), json!({}))
         }
     }
+    // The activity view can focus a child waiting for quota. Only the parent owns the queue.
+    fn send_target(&self) -> Option<&Value> {
+        let id = self.current();
+        items(&self.data["runs"])
+            .iter()
+            .find(|r| r["subject"] == id && r["parent"].is_null() && r["queueAfterReview"] == true)
+            .or_else(|| self.active(id))
+    }
     pub(crate) fn running_draft(&self) -> Option<&Value> {
         let id = self.current();
         if id == "main"
@@ -407,8 +415,10 @@ impl App {
         {
             return None;
         }
-        self.active(id).filter(|r| {
-            r["status"] == "running"
+        self.send_target().filter(|r| {
+            (r["status"] == "running"
+                || r["queueAfterReview"] == true
+                    && matches!(r["status"].as_str(), Some("delegated" | "queued")))
                 && r["parent"].is_null()
                 && r["cancel"] != true
                 && r["id"].is_string()
@@ -417,7 +427,7 @@ impl App {
     }
     pub(crate) fn supports_send(&self, mode: SendMode) -> bool {
         self.running_draft().is_some_and(|r| {
-            (mode != SendMode::Interrupt || r["canInterrupt"] == true)
+            (mode != SendMode::Interrupt || (r["status"] == "running" && r["canInterrupt"] == true))
                 && items(&self.data["features"]["send"])
                     .iter()
                     .any(|v| *v == mode.name())
@@ -443,7 +453,7 @@ impl App {
             return Err("Needs review. Draft kept. Press Esc then Space r.".into());
         }
         if let Some(r) = self
-            .active(self.current())
+            .send_target()
             .filter(|r| r["status"] == "waiting_quota")
         {
             return Err(format!(
@@ -460,6 +470,18 @@ impl App {
         {
             return Err("Pending question changed. Clear the draft and try again.".into());
         }
+        // Pin Enter to the same parent attempt as an explicit queue request.
+        // A concurrent handback must never silently turn it into a live steer.
+        let mode = if mode.is_none()
+            && recipient.0.starts_with("subjects/")
+            && self
+                .send_target()
+                .is_some_and(|r| r["status"] == "delegated" || r["queueAfterReview"] == true)
+        {
+            Some(SendMode::Queue)
+        } else {
+            mode
+        };
         if let Some(mode) = mode {
             let Some(run) = self
                 .running_draft()
