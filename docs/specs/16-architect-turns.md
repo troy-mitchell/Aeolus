@@ -79,7 +79,7 @@ matching response. The worker never resends a native write.
 A held turn survives a terminal close and daemon restart. Release one at a
 time when the previous turn finishes, including any delegated work and
 questions. Cancelling the run visibly rejects outstanding held turns.
-Show answers immediately as `You · queued`. On receipt update the same
+Show `You · queued` only until execution starts. While running, show work and pending receipt separately. On receipt update the same
 message. Retain the text and show delivery failures.
 
 ## Questions and history

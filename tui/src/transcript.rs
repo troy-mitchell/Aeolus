@@ -116,16 +116,38 @@ fn message(lines: &mut Lines, role: &str, text: &str, color: Color) {
     }
     lines.push(Line::default());
 }
-fn entry(lines: &mut Lines, e: &Value, width: usize) {
+fn reply(lines: &mut Lines, app: &App, e: &Value, mirror: bool) {
+    let mut label = e["role"].as_str().unwrap_or("You").to_owned();
+    let mut color = if label == "You" { ACCENT } else { WARN };
+    if e["pendingAnswer"] == true {
+        let run = items(&app.data["runs"])
+            .iter()
+            .find(|r| r["id"] == e["run"] && r["subject"] == e["subject"]);
+        let state = match run.and_then(|r| r["status"].as_str()) {
+            Some("queued") => "queued",
+            Some("running") => "working · receipt pending",
+            Some("waiting_quota") => "waiting for quota",
+            _ => "receipt pending",
+        };
+        label.push_str(" · ");
+        label.push_str(if app.online {
+            state
+        } else {
+            "offline · receipt pending"
+        });
+        color = CURSOR;
+    }
+    if mirror && let Some(id) = e["subject"].as_str() {
+        label.push_str(" → ");
+        label.push_str(&sanitize(app.title(id)));
+    }
+    message(lines, &label, e["text"].as_str().unwrap_or_default(), color);
+}
+fn entry(lines: &mut Lines, app: &App, e: &Value, width: usize) {
     let role = e["role"].as_str().unwrap_or_default();
     let kind = e["kind"].as_str();
     if role == "You" && e["pendingAnswer"] == true {
-        message(
-            lines,
-            "You · queued",
-            e["text"].as_str().unwrap_or_default(),
-            ACCENT,
-        );
+        reply(lines, app, e, false);
         return;
     }
     // Keep the original report syntax and link destinations available for copying.
@@ -227,7 +249,23 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
     let mut position = 0;
     // A run may be shared by multiple exchanges. Keep its notifications in
     // arrival order between prompts, while pairing direct replies by ID.
-    for (index, e) in items(&app.data["entries"])
+    // Project replies are display-only here. Follow the actual mirrored
+    // question and run, never a matching text or a project title.
+    let entries = items(&app.data["entries"]);
+    let owners: HashMap<_, _> = items(&app.data["runs"])
+        .iter()
+        .filter_map(|r| Some((r["id"].as_str()?, r["subject"].as_str()?)))
+        .collect();
+    let answers: HashMap<_, _> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            let run = e["run"].as_str()?;
+            let key = e["answerTo"].as_str()?;
+            (owners.get(run) == Some(&e["subject"].as_str()?)).then_some(((key, run), (i, e)))
+        })
+        .collect();
+    for (index, e) in entries
         .iter()
         .enumerate()
         .filter(|(_, e)| e["subject"] == "main")
@@ -250,12 +288,19 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
                 continue;
             }
             notices[position].push((index, e, error.copied()));
+            if let (Some(id), Some(run)) = (e["id"].as_str(), e["run"].as_str())
+                && let Some(&(i, answer)) = answers.get(&(id, run))
+            {
+                notices[position].push((i, answer, None));
+            }
         }
     }
     let render_notices = |lines: &mut Lines, starts: &mut Starts, position: usize| {
         for (index, e, error) in &notices[position] {
             starts.push((lines.len(), Message::Entry(*index)));
-            if let Some(input) = error {
+            if e["subject"] != "main" {
+                reply(lines, app, e, true);
+            } else if let Some(input) = error {
                 message(
                     lines,
                     e["role"].as_str().unwrap_or_default(),
@@ -263,7 +308,7 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
                     DANGER,
                 );
             } else {
-                entry(lines, e, width);
+                entry(lines, app, e, width);
             }
         }
     };
@@ -285,7 +330,7 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         for (index, e) in &replies[i] {
             if input.is_none() || e["role"] != "Console" {
                 starts.push((lines.len(), Message::Entry(*index)));
-                entry(&mut lines, e, width);
+                entry(&mut lines, app, e, width);
             }
         }
         let state = match x["kind"]
@@ -1231,7 +1276,7 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
             if let Some(i) = receipt {
                 input_message(&mut lines, inputs[i]);
             } else {
-                entry(&mut lines, e, width);
+                entry(&mut lines, app, e, width);
             }
         }
         for &index in &turn.inputs {

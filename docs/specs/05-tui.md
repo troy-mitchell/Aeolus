@@ -161,7 +161,7 @@ releases. Keep End and NORMAL `$` for end-of-line movement.
 Pin the delivery mode, run and attempt with the saved request identity
 before sending. Never change the recipient or mode on a lost response.
 Use the [message states](16-architect-turns.md#delivery-while-running)
-for live and held input. A pending answer displays as `You · queued`.
+for live and held input. Show pending answers by run state. Project answers follow their mirrored question in the console without adding a second inbox item.
 Keep the text on rejection or uncertain delivery.
 
 Send a request with a project path from the console to start work. After

@@ -277,8 +277,11 @@ For a long confirmation, scroll to the end before pressing uppercase
 answer shows the recipient, the full question and your original message. Declining the proposal leaves the original question open.
 Cancel a waiting project run with `X` in its subject.
 
-After submission the answer appears as **You · queued**. When the client
-confirms it, the same message loses the queued label. **Not delivered**
+The console also shows answers to mirrored project questions with their
+destination. **You · queued** means waiting for scheduling. **Working ·
+receipt pending** means the project is running, but the client has not yet
+confirmed the answer. Wait for the receipt before considering a retry.
+A receipt clears the pending label in both views. **Not delivered**
 keeps the original wording so you can correct a rejected answer. If you
 see **Verify answer delivery**, check the original session before you retry.
 

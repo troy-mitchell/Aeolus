@@ -3778,10 +3778,10 @@ fn send_receipts_and_queued_answers_change_in_place_at_two_widths() {
     for w in [40, 132] {
         a.data["entries"] = json!([{"id":"answer","inputId":"answer","role":"You","subject":"s","run":"current","text":"answer text","pendingAnswer":true}]);
         let waiting = screen(&a, w);
-        assert!(waiting.contains("You·queued"));
+        assert!(waiting.contains("You·working·receiptpending"));
         assert_eq!(waiting.matches("answertext").count(), 1);
         a.data["entries"][0]["pendingAnswer"] = Value::Null;
-        assert!(!screen(&a, w).contains("You·queued"));
+        assert!(!screen(&a, w).contains("receiptpending"));
         a.data["entries"][0]["role"] = json!("Not delivered");
         let refused = screen(&a, w);
         assert!(refused.contains("Notdelivered"));
@@ -4026,4 +4026,46 @@ fn activity_history_wraps_both_notes_inside_the_panel() {
             );
         }
     }
+}
+
+#[test]
+fn answered_project_question_follows_its_mirror_without_duplicate_or_hidden_replies() {
+    let mut a = app(
+        json!({"subjects":[{"id":"s","title":"Library"},{"id":"t","title":"Other"}],
+        "runs":[{"id":"r","subject":"s","status":"queued"}],
+        "entries":[
+        {"id":"q","role":"Architect","subject":"s","run":"r","text":"Trace?"},
+        {"id":"q","role":"Library","subject":"main","run":"r","text":"Trace?"},
+        {"id":"a","role":"You","subject":"s","run":"r","answerTo":"q","text":"Clarify first","pendingAnswer":true},
+        {"id":"b","role":"You","subject":"t","run":"r","answerTo":"q","text":"Foreign"},
+        {"id":"c","role":"You","subject":"s","run":"r","answerTo":"other","text":"Hidden"}
+        ]}),
+    );
+    // Snapshot order puts the project answer before the console question.
+    a.data["entries"].as_array_mut().unwrap().swap(1, 2);
+    let frame = screen(&a, 100);
+    assert!(frame.find("Trace?").unwrap() < frame.find("Clarifyfirst").unwrap());
+    a.data["entries"].as_array_mut().unwrap().swap(1, 2);
+    for (status, label) in [
+        ("queued", "queued"),
+        ("running", "working·receiptpending"),
+        ("waiting_quota", "waitingforquota"),
+        ("uncertain", "receiptpending"),
+    ] {
+        a.data["runs"][0]["status"] = json!(status);
+        let frame = screen(&a, 100);
+        assert!(frame.contains(&format!("You·{label}→Library")), "{frame}");
+        assert_eq!(frame.matches("Clarifyfirst").count(), 1);
+        assert!(!frame.contains("Foreign") && !frame.contains("Hidden"));
+    }
+    a.online = false;
+    assert!(screen(&a, 100).contains("offline·receiptpending"));
+    a.online = true;
+    a.data["entries"][2]["pendingAnswer"] = Value::Null;
+    let done = screen(&a, 100);
+    assert!(done.contains("You→Library") && !done.contains("pending"));
+    a.data["entries"][2]["role"] = json!("Not delivered");
+    assert!(screen(&a, 100).contains("Notdelivered→Library"));
+    a.data["entries"][1]["subject"] = json!("s");
+    assert!(!screen(&a, 100).contains("Clarifyfirst"));
 }
