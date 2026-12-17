@@ -39,6 +39,9 @@ run details with the next check when known. Press `X` in NORMAL mode to
 cancel the run. Use [Usage](../guide/cli.md#inspect-architect-quota) for
 individual availability.
 
+Treat a quiet architect step as an informational review. Keep cancellation
+and any pending question separate. Reading it leaves the task running.
+
 The latest turn card identifies the client and run, for example
 `Architect-Codex abcdef01`. Replies and their console mirrors retain the
 producing adapter. Use the current binding for an older card without it.

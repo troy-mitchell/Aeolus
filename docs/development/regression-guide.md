@@ -44,6 +44,11 @@ or open question, required behavior and verification in the owning suite.
 
 ## Project work
 
+A tool result can be past the ordinary read budget at the exact warning
+deadline. Drain bounded evidence before notifying. Verify the absence of
+a stale notice and repeated claims with the
+[quiet-step tests](../../tests/architect-stall.test.ts).
+
 A client can finish a turn without the matching tool end. Stop the
 display clock and keep evidence of the gap. Cover overlapping starts,
 missing results, redaction and restart in the

@@ -1,7 +1,8 @@
-// Deterministic next-check calculation for one delegated attempt. Every
+// Deterministic next-check calculation for one attempt. Every
 // function takes the current time explicitly. Callers persist the result
 // together with the decision that produced it.
 
+import type { AttemptActivity } from "../../contracts/activity.ts";
 import {
   minute,
   type Decision,
@@ -10,6 +11,26 @@ import {
 
 export { defaults } from "../../contracts/supervision.ts";
 const backoff = [5, 10, 20, 40, 60].map((n) => n * minute);
+
+// A quiet architect tool gets one informational notice. Eligibility
+// follows the most recent open step, even when parallel calls settle in
+// a different order. A new observation retires the previous notice.
+export function quietStep(
+  activity: AttemptActivity | undefined,
+  activityAt: number | undefined,
+  idleMs: number,
+  now: number,
+) {
+  const step = activity?.open.at(-1);
+  if (!activity || !step?.seq || activity.overflow) return;
+  const since = Math.max(
+    step.at,
+    activity.lastActivityAt ?? 0,
+    activityAt ?? 0,
+  );
+  if (now < since + idleMs) return;
+  return { step, since, seq: step.seq };
+}
 
 export type Supervision = {
   v: 1;

@@ -57,7 +57,11 @@ export type AttemptActivity = {
     label: string;
     at: number;
     seq?: number;
+    // Retain acknowledgement even while another tool takes the foreground.
+    warned?: true;
   }[];
+  // The currently published architect review. Private to this attempt.
+  review?: { step: number; through: number; since: number };
   completed: number;
   failed: number;
   retries: number;

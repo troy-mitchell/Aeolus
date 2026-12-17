@@ -168,7 +168,8 @@ or work records. `GET /v1/runs/:id/activity` returns the tail for the
 | Clock | Owner | On expiry |
 | --- | --- | --- |
 | Native transport timeout and retry | Native client | Native retry or an evidenced error |
-| Effective inactivity | Daemon | Reconcile, then request a read-only inspection |
+| Quiet architect tool | Daemon | Reconcile and publish one informational review |
+| Effective executor inactivity | Daemon | Reconcile, then request a read-only inspection |
 | Planned or deferred check | Daemon | Reconcile once at the deadline, then inspect if still quiet |
 | Explicit hard limit (`timeoutMs`) | Worker, only when configured | Stop with issue `timeout` and preserve partial work |
 | Inspection deadline | Restricted inspection | Stop that inspection only |
@@ -195,6 +196,13 @@ limit in milliseconds for every attempt. **Omitting it no longer applies a
 documented meaning and is never reinterpreted as idle time. When an
 explicit limit would end an attempt before a requested check, the check
 is still accepted and the card shows the conflict. The attempt retains its original `hardLimitMs` through configuration changes and restarts.
+
+A direct architect attempt captures `architect.idleTimeout` at launch.
+The [quiet-step rule](16-architect-turns.md#a-quiet-step) uses the most
+recent open operation and any later activity. Reconcile the bounded file
+at the deadline before notifying. Keep a warning marker on that operation
+even while another tool is active. Reading a notice clears it without
+resetting the marker. A new attempt starts with its own threshold.
 
 Direct architect attempts have no implicit limit either. Aeolus never
 wakes an architect to inspect itself. Their last activity remains visible
@@ -377,6 +385,7 @@ reminders and clarification retirement.*
 | Recoverable interruption being reviewed | Card and activity | No | — |
 | Project question or console clarification | Needs you | Yes | Mute reminder |
 | Pending confirmation | Needs you | Yes | Mute reminder, never approve |
+| Quiet architect step | One review per attempt and step | No | Mark read |
 | Informational failure | Review | No | Mark read |
 | Uncertain work, paused checks or exhausted recovery | Needs you | Yes | Mute reminder, safety state stays |
 | Superseded request | History only | No | — |

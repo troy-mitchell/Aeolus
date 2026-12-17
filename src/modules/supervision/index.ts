@@ -1,7 +1,12 @@
-// Daemon-owned inactivity checks for delegated children. The dispatcher
-// arms a child at its actual start, reports effective progress and calls
+// Daemon-owned inactivity checks for architect steps and delegated jobs.
+// The dispatcher arms jobs at launch, reports progress and calls
 // tick after reconciling every running attempt. Inspections run outside
 // transactions and apply at most one decision to the claim that asked.
+import {
+  activityLabel,
+  displayTool,
+  type AttemptActivity,
+} from "../../contracts/activity.ts";
 import { createHash } from "node:crypto";
 import { id } from "../../core/config.ts";
 import type { Run, Store } from "../../core/db.ts";
@@ -13,6 +18,7 @@ import {
 } from "../../core/inbox.ts";
 import { record } from "../sessions/work.ts";
 import {
+  architectIdle,
   defaults,
   minute,
   type Decision,
@@ -26,10 +32,19 @@ import {
   current,
   decide,
   due,
+  quietStep,
   progress,
   unavailable,
   type Supervision,
 } from "./schedule.ts";
+
+type ArchitectAttempt = {
+  id: string;
+  generation?: string;
+  run: string;
+  architectIdleMs?: number;
+  activity?: AttemptActivity;
+};
 
 export type InspectionRequest = {
   child: Run;
@@ -63,6 +78,73 @@ export class Supervisor {
   constructor(db: Store, clock = Date.now) {
     this.db = db;
     this.clock = clock;
+  }
+
+  // The dispatcher has drained evidence for this exact attempt. Keep the
+  // claim on the step so reading a notice or restarting cannot re-arm it.
+  architect(
+    r: Run,
+    a: ArchitectAttempt,
+    terminal: boolean,
+    now = this.clock(),
+  ) {
+    const activity = a.activity;
+    if (
+      this.disposed ||
+      !activity ||
+      r.parent ||
+      a.run !== r.id ||
+      r.attempt !== a.id
+    )
+      return;
+    const source = architectNotice(a.id);
+    const quiet =
+      !terminal && !r.cancel && r.status === "running"
+        ? quietStep(
+            activity,
+            r.activityAt,
+            a.architectIdleMs ?? architectIdle(),
+            now,
+          )
+        : undefined;
+    const prior = activity.review;
+    if (
+      prior &&
+      (prior.step !== quiet?.seq ||
+        prior.through !== activity.seq ||
+        prior.since !== quiet?.since)
+    ) {
+      withdraw(this.db, source);
+      delete activity.review;
+    }
+    if (quiet && !quiet.step.warned) {
+      const { step, since } = quiet;
+      const tool = displayTool(step.tool);
+      const name = tool.charAt(0).toUpperCase() + tool.slice(1);
+      const label = activityLabel(tool, step.label);
+      const detail =
+        tool === "bash" && label !== name && label !== activityLabel(tool)
+          ? " · " + label
+          : "";
+      const text =
+        name + " has produced no activity for " + quietDuration(now - since);
+      const key = this.db.entry(
+        r.subject,
+        { role: "Supervision", kind: "status" },
+        text + ". Review the running step.",
+        r.id,
+      );
+      publish(this.db, {
+        id: key,
+        source,
+        subject: r.subject,
+        kind: "review",
+        text: text + detail,
+      });
+      step.warned = true;
+      activity.review = { step: quiet.seq, through: activity.seq, since };
+    }
+    if (activity.review !== prior) this.db.put("attempts", a);
   }
 
   // Arm the child's checks at its actual start. Call inside the start
@@ -101,6 +183,10 @@ export class Supervisor {
   // The attempt ended. Its review notice no longer applies. Call inside
   // the transaction that settles the attempt.
   settle(child: Run) {
+    if (!child.parent) {
+      if (child.attempt) withdraw(this.db, architectNotice(child.attempt));
+      return;
+    }
     if (child.supervision) {
       child.supervision.pending = undefined;
       child.supervision.inspection = undefined;
@@ -122,6 +208,7 @@ export class Supervisor {
           .all<Notice>("inbox")
           .filter(
             (item) =>
+              item.source.startsWith(architectNotice("")) ||
               item.source.startsWith(request("")) ||
               item.source.startsWith(notice("")),
           )
@@ -129,6 +216,26 @@ export class Supervisor {
       );
       const active = new Map(this.db.active().map((r) => [r.id, r]));
       for (const r of active.values()) {
+        if (!r.parent && r.attempt && r.status === "running" && !r.cancel) {
+          const item = pending.get(architectNotice(r.attempt));
+          if (item?.kind === "review" && item.subject === r.subject) {
+            const row = this.db.db
+              .prepare("SELECT body FROM attempts WHERE id=?")
+              .get(r.attempt);
+            const a: ArchitectAttempt | undefined =
+              row && JSON.parse(String(row.body));
+            if (
+              a?.run === r.id &&
+              a.id === r.attempt &&
+              (!a.generation ||
+                a.generation === this.db.subject(r.subject).generation) &&
+              a.activity?.review &&
+              a.activity.review.step === a.activity.open.at(-1)?.seq &&
+              a.activity.review.through === a.activity.seq
+            )
+              pending.delete(item.source);
+          }
+        }
         const s = r.supervision;
         if (!r.parent || !s) continue;
         let changed = abandon(s, this.owner, now);
@@ -487,6 +594,22 @@ export class Supervisor {
   }
 }
 
+function quietDuration(ms: number) {
+  const parts = [];
+  for (const [unit, size] of [
+    ["day", 1440 * minute],
+    ["hour", 60 * minute],
+    ["minute", minute],
+    ["second", 1000],
+  ] as const) {
+    const n = Math.floor(ms / size);
+    if (n) parts.push(n + " " + unit + (n === 1 ? "" : "s"));
+    ms %= size;
+  }
+  return parts.join(" ");
+}
+
+const architectNotice = (attempt: string) => "architect-step:" + attempt;
 const notice = (attempt: string) => "supervision:" + attempt;
 // The source of an inspection's addressed request for the user.
 export const request = (attempt: string) => "inspection:" + attempt;

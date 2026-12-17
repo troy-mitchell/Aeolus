@@ -1,6 +1,6 @@
 # Architect turns
 
-Activity, clocks and client labels are available. The other acceptance
+Activity, quiet-step reviews, clocks and client labels are available. The other acceptance
 cases specify the target behavior. The
 [terminal guide](../guide/terminal.md) lists the controls available in a
 given build. See the [adapter probe](../PROBES.md#native-cli-compatibility)
@@ -40,7 +40,10 @@ through `7d`. Leave explicit hard limits unchanged.
 At the deadline reconcile the attempt before publishing one inbox review
 per step. Show the tool, quiet interval and safe summary when available.
 Retire the review on progress, completion, cancellation or replacement.
-A restart, read or dismissal must never duplicate the notice. The daemon
+When several tools overlap, track the latest open step. A new observation
+retires the notice and restarts the quiet interval. Keep each step's
+warning marker until it ends. A restart, read or dismissal never duplicates
+the notice. The daemon
 makes no inspection, retry, cancellation or routing decision for the user.
 
 ## Delivery while running

@@ -104,7 +104,8 @@ emit a separate update carrying a safe tool event. Claude Code matches
 top-level calls to results by ID. Codex matches the active thread, turn and
 item. Antigravity matches ACP calls and updates in the selected session.
 Unknown tool names become a generic label. The worker timestamps and
-sequences each record in its own attempt file.
+sequences each record in its own attempt file. A [quiet tool](16-architect-turns.md#a-quiet-step)
+can trigger an inbox review without another client or model call.
 
 The [architect turn contract](16-architect-turns.md) covers tool evidence,
 interrupt capability and correlation of follow-up receipts. Verify changes
