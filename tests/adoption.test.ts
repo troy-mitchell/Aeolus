@@ -66,10 +66,19 @@ test("an omitted adapter cannot broaden a scoped native lookup", async (t) => {
   const catalog = new Architects();
   const calls = catalog
     .ids()
+    .filter((id) => catalog.get(id).sessions)
     .map((id) =>
       t.mock.method(catalog.get(id).sessions!, "find", async () => []),
     );
   await f.ask("Find my Claude session in " + project);
+  assert.deepEqual(
+    calls.map((c) => c.mock.callCount()),
+    [1, 0],
+  );
+  assert.equal(
+    (await f.ask("Find my agy session in " + project)).kind,
+    "failed",
+  );
   assert.deepEqual(
     calls.map((c) => c.mock.callCount()),
     [1, 0],

@@ -1917,6 +1917,38 @@ fn usage_frames_follow_the_daemon_list_and_keep_shortcuts_on_their_own_row() {
 }
 
 #[test]
+fn usage_distinguishes_both_agy_pools_from_the_claude_subscription() {
+    let mut a = app(json!({"architects":["agy","claude"]}));
+    a.overlay = "Architect quota".into();
+    let now = crate::transcript::now_ms();
+    a.quota = Some(json!({
+        "agy":{"state":"exhausted","checkedAt":now,"windows":[{"minutes":300,"usedPercent":100}],
+            "groups":[
+                {"name":"Gemini","state":"available","checkedAt":now,"windows":[
+                    {"minutes":300,"usedPercent":7},{"minutes":10080,"usedPercent":30}]},
+                {"name":"Claude / GPT","state":"exhausted","checkedAt":now,"windows":[
+                    {"minutes":300,"usedPercent":100},{"minutes":10080,"usedPercent":1}]}
+            ]},
+        "claude":{"state":"available","checkedAt":now,"windows":[{"minutes":300,"usedPercent":38}]}
+    }));
+    for width in [110, 48] {
+        let frame = screen(&a, width);
+        let (_, groups) = frame.split_once("Agy·Gemini").expect(&frame);
+        let (first, rest) = groups.split_once("Agy·Claude/GPT").expect(&frame);
+        let (second, last) = rest.split_once("Claudeavailable").expect(&frame);
+        assert!(
+            first.contains("available") && first.contains("93%left") && first.contains("70%left")
+        );
+        assert!(
+            second.contains("exhausted") && second.contains("0%left") && second.contains("99%left")
+        );
+        assert!(last.contains("62%left"));
+        assert_eq!(frame.matches("5h").count(), 3);
+        assert_eq!(frame.matches("7d").count(), 2);
+    }
+}
+
+#[test]
 fn disabling_quota_closes_usage_and_suspends_prefetch() {
     let mut a = app(json!({}));
     a.online = true;

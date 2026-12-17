@@ -5,10 +5,11 @@ export * from "../../contracts/architect.ts";
 
 // Only code-owned paths can be loaded. A worker resolves its own adapter synchronously.
 const load = createRequire(import.meta.url);
-type Entry = readonly [string, () => ArchitectModule];
+type Entry = readonly [string, () => ArchitectModule, optIn?: boolean];
 const builtins: Entry[] = [
   ["claude", () => load("./claude/index.ts").default],
   ["codex", () => load("./codex/index.ts").default],
+  ["agy", () => load("./agy/index.ts").default, true],
 ];
 
 function checkEffort(adapter: ArchitectModule, effort: string) {
@@ -18,11 +19,13 @@ function checkEffort(adapter: ArchitectModule, effort: string) {
 
 export class Architects {
   private loaders = new Map<string, () => ArchitectModule>();
+  private optIn = new Set<string>();
   private loaded = new Map<string, ArchitectModule>();
   constructor(entries: Entry[] = builtins) {
-    for (const [id, factory] of entries) {
+    for (const [id, factory, optIn] of entries) {
       if (this.has(id)) throw Error("Duplicate architect adapter " + id);
       this.loaders.set(id, factory);
+      if (optIn) this.optIn.add(id);
     }
   }
   ids() {
@@ -42,9 +45,13 @@ export class Architects {
     return adapter;
   }
   enabled(cfg: Config) {
-    const enabled = (cfg.architect?.enabled ?? [...this.loaders.keys()]).map(
-      (id) => this.get(id),
-    );
+    // New full-access clients must not become handoff targets on upgrade.
+    const ids =
+      cfg.architect?.enabled ??
+      this.ids().filter(
+        (id) => !this.optIn.has(id) || cfg.architect?.adapter === id,
+      );
+    const enabled = ids.map((id) => this.get(id));
     for (const [id, effort] of Object.entries(cfg.architect?.efforts ?? {})) {
       const adapter = enabled.find((a) => a.id === id);
       if (!adapter)

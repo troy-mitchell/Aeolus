@@ -4,9 +4,10 @@ import type { Store, Subject, Binding } from "../../core/db.ts";
 // Null pins the native default. Only legacy bindings inherit a configured
 // model, and only for the configured adapter.
 export function boundModel(subject: Binding, cfg: Config) {
-  return subject.model === undefined && subject.adapter === cfg.architect.adapter
+  return subject.model === undefined &&
+    subject.adapter === cfg.architect.adapter
     ? cfg.architect.model
-    : subject.model ?? undefined;
+    : (subject.model ?? undefined);
 }
 
 // Keep the selected binding on the subject for compatibility with existing
@@ -48,6 +49,21 @@ function binding(s: Subject): Binding {
 function key(subject: string, adapter: string) {
   return "binding:" + subject + ":" + adapter;
 }
+// Use the same binding select() would restore, without moving it.
+export function targetModel(
+  db: Store,
+  cfg: Config,
+  s: Subject,
+  adapter: string,
+) {
+  if (adapter === s.adapter) return boundModel(s, cfg);
+  const row = db.db
+    .prepare("SELECT body FROM sessions WHERE id=?")
+    .get(key(s.id, adapter));
+  if (row) return boundModel(JSON.parse(String(row.body)), cfg);
+  return adapter === cfg.architect.adapter ? cfg.architect.model : undefined;
+}
+
 function fresh(adapter: string, model?: string | null): Binding {
   return {
     adapter,

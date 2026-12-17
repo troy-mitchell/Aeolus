@@ -228,6 +228,29 @@ with live steering and resume against a local Responses API fixture. The
 probe uses an isolated home and checks instruction injection and incremental
 usage.
 
+### Antigravity CLI
+
+Run `node --test tests/agy.test.ts tests/agy-quota.test.ts` offline.
+These fixtures drive ACP, simulate lost input receipts and exercise model
+selection, profile isolation, quota waits and session resume. The PTY
+test checks both groups alongside the independent Claude Code card.
+
+For a control-only check with an installed CLI, review the
+[setup](guide/configuration.md#antigravity-cli) and use a disposable
+daemon configured with only `agy` enabled. Run `./bin/aeolus quota`.
+Compare the two groups and their windows to `agy usage --json` in an
+isolated profile. The native usage command can start configured MCP
+servers. Check that Aeolus leaves a synthetic personal server idle
+and that no subject, exchange or task was created.
+
+A real prompt needs [separate live approval](../tests/live/AGENTS.md).
+For a two-turn check, gate the runner with `--allow-live`, the exact
+model ID and the agreed count before loading settings. Use an empty
+project and disposable state. Request a short random marker and ask
+for it again after a fresh process resumes the same session. Verify
+the UUID, request IDs, usage and both receipts. Stop at the first
+mismatch without resending.
+
 ### Continuity observations
 
 Run `node probes/continuity.ts` after both native probes. It starts each

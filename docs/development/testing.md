@@ -87,7 +87,10 @@ inspect the actual requests to a loopback provider.
 
 Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts`
 for native evidence, restart, cursor gaps, repeated transfers and quota recovery.
-The local fixtures exercise both architects and a real stdio MCP process.
+These fixtures exercise Claude Code, Codex and a real stdio MCP process.
+For [Antigravity](../PROBES.md#antigravity-cli), run the ACP and grouped
+quota fixtures. Check that a changed default cannot transfer a block
+between models, including a parked binding after restart.
 Run the [native probes](../PROBES.md#continuity-observations) separately
 when client versions change. The PTY script also exercises a wait,
 a retained draft and cancellation.

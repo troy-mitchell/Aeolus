@@ -27,6 +27,15 @@ BIN = ROOT / "tui/target/debug/aeolus-tui"
 STUB = """
 import json, sys
 msg = json.loads(sys.stdin.readline())
+if "request" in msg:
+    for _ in range(2):
+        limits = dict(five_hour=dict(utilization=58), seven_day=dict(utilization=46))
+        print(json.dumps(dict(type="control_response", response=dict(
+            request_id=msg["request_id"], subtype="success",
+            response=dict(rate_limits_available=True, rate_limits=limits)))), flush=True)
+        if msg["request"]["subtype"] == "get_usage":
+            sys.exit(0)
+        msg = json.loads(sys.stdin.readline())
 uid = msg["uuid"]
 print(json.dumps(dict(type="result", result="**fixture-result**", user_message_uuids=[uid])))
 print(json.dumps(dict(type="command_lifecycle", state="completed", command_uuid=uid)))
@@ -127,7 +136,23 @@ def smoke(home, tmux=False, codex=False, handoff=False, quota_wait=False, site=N
     models = json.loads(router.stdout.readline())
     config = home / ".config/aeolus/config.json"
     config.parent.mkdir(parents=True, mode=0o700)
-    config.write_text(json.dumps({"models":models,"architect":{"adapter":"codex" if codex else "claude","autoHandoff":handoff}}))
+    architect = {"adapter": "codex" if codex else "claude", "autoHandoff": handoff}
+    grouped = not (codex or handoff or tmux)
+    if grouped:
+        architect["enabled"] = ["agy", "claude"]
+        agy = home / "agy"
+        agy.write_text(f"#!{sys.executable}\n" + """
+import json, sys
+assert sys.argv[1:] == ["usage", "--json"]
+def group(prefix, short, weekly):
+    return dict(buckets=[dict(id=prefix+"-"+w, window=w, remaining_fraction=n)
+                         for w, n in [("5h", short), ("weekly", weekly)]])
+groups = [group("gemini", .875, .77), group("3p", 0, .65)]
+print(json.dumps(dict(status="SUCCESS", num_turns=0,
+    command=dict(name="usage", data=dict(groups=groups)))))
+""")
+        agy.chmod(0o700)
+    config.write_text(json.dumps({"models": models, "architect": architect}))
     if handoff:
         stub.write_text(f"#!{sys.executable}\n" + STUB.replace(
             'print(json.dumps(dict(type="result", result="**fixture-result**",',
@@ -311,6 +336,11 @@ dest.write_bytes(sys.stdin.buffer.read())
         time.sleep(0.2)
         send("\x0b\r")
         expect("Directory")
+        if grouped:
+            send(" u")
+            expect("Gemini", "87.5%", "77%", "GPT", "exhausted", "65%", "42%", "54%")
+            send("\x1b")
+            expect("Enter to expand")
         if codex:
             send(" u")
             usage = expect("Architects", "84%", "Executor accounts", "Subscriptions only",

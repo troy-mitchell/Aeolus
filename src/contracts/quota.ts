@@ -4,16 +4,30 @@ type Window = {
   resetsAt?: number;
   minutes?: number;
 };
-export type Quota = {
+type Capacity = {
   state: "available" | "exhausted" | "unknown";
   checkedAt: number;
   windows: Window[];
 };
+// Some clients report separate model families in a single account query.
+// A window belongs only to its own group, even for equal durations.
+export type QuotaGroup = Capacity & { id: string; name: string };
+export type Quota = Capacity & { groups?: QuotaGroup[] };
 export const unknown = (): Quota => ({
   state: "unknown",
   checkedAt: Date.now(),
   windows: [],
 });
+
+export function forGroup(q: Quota, id?: string): Quota {
+  if (id === undefined) return q;
+  const group = q.groups?.find((g) => g.id === id);
+  return {
+    ...q,
+    state: group?.state ?? "unknown",
+    windows: group?.windows ?? [],
+  };
+}
 
 export function window(
   used: unknown,

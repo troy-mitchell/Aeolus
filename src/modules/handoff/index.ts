@@ -2,6 +2,7 @@ import type { Config } from "../../core/config.ts";
 import { pause, verify } from "./wait.ts";
 import { Architects } from "../architects/index.ts";
 import type { Store, Subject, Run } from "../../core/db.ts";
+import { targetModel } from "../sessions/bindings.ts";
 import { select, adopt } from "../sessions/index.ts";
 import { record } from "../sessions/work.ts";
 import { revision } from "../recovery/workspace.ts";
@@ -37,10 +38,16 @@ export class Handoffs {
       )
         this.checks.delete(key);
   }
-  private checking(cfg: Config, quotas: Quotas, r: Run, adapter: string) {
+  private checking(
+    cfg: Config,
+    quotas: Quotas,
+    r: Run,
+    adapter: string,
+    group?: string,
+  ) {
     let pending = this.checks.get(r.id);
     if (pending?.has(adapter)) return true;
-    if (!quotas.due(adapter)) return false;
+    if (!quotas.due(adapter, group)) return false;
     if (!pending) {
       pending = new Set();
       this.checks.set(r.id, pending);
@@ -49,7 +56,7 @@ export class Handoffs {
     void quotas
       .refresh(cfg, adapter)
       .catch(() => {
-        if (!quotas.due(adapter)) return;
+        if (!quotas.due(adapter, group)) return;
         quotas.record(adapter, {
           state: "unknown",
           checkedAt: Date.now(),
@@ -59,12 +66,19 @@ export class Handoffs {
       .finally(() => pending.delete(adapter));
     return true;
   }
-  ready(quotas: Quotas, enabled: string[], r: Run) {
+  private group(db: Store, cfg: Config, s: Subject, name: string) {
+    return this.catalog.get(name).quotaGroup?.(targetModel(db, cfg, s, name));
+  }
+  ready(db: Store, cfg: Config, quotas: Quotas, enabled: string[], r: Run) {
+    const s = db.subject(r.subject);
     return (
-      enabled.some(
-        (name) =>
-          quotas.current(name).state === "available" || quotas.due(name),
-      ) ||
+      enabled.some((name) => {
+        const group = this.group(db, cfg, s, name);
+        return (
+          quotas.current(name, group).state === "available" ||
+          quotas.due(name, group)
+        );
+      }) ||
       (r.quotaWait?.checkAt !== undefined && r.quotaWait.checkAt <= Date.now())
     );
   }
@@ -95,10 +109,20 @@ export class Handoffs {
         });
     }
     const enabled = this.catalog.enabled(cfg).map((a) => a.id);
-    const blocked = quotas.blocked(from);
+    const group = (name: string) => this.group(db, cfg, s, name);
+    const blocked = quotas.blocked(from, group(from));
     const candidates = order(cfg, enabled, from);
     for (const to of candidates) {
-      const state = quotas.current(to).state;
+      const family = group(to);
+      // A grouped account can lack native per-turn limit events. Check the
+      // bound model before its next idle launch when handoff is enabled.
+      if (
+        to === from &&
+        this.catalog.get(to).quotaGroup &&
+        this.checking(cfg, quotas, r, to, family)
+      )
+        return false;
+      const state = quotas.current(to, family).state;
       if (
         to === from &&
         !blocked &&
@@ -109,8 +133,8 @@ export class Handoffs {
         r.handoffPending = undefined;
         return true;
       }
-      if (state !== "available" || quotas.blocked(to)) {
-        if (this.checking(cfg, quotas, r, to)) return false;
+      if (state !== "available" || quotas.blocked(to, family)) {
+        if (this.checking(cfg, quotas, r, to, family)) return false;
         continue;
       }
       this.checks.delete(r.id);
@@ -164,8 +188,11 @@ export class Handoffs {
       return true;
     }
     this.checks.delete(r.id);
-    if (r.quotaWait || enabled.every((name) => quotas.blocked(name))) {
-      pause(db, s, r, quotas, enabled);
+    if (
+      r.quotaWait ||
+      enabled.every((name) => quotas.blocked(name, group(name)))
+    ) {
+      pause(db, s, r, quotas, enabled, group);
       return false;
     }
     throw Error("Architect availability unknown. No handoff.");

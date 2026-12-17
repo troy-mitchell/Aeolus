@@ -1,7 +1,7 @@
 # Configuration
 
 The console uses `models.fast` to answer questions and route work.
-Install one or both native CLIs and authenticate each one you enable.
+Install and authenticate each native CLI you enable.
 
 | Workflow | Required setup |
 | --- | --- |
@@ -23,7 +23,8 @@ The optional `architect.model` overrides the native model.
 
 > [!WARNING]
 > Claude Code uses `bypassPermissions`. Codex CLI uses `danger-full-access`
-> with approval policy `never`. Both can run commands and change files
+> with approval policy `never`. Antigravity CLI uses `--dangerously-skip-permissions`.
+> All can run commands and change files
 > with your account's permissions. Review the
 > [trust boundary](../ARCHITECTURE.md#trust-boundary) before starting work.
 
@@ -37,8 +38,8 @@ in the configuration file and restart the daemon.
 ```
 
 The optional `enabled` list accepts registered adapter IDs in display order.
-Include the default adapter exactly once. Omitting the list enables all
-registered adapters. Disabling an adapter keeps its stored sessions but
+Include the default adapter exactly once. Omitting the list enables `claude` and
+`codex`, plus `agy` when it is the selected default. Disabling an adapter keeps its stored sessions but
 prevents new launches and quota checks for it.
 
 The console uses the configured default architect for new subjects unless
@@ -47,9 +48,43 @@ subject records its architect and model. Changing the default or rotating
 a native session preserves that choice. Older subjects without a recorded
 model use the override only when their adapter matches the default.
 
-Codex resumes the same thread for follow-ups. During an active turn,
+Codex and Antigravity resume the same native conversation for follow-ups. During an active turn,
 additional messages steer that turn. Check the receipt before resending
 a message that arrived during startup or completion.
+
+### Antigravity CLI
+
+Install [Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp/)
+on the daemon's `PATH` and sign in with `agy` before starting Aeolus.
+Use a release with ACP v1, session resume and `agy usage --json`.
+Aeolus has been checked with 1.5.25. Review the
+[profile requirements](profiles.md#antigravity-cli).
+
+Set the following architect section in `config.json`, keeping your
+existing `models.fast`. This example starts new subjects with Antigravity
+and shows its two [quota groups](cli.md#inspect-architect-quota) alongside
+the separate Claude Code allowance.
+
+```json
+{
+  "architect": {
+    "adapter": "agy",
+    "enabled": ["agy", "claude"],
+    "model": "gemini-4-hydrogen-low"
+  }
+}
+```
+
+Run `agy models` and choose an ID available to your account. To use
+Antigravity's Claude pool, select an advertised Claude ID such as
+`claude-opus-5-5-medium` and keep `"adapter": "agy"`. Set `enabled` to
+`["agy"]` to omit Claude Code. Restart the daemon after configuration
+changes. Existing subjects keep their own model.
+
+Antigravity is a project architect. Console routing still requires a
+[supported fast provider](#configure-the-main-console). External history
+discovery, native deletion and restricted job inspections are unavailable
+for this adapter.
 
 ### Architect reasoning effort
 
@@ -69,8 +104,11 @@ independent.
 }
 ```
 
-Both adapters accept `low`, `medium`, `high`, `xhigh` and `max`. Codex also
-accepts `minimal`, `ultra` and `persistent`. Choose a level supported by
+All three adapters accept `low`, `medium`, `high`, `xhigh` and `max`. Codex also
+accepts `minimal`, `ultra` and `persistent`. Antigravity also accepts `none`.
+For `agy`, use an advertised base model with `efforts.agy` or a complete
+model ID with its effort suffix. A conflicting suffix or rejected setting
+stops the launch before the prompt. Choose a level supported by
 the selected model and client. Native settings and service limits can
 affect what the provider actually runs. Omit an entry to leave the choice
 to that client. Aeolus rejects unknown adapters, disabled adapters and

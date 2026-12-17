@@ -542,9 +542,21 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                     if let Some(first) = name.get_mut(..1) {
                         first.make_ascii_uppercase();
                     }
-                    let mut card = Vec::new();
-                    section(&mut card, &name, quota, content, now);
-                    parts.push(Part::Card(card));
+                    let mut add = |label: &str, sample: &Value| {
+                        let mut card = Vec::new();
+                        section(&mut card, label, sample, content, now);
+                        parts.push(Part::Card(card));
+                    };
+                    let groups = items(&quota["groups"]);
+                    if groups.is_empty() {
+                        add(&name, quota);
+                    } else {
+                        for group in groups {
+                            let family =
+                                crate::transcript::sanitize(group["name"].as_str().unwrap_or("—"));
+                            add(&format!("{name} · {family}"), group);
+                        }
+                    }
                 }
                 let accounts = items(&data["executorAccounts"]);
                 if !accounts.is_empty() {

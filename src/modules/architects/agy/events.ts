@@ -1,0 +1,87 @@
+import { observations } from "../observations.ts";
+
+export function output() {
+  const work = observations();
+  let message = "",
+    messageId: unknown,
+    start = 0,
+    context: number | undefined;
+  const usage: Record<string, number> = {};
+  let offset = 0;
+  function flush() {
+    if (message) work.statement("finding", messageId, message);
+    message = "";
+    start = offset;
+  }
+  return {
+    bind: work.bind,
+    offset: () => offset,
+    update(event: any) {
+      switch (event?.sessionUpdate) {
+        case "agent_message_chunk": {
+          const chunk = event.content;
+          if (chunk?.type !== "text" || typeof chunk.text !== "string") return;
+          if (event.messageId && event.messageId !== messageId) flush();
+          messageId = event.messageId ?? messageId;
+          message += chunk.text;
+          offset += chunk.text.length;
+          break;
+        }
+        case "plan":
+          if (Array.isArray(event.entries))
+            work.statement(
+              "plan",
+              "acp",
+              event.entries
+                .map((entry: any) => entry?.content)
+                .filter((v: unknown) => typeof v === "string")
+                .join("\n"),
+            );
+          break;
+        case "tool_call":
+        case "tool_call_update": {
+          const initial = event.sessionUpdate === "tool_call";
+          if (initial) flush();
+          const outcome =
+            event.status === "completed"
+              ? "succeeded"
+              : event.status === "failed"
+                ? "failed"
+                : initial
+                  ? "started"
+                  : undefined;
+          if (!outcome) return;
+          // Titles, inputs and results may include entire commands or secrets.
+          work.tool(event.toolCallId, outcome, "Agy tool", undefined, true);
+          return "Agy tool " + outcome;
+        }
+        case "usage_update":
+          // Context occupancy is not a rate limit or billable turn count.
+          if (Number.isSafeInteger(event.used) && event.used >= 0)
+            context = event.used;
+      }
+    },
+    account(counters: any) {
+      for (const [native, key] of Object.entries({
+        inputTokens: "input_tokens",
+        outputTokens: "output_tokens",
+        cachedReadTokens: "cached_input_tokens",
+        cachedWriteTokens: "cache_write_input_tokens",
+        thoughtTokens: "reasoning_output_tokens",
+      })) {
+        const n = counters?.[native];
+        if (Number.isSafeInteger(n) && n >= 0)
+          usage[key] = (usage[key] ?? 0) + n;
+      }
+    },
+    final(after: number) {
+      const text = message.slice(Math.max(0, after - start));
+      if (text.trim()) work.statement("finding", messageId, text);
+      return {
+        text,
+        context,
+        usage: Object.keys(usage).length ? usage : undefined,
+      };
+    },
+  };
+}

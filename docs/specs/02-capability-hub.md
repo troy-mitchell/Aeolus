@@ -43,13 +43,14 @@ for the internal per-attempt tool. A stdio entry has a `command`, optional
 streamable HTTP entry uses `type: "http"`, an HTTP(S) `url` without
 embedded credentials and optional string-valued `headers`. Invalid files
 fail the affected operation without including their contents in the error.
+Antigravity accepts stdio entries only.
 
 ## Top-level JSON fields
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `architect.adapter` | `claude` | Registered adapter for a new subject |
-| `architect.enabled` | All registered adapters | Ordered IDs for usage checks and eligible architects, including the default |
+| `architect.enabled` | `claude`, `codex`, plus `agy` when selected as the default | Ordered IDs for usage checks and eligible architects, including the default |
 | `architect.autoHandoff` | `false` | Allow [quota and priority transfers](06-execution-policy.md#quota-handoff) |
 | `architect.priorities` | `medium` | Map enabled IDs to `high`, `medium` or `low` |
 | `architect.efforts` | Omitted | Map enabled IDs to [native reasoning levels](../guide/configuration.md#architect-reasoning-effort) for project turns |

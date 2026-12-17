@@ -56,7 +56,8 @@ selects IDs and cannot supply code paths. Factories load synchronously
 and their import graph must support synchronous loading.
 
 New subjects and usage checks follow `architect.enabled`. Omission selects
-every registered ID. A subject created earlier can still load its own
+regular built-ins and the configured default. An opt-in entry like `agy`
+requires explicit selection or membership in the list. A subject created earlier can still load its own
 adapter on demand. Each worker resolves only the adapter for its attempt.
 
 - Use a unique ID. Registration rejects duplicates and invocation rejects an
@@ -67,7 +68,8 @@ adapter on demand. Each worker resolves only the adapter for its attempt.
 - Advertise supported reasoning levels in `capabilities.efforts` when the
   client can request one. Validate configured levels before starting work.
   Pass `spec.effort` on creation and resume. Claude Code uses `--effort`
-  and Codex uses `turn/start`'s `effort` field. Leave the native option
+  and Codex uses `turn/start`'s `effort` field. Antigravity sets
+  `thought_level` before sending the prompt. Leave the native option
   absent when unset. Keep it out of instructions, quota checks and steering.
 - Implement `readQuota(config, signal)` with a bounded, cancellable lookup.
   Return an unknown state when evidence is insufficient. Keep account
@@ -107,7 +109,7 @@ Run only in a trusted environment.
 
 The dispatcher resolves the [work profile](02-capability-hub.md#agent-profiles)
 on each project launch and counts its instructions against the outgoing
-context limit. Both architects receive the same preferences independently
+context limit. Project architects receive the same preferences independently
 of delegation. A personal preference alone never enables delegation.
 
 Private launch input uses read-only descriptors numbered from 3. The
@@ -165,6 +167,27 @@ The CLI owns the thread ID. A mismatched resume fails before submission.
 Changed delegation rules rotate the thread at the next run boundary.
 Usage is the change in cumulative thread counters. Context occupancy uses
 the last model request. Rotation clears the baseline.
+
+## Antigravity CLI
+
+The opt-in `agy` adapter uses [ACP v1](https://antigravity.google/docs/ide/extensions/acp/)
+over stdio. It requires system prompt append support. It opens a session
+with `session/new` or checks the exact UUID on `session/resume`. Only an
+explicit missing-session response during resume can trigger replacement.
+A profile fingerprint binds the native directory independently of history
+discovery. The adapter supplies current instructions and stdio servers on
+both paths. See [profile isolation](../guide/profiles.md#antigravity-cli)
+and [permissions](../ARCHITECTURE.md#trust-boundary).
+
+The handshake checks an explicit model against advertised choices.
+`session/set_model` selects a full ID. `session/set_config_option` selects
+a base model or a requested thinking level. Setup must finish before
+`session/prompt`. Each live steer uses its own request ID on the active
+session. Require a matching `end_turn` for every accepted input and visible
+text after the last one. Treat ambiguous completion as uncertain. Keep
+thoughts, raw tool data, diagnostics and private server definitions out of
+the work log. Account limits come from an independent
+[usage check](../guide/cli.md#inspect-architect-quota).
 
 ## Local session discovery
 

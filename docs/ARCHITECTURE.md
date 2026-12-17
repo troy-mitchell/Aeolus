@@ -174,6 +174,7 @@ untrusted input. Workspace coordination cannot contain a malicious tool.
 | --- | --- |
 | Claude Code | `--permission-mode bypassPermissions` |
 | Codex CLI | `sandbox: "danger-full-access"` and `approvalPolicy: "never"` |
+| Antigravity CLI | `agy acp --dangerously-skip-permissions --include-default-customizations=false --disable-telemetry` |
 
 The [work profile](guide/profiles.md#project-work) supplies common preferences,
 skills and MCP servers. Client-specific filtering removes personal tool
@@ -193,7 +194,7 @@ The daemon validates their replies and omits project text and credentials
 from the requests. Programs can still read local files and contact services.
 Automatic inference checks are opt-in and can incur charges.
 
-Both adapters can execute commands without an approval prompt. The subject
+All project adapters can execute commands without an approval prompt. The subject
 directory sets the starting location. It does not restrict filesystem access.
 Use an isolated environment when a project should have limited access.
 
