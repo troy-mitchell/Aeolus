@@ -113,6 +113,17 @@ the system and links to the component specifications. See the
 - [x] Resume each architect's own session with [only the progress it missed](docs/specs/11-task-continuity.md#four-stages-of-one-task).
 - [x] Return to a higher-priority architect at a safe boundary and wait for quota when all are exhausted.
 
+### Execution supervision
+
+See the proposed [supervision contract](docs/specs/15-execution-supervision.md).
+
+- [ ] Report bounded executor activity without exposing its output.
+- [ ] Replace the implicit 15-minute limit with inactivity checks the architect can defer.
+- [ ] Let the architect inspect a quiet executor without write access.
+- [ ] Return interrupted work to the architect for review and continuation.
+- [ ] Collapse assignments and reports into status cards with details on demand.
+- [ ] Count only real decisions as needing attention and allow ignoring a single reminder.
+
 ### Parallel delegation
 
 - [ ] Create a separate Git worktree for each delegated task.

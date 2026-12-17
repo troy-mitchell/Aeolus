@@ -52,7 +52,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input==="select")result=JSON.stringify({question:"Which targets?",choices:["Library","Terminal","Worker"],multiple:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask
- if(["develop","repeat","missing","bad"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input}
+ if(["develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input}
  if(input.startsWith("Review ") && input.includes("repeat"))requestTask={category:"code",task:"repeat"}
  if(input.startsWith("Review ") && input.includes("develop"))requestTask={category:"tests",task:"verify"}
  if(requestTask){

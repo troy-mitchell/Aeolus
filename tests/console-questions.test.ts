@@ -260,3 +260,31 @@ test("a legacy waiting run without a question ID remains inspectable but cannot 
   assert.equal(f.db.run(run.id).answer, undefined);
   assert.equal(f.requests.length, 2);
 });
+
+test(
+  "a verified resubmission with its directory retires only the matching clarification",
+  { todo: "Phase 5 retires a provably replaced clarification at dispatch" },
+  async (t) => {
+    const f = consoleFixture(t, ({ text }, exchangeId) =>
+      call("dispatch_to_subject", {
+        exchangeId,
+        newTopic: {
+          title: "Settings review",
+          cwd: text.includes(project) ? project : undefined,
+        },
+      }),
+    );
+    const missing = await f.ask("Review settings");
+    assert.equal(missing.clarify, "project");
+    const unrelated = await f.ask("Check the build");
+    assert.equal(unrelated.clarify, "project");
+    assert.equal(f.db.snapshot().inbox.length, 2);
+    const accepted = await f.ask("Review settings " + project);
+    assert.equal(accepted.kind, "dispatch", accepted.answer);
+    const left = f.db.snapshot().inbox;
+    assert.deepEqual(
+      left.map((i: Notice) => i.source),
+      [unrelated.id],
+    );
+  },
+);
