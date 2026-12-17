@@ -280,6 +280,20 @@ user constraints and the most recent outcome before fitting earlier
 evidence into the remaining space. These checks measure request behavior,
 not real provider billing.
 
+### Long delegated execution
+
+`node tests/execution-reliability.test.ts` reproduces an executor that
+writes once and then stays busy in a validation step. It counts starts,
+writes and reviews and checks that no process remains. The cases marked
+`todo` describe the [supervision contract](specs/15-execution-supervision.md)
+phases that have not shipped.
+
+`node probes/long-execution.ts [seconds]` runs one real command executor
+through a disposable daemon with the fixture architect. The default of 960
+seconds crosses the former 900-second limit. It makes no model calls and
+takes the requested time. Keep it out of CI. It prints the child and
+parent outcome, architect call count and executor starts.
+
 ## Console provider evaluation
 
 Run `node probes/console-providers.ts` to reproduce the
