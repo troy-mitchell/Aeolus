@@ -1,3 +1,4 @@
+import { settleQueue } from "../../control/inputs.ts";
 import { notifyRun } from "../../core/inbox.ts";
 import { record } from "./work.ts";
 import { replace, select, advance } from "./bindings.ts";
@@ -17,6 +18,15 @@ export function finish(
   source?: "daemon",
 ) {
   r.status = status;
+  if (r.answer && status !== "waiting" && status !== "uncertain")
+    db.answerEntry(
+      r,
+      r.answerReceipt === "received"
+        ? "You"
+        : r.checked
+          ? "Verify answer delivery"
+          : "Not delivered",
+    );
   r.quotaWait = undefined;
   record(db, r, {
     kind: r.parent
@@ -125,6 +135,7 @@ export function finish(
       key,
     );
   db.event("run." + status, r.id);
+  settleQueue(db, r);
 }
 export function rotate(db: Store, s: Subject, reason = "Manual rotation") {
   adopt(db, s);
@@ -136,7 +147,7 @@ export function rotate(db: Store, s: Subject, reason = "Manual rotation") {
       .prepare(
         `SELECT 1 FROM inputs i JOIN runs r ON json_extract(i.body,'$.run')=r.id
     WHERE json_extract(r.body,'$.session')=? AND json_extract(r.body,'$.checked') IS NOT 1 AND
-    json_extract(i.body,'$.status') NOT IN ('completed','rejected') LIMIT 1`,
+    json_extract(i.body,'$.status') NOT IN ('completed','interrupted','released','rejected') LIMIT 1`,
       )
       .get(s.session)
   )

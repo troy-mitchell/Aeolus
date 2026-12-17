@@ -730,7 +730,15 @@ test("Codex scopes steering, final answers and usage to one native turn", () => 
   assert.deepEqual(reply.commandIds, [s.commandId, "second"]);
   assert.deepEqual(
     events.filter((e) => e.type === "receipt").map((e) => e.state),
-    ["rejected", "started", "started", "rejected", "completed", "completed"],
+    [
+      "rejected",
+      "started",
+      "queued",
+      "started",
+      "rejected",
+      "completed",
+      "completed",
+    ],
   );
   assert.equal(complete(), undefined);
 });
@@ -865,4 +873,393 @@ test("the optional architect summary never replaces or executes the visible repo
     const result = JSON.stringify(invalid);
     assert.deepEqual(decode(result), { result });
   }
+});
+
+function claudeControl(t: TestContext) {
+  const s = spec();
+  const cli = architect(s);
+  t.after(() => cli.dispose?.());
+  const sent: any[] = [],
+    events: any[] = [];
+  cli.bind!(
+    (line) => sent.push(JSON.parse(line)),
+    (event) => events.push(event),
+  );
+  const feed = (event: object) => {
+    const update = cli.read(
+      JSON.stringify({ session_id: s.session, ...event }),
+    );
+    if (update) events.push(update);
+    return update;
+  };
+  const lifecycle = (state: string, command_uuid = s.commandId) =>
+    feed({ type: "command_lifecycle", command_uuid, state });
+  const ack = (
+    request_id = "interrupt:next",
+    subtype = "success",
+    session_id = s.session,
+  ) =>
+    feed({
+      type: "control_response",
+      session_id,
+      response: { subtype, request_id },
+    });
+  cli.input(s.commandId, s.prompt);
+  return { cli, s, sent, events, feed, lifecycle, ack };
+}
+
+for (const reason of ["aborted_tools", "aborted_streaming"]) {
+  test(
+    "Claude sends one correction after a matching acknowledgement during " +
+      reason,
+    (t) => {
+      const { cli, s, sent, events, feed, lifecycle, ack } = claudeControl(t);
+      cli.interrupt!("early", "not running");
+      lifecycle("started");
+      cli.interrupt!("next", "revised request");
+      cli.interrupt!("racing", "not now");
+      assert.equal(cli.input("overtake", "too early"), "");
+      assert.deepEqual(
+        [...sent],
+        [
+          {
+            type: "control_request",
+            request_id: "interrupt:next",
+            request: { subtype: "interrupt" },
+          },
+        ],
+      );
+      ack("unknown");
+      ack("interrupt:next", "success", "foreign");
+      assert.equal(sent.length, 1);
+      const abort = {
+        type: "result",
+        is_error: true,
+        terminal_reason: reason,
+        user_message_uuids: [s.commandId],
+        usage: { input_tokens: 5 },
+      };
+      if (reason === "aborted_tools") ack();
+      assert.equal(feed(abort), undefined);
+      lifecycle("cancelled");
+      lifecycle("cancelled");
+      ack();
+      ack();
+      assert.equal(sent.length, 2);
+      assert.equal(sent[1].uuid, "next");
+      assert.equal(sent[1].message.content, "revised request");
+      lifecycle("started", "next");
+      lifecycle("completed", "next");
+      const r = feed({
+        type: "result",
+        user_message_uuids: ["next"],
+        result: "ok",
+        usage: { input_tokens: 3 },
+      });
+      assert(r?.type === "reply");
+      assert.deepEqual(r.commandIds, ["next"]);
+      assert.deepEqual(r.outcome.usage, { input_tokens: 8 });
+      assert.equal(events.filter((e) => e.type === "reply").length, 1);
+      assert.deepEqual(
+        events.filter((e) => e.type === "receipt").map((e) => [e.id, e.state]),
+        [
+          ["early", "rejected"],
+          [s.commandId, "started"],
+          ["racing", "rejected"],
+          ["overtake", "rejected"],
+          [s.commandId, "interrupted"],
+          ["next", "started"],
+          ["next", "completed"],
+        ],
+      );
+      assert.equal(
+        feed({ ...abort, user_message_uuids: ["next"] })?.type,
+        "reply",
+      );
+    },
+  );
+}
+
+for (const stop of [
+  "refused",
+  "completed",
+  "no response",
+  "lost after abort",
+]) {
+  test(
+    "Claude never delivers an unacknowledged correction when " + stop,
+    (t) => {
+      const { cli, s, events, feed, lifecycle, ack, sent } = claudeControl(t);
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      lifecycle("started");
+      cli.interrupt!("next", "revised");
+      if (stop === "refused") ack("interrupt:next", "error");
+      if (stop === "completed") lifecycle("completed");
+      if (stop === "lost after abort") {
+        feed({
+          type: "result",
+          is_error: true,
+          terminal_reason: "aborted_tools",
+          user_message_uuids: [s.commandId],
+        });
+        lifecycle("cancelled");
+      }
+      t.mock.timers.tick(15000);
+      ack();
+      assert.equal(sent.length, 1);
+      assert.deepEqual(
+        events.filter((e) => e.id === "next").map((e) => e.state),
+        ["rejected"],
+      );
+      if (stop === "lost after abort") {
+        assert.equal(events.at(-1).outcome.unconfirmed, true);
+      } else {
+        assert.equal(events.filter((e) => e.type === "reply").length, 0);
+        assert.equal(
+          feed({ type: "result", result: "original" })?.type,
+          "reply",
+        );
+      }
+    },
+  );
+}
+
+for (const ackFirst of [true, false]) {
+  test(
+    "Codex requires the interrupt response and matching turn end " +
+      (ackFirst ? "in order" : "in reverse order"),
+    () => {
+      const { s, cli, start, sent, feed, notify, complete, events } = rpc(
+        true,
+        "high",
+      );
+      start();
+      notify("item/started", {
+        item: { type: "commandExecution", id: "tool" },
+      });
+      assert.equal(cli.input("first", "further details"), "");
+      assert.equal(cli.input("second", "more details"), "");
+      cli.interrupt!("next", "revised");
+      cli.interrupt!("overlap", "later");
+      assert.equal(cli.input("overtake", "too early"), "");
+      assert.deepEqual(sent.at(-1), {
+        id: "interrupt:next",
+        method: "turn/interrupt",
+        params: { threadId: s.session, turnId: "active" },
+      });
+      const ack = () => feed({ id: "interrupt:next", result: {} });
+      const attempts = () => sent.filter((e) => e.method === "turn/start");
+      feed({ id: "interrupt:other", result: {} });
+      notify("turn/completed", {
+        threadId: "foreign",
+        turn: { id: "active", status: "interrupted" },
+      });
+      notify("turn/completed", {
+        turn: { id: "earlier", status: "interrupted" },
+      });
+      if (ackFirst) ack();
+      else complete("interrupted");
+      assert.equal(attempts().length, 1);
+      if (ackFirst) complete("interrupted");
+      else ack();
+      ack();
+      complete("interrupted");
+      assert.equal(attempts().length, 2);
+      assert.equal(sent.filter((e) => e.method === "turn/steer").length, 0);
+      const next = attempts()[1];
+      assert.deepEqual(next.params, {
+        threadId: s.session,
+        effort: "high",
+        clientUserMessageId: "next",
+        input: [
+          { type: "text", text: "further details\n\nmore details\n\nrevised" },
+        ],
+      });
+      feed({ id: "turn", result: { turn: { id: "stale" } } });
+      feed({ id: next.id, result: { turn: { id: "resume" } } });
+      notify("item/completed", {
+        turnId: "resume",
+        item: { type: "userMessage", clientId: "next" },
+      });
+      notify("item/completed", {
+        turnId: "resume",
+        item: { type: "agentMessage", text: "revised result" },
+      });
+      notify("item/completed", {
+        item: { type: "agentMessage", text: "stale" },
+      });
+      assert.equal(complete(), undefined);
+      const result = notify("turn/completed", {
+        turn: { id: "resume", status: "completed" },
+      });
+      assert(result?.type === "reply");
+      assert.equal(result.outcome.result, "revised result");
+      assert(!result.outcome.unconfirmed);
+      assert.deepEqual(result.commandIds, ["first", "second", "next"]);
+      assert.deepEqual(
+        events.filter((e) => e.state === "interrupted").map((e) => e.id),
+        [s.commandId],
+      );
+      assert.deepEqual(
+        events.filter((e) => e.state === "completed").map((e) => e.id),
+        result.commandIds,
+      );
+      assert.deepEqual(
+        events.filter((e) => e.state === "rejected").map((e) => e.id),
+        ["overlap", "overtake"],
+      );
+      assert.equal(
+        events.filter((e) => e.event?.kind === "tool.unconfirmed").length,
+        1,
+      );
+    },
+  );
+}
+
+test("Codex holds steering until the final tool ends, even after a refused control", () => {
+  const { cli, start, sent, feed, notify, complete, events } = rpc();
+  start();
+  const tool = (state: string, id: string) =>
+    notify("item/" + state, { item: { type: "commandExecution", id } });
+  tool("started", "A");
+  tool("started", "B");
+  cli.input("first", "wait");
+  cli.interrupt!("no", "refused");
+  tool("completed", "A");
+  feed({ id: "interrupt:no", error: { message: "refused" } });
+  assert.equal(sent.at(-1).method, "turn/interrupt");
+  tool("completed", "B");
+  tool("completed", "B");
+  assert.deepEqual(
+    sent.filter((e) => e.method === "turn/steer").map((e) => e.id),
+    ["first"],
+  );
+  cli.interrupt!("pending", "cannot interrupt pending input");
+  feed({ id: "first", result: { turnId: "active" } });
+  cli.interrupt!("unread", "cannot interrupt unread input");
+  assert.deepEqual(
+    events.filter((e) => e.state === "rejected").map((e) => e.id),
+    ["no", "pending", "unread"],
+  );
+  notify("item/completed", {
+    item: { type: "userMessage", clientId: "first" },
+  });
+  notify("item/completed", { item: { type: "agentMessage", text: "ok" } });
+  const result = complete();
+  assert(result?.type === "reply" && !result.outcome.unconfirmed);
+  assert.equal(sent.filter((e) => e.method === "turn/start").length, 1);
+});
+
+for (const failed of [
+  "finished",
+  "malformed",
+  "unknown",
+  "reused turn",
+  "no consumption",
+]) {
+  test(
+    "Codex never infers delivery for an interrupted turn with " + failed,
+    (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const { cli, start, sent, feed, complete, events, notify } = rpc();
+      start();
+      cli.interrupt!("next", "revised");
+      if (failed === "finished") {
+        notify("item/completed", {
+          item: { type: "agentMessage", text: "original" },
+        });
+        const result = complete();
+        assert(
+          result?.type === "reply" && result.outcome.result === "original",
+        );
+      } else complete("interrupted");
+      if (failed === "malformed")
+        feed({ id: "interrupt:next", result: { accepted: false } });
+      if (failed === "unknown") t.mock.timers.tick(15000);
+      feed({ id: "interrupt:next", result: {} });
+      if (failed === "no consumption" || failed === "reused turn") {
+        const id = failed === "reused turn" ? "active" : "second";
+        const start = feed({ id: "turn:next", result: { turn: { id } } });
+        const r =
+          start ??
+          notify("turn/completed", { turn: { id, status: "completed" } });
+        assert(r?.type === "reply" && r.outcome.unconfirmed);
+        assert(!r.commandIds?.includes("next"));
+      } else {
+        assert.equal(sent.filter((e) => e.method === "turn/start").length, 1);
+        assert.equal(
+          events.filter((e) => e.id === "next" && e.state === "rejected")
+            .length,
+          1,
+        );
+        if (failed !== "finished")
+          assert(events.some((e) => e.outcome?.unconfirmed));
+      }
+      assert(!events.some((e) => e.id === "next" && e.state === "completed"));
+    },
+  );
+}
+
+test("a late Claude cancellation after timeout requires review without replay", (t) => {
+  const { cli, s, events, lifecycle, ack, sent } = claudeControl(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  lifecycle("started");
+  cli.interrupt!("next", "correction");
+  t.mock.timers.tick(15000);
+  cli.interrupt!("competing", "extra");
+  ack();
+  lifecycle("cancelled");
+  ack();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(
+    events.filter((e) => e.state === "rejected").map((e) => e.id),
+    ["next", "competing"],
+  );
+  assert.deepEqual(
+    events.filter((e) => e.state === "interrupted").map((e) => e.id),
+    [s.commandId],
+  );
+  assert.equal(events.filter((e) => e.outcome?.unconfirmed).length, 1);
+});
+
+test("a matched Claude terminal abort retires an earlier input even if the lifecycle is missing", (t) => {
+  const { cli, s, events, feed, lifecycle, ack } = claudeControl(t);
+  lifecycle("started");
+  cli.interrupt!("next", "correction");
+  ack();
+  const abort = {
+    type: "result",
+    is_error: true,
+    terminal_reason: "aborted_tools",
+    user_message_uuids: [s.commandId],
+  };
+  feed(abort);
+  feed(abort);
+  assert.equal(
+    events.filter((e) => e.id === s.commandId && e.state === "interrupted")
+      .length,
+    1,
+  );
+  assert(!events.some((e) => e.type === "reply"));
+});
+
+test("a rejected Codex correction retains the thread and interrupted receipt", () => {
+  const { cli, s, events, feed, complete, start } = rpc(false);
+  start();
+  cli.interrupt!("next", "correction");
+  complete("interrupted");
+  complete("interrupted");
+  feed({ id: "interrupt:next", result: {} });
+  const result = feed({ id: "turn:next", error: { message: "cannot start" } });
+  assert(result?.type === "reply" && result.outcome.error);
+  assert.equal(result.outcome.nativeSession, s.session);
+  assert.deepEqual(
+    events.filter((e) => e.state === "interrupted").map((e) => e.id),
+    [s.commandId],
+  );
+  assert.deepEqual(
+    events.filter((e) => e.state === "rejected").map((e) => e.id),
+    ["next"],
+  );
+  assert(!events.some((e) => e.state === "completed"));
 });

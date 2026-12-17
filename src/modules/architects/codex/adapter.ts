@@ -18,6 +18,7 @@ export const codex: ArchitectAdapter = {
   instructions: rules,
   capabilities: {
     liveAppend: true,
+    interrupt: true,
     resume: true,
     efforts: [
       "minimal",
@@ -57,21 +58,87 @@ export const codex: ArchitectAdapter = {
     const consumed = new Set<string>(),
       awaiting = new Set<string>(),
       accepted = [spec.commandId];
-    const receipt = (id: string, state: "completed" | "started" | "rejected") =>
-      emit({ type: "receipt", id, state });
-    function startTurn() {
+    const receipt = (
+      id: string,
+      state: "queued" | "completed" | "interrupted" | "started" | "rejected",
+    ) => emit({ type: "receipt", id, state });
+    let primary = spec.commandId;
+    let requestId = "turn";
+    let group = [primary];
+    type Message = { id: string; prompt: string };
+    const held: Message[] = [];
+    let control:
+      | (Message & { ack: boolean; stopped: boolean; timer: NodeJS.Timeout })
+      | undefined;
+
+    function steer(id: string, prompt: string) {
+      awaiting.add(id);
+      return request(id, "turn/steer", {
+        threadId: session,
+        expectedTurnId: turn,
+        clientUserMessageId: id,
+        input: text(prompt),
+      });
+    }
+    function release() {
+      if (!control && !work.active() && phase === "active") {
+        for (const item of held.splice(0)) write(steer(item.id, item.prompt));
+      }
+    }
+    function clear() {
+      clearTimeout(control?.timer);
+      control = undefined;
+    }
+    function reject() {
+      if (!control) return;
+      const id = control.id;
+      const stopped = control.stopped;
+      clear();
+      receipt(id, "rejected");
+      if (stopped)
+        emit(
+          finish({
+            result: "",
+            error: "Interrupted turn without a confirmed control response",
+            unconfirmed: true,
+          }),
+        );
+      else release();
+    }
+    function correct() {
+      if (!control?.ack || !control.stopped) return;
+      // No native steer was issued for held messages. Submit their text in
+      // order with the correction under one new client user message ID.
+      const messages = [...held.splice(0), control];
+      primary = control.id;
+      requestId = "turn:" + primary;
+      group = messages.map((m) => m.id);
+      accepted.splice(0, accepted.length, ...group);
+      consumed.clear();
+      message = "";
+      clear();
+      startTurn(messages.map((m) => m.prompt).join("\n\n"));
+    }
+    function startTurn(prompt = spec.prompt) {
       phase = "turn";
       write(
-        request(phase, "turn/start", {
+        request(requestId, "turn/start", {
           threadId: session,
           effort: spec.effort,
-          clientUserMessageId: spec.commandId,
-          input: text(spec.prompt),
+          clientUserMessageId: primary,
+          input: text(prompt),
         }),
       );
     }
     function finish(outcome: Outcome, rejected = false): Update {
       phase = "done";
+      // After an interrupt even a refused correction belongs to a known
+      // thread. Preserve it when the initial request was consumed.
+      if (primary !== spec.commandId && session)
+        outcome.nativeSession = session;
+      if (control) receipt(control.id, "rejected");
+      clear();
+      for (const item of held.splice(0)) receipt(item.id, "rejected");
       for (const id of accepted) {
         if (!rejected && !consumed.has(id)) {
           outcome.unconfirmed = true;
@@ -107,6 +174,7 @@ export const codex: ArchitectAdapter = {
     return {
       ...(spec.work ? codexLaunch(args) : { bin: "codex", args }),
       cancel: "SIGTERM",
+      dispose: clear,
       bind(send, notify) {
         write = send;
         emit = notify;
@@ -114,17 +182,37 @@ export const codex: ArchitectAdapter = {
       },
       input(id, prompt) {
         if (id === spec.commandId) return initialize();
-        if (phase !== "active") {
+        if (phase !== "active" || control) {
           receipt(id, "rejected");
           return "";
         }
-        awaiting.add(id);
-        return request(id, "turn/steer", {
-          threadId: session,
-          expectedTurnId: turn,
-          clientUserMessageId: id,
-          input: text(prompt),
-        });
+        // Codex can acknowledge a steer during a tool and discard it if
+        // interrupted before consuming it. Hold it only until the tool ends.
+        if (work.active()) {
+          held.push({ id, prompt });
+          receipt(id, "queued");
+          return "";
+        }
+        return steer(id, prompt);
+      },
+      interrupt(id, prompt) {
+        if (
+          phase !== "active" ||
+          control ||
+          awaiting.size ||
+          accepted.some((key) => !consumed.has(key))
+        ) {
+          receipt(id, "rejected");
+          return;
+        }
+        const timer = setTimeout(reject, 15000).unref();
+        control = { id, prompt, ack: false, stopped: false, timer };
+        write(
+          request("interrupt:" + id, "turn/interrupt", {
+            threadId: session,
+            turnId: turn,
+          }),
+        );
       },
       read(line) {
         if (phase === "done") return;
@@ -149,7 +237,25 @@ export const codex: ArchitectAdapter = {
           if (!bucket || (bucket.limitId && bucket.limitId !== "codex")) return;
           return { type: "quota", quota: codexQuota(e.params) };
         }
-        if (e.id === phase && phase !== "active") {
+        if (control && !control.ack && e.id === "interrupt:" + control.id) {
+          if (
+            e.error ||
+            !e.result ||
+            typeof e.result !== "object" ||
+            Array.isArray(e.result) ||
+            Object.keys(e.result).length !== 0
+          )
+            reject();
+          else {
+            control.ack = true;
+            correct();
+          }
+          return;
+        }
+        if (
+          e.id === (phase === "turn" ? requestId : phase) &&
+          phase !== "active"
+        ) {
           if (
             (phase === "skills" || phase === "preferences") &&
             (!e.result || e.error)
@@ -244,15 +350,16 @@ export const codex: ArchitectAdapter = {
           } else if (phase === "preferences") {
             startTurn();
           } else {
+            const previous = turn;
             turn = e.result?.turn?.id;
-            if (typeof turn !== "string" || !turn)
+            if (typeof turn !== "string" || !turn || previous === turn)
               return finish({
                 result: "",
                 error: "Missing Codex turn",
                 unconfirmed: true,
               });
             phase = "active";
-            receipt(spec.commandId, "started");
+            for (const id of group) receipt(id, "started");
           }
           return;
         }
@@ -260,7 +367,7 @@ export const codex: ArchitectAdapter = {
           if (e.error) receipt(e.id, "rejected");
           else if (e.result?.turnId === turn) {
             accepted.push(e.id);
-            receipt(e.id, "started");
+            receipt(e.id, consumed.has(e.id) ? "started" : "queued");
           } else
             return finish({
               result: "",
@@ -272,6 +379,14 @@ export const codex: ArchitectAdapter = {
         const p = e.params;
         if (phase !== "active" || p?.threadId !== session) return;
         if (e.method === "turn/completed" && p.turn?.id === turn) {
+          if (control && p.turn.status === "interrupted") {
+            if (control.stopped) return;
+            control.stopped = true;
+            work.abandon();
+            for (const id of accepted.splice(0)) receipt(id, "interrupted");
+            correct();
+            return;
+          }
           const ok = p.turn.status === "completed";
           const outcome: Outcome =
             ok && message.trim()
@@ -279,7 +394,7 @@ export const codex: ArchitectAdapter = {
               : {
                   result: "",
                   error: p.turn.error?.message || "Missing Codex response",
-                  unconfirmed: ok,
+                  unconfirmed: ok || p.turn.status === "interrupted",
                   exhausted:
                     p.turn.status === "failed" &&
                     p.turn.error?.codexErrorInfo === "usageLimitExceeded",
@@ -358,9 +473,20 @@ export const codex: ArchitectAdapter = {
               command: item.command,
             },
           );
+          if (e.method === "item/completed") release();
         }
         if (e.method === "item/completed" && p.item?.type === "userMessage") {
-          consumed.add(p.item.clientId);
+          if (p.item.clientId === primary) {
+            for (const id of group) consumed.add(id);
+          } else if (
+            !consumed.has(p.item.clientId) &&
+            (awaiting.has(p.item.clientId) ||
+              accepted.includes(p.item.clientId))
+          ) {
+            consumed.add(p.item.clientId);
+            if (!awaiting.has(p.item.clientId))
+              receipt(p.item.clientId, "started");
+          }
           // Earlier instructions cannot authorize work after the user steers.
           message = "";
         }

@@ -123,6 +123,9 @@ requires tmux. Rebuild the debug binary before running them.
   inactive controls, timeouts, and transport errors.
 - The terminal test drives the binary through a pseudoterminal. It checks
   native input, reconnects, draft restoration and clipboard output.
+  It drives Enter and Ctrl+E on a blocked Codex fixture, closes the
+  terminal, then uses Ctrl+X in a second client. Check the exact three
+  input frames recorded by the fixture and two completed project turns.
   Its first project request includes a quoted directory and a review
   link. Check that one subject receives the complete request.
   A loopback New API site and a local command populate Usage. Check
@@ -214,10 +217,13 @@ instruction files have been read.
 Run `node probes/interrupt.ts` with both `claude` and `codex` on `PATH`.
 Use a disposable environment with only loopback network access. The probe
 runs real clients with full tool permissions in temporary homes. Local HTTP
-fixtures request a short `printf` and a blocked `sleep` then answer one
-correction. Check the version, two starts, one successful end, native
-interrupt acknowledgement, interrupted turn, command exit and exactly one
-correction. A missing binary or an unexpected extra request fails the run.
+fixtures request a short `printf`, then block a tool or a model response.
+Exercise both clients during the blocked tool, with a previous addition
+and while awaiting response data. Also let a Codex tool finish normally
+with a queued addition. Check native control acknowledgements, command
+exit, correlated tool events, exact message counts and a single answer
+from three loopback requests per case. A missing binary or an unexpected
+extra request fails the run.
 This check is separate from offline CI and uses no subscription prompts.
 
 Run `pnpm probe` with the Claude Code CLI on `PATH`. The probe starts the

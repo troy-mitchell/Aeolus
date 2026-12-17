@@ -38,7 +38,7 @@ or open question, required behavior and verification in the owning suite.
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
-| Startup changes an unsupported database before rejecting it | Seed a newer schema with one unrelated table and a row in DELETE journal mode. After refusal, compare the table list, row, mode, version and ownership with the original. | [Core](../../tests/core.test.ts) checks refusal only. The [startup sequence](../specs/01-runtime-and-control.md#ownership-and-persistence) still permits earlier writes. |
+| Startup changes an unsupported database before rejecting it | Seed a newer schema with one unrelated table and a row in DELETE journal mode. After refusal, compare the table list, row, mode, version and ownership with the original. | [Core](../../tests/core.test.ts) and [unchanged database](../../tests/send-modes.test.ts) |
 | Reopening a migrated inbox duplicates decisions or replays past successes | Preserve pending question IDs and transcript links on the second open. Keep historical successes out of the inbox. | [Inbox](../../tests/inbox.test.ts) |
 | A new executor table changes a fixed child binding or resets architect usage | Compare parent and child records and the existing quota observation after upgrade and restart. | [Executor upgrade](../../tests/executor-upgrade.test.ts) |
 
@@ -59,6 +59,14 @@ when the turn is interrupted during a tool call. Track native consumption
 separately from acceptance. Check both clients with the
 [interrupt probe](../PROBES.md#native-cli-compatibility) and exercise
 [architect turns](../../tests/architect-turns.test.ts).
+
+A saved correction can become a second message when retried against a
+new attempt. Preserve its recipient, mode and identity. Close the
+terminal between queue and interrupt, then count original and follow-up
+inputs. In a separate case cancel a delegated parent and verify that
+all held text remains visible and absent from work history. See
+[send modes](../../tests/send-modes.test.ts), [native controls](../../tests/native.test.ts)
+and the [terminal script](../../tui/tests/terminal.py).
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |

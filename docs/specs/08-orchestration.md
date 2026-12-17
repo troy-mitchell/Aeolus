@@ -12,6 +12,15 @@ follow-up to the existing stream. The native CLI controls when it processes
 that input. Aeolus tracks command IDs and receipts. Several commands can
 share one result.
 
+The two explicit [send modes](16-architect-turns.md#delivery-while-running)
+are bound to the current attempt. Send ordinary additions and native
+interrupts to the worker in submission order. An interrupted step stays
+within its run. Keep held requests outside work history until the parent
+turn finishes. Commit one promotion and transfer the remaining ordered IDs
+in the same transaction as settlement. Questions, quota waits, delegation
+and unverified outcomes keep ownership with that turn. Cancellation
+rejects held inputs even if a completed result wins the race.
+
 If delivery is ambiguous, check the recorded state before trying again.
 Aeolus does not automatically replay an unconfirmed input. A reply to an
 outstanding question must match its current question ID. A stale answer

@@ -3391,3 +3391,209 @@ fn architect_details_follow_the_attempt_at_narrow_and_wide_sizes() {
     assert!(a.activity.is_empty());
     assert_eq!(a.poll_activity(), vec![("job".into(), 22)]);
 }
+
+fn running_project() -> App {
+    let mut a = app(json!({
+      "features":{"send":["queue","interrupt"]},
+      "subjects":[{"id":"s","title":"Service","adapter":"claude"}],
+      "runs":[{"id":"current","subject":"s","status":"running","attempt":"worker","canInterrupt":true}]
+    }));
+    a.open("s".into());
+    press(&mut a, Char('i'));
+    a
+}
+
+#[test]
+fn send_keys_keep_cut_and_end_outside_a_running_project_draft() {
+    use crate::shell::SendMode::*;
+    use ratatui::crossterm::event::KeyEventKind;
+    use ratatui_textarea::CursorMove;
+    let mut a = running_project();
+    a.online = false;
+    for c in ['x', 'e'] {
+        ctrl(&mut a, c);
+        assert!(a.info.is_empty());
+    }
+    a.paste("   ");
+    press(&mut a, Home);
+    ctrl(&mut a, 'e');
+    assert_eq!(a.editor().cursor(), (0, 3));
+    assert!(!a.send_keys());
+    a.paste("abc");
+    assert!(a.send_keys());
+    assert!(a.supports_send(Interrupt) && a.supports_send(Queue));
+    press(&mut a, Home);
+    let t = &mut a.draft_mut().text;
+    t.start_selection();
+    t.move_cursor(CursorMove::Forward);
+    assert!(!a.send_keys());
+    assert!(a.request_mode(Some(Interrupt)).is_err());
+    ctrl(&mut a, 'x');
+    assert_eq!(a.editor().lines(), ["  abc"]);
+    assert!(a.info.is_empty());
+    for kind in [KeyEventKind::Release, KeyEventKind::Repeat] {
+        a.key(KeyEvent::new_with_kind(
+            Char('e'),
+            KeyModifiers::CONTROL,
+            kind,
+        ));
+        assert!(a.info.is_empty());
+    }
+    for c in ['x', 'e'] {
+        ctrl(&mut a, c);
+        assert!(a.info.contains("Offline"));
+        a.info.clear();
+    }
+    a.draft_mut().text.start_selection();
+    ctrl(&mut a, 'e');
+    assert_eq!(a.editor().cursor(), (0, 5));
+    assert!(a.info.is_empty());
+    a.draft_mut().text.cancel_selection();
+    press(&mut a, Esc);
+    assert!(!a.send_keys());
+    assert!(a.request_mode(Some(Queue)).is_err());
+    for state in [
+        "waiting",
+        "delegated",
+        "queued",
+        "completed",
+        "cancelled",
+        "waiting_quota",
+        "uncertain",
+    ] {
+        a.data["runs"][0]["status"] = json!(state);
+        assert!(a.running_draft().is_none());
+    }
+    a.data["runs"][0]["status"] = json!("running");
+    a.data["runs"][0]["cancel"] = json!(true);
+    assert!(a.running_draft().is_none());
+    a.data["runs"][0]["cancel"] = json!(false);
+    a.data["runs"][0]["parent"] = json!("root");
+    assert!(a.running_draft().is_none());
+    a.open("main".into());
+    ctrl(&mut a, 'j');
+    ctrl(&mut a, 'j');
+    a.paste("console");
+    press(&mut a, Home);
+    ctrl(&mut a, 'e');
+    assert_eq!(a.editor().cursor(), (0, 7));
+    assert!(a.info.is_empty());
+    assert!(a.request_mode(Some(Queue)).is_err());
+}
+
+#[test]
+fn send_hints_follow_the_daemon_and_specific_worker() {
+    use crate::shell::SendMode::*;
+    let mut a = running_project();
+    assert!(!screen(&a, 120).contains("Ctrl+X"));
+    a.paste("revise");
+    for width in [58, 120] {
+        let s = screen(&a, width);
+        assert!(s.contains("Ctrl+X") && s.contains("Ctrl+E"), "{s}");
+    }
+    a.overlay = "Help".into();
+    assert!(screen(&a, 120).contains("Ctrl+Xinterruptandsend"));
+    a.data["runs"][0]["canInterrupt"] = Value::Null;
+    assert!(a.supports_send(Queue));
+    assert!(!a.supports_send(Interrupt));
+    let unsupported = screen(&a, 120);
+    assert!(unsupported.contains("lacksnativeinterrupt") && !unsupported.contains("Ctrl+X"));
+    a.overlay.clear();
+    assert!(a.request_mode(Some(Interrupt)).is_err());
+    a.data["features"] = Value::Null;
+    let legacy = screen(&a, 120);
+    assert!(!legacy.contains("Ctrl+X") && !legacy.contains("Ctrl+E"));
+    assert!(a.request_mode(Some(Queue)).is_err());
+    press(&mut a, Home);
+    ctrl(&mut a, 'e');
+    assert_eq!(a.editor().cursor(), (0, 6));
+    let ordinary = a.request().unwrap();
+    assert_eq!(ordinary.0, "subjects/s/send");
+    assert!(ordinary.1.get("mode").is_none());
+}
+
+#[test]
+fn restored_send_modes_cannot_silently_target_the_next_attempt() {
+    use crate::shell::SendMode::*;
+    use std::os::unix::fs::DirBuilderExt;
+    for (mode, name) in [(Interrupt, "interrupt"), (Queue, "queue")] {
+        let state = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&state)
+            .unwrap();
+        let mut a = running_project();
+        a.enable_drafts(&state);
+        a.paste("one correction");
+        let original = a.request_mode(Some(mode)).unwrap();
+        assert_eq!(original.0, "subjects/s/send");
+        assert_eq!(
+            original.1,
+            json!({"text":"one correction","mode":name,"expectedRun":"current","expectedAttempt":"worker","requestId":original.1["requestId"]})
+        );
+        a.save().unwrap();
+        let file = state.join("drafts/draft-s.json");
+        let doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(doc["recipient"][1]["mode"], name);
+        let mut restored = app(a.data.clone());
+        restored.enable_drafts(&state);
+        restored.open("s".into());
+        press(&mut restored, Char('i'));
+        assert_eq!(restored.request_mode(Some(mode)).unwrap(), original);
+        assert!(restored.request().unwrap_err().contains("unconfirmed"));
+        restored.data["runs"][0]["attempt"] = json!("another");
+        assert!(
+            restored
+                .request_mode(Some(mode))
+                .unwrap_err()
+                .contains("unconfirmed")
+        );
+        assert_eq!(restored.editor().lines(), ["one correction"]);
+        restored.paste("!");
+        let edited = restored.request_mode(Some(mode)).unwrap();
+        assert_ne!(edited.1["requestId"], original.1["requestId"]);
+        assert_eq!(edited.1["expectedAttempt"], "another");
+        std::fs::remove_dir_all(state).unwrap();
+    }
+}
+
+#[test]
+fn send_receipts_and_queued_answers_change_in_place_at_two_widths() {
+    let mut a = running_project();
+    a.data["entries"] = json!([{"role":"You","id":"message","subject":"s","run":"current","text":"first text","inputId":"n"}]);
+    for (mode, status, want) in [
+        ("step", "sending", "Queued·readafterthecurrentstep"),
+        ("step", "queued", "Queued·readafterthecurrentstep"),
+        ("interrupt", "sending", "Interrupting…"),
+        ("interrupt", "queued", "Interrupting…"),
+        ("interrupt", "interrupted", "Interrupted"),
+        ("interrupt", "completed", "Processed"),
+        ("queue", "held", "Waitingforthisturntofinish"),
+        ("queue", "released", "Nextturn"),
+        ("queue", "rejected", "Notdelivered"),
+    ] {
+        a.data["inputs"] = json!([{"id":"n","subject":"s","run":"current","text":"first text","mode":mode,"status":status}]);
+        for w in [44, 132] {
+            // Ignore vertical frame cells between the wrapped header rows.
+            let s = screen(&a, w).replace('│', "");
+            assert!(s.contains(want), "{w} {s}");
+            assert_eq!(s.matches("firsttext").count(), 1);
+        }
+    }
+    a.data["entries"][0]["role"] = json!("Not delivered");
+    a.data["entries"][0]["kind"] = json!("status");
+    assert_eq!(screen(&a, 120).matches("firsttext").count(), 1);
+    a.data["inputs"] = json!([]);
+    for w in [40, 132] {
+        a.data["entries"] = json!([{"id":"answer","inputId":"answer","role":"You","subject":"s","run":"current","text":"answer text","pendingAnswer":true}]);
+        let waiting = screen(&a, w);
+        assert!(waiting.contains("You·queued"));
+        assert_eq!(waiting.matches("answertext").count(), 1);
+        a.data["entries"][0]["pendingAnswer"] = Value::Null;
+        assert!(!screen(&a, w).contains("You·queued"));
+        a.data["entries"][0]["role"] = json!("Not delivered");
+        let refused = screen(&a, w);
+        assert!(refused.contains("Notdelivered"));
+        assert_eq!(refused.matches("answertext").count(), 1);
+    }
+}

@@ -133,6 +133,19 @@ enter INSERT mode. Use `i` or `a` to start typing, Alt+Enter for a newline,
 Enter to submit, and Esc to return to NORMAL. A terminal must distinguish
 Ctrl+J (line feed) from Enter (carriage return).
 
+In a running subject with a nonblank INSERT draft and no selection, Enter
+appends at the next step. Ctrl+E holds the message for the next turn and
+Ctrl+X interrupts the current step to send a correction. Check
+`features.send` and the current worker's `canInterrupt` flag. Offer only
+supported actions in the editor and help. Keep Ctrl+X cut and Ctrl+E
+end-of-line outside these conditions, including addressed inbox replies.
+
+Pin the delivery mode, run and attempt with the saved request identity
+before sending. Never change the recipient or mode on a lost response.
+Use the [message states](16-architect-turns.md#delivery-while-running)
+for live and held input. A pending answer displays as `You · queued`.
+Keep the text on rejection or uncertain delivery.
+
 Send a request with a project path from the console to start work. After
 dispatch, press Enter in the console reader to open the latest linked
 subject. Use `R` to request session rotation and `X` to request cancellation

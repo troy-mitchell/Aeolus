@@ -10,6 +10,7 @@ behavior in [Claude](claude/AGENTS.md), [Codex](codex/AGENTS.md) and
 - Use the shared work profile on creation and resume. Exclude personal customization without replacing the native login or project rules.
 - Scope instructions and MCP registration to the current attempt. Leave user instruction files intact.
 - Use native live input when supported. Distinguish a written frame from accepted input.
+- Advertise interrupt only with native evidence. Check the control response, retained additions and exact correction count with `node probes/interrupt.ts` in loopback isolation.
 - Keep history discovery on demand and scoped to one project. Report observed activity during discovery. Recheck the selected native identity and activity before applying a user decision.
 - Pair native tool events by ID on the current session or turn. Send only validated tool names and [safe command summaries](../../../docs/specs/16-architect-turns.md#activity-and-time) to the activity writer. Keep display summaries out of work records.
 - Normalize usage, failures and terminal evidence. Never execute arbitrary JSON in a reply.

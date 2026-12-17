@@ -68,7 +68,7 @@ export function verify(db: Store, s: Subject, r: Run) {
     });
   r.status = "waiting";
   r.handoffPending = undefined;
-  r.answer = r.answerId = undefined;
+  db.answerEntry(r, "Not delivered");
   r.form = undefined;
   r.questionId = id();
   r.question =

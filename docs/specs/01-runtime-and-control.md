@@ -23,11 +23,13 @@ transcript entries. Schema 6 adds the local cleanup journal. Schema 7
 stores executor observations, reservations and health separately from
 architect quota. These revisions are independent of the package version.
 
-The current startup path selects WAL mode and creates missing base tables
-before checking the version. Refusing a newer schema can therefore leave
-changes on disk. See the [rejection case](../development/regression-guide.md#state-compatibility)
-and the [compatibility policy](../development/compatibility.md) before
-changing this sequence.
+Check the version before selecting WAL and check again inside the write
+transaction before creating tables or claiming ownership. Refuse a newer
+database without changing its format. The first accepted interrupt or held
+turn advances the version to 8 with its command receipt. This protects
+the [delivery states](07-event-delivery.md#submit-commands) across a
+restart. See [downgrades](../guide/maintenance.md#database-versions-and-downgrades)
+and the [compatibility policy](../development/compatibility.md).
 
 A successful command receipt identifies an accepted action. Check the run
 and its inputs for execution and delivery outcomes. See the

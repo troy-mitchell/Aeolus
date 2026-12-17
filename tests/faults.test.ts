@@ -75,6 +75,7 @@ test("only unacknowledged writes turn unknown after connection loss", async (t) 
   const sockets: EventEmitter[] = [];
   t.mock.method(net, "createConnection", () => {
     const socket = Object.assign(new EventEmitter(), {
+      setTimeout: () => {},
       end: (payload: string) => {
         assert.equal(JSON.parse(payload).prompt, "hello");
       },
@@ -95,22 +96,35 @@ test("only unacknowledged writes turn unknown after connection loss", async (t) 
     const lost = send(),
       accepted = send(),
       pending = send();
+    // A locally rejected write never opens a socket. Each remaining
+    // write waits for the previous connection to finish.
     await flush();
-    assert.equal(sockets.length, 3);
-    for (const s of sockets) s.emit("connect");
+    assert.equal(sockets.length, 0);
+    await flush();
+    assert.equal(sockets.length, 1);
+    sockets[0].emit("connect");
+    sockets[0].emit("error", new Error("connection reset"));
+    sockets[0].emit("close");
+    await flush();
+    assert.equal(sockets.length, 2);
+    sockets[1].emit("connect");
     writeFileSync(
       base(r) + ".inputs",
       JSON.stringify({ [accepted]: "completed" }),
     );
     reconcile(db, r, false);
-    sockets[0].emit("error", new Error("connection reset"));
     sockets[1].emit("error", new Error("late reset"));
+    sockets[1].emit("close");
+    await flush();
+    assert.equal(sockets.length, 3);
+    sockets[2].emit("connect");
     assert.equal(status(lost), "unknown");
     assert.equal(status(accepted), "completed");
     assert.equal(status(rejected), "rejected");
     assert.equal(status(pending), "sending");
     close();
     sockets[2].emit("error", new Error("after shutdown"));
+    sockets[2].emit("close");
     await flush();
     assert.equal(sockets.length, 3);
   } finally {
@@ -1001,4 +1015,42 @@ test("a pending transfer cannot replay the original attempt after disabling hand
   r.status = "queued";
   assert.throws(() => d.start(r, s), /handoff disabled/);
   assert.equal(db.run(r.id).attempt, r.attempt);
+});
+
+test("cancelling during socket connect prevents an interrupt frame", async (t) => {
+  const { db, r, d, close } = fixture();
+  r.interruptAttempt = r.attempt;
+  db.put("runs", r);
+  let destroyed = false;
+  const socket = Object.assign(new EventEmitter(), {
+    setTimeout: () => {},
+    end: () => assert.fail("cancelled command was sent"),
+    destroy: () => {
+      destroyed = true;
+      socket.emit("close");
+    },
+  });
+  t.mock.method(net, "createConnection", () => socket);
+  syncBuiltinESMExports();
+  try {
+    const receipt = d.action("/v1/subjects/" + r.subject + "/send", {
+      mode: "interrupt",
+      expectedRun: r.id,
+      expectedAttempt: r.attempt,
+      text: "stop this step",
+    });
+    await flush();
+    d.action("/v1/runs/" + r.id + "/cancel", {});
+    socket.emit("connect");
+    assert(destroyed);
+    assert.equal(
+      db.get<NativeInput>("inputs", receipt.inputId!).status,
+      "rejected",
+    );
+    assert(!db.snapshot().runs.find((item) => item.id === r.id)?.canInterrupt);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    close();
+  }
 });

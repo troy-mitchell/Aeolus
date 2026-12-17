@@ -54,7 +54,9 @@ export function correction(db: Store, input: NativeInput) {
     input.subject,
     source,
     input.status,
-    input.status === "completed" ? r.generation : undefined,
+    input.status === "completed" || input.status === "interrupted"
+      ? r.generation
+      : undefined,
   );
 }
 

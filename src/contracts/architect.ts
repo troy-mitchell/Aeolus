@@ -68,7 +68,7 @@ export type Outcome = {
 };
 
 export type Receipt =
-  "queued" | "started" | "completed" | "unknown" | "rejected";
+  "queued" | "started" | "completed" | "interrupted" | "unknown" | "rejected";
 export type Update =
   | { type: "activity"; event: Omit<ActivityRecord, "v" | "seq" | "at"> }
   | { type: "observation"; event: Observation }
@@ -87,6 +87,9 @@ export interface Invocation {
   files?: string[];
   bind?(write: (frame: string) => void, emit: (update: Update) => void): void;
   input(id: string, prompt: string): string;
+  // Stop the active native step and deliver this correction only on
+  // correlated evidence. Never substitute run cancellation.
+  interrupt?(id: string, prompt: string): void;
   read(line: string): Update | undefined;
   dispose?(): void;
   cancel: NodeJS.Signals;
@@ -96,6 +99,7 @@ export interface ArchitectAdapter {
   id: string;
   capabilities: {
     liveAppend: boolean;
+    interrupt?: boolean;
     resume: boolean;
     efforts?: readonly string[];
     // The native model provider that can answer a restricted inspection.

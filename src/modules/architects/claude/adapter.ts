@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { controls } from "./controls.ts";
 import { projectSettings } from "./instructions.ts";
 import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
@@ -42,6 +43,7 @@ export const claude: ArchitectAdapter = {
   instructions: rules,
   capabilities: {
     liveAppend: true,
+    interrupt: true,
     resume: true,
     efforts: ["low", "medium", "high", "xhigh", "max"],
     inspection: "claude",
@@ -78,29 +80,28 @@ export const claude: ArchitectAdapter = {
     if (spec.model) args.push("--model", spec.model);
     if (spec.effort) args.push("--effort", spec.effort);
     const work = observations();
+    const control = controls(spec.session, work.abandon);
     let active = false;
     const seen = new Set<string>();
     const totals: Record<string, number> = {};
     let context: number | undefined;
     return {
       bin: "claude",
-      dispose,
+      dispose() {
+        control.dispose();
+        dispose?.();
+      },
       files: [rules(spec.instructions, spec.delegation, spec.work)],
       args,
       cancel: "SIGTERM",
-      bind(_, notify) {
+      bind(write, notify) {
         work.bind(notify);
+        control.bind(write, notify);
       },
       input(uuid, content) {
-        return (
-          JSON.stringify({
-            type: "user",
-            uuid,
-            session_id: spec.session,
-            message: { role: "user", content },
-          }) + "\n"
-        );
+        return control.input(uuid, content);
       },
+      interrupt: control.interrupt,
       read(line) {
         let e;
         try {
@@ -109,6 +110,7 @@ export const claude: ArchitectAdapter = {
           return;
         }
         if (!e || (e.session_id && e.session_id !== spec.session)) return;
+        if (control.read(e)) return;
         if (e.type === "rate_limit_event") {
           const quota = claudeQuota(e.rate_limit_info);
           return {
@@ -182,6 +184,7 @@ export const claude: ArchitectAdapter = {
         for (const k of tokens)
           if (Number.isFinite(e.usage?.[k]))
             totals[k] = (totals[k] ?? 0) + e.usage[k];
+        if (control.interrupted(e)) return;
         const missing =
           spec.resume &&
           !active &&

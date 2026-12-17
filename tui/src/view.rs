@@ -2,7 +2,7 @@ mod activity;
 mod inbox;
 mod quota;
 use crate::{
-    shell::{App, Draft, Focus, ShortcutMenu, items},
+    shell::{App, Draft, Focus, SendMode, ShortcutMenu, items},
     theme::*,
     transcript::transcript,
 };
@@ -170,7 +170,17 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
     } else {
         format!("To {}", app.title(&draft.id))
     };
-    let b = panel(&name, active && app.focus == Focus::Input);
+    let mut b = panel(&name, active && app.focus == Focus::Input);
+    if active && app.send_keys() && app.supports_send(SendMode::Queue) {
+        let hint = match (app.supports_send(SendMode::Interrupt), area.width) {
+            (true, 53..) => " Enter next step · Ctrl+X interrupt · Ctrl+E queue ",
+            (true, 35..) => " Ctrl+X interrupt · Ctrl+E queue ",
+            (true, _) => " ^X interrupt · ^E queue ",
+            (false, 57..) => " Ctrl+E queue · Worker lacks native interrupt support ",
+            (false, _) => " Ctrl+E queue ",
+        };
+        b = b.title_bottom(Line::from(hint).right_aligned());
+    }
     let inner = b.inner(area);
     f.render_widget(b, area);
     f.render_widget(&draft.text, inner);
@@ -362,6 +372,20 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 .into(),
                 "Enter on a question   Y approve   N decline   Esc leave pending".into(),
             ]);
+            if app.running_draft().is_some() {
+                let modes = if app.supports_send(SendMode::Interrupt) {
+                    "Running project   Ctrl+X interrupt and send   Ctrl+E queue next turn"
+                } else if app.supports_send(SendMode::Queue) {
+                    "Ctrl+E queue next turn   This worker lacks native interrupt support"
+                } else {
+                    "This daemon does not offer additional send modes"
+                };
+                lines.insert(5, modes.into());
+                lines.insert(
+                    6,
+                    "Send keys require INSERT, a nonempty draft and no selection".into(),
+                );
+            }
         }
         (app.overlay.as_str(), middle.inner(Margin::new(3, 1)))
     };

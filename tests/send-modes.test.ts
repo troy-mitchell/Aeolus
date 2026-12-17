@@ -1,0 +1,608 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdirSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { consoleFixture, project } from "./console-fixture.ts";
+import { setup } from "./fixture.ts";
+import { home, identity } from "../src/core/config.ts";
+import type { NativeInput, Run, Entry } from "../src/core/db.ts";
+import { base } from "../src/control/inputs.ts";
+import { finish } from "../src/modules/sessions/index.ts";
+import { history } from "../src/modules/sessions/work.ts";
+
+function target(r: Run) {
+  return { expectedRun: r.id, expectedAttempt: r.attempt };
+}
+
+async function daemon(t: TestContext, adapter: string) {
+  const f = await setup({ architect: { adapter }, timeoutMs: 60000 });
+  t.after(async () => {
+    try {
+      const active = (await f.api()).runs.filter(
+        (r: Run) => r.status === "running",
+      );
+      for (const r of active) await f.api("runs/" + r.id + "/cancel", {});
+      if (active.length)
+        await f.until((s) => s.runs.every((r: Run) => r.status !== "running"));
+    } finally {
+      await f.close();
+    }
+  });
+  writeFileSync(
+    f.dir + "/" + adapter,
+    readFileSync("tests/fixtures/interrupt.cjs"),
+    { mode: 0o700 },
+  );
+  const { runId, subjectId } = await f.follow("hold step");
+  const send = (b: object) => f.api("subjects/" + subjectId + "/send", b);
+  const frames = () =>
+    readFileSync(f.cwd + "/frames", "utf8")
+      .trim()
+      .split("\n")
+      .map((s) => JSON.parse(s));
+  const start = await f.until((s) => s.runs[0]?.activity?.current);
+  assert.equal(start.runs[0].canInterrupt, true);
+  assert.equal(start.runs[0].id, runId);
+  return { ...f, frames, send, run: start.runs[0] as Run };
+}
+
+for (const adapter of ["claude", "codex"]) {
+  test(
+    adapter +
+      " orders step, interrupt and held turns across two daemon restarts",
+    async (t) => {
+      const { api, until, send, run, restart, dir, frames } = await daemon(
+        t,
+        adapter,
+      );
+      const step = await send({ text: "clarification" });
+      const extra = {
+        ...target(run),
+        mode: "queue",
+        text: "hold another",
+        requestId: crypto.randomUUID(),
+      };
+      const first = await send(extra);
+      assert.equal(first.delivery, "held");
+      assert.deepEqual(await send(extra), first);
+      await assert.rejects(send({ ...extra, mode: "interrupt" }), /conflict/);
+      const last = await send({
+        ...target(run),
+        mode: "queue",
+        text: "final request",
+      });
+      const before = await until((s) => s.inputs[0]?.status === "queued");
+      assert.deepEqual(
+        before.inputs.map((i: NativeInput) => i.mode),
+        ["step", "queue", "queue"],
+      );
+      assert.deepEqual(
+        before.inputs.map((i: NativeInput) => i.status),
+        ["queued", "held", "held"],
+      );
+      assert.equal(before.runs.length, 1);
+      assert(!JSON.stringify(frames()).includes("hold another"));
+      assert(!JSON.stringify(frames()).includes("final request"));
+      await restart();
+      const held = await api();
+      assert.deepEqual(held.inputs, before.inputs);
+      for (const { inputId } of [first, last])
+        assert.equal(
+          held.entries.filter((e: Entry) => e.inputId === inputId).length,
+          1,
+        );
+      const correction = {
+        ...target(run),
+        mode: "interrupt",
+        text: "revised",
+        requestId: crypto.randomUUID(),
+      };
+      const result = await send(correction);
+      const next = await until((s) => s.runs[1]?.activity?.current);
+      assert.equal(next.runs[0].status, "completed");
+      assert(!next.runs[0].cancel);
+      assert.equal(next.runs[1].text, extra.text);
+      assert.deepEqual(
+        next.inputs.map((i: NativeInput) => i.status),
+        ["completed", "released", "held", "completed"],
+      );
+      assert.equal(next.inputs[0].id, step.inputId);
+      assert.equal(next.inputs[1].run, next.runs[1].id);
+      const interrupt = next.inputs[3];
+      assert.equal(interrupt.actor, "user");
+      assert.equal(interrupt.mode, "interrupt");
+      assert(
+        Number.isSafeInteger(interrupt.at) && interrupt.at >= run.started!,
+      );
+      assert(
+        !existsSync(join(dir, "state", "workers", run.attempt + ".cancel")),
+      );
+      assert(
+        !existsSync(join(dir, "state", "workers", run.attempt + ".interrupt")),
+      );
+      assert.deepEqual(
+        JSON.parse(
+          readFileSync(
+            join(dir, "state", "workers", run.attempt + ".inputs"),
+            "utf8",
+          ),
+        ),
+        {
+          [run.attempt!]: "interrupted",
+          [step.inputId]: "completed",
+          [result.inputId]: "completed",
+        },
+      );
+      await restart();
+      assert.deepEqual(await send(correction), result);
+      await assert.rejects(
+        send({ ...correction, requestId: crypto.randomUUID() }),
+        /turn changed/,
+      );
+      assert(!JSON.stringify(frames()).includes("final request"));
+      await send({
+        ...target(next.runs[1]),
+        mode: "interrupt",
+        text: "continue now",
+      });
+      const end = await until((s) => s.runs[2]?.status === "completed");
+      assert.equal(end.runs.length, 3);
+      assert.deepEqual(
+        end.runs.map((r: Run) => r.text),
+        ["hold step", "hold another", "final request"],
+      );
+      for (const { inputId } of [first, last]) {
+        const item = end.inputs.find((i: NativeInput) => i.id === inputId);
+        assert.equal(item.status, "released");
+        assert.deepEqual(
+          end.entries
+            .filter((e: Entry) => e.id === inputId)
+            .map((e: Entry) => e.run),
+          [item.run],
+        );
+      }
+      const sent = frames();
+      const prompts = sent.filter((e) => e.text);
+      assert.equal(new Set(prompts.map((e) => e.session)).size, 1);
+      assert.equal(sent.filter((e) => e.interrupt).length, 2);
+      assert.deepEqual(
+        prompts.map((e) => e.text),
+        [
+          "hold step",
+          ...(adapter === "claude"
+            ? ["clarification", "revised"]
+            : ["clarification\n\nrevised"]),
+          "hold another",
+          "continue now",
+          "final request",
+        ],
+      );
+      await assert.rejects(
+        send({ ...target(run), mode: "interrupt", text: "stale" }),
+        /turn changed/,
+      );
+      assert.equal((await api()).runs.length, 3);
+    },
+  );
+}
+
+test("cancellation visibly discards every held turn without starting a new worker", async (t) => {
+  const { api, until, send, run, restart, frames } = await daemon(t, "claude");
+  for (const text of ["next one", "next two"])
+    await send({ ...target(run), mode: "queue", text });
+  await restart();
+  await api("runs/" + run.id + "/cancel", {});
+  const end = await until((s) => s.runs[0].status === "cancelled");
+  assert.deepEqual(
+    end.inputs.map((i: NativeInput) => i.status),
+    ["rejected", "rejected"],
+  );
+  assert.deepEqual(
+    end.entries
+      .filter((e: Entry) => e.role === "Not delivered")
+      .map((e: Entry) => e.text),
+    ["next one", "next two"],
+  );
+  await restart();
+  assert.equal((await api()).runs.length, 1);
+  assert.equal(frames().length, 1);
+});
+
+function running(t: TestContext) {
+  const f = consoleFixture(t, () => {
+    throw Error("Unexpected model call");
+  });
+  const start = f.dispatcher.action("/v1/subjects", {
+    cwd: project,
+    text: "request",
+  });
+  const run = f.db.run(start.runId!);
+  run.status = "running";
+  run.attempt = crypto.randomUUID();
+  run.started = Date.now();
+  f.db.put("runs", run);
+  f.db.put("attempts", {
+    id: run.attempt,
+    run: run.id,
+    pid: process.pid,
+    birth: identity(process.pid),
+    started: run.started,
+  });
+  mkdirSync(join(home, "workers"), { recursive: true });
+  const send = (data: object) =>
+    f.dispatcher.action("/v1/subjects/" + run.subject + "/send", {
+      text: "new request",
+      ...data,
+    });
+  const version = () =>
+    f.db.db.prepare("PRAGMA user_version").get()?.user_version;
+  return { f, run, send, version };
+}
+
+test("older workers and unsupported clients cannot receive a disguised interrupt", (t) => {
+  const { f, run, send, version } = running(t);
+  const body = { mode: "interrupt", ...target(run) };
+  assert.throws(() => send(body), /cannot interrupt/);
+  assert.throws(() => send({ mode: "queue" }), /turn changed/);
+  assert.throws(
+    () => send({ ...body, expectedAttempt: "other" }),
+    /turn changed/,
+  );
+  assert.throws(() => send({ mode: "other" }), /cannot be overridden/);
+  assert.throws(
+    () => f.dispatcher.action("/v1/mainstage/send", body),
+    /cannot be overridden/,
+  );
+  assert.throws(
+    () =>
+      f.dispatcher.action("/v1/subjects/" + run.subject + "/send", body, true),
+    /cannot be overridden/,
+  );
+  // An older writer can retain an unfamiliar field while replacing the worker.
+  f.db.put("runs", { ...run, interruptAttempt: "previous" });
+  assert(!f.db.snapshot().runs[0].canInterrupt);
+  assert.throws(() => send(body), /cannot interrupt/);
+  f.db.put("subjects", { ...f.db.subject(run.subject), adapter: "agy" });
+  f.db.put("runs", { ...run, interruptAttempt: run.attempt });
+  assert.throws(() => send(body), /cannot interrupt/);
+  assert.deepEqual(f.db.snapshot().inputs, []);
+  assert.equal(version(), 7);
+  assert.equal(send({ ...body, mode: "queue" }).delivery, "held");
+  assert.equal(version(), 8);
+});
+
+test("held turns and the minimum writer version commit together, including rollback and restart", (t) => {
+  const { f, run, send, version } = running(t);
+  const stage = () => send({ ...target(run), mode: "queue" });
+  assert.throws(
+    () =>
+      f.db.tx(() => {
+        stage();
+        throw Error("rollback");
+      }),
+    /rollback/,
+  );
+  assert.equal(version(), 7);
+  assert.deepEqual(f.db.snapshot().inputs, []);
+  const key = stage().inputId!;
+  assert.equal(version(), 8);
+  assert.equal(history(f.db, run.subject).length, 0);
+  assert.equal(f.db.all<Entry>("entries").length, 1);
+  const before = f.db.snapshot();
+  f.restart();
+  assert.equal(version(), 8);
+  assert.deepEqual(f.db.snapshot().inputs, before.inputs);
+  assert.deepEqual(f.db.snapshot().entries, before.entries);
+  const settle = () =>
+    f.dispatcher.end(f.db.run(run.id), "completed", "finished");
+  assert.throws(
+    () =>
+      f.db.tx(() => {
+        settle();
+        throw Error("rollback release");
+      }),
+    /rollback/,
+  );
+  assert.equal(f.db.run(run.id).status, "running");
+  assert.equal(f.db.snapshot().inputs[0].status, "held");
+  f.db.tx(settle);
+  f.restart();
+  const after = f.db.snapshot();
+  assert.equal(after.runs.length, 2);
+  assert.equal(after.runs[1].status, "queued");
+  assert.equal(after.runs[1].id, after.inputs[0].run);
+  assert.equal(after.inputs[0].status, "released");
+  assert.deepEqual(
+    after.entries.map((e) => e.text),
+    ["request", "finished", "new request"],
+  );
+  assert.equal(after.entries.at(-1)?.id, key);
+});
+
+test("a newer database is refused without changing the journal, tables or owner", async (t) => {
+  mkdirSync(home);
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const path = join(home, "state.sqlite");
+  const db = new DatabaseSync(path);
+  db.exec(
+    "PRAGMA journal_mode=DELETE; CREATE TABLE owner(pid INTEGER,birth TEXT); INSERT INTO owner VALUES(2,'original'); PRAGMA user_version=9",
+  );
+  db.close();
+  const original = readFileSync(path);
+  const { Store } = await import("../src/core/db.ts");
+  assert.throws(() => new Store(), /newer version/);
+  assert.deepEqual(readFileSync(path), original);
+  assert(!existsSync(path + "-wal"));
+});
+
+test("a held turn waits across delegation, quota, a question and an unconfirmed stop", (t) => {
+  const { f, run, send } = running(t);
+  const first = send({ mode: "queue", ...target(run) });
+  const second = send({ mode: "queue", ...target(run), text: "last request" });
+  const check = () => {
+    f.restart();
+    assert.deepEqual(
+      f.db.snapshot().inputs.map((i) => i.status),
+      ["held", "held"],
+    );
+    assert(
+      !history(f.db, run.subject).some(
+        (e) => e.text === "new request" || e.text === "last request",
+      ),
+    );
+    assert.equal(f.db.snapshot().runs.filter((r) => !r.parent).length, 1);
+  };
+  const parent = f.db.run(run.id);
+  parent.status = "delegated";
+  const child: Run = {
+    id: crypto.randomUUID(),
+    parent: parent.id,
+    status: "running",
+    subject: parent.subject,
+    text: "job",
+  };
+  parent.child = child.id;
+  f.db.put("runs", parent);
+  f.db.put("runs", child);
+  f.db.tx(() => f.dispatcher.end(child, "completed", "report"));
+  assert.equal(f.db.run(parent.id).status, "queued");
+  check();
+  f.db.put("runs", { ...f.db.run(parent.id), status: "waiting_quota" });
+  check();
+  const question = {
+    ...f.db.run(parent.id),
+    questionId: crypto.randomUUID(),
+    question: "Continue?",
+  };
+  f.db.tx(() => finish(f.db, question, "waiting", "Continue?"));
+  check();
+  f.dispatcher.action("/v1/runs/" + parent.id + "/answer", {
+    questionId: question.questionId,
+    text: "Go ahead",
+  });
+  check();
+  f.db.tx(() =>
+    finish(f.db, f.db.run(parent.id), "uncertain", "Check the result"),
+  );
+  check();
+  f.db.tx(() =>
+    f.dispatcher.end(f.db.run(parent.id), "failed", "Confirmed stopped"),
+  );
+  const next = f.db.active()[0];
+  assert.equal(next.text, "new request");
+  assert.equal(f.db.get<NativeInput>("inputs", first.inputId!).run, next.id);
+  assert.deepEqual(next.queuedTurns, [second.inputId]);
+  f.dispatcher.action("/v1/runs/" + next.id + "/cancel", {});
+  f.restart();
+  assert.equal(f.db.active().length, 0);
+  assert.deepEqual(
+    f.db.snapshot().inputs.map((i) => i.status),
+    ["released", "rejected"],
+  );
+});
+
+test("cancelling a delegated parent immediately rejects the held work", (t) => {
+  const { f, run, send } = running(t);
+  send({ mode: "queue", ...target(run) });
+  const child: Run = {
+    id: crypto.randomUUID(),
+    parent: run.id,
+    status: "running",
+    subject: run.subject,
+    text: "job",
+  };
+  f.db.put("runs", {
+    ...f.db.run(run.id),
+    status: "delegated",
+    child: child.id,
+  });
+  f.db.put("runs", child);
+  f.dispatcher.action("/v1/runs/" + run.id + "/cancel", {});
+  assert.equal(f.db.snapshot().inputs[0].status, "rejected");
+  assert.equal(f.db.run(child.id).cancel, true);
+  f.db.tx(() =>
+    f.dispatcher.end(f.db.run(child.id), "completed", "already finished"),
+  );
+  f.restart();
+  assert.equal(f.db.active().length, 0);
+  assert.deepEqual(
+    f.db
+      .snapshot()
+      .entries.filter((e) => e.text === "new request")
+      .map((e) => e.role),
+    ["Not delivered"],
+  );
+});
+
+test("an interrupt in flight cannot authorize cancellation or retry on an unknown receipt", (t) => {
+  const { f, run, send } = running(t);
+  f.db.put("runs", { ...run, interruptAttempt: run.attempt });
+  const { inputId } = send({ mode: "interrupt", ...target(run) });
+  send({ mode: "queue", ...target(run), text: "later" });
+  const file = base(run);
+  writeFileSync(
+    file + ".inputs",
+    JSON.stringify({ [run.attempt!]: "interrupted", [inputId!]: "unknown" }),
+  );
+  writeFileSync(
+    file + ".done",
+    JSON.stringify({ result: "partial", unconfirmed: true }),
+  );
+  f.dispatcher.observe(run);
+  f.restart();
+  const snapshot = f.db.snapshot();
+  assert.equal(snapshot.runs[0].status, "uncertain");
+  assert(!snapshot.runs[0].cancel);
+  assert.deepEqual(
+    snapshot.inputs.map((i) => i.status),
+    ["unknown", "held"],
+  );
+  assert.equal(
+    snapshot.entries.filter((e) => e.text === "new request").length,
+    1,
+  );
+  assert.equal(snapshot.runs.length, 1);
+  assert(!existsSync(file + ".cancel"));
+});
+
+for (const outcome of [
+  "completed",
+  "interrupted",
+  "rejected",
+  "unknown",
+  "cancel",
+  "preflight",
+]) {
+  test(
+    "a queued answer keeps one identity through restart and " + outcome,
+    (t) => {
+      const { f, run, version } = running(t);
+      const question = {
+        ...run,
+        questionId: crypto.randomUUID(),
+        question: "Which target?",
+      };
+      f.db.tx(() => finish(f.db, question, "waiting", question.question!));
+      const path = "/v1/runs/" + run.id;
+      const text = "target A";
+      f.dispatcher.action(path + "/answer", {
+        questionId: question.questionId,
+        text,
+      });
+      const read = () => {
+        const entries = f.db
+          .snapshot()
+          .entries.filter((e) => e.subject === run.subject && e.text === text);
+        assert.equal(entries.length, 1);
+        return entries[0];
+      };
+      const before = read();
+      assert(before.id && before.pendingAnswer);
+      assert.equal(before.role, "You");
+      assert(!f.db.all<Entry>("entries").some((e) => e.text === text));
+      f.restart();
+      assert.deepEqual(read(), before);
+      const active = f.db.run(run.id);
+      if (outcome === "cancel") f.dispatcher.action(path + "/cancel", {});
+      else if (outcome === "preflight")
+        f.db.tx(() => f.dispatcher.rejectAnswer(active, "Cannot launch"));
+      else {
+        active.attempt = crypto.randomUUID();
+        active.status = "running";
+        f.db.put("runs", active);
+        f.db.put("attempts", {
+          id: active.attempt,
+          run: run.id,
+          started: Date.now(),
+          pid: process.pid,
+          birth: identity(process.pid),
+        });
+        const file = base(active);
+        writeFileSync(
+          file + ".inputs",
+          JSON.stringify({ [active.attempt]: outcome }),
+        );
+        f.dispatcher.observe(active);
+        assert.equal(
+          read().pendingAnswer,
+          outcome === "unknown" ? true : undefined,
+        );
+        assert.equal(read().id, before.id);
+        f.restart();
+        writeFileSync(
+          file + ".done",
+          JSON.stringify({
+            result: "ok",
+            unconfirmed: outcome === "unknown",
+            error: outcome === "rejected" ? "refused" : undefined,
+          }),
+        );
+        f.dispatcher.observe(f.db.run(run.id));
+      }
+      f.restart();
+      const entry = read();
+      assert.equal(entry.id, before.id);
+      assert(!entry.pendingAnswer);
+      assert.equal(
+        entry.role,
+        ["completed", "interrupted"].includes(outcome)
+          ? "You"
+          : outcome === "unknown"
+            ? "Verify answer delivery"
+            : "Not delivered",
+      );
+      assert(!f.db.run(run.id).answer);
+      if (outcome === "rejected" || outcome === "preflight") {
+        assert.equal(f.db.run(run.id).status, "waiting");
+        assert.equal(f.db.run(run.id).questionId, question.questionId);
+      }
+      assert.equal(version(), 7);
+    },
+  );
+}
+
+test("pending and settled answers stay beside the question when a correction arrives", (t) => {
+  const { f, run } = running(t);
+  const q = {
+    ...run,
+    notify: true,
+    questionId: crypto.randomUUID(),
+    question: "Target?",
+  };
+  f.db.tx(() => finish(f.db, q, "waiting", q.question));
+  f.dispatcher.action("/v1/runs/" + q.id + "/answer", {
+    questionId: q.questionId,
+    text: "Linux",
+  });
+  const original = f.db.snapshot().entries.find((e) => e.text === "Linux")!;
+  assert(original.pendingAnswer);
+  f.db.entry(q.subject, "You", "also BSD", q.id, "more");
+  const check = () => {
+    const entries = f.db.snapshot().entries;
+    const subject = entries.filter((e) => e.subject === q.subject);
+    assert.deepEqual(
+      subject.slice(1, 4).map((e) => e.text),
+      ["Target?", "Linux", "also BSD"],
+    );
+    assert(!entries.some((e) => e.subject === "main" && e.text === "Linux"));
+    assert.equal(subject[2].id, original.id);
+    assert.equal(subject[2].at, original.at);
+    return subject[2];
+  };
+  assert(check().pendingAnswer);
+  f.restart();
+  const r = f.db.run(q.id);
+  f.db.tx(() => {
+    f.db.answerEntry(r, "You", "worker");
+    f.dispatcher.end(r, "completed", "finished");
+  });
+  f.restart();
+  assert(!check().pendingAnswer);
+});

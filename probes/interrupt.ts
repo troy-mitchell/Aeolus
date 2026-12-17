@@ -19,12 +19,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
-import { architect } from "../src/modules/architects/index.ts";
+import { architect, type Update } from "../src/modules/architects/index.ts";
 import { withPrivateInputs } from "../src/core/launch.ts";
-import { request } from "../src/modules/architects/codex/protocol.ts";
 import { reply } from "./replies.ts";
 
-async function exercise(adapter: "claude" | "codex") {
+async function exercise(
+  adapter: "claude" | "codex",
+  scenario: "tool" | "queued" | "stream" | "append",
+) {
+  const withEarlier = scenario === "queued";
+  const streaming = scenario === "stream";
+  const append = scenario === "append";
   const claude = adapter === "claude";
   const home = mkdtempSync(join(tmpdir(), "aeolus-interrupt-"));
   const marker = join(home, "active");
@@ -33,8 +38,11 @@ async function exercise(adapter: "claude" | "codex") {
   const answer = "Revised result";
   const commandId = crypto.randomUUID(),
     next = crypto.randomUUID(),
-    control = crypto.randomUUID();
-  const calls: { initial: boolean; correction: boolean }[] = [];
+    earlier = crypto.randomUUID(),
+    control = "interrupt:" + next;
+  const earlierText = "Also include the prior clarification";
+  const calls: { initial: boolean; correction: boolean; earlier: number }[] =
+    [];
   const server = createServer(async (req, res) => {
     const path = claude ? "/v1/messages" : "/v1/responses";
     if (req.method !== "POST" || req.url?.split("?")[0] !== path)
@@ -44,11 +52,18 @@ async function exercise(adapter: "claude" | "codex") {
     const body = JSON.parse(raw);
     const index = calls.push({
       initial: raw.includes(prompt),
+      earlier: raw.split(earlierText).length - 1,
       correction: raw.includes(correction),
     });
+    if (streaming && index === 2) {
+      writeFileSync(marker, "pending");
+      return;
+    }
     if (index > 3) return void res.writeHead(400).end();
     const command =
-      index === 1 ? "printf ready" : "printf '%s' $$ > active; exec sleep 40";
+      index === 1
+        ? "printf ready"
+        : "printf '%s' $$ > active; exec sleep " + (append ? 1 : 40);
     const tool = claude
       ? { name: "Bash", args: { command } }
       : { name: "exec_command", args: { cmd: command, yield_time_ms: 30000 } };
@@ -122,11 +137,13 @@ async function exercise(adapter: "claude" | "codex") {
     const closed = once(proc, "close");
     proc.stderr.resume();
     proc.stdin.on("error", () => {});
-    const write = (line: string) => proc.stdin.write(line);
-    const activity: string[] = [];
-    cli.bind!(write, (update) => {
-      if (update.type === "activity") activity.push(update.event.kind);
-    });
+    let sent = 0;
+    const write = (line: string) => {
+      if (line.includes(correction)) sent++;
+      if (line) proc.stdin.write(line);
+    };
+    const updates: Update[] = [];
+    cli.bind!(write, (u) => updates.push(u));
     const starts: string[] = [],
       ends: string[] = [];
     let threadId = "",
@@ -134,40 +151,20 @@ async function exercise(adapter: "claude" | "codex") {
       interrupt = false,
       ack = false,
       stopped = false;
-    let sent = 0,
-      consumed = 0,
+    let consumed = 0,
       replies = 0;
-    function correct() {
-      if (!ack || (!claude && !stopped) || sent) return;
-      sent++;
-      write(
-        claude
-          ? cli.input(next, correction)
-          : request("correction", "turn/start", {
-              threadId,
-              clientUserMessageId: next,
-              input: [{ type: "text", text: correction }],
-            }),
-      );
-    }
     const check = setInterval(() => {
       if (
         interrupt ||
-        starts.length < 2 ||
+        starts.length < (streaming ? 1 : 2) ||
         !existsSync(marker) ||
         (!claude && !turnId)
       )
         return;
       interrupt = true;
-      write(
-        claude
-          ? JSON.stringify({
-              type: "control_request",
-              request_id: control,
-              request: { subtype: "interrupt" },
-            }) + "\n"
-          : request(control, "turn/interrupt", { threadId, turnId }),
-      );
+      if (withEarlier) write(cli.input(earlier, earlierText));
+      if (append) write(cli.input(next, correction));
+      else cli.interrupt!(next, correction);
     }, 20);
     timer = setTimeout(() => {
       if (proc.pid)
@@ -179,7 +176,8 @@ async function exercise(adapter: "claude" | "codex") {
       write(cli.input(commandId, prompt));
       for await (const line of createInterface({ input: proc.stdout })) {
         const e = JSON.parse(line);
-        if (!interrupt) cli.read(line);
+        const update = cli.read(line);
+        if (update) updates.push(update);
         if (claude) {
           const blocks = e.message?.content;
           if (Array.isArray(blocks))
@@ -244,7 +242,6 @@ async function exercise(adapter: "claude" | "codex") {
           if (e.method === "turn/completed" && p.turn.status === "completed")
             proc.stdin.end();
         }
-        correct();
         if (claude && consumed && replies) proc.stdin.end();
       }
       const [code] = await closed;
@@ -252,32 +249,70 @@ async function exercise(adapter: "claude" | "codex") {
     } finally {
       clearInterval(check);
     }
-    assert.deepEqual(activity, ["tool.started", "tool.ended", "tool.started"]);
-    assert.equal(starts.length, 2);
-    assert.equal(new Set(starts).size, 2);
-    assert.deepEqual(ends, [starts[0]]);
-    assert(interrupt && ack && stopped);
+    const activity = updates
+      .filter((u) => u.type === "activity")
+      .map((u) => u.event.kind);
+    const normal = ["tool.started", "tool.ended"];
+    assert.deepEqual(
+      activity,
+      streaming
+        ? normal
+        : [
+            ...normal,
+            "tool.started",
+            claude || append ? "tool.ended" : "tool.unconfirmed",
+          ],
+    );
+    const receipts = updates.filter((u) => u.type === "receipt");
+    for (const id of withEarlier ? [earlier, next] : [next])
+      assert.equal(
+        receipts.filter((u) => u.id === id && u.state === "completed").length,
+        1,
+      );
+    assert.equal(
+      receipts.filter(
+        (u) =>
+          u.id === commandId &&
+          u.state === (append ? "completed" : "interrupted"),
+      ).length,
+      1,
+    );
+    const results = updates.filter((u) => u.type === "reply");
+    assert.equal(results.length, 1);
+    assert.equal(results[0].outcome.result, answer);
+    assert(!results[0].outcome.unconfirmed);
+    assert.deepEqual(
+      calls.map((c) => c.earlier),
+      [0, 0, withEarlier ? 1 : 0],
+    );
+    assert.equal(starts.length, streaming ? 1 : 2);
+    assert.equal(new Set(starts).size, starts.length);
+    assert.deepEqual(ends, append ? starts : [starts[0]]);
+    assert(interrupt && (append || (ack && stopped)));
     assert.deepEqual([sent, consumed, replies], [1, 1, 1]);
     assert.deepEqual(
       calls.map((c) => c.correction),
       [false, false, true],
     );
     assert(calls[0].initial);
-    const pid = Number(readFileSync(marker, "utf8"));
-    assert(Number.isSafeInteger(pid) && pid > 1);
-    const alive = () => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    for (let n = 0; n < 40 && alive(); n++) await delay(25);
-    assert(!alive(), "Interrupted command is still running");
+    if (!streaming) {
+      const pid = Number(readFileSync(marker, "utf8"));
+      assert(Number.isSafeInteger(pid) && pid > 1);
+      const alive = () => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      for (let n = 0; n < 40 && alive(); n++) await delay(25);
+      assert(!alive(), "Tool command is still running");
+    }
     console.log(
       version.stdout.trim(),
-      "two tool starts, normal completion, interrupt, command exit and one correction verified on loopback",
+      scenario,
+      "verified one correction and three loopback requests",
     );
   } finally {
     clearTimeout(timer);
@@ -294,4 +329,7 @@ async function exercise(adapter: "claude" | "codex") {
     rmSync(home, { recursive: true, force: true });
   }
 }
-for (const adapter of ["claude", "codex"] as const) await exercise(adapter);
+for (const adapter of ["claude", "codex"] as const)
+  for (const scenario of ["tool", "queued", "stream"] as const)
+    await exercise(adapter, scenario);
+await exercise("codex", "append");

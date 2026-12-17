@@ -324,6 +324,12 @@ request (`workers/<attempt>.interrupt`). It is distinct from cancellation
 and leads to an architect review. A stop request does not prove exit; the
 writer claim stays until the process group is gone.
 
+An [architect correction](16-architect-turns.md#delivery-while-running)
+uses the native client's control protocol. It leaves the run and its
+held turns intact, sends no process signal and creates no executor stop
+file. Retire an open tool on its matched end or record a gap when the
+interrupted client omits the end.
+
 ## Recovery
 
 | Child outcome | Parent disposition |
@@ -418,7 +424,9 @@ terminal never infers provenance from labels or text.
 | Local API activity endpoint | Additive | An older daemon returns 404 | — |
 | Local API ignore and restore | Additive | Snapshot `features.inbox` lists them | — |
 
-SQLite `user_version` stays at 7. An older daemon cannot enforce a
+Supervision alone keeps SQLite `user_version` at 7. The
+[explicit send modes](../guide/maintenance.md#database-versions-and-downgrades)
+require schema 8 on first use. An older daemon cannot enforce a
 deferral or inspection. It can still ask the former failure question.
 Do not downgrade with work in flight. An older worker cannot establish a
 reviewed workspace and an older launcher rejects the guarded binding of

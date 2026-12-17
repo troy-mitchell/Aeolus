@@ -6,6 +6,7 @@ and approval policy never visible in the public trust documentation.
 - Scope events to the active thread and turn. Match replies to request IDs.
 - Require a matching completed user item for initial input and every accepted steer before confirming delivery.
 - Use native steering for live follow-ups. Preserve uncertainty when the response is lost.
+- Hold unsent additions while tools are open. Require both the native interrupt response and the matching interrupted turn before issuing one correction. Never replay an unconfirmed steer.
 - Set requested effort on each new turn, including a resumed thread. Never change it on a steer or import personal reasoning defaults through the isolated profile.
 - Invalidate obsolete delegation evidence when a later input is consumed.
 - Bind final text, failure and token observations to the correct turn.

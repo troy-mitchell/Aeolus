@@ -76,13 +76,28 @@ cancel active work before a downgrade.
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the
-format written by those releases after startup.
+format used by those releases. The development daemon enables schema 8
+on demand.
 
 | Release | SQLite schema | What changed |
 | --- | --- | --- |
 | v0.1.0 through v0.1.2 | 2 | Shared format for conversations, runs and native bindings |
 | v0.1.3 | 4 | Subject work history and architect quota records |
 | v0.1.4 | 7 | Inbox items, local cleanup journal and executor state |
+| Development version | 7 or 8 | The first accepted interrupt or held turn requires 8 |
+
+Opening schema 7 and sending ordinary messages or answers keeps version
+7. The first accepted [Ctrl+X or Ctrl+E](terminal.md#send-during-a-project-turn)
+request commits version 8 with the input and receipt. Earlier daemons
+cannot coordinate the ordered queue or interpret an interrupted command.
+They refuse both reading and writing after this change, even when the
+queue has drained. Keep the backup from before first use for a downgrade.
+
+On a disposable schema 7 database, an earlier writer preserved a pending
+answer during an unrelated edit. After enabling schema 8 the same writer
+refused the database both before and after queue promotion. The original
+rows and database bytes were unchanged. Use a matching terminal and
+daemon to see the new controls.
 
 The development version keeps schema 7 for individual reminder visibility.
 Older clients can show an ignored decision as pending. The original

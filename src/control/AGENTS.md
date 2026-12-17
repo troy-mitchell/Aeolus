@@ -1,7 +1,7 @@
 # Run and worker control
 
 Dispatcher owns admission and run transitions. worker.ts manages native
-processes. inputs.ts tracks delivery to a specific attempt.
+processes. inputs.ts owns attempt delivery and ordered future turns.
 
 - Resolve the work profile for each native launch. Keep scoped resources out of durable records and release per-attempt files after exit.
 - Serialize writers in overlapping workspaces. Allow unrelated workspaces to progress.
@@ -9,13 +9,15 @@ processes. inputs.ts tracks delivery to a specific attempt.
 - Check run ownership even on executor attempts without an architect generation. Never signal or consume someone else's attempt.
 - Keep approved interruption separate from cancellation. Drain the process group before releasing the writer claim. Fingerprint a reviewed checkout at the worker receipt and verify it again before continuation.
 - Keep submitted, acknowledged and uncertain delivery distinct. Never synthesize acknowledgement on disconnect.
-- Consume a pending answer once. Preserve it when validation fails before dispatch.
+- Consume a pending answer once. Show its stable identity while queued and retain the text on rejection.
+- Bind explicit send modes to the active project attempt. Keep native interrupts separate from process signals. Serialize socket writes and never replay a write on recovery.
+- Promote one held turn atomically at parent settlement. Keep held text out of work packets and visibly reject the backlog on cancellation.
 - Keep activity and continuity evidence separate. Coalesce activity writes during a turn and drain the final records before settlement.
 - Publish worker evidence before relying on daemon observation. Coordinate changes with recovery and sessions.
 
 ## Verification
 
-Run `node --test tests/lifecycle.test.ts tests/daemon.test.ts tests/faults.test.ts`.
+Run `node --test tests/lifecycle.test.ts tests/daemon.test.ts tests/faults.test.ts tests/send-modes.test.ts`.
 Cover launch failure, conflicting writers, late completion, broken input
 channels and restart between sending and acknowledgement.
 For delegated admission also run `node --test tests/executor-*.test.ts`.

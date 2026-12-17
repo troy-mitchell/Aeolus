@@ -80,6 +80,7 @@ export function withdraw(db: Store, source: string) {
     .all(row.id)) {
     db.event("inbox.removed", String(dependent.id));
   }
+  return String(row.id);
 }
 
 function attached(db: Store, key: string) {

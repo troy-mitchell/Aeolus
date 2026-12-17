@@ -265,6 +265,11 @@ For a long confirmation, scroll to the end before pressing uppercase
 answer shows the recipient, the full question and your original message. Declining the proposal leaves the original question open.
 Cancel a waiting project run with `X` in its subject.
 
+After submission the answer appears as **You · queued**. When the client
+confirms it, the same message loses the queued label. **Not delivered**
+keeps the original wording so you can correct a rejected answer. If you
+see **Verify answer delivery**, check the original session before you retry.
+
 ## Read and reply
 
 Press Ctrl+K to focus the transcript. Move with `h j k l` or the arrow keys.
@@ -277,6 +282,32 @@ again to start typing. Alt+Enter inserts a newline. Enter submits the
 message. Esc leaves INSERT mode. If Ctrl+J sends the message unexpectedly,
 check that the terminal sends line feed for Ctrl+J and carriage return
 for Enter.
+
+## Send during a project turn
+
+Open the running subject and type in INSERT mode. With a nonempty draft
+and no selection, choose when the architect should read the message.
+
+| Key | When the message reaches the architect |
+| --- | --- |
+| Enter | After the current step. Look for **Queued · read after the current step**. |
+| Ctrl+X | Interrupt the native step and send a correction. **Interrupting…** lasts until the client starts or refuses it. |
+| Ctrl+E | Start a new turn after this one finishes. **Waiting for this turn to finish** includes any delegated work and questions. |
+
+The draft shows the available shortcuts. Claude Code and Codex support
+native interrupts. Antigravity and workers started by older daemons lack
+that capability. Check `Space h` in NORMAL mode. Outside an eligible
+draft, Ctrl+X cuts a selection and Ctrl+E moves to the end of the line.
+
+You can close the terminal while a message waits. The daemon starts held
+turns in order, one at a time. Interrupting a step keeps them. Cancelling
+with `X` marks the remaining held text **Not delivered**. An interrupt
+cannot undo effects that already occurred. If a send lost its response,
+check the transcript and use the same key on the unchanged draft to
+retry the original request while the same attempt is active.
+
+Before first use of Ctrl+E or Ctrl+X, review the
+[database upgrade and downgrade procedure](maintenance.md#database-versions-and-downgrades).
 
 ## Manage a subject
 

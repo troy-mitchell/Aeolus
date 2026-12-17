@@ -27,6 +27,19 @@ pub enum ShortcutMenu {
     Tabs,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SendMode {
+    Interrupt,
+    Queue,
+}
+impl SendMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Interrupt => "interrupt",
+            Self::Queue => "queue",
+        }
+    }
+}
 #[derive(Default)]
 pub struct Draft {
     pub id: String,
@@ -382,7 +395,49 @@ impl App {
             (format!("subjects/{id}/send"), json!({}))
         }
     }
+    pub(crate) fn running_draft(&self) -> Option<&Value> {
+        let id = self.current();
+        if id == "main"
+            || self
+                .draft()
+                .recipient
+                .as_ref()
+                .is_some_and(|(path, _)| *path != format!("subjects/{id}/send"))
+        {
+            return None;
+        }
+        self.active(id).filter(|r| {
+            r["status"] == "running"
+                && r["parent"].is_null()
+                && r["cancel"] != true
+                && r["id"].is_string()
+                && r["attempt"].is_string()
+        })
+    }
+    pub(crate) fn supports_send(&self, mode: SendMode) -> bool {
+        self.running_draft().is_some_and(|r| {
+            (mode != SendMode::Interrupt || r["canInterrupt"] == true)
+                && items(&self.data["features"]["send"])
+                    .iter()
+                    .any(|v| *v == mode.name())
+        })
+    }
+    pub(crate) fn send_keys(&self) -> bool {
+        self.inserting()
+            && !self.editor().is_selecting()
+            && self
+                .editor()
+                .lines()
+                .iter()
+                .any(|line| !line.trim().is_empty())
+    }
     pub fn request(&mut self) -> Result<(String, Value), String> {
+        self.request_mode(None)
+    }
+    pub(crate) fn request_mode(
+        &mut self,
+        mode: Option<SendMode>,
+    ) -> Result<(String, Value), String> {
         if self.uncertain().is_some() {
             return Err("Needs review. Draft kept. Press Esc then Space r.".into());
         }
@@ -395,14 +450,26 @@ impl App {
                 crate::transcript::state(r)
             ));
         }
-        let recipient = self.recipient();
-        let (path, mut body) = recipient.clone();
-        let draft = self.draft_mut();
-        if let Some(old) = &draft.recipient
+        let mut recipient = self.recipient();
+        if let Some(old) = &self.draft().recipient
             && old != &recipient
+            && !(old.0 == recipient.0
+                && recipient.0.starts_with("subjects/")
+                && old.1["mode"].is_string())
         {
             return Err("Pending question changed. Clear the draft and try again.".into());
         }
+        if let Some(mode) = mode {
+            let Some(run) = self
+                .running_draft()
+                .filter(|_| self.supports_send(mode) && self.send_keys())
+            else {
+                return Err("Send mode unavailable. Draft kept.".into());
+            };
+            recipient.1 = json!({"mode":mode.name(),"expectedRun":run["id"],"expectedAttempt":run["attempt"]});
+        }
+        let (path, mut body) = recipient.clone();
+        let draft = self.draft_mut();
         body["text"] = json!(draft.text.lines().join("\n"));
         if let Some((route, old)) = &draft.retry
             && *route == path
@@ -411,12 +478,20 @@ impl App {
             if *old == body {
                 return Ok((path, body));
             }
+            if old["text"] == body["text"] {
+                return Err(
+                    "Previous send unconfirmed. Check the turn before editing this draft.".into(),
+                );
+            }
         }
+        // Pin mode and attempt in the recipient too. An older editor then
+        // refuses to convert a restored correction into an ordinary send.
+        draft.recipient = Some(recipient);
         body["requestId"] = json!(uuid::Uuid::new_v4().to_string());
         draft.retry = Some((path.clone(), body.clone()));
         Ok((path, body))
     }
-    fn send(&mut self) -> Result<(), String> {
+    fn send(&mut self, mode: Option<SendMode>) -> Result<(), String> {
         if self.editor().lines().join("\n").trim().is_empty() {
             return Ok(());
         }
@@ -426,7 +501,7 @@ impl App {
         if self.current() == "main" && self.data["mainstage"] == false {
             return Err("Console disabled · Configure models.fast and enable the console".into());
         }
-        let (path, body) = self.request()?;
+        let (path, body) = self.request_mode(mode)?;
         self.save()?;
         let out = daemon::call(&path, Some(body))?;
         if out["delivery"] == "rejected" {
@@ -444,6 +519,7 @@ impl App {
         cleanup.map_err(|e| format!("Accepted, check draft · {e}"))?;
         self.info = match out["delivery"].as_str() {
             Some("sending") => "",
+            Some("held") => "Waiting for this turn to finish",
             _ => "Accepted",
         }
         .into();
@@ -470,8 +546,8 @@ impl App {
             });
         }
     }
-    fn submit(&mut self) {
-        if let Err(e) = self.send() {
+    fn submit(&mut self, mode: Option<SendMode>) {
+        if let Err(e) = self.send(mode) {
             self.info = e
         }
     }
@@ -785,6 +861,23 @@ impl App {
             self.shortcuts = None;
             return false;
         }
+        if k.modifiers == M::CONTROL && self.inserting() && matches!(k.code, Char('x' | 'e')) {
+            if k.kind == KeyEventKind::Press {
+                let mode = if k.code == Char('x') {
+                    SendMode::Interrupt
+                } else {
+                    SendMode::Queue
+                };
+                if self.send_keys() && self.supports_send(mode) {
+                    self.submit(Some(mode));
+                } else {
+                    self.edit(|t| {
+                        t.input(k);
+                    });
+                }
+            }
+            return false;
+        }
         if k.modifiers.contains(M::CONTROL) {
             match k.code {
                 Char('k') => self.focus(Focus::Read),
@@ -804,7 +897,7 @@ impl App {
                     }
                     self.focus(Focus::Input);
                 }
-                Enter if k.modifiers.is_empty() => self.submit(),
+                Enter if k.modifiers.is_empty() => self.submit(None),
                 Enter => self.edit(|t| t.insert_newline()),
                 _ => self.edit(|t| {
                     t.input(k);
@@ -868,7 +961,7 @@ impl App {
             Char('q') => return true,
             Char('H') | BackTab => self.cycle(false),
             Char('L') | Tab => self.cycle(true),
-            Enter if self.focus == Focus::Input => self.submit(),
+            Enter if self.focus == Focus::Input => self.submit(None),
             Char('j' | 'k') | Down | Up | Enter if self.focus == Focus::Feed => {
                 let rows = crate::feed::rows(&self.data, &self.tabs[self.tab].id);
                 let last = rows.len().saturating_sub(1);
