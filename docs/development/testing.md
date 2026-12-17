@@ -68,6 +68,13 @@ directly. Check both assignment categories, the alternate platform,
 emergency spending and recovery after any policy changes. Check the
 [native client path](#executor-routing) separately.
 
+For reasoning effort, check `tests/priority.test.ts`, `tests/native.test.ts`
+and `tests/handoff.test.ts` for adapter validation, native launch arguments
+and transfer after exhaustion. Check `tests/executors.test.ts` and the
+routing and upgrade suites for unsupported levels, unchanged legacy
+bindings and pinned revisions. The [routed probes](../PROBES.md#native-mcp-delegation)
+inspect the actual requests to a loopback provider.
+
 Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts`
 for native evidence, restart, cursor gaps, repeated transfers and quota recovery.
 The local fixtures exercise both architects and a real stdio MCP process.
@@ -177,6 +184,12 @@ service and grant the release job its scoped permissions.
   claim to the cases that actually ran.
 
 ### Executor routing
+
+Run `node --test tests/delegation.test.ts tests/executor-routing.test.ts`
+to check custom scopes and the [five-scope example](../guide/executor-routing.md#split-assignments-by-responsibility).
+These tests supply the selected category and check candidate order,
+including the loss of a preferred executor. They do not measure a model's
+ability to classify a request.
 
 Use the [Pi loopback probe](../PROBES.md#executor-routing) and both
 [native MCP probes](../PROBES.md#native-mcp-delegation) with `--routed`

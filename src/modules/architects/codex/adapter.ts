@@ -16,7 +16,20 @@ const text = (value: string) => [{ type: "text", text: value }];
 export const codex: ArchitectAdapter = {
   id: "codex",
   instructions: rules,
-  capabilities: { liveAppend: true, resume: true },
+  capabilities: {
+    liveAppend: true,
+    resume: true,
+    efforts: [
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra",
+      "persistent",
+    ],
+  },
   sessionKey(instructions, delegation) {
     return createHash("sha256")
       .update(compatibilityRules(instructions, delegation))
@@ -50,6 +63,7 @@ export const codex: ArchitectAdapter = {
       write(
         request(phase, "turn/start", {
           threadId: session,
+          effort: spec.effort,
           clientUserMessageId: spec.commandId,
           input: text(spec.prompt),
         }),

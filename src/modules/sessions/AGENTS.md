@@ -14,6 +14,7 @@ Console compaction has a separate lifecycle.
 - Preserve outstanding questions and distinguish waiting or uncertain work from completion.
 - Keep subject evidence ordered and scoped. Pair native tools by attempt and operation ID. Never ingest private reasoning or arbitrary tool payloads.
 - Freeze each packet before launch. Advance only its receiver on confirmed delivery. Keep evidence reads within the active subject and frozen range.
+- Preserve the same acceptance review for inline results and references to large reports. Keep the current user answer visible in both cases.
 
 ## Verification
 

@@ -119,6 +119,10 @@ test("only the console can initiate project work", async (t) => {
     { requestId: "ms:aaa" },
   ])
     await assert.rejects(api("mainstage/send", { text: "no", ...body }));
+  await assert.rejects(
+    api("mainstage/send", { text: "no", effort: "high" }),
+    /cannot be overridden/,
+  );
   await assert.rejects(api("mainstage/send", { text: "hey" }));
   await assert.rejects(api("subjects/absent/send", { text: "nothing" }));
   await assert.rejects(api("runs/bad"));

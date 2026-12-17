@@ -5,11 +5,13 @@ per configured executor alias.
 
 - Read the provider and fixed default from the alias settings. Routed tasks
   pin an exact native model and verify Pi resolved it before transport.
+- Pass explicit task effort through Pi's thinking option and check the resolved level before transport. Exercise clamping, fallback and revision without rewriting private settings.
 - Never derive executor credentials, model or context settings from console roles.
 - Leave the user's personal Pi directory and the executor profile unchanged by configuration loading.
 - Read provider evidence from the attempt-local shutdown hook. Never infer a refusal from output text, a lost connection or a partial stream.
 - Run opt-in checks without project resources, tools or session storage. Preserve the private profile and disable automatic retries.
 - Keep session files scoped to delegated work. Check profile identity before revision.
+- Keep testing duties specific to the executor on launch and revision. Preserve verification-only scope and exclude the architect's private instructions and tools.
 - Reject unsupported inline options and incomplete profiles before launching.
 - Load work and project skills explicitly. Keep project extensions independent of project model settings.
 - Test nested instruction checks on new files and after compaction. A shared MCP view must preserve private sessions and leave alias configuration intact.

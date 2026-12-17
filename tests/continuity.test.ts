@@ -491,6 +491,7 @@ test("a large review uses the job records and leaves room for the current answer
   assert.equal(packet.mode, "delta");
   assert.deepEqual(packet.references, [1, 2]);
   assert.match(prompt, /read_work for job .* at positions 1, 2/);
+  assert.match(prompt, /assertions would catch.*revision/);
   assert.match(prompt, /Keep the public API intact/);
   assert.doesNotMatch(prompt, /xxx|zzz|fixture-pass/);
   assert(projected(prompt) < 480);
@@ -513,6 +514,7 @@ test("an inline review preserves an answer and collapses duplicated assistant te
   const review = { ...r, review: "check this", answer: "Use the latest tree" };
   const direct = prepare(db, s, review, id(), 5000);
   assert.equal(direct.packet.mode, "direct");
+  assert.match(direct.prompt, /assertions would catch.*revision/);
   assert.match(direct.prompt, /check this/);
   assert.match(direct.prompt, /Use the latest tree/);
   for (const kind of ["report", "finding"] as const)
@@ -524,6 +526,7 @@ test("an inline review preserves an answer and collapses duplicated assistant te
     });
   const delta = prepare(db, s, review, id(), 5000);
   assert.equal(delta.packet.mode, "delta");
+  assert.match(delta.prompt, /assertions would catch.*revision/);
   assert.match(delta.prompt, /check this/);
   assert.match(delta.prompt, /Use the latest tree/);
   assert.equal(delta.prompt.split("Only one visible copy").length, 2);

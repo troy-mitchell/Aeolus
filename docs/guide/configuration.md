@@ -51,6 +51,35 @@ Codex resumes the same thread for follow-ups. During an active turn,
 additional messages steer that turn. Check the receipt before resending
 a message that arrived during startup or completion.
 
+### Architect reasoning effort
+
+Set `architect.efforts` in `config.json` to request an effort level per
+enabled adapter. Priorities govern which architect takes the next turn.
+Effort governs the request to that architect. These settings leave the
+console and [executor models](executor-routing.md#executor-reasoning-effort)
+independent.
+
+```json
+{
+  "architect": {
+    "adapter": "claude",
+    "enabled": ["claude", "codex"],
+    "efforts": { "claude": "high", "codex": "xhigh" }
+  }
+}
+```
+
+Both adapters accept `low`, `medium`, `high`, `xhigh` and `max`. Codex also
+accepts `minimal`, `ultra` and `persistent`. Choose a level supported by
+the selected model and client. Native settings and service limits can
+affect what the provider actually runs. Omit an entry to leave the choice
+to that client. Aeolus rejects unknown adapters, disabled adapters and
+unsupported adapter levels.
+
+Restart the daemon after changing the map. The next launch, including
+a resume or handoff, uses the receiving adapter's setting. Changing
+effort alone keeps the session. Steering a live turn leaves it unchanged.
+
 ## Enable built-in modules
 
 Existing configurations keep their behavior. Merge the following example

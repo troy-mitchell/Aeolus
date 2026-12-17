@@ -231,6 +231,15 @@ receipt("completed");
   assert.equal((await status()).quotaEnabled, true);
   writeFileSync(
     file,
+    '{"architect":{"adapter":"claude","efforts":{"claude":"unknown"}}}',
+  );
+  await assert.rejects(
+    cli("daemon", "restart"),
+    /Unsupported reasoning effort/,
+  );
+  assert.equal((await status()).quotaEnabled, true);
+  writeFileSync(
+    file,
     '{"modules":{"quota":{"enabled":false}},"timeoutMs":15000}',
   );
   await cli("daemon", "restart");

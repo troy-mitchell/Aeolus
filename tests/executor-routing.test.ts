@@ -74,6 +74,16 @@ test("compile mixed fixed and routed assignments without exposing accounts, comm
       { executor: "legacy" },
       { models: {} },
       { models: { native: "bad id" } },
+      ...[
+        {},
+        { effort: "low" },
+        { id: "bad id" },
+        { id: "one", extra: true },
+        { id: "one", effort: "persistent" },
+        { id: "one", effort: "" },
+        { id: "one", effort: 1 },
+        { id: "one", effort: null },
+      ].map((native) => ({ models: { native, backup: "spare" } })),
       { account: "unknown" },
       { budget: "bad" },
     ].map((delta) => ({
@@ -97,6 +107,7 @@ test("compile mixed fixed and routed assignments without exposing accounts, comm
       { fallbackModels: ["native"] },
       { fallbackModels: ["absent"] },
       { risky: true },
+      { effort: "low" },
     ].map((delta) => ({
       assignments: { code: { ...assignments.code, ...delta } },
     })),
@@ -105,6 +116,60 @@ test("compile mixed fixed and routed assignments without exposing accounts, comm
       () => parse({ ...standard, ...change }),
       JSON.stringify(change),
     );
+});
+
+test("the guide's five scopes preserve model order and use only their own fallbacks", (t) => {
+  const guide = readFileSync(
+    new URL("../docs/guide/executor-routing.md", import.meta.url),
+    "utf8",
+  );
+  const yaml = guide
+    .split("## Split assignments by responsibility")[1]
+    ?.split("```yaml")[1]
+    ?.split("```")[0];
+  assert(yaml, "Missing assignment example");
+  const sample = {
+    ...cfg,
+    executors: { "worker-a": { adapter: "pi" }, "worker-b": { adapter: "pi" } },
+  };
+  for (const alias of Object.keys(sample.executors)) profile(home, alias);
+  writeFileSync(dir + "/delegation.yaml", yaml);
+  const { policy, routing } = loadPolicy(sample);
+  assert.deepEqual(Object.keys(routing.accounts), []);
+  const service = new ExecutorRouting(db, sample, routing);
+  t.after(() => service.stop());
+  const usual = ["general", "local", "reserve"];
+  const expected = {
+    "complex-code": ["specialist", ...usual],
+    code: usual,
+    test: usual,
+    verify: ["local", "reserve", "general"],
+    docs: usual,
+  };
+  assert.deepEqual(
+    Object.keys(policy.targets).sort(),
+    Object.keys(expected).sort(),
+  );
+  assert.doesNotMatch(
+    policy.instructions,
+    /worker-[ab]|provider-model|alternate-model/,
+  );
+  for (const [category, order] of Object.entries(expected)) {
+    const run = { executorRoute: policy.targets[category] } as Run;
+    const list = () =>
+      candidates(routing, service.budgets, run, service.health);
+    assert.deepEqual(
+      list().map((c) => c.model),
+      order,
+    );
+    run.executorDeclines = list()
+      .filter((c) => c.executor === "worker-a")
+      .map(({ platform, modelId }) => ({ platform, modelId }));
+    assert.deepEqual(
+      list().map((c) => c.model),
+      ["local", "reserve"],
+    );
+  }
 });
 
 function stage(doc: object = standard) {
@@ -153,6 +218,71 @@ function stage(doc: object = standard) {
     policy: parsed.routing,
   };
 }
+test("routed effort follows each eligible target and stays pinned for a revision", () => {
+  db.db.exec("DELETE FROM executor_state");
+  const doc = {
+    ...standard,
+    platforms: {
+      primary: {
+        executor: "first",
+        models: { native: { id: "one", effort: "high" }, backup: "spare" },
+      },
+      secondary: {
+        executor: "second",
+        models: {
+          native: { id: "two", effort: "max" },
+          other: { id: "other" },
+        },
+      },
+    },
+  };
+  const { prepare, child, service, send, policy, s } = stage(doc);
+  const list = (r: Run) =>
+    candidates(policy, service.budgets, r, service.health).map((c) => [
+      c.modelId,
+      c.effort,
+    ]);
+  assert.deepEqual(list(child), [
+    ["one", "high"],
+    ["two", "max"],
+    ["spare", undefined],
+  ]);
+  const admission = prepare(child)!;
+  assert.equal(child.executorTarget?.effort, "high");
+  child.attempt = admission.attempt;
+  child.status = "running";
+  assert(
+    service.complete(
+      s,
+      child,
+      admission,
+      { result: "", error: "Rejected" },
+      { kind: "model", rejected: true },
+    ),
+  );
+  assert(prepare(child, "fallback"));
+  assert.equal(child.executorTarget?.effort, "max");
+  db.put("runs", { ...child, status: "completed" });
+  const revision = send("second", true);
+  assert.deepEqual(list(revision), [["two", "max"]]);
+  assert.deepEqual(
+    list({
+      ...revision,
+      executorTarget: { ...revision.executorTarget!, effort: "low" },
+    }),
+    [],
+  );
+  assert(prepare(revision, "resume"));
+  assert.equal(revision.executorSession, child.executorSession);
+  assert.equal(revision.executorTarget?.effort, "max");
+  doc.platforms.secondary.models.native.effort = "high";
+  const changed = stage(doc);
+  assert.throws(() => changed.prepare(revision), /routing changed/);
+  service.stop();
+  changed.service.stop();
+  db.db.exec("DELETE FROM executor_state");
+});
+
 test("model order dominates platform preference, with no unrequested fallback and exact revision identity", async () => {
   const { child, send, parent, prepare, policy, service } = stage();
   assert.equal(child.executor, undefined);

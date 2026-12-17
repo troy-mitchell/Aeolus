@@ -52,6 +52,7 @@ fail the affected operation without including their contents in the error.
 | `architect.enabled` | All registered adapters | Ordered IDs for usage checks and eligible architects, including the default |
 | `architect.autoHandoff` | `false` | Allow [quota and priority transfers](06-execution-policy.md#quota-handoff) |
 | `architect.priorities` | `medium` | Map enabled IDs to `high`, `medium` or `low` |
+| `architect.efforts` | Omitted | Map enabled IDs to [native reasoning levels](../guide/configuration.md#architect-reasoning-effort) for project turns |
 | `architect.model` | Omitted | Optional model argument passed to the native CLI |
 | `modules.mainstage.enabled` | `true` | Start the console and model service |
 | `modules.quota.enabled` | `true` | Collect architect usage and permit architect quota checks |

@@ -371,6 +371,88 @@ Restart after changing routes, platforms, the private provider or its
 or provider requires review. A result from an older profile still belongs
 to the job that produced it. It cannot change the new profile's health.
 
+### Executor reasoning effort
+
+In a platform's `models` map, use an exact ID or an object with `id` and
+optional `effort`. For example, two tasks can select different levels on
+the same Pi executor without changing its private settings.
+
+```yaml
+models:
+  implementation: { id: provider-model-1, effort: high }
+  verification: { id: provider-model-1, effort: low }
+  ordinary: provider-model-2
+```
+
+Pi accepts `off`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`.
+Check the model's supported subset. A custom provider may need
+`reasoning: true`, a `thinkingLevelMap` and protocol settings in its
+private [Pi model definition](https://docs.pi.dev/latest/models-configuration).
+These describe what the endpoint accepts. The assignment's level belongs
+in `delegation.yaml`.
+
+Aeolus passes an explicit level with `--thinking` and stops before sending
+the request if Pi resolves a different level. A gateway can still ignore
+or translate the parameter. Without an override Pi handles its own
+defaults and session restoration. A fallback takes the new model's
+setting. A revision retains the selected model and effort. Restart after
+policy changes and review pending assignments before resubmitting them.
+Fixed aliases and health checks keep their own settings.
+
+## Split assignments by responsibility
+
+This standalone `delegation.yaml` example uses the two [Pi
+aliases](delegation.md#use-pi-coding-agent) above. Replace the native IDs
+with models available on each provider. Rename or omit categories to
+match your workflow. The architect selects a category after inspecting
+the work. The daemon checks the category and selects an eligible model.
+
+```yaml
+platforms:
+  primary:
+    executor: worker-a
+    models:
+      specialist: provider-model-1
+      general: provider-model-2
+  secondary:
+    executor: worker-b
+    models:
+      local: alternate-model-1
+      reserve: alternate-model-2
+routes:
+  development:
+    priority: [primary, secondary]
+    onUnavailable: wait
+assignments:
+  complex-code:
+    scope: Change shared contracts, concurrency, persistent state or other high-risk behavior across components. Include related tests.
+    model: specialist
+    fallbackModels: [general, local, reserve]
+  code:
+    scope: Implement bounded changes within one component and include related tests.
+    model: general
+    fallbackModels: [local, reserve]
+  test:
+    scope: Reproduce a defect or write and run standalone tests without changing production code.
+    model: general
+    fallbackModels: [local, reserve]
+  verify:
+    scope: Run existing checks, builds or coverage and report results without editing sources or tests.
+    model: local
+    fallbackModels: [reserve, general]
+  docs:
+    scope: Write or revise documentation, usage examples and comments.
+    model: general
+    fallbackModels: [local, reserve]
+```
+
+A one-line change to a shared contract can warrant `complex-code`.
+The implementation assignment includes its regression tests. Choose
+`test` for a separate request to add coverage and `verify` to run the
+existing suite. If verification finds a failure, report it and let the
+architect decide what to change. These boundaries are instructions.
+They do not alter the client's tool permissions.
+
 ## Recover from service failures
 
 Each platform and each native model on that platform has a separate

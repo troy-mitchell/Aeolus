@@ -162,7 +162,11 @@ test("a minimal inference check caps supported payloads and refuses additional r
     routed({
       registerFlag() {},
       getFlag(name) {
-        return name === "aeolus-target" ? "a/b" : "once";
+        return name === "aeolus-target"
+          ? "a/b"
+          : name === "aeolus-check"
+            ? "once"
+            : undefined;
       },
       on(name, fn) {
         if (name !== "before_provider_request") return;

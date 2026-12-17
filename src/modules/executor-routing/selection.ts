@@ -26,6 +26,7 @@ function matches(run: Run, target: ExecutorTarget, executor: string) {
     (pinned?.platform === target.platform &&
       pinned.model === target.model &&
       pinned.modelId === target.modelId &&
+      pinned.effort === target.effort &&
       pinned.account === target.account &&
       run.executor === executor)
   );
@@ -47,10 +48,12 @@ export function candidates(
     for (const platform of route.priority) {
       const p = config.platforms[platform];
       if (!Object.hasOwn(p.models, model)) continue;
+      const effort = p.efforts?.[model];
       const target = {
         model,
         platform,
         modelId: p.models[model],
+        ...(effort !== undefined && { effort }),
         account: p.account,
       };
       if (!matches(run, target, p.executor) || !health.allowed(target))

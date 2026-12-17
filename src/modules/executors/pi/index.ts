@@ -13,9 +13,16 @@ function directory(home: string, alias: string) {
   return join(home, "executors", "pi", alias);
 }
 
-function validateModel(id: string) {
+const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const verification = `Stay within the assigned scope. For code or test changes, implement and run tests for the acceptance criteria. For verification only, make no source or test edits.
+For regressions, show the check fail before the fix and pass after it when safe. Never undo other work to reproduce a failure. Never weaken assertions or skip checks to obtain a pass.
+Report the commands run, actual results, failures, skips and evidence gaps.`;
+
+function validateModel(id: string, effort?: string) {
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.:/@+-]{0,255}$/.test(id))
     throw Error("Expected an exact Pi model ID");
+  if (effort !== undefined && !levels.includes(effort))
+    throw Error("Unsupported Pi reasoning effort for " + id);
 }
 
 function model(dir: string, target?: ExecutorTarget) {
@@ -32,7 +39,7 @@ function model(dir: string, target?: ExecutorTarget) {
         defaultModel !== defaultModel.trim()))
   )
     throw Error("Set defaultProvider and defaultModel in " + path);
-  if (target) validateModel(target.modelId);
+  if (target) validateModel(target.modelId, target.effort);
   return defaultProvider + "/" + (target?.modelId ?? defaultModel);
 }
 
@@ -83,6 +90,8 @@ export const pi: ExecutorModule = {
       "--no-prompt-templates",
       "--no-approve",
       "--print",
+      "--append-system-prompt",
+      verification,
     ];
     if (run.executorTarget)
       args.push(
@@ -91,6 +100,9 @@ export const pi: ExecutorModule = {
         "--aeolus-target",
         selected,
       );
+    const effort = run.executorTarget?.effort;
+    if (effort !== undefined)
+      args.push("--thinking", effort, "--aeolus-effort", effort);
     if (run.executorTarget && observationFile)
       args.push("--aeolus-observation", observationFile);
     if (work) args.push(...projectArgs(work));

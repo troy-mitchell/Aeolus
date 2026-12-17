@@ -32,6 +32,44 @@ const architect = {
   priorities: { claude: "high", codex: "medium" },
 } as const;
 
+test("effort settings validate enabled adapter capabilities independently of priority", async () => {
+  const { Architects } = await import("../src/modules/architects/index.ts");
+  const catalog = new Architects();
+  const file = root + "/effort.json";
+  function read(efforts: unknown, enabled?: string[]) {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        architect: { adapter: "claude", efforts, enabled },
+      }),
+    );
+    const cfg = config(file);
+    catalog.enabled(cfg);
+    return cfg.architect;
+  }
+  assert.equal(read(undefined).efforts, undefined);
+  assert.deepEqual(read({}).efforts, {});
+  const efforts = { claude: "high", codex: "xhigh" };
+  assert.deepEqual(read(efforts).efforts, efforts);
+  assert.equal(read(efforts).priorities, undefined);
+  for (const invalid of [
+    [],
+    null,
+    false,
+    "high",
+    { "": "high" },
+    { unknown: "high" },
+    { claude: null },
+    { codex: 1 },
+    { claude: " high" },
+    { codex: "other" },
+    { claude: "persistent" },
+    { claude: "--help" },
+  ])
+    assert.throws(() => read(invalid), /architect|effort/i);
+  assert.throws(() => read(efforts, ["claude"]), /architect|effort/i);
+});
+
 test("strict priority settings, incumbent preference and stable configuration order", () => {
   const file = root + "/config.json";
   function read(priorities: unknown, enabled?: string[]) {

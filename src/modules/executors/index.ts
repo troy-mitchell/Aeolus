@@ -46,13 +46,14 @@ export class Executors {
     if (target) {
       if (!adapter.validateModel)
         throw Error("Executor does not support model selection");
-      adapter.validateModel(target.modelId);
+      adapter.validateModel(target.modelId, target.effort);
     }
     const fingerprint = adapter.fingerprint?.(alias, home, target);
     // Keep the exact pre-routing tuple for existing fixed sessions.
     const parts: unknown[] = [alias, options, fingerprint];
     if (target)
       parts.push(target.platform, target.model, target.modelId, target.account);
+    if (target?.effort !== undefined) parts.push(target.effort);
     return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
   }
   get(options: ExecutorConfig) {

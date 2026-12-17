@@ -44,7 +44,7 @@ export function delegationServer(tool: DelegationTool) {
       "delegate",
       {
         description:
-          "Stage one bounded task after you have checked the design and applicable project instructions and identified the owning subsystem. End this turn immediately after acceptance. Aeolus resumes you with the result. Never poll.",
+          "Stage one bounded task after checking the design, applicable project instructions and owning subsystem. Define acceptance criteria yourself. End this turn immediately after acceptance. Aeolus resumes you for review. Never poll.",
         inputSchema: z.strictObject({
           category: z.enum(tool.categories),
           task: z
@@ -53,7 +53,7 @@ export function delegationServer(tool: DelegationTool) {
             .min(1)
             .max(32000)
             .describe(
-              "Goal, owning subsystem, target files or symbols, design decision, constraints, scope limits and acceptance checks",
+              "Goal, owning subsystem, target files or symbols, design decision, constraints, scope limits and acceptance checks with expected outcomes, failures to catch and evidence to return",
             ),
           resume: z
             .boolean()

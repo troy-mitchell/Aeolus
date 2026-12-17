@@ -58,6 +58,11 @@ adapter on demand. Each worker resolves only the adapter for its attempt.
 - Declare `liveAppend` only when the process can accept further commands on
   the open stream. Declare `resume` only for tools that can reopen a native
   session. The registry rejects unsupported resume requests.
+- Advertise supported reasoning levels in `capabilities.efforts` when the
+  client can request one. Validate configured levels before starting work.
+  Pass `spec.effort` on creation and resume. Claude Code uses `--effort`
+  and Codex uses `turn/start`'s `effort` field. Leave the native option
+  absent when unset. Keep it out of instructions, quota checks and steering.
 - Implement `readQuota(config, signal)` with a bounded, cancellable lookup.
   Return an unknown state when evidence is insufficient. Keep account
   details out of the normalized quota result.
@@ -221,8 +226,11 @@ process-local `mcp_servers.aeolus` overrides. Global CLI settings stay
 unchanged. A final text response containing a delegation object is invalid.
 
 The `delegate` tool accepts an assigned `category`, a nonempty `task` of
-at most 32,000 characters and an optional boolean `resume`. The tool
-cannot select an executable, workspace, session ID or provider. It returns
+at most 32,000 characters and an optional boolean `resume`. The task
+description asks for [acceptance checks](06-execution-policy.md#assignment-responsibilities),
+expected outcomes, failures to catch and evidence to return. The tool
+cannot select an executable, workspace, session ID, provider, model or
+reasoning effort. It returns
 a reserved job ID and `staged` immediately after recording the request.
 The architect should end its turn. The daemon schedules the child once
 the worker confirms a clean exit. See [serial handoff](08-orchestration.md#serial-handoff).

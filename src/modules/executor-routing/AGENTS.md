@@ -12,6 +12,7 @@ architect quota, console models and client protocols outside this module.
 - Preserve assignment order across the route. A local selector can choose
   only an eligible candidate. Reject stale proposals, pin revisions to their
   original target and recheck the workspace after a wait.
+- Resolve effort on the chosen platform and logical model. Preserve the policy digest and binding for legacy strings and keep health scoped to the native model.
 - Scope health by platform and native model. Ignore late probes. Only
   explicit inference mode may schedule a model request, with normal
   reservations.

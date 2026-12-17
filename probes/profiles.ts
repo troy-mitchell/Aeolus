@@ -41,6 +41,8 @@ const instance = await setup(
   {
     PATH: process.env.PATH,
     LANG: "C.UTF-8",
+    // Avoid background catalog fetches outliving the client under test.
+    GIT_ALLOW_PROTOCOL: "file",
     ANTHROPIC_BASE_URL: url,
     ANTHROPIC_API_KEY: "fixture",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",

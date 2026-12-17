@@ -15,7 +15,11 @@ const tokens = [
 export const claude: ArchitectAdapter = {
   id: "claude",
   instructions: rules,
-  capabilities: { liveAppend: true, resume: true },
+  capabilities: {
+    liveAppend: true,
+    resume: true,
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+  },
   open(spec) {
     const { settings, dispose } = projectSettings(spec.work, spec.state);
     const args = [
@@ -46,6 +50,7 @@ export const claude: ArchitectAdapter = {
       args.push(JSON.stringify({ mcpServers: { aeolus: stdio(spec.tool) } }));
     if (spec.work?.mcp) args.push(spec.work.mcp);
     if (spec.model) args.push("--model", spec.model);
+    if (spec.effort) args.push("--effort", spec.effort);
     const work = observations();
     let active = false;
     const seen = new Set<string>();

@@ -4,7 +4,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Run } from "../src/core/db.ts";
-import { readState, saveState } from "../src/modules/executor-routing/state.ts";
+import {
+  digest,
+  readState,
+  saveState,
+} from "../src/modules/executor-routing/state.ts";
 
 test("schema 6 preserves fixed child bindings and architect quota when executor state is added", async () => {
   const root = mkdtempSync(join(tmpdir(), "aeolus-upgrade-"));
@@ -69,4 +73,31 @@ test("schema 6 preserves fixed child bindings and architect quota when executor 
     if (store.db.isOpen) store.db.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("legacy model strings keep their captured route revision", async () => {
+  const { configuration } =
+    await import("../src/modules/executor-routing/config.ts");
+  const revision = (code: unknown) =>
+    digest(
+      configuration(
+        {
+          platforms: {
+            primary: {
+              executor: "worker",
+              models: { code, small: "local-two" },
+            },
+          },
+          routes: { development: { priority: ["primary"] } },
+        },
+        "/test",
+        { worker: { adapter: "pi" } },
+      ),
+    );
+  // Captured from the string-only configuration before per-model effort.
+  const old =
+    "15b00c27bd7413bca01be0bf45eab8d25d41569167fecc7464ec0333481b0198";
+  assert.equal(revision("local"), old);
+  assert.equal(revision({ id: "local" }), old);
+  assert.notEqual(revision({ id: "local", effort: "high" }), old);
 });

@@ -52,9 +52,10 @@ test("the MCP server advertises only assigned categories and rejects all overrid
     ["delegate"],
   );
   assert.match(list.tools[0].description!, /after .*design.*instructions/i);
+  assert.match(list.tools[0].description!, /define.*acceptance/i);
   assert.match(
     (list.tools[0].inputSchema.properties?.task as any).description,
-    /target files.*constraints.*acceptance checks/,
+    /target files.*constraints.*acceptance checks.*expected outcomes.*failures/,
   );
   assert.deepEqual(
     (list.tools[0].inputSchema.properties?.category as any).enum,
@@ -72,6 +73,8 @@ test("the MCP server advertises only assigned categories and rejects all overrid
     { resume: "yes" },
     { cwd: "/tmp" },
     { executor: "unknown" },
+    { model: "other" },
+    { effort: "low" },
     { sessionId: "other" },
   ]) {
     assert((await send(body)).isError, JSON.stringify(Object.keys(body)));

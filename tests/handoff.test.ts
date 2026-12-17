@@ -9,7 +9,12 @@ async function start(
   allowed: boolean | null = true,
 ) {
   const fixture = await setup({
-    architect: { adapter: "claude", model: "original", autoHandoff },
+    architect: {
+      adapter: "claude",
+      model: "original",
+      autoHandoff,
+      efforts: { claude: "high", codex: "xhigh" },
+    },
   });
   t.after(fixture.close);
   const { dir, follow, until } = fixture;
@@ -26,7 +31,7 @@ async function start(
   return { ...fixture, create, done };
 }
 test("confirmed exhaustion keeps the subject and run, then resumes the new architect", async (t) => {
-  const { api, create, done, cwd, restart } = await start(t);
+  const { api, create, done, cwd, dir, restart } = await start(t);
   const original = await create("prior instruction");
   await done(original.runId);
   const path = "subjects/" + original.subjectId + "/send";
@@ -47,10 +52,20 @@ test("confirmed exhaustion keeps the subject and run, then resumes the new archi
   assert.match(prompt, /prior instruction/);
   assert.match(prompt, /limited/);
   assert.equal(calls(cwd).length, 2);
+  for (const { args } of calls(cwd))
+    assert.equal(args[args.indexOf("--effort") + 1], "high");
+  const config = dir + "/config/config.json";
+  const next = JSON.parse(readFileSync(config, "utf8"));
+  next.architect.efforts.codex = "medium";
+  writeFileSync(config, JSON.stringify(next));
   await restart();
   assert.deepEqual(await api(path, body), run);
   await done((await api(path, { text: "continue" })).runId);
   assert.match(readFileSync(cwd + "/codex-calls", "utf8"), /thread\/resume/);
+  assert.equal(
+    readFileSync(cwd + "/codex-efforts", "utf8"),
+    '"xhigh"\n"medium"\n',
+  );
 });
 test("answers survive the handoff and cached exhaustion skips the blocked adapter", async (t) => {
   const { create, done, api, cwd } = await start(t);

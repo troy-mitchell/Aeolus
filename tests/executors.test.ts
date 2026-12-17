@@ -219,6 +219,40 @@ test("one Pi profile can serve exact concurrent targets without changing its def
     );
   const first = launch(target.modelId, "one");
   const second = launch("other-id", "two");
+  assert(!first.args.includes("--thinking"));
+  for (const effort of [
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]) {
+    const pinned = { ...target, effort };
+    assert.notEqual(executors.binding(alias, options, root, pinned), binding);
+    for (const executorResume of [true, false]) {
+      const { args } = pi.launch(
+        options,
+        {
+          executor: alias,
+          executorTarget: pinned,
+          executorSession: "one",
+          executorResume,
+        } as Run,
+        root,
+      );
+      for (const flag of ["--thinking", "--aeolus-effort"]) {
+        assert.equal(args.filter((a) => a === flag).length, 1);
+        assert.equal(args[args.indexOf(flag) + 1], effort);
+      }
+    }
+  }
+  assert.throws(
+    () =>
+      executors.binding(alias, options, root, { ...target, effort: "--help" }),
+    /effort/,
+  );
   assert(first.args.includes("isolated/vendor/one:2"));
   assert(first.args.includes("--aeolus-target"));
   assert(first.args.includes("one"));
@@ -261,7 +295,7 @@ test("the native guard rejects a substituted model before sending a request", as
   });
   routed({
     registerFlag: (name) => assert(name.startsWith("aeolus-")),
-    getFlag: () => "provider/id",
+    getFlag: (key) => (key === "aeolus-target" ? "provider/id" : undefined),
     on(name, check) {
       if (name !== "before_provider_request") return;
       check({}, { model: { provider: "provider", id: "id" } });
@@ -272,6 +306,32 @@ test("the native guard rejects a substituted model before sending a request", as
         { provider: "provider", id: "id-latest" },
       ])
         assert.throws(() => check({}, { model }), /78/);
+    },
+  });
+});
+
+test("Pi stops before transport if the selected model clamps the requested effort", async (t) => {
+  const { default: routed } =
+    await import("../src/modules/executors/pi/routing.ts");
+  t.mock.method(process, "exit", (code: number) => {
+    throw Error(String(code));
+  });
+  let level = "max";
+  routed({
+    registerFlag() {},
+    getFlag: (key) =>
+      key === "aeolus-target"
+        ? "provider/id"
+        : key === "aeolus-effort"
+          ? "max"
+          : undefined,
+    getThinkingLevel: () => level,
+    on(name, check) {
+      if (name !== "before_provider_request") return;
+      const ctx = { model: { provider: "provider", id: "id" } };
+      check({}, ctx);
+      level = "high";
+      assert.throws(() => check({}, ctx), /78/);
     },
   });
 });

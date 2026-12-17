@@ -92,6 +92,21 @@ reserves capacity with the launch attempt. A successful child returns a
 report for review. The [handoff protocol](specs/08-orchestration.md)
 describes how the daemon keeps those steps separate.
 
+### Delegation decisions
+
+The architect traces the change and defines the behavior to verify. It
+chooses a category from the configured scopes. The daemon resolves an
+eligible executor. The executor implements the assignment and runs the
+checks. The architect reviews the diff and the evidence, including whether
+the tests could detect the defect. A child exit alone cannot establish
+that the change meets the user's goal.
+
+Keep scheduling and inference independent. Priority selects an architect,
+a route orders eligible platforms, and reasoning effort belongs to the
+native invocation. An architect handoff and an executor fallback each use
+the receiving client's settings. The console has no role in these choices.
+See [assignment responsibilities](specs/06-execution-policy.md#assignment-responsibilities).
+
 ## Identities
 
 | Record | What it identifies | Lifetime |

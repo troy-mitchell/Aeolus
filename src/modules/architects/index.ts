@@ -11,6 +11,11 @@ const builtins: Entry[] = [
   ["codex", () => load("./codex/index.ts").default],
 ];
 
+function checkEffort(adapter: ArchitectModule, effort: string) {
+  if (!adapter.capabilities.efforts?.includes(effort))
+    throw Error("Unsupported reasoning effort for architect " + adapter.id);
+}
+
 export class Architects {
   private loaders = new Map<string, () => ArchitectModule>();
   private loaded = new Map<string, ArchitectModule>();
@@ -37,12 +42,20 @@ export class Architects {
     return adapter;
   }
   enabled(cfg: Config) {
-    return (cfg.architect?.enabled ?? [...this.loaders.keys()]).map((id) =>
-      this.get(id),
+    const enabled = (cfg.architect?.enabled ?? [...this.loaders.keys()]).map(
+      (id) => this.get(id),
     );
+    for (const [id, effort] of Object.entries(cfg.architect?.efforts ?? {})) {
+      const adapter = enabled.find((a) => a.id === id);
+      if (!adapter)
+        throw Error("Effort for unknown or disabled architect: " + id);
+      checkEffort(adapter, effort);
+    }
+    return enabled;
   }
   open(spec: Spec) {
     const adapter = this.get(spec.adapter);
+    if (spec.effort !== undefined) checkEffort(adapter, spec.effort);
     if (spec.resume && !adapter.capabilities.resume)
       throw Error("Architect does not support session resume");
     return { ...adapter.open(spec), live: adapter.capabilities.liveAppend };

@@ -49,6 +49,31 @@ daemon validates the category and task format. It cannot force a delegation
 or verify that the architect read each file. Executors still follow their
 own project rules.
 
+## Assignment responsibilities
+
+The architect chooses the narrowest configured scope that covers the
+investigated change and its risks. A small edit can still affect a durable
+invariant, a concurrency boundary or a public contract. Category names have
+no built-in meaning. The daemon validates the choice against the captured
+policy and never infers complexity from keywords or file counts.
+
+| Stage | Owner | Evidence |
+| --- | --- | --- |
+| Define acceptance | Architect | Expected behavior, affected boundaries, failure cases and behavior to preserve |
+| Implement and verify | Executor | The assigned change, relevant tests and actual results, including failures and skips |
+| Decide whether to accept | Architect | Review of the change, assertions, coverage gaps and whether a faulty implementation would fail |
+
+Include related tests in an implementation assignment. Separate test
+development from running existing checks when the user requests those
+tasks independently. For a regression, prefer a failing check before the
+fix and a passing one afterward when safe and feasible. If the earlier
+failure cannot be reproduced, explain what evidence is missing. Preserve
+assertions and expected behavior unless a reviewed requirement changes.
+
+These are instructions to the participants. The daemon can validate
+the [handoff](08-orchestration.md#serial-handoff) and record results,
+but it cannot judge test quality or authorize a change in requirements.
+
 ## Session rotation
 
 Each architect retains its own native session, model, generation, usage

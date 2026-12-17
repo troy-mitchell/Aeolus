@@ -49,6 +49,29 @@ function fixture(t: TestContext) {
   return { home, agent, root, cwd, config, work, put, run, launch };
 }
 
+test("Pi gets the executor's testing duties on assignment and revision without architect instructions", (t) => {
+  const { run, launch } = fixture(t);
+  for (const resume of [false, true]) {
+    run.executorResume = resume;
+    const { args } = launch();
+    const prompts = args.filter(
+      (_, i) => args[i - 1] === "--append-system-prompt",
+    );
+    const checks = prompts.filter((p) => p.includes("For verification only"));
+    assert.equal(checks.length, 1);
+    const guidance = checks[0];
+    assert.match(guidance, /implement and run.*tests/i);
+    assert.match(guidance, /verification only.*no source or test edits/);
+    assert.match(guidance, /fail before.*pass after.*safe/i);
+    assert.match(guidance, /never weaken.*skip/i);
+    assert.match(guidance, /commands.*failures.*skips.*gaps/i);
+    assert.doesNotMatch(
+      prompts.join(" "),
+      /Before calling delegate|Delegation rules/,
+    );
+  }
+});
+
 test("Pi reads the selected project chain and work directory without ambient discovery", (t) => {
   const { home, root, cwd, config, put, run, launch, work } = fixture(t);
   put(join(cwd, "AGENTS.override.md"), "Override");

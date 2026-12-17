@@ -25,7 +25,9 @@ running when you close the terminal.
   or add a [local reader](docs/guide/executor-routing.md#local-command).
 - **Task continuity.** Enable [priority-based handoff](docs/guide/configuration.md#automatic-quota-handoff)
   to switch at a safe boundary or wait for quota. Each architect resumes
-  its own session with the progress it missed.
+  its own session with the progress it missed. Configure [architect
+  effort](docs/guide/configuration.md#architect-reasoning-effort) independently
+  of [executor effort](docs/guide/executor-routing.md#executor-reasoning-effort).
 - **Persistent history.** Reconnect to inspect progress, answer pending
   questions, or resume a conversation after its native session rotates.
 
