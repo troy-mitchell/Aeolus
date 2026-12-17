@@ -303,8 +303,10 @@ and no selection, choose when the architect should read the message.
 
 The draft shows the available shortcuts. Claude Code and Codex support
 native interrupts. Antigravity and workers started by older daemons lack
-that capability. Check `Space h` in NORMAL mode. Outside an eligible
-draft, Ctrl+X cuts a selection and Ctrl+E moves to the end of the line.
+that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
+for sending. An unavailable key does nothing, including in the console,
+over a selection or in an overlay. Use End or NORMAL `$` to move to the
+end of the line.
 
 You can close the terminal while a message waits. The daemon starts held
 turns in order, one at a time. Interrupting a step keeps them. Cancelling

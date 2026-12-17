@@ -3424,54 +3424,62 @@ fn running_project() -> App {
 }
 
 #[test]
-fn send_keys_keep_cut_and_end_outside_a_running_project_draft() {
+fn send_keys_never_edit_an_ineligible_draft() {
     use crate::shell::SendMode::*;
     use ratatui::crossterm::event::KeyEventKind;
     use ratatui_textarea::CursorMove;
+    fn ignored(a: &mut App) {
+        let cursor = a.editor().cursor();
+        let lines = a.editor().lines().to_vec();
+        let selection = a.editor().selection_range();
+        let overlay = a.overlay.clone();
+        a.draft_mut().text.set_yank_text("clipboard");
+        for c in ['x', 'e'] {
+            ctrl(a, c);
+            assert_eq!(a.editor().cursor(), cursor);
+            assert_eq!(a.editor().lines(), lines);
+            assert_eq!(a.editor().selection_range(), selection);
+            assert_eq!(a.editor().yank_text(), "clipboard");
+            assert_eq!(a.overlay, overlay);
+            assert!(a.info.is_empty(), "{}", a.info);
+        }
+    }
     let mut a = running_project();
     a.online = false;
-    for c in ['x', 'e'] {
-        ctrl(&mut a, c);
-        assert!(a.info.is_empty());
-    }
+    ignored(&mut a);
     a.paste("   ");
     press(&mut a, Home);
-    ctrl(&mut a, 'e');
-    assert_eq!(a.editor().cursor(), (0, 3));
-    assert!(!a.send_keys());
+    ignored(&mut a);
     a.paste("abc");
     assert!(a.send_keys());
     assert!(a.supports_send(Interrupt) && a.supports_send(Queue));
-    press(&mut a, Home);
     let t = &mut a.draft_mut().text;
     t.start_selection();
     t.move_cursor(CursorMove::Forward);
     assert!(!a.send_keys());
     assert!(a.request_mode(Some(Interrupt)).is_err());
-    ctrl(&mut a, 'x');
-    assert_eq!(a.editor().lines(), ["  abc"]);
-    assert!(a.info.is_empty());
+    ignored(&mut a);
+    a.draft_mut().text.cancel_selection();
+    for panel in ["Help", "Inbox", "Architect quota"] {
+        a.overlay = panel.into();
+        ignored(&mut a);
+    }
+    a.overlay.clear();
     for kind in [KeyEventKind::Release, KeyEventKind::Repeat] {
-        a.key(KeyEvent::new_with_kind(
-            Char('e'),
-            KeyModifiers::CONTROL,
-            kind,
-        ));
-        assert!(a.info.is_empty());
+        for key in ['x', 'e'] {
+            a.key(KeyEvent::new_with_kind(
+                Char(key),
+                KeyModifiers::CONTROL,
+                kind,
+            ));
+            assert!(a.info.is_empty());
+        }
     }
     for c in ['x', 'e'] {
         ctrl(&mut a, c);
         assert!(a.info.contains("Offline"));
         a.info.clear();
     }
-    a.draft_mut().text.start_selection();
-    ctrl(&mut a, 'e');
-    assert_eq!(a.editor().cursor(), (0, 5));
-    assert!(a.info.is_empty());
-    a.draft_mut().text.cancel_selection();
-    press(&mut a, Esc);
-    assert!(!a.send_keys());
-    assert!(a.request_mode(Some(Queue)).is_err());
     for state in [
         "waiting",
         "delegated",
@@ -3483,21 +3491,45 @@ fn send_keys_keep_cut_and_end_outside_a_running_project_draft() {
     ] {
         a.data["runs"][0]["status"] = json!(state);
         assert!(a.running_draft().is_none());
+        ignored(&mut a);
     }
     a.data["runs"][0]["status"] = json!("running");
-    a.data["runs"][0]["cancel"] = json!(true);
-    assert!(a.running_draft().is_none());
-    a.data["runs"][0]["cancel"] = json!(false);
-    a.data["runs"][0]["parent"] = json!("root");
-    assert!(a.running_draft().is_none());
+    for (field, value) in [
+        ("cancel", json!(true)),
+        ("parent", json!("root")),
+        ("attempt", Value::Null),
+    ] {
+        let old = a.data["runs"][0][field].take();
+        a.data["runs"][0][field] = value;
+        assert!(a.running_draft().is_none());
+        ignored(&mut a);
+        a.data["runs"][0][field] = old;
+    }
+    press(&mut a, Esc);
+    assert!(!a.send_keys());
+    assert!(a.request_mode(Some(Queue)).is_err());
+    ignored(&mut a);
+    press(&mut a, Char('p'));
+    assert!(a.preview.is_none());
+    press(&mut a, Char('i'));
+    a.data["features"] = Value::Null;
+    ignored(&mut a);
+    press(&mut a, End);
+    assert_eq!(a.editor().cursor(), (0, 6));
+    press(&mut a, Home);
+    press(&mut a, Esc);
+    press(&mut a, Char('x'));
+    assert_eq!(a.editor().lines(), ["bc   "]);
+    press(&mut a, Char('$'));
+    assert_eq!(a.editor().cursor(), (0, 5));
     a.open("main".into());
     ctrl(&mut a, 'j');
     ctrl(&mut a, 'j');
     a.paste("console");
     press(&mut a, Home);
-    ctrl(&mut a, 'e');
-    assert_eq!(a.editor().cursor(), (0, 7));
-    assert!(a.info.is_empty());
+    press(&mut a, Right);
+    assert_eq!(a.editor().cursor(), (0, 1));
+    ignored(&mut a);
     assert!(a.request_mode(Some(Queue)).is_err());
 }
 
@@ -3513,12 +3545,27 @@ fn send_hints_follow_the_daemon_and_specific_worker() {
     }
     a.overlay = "Help".into();
     assert!(screen(&a, 120).contains("Ctrl+Xinterruptandsend"));
+    a.data["features"]["send"] = json!(["interrupt"]);
+    let only_x = screen(&a, 120);
+    assert!(only_x.contains("Ctrl+X") && !only_x.contains("Ctrl+E"));
+    a.data["features"]["send"] = json!(["queue", "interrupt"]);
     a.data["runs"][0]["canInterrupt"] = Value::Null;
     assert!(a.supports_send(Queue));
     assert!(!a.supports_send(Interrupt));
     let unsupported = screen(&a, 120);
     assert!(unsupported.contains("lacksnativeinterrupt") && !unsupported.contains("Ctrl+X"));
     a.overlay.clear();
+    a.data["subjects"][0]["adapter"] = json!("agy");
+    a.online = false;
+    press(&mut a, Home);
+    press(&mut a, Right);
+    ctrl(&mut a, 'x');
+    assert_eq!(a.editor().cursor(), (0, 1));
+    assert_eq!(a.editor().lines(), ["revise"]);
+    assert!(a.info.is_empty());
+    ctrl(&mut a, 'e');
+    assert!(a.info.contains("Offline"));
+    a.info.clear();
     assert!(a.request_mode(Some(Interrupt)).is_err());
     a.data["features"] = Value::Null;
     let legacy = screen(&a, 120);
@@ -3526,7 +3573,7 @@ fn send_hints_follow_the_daemon_and_specific_worker() {
     assert!(a.request_mode(Some(Queue)).is_err());
     press(&mut a, Home);
     ctrl(&mut a, 'e');
-    assert_eq!(a.editor().cursor(), (0, 6));
+    assert_eq!(a.editor().cursor(), (0, 0));
     let ordinary = a.request().unwrap();
     assert_eq!(ordinary.0, "subjects/s/send");
     assert!(ordinary.1.get("mode").is_none());

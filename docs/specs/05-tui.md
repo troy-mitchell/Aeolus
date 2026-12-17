@@ -140,7 +140,7 @@ Copying uses OSC 52 or the tmux buffer. Clipboard forwarding depends on the
 terminal and tmux settings. The client limits a single copy to 1 MiB.
 
 See the [architect turn acceptance cases](16-architect-turns.md) for step
-clocks, conditional editing keys and grouping by run identity.
+clocks, dedicated send keys and grouping by run identity.
 
 ## Writing and controlling work
 
@@ -153,8 +153,10 @@ In a running subject with a nonblank INSERT draft and no selection, Enter
 appends at the next step. Ctrl+E holds the message for the next turn and
 Ctrl+X interrupts the current step to send a correction. Check
 `features.send` and the current worker's `canInterrupt` flag. Offer only
-supported actions in the editor and help. Keep Ctrl+X cut and Ctrl+E
-end-of-line outside these conditions, including addressed inbox replies.
+supported actions in the editor and help. Consume both keys before editor and overlay
+handling. Outside these conditions, including addressed inbox replies,
+preserve the text, selection, clipboard and cursor. Ignore repeats and
+releases. Keep End and NORMAL `$` for end-of-line movement.
 
 Pin the delivery mode, run and attempt with the saved request identity
 before sending. Never change the recipient or mode on a lost response.

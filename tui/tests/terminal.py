@@ -584,13 +584,20 @@ def send_modes(home):
             if select.select([master], [], [], 0.1)[0]:
                 output += os.read(master, 65536)
 
-    def open_project():
+    def open_project(check_console=False):
         nonlocal ui, master
         master, slave = pty.openpty()
         termios.tcsetwinsize(slave, (32, 112))
         ui = subprocess.Popen([BIN], env=env, stdin=slave, stdout=slave, stderr=slave)
         os.close(slave)
         expect("●")
+        if check_console:
+            os.write(master, b"iAC\x1b[D\x05\x18B")
+            expect("INSERT")
+            draft = state / "drafts/draft-main.json"
+            until(lambda s: draft.exists() and json.loads(draft.read_text())["text"] == ["ABC"])
+            os.write(master, b"\x1b")
+            expect("NORMAL")
         os.write(master, b" e")
         expect("Project")
         os.write(master, b"\x08\r")
@@ -615,7 +622,14 @@ def send_modes(home):
             db.close()
         api("subjects/example/send", text="hold step")
         until(lambda s: s["runs"][0].get("activity", {}).get("current"))
-        open_project()
+        open_project(check_console=True)
+        # A modal must consume both keys. Typing "p" should still be
+        # captured by Help instead of pinning the preview.
+        os.write(master, b" h")
+        expect("Help", "Ctrl+X", "Ctrl+E")
+        os.write(master, b"\x18\x05p")
+        expect("Preview", "hold step")
+        assert not api()["inputs"]
         os.write(master, b"imake it short")
         expect("Ctrl+X", "Ctrl+E")
         os.write(master, b"\r")
@@ -628,7 +642,7 @@ def send_modes(home):
         open_project()
         # The first client is gone. A second client can still interrupt this
         # step without dropping either the earlier append or the held turn.
-        os.write(master, b"ireview now\x18")
+        os.write(master, b"pireview now\x18")
         end = until(lambda s: len(s["runs"]) == 2 and s["runs"][1]["status"] == "completed")
         assert [i["mode"] for i in end["inputs"]] == ["step", "queue", "interrupt"]
         assert [i["status"] for i in end["inputs"]] == ["completed", "released", "completed"]
