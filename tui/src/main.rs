@@ -25,10 +25,38 @@ fn select_pane(direction: shell::PaneDirection) -> std::io::Result<()> {
     Ok(())
 }
 
+// tmux can draw a detached or hidden pane without ever reporting focus
+// changes. Check its visibility only when a completed frame has receipts.
+fn visible_pane() -> bool {
+    if std::env::var_os("TMUX").is_none() {
+        return true;
+    }
+    let Some(pane) = std::env::var_os("TMUX_PANE") else {
+        return false;
+    };
+    let Ok(output) = std::process::Command::new("tmux")
+        .args(["display-message", "-p", "-t"])
+        .arg(pane)
+        .arg("#{pane_active} #{window_active} #{session_attached} #{pane_in_mode}")
+        .stdin(std::process::Stdio::null())
+        .output()
+    else {
+        return false;
+    };
+    let status = String::from_utf8_lossy(&output.stdout);
+    output.status.success()
+        && matches!(status.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["1","1",clients,"0"] if clients.parse::<usize>().is_ok_and(|n|n>0))
+}
+
 fn main() -> std::io::Result<()> {
     let mut terminal = ratatui::init();
     let result = (|| {
-        ratatui::crossterm::execute!(std::io::stdout(), event::EnableBracketedPaste)?;
+        ratatui::crossterm::execute!(
+            std::io::stdout(),
+            event::EnableBracketedPaste,
+            event::EnableFocusChange
+        )?;
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || daemon::listen(tx));
         let mut app = shell::App::default();
@@ -41,17 +69,21 @@ fn main() -> std::io::Result<()> {
         let (quota_tx, quota_rx) = mpsc::channel();
         let (activity_tx, activity_rx) = mpsc::channel();
         let (read_tx, read_rx) = mpsc::channel::<(String, serde_json::Value)>();
+        let (failed_tx, failed_rx) = mpsc::channel();
         std::thread::spawn(move || {
             for (path, body) in read_rx {
-                // A failed read leaves the notice pending on the next snapshot.
-                let _ = daemon::call(&path, Some(body));
+                if daemon::call(&path, Some(body)).is_err() {
+                    let _ = failed_tx.send(path);
+                }
             }
         });
+        let (change_tx, change_rx) = mpsc::channel();
         let mut redraw = true;
         let mut clock = std::time::Instant::now();
         loop {
             if clock.elapsed() >= Duration::from_secs(1)
                 && (matches!(app.overlay.as_str(), "Architect quota" | "Inbox")
+                    || app.has_reads()
                     || app.feed
                     || app.draft().details
                     || app.active(app.current()).is_some())
@@ -61,10 +93,25 @@ fn main() -> std::io::Result<()> {
             }
             for v in rx.try_iter() {
                 redraw = true;
-                app.online = !v.is_null();
-                if app.online {
+                if v.is_null() {
+                    app.disconnected()
+                } else {
+                    app.online = true;
                     app.update_snapshot(v);
                 }
+            }
+            for path in failed_rx.try_iter() {
+                app.read_failed(&path)
+            }
+            if let Ok(result) = change_rx.try_recv() {
+                app.receive_disposition(result);
+                redraw = true;
+            }
+            if let Some((path, body)) = app.take_disposition() {
+                let sender = change_tx.clone();
+                std::thread::spawn(move || {
+                    let _ = sender.send(daemon::call(&path, Some(body)));
+                });
             }
             if app.poll_quota(std::time::Instant::now()) {
                 let path = if std::mem::take(&mut app.quota_manual) {
@@ -107,8 +154,10 @@ fn main() -> std::io::Result<()> {
                     app.narrow = f.area().width < 100;
                     view::render(f, &app)
                 })?;
-                if let Some(command) = app.take_read() {
-                    let _ = read_tx.send(command);
+                if app.has_reads() && visible_pane() {
+                    while let Some(command) = app.take_read() {
+                        let _ = read_tx.send(command);
+                    }
                 }
                 redraw = false;
             }
@@ -117,13 +166,19 @@ fn main() -> std::io::Result<()> {
                 match event::read()? {
                     Event::Key(k) if k.kind != KeyEventKind::Release && app.key(k) => break,
                     Event::Paste(s) => app.paste(&s),
+                    Event::FocusLost => app.blurred = true,
+                    Event::FocusGained => app.blurred = false,
                     _ => {}
                 }
             }
         }
         Ok(())
     })();
-    let _ = ratatui::crossterm::execute!(std::io::stdout(), event::DisableBracketedPaste);
+    let _ = ratatui::crossterm::execute!(
+        std::io::stdout(),
+        event::DisableFocusChange,
+        event::DisableBracketedPaste
+    );
     ratatui::restore();
     result
 }

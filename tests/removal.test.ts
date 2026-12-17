@@ -91,6 +91,12 @@ test("deleting one local conversation retires its draft and receipts and preserv
   const keep = db.enqueue(other, "Separate", true);
   finish(db, db.run(keep.runId), "completed", "Other result");
   finish(db, db.run(runId), "completed", "Private result");
+  const resultId = db.pendingNotices().find((n) => n.source === runId)!.id;
+  const ignorePath = "/v1/inbox/" + resultId + "/ignore";
+  assert.deepEqual(
+    db.once("ignore-result", "hash", () => f.dispatcher.action(ignorePath, {})),
+    { itemId: resultId },
+  );
   db.put("attempts", { id: "target", run: runId });
   db.put("attempts", { id: "keep", run: keep.runId });
   db.put("inputs", {
@@ -162,6 +168,10 @@ test("deleting one local conversation retires its draft and receipts and preserv
     /changed/,
   );
   assert.equal(db.snapshot().subjects.length, 2);
+  f.dispatcher.action("/v1/inbox/" + q.id + "/ignore", {
+    questionId: q.questionId,
+  });
+  assert.equal(db.subject(s.id).removing, undefined);
   const earlier = db.seq();
   db.put("subjects", { ...s, naming: "ready" });
   const accepted = confirm(q);
@@ -200,6 +210,15 @@ test("deleting one local conversation retires its draft and receipts and preserv
   assert.throws(
     () => db.once("append", "hash", () => assert.fail()),
     /conflict/,
+  );
+  assert.throws(
+    () => db.once("ignore-result", "hash", () => assert.fail()),
+    /conflict/,
+  );
+  assert.throws(() => f.dispatcher.action(ignorePath, {}), /unknown inbox/);
+  assert.equal(
+    db.db.prepare("SELECT 1 FROM events WHERE entity=?").get(resultId),
+    undefined,
   );
   assert.deepEqual(
     db.once("other", "original", () => assert.fail()),

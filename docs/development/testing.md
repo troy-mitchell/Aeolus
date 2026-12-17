@@ -54,6 +54,16 @@ Use the actual older reader or writer for claims about a released binary.
 Record fixture provenance and which paths ran in CI. A version marker
 changed on a current database cannot reproduce every older layout.
 
+For inbox visibility, create a waiting question with the v0.1.4 store.
+Use the current store to mute its exact address and save the receipt.
+Open the disposable state with v0.1.4, rename an unrelated subject and
+write back a run after changing its progress. On returning to the current
+store, compare the original session, question, mute flag, receipt and
+unknown run fields. Restore the question by ID. Check both combinations
+of current and v0.1.4 terminal and daemon. An older terminal may show the
+reminder. A newer terminal must disable unsupported controls. Opening and
+closing the prompt must leave the question pending.
+
 ## Continuity checks
 
 Run `node --test tests/executor-*.test.ts` for bounded local programs,
@@ -114,12 +124,21 @@ with a live provider.
 
 ## Managed conversations
 
-Run `node --test tests/{inbox,console-questions,interaction,session-clients,adoption,titles,visibility,removal}.test.ts`
+Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal}.test.ts`
 in a shell with brace expansion. Check terminal question delivery, pending
 items, title changes, detach, restoration and deletion in the PTY suite.
 The tmux suite checks discovery in a real pane with a scripted client,
 manual confirmation and delivery of a saved request after reported
 closure. Verify that a second project does not redirect the request.
+
+Exercise a replacement during dispatch and a failed enqueue. Verify that
+the original reminder and its dependent previews retire only with the
+successful transaction. Check one mirrored review after a failed child,
+two clients ignoring a revision and a retry across restart. The PTY
+checks that a focus loss delays a foreground read and that muting and
+restoring a reminder cannot grant a confirmation.
+The tmux suite uses two terminals to exercise foreground reads, a hidden
+window, a covering list, reconnect and restoration by the second client.
 Exercise [installed client resume and deletion](../PROBES.md#local-session-capabilities)
 separately. Keep the probe on disposable profiles and loopback responses.
 
@@ -143,6 +162,12 @@ ownership, failed launches, question addressing and resume guards. Use
 `node probes/interrupted-execution.ts` with installed Pi to check a real
 timeout, restart and continuation against a local provider. The native
 CLI probes remain separate from offline CI.
+
+Run [long delegated execution](../PROBES.md#long-delegated-execution)
+separately to cross the former default limit. Also start a fixture
+executor with a previous daemon, wait for its first write, then restart
+with the new daemon. Release the executor and check the same attempt
+completes with one write, one review and one unread result.
 
 Run `node --test tests/core.test.ts tests/execution-reliability.test.ts`
 for legacy and current assignment, report and status records. Run the

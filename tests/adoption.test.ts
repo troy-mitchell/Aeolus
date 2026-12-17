@@ -954,6 +954,48 @@ test("several unresolved requests or one referring to a different project cannot
   assert.equal(lookups.mock.callCount(), 1);
 });
 
+test("ignoring a competing question never selects work for an external session", async (t) => {
+  const { f, find, reply, lookups, hint } = conversation(t);
+  await find();
+  for (const text of ["Check export", "Inspect import"]) {
+    const { exchangeId } = f.stage.accept(text);
+    f.stage.save(f.db.get("exchanges", exchangeId), {
+      kind: "clarify",
+      clarify: "project",
+      sources: [exchangeId],
+      answer: "Which directory?",
+    });
+  }
+  const [selection, first, second] = f.db.snapshot().inbox;
+  const change = (item: typeof first, action: string) =>
+    f.dispatcher.action("/v1/inbox/" + item.id + "/" + action, {
+      questionId: item.questionId,
+    });
+  change(first, "ignore");
+  f.restart();
+  const closed = await reply("closed", "The other client has exited.");
+  assert.equal(hint().pendingAdoption.unresolvedRequest, undefined);
+  assert.equal(closed.kind, "status", closed.answer);
+  change(second, "ignore");
+  assert.equal((await reply("closed", "Continue now.")).kind, "status");
+  assert.equal(hint().pendingAdoption.unresolvedRequest, undefined);
+  change(selection, "ignore");
+  f.restart();
+  await reply("request", "Check a new file.");
+  assert.equal(hint().pendingAdoption, undefined);
+  assert(
+    !f.requests
+      .filter((r) => r.kind === "turn")
+      .at(-1)!
+      .tools.some((tool) => tool.name === "continue_adoption"),
+  );
+  change(selection, "restore");
+  assert.equal((await reply("waiting", "Where are we?")).kind, "status");
+  assert.equal(hint().pendingAdoption.selectionTurn, 1);
+  assert.equal(f.db.snapshot().runs.length, 0);
+  assert.equal(lookups.mock.callCount(), 1);
+});
+
 test("an unresolved request that names a different subject is never released to an external client", async (t) => {
   const { f, find, reply, lookups } = conversation(t);
   const other = crypto.randomUUID();

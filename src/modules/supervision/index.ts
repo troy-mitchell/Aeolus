@@ -5,7 +5,12 @@
 import { createHash } from "node:crypto";
 import { id } from "../../core/config.ts";
 import type { Run, Store } from "../../core/db.ts";
-import { publish, withdraw, type Notice } from "../../core/inbox.ts";
+import {
+  linkReview,
+  publish,
+  withdraw,
+  type Notice,
+} from "../../core/inbox.ts";
 import { record } from "../sessions/work.ts";
 import {
   defaults,
@@ -115,7 +120,11 @@ export class Supervisor {
       const pending = new Map(
         this.db
           .all<Notice>("inbox")
-          .filter((item) => item.source.startsWith(request("")))
+          .filter(
+            (item) =>
+              item.source.startsWith(request("")) ||
+              item.source.startsWith(notice("")),
+          )
           .map((item) => [item.source, item]),
       );
       const active = new Map(this.db.active().map((r) => [r.id, r]));
@@ -123,9 +132,23 @@ export class Supervisor {
         const s = r.supervision;
         if (!r.parent || !s) continue;
         let changed = abandon(s, this.owner, now);
+        const parent = active.get(r.parent);
+        const review = pending.get(notice(s.attempt));
+        if (
+          review?.kind === "review" &&
+          review.subject === r.subject &&
+          s.paused &&
+          eligible(r) &&
+          !r.cancel &&
+          !r.interrupt &&
+          parent &&
+          bound(parent, r)
+        ) {
+          linkReview(this.db, review, r.id);
+          pending.delete(review.source);
+        }
         if (s.pending) {
           const item = pending.get(request(s.attempt));
-          const parent = active.get(r.parent);
           if (
             item &&
             item.subject === r.subject &&
@@ -441,17 +464,19 @@ export class Supervisor {
   // review. The executor keeps running and new progress resumes checks.
   private paused(r: Run, s: Supervision, now: number) {
     const quiet = Math.round((now - s.lastProgressAt) / minute);
+    const text =
+      "Executor quiet for " +
+      quiet +
+      " minutes after " +
+      s.deferrals +
+      " checks. Automatic checks paused. Review or cancel the job.";
     publish(this.db, {
-      id: id(),
+      id: this.db.entry(r.subject, "Supervision", text, r.id),
       source: notice(s.attempt),
       subject: r.subject,
       kind: "review",
-      text:
-        "Executor quiet for " +
-        quiet +
-        " minutes after " +
-        s.deferrals +
-        " checks. Automatic checks paused. Review or cancel the job.",
+      requiresResolution: true,
+      text,
     });
   }
 

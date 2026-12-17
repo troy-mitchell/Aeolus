@@ -145,7 +145,7 @@ fn jump_to_question_and_guard_stale_draft() {
     press(&mut a, Char('n'));
     let s = screen(&a, 50);
     assert!(s.contains("Question") && s.contains("Failed"));
-    press(&mut a, Char('j'));
+    assert_eq!(a.inbox_rows()[0]["id"], "ask");
     press(&mut a, Enter);
     assert_eq!(a.current(), "s");
     ctrl(&mut a, 'j');
@@ -1975,7 +1975,13 @@ fn inbox_counts_messages_and_seeks_a_specific_reply_after_reordering() {
     }));
     keys(&mut a, " e");
     let t = screen(&a, 140);
-    assert!(t.contains("Inbox3") && t.contains("Running1") && t.contains("2·Project"));
+    assert!(
+        t.contains("Needsyou0")
+            && t.contains("Unread3")
+            && t.contains("Running1")
+            && t.contains("Project·2unread"),
+        "{t}"
+    );
     keys(&mut a, " nj");
     let t = screen(&a, 44);
     assert!(t.contains("Firstfinding") && t.contains("Laterfinding"));
@@ -2007,7 +2013,7 @@ fn inbox_counts_messages_and_seeks_a_specific_reply_after_reordering() {
 fn stale_inbox_selection_never_opens_another_item_or_acknowledges_a_question() {
     let mut a = app(json!({
         "subjects":[{"id":"s","title":"Pending"}],
-        "inbox":[{"id":"old","subject":"s","kind":"unread"},{"id":"q","subject":"s","kind":"question"}],
+        "inbox":[{"id":"old","subject":"s","kind":"question"},{"id":"q","subject":"s","kind":"question"}],
         "entries":[{"id":"q","subject":"s","role":"Architect","text":"Which destination?"}]
     }));
     keys(&mut a, " n");
@@ -2853,4 +2859,376 @@ fn history_is_available_when_visiting_earlier_child_details() {
             .locate(crate::transcript::Message::Run(0))
     );
     assert_eq!(a.poll_activity(), vec![("c0".into(), 0)]);
+}
+
+fn attention_app() -> App {
+    app(json!({
+        "features":{"inbox":["ignore","restore"]},
+        "subjects":[{"id":"s","title":"Library"},{"id":"r","title":"Worker"}],
+        "runs":[{"id":"job","subject":"s","status":"waiting","question":"Choose","questionId":"rev"},
+                {"id":"build","subject":"r","status":"running"}],
+        "inbox":[
+          {"id":"u1","subject":"s","kind":"unread","text":"First result"},
+          {"id":"u2","subject":"s","kind":"review","text":"Failed once"},
+          {"id":"u3","subject":"main","kind":"unread","text":"Background reply"},
+          {"id":"q","subject":"s","kind":"question","questionId":"rev","source":"job","text":"Choose"},
+          {"id":"c","subject":"main","kind":"confirmation","source":"x","questionId":"x","text":"Confirm this","muted":true}
+        ],
+        "entries":[
+          {"id":"q","subject":"s","role":"Architect","run":"job","text":"Choose"},
+          {"id":"c","subject":"main","role":"Console","run":"x","text":"Confirm this"}
+        ]
+    }))
+}
+
+#[test]
+fn attention_groups_decisions_first_and_keeps_muted_waits_out_of_running() {
+    let mut a = attention_app();
+    keys(&mut a, " e");
+    let tree = screen(&a, 145);
+    for text in ["Needsyou1", "Unread3", "Running1", "Library", "2unread"] {
+        assert!(tree.contains(text), "{tree}");
+    }
+    assert_eq!(a.group("main"), 2);
+    assert_eq!(a.group("s"), 0);
+    keys(&mut a, " n");
+    let list = screen(&a, 128);
+    assert!(list.find("Question").unwrap() < list.find("Firstresult").unwrap());
+    // Its transcript entry remains behind the overlay, only the reminder is hidden.
+    assert!(a.inbox_rows().iter().all(|i| i["id"] != "c"));
+    press(&mut a, Char('g'));
+    let ignored = screen(&a, 120);
+    assert!(ignored.contains("Ignored") && ignored.contains("Confirmthis"));
+    press(&mut a, Esc);
+    a.data["inbox"][3]["muted"] = json!(true);
+    assert_eq!(a.group("s"), 2);
+    let waiting = screen(&a, 145);
+    assert!(
+        waiting.contains("Needsyou0")
+            && waiting.contains("Waiting")
+            && waiting.contains("Running1"),
+        "{waiting}"
+    );
+}
+
+fn console_receipts() -> App {
+    app(json!({
+        "subjects":[{"id":"s","title":"Client"}],
+        "exchanges":[{"id":"x","kind":"direct","text":"First","status":"done","answer":"First answer"},
+                     {"id":"y","kind":"direct","text":"Next","status":"done","answer":"Second answer"}],
+        "entries":[
+          {"id":"u","subject":"main","run":"x","role":"Console","text":"First answer"},
+          {"id":"v","subject":"main","run":"y","role":"Console","text":"Second answer"},
+          {"id":"mirror","subject":"main","run":"r","role":"Console","text":"Report"},
+          {"id":"mirror","subject":"s","run":"r","role":"Architect","text":"Report"}
+        ],
+        "inbox":[
+          {"id":"u","source":"x","subject":"main","kind":"unread"},
+          {"id":"v","source":"y","subject":"main","kind":"unread"},
+          {"id":"mirror","source":"r","subject":"s","kind":"unread"}
+        ]
+    }))
+}
+
+#[test]
+fn foreground_acknowledges_each_visible_console_reply_once_and_leaves_mirrors_unread() {
+    let mut a = console_receipts();
+    assert!(a.take_read().is_none());
+    let _ = screen(&a, 120);
+    assert_eq!(a.take_read().unwrap().0, "inbox/u/read");
+    assert_eq!(a.take_read().unwrap().0, "inbox/v/read");
+    assert!(a.take_read().is_none());
+    for _ in 0..3 {
+        let _ = screen(&a, 120);
+        assert!(a.take_read().is_none());
+    }
+    keys(&mut a, " njj");
+    press(&mut a, Enter);
+    let _ = screen(&a, 100);
+    assert_eq!(a.take_read().unwrap().0, "inbox/mirror/read");
+}
+
+#[test]
+fn tree_ignore_opens_a_filtered_list_and_never_changes_the_draft() {
+    let mut a = attention_app();
+    a.paste("unsent");
+    press(&mut a, Esc);
+    keys(&mut a, " e");
+    ctrl(&mut a, 'h');
+    assert_eq!(a.focus, Focus::Tree);
+    press(&mut a, Char('i'));
+    assert_eq!(a.overlay, "Inbox");
+    let t = screen(&a, 120);
+    assert!(
+        t.contains("Library") && t.contains("Firstresult") && !t.contains("Backgroundreply"),
+        "{t}"
+    );
+    assert_eq!(a.editor().lines(), ["unsent"]);
+    assert_eq!(a.focus, Focus::Tree);
+}
+
+#[test]
+fn a_long_inbox_shows_the_selected_message_after_reordering_and_removes_escape_sequences() {
+    let mut a = attention_app();
+    a.data["inbox"] = json!([{
+        "id":"last", "subject":"s", "kind":"unread",
+        "text":"Actual\u{1b}]0;fake title\u{7} result"
+    }]);
+    keys(&mut a, " n");
+    let small = screen(&a, 120);
+    assert!(small.contains("Actualresult") && !small.contains("faketitle"));
+    // A text widget with a 16-bit scroll offset cannot reach this address
+    // if every preceding row is formatted as part of one paragraph.
+    let mut next = a.data.clone();
+    let rows = next["inbox"].as_array_mut().unwrap();
+    rows.extend((0..32780).map(|i| json!({"id":i.to_string(),"kind":"unread"})));
+    rows.reverse();
+    a.update_snapshot(next);
+    assert!(screen(&a, 120).contains("Actualresult"));
+    press(&mut a, Char('i'));
+    assert_eq!(a.take_disposition().unwrap().0, "inbox/last/ignore");
+}
+
+#[test]
+fn ignore_and_restore_keep_the_original_address_across_reorder_failure_and_retry() {
+    let mut a = attention_app();
+    keys(&mut a, " n");
+    let mut next = a.data.clone();
+    next["inbox"].as_array_mut().unwrap().reverse();
+    a.update_snapshot(next.clone());
+    press(&mut a, Char('i'));
+    let change = a.take_disposition().unwrap();
+    assert_eq!(change.0, "inbox/q/ignore");
+    assert_eq!(change.1["questionId"], "rev");
+    assert_eq!(change.1.as_object().unwrap().len(), 2);
+    assert!(a.take_disposition().is_none());
+    a.receive_disposition(Err("Response lost".into()));
+    press(&mut a, Char('i'));
+    assert_eq!(a.take_disposition().unwrap(), change);
+    // The SSE update can arrive before the command response.
+    next["inbox"][1]["muted"] = json!(true);
+    a.update_snapshot(next.clone());
+    assert!(a.inbox_index(&a.inbox_rows()).is_none());
+    a.receive_disposition(Ok(json!({"itemId":"q"})));
+    assert_eq!(
+        a.inbox_rows()[a.inbox_index(&a.inbox_rows()).unwrap()]["id"],
+        "u3"
+    );
+    keys(&mut a, "gji");
+    let restore = a.take_disposition().unwrap();
+    assert_eq!(restore.0, "inbox/q/restore");
+    assert_eq!(restore.1["questionId"], "rev");
+    assert_ne!(restore.1["requestId"], change.1["requestId"]);
+    a.receive_disposition(Ok(json!({"itemId":"q"})));
+    next["inbox"][1].as_object_mut().unwrap().remove("muted");
+    a.update_snapshot(next);
+    assert_eq!(a.counts(None), (1, 3));
+    assert_eq!(a.inbox_rows().len(), 1);
+    assert_eq!(a.inbox_rows()[0]["id"], "c");
+    assert_eq!(a.data["runs"][0]["status"], "waiting");
+}
+
+#[test]
+fn another_client_can_restore_a_reminder_before_the_ignore_receipt_arrives() {
+    for receipt_first in [false, true] {
+        let mut a = attention_app();
+        a.data["throughSeq"] = json!(40);
+        keys(&mut a, " ni");
+        let original = a.take_disposition().unwrap();
+        let receipt = json!({"itemId":"q","throughSeq":42});
+        let mut next = a.data.clone();
+        next["throughSeq"] = json!(41);
+        a.update_snapshot(next.clone());
+        if receipt_first {
+            a.receive_disposition(Ok(receipt.clone()));
+            press(&mut a, Char('i'));
+            assert!(a.take_disposition().is_none());
+        }
+        // A coalesced snapshot already contains the restore from client B.
+        next["throughSeq"] = json!(43);
+        a.update_snapshot(next);
+        if !receipt_first {
+            a.receive_disposition(Ok(receipt));
+        }
+        assert_eq!(
+            a.inbox_rows()[a.inbox_index(&a.inbox_rows()).unwrap()]["id"],
+            "q"
+        );
+        assert!(!a.info.contains("Reminder ignored"));
+        press(&mut a, Char('i'));
+        let retry = a.take_disposition().unwrap();
+        assert_eq!(retry.0, original.0);
+        assert_ne!(retry.1["requestId"], original.1["requestId"]);
+    }
+}
+
+#[test]
+fn a_reminder_change_preserves_an_open_dialog_but_a_new_revision_expires_it() {
+    let mut a = attention_app();
+    keys(&mut a, " ng");
+    press(&mut a, Enter);
+    let mut next = a.data.clone();
+    next["inbox"][4].as_object_mut().unwrap().remove("muted");
+    a.update_snapshot(next.clone());
+    assert!(a.prompt.as_ref().unwrap().current(&a));
+    press(&mut a, Char('i'));
+    assert!(a.prompt.is_some());
+    assert!(a.take_disposition().is_none());
+    next["inbox"][4]["questionId"] = json!("replacement");
+    a.update_snapshot(next);
+    assert!(!a.prompt.as_ref().unwrap().current(&a));
+    press(&mut a, Char('Y'));
+    assert!(a.prompt.is_none());
+    assert!(a.info.contains("Question changed"));
+}
+
+#[test]
+fn ignoring_in_a_tree_targets_one_notice_or_leaves_focus_and_work_untouched() {
+    let mut a = attention_app();
+    a.data["inbox"] = json!([{"id":"only","kind":"unread","subject":"s"}]);
+    keys(&mut a, " e");
+    ctrl(&mut a, 'h');
+    assert_eq!(a.tree()[a.selected], "r");
+    press(&mut a, Char('i'));
+    assert_eq!(a.focus, Focus::Tree);
+    assert!(a.take_disposition().is_none());
+    press(&mut a, Down);
+    let mut next = a.data.clone();
+    next["inbox"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"new","kind":"question","subject":"main","questionId":"v2"}));
+    a.update_snapshot(next.clone());
+    assert_eq!(a.tree()[a.selected], "s");
+    press(&mut a, Char('i'));
+    let (path, body) = a.take_disposition().unwrap();
+    assert_eq!(path, "inbox/only/ignore");
+    assert_eq!(body.as_object().unwrap().len(), 1);
+    a.receive_disposition(Ok(json!({"itemId":"only"})));
+    next["inbox"][0]["id"] = json!("replacement");
+    a.update_snapshot(next);
+    press(&mut a, Char('i'));
+    assert!(a.take_disposition().is_none());
+    assert_eq!(a.focus, Focus::Tree);
+    assert_eq!(a.data["runs"][1]["status"], "running");
+}
+
+#[test]
+fn stale_list_revision_offline_and_old_daemons_never_send_ignore() {
+    let mut a = attention_app();
+    keys(&mut a, " n");
+    let mut next = a.data.clone();
+    next["inbox"][3]["questionId"] = json!("v2");
+    a.update_snapshot(next);
+    press(&mut a, Char('i'));
+    assert!(a.take_disposition().is_none());
+    a.online = false;
+    press(&mut a, Char('i'));
+    assert!(a.take_disposition().is_none());
+    a.online = true;
+    ctrl(&mut a, 'i');
+    assert!(a.take_disposition().is_none());
+    a.data["features"] = Value::Null;
+    press(&mut a, Char('i'));
+    assert!(a.take_disposition().is_none());
+    assert!(a.info.contains("Update the daemon"));
+    assert!(!screen(&a, 120).contains("iignore"));
+}
+
+#[test]
+fn ignored_confirmation_still_requires_full_review_and_i_never_approves() {
+    let mut a = attention_app();
+    keys(&mut a, " ng");
+    press(&mut a, Enter);
+    assert_eq!(a.overlay, "Question");
+    press(&mut a, Char('i'));
+    assert!(a.take_disposition().is_none());
+    assert!(a.prompt.as_mut().unwrap().request(Char('Y')).is_none());
+    let _ = screen(&a, 110);
+    assert!(a.prompt.as_ref().unwrap().seen.get());
+    press(&mut a, Esc);
+    assert_eq!(a.inbox().len(), 5);
+    assert_eq!(a.inbox()[4]["muted"], true);
+    assert!(a.take_read().is_none());
+}
+
+#[test]
+fn foreground_requires_a_complete_unobscured_frame_for_the_right_exchange() {
+    for mode in [
+        "offline",
+        "blurred",
+        "preview",
+        "pinned",
+        "menu",
+        "list",
+        "activity",
+        "wrong source",
+        "question",
+        "different text",
+        "wrapped",
+        "scrolled",
+    ] {
+        let mut a = console_receipts();
+        a.data["inbox"].as_array_mut().unwrap().truncate(1);
+        match mode {
+            "offline" => a.online = false,
+            "blurred" => a.blurred = true,
+            "preview" => a.open("s".into()),
+            "pinned" => {
+                a.open("s".into());
+                press(&mut a, Char('p'));
+            }
+            "menu" => press(&mut a, Char(' ')),
+            "list" => keys(&mut a, " n"),
+            "activity" => {
+                keys(&mut a, " f");
+                ctrl(&mut a, 'l');
+            }
+            "wrong source" => a.data["inbox"][0]["source"] = json!("y"),
+            "question" => a.data["inbox"][0]["kind"] = json!("question"),
+            "different text" => a.data["entries"][0]["text"] = json!("Other report"),
+            "wrapped" => {
+                let text = json!("long line ".repeat(500));
+                a.data["entries"][0]["text"] = text.clone();
+                a.data["exchanges"][0]["answer"] = text;
+            }
+            "scrolled" => {
+                a.data["entries"][1]["text"] = json!("another line ".repeat(500));
+                ctrl(&mut a, 'k');
+                let _ = screen(&a, 60);
+                keys(&mut a, "gg");
+            }
+            _ => unreachable!(),
+        }
+        let _ = screen(&a, 60);
+        assert!(a.take_read().is_none(), "{mode}");
+    }
+    let mut a = console_receipts();
+    // Discard the candidates from a frame that never reached the terminal.
+    let _ = screen(&a, 120);
+    a.overlay = "Inbox".into();
+    let _ = screen(&a, 120);
+    assert!(a.take_read().is_none());
+    a.overlay.clear();
+    let _ = screen(&a, 120);
+    let first = a.take_read().unwrap();
+    a.read_failed(&first.0);
+    let _ = screen(&a, 120);
+    assert_eq!(a.take_read().unwrap(), first);
+    a.disconnected();
+    assert!(a.take_read().is_none());
+    a.online = true;
+    let _ = screen(&a, 120);
+    assert_eq!(a.take_read().unwrap(), first);
+}
+
+#[test]
+fn a_partially_clipped_reply_does_not_suppress_a_complete_following_one() {
+    let mut a = console_receipts();
+    let long = json!("first answer ".repeat(500));
+    a.data["entries"][0]["text"] = long.clone();
+    a.data["exchanges"][0]["answer"] = long;
+    let _ = screen(&a, 50);
+    assert_eq!(a.take_read().unwrap().0, "inbox/v/read");
+    assert!(a.take_read().is_none());
 }

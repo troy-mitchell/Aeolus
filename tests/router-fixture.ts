@@ -91,12 +91,15 @@ export async function router() {
       },
     };
     res.writeHead(200, { "content-type": "text/event-stream" });
-    const answer = exchangeId
-      ? { tool_calls: [tool] }
-      : { content: "Inspect project" };
+    const direct = exchangeId && text.startsWith("Local reply ");
+    const answer = direct
+      ? { content: "Console response " + text.slice("Local reply ".length) }
+      : exchangeId
+        ? { tool_calls: [tool] }
+        : { content: "Inspect project" };
     for (const [delta, finish_reason] of [
       [{ role: "assistant", ...answer }, null],
-      [{}, exchangeId ? "tool_calls" : "stop"],
+      [{}, exchangeId && !direct ? "tool_calls" : "stop"],
     ]) {
       res.write(
         "data: " +

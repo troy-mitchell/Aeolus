@@ -30,6 +30,7 @@ import {
 import type { Store, Run, Subject } from "../../core/db.ts";
 import type { Exchange, Proposal } from "./types.ts";
 import { workspace } from "../../core/config.ts";
+import { replacement, type Replacement } from "./clarification.ts";
 
 type Clues = { ids?: string[]; urls?: string[]; names?: string[] };
 type Topic = Subject & { clues?: Clues };
@@ -67,6 +68,8 @@ export type Plan = Pick<
   requestRange?: Adoption["requestRange"];
   clarification?: string;
   consumes?: string;
+  claims?: Pick<Notice, "id" | "source" | "questionId">[];
+  replaces?: Replacement;
   form?: Form;
   action?: Decision;
   cwd?: string;
@@ -98,6 +101,7 @@ export class Router {
   private readonly catalog: Topic[];
   private readonly scoped: Topic[];
   private readonly inbox: Notice[];
+  private readonly notices: Notice[];
   private suggested: Topic[] = [];
   private recipients: Topic[] = [];
   private readonly linked: Exchange[];
@@ -122,8 +126,14 @@ export class Router {
         ? p.id === x.respondingTo
         : p.status === "done" && p.kind !== "status",
     );
-    this.inbox = x.respondingTo ? [] : db.all<Notice>("inbox");
-    const { pending, selections } = adoptionContext(this.previous, this.inbox);
+    const notices = (this.notices = db.pendingNotices(true));
+    this.inbox = x.respondingTo ? [] : notices.filter((i) => !i.muted);
+    // An ignored selection still blocks implicit routing and cannot make
+    // another pending choice unique. Omit it from unsolicited suggestions.
+    const { pending, selections } = adoptionContext(
+      this.previous,
+      x.respondingTo ? [] : notices,
+    );
     this.adoption = pending;
     // The last external selection supersedes the earlier implicit focus
     // without making an unconfirmed session a routable subject.
@@ -157,7 +167,10 @@ export class Router {
     this.linked = this.previous.filter((p) => sources.has(p.id));
     this.evidence = [...this.linked, x].map((p) => p.text).join("\n");
     this.active = db.active();
-    this.questions = this.active.filter((r) => r.status === "waiting");
+    const muted = new Set(notices.filter((i) => i.muted).map((i) => i.source));
+    this.questions = this.active.filter(
+      (r) => r.status === "waiting" && !muted.has(r.id),
+    );
     // Literal identifiers and labels narrow the snapshot, never select an action.
     this.named = this.topics.filter((t) => word(this.evidence, t.id));
     this.matches = this.named.length
@@ -375,7 +388,9 @@ export class Router {
         const detail =
           r?.status === "waiting_quota"
             ? "Waiting for architect quota · cancel " + r.id
-            : r?.status === "waiting" && r.question
+            : r?.status === "waiting" &&
+                r.question &&
+                this.questions.some((q) => q.id === r.id)
               ? questionKey(r) + " · " + r.question
               : "";
         const label = id ? [t.title] : [t.id, t.title, t.cwd];
@@ -425,7 +440,9 @@ export class Router {
     )
       return;
     if (verb === "answer" && body.length) {
-      const r = this.questions.find((q) => questionKey(q) === key);
+      const r = this.active.find(
+        (q) => q.status === "waiting" && questionKey(q) === key,
+      );
       if (r)
         return {
           kind: "answer",
@@ -485,6 +502,20 @@ export class Router {
   }
 
   resolve(proposal: Proposal): Plan {
+    const plan = this.route(proposal);
+    for (const source of [plan.consumes, plan.clarification]) {
+      if (!source || source === this.x.respondingTo) continue;
+      const item = this.inbox.find((i) => i.source === source);
+      if (!item) throw Error("Request already accepted or dismissed.");
+      (plan.claims ??= []).push({
+        id: item.id,
+        source,
+        questionId: item.questionId,
+      });
+    }
+    return plan;
+  }
+  private route(proposal: Proposal): Plan {
     const { x, last } = this;
     if ("exchangeId" in proposal && proposal.exchangeId !== x.id)
       throw Error("Mismatched console exchange");
@@ -589,8 +620,13 @@ export class Router {
         const target = proposal.questionId;
         if (!target || !this.offered.has(target)) return this.ask("question");
         const item = this.db
-          .all<Notice>("inbox")
-          .find((i) => i.questionId === target && i.kind === "question");
+          .pendingNotices()
+          .find(
+            (i) =>
+              i.questionId === target &&
+              i.kind === "question" &&
+              this.inbox.some((original) => original.id === i.id),
+          );
         if (!item) throw Error("Question changed");
         // A notice is a preview. Show the complete question before sending
         // the caller's words to another conversation.
@@ -606,6 +642,7 @@ export class Router {
         return {
           kind: "confirm",
           action: { type: "send", target: item.id },
+          questionId: target,
           answer:
             "Send this reply to " +
             title +
@@ -758,6 +795,18 @@ export class Router {
         }
         return {
           kind: "dispatch",
+          replaces:
+            newTopic &&
+            !recipient &&
+            !prior &&
+            cwd &&
+            directory &&
+            !this.selecting &&
+            !this.adoption &&
+            !proposal.pathReferences?.length &&
+            !refs?.length
+              ? replacement(this.previous, this.notices, x, cwd)
+              : undefined,
           bindings: recipient ? [binding(recipient)] : undefined,
           consumes: replyTo,
           subject: subjectId,

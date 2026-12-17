@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { displayTitle } from "../contracts/work.ts";
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
-import { markRead, publish, withdraw } from "../core/inbox.ts";
+import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
@@ -64,6 +64,7 @@ type Receipt = {
   runId?: string;
   inputId?: string;
   itemId?: string;
+  throughSeq?: number;
   delivery?: "sending" | "rejected";
 };
 
@@ -171,6 +172,8 @@ export class Dispatcher {
       ("cwd" in b && (kind !== "subjects" || key))
     )
       throw Error("Session settings cannot be overridden");
+    if (kind === "inbox" && (action === "ignore" || action === "restore"))
+      return disposition(this.db, key, action, b);
     if (kind === "inbox" && action === "read") return markRead(this.db, key);
     if (kind === "inbox" && action === "answer") {
       const item = this.db.get<Notice>("inbox", key);

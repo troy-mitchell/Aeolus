@@ -510,6 +510,33 @@ impl Reader {
         };
         top
     }
+    // The just-painted tail is the only viewport eligible for automatic
+    // acknowledgements. Require the heading and all wrapped body rows.
+    pub(crate) fn displayed_entries(&self, area: Rect) -> Vec<usize> {
+        if area.width < 3
+            || area.height < 2
+            || self.anchor.is_some()
+            || matches!(self.viewport, Viewport::Scrolled(_))
+        {
+            return vec![];
+        }
+        let mut remaining = usize::from(area.height);
+        let mut entries = vec![];
+        for group in self.rows.chunk_by(|a, b| a.message == b.message).rev() {
+            let height: usize = group.iter().map(|row| row.wraps.len()).sum();
+            if height > remaining {
+                break;
+            }
+            remaining -= height;
+            if let Message::Entry(index) = group[0].message
+                && group.iter().skip(1).any(|r| !r.text.trim().is_empty())
+            {
+                entries.push(index);
+            }
+        }
+        entries.reverse();
+        entries
+    }
     pub fn paint(&mut self, f: &mut Frame, area: Rect, lines: &[Line<'_>], focused: bool) {
         if area.is_empty() {
             return;

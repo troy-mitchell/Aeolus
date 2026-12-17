@@ -1,7 +1,7 @@
 # Execution supervision
 
-> Activity, scheduling, read-only inspection, recovery and compact visibility
-> are implemented. The attention section describes the remaining terminal work.
+> The six phases cover the original failure, activity evidence, scheduling,
+> restricted inspection and recovery, compact job cards and inbox controls.
 
 A delegated job can legitimately run for hours. It can wait for a scheduled
 measurement, hold a long build open or recover a failed model request
@@ -36,14 +36,16 @@ resubmitted the same request with a valid directory.
 
 ### Baseline reproductions
 
+These are the original observations. The linked tests now assert the corrected behavior.
+
 | Reproduction | Baseline result | Ships in |
 | --- | --- | --- |
 | [Explicit limit stops a busy executor](../../tests/execution-reliability.test.ts) | Passes. Partial work survives and no process remains. Kept. | Baseline |
-| [Stopped executor reaches one review](../../tests/execution-reliability.test.ts) | `todo`. Parent waits on `Delegation failed: timeout`. | Phase 3 |
-| [Typed display provenance](../../tests/execution-reliability.test.ts) | Historical entries only carry display labels. Phase 4 adds typed records and a conservative legacy projection. | Phase 4 |
-| [Verified resubmission retires a clarification](../../tests/console-questions.test.ts) | `todo`. Both clarifications remain. | Phase 5 |
+| [Stopped executor reaches one review](../../tests/execution-reliability.test.ts) | Parent waited on `Delegation failed: timeout`. | Phase 3 |
+| [Typed display provenance](../../tests/execution-reliability.test.ts) | Historical entries carried only display labels. | Phase 4 |
+| [Verified resubmission retires a clarification](../../tests/console-questions.test.ts) | Both clarifications remained. | Phase 5 |
 | [`node probes/long-execution.ts`](../../probes/long-execution.ts) | Real 960-second job stopped at 902 seconds with `timeout`; the parent waited on "Delegation failed: timeout" and no review ran. | Phase 2 |
-| Rust `inbox_counts_messages_and_seeks_a_specific_reply_after_reordering` | The header counts replies and questions together. | Phase 5 |
+| Rust `inbox_counts_messages_and_seeks_a_specific_reply_after_reordering` | The header counted replies and questions together. | Phase 5 |
 
 ## Responsibilities
 
@@ -352,7 +354,8 @@ without matching session evidence leaves delivery uncertain.
 
 ## Attention
 
-*Visibility shipped in Phase 4. Action counts, ignore and clarification retirement ship in Phase 5.*
+*Phase 4 covers visibility. Phase 5 covers action counts, individual
+reminders and clarification retirement.*
 
 | Event | Presentation | `Needs you` | `i` in a list |
 | --- | --- | --- | --- |
@@ -363,16 +366,22 @@ without matching session evidence leaves delivery uncertain.
 | Recoverable interruption being reviewed | Card and activity | No | — |
 | Project question or console clarification | Needs you | Yes | Mute reminder |
 | Pending confirmation | Needs you | Yes | Mute reminder, never approve |
-| Uncertain work or exhausted recovery | Needs you | Yes | Mute reminder, safety state stays |
+| Informational failure | Review | No | Mark read |
+| Uncertain work, paused checks or exhausted recovery | Needs you | Yes | Mute reminder, safety state stays |
 | Superseded request | History only | No | — |
 
 Muting stores `muted` on the exact inbox item. It never answers,
 approves, cancels or releases anything. A replacement with a new ID is
-visible. Muted items stay answerable and can be restored by ID.
+visible. Muted items stay answerable and can be restored by ID. Use
+`Space n` then `g` to open the ignored list. See the [display rules](05-tui.md#interaction)
+and [command receipts](07-event-delivery.md#submit-commands). An independent
+[verified resubmission](03-mainstage.md) can retire its single matching
+project reminder in the same transaction as a successful dispatch.
 
 Entries carry a typed `kind` (`assignment`, `job_result`, `status`)
 assigned by the daemon. A legacy record needs a matching child link,
-subject, historical role and payload. User inputs stay visible. The terminal never infers provenance from labels or text.
+subject, historical role and payload. User inputs stay visible. The
+terminal never infers provenance from labels or text.
 
 ## Compatibility
 
@@ -387,7 +396,7 @@ subject, historical role and payload. User inputs stay visible. The terminal nev
 | Queued `resumeFrom` and guarded executor binding | Additive with incompatible binding for earlier launchers | This release to launch | This release |
 | `.activity`, `.interrupt` worker files | New | This release | Executor extension, daemon |
 | Local API activity endpoint | Additive | An older daemon returns 404 | — |
-| Local API ignore and restore | Additive | Snapshot `features` lists them (Phase 5) | — |
+| Local API ignore and restore | Additive | Snapshot `features.inbox` lists them | — |
 
 SQLite `user_version` stays at 7. An older daemon cannot enforce a
 deferral or inspection. It can still ask the former failure question.

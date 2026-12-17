@@ -1,7 +1,13 @@
 import { calls, setup } from "./fixture.ts";
 import { test, after, type TestContext } from "node:test";
 import { strict as assert } from "node:assert";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+  readFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -1608,4 +1614,97 @@ test("the endpoint receives one catalog then one selected skill and the unchange
   assert.deepEqual(second.messages.slice(1), first.messages.slice(1));
   assert.equal(first.tools.length, second.tools.length + 1);
   assert.deepEqual(f.actions, []);
+});
+
+test("console dispatch through an interrupted executor produces one mirrored review and one read address", async (t) => {
+  const f = await setup({});
+  t.after(f.close);
+  const loop = await fixture(t, async (text, key, h) =>
+    text.startsWith("baseline")
+      ? create(key, "Check", f.cwd)
+      : resume(key, h.focus!),
+  );
+  const script = join(f.dir, "edit.cjs");
+  writeFileSync(
+    script,
+    `const fs=require("node:fs");
+process.stdin.resume();
+process.stdin.on("end",()=>{
+  fs.appendFileSync("partial","one edit\\n");
+  console.error("validation unavailable");
+  process.exitCode=1;
+});`,
+  );
+  writeFileSync(
+    join(f.dir, "config/config.json"),
+    JSON.stringify({
+      models: {
+        fast: { model: "fast", baseUrl: loop.stage.cfg.models!.fast.baseUrl },
+      },
+      executors: { worker: { command: process.execPath, args: [script] } },
+    }),
+  );
+  writeFileSync(
+    join(f.dir, "config/delegation.yaml"),
+    "assignments:\n  code: {scope: Check the change, executor: worker}\n",
+  );
+  await f.restart();
+  await f.api("mainstage/send", { text: "baseline " + f.cwd });
+  const initial = await f.until((s) => s.inbox.length === 1);
+  assert.equal(initial.inbox[0].kind, "unread", initial.inbox[0].text);
+  const subjectId = initial.subjects[0].id;
+  const request = { text: "bad", requestId: "single-dispatch" };
+  const accepted = await f.api("mainstage/send", request);
+  const done = await f.until(
+    (s) =>
+      (s.exchanges[1]?.status === "done" &&
+        s.exchanges[1].kind !== "dispatch") ||
+      ["completed", "failed", "uncertain", "waiting"].includes(
+        s.runs[1]?.status,
+      ),
+  );
+  assert.equal(done.exchanges[1].kind, "dispatch", done.exchanges[1].answer);
+  assert.equal(
+    done.runs.length,
+    3,
+    JSON.stringify(done.runs.map((r: Run) => [r.status, r.result, r.question])),
+  );
+  const [, parent, child] = done.runs;
+  assert.equal(parent.status, "completed");
+  assert.equal(child.parent, parent.id);
+  assert.equal(child.status, "failed");
+  assert(child.interruption);
+  assert.equal(parent.subject, subjectId);
+  assert.equal(
+    done.exchanges.find((x: Exchange) => x.id === accepted.exchangeId).run,
+    parent.id,
+  );
+  assert.deepEqual(
+    done.entries.filter((e: any) => e.run === child.id).map((e: any) => e.kind),
+    ["assignment", "job_result"],
+  );
+  assert.equal(readFileSync(join(f.cwd, "partial"), "utf8"), "one edit\n");
+  assert.equal(calls(f.cwd).length, 3);
+  assert.match(calls(f.cwd)[2].input, /interrupted before it reported/);
+  assert.equal(done.inbox.length, 2);
+  assert.deepEqual(done.inbox[0], initial.inbox[0]);
+  const result = done.inbox[1];
+  assert.equal(result.kind, "unread");
+  assert.equal(result.source, parent.id);
+  assert.equal(result.subject, subjectId);
+  assert.deepEqual(
+    done.entries
+      .filter((e: any) => e.id === result.id)
+      .map((e: any) => e.subject)
+      .sort(),
+    ["main", subjectId].sort(),
+  );
+  await f.restart();
+  assert.deepEqual(await f.api("mainstage/send", request), accepted);
+  const path = "inbox/" + result.id + "/read";
+  const receipt = { requestId: "read-" + result.id };
+  const reads = await Promise.all([f.api(path, receipt), f.api(path, receipt)]);
+  assert.deepEqual(reads, [{ itemId: result.id }, { itemId: result.id }]);
+  assert.deepEqual((await f.api()).inbox, initial.inbox);
+  assert.equal(calls(f.cwd).length, 3);
 });

@@ -122,7 +122,7 @@ See the [supervision contract](docs/specs/15-execution-supervision.md).
 - [x] Let the architect inspect a quiet executor without write access.
 - [x] Return interrupted work to the architect for review and continuation.
 - [x] Collapse assignments and reports into [status cards with details on demand](docs/guide/terminal.md#inspect-a-delegated-task).
-- [ ] Count only real decisions as needing attention and allow ignoring a single reminder.
+- [x] Separate decisions from unread replies and [ignore individual reminders](docs/guide/terminal.md#work-through-the-inbox).
 
 ### Parallel delegation
 

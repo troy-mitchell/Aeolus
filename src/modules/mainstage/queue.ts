@@ -37,6 +37,7 @@ import { infer, overhead } from "./inference.ts";
 import { createModelService } from "../models/index.ts";
 import { compile } from "./compiler.ts";
 import { checkBinding, Router, type Plan } from "./router.ts";
+import { checkReplacement } from "./clarification.ts";
 import type { Exchange } from "./types.ts";
 
 type Result = {
@@ -271,10 +272,15 @@ export class MainStage {
     const sources: string[] = [];
     for (const source of [plan.consumes, plan.clarification]) {
       if (!source || source === x.respondingTo) continue;
-      const pending = this.db.db
-        .prepare("SELECT 1 FROM inbox WHERE source=?")
-        .get(source);
-      if (!pending) throw Error("Request already accepted or dismissed.");
+      const expected = plan.claims?.find((i) => i.source === source);
+      const pending = this.db.pendingNotices().find((i) => i.source === source);
+      if (
+        !expected ||
+        !pending ||
+        expected.id !== pending.id ||
+        expected.questionId !== pending.questionId
+      )
+        throw Error("Request already accepted or dismissed.");
       sources.push(source);
     }
     return sources;
@@ -295,11 +301,12 @@ export class MainStage {
     if (plan.adoption) {
       // Don't open the selected session after a decline during inference.
       this.claims(x, plan);
-      const { consumes, clarification } = plan;
+      const { consumes, clarification, claims } = plan;
       return {
         ...(await this.adopt(plan.adoption, true)),
         consumes,
         clarification,
+        claims,
       };
     }
     if (plan.management) {
@@ -388,6 +395,17 @@ export class MainStage {
       // Consume the exact decisions from the routing snapshot. A concurrent
       // decline, replacement or second reply invalidates the whole operation.
       for (const source of this.claims(x, plan)) withdraw(db, source);
+      if (plan.replaces) {
+        if (
+          plan.kind !== "dispatch" ||
+          plan.subject ||
+          plan.attachment ||
+          plan.sources?.length !== 1 ||
+          plan.sources[0] !== x.id
+        )
+          throw Error("Invalid project replacement");
+        checkReplacement(db, x, plan.replaces, plan.cwd);
+      }
       if (plan.attachment) {
         const subject = attach(db, this.cfg, plan.attachment);
         plan.subject = subject.id;
@@ -449,6 +467,18 @@ export class MainStage {
             return this.action(path, body);
           },
         );
+        if (plan.replaces) {
+          if (
+            result.delivery ||
+            !result.runId ||
+            !result.subjectId ||
+            db.run(result.runId).subject !== result.subjectId ||
+            db.subject(result.subjectId).cwd !== plan.cwd
+          )
+            throw Error("The replacement was not dispatched.");
+          checkReplacement(db, x, plan.replaces, plan.cwd);
+          withdraw(db, plan.replaces.source);
+        }
         x.inputId = result.inputId;
         plan.run = result.runId ?? plan.run;
         plan.subject = result.subjectId ?? plan.subject;
@@ -484,9 +514,24 @@ export class MainStage {
       candidates,
       form,
       action,
+      questionId,
       link,
     }: Plan,
   ) {
+    // A preview can finish routing after another terminal has already
+    // answered, replaced or hidden its recipient.
+    if (
+      action?.type === "send" &&
+      !this.db
+        .pendingNotices()
+        .some(
+          (item) =>
+            item.id === action.target &&
+            item.kind === "question" &&
+            item.questionId === questionId,
+        )
+    )
+      throw Error("Question changed");
     if (link) verifyManaged(this.db, this.cfg, this.architects, link);
     if (kind === "ask") {
       const original = x.respondingTo

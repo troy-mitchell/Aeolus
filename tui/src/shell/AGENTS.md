@@ -17,6 +17,12 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Keep drafts local during quota waits and allow cancellation until the daemon confirms a new state.
 - Answer a subject's inbox request through its inbox address. Never route
   it to the running job or turn a delegated run into a writable turn.
+- Ignore and restore change presentation only. Send the displayed item ID
+  and `questionId`. Bind `i` to the displayed revision and keep list
+  selection by identity.
+- Queue an automatic read only after a complete foreground draw of the
+  direct answer. Suppress it while selecting, scrolling, covered, unfocused,
+  in tmux copy mode or disconnected.
 
 ## Verification
 

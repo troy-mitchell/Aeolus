@@ -19,12 +19,19 @@ fn panel(label: &str, active: bool) -> Block<'static> {
 
 fn header(f: &mut Frame, app: &App, area: Rect, counts: [usize; 3]) {
     let mut left = Line::from(vec![
-        " Aeolus".bold(),
-        "   ".into(),
-        format!("Inbox {}  ", counts[0]).fg(DANGER),
-        format!("Running {} ", counts[1]).fg(WARN),
+        format!(" Needs you {}  ", counts[0]).fg(if counts[0] > 0 { DANGER } else { MUTED }),
+        format!("Unread {}  ", counts[1]).fg(ACCENT),
+        format!("Running {} ", counts[2]).fg(WARN),
     ]);
-    let limit = area.width.saturating_sub(9) as usize;
+    if left.width() + 9 > area.width as usize {
+        left = Line::from(vec![
+            " Aeolus".bold(),
+            format!(" ?{} ", counts[0]).fg(if counts[0] > 0 { DANGER } else { MUTED }),
+            format!("{} unread ", counts[1]).fg(ACCENT),
+            format!("▶{} ", counts[2]).fg(WARN),
+        ]);
+    }
+    let limit = (area.width as usize).saturating_sub(left.width()).max(9);
     let tabs: Vec<_> = app
         .tabs
         .iter()
@@ -57,8 +64,11 @@ fn header(f: &mut Frame, app: &App, area: Rect, counts: [usize; 3]) {
     let [info, bar] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(w as u16)]).areas(area);
     let version = concat!(" v", env!("CARGO_PKG_VERSION"), env!("AEOLUS_SUFFIX"));
-    if left.width() + version.len() <= info.width as usize {
-        left.spans.insert(1, version.fg(MUTED));
+    if area.width >= 44 && left.width() + 9 <= info.width as usize {
+        left.spans.insert(0, " Aeolus ".bold());
+        if left.width() + version.len() <= info.width as usize {
+            left.spans.insert(1, version.fg(MUTED));
+        }
     }
     f.render_widget(left, info);
     f.render_widget(Line::from(tabs[start..end].to_vec()).right_aligned(), bar);
@@ -111,7 +121,16 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
     }
     let mut reader = draft.reader.borrow_mut();
     reader.sync(&lines, &starts, width);
+    let unobscured = app.online
+        && !app.blurred
+        && app.overlay.is_empty()
+        && app.shortcuts.is_none()
+        && app.prompt.is_none()
+        && app.recovery.is_none()
+        && matches!(app.focus, Focus::Read | Focus::Input);
     if active
+        && unobscured
+        && inner.width > 1
         && !inner.is_empty()
         && let Some(key) = draft.seek.take()
         && let Some(index) = items(&app.data["entries"])
@@ -124,9 +143,22 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
                 && i["requiresResolution"] != true
         })
     {
-        app.viewed.set(Some(key));
+        app.viewed.borrow_mut().push_back(key);
     }
     reader.paint(f, inner, &lines, active);
+    if unobscured
+        && id == "main"
+        && app.preview.is_none()
+        && app.current() == "main"
+        && app
+            .inbox()
+            .iter()
+            .any(|i| i["subject"] == "main" && i["kind"] == "unread")
+    {
+        for entry in reader.displayed_entries(inner) {
+            app.visible_reply(entry);
+        }
+    }
 }
 fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
     let name = if (draft.id == "main" && app.addressing())
@@ -146,28 +178,62 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
 fn tree(f: &mut Frame, app: &App, rect: Rect, ids: &[String], counts: [usize; 3], active: bool) {
     let mut tree = vec![];
     let mut sel = 0;
-    for (n, name) in ["Inbox", "Running", "Idle"].iter().enumerate() {
+    for (n, name) in ["Needs you", "Running", "Idle"].iter().enumerate() {
         tree.push(Line::from(
             format!(" ▾ {name} {}", counts[n]).fg([DANGER, WARN, MUTED][n]),
         ));
         for (i, id) in ids.iter().enumerate().filter(|(_, id)| app.group(id) == n) {
-            let t = if n == 0 {
-                format!("   {} · {}", app.count(id), app.title(id))
+            let (needs, unread) = app.counts(Some(id));
+            let mark = if needs > 0 {
+                format!("? {needs}")
+            } else if n == 1 {
+                "●".into()
             } else {
-                format!("   ◎ {}", app.title(id))
+                " ".into()
             };
+            let suffix = if unread > 0 {
+                format!(" · {unread} unread")
+            } else {
+                String::new()
+            };
+            let width = usize::from(rect.width.saturating_sub(2));
+            let available = width.saturating_sub(mark.len() + suffix.len() + 2).max(1);
+            let title = crate::markdown::wrap_plain_limited(
+                &crate::transcript::sanitize(app.title(id)),
+                available,
+                1,
+            )
+            .pop()
+            .unwrap_or_default();
+            let t = format!(" {mark} {title}{suffix}");
             tree.push(Line::from(if i == app.selected {
                 sel = tree.len();
                 t.bg(SELECT).bold()
             } else {
                 t.fg(FG)
             }));
+            if let Some(r) = app.active(id)
+                && !app.running(id)
+            {
+                let color = if r["status"] == "uncertain" {
+                    DANGER
+                } else {
+                    MUTED
+                };
+                tree.push(Line::from(
+                    format!("   {}", crate::transcript::state(r)).fg(color),
+                ));
+            }
         }
     }
     f.render_widget(Clear, rect);
     f.render_widget(
         Paragraph::new(tree)
-            .block(panel("Subjects", active))
+            .block(if active && app.supports_disposition() {
+                panel("Subjects", active).title_bottom(" i ignore · Enter open ")
+            } else {
+                panel("Subjects", active)
+            })
             .scroll(((sel as u16 + 3).saturating_sub(rect.height), 0)),
         rect,
     )
@@ -288,6 +354,12 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 }
                 .into(),
                 "Space e Subjects   Space f Activity   Space n Inbox".into(),
+                if app.supports_disposition() {
+                    "In Inbox or Subjects   i ignore one   g ignored in Inbox   i restore"
+                } else {
+                    "Enter in Inbox   Open one result or question"
+                }
+                .into(),
                 "Enter on a question   Y approve   N decline   Esc leave pending".into(),
             ]);
         }
@@ -302,6 +374,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
     );
 }
 pub fn render(f: &mut Frame, app: &App) {
+    app.viewed.borrow_mut().clear();
     let area = f.area();
     let pinned = &app.tabs[app.tab];
     let [top, middle, input, status] = Layout::vertical([
@@ -312,22 +385,21 @@ pub fn render(f: &mut Frame, app: &App) {
     ])
     .areas(area);
     let ids = app.tree();
-    let counts = [
-        app.inbox().len(),
-        ids.iter()
-            .filter(|id| {
-                app.active(id)
-                    .is_some_and(|r| !matches!(r["status"].as_str(), Some("uncertain" | "waiting")))
-            })
-            .count(),
-        ids.iter().filter(|id| app.group(id) == 2).count(),
-    ];
-    header(f, app, top, counts);
-    let counts = [
-        counts[0],
-        ids.iter().filter(|id| app.group(id) == 1).count(),
-        counts[2],
-    ];
+    let (needs, unread) = app.counts(None);
+    header(
+        f,
+        app,
+        top,
+        [
+            needs,
+            unread,
+            ids.iter().filter(|id| app.running(id)).count(),
+        ],
+    );
+    let mut counts = [0; 3];
+    for id in &ids {
+        counts[app.group(id)] += 1;
+    }
     let base = app.preview.is_none();
     let compact = middle.width < 100;
     let right = if app.feed {

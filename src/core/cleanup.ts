@@ -129,14 +129,20 @@ export function forget(db: Store, key: string, record: Cleanup) {
   }
   // Tombstone used request IDs. Deleting a receipt outright would allow
   // a client retry to recreate the subject or replay an old command.
+  // A read or ignored result can have left the inbox already. Its
+  // transcript address still identifies the command receipt and events.
+  const addresses =
+    "SELECT json_extract(body,'$.id') FROM entries WHERE json_extract(body,'$.subject')=?";
   sql
     .prepare(
       `UPDATE receipts SET input=NULL,output=NULL WHERE
     json_extract(output,'$.subjectId')=? OR
     json_extract(output,'$.runId') IN (SELECT id FROM runs WHERE json_extract(body,'$.subject')=?) OR
-    json_extract(output,'$.inputId') IN (SELECT id FROM inputs WHERE json_extract(body,'$.subject')=?)`,
+    json_extract(output,'$.inputId') IN (SELECT id FROM inputs WHERE json_extract(body,'$.subject')=?) OR
+    json_extract(output,'$.itemId') IN (${addresses})`,
     )
-    .run(subject, subject, subject);
+    .run(subject, subject, subject, subject);
+  sql.prepare(`DELETE FROM events WHERE entity IN (${addresses})`).run(subject);
   const dropEvent = sql.prepare("DELETE FROM events WHERE entity=?");
   for (const entity of ids) dropEvent.run(entity);
   sql

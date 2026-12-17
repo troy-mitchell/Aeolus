@@ -15,10 +15,10 @@ expose only pending items in the snapshot.
 
 | Item | Producer | Leaves the inbox when |
 | --- | --- | --- |
-| Unread | A final console answer or top-level architect result | The user opens the linked reply |
+| Unread | A final console answer or top-level architect result | The user opens or acknowledges the linked reply, or the foreground console displays the entire direct answer |
 | Question | The console or architect needs a response | The intended recipient accepts the answer or the request ends |
 | Confirmation | A proposed change needs permission | The user accepts, declines or the proposal becomes stale |
-| Review | A failure, interruption or ambiguous outcome | A failure is read or uncertain delivery is reconciled |
+| Review | A failure, paused automatic checks or an ambiguous outcome | An informational failure is read, progress resumes checks, the job settles or uncertain delivery is reconciled |
 
 Keep one item per reply even when it appears in two transcripts. Preserve
 multiple replies in one subject, including a reply followed by a new run.
@@ -26,12 +26,25 @@ Progress, tool events, dispatch receipts and delegated child reports belong
 in activity. On upgrade preserve outstanding decisions without flooding the
 inbox with old successes.
 
+Use `requiresResolution` for safety reviews. These reviews, questions
+and confirmations count as decisions. Informational reviews and ordinary
+replies count as unread. Ignored decisions retain their original ID,
+revision, private action and answer address. Store only the optional
+`muted` flag on the item. Only a literal JSON `true` hides it. A new ID
+starts visible. Retirement also invalidates dependent send previews,
+including ignored previews. On restart, link a legacy paused review to
+its transcript only if the same child attempt is still paused. Preserve
+its ID. Retire stale reviews when the attempt has ended.
+
 - `Space e` groups managed conversations and shows attention counts.
 - `Space n` lists individual items, including console items. Opening the
   list leaves them pending. Open a result at its source or respond to the
   selected question. Reading a question cannot answer it.
 - `Space f` shows activity. `Space b d` only unpins a tab.
-- A console inbox query reads the same pending set and cannot clear it.
+- `i` in either list acts on one item. A subject with several items first
+  opens its filtered list. Use `g` in the inbox to reopen ignored decisions.
+- A console inbox query omits muted reminders and cannot clear items.
+  Ignoring a selection cannot authorize an implicit session switch.
 
 ## Questions and confirmations
 

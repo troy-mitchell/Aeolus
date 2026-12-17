@@ -284,15 +284,16 @@ not real provider billing.
 
 `node tests/execution-reliability.test.ts` reproduces an executor that
 writes once and then stays busy in a validation step. It counts starts,
-writes and reviews and checks that no process remains. The cases marked
-`todo` describe the [supervision contract](specs/15-execution-supervision.md)
-phases that have not shipped.
+writes and reviews and checks that no process remains. See the
+[supervision contract](specs/15-execution-supervision.md).
 
 `node probes/long-execution.ts [seconds]` runs one real command executor
 through a disposable daemon with the fixture architect. The default of 960
 seconds crosses the former 900-second limit. It makes no model calls and
-takes the requested time. Keep it out of CI. It prints the child and
-parent outcome, architect call count and executor starts.
+takes the requested time. Keep it out of CI. It records the process ID,
+start, milestone, finish, parent and child outcomes and architect calls.
+Check for one edit, one review, no surviving executor process group and
+a single unread result that survives a daemon restart.
 
 ### Interrupted continuation
 
