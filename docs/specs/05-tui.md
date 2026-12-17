@@ -49,6 +49,20 @@ The step clock advances locally from the latest open tool's start time
 and disappears on its matching end. Request bounded architect history on
 demand from the selected activity row or an expanded turn.
 
+## Project history
+
+Group each subject's entries by run and link children by parent ID. In
+the expanded reader, show the parent and its children directly below
+that turn's entries, including late reports and input receipts. Keep
+finished turns compact by default. Only the newest turn has a summary at
+the bottom. A child waiting for quota keeps its own executor label.
+Preserve snapshot indices as reader addresses across regrouping.
+
+Show `Recorded by an earlier version` when the snapshot marks a run
+with `earlierVersion`. Apply the [historical timeout rule](16-architect-turns.md#questions-and-history)
+in full details, compact cards and activity. Keep unlinked legacy entries
+readable. Never use message text to identify a run.
+
 Delegated assignments and child reports carry typed provenance from the
 daemon and collapse into one evolving compact card per child in the normal
 subject transcript. The card shows executor/platform/model, phase, current
@@ -62,6 +76,8 @@ Keep executor waits distinct from architect quota waits. Show the pending
 route, model and retry time in run details. Once admitted, show the native
 target, emergency use and recovery trials even when a local selector
 supplies its own explanation. See [executor routing](14-executor-routing.md).
+
+## Usage
 
 Group [Usage](../guide/executor-routing.md#inspect-usage) by architects,
 executor accounts and executor platforms. Give each reported model group

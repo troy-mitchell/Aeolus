@@ -3284,7 +3284,6 @@ fn architect_step_has_a_name_a_clock_and_a_safe_summary() {
 }
 
 #[test]
-#[ignore = "TODO keep earlier child details with the original turn"]
 fn older_child_stays_above_the_next_request() {
     let mut a = app(json!({
         "subjects":[{"id":"s","title":"Sample","adapter":"codex"}],
@@ -3300,6 +3299,22 @@ fn older_child_stays_above_the_next_request() {
         ]
     }));
     a.open("s".into());
+    for width in [56, 120] {
+        let frame = screen(&a, width);
+        let (old, new) = frame.split_once("after").unwrap();
+        assert!(
+            old.contains("builder")
+                && old.contains("Failed")
+                && old.contains("Recordedbyanearlierversion"),
+            "{frame}"
+        );
+        assert!(
+            !new.contains("builder")
+                && !new.contains("Failed")
+                && new.contains("Architect-Codexsecond"),
+            "{frame}"
+        );
+    }
     press(&mut a, Enter);
     let text = screen(&a, 120);
     let (first, second) = text.split_once("after").unwrap();
@@ -3308,6 +3323,11 @@ fn older_child_stays_above_the_next_request() {
         "{text}"
     );
     assert!(first.contains("Recordedbyanearlierversion"), "{text}");
+    assert!(
+        first.contains("The15-minutelimitnolongerapplies."),
+        "{text}"
+    );
+    assert!(second.contains("Architect-Codexsecond"), "{text}");
 }
 
 #[test]
@@ -3595,5 +3615,244 @@ fn send_receipts_and_queued_answers_change_in_place_at_two_widths() {
         let refused = screen(&a, w);
         assert!(refused.contains("Notdelivered"));
         assert_eq!(refused.matches("answertext").count(), 1);
+    }
+}
+
+#[test]
+fn grouped_turns_keep_late_reports_receipts_and_reader_addresses() {
+    use crate::transcript::{Message, transcript};
+    let a = app(json!({
+        "subjects":[{"id":"s","title":"Build","adapter":"codex"},{"id":"x","title":"Other"}],
+        "runs":[
+            {"subject":"x","id":"extra","status":"completed"},
+            {"subject":"s","id":"one","status":"completed","architect":"claude"},
+            {"subject":"s","id":"two","status":"running","architect":"codex"},
+            {"subject":"s","id":"child1","parent":"one","executor":"builder","status":"failed","earlierVersion":true,"issue":"timeout","result":"Old failure"},
+            {"subject":"s","id":"child2","parent":"one","executor":"tester","status":"completed"},
+            {"subject":"x","id":"foreign","parent":"one","executor":"foreign","status":"failed"}
+        ],
+        "inputs":[
+            {"subject":"x","id":"outside","text":"foreign"},
+            {"subject":"s","id":"orphan","run":"one","status":"unknown","text":"orphaned input"},
+            {"subject":"s","id":"deferred","run":"one","status":"held","mode":"queue","text":"held draft"},
+            {"subject":"s","id":"extra","run":"one","status":"completed","text":"correction"}
+        ],
+        "entries":[
+            {"subject":"s","role":"Aeolus","text":"Imported conversation"},
+            {"subject":"x","role":"You","text":"foreign"},
+            {"subject":"s","role":"You","text":"Start build","run":"one"},
+            {"subject":"s","run":"child1","kind":"assignment","role":"Delegated task","text":"Full assignment"},
+            {"subject":"s","run":"two","role":"You","text":"Next request"},
+            {"subject":"s","run":"child1","kind":"job_result","role":"Execution result","text":"Late report"},
+            {"subject":"s","run":"child2","kind":"job_result","role":"Execution result","text":"Late check"},
+            {"subject":"s","role":"You","inputId":"extra","text":"correction"},
+            {"subject":"s","run":"two","role":"You","inputId":"deferred","text":"held draft"},
+            {"subject":"s","run":"missing","role":"Aeolus","text":"Unlinked note"}
+        ]
+    }));
+    for width in [28, 120] {
+        for details in [false, true] {
+            let (lines, starts) = transcript(&a, "s", details, width);
+            let text = lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n");
+            let (first, second) = text.split_once("Next request").unwrap();
+            for fragment in [
+                "Imported conversation",
+                "Start build",
+                "correction",
+                "orphaned input",
+                "Architect-Claude one",
+                "builder",
+                "tester",
+                "Recorded by an earlier version",
+                "15-minute limit no longer applies",
+            ] {
+                assert_eq!(first.matches(fragment).count(), 1, "{text}");
+                assert!(!second.contains(fragment), "{text}");
+            }
+            for fragment in [
+                "Architect-Codex two",
+                "Unlinked note",
+                "held draft",
+                "Waiting for this turn to finish",
+            ] {
+                assert_eq!(second.matches(fragment).count(), 1, "{text}");
+                assert!(!first.contains(fragment), "{text}");
+            }
+            assert!(!text.contains("foreign"), "{text}");
+            for fragment in [
+                "Full assignment",
+                "Late report",
+                "Late check",
+                "Old failure",
+                "Usage unknown",
+            ] {
+                assert_eq!(first.contains(fragment), details, "{text}");
+            }
+            let addresses = starts.iter().map(|(_, m)| *m).collect::<Vec<_>>();
+            assert!(addresses.contains(&Message::Input(0)));
+            assert!(addresses.contains(&Message::Entry(4)));
+            assert!(addresses.contains(&Message::Entry(8)));
+            assert!(!addresses.contains(&Message::Input(1)));
+            if details {
+                assert!(addresses.windows(5).any(|w| w
+                    == [
+                        Message::Input(0),
+                        Message::Run(1),
+                        Message::Run(3),
+                        Message::Run(4),
+                        Message::Entry(4)
+                    ]));
+                assert!(addresses.last() == Some(&Message::Run(2)));
+            } else {
+                assert_eq!(
+                    addresses
+                        .iter()
+                        .filter(|&&m| matches!(m, Message::Card(_)))
+                        .count(),
+                    2
+                );
+                assert!(addresses.last() == Some(&Message::Summary));
+            }
+        }
+    }
+}
+
+#[test]
+fn grouped_turns_keep_selection_when_a_previous_turn_gains_a_report() {
+    use crate::transcript::Message;
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Build"}],
+        "runs":[
+            {"subject":"s","id":"one","status":"completed"},
+            {"subject":"s","id":"old","parent":"one","executor":"builder","status":"failed"},
+            {"subject":"s","id":"two","status":"running"}
+        ],
+        "entries":[
+            {"subject":"s","run":"one","role":"You","text":"First"},
+            {"subject":"s","run":"two","role":"You","text":"Copy this sentence"}
+        ]
+    }));
+    a.open("s".into());
+    press(&mut a, Char('p'));
+    ctrl(&mut a, 'k');
+    press(&mut a, Enter);
+    let _ = screen(&a, 110);
+    assert!(a.draft().reader.borrow_mut().locate(Message::Entry(1)));
+    keys(&mut a, "j0v$");
+    let mut next = a.data.clone();
+    next["entries"].as_array_mut().unwrap().push(json!({"subject":"s","run":"old","role":"Execution result","kind":"job_result","text":"Late report"}));
+    a.update_snapshot(next);
+    let _ = screen(&a, 55);
+    assert_eq!(a.draft().reader.borrow().mode(), "VISUAL");
+    assert!(a.draft().reader.borrow().message() == Some(Message::Entry(1)));
+    press(&mut a, Char('y'));
+    assert_eq!(a.clipboard.as_deref(), Some("Copy this sentence"));
+}
+
+#[test]
+fn earlier_version_timeout_explanation_requires_explicit_history_evidence() {
+    for (fields, history, timeout) in [
+        (json!({"earlierVersion":true,"issue":"timeout"}), true, true),
+        (
+            json!({"earlierVersion":true,"issue":"timeout","timeoutMs":900_000}),
+            true,
+            false,
+        ),
+        (
+            json!({"earlierVersion":true,"issue":"timeout","supervision":{"hardLimitMs":1_000}}),
+            true,
+            false,
+        ),
+        (
+            json!({"earlierVersion":true,"issue":"worker_lost","result":"timeout"}),
+            true,
+            false,
+        ),
+        (
+            json!({"issue":"timeout","result":"Earlier version"}),
+            false,
+            false,
+        ),
+        (
+            json!({"earlierVersion":"true","issue":"timeout"}),
+            false,
+            false,
+        ),
+    ] {
+        let mut r = fields.clone();
+        r["subject"] = json!("s");
+        r["id"] = json!("old");
+        r["status"] = json!("failed");
+        r["text"] = json!("timeout");
+        let mut a = app(json!({
+           "subjects":[{"id":"s","title":"History","adapter":"claude"}],
+           "runs":[r]
+        }));
+        a.open("s".into());
+        for details in [false, true] {
+            a.draft_mut().details = details;
+            for width in [58, 125] {
+                let text = screen(&a, width);
+                assert_eq!(
+                    text.contains("Recordedbyanearlierversion"),
+                    history,
+                    "{fields} {text}"
+                );
+                assert_eq!(
+                    text.contains("The15-minutelimitnolongerapplies."),
+                    timeout,
+                    "{fields} {text}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn grouped_turns_keep_the_architect_on_the_parent_during_a_child_quota_wait() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Build","adapter":"claude"}],
+        "runs":[
+            {"subject":"s","id":"root","status":"delegated","child":"job"},
+            {"subject":"s","id":"job","parent":"root","executor":"worker","status":"waiting_quota"}
+        ]
+    }));
+    a.open("s".into());
+    let frame = screen(&a, 100);
+    assert!(
+        frame.contains("Waitingforexecutor") && frame.contains("Architect-Clauderoot"),
+        "{frame}"
+    );
+    assert!(!frame.contains("Architect-Claudejob"), "{frame}");
+}
+
+#[test]
+fn activity_history_wraps_both_notes_inside_the_panel() {
+    for parent in [true, false] {
+        let mut a = app(json!({
+            "subjects":[{"id":"s","title":"Project"}],
+            "runs":[
+                {"id":"old","subject":"s","status":"completed"},
+                {"id":"work","subject":"s","parent":"old","status":"failed","executor":"builder"}
+            ]
+        }));
+        let r = &mut a.data["runs"][if parent { 0 } else { 1 }];
+        r["earlierVersion"] = json!(true);
+        r["issue"] = json!("timeout");
+        a.feed = true;
+        for width in [60, 140] {
+            let text = screen(&a, width);
+            assert!(
+                text.contains("Recorded")
+                    && text.contains("version")
+                    && text.contains("15-minute")
+                    && text.contains("applies."),
+                "{text}"
+            );
+        }
     }
 }

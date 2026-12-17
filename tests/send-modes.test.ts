@@ -49,6 +49,8 @@ async function daemon(t: TestContext, adapter: string) {
       .map((s) => JSON.parse(s));
   const start = await f.until((s) => s.runs[0]?.activity?.current);
   assert.equal(start.runs[0].canInterrupt, true);
+  assert.equal(start.runs[0].timeoutMs, 60000);
+  assert.equal(start.runs[0].earlierVersion, undefined);
   assert.equal(start.runs[0].id, runId);
   return { ...f, frames, send, run: start.runs[0] as Run };
 }

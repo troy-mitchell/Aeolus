@@ -465,8 +465,12 @@ dest.write_bytes(sys.stdin.buffer.read())
                              and (i["kind"] in ("question", "confirmation")
                                   or i.get("requiresResolution"))]
                 assert decisions == [notice], decisions
+                # The daemon can settle before the terminal sees the new
+                # notice. A previous "Confirm restore" in the transcript
+                # also contains the header. Wait for this decision's text.
+                preview = " ".join(notice["text"].split())[:16]
                 send(" n")
-                expect("Inbox", "Question" if workspace else "Confirm")
+                expect("Inbox", "Question" if workspace else "Confirm", preview)
                 send("k" * len(pending["inbox"]))
                 if exercise_ignore:
                     send("i")
@@ -662,6 +666,9 @@ def delegation_cards(home):
         "inputs": [],
         "subjects": [{"id": "s1", "title": "Device check", "adapter": "claude", "cwd": str(home)}],
         "runs": [
+            {"id": "older", "subject": "s1", "status": "completed", "started": now_ms - 1_500_000, "ended": now_ms - 500_000},
+            {"id": "past", "subject": "s1", "parent": "older", "status": "failed", "executor": "old-builder",
+             "started": now_ms - 1_450_000, "ended": now_ms - 550_000, "earlierVersion": True, "issue": "timeout"},
             {"id": "p1", "subject": "s1", "status": "completed", "started": now_ms - 120_000, "ended": now_ms - 10_000},
             {
                 "id": "c1", "subject": "s1", "parent": "p1", "status": "completed", "attempt": "a1",
@@ -677,6 +684,7 @@ def delegation_cards(home):
             },
         ],
         "entries": [
+            {"id": "old", "subject": "s1", "role": "You", "text": "Check earlier build", "run": "older", "at": now_ms - 1_500_000},
             {"id": "e1", "subject": "s1", "role": "You", "text": "Run device check", "run": "p1", "at": now_ms - 120_000},
             {"id": "e2", "subject": "s1", "role": "Delegated task", "kind": "assignment",
              "text": "task\n" * 30 + "ASSIGNMENT_MARKER", "run": "c1", "at": now_ms - 110_000},
@@ -789,6 +797,11 @@ def delegation_cards(home):
         send(" f")  # Close Activity panel
         send("\r")  # Enter toggles details -> exposes full report & inspection decision
         expect("REPORT_MARKER", "Last inspection: defer")
+        send("gg")
+        previous = expect("Check earlier build", "Executor old-builder",
+                          "Recorded by an earlier version", "15-minute limit no longer applies", "Run device check")
+        assert previous.index(b"Check earlier build") < previous.index(b"Executor old-builder")
+        assert previous.index(b"15-minute limit no longer applies") < previous.index(b"Run device check")
         send("\x03")
         assert ui.wait(timeout=4) == 0
     finally:

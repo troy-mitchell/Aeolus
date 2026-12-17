@@ -13,6 +13,7 @@ checks and version discovery. Keep scheduling in control.
   or owner writes. Commit conversions with their version markers. Never
   lower a marker to let a rejected binary write.
 - Commit the schema 8 guard only with an accepted explicit send mode. Test rollback, version refusal and pending snapshot identity in `tests/send-modes.test.ts`.
+- Keep the first start for turn history in the ownership transaction. Derive the display label from timestamps and stored run and attempt evidence. Never rewrite old runs for display.
 - Preserve existing behavior for missing optional settings. Validate
   malformed input separately. Check for data loss on whole-record updates.
 - Use process birth identity when distinguishing an existing worker from a reused PID.
@@ -25,7 +26,7 @@ checks and version discovery. Keep scheduling in control.
 
 ## Verification
 
-Run `node --test tests/core.test.ts tests/models.test.ts tests/version.test.ts tests/inbox.test.ts`.
+Run `node --test tests/core.test.ts tests/models.test.ts tests/version.test.ts tests/inbox.test.ts tests/architect-turns.test.ts`.
 Check upgrade, restart, invalid settings and operation outside Git. For
 storage changes, compare persistent state across a failed open and test
 rollback and retry. Include lifecycle tests when changing workspace identity.

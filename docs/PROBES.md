@@ -126,7 +126,9 @@ requires tmux. Rebuild the debug binary before running them.
   It drives Enter and Ctrl+E on a blocked Codex fixture, closes the
   terminal, then uses Ctrl+X in a second client. Check the exact three
   input frames recorded by the fixture and two completed project turns.
-  Its first project request includes a quoted directory and a review
+  In a separate history fixture, expand details and move to the top. Check
+  that the old executor and timeout notice precede the next request.
+  The console smoke test starts with a quoted directory and a review
   link. Check that one subject receives the complete request.
   A loopback New API site and a local command populate Usage. Check
   rounded amounts after currency conversion, subscription expiry,

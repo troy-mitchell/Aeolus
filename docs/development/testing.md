@@ -159,9 +159,17 @@ that the older writer refuses both pending and promoted state. Compare
 the database bytes and all rows. Keep preflight rejection and transaction
 rollback at schema 7. Run the PTY test with the rebuilt terminal.
 
-Check each pending reproduction separately, including ignored Rust cases
-with `cargo test --manifest-path tui/Cargo.toml -- --ignored`. Enable the
-corresponding regression when behavior ships. For client changes also run
+Exercise console dispatch before and after the worker publishes a question.
+Keep the notice address and any mute state. Assert zero rejected inputs.
+Use a disposable schema 7 copy to check the first successful start, a
+failed upgrade and a retry. Have an older writer record attempt activity
+and edit an unrelated run field. Reopen twice. Check that the boundary
+stays fixed, the activity excludes the matching run and an explicit
+limit survives. Compare the original entries and event cursor.
+
+Check `grouped_turns` in the Rust suite and navigate to a previous failure
+in the rebuilt terminal. Exercise narrow and wide readers, late reports,
+copy selection and timeout labels. For client changes also run
 [the isolated native probes](../PROBES.md#native-cli-compatibility). Verify
 receipt IDs, pending input, actual tool exit and the number of requests.
 

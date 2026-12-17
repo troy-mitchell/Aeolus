@@ -195,7 +195,13 @@ limit in milliseconds for every attempt. **Omitting it no longer applies a
 15-minute limit.** An explicit value, including `900000`, keeps its
 documented meaning and is never reinterpreted as idle time. When an
 explicit limit would end an attempt before a requested check, the check
-is still accepted and the card shows the conflict. The attempt retains its original `hardLimitMs` through configuration changes and restarts.
+is still accepted and the card shows the conflict. A child retains its
+original `supervision.hardLimitMs` across configuration changes and
+restarts. The parent records `timeoutMs` at each architect launch.
+For a [historical record](16-architect-turns.md#questions-and-history),
+only a stored timeout issue without an explicit limit warrants the note
+about the former default. A duration or error string cannot establish
+that cause.
 
 A direct architect attempt captures `architect.idleTimeout` at launch.
 The [quiet-step rule](16-architect-turns.md#a-quiet-step) uses the most
@@ -416,6 +422,7 @@ terminal never infers provenance from labels or text.
 | `delegation.yaml` `supervision` | New optional section | This release. Older releases reject the unknown field. | This release |
 | `config.json` `timeoutMs` omitted | Meaning change: no implicit limit | Any | Any |
 | Run and attempt JSON fields (`supervision`, `activity`, `interruption`, `interrupt`, `recoveries`) | Additive | v0.1.4 ignores them | v0.1.4 preserves unknown JSON fields on whole-record updates but does not honor them |
+| Turn history timestamp, attempt activity index and architect `timeoutMs` | Additive | Earlier schema 7 readers omit the history label | Earlier schema 7 writers preserve the timestamp and maintain the index |
 | Inbox `muted`, entry `kind` | Additive | v0.1.4 shows muted items normally | v0.1.4 |
 | Worker spec without `timeoutMs` | Additive | Same-release worker | Daemon |
 | Worker `reviewWorkspace` and receipt `reviewedWorkspace` | Additive | This release for interrupted continuation | Same-release worker and daemon |

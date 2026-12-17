@@ -31,6 +31,12 @@ the [delivery states](07-event-delivery.md#submit-commands) across a
 restart. See [downgrades](../guide/maintenance.md#database-versions-and-downgrades)
 and the [compatibility policy](../development/compatibility.md).
 
+The first successful open with [turn history](16-architect-turns.md#questions-and-history)
+records one Unix millisecond timestamp in `turn_history`. The ownership
+transaction also indexes the run ID of attempts with structured activity.
+These additions preserve the schema revision. Derive display labels on
+snapshot reads. Leave existing runs and the event cursor intact.
+
 A successful command receipt identifies an accepted action. Check the run
 and its inputs for execution and delivery outcomes. See the
 [local protocol](07-event-delivery.md) for retry semantics.

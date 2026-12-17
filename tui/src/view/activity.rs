@@ -4,8 +4,8 @@ use crate::{
     shell::App,
     theme::*,
     transcript::{
-        activity_detail_lines, architect_label, current_step, elapsed, executor_label, now_ms,
-        retry_line, state, supervision,
+        activity_detail_lines, architect_label, current_step, elapsed, executor_label,
+        history_label, now_ms, retry_line, state, supervision,
     },
 };
 use ratatui::{prelude::*, widgets::Paragraph};
@@ -59,6 +59,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         lines.push(Line::from(
             format!("  {}", architect_label(app, r)).fg(MUTED),
         ));
+        history_label(&mut lines, r, Some(inner.width));
         if let Some(step) = current_step(r, now) {
             lines.push(Line::from(format!("  {step}").fg(FG)));
         }
@@ -69,6 +70,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
             lines.push(Line::from(
                 format!("  ↳ {} · {}", executor_label(c), elapsed(c)).fg(MUTED),
             ));
+            history_label(&mut lines, c, Some(inner.width));
             if let Some(step) = current_step(c, now) {
                 lines.push(Line::from(format!("  {step}").fg(FG)));
             }
