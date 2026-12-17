@@ -99,9 +99,9 @@ unexpected actions and stops at the first mismatch. It never starts work.
 
 For a separately approved path check, run
 `pnpm test:fast --allow-live --paths MODEL_ID` with the exact approved
-endpoint model ID. Up to six sequential calls cover a pasted table,
-repeated stack frames, relative logs, a quoted filename with spaces,
-a named workspace and a different project alongside a log. The runner
+endpoint model ID. Up to six sequential calls cover a first request with
+a directory and review link, a pasted table, repeated stack frames,
+relative and quoted files, a named workspace and a project switch. The runner
 checks the proposed recipient, the validated directory and the exact
 request text. It stops before dispatch and ends on the first mismatch.
 
@@ -123,6 +123,8 @@ requires tmux. Rebuild the debug binary before running them.
   inactive controls, timeouts, and transport errors.
 - The terminal test drives the binary through a pseudoterminal. It checks
   native input, reconnects, draft restoration and clipboard output.
+  Its first project request includes a quoted directory and a review
+  link. Check that one subject receives the complete request.
   A loopback New API site and a local command populate Usage. Check
   rounded amounts after currency conversion, subscription expiry,
   used and unused unlimited items, account headers on scroll and refresh across a resize.

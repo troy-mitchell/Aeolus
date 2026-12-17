@@ -9,7 +9,10 @@ choose an available action or press Esc. Press `Space h` for help.
 
 Press `i` in the console and send a request with the project path.
 The [console](configuration.md#configure-the-main-console) routes the request
-to an existing subject or starts work with the configured architect.
+to a matching subject. If none fits and the directory is clear, it creates
+a subject and starts work with the configured architect. You can include
+a review link alongside the directory. The architect receives the link
+with the request.
 After dispatch, press Ctrl+K and Enter to open the latest linked subject.
 
 ```text

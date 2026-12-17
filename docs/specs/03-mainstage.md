@@ -79,8 +79,10 @@ conclusion in the console history does not erase the subject's context.
 An explicit status query leaves the current subject in focus and never
 replays its report. The full report remains available in the transcript.
 
-Pi copies the workspace from the user's words into `newTopic.cwd` for a
-new task or `cwd` for a follow-up that explicitly names a workspace. It can separate
+When the user names a project directory and no subject fits the work,
+Pi proposes `newTopic.cwd` in the same turn. The daemon creates a subject
+after validation. For a follow-up that explicitly names a workspace, Pi
+copies the directory into `cwd`. It can separate
 a path from adjacent prose without requiring spaces. The daemon checks
 literal evidence, conflicting paths, [workspace eligibility](09-workspaces.md)
 and the existing subject's bound directory. A missing directory for new
@@ -89,6 +91,12 @@ cannot select a project. For an explicit request to start another task in
 the same project, `newTopic.sameProjectAs` references an offered subject.
 The daemon uses its bound directory even if the conversation spans several
 projects. Ask for clarification when the reference is ambiguous.
+
+HTTP and HTTPS links travel with the original message. The console
+excludes them from local workspace matching and validation without
+visiting them. A link's path, query or fragment cannot supply a working
+directory or compete with one that the user named separately. Conflicting
+local directories still require clarification.
 
 Files, diagnostic output and quoted reports may mention paths outside
 the project. For an ordinary dispatch Pi can list up to 32 literal paths

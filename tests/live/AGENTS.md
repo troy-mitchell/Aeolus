@@ -44,7 +44,8 @@ a rejected recipient as a successful clarification. Stop at the first
 unexpected result and never merge the plan.
 
 The independent `--paths MODEL_ID` mode checks at most six fast turns.
-Seed a completed synthetic report locally. Verify the proposed target,
+Start with an empty ledger and a synthetic review link. Seed a completed
+report for the remaining cases. Verify the proposed target,
 the validated workspace and the exact compiled user request. Stop on the
 first mismatch. Never read referenced files or execute the proposal.
 
