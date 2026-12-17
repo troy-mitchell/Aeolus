@@ -99,6 +99,10 @@ Keep ambiguous delivery explicit. A process exit alone cannot identify which
 of several outstanding commands it completed. Check [recovery](01-runtime-and-control.md#recovery)
 and [protocol tests](../PROBES.md) before enabling live input.
 
+The [architect turn contract](16-architect-turns.md) covers tool evidence,
+interrupt capability and correlation of follow-up receipts. Verify changes
+with the [native probes](../PROBES.md#native-cli-compatibility).
+
 ## Claude Code
 
 The built-in `claude` adapter uses print mode, verbose stream JSON input and
