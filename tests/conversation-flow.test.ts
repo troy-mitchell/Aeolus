@@ -153,3 +153,27 @@ test("listed choices cannot be repurposed as a discussion", async (t) => {
   assert.throws(() => f.answer(item, { text: "Yes", mode: "supplement" }));
   assert.equal(f.db.run(r.id).status, "waiting");
 });
+
+test("an explicit answer proposal preserves supplement mode through the preview", async (t) => {
+  let questionId = "";
+  const f = consoleFixture(t, (_, exchangeId) =>
+    questionId
+      ? call("answer_question", { exchangeId, questionId })
+      : call("dispatch_to_subject", {
+          exchangeId,
+          newTopic: { title: "Library", cwd: project },
+        }),
+  );
+  const first = await f.ask("Inspect " + project);
+  const r = f.db.run(first.run!);
+  r.questionId = questionId = crypto.randomUUID();
+  r.question = "Enable tracing?";
+  finish(f.db, r, "waiting", r.question);
+  const x = await f.ask("There are extra logs");
+  assert.equal(x.kind, "confirm");
+  const item = f.db.snapshot().inbox.find((i) => i.source === x.id)!;
+  assert("replyOptions" in item);
+  f.answer(item, { mode: "supplement", decision: "approve" });
+  assert.equal(f.db.run(r.id).discussion, "supplement");
+  assert.equal(f.db.run(r.id).answer, "There are extra logs");
+});

@@ -55,7 +55,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  state("started")
  log({type:"assistant",message:{content:[{type:"tool_use",name:"read",id:"read-"+uuid}],usage:{input_tokens:20}}})
  log({type:"user",message:{content:[{type:"tool_result",tool_use_id:"read-"+uuid}]}})
- if(input==="limited"||input==="network"||input.includes("double-limit")||input==="denied"){
+ if(input==="limited"||input==="network"||input.includes("double-limit")||input==="denied"||input.endsWith("\nquota-discussion")){
  if(input!=="network")log({type:"rate_limit_event",rate_limit_info:{status:"rejected",errorCode:"credits_required"}})
  log({type:"result",is_error:true,uuid,result:"usage limit reached",user_message_uuids:[uuid]})
  state("completed")
@@ -64,6 +64,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  let result="ok "+input
  if(input.includes("long-report"))result=JSON.stringify({report:"Full review "+"x".repeat(5000)+" end of review",summary:"Two fixes recommended."})
  if(input==="select")result=JSON.stringify({question:"Which targets?",choices:["Library","Terminal","Worker"],multiple:true})
+ if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask
  if(["develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input}

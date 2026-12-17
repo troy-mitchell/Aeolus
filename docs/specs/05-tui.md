@@ -95,9 +95,17 @@ only when no platform or model has a block, trial or scheduled retry.
 ## Interaction
 
 Use [the question dialog](../guide/terminal.md#answer-a-question) for
-choices and confirmations. Enter alone must not select a default. Page by the visible body height with one line of overlap and require the last page before sending a selection. Bind the displayed item by identity across
-refreshes. A dismissed dialog preserves its question. A custom text
-answer uses the ordinary draft, preserving its original recipient.
+choices and confirmations. Enter alone must not select a default. Page
+by the visible body height with one line of overlap and require the last
+page before sending a selection. Bind the displayed item by identity
+across refreshes. A dismissed dialog preserves its question. A custom
+text answer uses the ordinary draft, preserving its original recipient.
+
+Offer `?` and `+` only when the notice advertises `replyOptions`.
+Keep the mode with the draft even while replacing its entire text.
+Show the mode in the editor or confirmation heading. On a preview
+require a separate `Y` after mode selection. Revalidate the address
+on send and keep a stale draft for review.
 
 Show separate decision and unread counts. Group subjects by `Needs you`,
 `Running` and `Idle`. Count distinct subjects in each group. A muted

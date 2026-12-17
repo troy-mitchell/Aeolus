@@ -709,3 +709,17 @@ test("Agy worker delivers only the correction across daemon restart", async (t) 
     ["hold", "correct"],
   );
 });
+
+test("Agy cannot settle a refused original while an outstanding steer may have run", () => {
+  const c = client();
+  c.result(init);
+  c.result(opened);
+  c.cli.input("extra", "more");
+  c.read({ jsonrpc: "1.0", id: "prompt:0", result: end });
+  assert.deepEqual(c.receipts(), []);
+  c.read({ id: "prompt:0", error: { code: -32602 } });
+  assert.deepEqual(c.receipts(), [
+    ["first", "unknown"],
+    ["extra", "unknown"],
+  ]);
+});

@@ -162,3 +162,31 @@ test("a single enabled architect never probes or transfers to a disabled replace
   assert.equal(snap.subjects[0].adapter, "claude");
   assert(!existsSync(dir + "/unexpected"));
 });
+
+test("a consumed clarification survives handoff without deciding or replaying the answer", async (t) => {
+  const { api, create, done, cwd, restart } = await start(t);
+  const { runId } = await create("ask");
+  const first = await done(runId, "waiting");
+  const path = "runs/" + runId + "/answer";
+  const questionId = first.runs[0].questionId;
+  await api(path, { text: "quota-discussion", mode: "clarify", questionId });
+  const waiting = await done(runId, "waiting");
+  assert.equal(waiting.subjects[0].adapter, "codex");
+  assert.notEqual(waiting.runs[0].questionId, questionId);
+  assert.equal(waiting.runs[0].question, "which?");
+  const input = readFileSync(cwd + "/codex-inputs", "utf8");
+  assert.match(input, /Continue the interrupted discussion/);
+  assert.match(input, /not a decision or approval/);
+  assert.equal(input.split("quota-discussion").length, 2);
+  assert.equal(
+    waiting.entries.filter(
+      (e: any) => e.role === "You" && e.text === "quota-discussion",
+    ).length,
+    1,
+  );
+  await restart();
+  await assert.rejects(api(path, { questionId, text: "stale" }));
+  await api(path, { questionId: waiting.runs[0].questionId, text: "Proceed" });
+  await done(runId);
+  assert.equal(calls(cwd).length, 2);
+});

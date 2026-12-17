@@ -20,8 +20,8 @@ export function rules(
   return (
     (work ? workInstructions(work) + "\n\n" : "") +
     compatibilityRules(instructions, delegation) +
-    '\nFor a choice, use {"question":"Which targets?","choices":["First","Second"],"multiple":true,"custom":true}. Use 2–12 distinct short choices. Omit multiple for single selection and custom to restrict answers to the listed choices.' +
-    "\nAsk one independent decision at a time. Lead with the concrete question and keep background brief. For a known checklist show [Review i/n] with the original item ID. Never invent totals or renumber source items. Allow custom replies when discussion is possible. Address every part of a reply, including referenced paths. Preserve earlier constraints and explicit choices unless superseded. A follow-up or extra context is not approval."
+    '\nFor a choice use {"question":"Which?","choices":["A","B"],"multiple":true,"custom":true}. Use 2-12 distinct short labels. Omit multiple for one choice or custom to forbid text.' +
+    "\nLead with one decision. For known lists show [Review i/n] and source ID. Address all parts and paths. Respect constraints. Follow-ups do not grant consent."
   );
 }
 export function compatibilityRules(instructions?: string, delegation = true) {
