@@ -1,4 +1,4 @@
-import type { Config } from "../../core/config.ts";
+import { architectModel, type Config } from "../../core/config.ts";
 import { pause, verify } from "./wait.ts";
 import { Architects } from "../architects/index.ts";
 import type { Store, Subject, Run } from "../../core/db.ts";
@@ -150,12 +150,7 @@ export class Handoffs {
             kind: "workspace",
             text: "Git HEAD " + head + ". Verify local edits separately.",
           });
-        select(
-          db,
-          s,
-          to,
-          to === cfg.architect.adapter ? (cfg.architect.model ?? null) : null,
-        );
+        select(db, s, to, architectModel(cfg, to) ?? null);
         const reason = blocked || r.handoffPending ? "quota" : "priority";
         r.handoff = {
           from,

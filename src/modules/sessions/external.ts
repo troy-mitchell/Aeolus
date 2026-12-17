@@ -4,7 +4,13 @@ import {
   type SessionOption,
   type VisibleMessage,
 } from "../../contracts/session.ts";
-import { id, workspace, overlaps, type Config } from "../../core/config.ts";
+import {
+  architectModel,
+  id,
+  workspace,
+  overlaps,
+  type Config,
+} from "../../core/config.ts";
 import type { Binding, Store, Subject } from "../../core/db.ts";
 import type { Architects } from "../architects/index.ts";
 import { advance } from "./bindings.ts";
@@ -195,10 +201,7 @@ export function attach(
     session: c.id,
     profile: c.profile,
     firstResume: true,
-    model:
-      c.adapter === cfg.architect.adapter
-        ? (cfg.architect.model ?? null)
-        : null,
+    model: architectModel(cfg, c.adapter) ?? null,
     resume: true,
     generation: id(),
     through: 0,

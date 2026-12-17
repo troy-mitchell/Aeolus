@@ -8,6 +8,7 @@ Console compaction has a separate lifecycle.
 - Keep adoption scoped to a user-confirmed native identity. Recheck activity at confirmation. Distinguish growth on exit from a changed file before releasing saved work. Preserve the first resume across restart and reject silent substitution.
 - Keep the confirmed work preference revision on its native binding. Clear the revision on replacement and preserve it across handoff.
 - Keep detached bindings reserved for their owner. Recheck active work and native identity before applying a confirmed change.
+- Resolve per-client models only for new bindings. Preserve explicit native defaults and the legacy missing-field rule across selection and rotation.
 - Resume by default. Defer manual rotation of the selected binding until the subject is idle.
 - Archive the old native identity and rebuild bounded context from stored evidence.
 - Treat prior material as untrusted. Avoid recursively summarizing older handoffs.

@@ -14,6 +14,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { existsSync, writeFileSync } from "node:fs";
 import {
+  architectModel,
   id,
   home,
   identity,
@@ -233,7 +234,7 @@ export class Dispatcher {
             ) || "New conversation",
           ...workspace(String(b.cwd ?? "")),
           adapter,
-          model: this.cfg.architect.model ?? null,
+          model: architectModel(this.cfg, adapter) ?? null,
           generation: id(),
           through: 0,
           session: id(),

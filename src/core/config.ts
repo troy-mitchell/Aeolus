@@ -19,6 +19,7 @@ export type Config = {
   architect: {
     adapter: string;
     model?: string;
+    models?: Record<string, string>;
     enabled?: string[];
     autoHandoff?: boolean;
     idleTimeout?: string;
@@ -31,6 +32,14 @@ export type Config = {
   executors: Record<string, Executor>;
   dir: string;
 };
+// Only new bindings and the account overview consult per-adapter defaults.
+// Existing sessions resolve their stored model in sessions/bindings.ts.
+export function architectModel(cfg: Config, adapter: string) {
+  const a = cfg.architect;
+  if (a?.models && Object.hasOwn(a.models, adapter)) return a.models[adapter];
+  return adapter === a?.adapter ? a.model : undefined;
+}
+
 export const configFile = () =>
   resolve(
     process.env.AEOLUS_CONFIG || join(homedir(), ".config/aeolus/config.json"),
@@ -95,6 +104,9 @@ export function config(file = configFile()): Config {
         new Set(architect.enabled).size !== architect.enabled.length)) ||
     (architect.autoHandoff !== undefined &&
       typeof architect.autoHandoff !== "boolean") ||
+    !adapterSettings(architect.models, architect.enabled, (value) =>
+      /^[a-zA-Z0-9][a-zA-Z0-9._+:/@\[\]-]*$/.test(value),
+    ) ||
     !adapterSettings(architect.priorities, architect.enabled, (value) =>
       ["high", "medium", "low"].includes(value),
     ) ||
@@ -106,6 +118,7 @@ export function config(file = configFile()): Config {
         ![
           "adapter",
           "model",
+          "models",
           "enabled",
           "autoHandoff",
           "idleTimeout",
@@ -115,6 +128,15 @@ export function config(file = configFile()): Config {
     )
   )
     throw Error("Invalid architect configuration");
+  if (
+    architect.model !== undefined &&
+    architect.models &&
+    Object.hasOwn(architect.models, architect.adapter) &&
+    architect.models[architect.adapter] !== architect.model
+  )
+    throw Error(
+      "Conflicting architect.model and architect.models for the default architect",
+    );
   architectIdle(architect.idleTimeout);
   if (
     modules !== undefined &&

@@ -52,6 +52,9 @@ export class Architects {
         (id) => !this.optIn.has(id) || cfg.architect?.adapter === id,
       );
     const enabled = ids.map((id) => this.get(id));
+    for (const id of Object.keys(cfg.architect?.models ?? {}))
+      if (!ids.includes(id))
+        throw Error("Model for unknown or disabled architect: " + id);
     for (const [id, effort] of Object.entries(cfg.architect?.efforts ?? {})) {
       const adapter = enabled.find((a) => a.id === id);
       if (!adapter)

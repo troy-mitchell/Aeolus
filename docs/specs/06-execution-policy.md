@@ -123,9 +123,13 @@ off from one minute to fifteen minutes. Explicit refresh remains available.
 
 An adapter can report independent model groups in one account sample.
 Store their blocks and retry times together in the existing quota row.
-Check the model of the active or parked binding before transfer. Use
-the configured model only for a new binding on its default adapter or
-for a matching legacy binding without a model field.
+At creation, confirmed adoption and first transfer, resolve the receiving
+adapter's `architect.models` entry. Only the default adapter falls back
+to `architect.model`. Store an absent choice as `null` for native defaults.
+Use this same resolution for the account overview and unbound candidates.
+For active and parked bindings, including inspection and rotation, keep
+the stored choice. A missing field follows only the legacy default-adapter
+rule. Preserve the first confirmed native resume before any transfer.
 
 With handoff enabled, check a due Antigravity pool before an idle launch.
 Gemini and Claude/GPT use separate five-hour and weekly limits. Any zero

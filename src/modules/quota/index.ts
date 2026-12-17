@@ -1,5 +1,5 @@
 import type { Store } from "../../core/db.ts";
-import type { Config } from "../../core/config.ts";
+import { architectModel, type Config } from "../../core/config.ts";
 import { Architects } from "../architects/index.ts";
 import { forGroup, unknown, type Quota } from "../../contracts/quota.ts";
 export type { Quota } from "../../contracts/quota.ts";
@@ -196,12 +196,7 @@ export class Quotas {
     return Object.fromEntries(
       adapters.map(({ id, quotaGroup }) => [
         id,
-        this.current(
-          id,
-          quotaGroup?.(
-            id === cfg.architect.adapter ? cfg.architect.model : undefined,
-          ),
-        ),
+        this.current(id, quotaGroup?.(architectModel(cfg, id))),
       ]),
     );
   }

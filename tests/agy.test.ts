@@ -543,3 +543,52 @@ test("the last visible Agy message survives tool updates and out-of-order steer 
     ),
   );
 });
+
+test("Carbon High requires an advertised model and confirmed high effort before prompting", () => {
+  const carbon = "gemini-4-carbon-high";
+  const spec = { model: carbon, effort: "high" };
+  assert.throws(() => client({ ...spec, effort: "low" }), /conflicts/);
+  for (const reason of [
+    "unavailable",
+    "mismatch",
+    "effort",
+    "missing",
+    "accepted",
+  ]) {
+    const c = client(spec);
+    c.result(init);
+    c.result(
+      reason === "unavailable"
+        ? opened
+        : { sessionId, models: { availableModels: [{ modelId: carbon }] } },
+    );
+    if (reason !== "unavailable") {
+      assert.deepEqual(c.sent.at(-1).params, { sessionId, modelId: carbon });
+      c.result({ modelId: reason === "mismatch" ? model : carbon });
+      if (reason !== "mismatch") {
+        assert.deepEqual(c.sent.at(-1).params, {
+          sessionId,
+          configId: "thought_level",
+          value: "high",
+        });
+        c.result({
+          configOptions:
+            reason === "missing"
+              ? []
+              : [
+                  {
+                    id: "thought_level",
+                    currentValue: reason === "effort" ? "medium" : "high",
+                  },
+                ],
+        });
+      }
+    }
+    assert.equal(
+      c.sent.filter((e) => e.method === "session/prompt").length,
+      reason === "accepted" ? 1 : 0,
+    );
+    if (reason !== "accepted")
+      assert.deepEqual(c.receipts(), [["first", "rejected"]]);
+  }
+});

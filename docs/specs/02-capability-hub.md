@@ -55,7 +55,8 @@ Antigravity accepts stdio entries only.
 | `architect.autoHandoff` | `false` | Allow [quota and priority transfers](06-execution-policy.md#quota-handoff) |
 | `architect.priorities` | `medium` | Map enabled IDs to `high`, `medium` or `low` |
 | `architect.efforts` | Omitted | Map enabled IDs to [native reasoning levels](../guide/configuration.md#architect-reasoning-effort) for project turns |
-| `architect.model` | Omitted | Optional model argument passed to the native CLI |
+| `architect.model` | Omitted | Model for the default architect only |
+| `architect.models` | Omitted | Model IDs keyed by enabled architect ID |
 | `modules.mainstage.enabled` | `true` | Start the console and model service |
 | `modules.quota.enabled` | `true` | Collect architect usage and permit architect quota checks |
 | `modules.delegation.enabled` | `true` | Generate assignment rules, run configured executor checks and start delegated work |
@@ -74,6 +75,12 @@ window are independent.
 The optional `provider` field defaults to `openai-compatible`. The
 [native clients](10-model-providers.md#native-provider-requirements) use
 a full model identifier and reject endpoint and API credential fields.
+
+An architect model map cannot enable a disabled adapter. Validate its keys
+against the effective adapter list and reject conflicting default pins.
+Values start with an ASCII letter or digit and can also contain
+`._+:/@[]-` after it. Apply [binding rules](06-execution-policy.md#quota-handoff)
+independently of the console model settings.
 
 Each endpoint role takes a `model` identifier and `baseUrl`. The supported
 API is `openai-completions`. Use an endpoint compatible with Chat Completions

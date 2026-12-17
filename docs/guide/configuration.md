@@ -19,7 +19,8 @@ console preferences from shared project instructions, skills and MCP servers.
 Aeolus defaults to Claude Code (`claude`). To use Codex CLI instead, set
 `"architect": { "adapter": "codex" }` in `~/.config/aeolus/config.json`.
 Sign in to the selected CLI and restart the daemon if it is running.
-The optional `architect.model` overrides the native model.
+The optional `architect.model` sets the model for the default architect.
+Use [per-architect models](#per-architect-models) to pin other clients.
 
 An open architect tool with no activity for ten minutes raises one
 [inbox review](terminal.md#diagnose-a-delay). Set `architect.idleTimeout`
@@ -65,6 +66,36 @@ model use the override only when their adapter matches the default.
 Codex and Antigravity resume the same native conversation for follow-ups. During an active turn,
 additional messages steer that turn. Check the receipt before resending
 a message that arrived during startup or completion.
+
+### Per-architect models
+
+Use `architect.models` to select a model for any enabled architect. This
+example keeps Claude Code as the entry point and leaves both Claude Code
+and Codex on their native defaults. Only a new Antigravity binding uses
+the named model. Replace it with an ID listed by your client.
+
+```json
+{
+  "architect": {
+    "adapter": "claude",
+    "enabled": ["claude", "codex", "agy"],
+    "models": { "agy": "gemini-4-carbon-high" },
+    "efforts": { "agy": "high" }
+  }
+}
+```
+
+A model pin never enables a client or changes [handoff priority](#automatic-quota-handoff).
+The top-level `models` section still configures console inference. For the
+default adapter, omit `architect.model` or make it agree with the map.
+Other adapters without a pin use their native default.
+
+Aeolus records the choice at project creation, confirmed adoption or first
+transfer to a client. Existing and parked bindings retain that choice,
+including a native default, across restarts and rotations. Older records
+without a model field keep the original `architect.model` rule and ignore
+the map. See [downgrade steps](maintenance.md#revert-per-architect-models)
+before switching to an older checkout.
 
 ### Antigravity CLI
 

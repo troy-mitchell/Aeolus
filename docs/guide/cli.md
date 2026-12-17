@@ -124,7 +124,9 @@ windows. A percentage in the terminal is the amount left. The JSON
 `usedPercent` measures consumption. Unused windows can omit the reset time.
 
 The top-level `agy.state` and `agy.windows` describe the configured
-model's group. Without a model pin, the state requires agreement between
+model's group. The [per-adapter pin](configuration.md#per-architect-models)
+applies even when another client is the default. Project transfers check
+the model stored on the current or parked session. Without a model pin, the state requires agreement between
 groups and the windows stay on each group. A missing CLI, failed login or
 unsupported account can yield `unknown`. The separate `claude` entry
 measures Claude Code. An Antigravity Claude model uses the Claude/GPT
