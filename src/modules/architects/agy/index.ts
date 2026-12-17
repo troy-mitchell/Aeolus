@@ -7,5 +7,6 @@ export default {
   ...agy,
   profile,
   quotaGroup,
+  concurrentQuota: true,
   readQuota: (cfg, signal) => readAgy(cfg, undefined, signal),
 } satisfies ArchitectModule;

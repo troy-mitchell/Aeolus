@@ -5,5 +5,6 @@ import { readClaude } from "./quota.ts";
 export default {
   ...claude,
   sessions,
+  concurrentQuota: true,
   readQuota: (cfg, signal) => readClaude(cfg, undefined, signal),
 } satisfies ArchitectModule;

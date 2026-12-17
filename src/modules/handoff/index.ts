@@ -47,16 +47,16 @@ export class Handoffs {
   ) {
     let pending = this.checks.get(r.id);
     if (pending?.has(adapter)) return true;
-    if (!quotas.due(adapter, group)) return false;
+    if (!quotas.due(adapter, group, true)) return false;
     if (!pending) {
       pending = new Set();
       this.checks.set(r.id, pending);
     }
     pending.add(adapter);
     void quotas
-      .refresh(cfg, adapter)
+      .refresh(cfg, adapter, false, { group })
       .catch(() => {
-        if (!quotas.due(adapter, group)) return;
+        if (!quotas.due(adapter, group, true)) return;
         quotas.record(adapter, {
           state: "unknown",
           checkedAt: Date.now(),
@@ -75,8 +75,9 @@ export class Handoffs {
       enabled.some((name) => {
         const group = this.group(db, cfg, s, name);
         return (
-          quotas.current(name, group).state === "available" ||
-          quotas.due(name, group)
+          (quotas.current(name, group).state === "available" &&
+            !quotas.blocked(name, group)) ||
+          quotas.due(name, group, true)
         );
       }) ||
       (r.quotaWait?.checkAt !== undefined && r.quotaWait.checkAt <= Date.now())
@@ -112,29 +113,43 @@ export class Handoffs {
     const group = (name: string) => this.group(db, cfg, s, name);
     const blocked = quotas.blocked(from, group(from));
     const candidates = order(cfg, enabled, from);
+    // A confirmed receiver can proceed without waiting for an unknown
+    // higher-ranked account. Never probe a busy client just to promote it.
+    const confirmed = candidates.some(
+      (name) =>
+        quotas.current(name, group(name)).state === "available" &&
+        !quotas.blocked(name, group(name)),
+    );
+    const direct =
+      !blocked &&
+      !r.handoffPending &&
+      !r.quotaWait &&
+      !this.catalog.get(from).quotaGroup;
     for (const to of candidates) {
       const family = group(to);
       // A grouped account can lack native per-turn limit events. Check the
       // bound model before its next idle launch when handoff is enabled.
       if (
         to === from &&
+        !confirmed &&
         this.catalog.get(to).quotaGroup &&
         this.checking(cfg, quotas, r, to, family)
       )
         return false;
       const state = quotas.current(to, family).state;
-      if (
-        to === from &&
-        !blocked &&
-        ((!r.handoffPending && !r.quotaWait) || state === "available")
-      ) {
+      if (to === from && !blocked && (direct || state === "available")) {
         this.checks.delete(r.id);
         if (!verify(db, s, r)) return false;
         r.handoffPending = undefined;
         return true;
       }
       if (state !== "available" || quotas.blocked(to, family)) {
-        if (this.checking(cfg, quotas, r, to, family)) return false;
+        if (
+          !confirmed &&
+          (!direct || quotas.due(to, family)) &&
+          this.checking(cfg, quotas, r, to, family)
+        )
+          return false;
         continue;
       }
       this.checks.delete(r.id);
@@ -184,6 +199,7 @@ export class Handoffs {
     }
     this.checks.delete(r.id);
     if (
+      (!r.attempt && !r.handoffPending) ||
       r.quotaWait ||
       enabled.every((name) => quotas.blocked(name, group(name)))
     ) {

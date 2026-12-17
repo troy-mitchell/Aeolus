@@ -121,6 +121,16 @@ adapter. Expiration changes availability to unknown. Only strictly newer,
 confirmed availability clears a block. Repeated unavailable lookups back
 off from one minute to fifteen minutes. Explicit refresh remains available.
 
+Only handoff can request a read from a busy adapter with an independent
+quota channel. Share one lookup per adapter with a 16-second outer limit.
+Keep partial usage by account and group on its own observation clock.
+It cannot renew availability, count as a failed read or remove a block.
+Reject superseded results. Ignore legacy partial-report failure counts
+once when a busy candidate needs confirmation. A confirmed alternative
+takes precedence over waiting. Without one, unresolved preflight can
+enter a durable wait before the first attempt. This does not authorize
+replay after ambiguous delivery.
+
 An adapter can report independent model groups in one account sample.
 Store their blocks and retry times together in the existing quota row.
 At creation, confirmed adoption and first transfer, resolve the receiving

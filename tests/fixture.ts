@@ -184,7 +184,7 @@ export async function setup(
             id,
             title: text,
             cwd,
-            key: dir + "/project",
+            key: cwd,
             adapter,
             session: crypto.randomUUID(),
             turns: 0,

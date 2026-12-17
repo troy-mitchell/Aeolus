@@ -365,6 +365,12 @@ pub fn state(r: &Value) -> &'static str {
         Some("waiting") => "Waiting",
         Some("waiting_quota") if r["quotaWait"]["selector"] == "pending" => "Selecting executor",
         Some("waiting_quota") if r["parent"].is_string() => "Waiting for executor",
+        Some("waiting_quota") if r["quotaWait"]["availability"] == "setup" => {
+            "Check architect sign-in and configuration"
+        }
+        Some("waiting_quota") if r["quotaWait"]["availability"] == "unknown" => {
+            "Waiting for architect availability"
+        }
         Some("waiting_quota") => "Waiting for quota",
         Some("completed") => "Completed",
         Some("failed") => "Failed",

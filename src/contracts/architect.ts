@@ -120,5 +120,7 @@ export interface ArchitectModule extends ArchitectAdapter {
   profile?: SessionAccess["profile"];
   // Select one model family from a shared account query for this binding.
   quotaGroup?(model?: string): string | undefined;
+  // True only for an independent control query safe beside a live turn.
+  concurrentQuota?: true;
   readQuota(cfg: Config, signal: AbortSignal): Promise<Quota>;
 }

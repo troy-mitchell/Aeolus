@@ -34,7 +34,9 @@ cache. A manual refresh queries accounts and never forces a health probe.
 
 A `waiting_quota` run includes `quotaWait.since` and an optional
 `quotaWait.checkAt` in Unix milliseconds. A scheduled check cannot establish
-availability. On a delegated child, `quotaWait.selector` can be `pending`
+availability. An optional `quotaWait.availability` distinguishes `unknown`
+(preflight confirmation pending) and `setup` (check client setup) from
+ordinary exhaustion. Older snapshots may omit this hint. On a delegated child, `quotaWait.selector` can be `pending`
 while a program runs or `paused` until a requested retry. The child's
 `executorTarget` and `executorDecision` describe the admitted choice.
 See [executor routing](14-executor-routing.md). The UI event cursor is

@@ -1,6 +1,13 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  existsSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { setup } from "./fixture.ts";
 import type { Config } from "../src/core/config.ts";
 
@@ -377,3 +384,131 @@ test("stopping quota cancels native probes before they can update a closed store
     process.env.PATH = path;
   }
 });
+
+test("window reports retain but never extend an explicit decision or count as failed queries", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas(() => true);
+  const start = now;
+  q.record("codex", codexQuota({ ordinaryUsageAllowed: true }));
+  for (const age of [1, 15000, 30000, 59999, 60001, 120000]) {
+    now = start + age;
+    q.observe(
+      "codex",
+      codexQuota({
+        rateLimits: { primary: { usedPercent: 42, windowDurationMins: 300 } },
+      }),
+    );
+    const value = q.current("codex");
+    assert.equal(value.state, age < 60000 ? "available" : "unknown");
+    assert.equal(value.checkedAt, start);
+    assert.equal(value.windows[0].usedPercent, 42);
+    assert.equal(q.retryAt("codex"), start + 60000);
+  }
+});
+
+for (const fresh of [true, false])
+  test(
+    "two projects share " +
+      (fresh ? "fresh evidence without probing" : "one on-demand read") +
+      " while another architect only reports usage",
+    async (t) => {
+      const f = await setup({
+        architect: {
+          adapter: "claude",
+          enabled: ["claude", "codex"],
+          autoHandoff: true,
+        },
+        timeoutMs: 30000,
+      });
+      const { api, follow, until, dir } = f;
+      const state = dir + "/state/";
+      const requests = () =>
+        existsSync(state + "reads")
+          ? readFileSync(state + "reads", "utf8").length
+          : 0;
+      writeFileSync(
+        dir + "/claude",
+        readFileSync(dir + "/claude", "utf8").replace(
+          "utilization:13",
+          "utilization:100",
+        ),
+      );
+      const stub = readFileSync("tests/fixtures/codex.cjs", "utf8")
+        .replace(
+          'if (method === "account/rateLimits/read")',
+          [
+            'if(method==="account/rateLimits/read"){',
+            'fs.appendFileSync("reads","x");',
+            'if(!fs.existsSync("release")){const timer=setInterval(()=>{if(fs.existsSync("release")){clearInterval(timer);reply({ordinaryUsageAllowed:true})}},10);return}',
+            "}",
+            'if (method === "account/rateLimits/read")',
+          ].join("\n"),
+        )
+        .replace(
+          'if (params.input[0].text === "slow")',
+          'if(prompt==="slow")log({method:"account/rateLimits/updated",params:{rateLimits:{primary:{usedPercent:37,windowDurationMins:300}}}}); if(prompt==="slow")',
+        );
+      writeFileSync(dir + "/codex", "#!/usr/bin/env node\n" + stub, {
+        mode: 0o700,
+      });
+      if (fresh) {
+        writeFileSync(state + "release", "");
+        assert.equal((await api("quota")).codex.state, "available");
+      }
+      const a = await follow("slow", "codex");
+      t.after(async () => {
+        try {
+          if ((await api()).runs[0].status === "running") {
+            await api("runs/" + a.runId + "/cancel", {});
+            await until((s) => s.runs[0].status === "cancelled");
+          }
+        } finally {
+          await f.close();
+        }
+      });
+      const initial = await until(
+        (s) => s.runs[0]?.progress === "commandExecution",
+      );
+      const snap = await api("quota");
+      assert.equal(snap.claude.state, "exhausted");
+      assert.equal(snap.codex.windows[0].usedPercent, 37);
+      assert.equal(snap.codex.state, fresh ? "available" : "unknown");
+      assert.equal(requests(), fresh ? 1 : 0);
+      const paths = ["next", "parallel"].map((name) => dir + "/" + name);
+      for (const path of paths) mkdirSync(path);
+      const tasks = await Promise.all(
+        paths.map((path) => follow("check", "claude", path)),
+      );
+      if (!fresh) {
+        const blocked = await until(
+          (s) =>
+            requests() > 0 || s.runs.some((r: any) => r.status === "failed"),
+        );
+        assert.equal(requests(), 1, blocked.runs.at(-1)?.result);
+        assert.equal((await api("quota?poll=1")).codex.state, "unknown");
+        writeFileSync(state + "release", "");
+      }
+      const final = await until((s) =>
+        s.runs.slice(1).every((r: any) => r.status === "completed"),
+      );
+      assert.equal(requests(), 1);
+      assert.equal(final.runs[0].attempt, initial.runs[0].attempt);
+      assert.equal(final.runs[0].status, "running");
+      for (const [i, path] of paths.entries()) {
+        assert.equal(
+          final.runs.find((r: any) => r.id === tasks[i].runId).handoff.to,
+          "codex",
+        );
+        assert.equal(
+          readFileSync(path + "/codex-inputs", "utf8")
+            .trim()
+            .split("\n").length,
+          1,
+        );
+        assert(!existsSync(path + "/calls"));
+      }
+      await api("runs/" + a.runId + "/cancel", {});
+      await until((s) => s.runs[0].status === "cancelled");
+    },
+  );

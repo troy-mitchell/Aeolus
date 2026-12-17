@@ -335,6 +335,8 @@ clipboard behavior, or the [CLI guide](cli.md) for scripted operations.
 While a subject shows `Waiting for quota`, open it and press Enter for
 the next scheduled check. Press `X` to cancel the wait. Aeolus keeps
 drafts unsent until the [wait ends](configuration.md#when-all-architects-are-exhausted).
+Waiting for availability means a transfer still needs confirmation.
+Check the next retry time and any sign-in or setup warning.
 
 For a delegated task, `Selecting executor` means a local program is
 choosing a target. `Waiting for executor` means the program requested a

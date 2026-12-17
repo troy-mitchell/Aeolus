@@ -8,7 +8,7 @@ subject and run identity while changing the native session.
 - Recheck cancellation and workspace ownership after asynchronous quota reads.
 - Retain each native binding and its own delivery cursor. Apply the receiver's model settings and preserve questions, answers and review evidence once.
 - Rank at launch boundaries only. Require newer confirmed evidence after each exhaustion. Preserve equal-priority incumbents.
-- Persist a wait only after every eligible architect has a confirmed block. Treat reset times as a reason to check again.
+- Persist a wait for confirmed blocks or unresolved preflight availability. Never replay uncertain work. Treat reset times as a reason to check again.
 - On wake, recheck the workspace and the active run. A late quota lookup must never launch cancelled work.
 
 ## Verification

@@ -1,6 +1,11 @@
 import { probe } from "../probe.ts";
 import type { Config } from "../../../core/config.ts";
-import { unknown, window, type Quota } from "../../../contracts/quota.ts";
+import {
+  accountScope,
+  unknown,
+  window,
+  type Quota,
+} from "../../../contracts/quota.ts";
 import { initialize, initialized } from "./protocol.ts";
 export function readCodex(cfg: Config, timeout = 3000, signal?: AbortSignal) {
   let ready = false;
@@ -12,6 +17,11 @@ export function readCodex(cfg: Config, timeout = 3000, signal?: AbortSignal) {
     initialize(),
     (e) => {
       if (e?.method) return;
+      if (
+        e?.id === (ready ? "quota" : "init") &&
+        [401, 403, -32601, -32602].includes(e.error?.code)
+      )
+        return { ...unknown(), setupRequired: true };
       if (!ready && e?.id === "init") {
         if (!e.result) return unknown();
         ready = true;
@@ -44,6 +54,7 @@ export function codexQuota(data: any): Quota {
       "workspace_member_usage_limit_reached",
     ].includes(bucket?.rateLimitReachedType);
   return {
+    ...(data?.accountId ? { accountScope: accountScope(data.accountId) } : {}),
     state: blocked ? "exhausted" : allowed === true ? "available" : "unknown",
     checkedAt: Date.now(),
     windows,

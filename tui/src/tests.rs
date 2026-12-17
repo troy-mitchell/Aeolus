@@ -1978,6 +1978,17 @@ fn quota_wait_keeps_the_run_cancellable_and_the_draft_unsent() {
     assert!(screen(&a, 120).contains("Waitingforquota"));
     press(&mut a, Enter);
     assert!(screen(&a, 120).contains("Nextquotacheckin0s"));
+    a.data["runs"][0]["quotaWait"]["availability"] = json!("unknown");
+    for width in [60, 120] {
+        let screen = screen(&a, width);
+        assert!(
+            screen.contains("Waitingforarchitectavailability")
+                && screen.contains("Nextquotacheckin0s"),
+            "{screen}"
+        );
+    }
+    a.data["runs"][0]["quotaWait"]["availability"] = json!("setup");
+    assert!(screen(&a, 120).contains("Checkarchitectsign-inandconfiguration"));
     a.data["runs"][0]["quotaWait"] = json!({});
     assert!(screen(&a, 120).contains("Waitingforfreshquotaevidence"));
     press(&mut a, Char('i'));
