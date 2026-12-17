@@ -33,6 +33,8 @@ test("module settings are explicit and handoff depends on quota", () => {
   const cfg = config(root + "/absent");
   const names = () => daemonServices(cfg).map((s) => s.name);
   assert(names().includes("quota"));
+  const inspection = daemonServices(cfg).find((s) => s.name === "inspection");
+  assert(inspection?.needs.includes("delegation"));
   assert.deepEqual(
     daemonServices(cfg).find((s) => s.name === "mainstage")?.needs,
     ["dispatcher", "storage", "models", "architects"],

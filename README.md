@@ -115,12 +115,12 @@ the system and links to the component specifications. See the
 
 ### Execution supervision
 
-See the proposed [supervision contract](docs/specs/15-execution-supervision.md).
+See the [supervision contract](docs/specs/15-execution-supervision.md).
 
 - [x] Report bounded executor activity without exposing its output.
 - [x] Replace the implicit 15-minute limit with inactivity checks the architect can defer.
-- [ ] Let the architect inspect a quiet executor without write access.
-- [ ] Return interrupted work to the architect for review and continuation.
+- [x] Let the architect inspect a quiet executor without write access.
+- [x] Return interrupted work to the architect for review and continuation.
 - [ ] Collapse assignments and reports into status cards with details on demand.
 - [ ] Count only real decisions as needing attention and allow ignoring a single reminder.
 

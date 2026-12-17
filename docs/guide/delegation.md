@@ -65,8 +65,9 @@ not appear in the normal Pi session picker or console model history.
 
 A fresh task gets a new session. For a revision, the architect can request
 `resume: true` for the most recent completed child in the same parent run
-and category. The executor configuration must still match. A failed
-resume does not silently start over. Keep private session files for as
+and category. A [reviewed interruption](#recover-interrupted-work) can also
+qualify. The executor configuration must still match. A failed resume
+does not silently start over. Keep private session files for as
 long as you need to resume or inspect them.
 
 ## Register a command
@@ -153,8 +154,8 @@ child runs.
 The parent yields the workspace while the child runs. A successful child
 returns a report for review. With [executor routing](executor-routing.md),
 an unavailable target can wait for capacity without holding the workspace.
-If the assignment is missing, the command fails or the architect repeats
-a task, check `Space n` for a question.
+If an assignment is missing or the architect repeats a task, check
+`Space n` for a question.
 Inspect any changes before retrying.
 
 Assignments are captured per run. Editing the YAML does not replace a
@@ -185,10 +186,35 @@ hours for a scheduled measurement, it can pass `checkAfter: 8h` to
 starts, even if setup finishes earlier.
 
 Open the subject, focus the reader and press Enter to see when the next
-check is due. A check never stops a job by itself. This release cannot
-inspect a job yet, so a due check shows `Inspection unavailable` in the
-details and tries again after 5, 10, 20, 40 and then every 60 minutes.
-Cancel a job you no longer need.
+check is due. At the deadline, the architect's client can inspect a short
+activity summary in an isolated session with no project access. A check
+can use the architect's subscription. It can recommend continuing, give
+a reason to check later, ask a question or propose a stop. For example,
+if a measurement is due seven hours from now, it can request a check in
+seven hours. New progress cancels that deferral. Repeated deferrals pause
+automatic checks at the configured limit.
+
+If inspection is unavailable, checks retry after 5, 10, 20, 40 and then
+every 60 minutes. The job keeps running. Answer a current question in
+the subject or `Space n`. Your answer goes to the architect's next turn.
+Only an explicit approval of a stop proposal interrupts the executor for
+review. Cancelling the parent ends the task without a review. An explicit
+`timeoutMs` can still stop an attempt before a planned check.
+
+## Recover interrupted work
+
+When a job fails, the architect receives the assignment, known operations,
+partial report and any gaps once the writer has stopped. It checks the
+workspace before deciding what remains. If the process might still be
+writing, verify it has stopped before releasing the workspace. Three
+consecutive unsuccessful jobs require your decision.
+
+For an eligible Pi job the architect can request only the remaining
+steps in the original session. Aeolus checks the previous attempt,
+project, session, executor configuration, route and reviewed checkout.
+A missing log, changed binding or uncertain effect prevents continuation.
+A command executor needs a fresh assignment. Review any existing changes
+before authorizing another attempt.
 
 ## Inspect progress and review
 

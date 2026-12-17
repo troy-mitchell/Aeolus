@@ -14,7 +14,7 @@ import {
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadModels } from "../src/core/models.ts";
-import { createModelService } from "../src/modules/models/index.ts";
+import { createInspectionService, createModelService } from "../src/modules/models/index.ts";
 import { infer, overhead } from "../src/modules/mainstage/inference.ts";
 import { decode } from "../src/modules/models/native/protocol.ts";
 const root = mkdtempSync("/tmp/aeolus-native-");
@@ -201,6 +201,26 @@ test(
     }
   },
 );
+
+test("an unpinned inspection uses only the native default confirmed by that client", {skip}, async()=>{
+  profiles();
+  const service=createInspectionService();
+  const input = {kind:"turn" as const,system:"Inspect the job",text:"Check",history:"",tools:[]};
+  const claudeDefault=claude.replace('const model=args[args.indexOf("--model")+1];','assert(!args.includes("--model"));const model="claude-example-1";');
+  const codexDefault=codex.replace('reply({...p,instructionSources:[]','assert(!("model" in p));reply({...p,model,instructionSources:[]');
+  command("claude",check+claudeDefault);
+  command("codex",check+codexDefault);
+  for(const provider of ["claude","codex"]){
+    assert.deepEqual(await service.infer({provider,maxTokens:1024},input),{text:"Check"});
+  }
+  command("claude",check+claudeDefault.replace("claude-example-1","foreign-1"));
+  command("codex",check+codexDefault.replace("...p,model,instructionSources:",'...p,model:"unlisted",instructionSources:'));
+  await assert.rejects(service.infer({provider:"claude",maxTokens:1024},input),/single turn/);
+  await assert.rejects(service.infer({provider:"codex",maxTokens:1024},input),/isolated/);
+  await assert.rejects(service.infer({provider:"openai-compatible",maxTokens:1024},input),/Unavailable/);
+  assert.deepEqual(readdirSync(join(state,"fast")),[]);
+  service.stop();
+});
 
 test("invalid native JSON, invented actions and proposals in summaries fail closed", () => {
   const request = {

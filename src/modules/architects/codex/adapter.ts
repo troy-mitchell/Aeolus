@@ -29,6 +29,7 @@ export const codex: ArchitectAdapter = {
       "ultra",
       "persistent",
     ],
+    inspection: "codex",
   },
   sessionKey(instructions, delegation) {
     return createHash("sha256")

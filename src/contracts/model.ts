@@ -24,6 +24,11 @@ export type ModelResult = {
   usage?: { input: number; output: number };
   output: Inference;
 };
-export interface ModelProvider {
-  infer(settings: ModelSettings, request: ModelRequest): Promise<ModelResult>;
+// An unpinned subject uses its own native client's default for inspection.
+// Console roles still require a full model ID.
+export type NativeSettings = Pick<ModelSettings, "provider" | "maxTokens"> & {
+  model?: string;
+};
+export interface ModelProvider<S = ModelSettings> {
+  infer(settings: S, request: ModelRequest): Promise<ModelResult>;
 }

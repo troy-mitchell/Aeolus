@@ -294,6 +294,16 @@ seconds crosses the former 900-second limit. It makes no model calls and
 takes the requested time. Keep it out of CI. It prints the child and
 parent outcome, architect call count and executor starts.
 
+### Interrupted continuation
+
+Run `node probes/interrupted-execution.ts` with the installed Pi CLI.
+A fixture architect delegates one local change through MCP. A loopback
+provider directs an edit and stalls the next request. The probe restarts
+the disposable daemon, observes the explicit hard limit, and resumes the
+same native session for the remaining checks. It asserts one edit, one
+test invocation, preservation of an existing file, two reviews, four
+loopback requests and one private session. No subscription is used.
+
 ### Executor activity
 
 `node probes/executor-activity.ts` launches the installed `pi` through the

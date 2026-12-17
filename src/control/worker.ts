@@ -20,6 +20,7 @@ import {
   type Invocation,
   type Update,
 } from "../modules/architects/index.ts";
+import { fingerprint } from "../modules/recovery/workspace.ts";
 import { staged } from "../modules/delegation/bridge.ts";
 import { identity } from "../core/config.ts";
 import { withPrivateInputs } from "../core/launch.ts";
@@ -59,7 +60,11 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     );
   } catch (error) {
     if (!spec.executor) publish(".inputs", { [spec.commandId]: "rejected" });
-    publish(".done", { result: "", error: String(error) });
+    publish(".done", {
+      result: "",
+      error: String(error),
+      issue: spec.executor ? "launch_failed" : undefined,
+    });
     return;
   }
   const pid = child.pid;
@@ -148,6 +153,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   const start = Date.now();
   const check = setInterval(() => {
     if (cancelled()) cancel();
+    // A user-approved recoverable stop. Unlike cancellation, the daemon
+    // returns the partial work to the architect for review.
+    if (existsSync(base + ".interrupt")) stop("interrupted");
     // Only an explicit operator limit ends an attempt by elapsed time.
     if (spec.timeoutMs !== undefined && Date.now() - start >= spec.timeoutMs)
       stop("timeout");
@@ -308,6 +316,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     else {
       try {
         outcome.delegate = staged(spec.tool);
+        if (outcome.delegate.resume && spec.reviewWorkspace)
+          outcome.delegate.reviewedWorkspace = fingerprint(
+            spec.reviewWorkspace,
+          );
       } catch {
         conflict = true;
       }
@@ -376,8 +388,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   if (last.length) done.commandIds = last;
   if (unconfirmed) done.unconfirmed = true;
   if (alive) done.issue = "process_alive";
+  else if (spec.executor && !pid) done.issue = "launch_failed";
   else if (conflict) done.issue = "conflicting_reply";
   else if (stopped === "timeout") done.issue = "timeout";
+  else if (stopped === "interrupted") done.issue = "interrupted";
   else if (unconfirmed) done.issue = "delivery_unknown";
   if (error && outcome?.result && outcome.result !== error && !spec.executor)
     replies.push({ commandIds: last, text: outcome.result });

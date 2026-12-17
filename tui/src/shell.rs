@@ -300,17 +300,18 @@ impl App {
     }
     fn recipient(&self) -> (String, Value) {
         let id = self.current();
+        // A draft started from an inbox question answers it while it is open.
+        if let Some((path, body)) = &self.draft().recipient
+            && self.inbox().iter().any(|i| {
+                i["subject"] == id
+                    && i["kind"] == "question"
+                    && i["questionId"] == body["questionId"]
+                    && *path == format!("inbox/{}/answer", i["id"].as_str().unwrap_or_default())
+            })
+        {
+            return (path.clone(), body.clone());
+        }
         if id == "main" {
-            if let Some((path, body)) = &self.draft().recipient
-                && self.inbox().iter().any(|i| {
-                    i["subject"] == "main"
-                        && i["kind"] == "question"
-                        && i["questionId"] == body["questionId"]
-                        && *path == format!("inbox/{}/answer", i["id"].as_str().unwrap_or_default())
-                })
-            {
-                return (path.clone(), body.clone());
-            }
             ("mainstage/send".into(), json!({}))
         } else if let Some(r) = self.active(id).filter(|r| r["status"] == "waiting") {
             (

@@ -1,4 +1,4 @@
-import type { ModelProvider, ModelResult } from "../../../contracts/model.ts";
+import type { ModelProvider, ModelResult, NativeSettings } from "../../../contracts/model.ts";
 import { run } from "./sandbox.ts";
 import { decode, parse, prompt } from "./protocol.ts";
 
@@ -10,7 +10,7 @@ const restrictions = [
   "--strict-mcp-config",
   "--disable-slash-commands",
 ];
-export const claude: ModelProvider = {
+export const claude: ModelProvider<NativeSettings> = {
   async infer(settings, request) {
     const { model } = settings;
     await run(
@@ -38,8 +38,7 @@ export const claude: ModelProvider = {
       [
         ...restrictions,
         "--no-session-persistence",
-        "--model",
-        model,
+        ...(model === undefined ? [] : ["--model", model]),
         "--max-turns",
         "1",
         "--system-prompt-file",
@@ -60,7 +59,8 @@ export const claude: ModelProvider = {
             result.subtype !== "success" ||
             result.num_turns !== 1 ||
             models.length !== 1 ||
-            models[0] !== model ||
+            !models[0]?.startsWith("claude-") ||
+            (model !== undefined && models[0] !== model) ||
             typeof result.result !== "string"
           )
             throw Error(
@@ -70,7 +70,7 @@ export const claude: ModelProvider = {
           if (stats?.output_tokens > settings.maxTokens)
             throw Error("Console output exceeds configured limit");
           return {
-            model,
+            model: models[0],
             output: decode(request, result.result),
             usage: stats && {
               input:

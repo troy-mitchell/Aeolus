@@ -4,6 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -466,6 +467,59 @@ function liveAttempt() {
   return { r, parent, path, dispatcher, emit };
 }
 
+test("an attempt owned by a different job cannot publish, be inspected or receive a signal", (t) => {
+  t.mock.method(Date, "now", () => t0 + 10_000);
+  const { r, parent, dispatcher, path } = liveAttempt();
+  const a = { id: r.attempt!, run: "other", started: t0 };
+  db.put("attempts", a);
+  const probe = inspector();
+  dispatcher.supervisor.inspect = probe.fn;
+  dispatcher.supervisor.tick();
+  assert.equal(probe.calls.length, 0);
+  dispatcher.observe({ ...r, cancel: true });
+  assert(!existsSync(path + ".cancel"));
+  assert.equal(dispatcher.activity(r.id), undefined);
+  writeFileSync(
+    path + ".done",
+    JSON.stringify({ result: "report for someone else" }),
+  );
+  dispatcher.observe(r);
+  assert.equal(db.run(r.id).status, "running");
+  assert.equal(db.run(parent.id).status, "delegated");
+  assert.deepEqual(db.get("attempts", a.id), a);
+});
+
+test("snapshots project timing and pending decisions without coordination handles", () => {
+  const { r } = liveAttempt();
+  const s = r.supervision!;
+  s.inspection = {
+    id: "claim",
+    owner: "private owner",
+    claimedAt: t0,
+    revision: 1,
+    progressSeq: 1,
+  };
+  db.put("runs", r);
+  const project = () =>
+    JSON.parse(
+      JSON.stringify(
+        db.snapshot().runs.find((item) => item.id === r.id)!.supervision,
+      ),
+    );
+  assert.deepEqual(project().inspection, { claimedAt: t0 });
+  delete s.inspection;
+  s.pending = {
+    id: "pending",
+    binding: "private proof",
+    question: "Check this?",
+    progressSeq: 1,
+    revision: 1,
+  };
+  db.put("runs", r);
+  assert.deepEqual(project().pending, { kind: "question" });
+  assert.equal(project().startedAt, t0);
+});
+
 for (const backlog of [false, true])
   test(
     "a due check reconciles " +
@@ -501,7 +555,12 @@ for (const backlog of [false, true])
     },
   );
 
-for (const change of ["completion", "progress", "parent change"] as const)
+for (const change of [
+  "completion",
+  "progress",
+  "parent change",
+  "generation change",
+] as const)
   test(
     "inspection cannot publish a stale question after " + change,
     async (t) => {
@@ -509,20 +568,22 @@ for (const change of ["completion", "progress", "parent change"] as const)
       const { r, parent, path, dispatcher: d, emit } = liveAttempt();
       const probe = inspector();
       d.supervisor.inspect = probe.fn;
-      let applied = 0;
-      d.supervisor.apply = () => {
-        applied++;
-      };
       d.tick();
       assert.equal(probe.calls.length, 1);
       if (change === "completion")
         writeFileSync(path + ".done", JSON.stringify({ result: "Finished" }));
       else if (change === "progress")
         emit(t0 + 9999, { kind: "message.completed" });
+      else if (change === "generation change")
+        db.put("subjects", { ...db.subject("s"), generation: "changed" });
       else db.put("runs", { ...parent, child: "replacement" });
       probe.answer({ decision: "needs_user", question: "Still waiting?" });
       await settle();
-      assert.equal(applied, 0);
+      assert(
+        !db.db
+          .prepare("SELECT 1 FROM inbox WHERE source=?")
+          .get("inspection:" + r.attempt),
+      );
       assert.equal(stored(r.id).last, undefined);
       if (change === "completion") {
         assert.equal(db.run(r.id).status, "completed");
@@ -586,4 +647,307 @@ test("an invalid saved delegation cannot prevent startup or launch a child on re
   );
   testDispatcher(db, cfg).tick();
   assert.equal(db.run(other.id).status, "completed");
+});
+
+// One inspection answered with `d`, applied to a fresh quiet child.
+async function proposed(d: Decision) {
+  finishAll();
+  const clock = { now: t0 };
+  const fixture = child(clock);
+  const probe = inspector();
+  fixture.supervisor.inspect = probe.fn as any;
+  clock.now = t0 + hour;
+  fixture.supervisor.tick();
+  probe.answer(d);
+  await settle();
+  const source = "inspection:" + fixture.r.attempt;
+  const item = () =>
+    db.db
+      .prepare("SELECT body FROM inbox WHERE source=?")
+      .all(source)
+      .map((row: any) => JSON.parse(row.body));
+  return { ...fixture, clock, item };
+}
+
+test("a stop proposal asks for approval and records an interruption only once approved", async () => {
+  const { r, parent, supervisor, item } = await proposed({
+    decision: "investigate_stop",
+    reason: "The same compile error repeated 40 times",
+  });
+  const [notice] = item();
+  assert.equal(item().length, 1);
+  assert.equal(notice.kind, "confirmation");
+  assert.equal(notice.subject, "s");
+  assert.match(notice.text, /repeated 40 times/);
+  // The full text is a transcript entry addressed by the notice.
+  const entry = db.db
+    .prepare("SELECT body FROM entries WHERE json_extract(body,'$.id')=?")
+    .get(notice.id) as any;
+  assert.match(JSON.parse(entry.body).text, /Approve to stop it/);
+  // A proposal alone neither stops the child nor changes the parent.
+  assert.equal(db.run(r.id).interrupt, undefined);
+  assert.equal(db.run(r.id).status, "running");
+  assert.equal(db.run(parent.id).status, "delegated");
+  assert.throws(
+    () => supervisor.answer(notice, { text: "stop it" }),
+    /Approve or decline/,
+  );
+  supervisor.answer(notice, { decision: "approve" });
+  const stopped = db.run(r.id);
+  assert.equal(stopped.interrupt?.attempt, r.attempt);
+  assert.equal(stopped.interrupt?.actor, "user");
+  assert.equal(stopped.interrupt?.inspection, notice.questionId);
+  assert.match(stopped.interrupt!.reason, /repeated 40 times/);
+  assert.equal(stopped.status, "running", "approval is not proof of exit");
+  assert.equal(item().length, 0);
+});
+
+test("a declined stop keeps the child running and records nothing", async () => {
+  const { r, supervisor, item } = await proposed({
+    decision: "investigate_stop",
+    reason: "No output for three hours",
+  });
+  supervisor.answer(item()[0], { decision: "decline" });
+  assert.equal(db.run(r.id).interrupt, undefined);
+  assert.equal(item().length, 0);
+});
+
+test("an inspection question is answered beside the live job, never into it", async () => {
+  const { r, parent, supervisor, item } = await proposed({
+    decision: "needs_user",
+    question: "May the job use the shared GPU queue?",
+  });
+  const [notice] = item();
+  assert.equal(notice.kind, "question");
+  assert.deepEqual(notice.form, { choices: [], custom: true });
+  assert.throws(() => supervisor.answer(notice, { text: " " }), /Enter/);
+  assert.throws(
+    () => supervisor.answer(notice, { choices: [0], text: "yes" }),
+    /Enter/,
+  );
+  supervisor.answer(notice, { text: "Yes, up to two GPUs" });
+  // The parent stays delegated. The answer waits for its next turn.
+  assert.equal(db.run(parent.id).status, "delegated");
+  assert.equal(db.run(r.id).status, "running");
+  const work = db.db
+    .prepare("SELECT body FROM work WHERE subject=? AND source=?")
+    .get("s", "inspection-answer:" + notice.questionId) as any;
+  const record = JSON.parse(work.body);
+  assert.equal(record.origin, "user");
+  assert.equal(record.run, parent.id);
+  assert.match(record.text, /shared GPU queue[\s\S]*two GPUs/);
+  assert.equal(item().length, 0);
+});
+
+test("progress, settlement or a stale attempt retire an inspection request", async () => {
+  let f = await proposed({
+    decision: "needs_user",
+    question: "Which dataset?",
+  });
+  const [first] = f.item();
+  db.tx(() => {
+    const r = db.run(f.r.id);
+    f.supervisor.progress(r, f.clock.now + 1);
+    db.put("runs", r);
+  });
+  assert.equal(f.item().length, 0, "progress kept the request");
+  f = await proposed({ decision: "investigate_stop", reason: "Stuck" });
+  db.tx(() => {
+    const r = db.run(f.r.id);
+    r.status = "completed";
+    f.supervisor.settle(r);
+    db.put("runs", r);
+  });
+  assert.equal(f.item().length, 0, "settlement kept the request");
+  // An answer to a retired request cannot reach a later attempt.
+  assert.throws(
+    () => f.supervisor.answer(first, { text: "the old one" }),
+    /job changed/,
+  );
+  f = await proposed({ decision: "investigate_stop", reason: "Stuck" });
+  const [notice] = f.item();
+  db.put("runs", { ...db.run(f.r.id), attempt: "newer" });
+  assert.throws(
+    () => f.supervisor.answer(notice, { decision: "approve" }),
+    /job changed/,
+  );
+  assert.equal(db.run(f.r.id).interrupt, undefined);
+});
+
+test("an addressed inspection waits for the user without replacing the question or repeating inference", async () => {
+  const question =
+    "Should the next job use " + "alternate ".repeat(45) + "queue gamma?";
+  const f = await proposed({ decision: "needs_user", question });
+  const [notice] = f.item();
+  const supervisor = new Supervisor(db, () => f.clock.now);
+  const probe = inspector();
+  supervisor.inspect = probe.fn;
+  f.clock.now += 8 * hour;
+  supervisor.recover();
+  supervisor.tick();
+  assert.equal(probe.calls.length, 0);
+  assert.equal(f.item()[0].id, notice.id);
+  supervisor.answer(notice, { text: "Use queue gamma" });
+  const row = db.db
+    .prepare("SELECT body FROM work WHERE source=?")
+    .get("inspection-answer:" + notice.questionId)!;
+  assert(JSON.parse(String(row.body)).text.includes(question));
+  assert.equal(stored(f.r.id).checkAt, f.clock.now + hour);
+  assert.throws(
+    () => supervisor.answer(notice, { text: "again" }),
+    /job changed/,
+  );
+  supervisor.dispose();
+});
+for (const change of [
+  "progress",
+  "receipt",
+  "generation",
+  "lost process",
+  "extra fields",
+] as const)
+  test("a proposed stop is rechecked on approval after " + change, async () => {
+    const f = await proposed({
+      decision: "investigate_stop",
+      reason: "Same action repeated",
+    });
+    const [item] = f.item();
+    const body: Record<string, unknown> = { decision: "approve" };
+    const original = db.subject("s");
+    f.supervisor.reconcile = (c) => {
+      if (change === "progress") {
+        f.supervisor.progress(c, f.clock.now + 1);
+        db.put("runs", c);
+      } else if (change === "receipt")
+        db.put("runs", { ...c, status: "completed" });
+    };
+    if (change === "generation")
+      db.put("subjects", { ...original, generation: "next-generation" });
+    if (change === "lost process")
+      f.supervisor.processes = () => ({ worker: false, group: true });
+    if (change === "extra fields") body.text = "Approve and run another task";
+    try {
+      assert.throws(() => f.supervisor.answer(item, body));
+      assert(!db.run(f.r.id).interrupt);
+    } finally {
+      db.put("subjects", original);
+    }
+  });
+
+test("unavailable inspection messages do not publish private client diagnostics", async () => {
+  finishAll();
+  const clock = { now: t0 + hour };
+  const f = child(clock);
+  f.supervisor.inspect = async () => {
+    throw Error("Private output token=example /home/example/project");
+  };
+  f.supervisor.tick();
+  await settle();
+  assert.equal(stored(f.r.id).unavailable?.reason, "Inspection failed");
+  f.supervisor.dispose();
+});
+
+for (const change of ["progress", "new revision", "settled", "orphan"] as const)
+  test(
+    "reopening after an older writer retires a stale stop on " + change,
+    async () => {
+      const f = await proposed({
+        decision: "investigate_stop",
+        reason: "Repetitive failures",
+      });
+      const [item] = f.item();
+      f.supervisor.dispose();
+      const child = db.run(f.r.id);
+      // An older writer preserves unknown JSON fields and the inbox row.
+      if (change === "progress") child.supervision!.progressSeq++;
+      if (change === "new revision") child.supervision!.revision++;
+      if (change === "settled") child.status = "completed";
+      if (change === "orphan") child.supervision = undefined;
+      db.put("runs", child);
+      const current = new Supervisor(db, () => f.clock.now);
+      current.recover();
+      current.recover();
+      assert.equal(f.item().length, 0);
+      assert.throws(
+        () => current.answer(item, { decision: "approve" }),
+        /job changed/,
+      );
+      assert(!db.run(child.id).interrupt);
+      current.dispose();
+    },
+  );
+
+for (const reported of [undefined, "unexpected"])
+  test(
+    "continuation cannot claim success without its own session receipt: " +
+      (reported ?? "missing"),
+    () => {
+      const { r, parent, dispatcher, path, emit } = liveAttempt();
+      db.put("runs", {
+        ...r,
+        executorResume: true,
+        executorSession: "expected",
+        resumeFrom: {
+          job: "previous",
+          attempt: "before",
+          workspace: "reviewed",
+        },
+      });
+      if (reported) emit(t0, { kind: "session.started", session: reported });
+      writeFileSync(
+        path + ".done",
+        JSON.stringify({ result: "Looks complete" }),
+      );
+      dispatcher.observe(db.run(r.id));
+      assert.equal(db.run(r.id).status, "uncertain");
+      assert.equal(db.run(parent.id).status, "delegated");
+      assert.equal(db.run(parent.id).review, undefined);
+      db.put("runs", { ...db.run(r.id), status: "completed" });
+    },
+  );
+
+test("a staged routed continuation cannot block startup after the alias becomes a command", () => {
+  finishAll();
+  const { parent, r } = child({ now: t0 });
+  const route = {
+    route: "first",
+    model: "test",
+    revision: "version",
+    fallbackModels: [],
+  };
+  const job = {
+    ...r,
+    status: "completed",
+    executor: "example",
+    category: "code",
+    executorSession: "session",
+    executorRoute: route,
+    executorTarget: { model: "test", modelId: "example", platform: "one" },
+  } as const;
+  db.put("runs", job);
+  const row: Run = {
+    ...parent,
+    status: "running",
+    attempt: "changed-alias",
+    policy: { targets: { code: route }, required: false, instructions: "" },
+  };
+  db.put("runs", row);
+  db.put("attempts", { id: row.attempt!, run: parent.id, started: t0 });
+  writeFileSync(
+    join(home, "workers", row.attempt + ".done"),
+    JSON.stringify({
+      result: "",
+      delegate: { category: "code", task: "Finish testing", resume: true },
+    }),
+  );
+  for (let i = 0; i < 2; i++) {
+    const d = testDispatcher(db, {
+      ...config(),
+      executors: { example: { command: process.execPath, args: [] } },
+    });
+    d.collaboration = collaboration;
+    d.tick();
+    assert.equal(db.run(parent.id).status, "waiting");
+    assert.equal(db.run(parent.id).child, r.id);
+  }
 });

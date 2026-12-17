@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import {
   activityLimits,
@@ -376,7 +376,7 @@ test("the extension stops at the file limit with one overflow record", (t) => {
   const handlers = new Map<string, (event: any, ctx: any) => unknown>();
   extension({
     registerFlag() {},
-    getFlag: () => file,
+    getFlag: (name) => (name === "aeolus-activity" ? file : undefined),
     on: (name, f) => void handlers.set(name, f),
   });
   for (let n = 0; n < 20000; n++)
@@ -393,7 +393,7 @@ test("the extension stops at the file limit with one overflow record", (t) => {
   for (let i = 0; i < 10; i++) {
     extension({
       registerFlag() {},
-      getFlag: () => file,
+      getFlag: (name) => (name === "aeolus-activity" ? file : undefined),
       on: (name, f) => void handlers.set(name, f),
     });
     handlers.get("before_provider_request")!({}, {});
@@ -670,5 +670,31 @@ test("previously consumed evidence disappearing before settlement leaves a gap",
     const after = track(path, before, t0, t0 + 1, true)!;
     assert(after.activity.gap);
     assert.equal(track(path, after.activity, t0, t0 + 2, true), undefined);
+  }
+});
+
+test("the extension refuses a substituted session before sending a provider request", () => {
+  const module = new URL(
+    "../src/modules/executors/pi/activity.ts",
+    import.meta.url,
+  );
+  for (const id of ["expected", "unexpected", undefined]) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      import extension from ${JSON.stringify(module.href)};
+      let before;
+      extension({ registerFlag(){}, getFlag: (key) => key === "aeolus-resume" ? "expected" : undefined,
+        on: (key, callback) => { if (key === "before_provider_request") before = callback; } });
+      before({}, {sessionManager:{getSessionId:()=>${JSON.stringify(id)}}});
+      process.stdout.write("sent");`,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(result.status, id === "expected" ? 0 : 78, result.stderr);
+    assert.equal(result.stdout, id === "expected" ? "sent" : "");
   }
 });

@@ -6,7 +6,8 @@ processes. inputs.ts tracks delivery to a specific attempt.
 - Resolve the work profile for each native launch. Keep scoped resources out of durable records and release per-attempt files after exit.
 - Serialize writers in overlapping workspaces. Allow unrelated workspaces to progress.
 - Keep executor selection and quota waits outside the writer claim. Commit the selection, reservation and attempt together before launch.
-- Check the current attempt before accepting receipts, completion or cancellation.
+- Check run ownership even on executor attempts without an architect generation. Never signal or consume someone else's attempt.
+- Keep approved interruption separate from cancellation. Drain the process group before releasing the writer claim. Fingerprint a reviewed checkout at the worker receipt and verify it again before continuation.
 - Keep submitted, acknowledged and uncertain delivery distinct. Never synthesize acknowledgement on disconnect.
 - Consume a pending answer once. Preserve it when validation fails before dispatch.
 - Publish worker evidence before relying on daemon observation. Coordinate changes with recovery and sessions.

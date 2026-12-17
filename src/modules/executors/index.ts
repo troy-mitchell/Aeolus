@@ -36,6 +36,12 @@ export class Executors {
       this.modules.set(m.id, m);
     }
   }
+  // Older daemons compare this value to the ordinary fingerprint at
+  // launch. A queued recovery must fail that comparison until its extra
+  // checks have passed, including after a quota or selector wait.
+  queuedBinding(binding: string, recovery: unknown) {
+    return recovery ? "interrupted-v1:" + binding : binding;
+  }
   binding(
     alias: string,
     options: ExecutorConfig,

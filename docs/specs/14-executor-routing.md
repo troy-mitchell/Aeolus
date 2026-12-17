@@ -20,8 +20,9 @@ No account data enters the console or architect prompt.
    cannot grant eligibility. No asynchronous operation holds a database
    transaction or a workspace. Recompute eligibility before committing.
 4. Record the choice, reason, reservation and attempt together. Keep the
-   binding through launch. A revision resumes only the matching completed
-   child, on its original platform, executor, model, effort and private profile.
+   binding through launch. A revision requires a matching completed child
+   or an [eligible interruption](15-execution-supervision.md#interrupted-continuation).
+   Keep its original platform, executor, model, effort and private profile.
    An incompatible configuration requires review.
 5. Wait without a writer claim when no candidate is available. Check the
    request, cancellation and workspace again on wake. Never preempt a

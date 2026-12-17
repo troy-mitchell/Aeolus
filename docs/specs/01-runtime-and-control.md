@@ -68,6 +68,13 @@ appends bounded records to its own `workers/<attempt>.activity` file. The
 worker never writes that file. The daemon reads complete lines from a
 saved offset on each observation tick and keeps a summary on the attempt.
 
+A quiet delegated attempt can receive a [restricted inspection](15-execution-supervision.md#read-only-inspection).
+The daemon rechecks run ownership and progress before acting on a reply.
+An approved stop publishes `.interrupt` for this attempt and preserves
+partial work for review. The workspace remains reserved until exit is
+established. A worker that issues an interrupted continuation includes
+a workspace fingerprint in its final receipt.
+
 Cancellation asks the worker to stop the process group. A result already
 published can win a race with cancellation. Cancellation prevents subsequent
 handoffs. Commands may have changed external state before they stopped.

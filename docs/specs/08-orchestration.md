@@ -42,8 +42,9 @@ cannot settle a newer question.
    the diff and the faults that the assertions would catch. The architect
    can finish, ask a question or request a focused revision.
 
-A missing assignment, a failed child, or a repeated task pauses the
-parent for input. Duplicate detection compares category and task after
+After a confirmed failure the parent receives one [interruption review](15-execution-supervision.md#recovery)
+including partial work and unknown effects. The third consecutive
+failure, a missing assignment or a repeated task pauses for input. Duplicate detection compares category and task after
 trimming and collapsing whitespace. Cancelling a delegated parent also
 targets its current child. Cancellation cannot roll back external effects.
 
@@ -88,7 +89,7 @@ See [workspace coordination](09-workspaces.md) and
 After ten consecutive handoffs in one run, a further delegation pauses for
 a user decision. Replying starts a new sequence. Repeated tasks still
 require a different goal. The full run history remains available. Each
-review is bound to the completed job. The selected reviewer receives
+review is bound to the exact child outcome. The selected reviewer receives
 the report even after an architect change. A later receiver can retrieve
 missing [job evidence](06-execution-policy.md#native-input-and-evidence)
 without resubmitting that job.

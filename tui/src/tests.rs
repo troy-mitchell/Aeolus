@@ -2441,3 +2441,57 @@ fn usage_exposes_unhealthy_models_without_listing_every_healthy_model() {
         assert!(view.contains(label), "{label}: {view}");
     }
 }
+
+#[test]
+fn inspection_requests_are_answered_beside_a_running_job() {
+    let data = |kind: &str, form: Value| {
+        json!({
+            "subjects":[{"id":"s","title":"Benchmark"}],
+            "runs":[{"id":"p","subject":"s","status":"delegated"},{"id":"c","subject":"s","parent":"p","status":"running"}],
+            "entries":[{"subject":"s","run":"c","role":"Supervision","text":"Stop the job?\nApprove to stop it.","id":"ask"}],
+            "inbox":[{"id":"ask","subject":"s","kind":kind,"questionId":"q","source":"inspection:a","form":form}]
+        })
+    };
+    // A normal custom answer belongs to the waiting run.
+    let mut regular = data("question", json!({"choices":["A","B"],"custom":true}));
+    regular["inbox"][0]["source"] = json!("p");
+    regular["runs"][0]["status"] = json!("waiting");
+    regular["runs"][0]["questionId"] = json!("q");
+    let mut ordinary = app(regular);
+    keys(&mut ordinary, " n");
+    press(&mut ordinary, Enter);
+    let question = ordinary.prompt.as_mut().unwrap();
+    assert!(!question.inbox_answer());
+    assert!(question.request(Char('N')).is_none());
+    // A stop proposal opens as a confirmation in its subject.
+    let mut a = app(data("confirmation", Value::Null));
+    press(&mut a, Esc);
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    let s = screen(&a, 60);
+    assert!(s.contains("Yapprove") && s.contains("Ndecline"), "{s}");
+    let p = a.prompt.as_mut().unwrap();
+    assert!(p.request(Enter).is_none());
+    let (path, body) = p.request(Char('Y')).unwrap();
+    assert_eq!(path, "inbox/ask/answer");
+    assert_eq!(body["decision"], "approve");
+    assert_eq!(p.request(Char('N')).unwrap().1["decision"], "decline");
+    // A question takes typed text through the inbox, never the running job.
+    let mut a = app(data("question", json!({"choices":[],"custom":true})));
+    press(&mut a, Esc);
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    assert!(a.prompt.is_some());
+    press(&mut a, Char('i'));
+    assert!(a.inserting());
+    a.paste("Use two GPUs");
+    let (path, body) = a.request().unwrap();
+    assert_eq!(path, "inbox/ask/answer");
+    assert_eq!(body["questionId"], "q");
+    assert_eq!(body["text"], "Use two GPUs");
+    // Once the request is retired the draft cannot reach the job.
+    a.data["inbox"] = json!([]);
+    assert!(a.request().is_err());
+    assert_eq!(a.editor().lines(), ["Use two GPUs"]);
+}

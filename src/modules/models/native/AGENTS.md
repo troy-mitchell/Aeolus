@@ -3,10 +3,13 @@
 Run official clients for individual fast requests. Keep their read-only
 console role separate from the project architect adapters.
 
-- Require full native model IDs and the client's own login. Do not import endpoint keys or create independent persistent profiles.
+- Require full native model IDs for console roles and the client's own login. Do not import endpoint keys or create independent persistent profiles.
 - Use the common private fast path with a separate temporary mount per invocation.
 - Preserve the sandbox, restricted client options and environment filtering. Fail closed when prerequisites are missing.
 - Keep project contents, personal history, tools and configuration out of requests.
+- Keep console model pins strict. An isolated architect inspection can
+  use the client's native default only for an unpinned binding. Verify the
+  reported model and reject actions or an unexpected client response.
 - Keep system prompts off command lines. Reserve input file descriptors before allocating sandbox masks.
 - Pass the current request separately from untrusted history. Decode only the expected result.
 - Terminate children on timeout or cancellation. Keep persistent context in Aeolus.

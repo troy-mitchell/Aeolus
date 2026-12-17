@@ -450,6 +450,40 @@ test("a rejected answer keeps its identity and wording for an eligible replaceme
   assert.equal(history(db, s.id).filter((e) => e.kind === "answer").length, 1);
 });
 
+test("a passing positive check leaves the missing negative criterion visible to the reviewer", async (t) => {
+  const { db, s, r } = fixture(t);
+  const { collect } = await import("../src/modules/recovery/index.ts");
+  const quantity = (n: number) => n;
+  assert.equal(quantity(3), 3);
+  assert.doesNotThrow(
+    () => quantity(-1),
+    "the defective implementation should miss the negative case",
+  );
+  const child: Run = {
+    id: id(),
+    parent: r.id,
+    subject: r.subject,
+    category: "code",
+    text: "Implement quantity. Reject negative values with RangeError and preserve zero and positive values.",
+    status: "completed",
+    result:
+      "Implemented quantity(n) by returning n. Passed one assertion: quantity(3) equals 3.",
+  };
+  db.put("runs", child);
+  db.put("runs", { ...r, status: "delegated", child: child.id });
+  collect(db, child);
+  const pending = db.run(r.id);
+  assert.equal(pending.status, "queued");
+  const { prompt } = prepare(db, s, pending, id(), 4000);
+  assert.match(prompt, /Reject negative values with RangeError/);
+  assert.match(prompt, /Passed one assertion: quantity\(3\) equals 3/);
+  assert.match(
+    prompt,
+    /check whether the assertions would catch a faulty implementation/,
+  );
+  assert.doesNotMatch(prompt, /verified successfully/i);
+});
+
 test("a large review uses the job records and leaves room for the current answer", async (t) => {
   const { db, s, r } = fixture(t);
   const { finish } = await import("../src/modules/sessions/index.ts");
@@ -581,4 +615,62 @@ test("upgrade scopes historical answers and preserves missing input as unknown",
   assert(!items.some((e) => e.text === "Private"));
   const { prompt } = prepare(db, s, r, id(), 5000);
   assert.equal(prompt.split(r.text).length, 2);
+});
+
+test("an oversized interruption keeps recovery instructions and readable evidence alongside a user answer", async (t) => {
+  const { db, s, r } = fixture(t);
+  const { finish } = await import("../src/modules/sessions/index.ts");
+  const { collect, interruption } =
+    await import("../src/modules/recovery/index.ts");
+  const child: Run = {
+    id: id(),
+    parent: r.id,
+    subject: s.id,
+    text: "Validate the negative case. " + "x".repeat(12000),
+    attempt: id(),
+    category: "tests",
+    status: "running",
+    issue: "timeout",
+  };
+  r.status = "delegated";
+  r.child = child.id;
+  db.put("runs", r);
+  record(db, child, {
+    kind: "job",
+    operation: child.id,
+    origin: "daemon",
+    source: "sent",
+    outcome: "queued",
+    text: child.text,
+  });
+  record(db, r, {
+    kind: "answer",
+    source: "inspection-answer:1",
+    origin: "user",
+    outcome: "completed",
+    text: "Preserve the local edits",
+  });
+  child.interruption = interruption(child, {
+    error: "timeout",
+    report: "x".repeat(9000) + " token=fixture-pass final partial result",
+    workspace: s.key,
+    unconfirmed: true,
+    resumable: false,
+  });
+  finish(db, child, "failed", "timeout");
+  collect(db, child);
+  const ready = db.run(r.id);
+  const { packet, prompt } = prepare(db, s, ready, id(), 640);
+  assert.deepEqual(packet.references, [1, 2, 3]);
+  assert.match(prompt, /read_work for job .* at positions 1, 3/);
+  assert.match(prompt, /interrupted before it reported/);
+  assert.match(prompt, /read_work for job/);
+  assert.match(prompt, /Preserve the local edits/);
+  assert(!prompt.includes("xxx"));
+  assert(projected(prompt) < 640);
+  const [task, , result] = history(db, s.id);
+  assert.match(task.text, /negative case/);
+  assert.match(result.text, /unknownEffects.*true/);
+  assert.match(result.text, /final partial result/);
+  assert(!result.text.includes("fixture-pass"));
 });

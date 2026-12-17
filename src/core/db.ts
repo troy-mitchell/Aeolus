@@ -8,6 +8,7 @@ import type { Form } from "../contracts/question.ts";
 import type { RunActivity } from "../contracts/activity.ts";
 import type { Policy as SupervisionPolicy } from "../contracts/supervision.ts";
 import type { Supervision } from "../modules/supervision/schedule.ts";
+import type { Interruption } from "../contracts/supervision.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -117,6 +118,8 @@ export type Run = {
   executorDeclines?: { platform: string; modelId: string }[];
   executorSession?: string;
   executorResume?: boolean;
+  // The verified predecessor and the workspace as reviewed, before any wait.
+  resumeFrom?: { job: string; attempt: string; workspace: string };
   executorBinding?: string;
   policy?: {
     instructions: string;
@@ -128,6 +131,18 @@ export type Run = {
   checkAfterMs?: number;
   // Daemon-owned inactivity checks for the current child attempt.
   supervision?: Supervision;
+  // A user-approved recoverable stop, recorded before the worker is asked.
+  interrupt?: {
+    at: number;
+    attempt: string;
+    reason: string;
+    actor: "user";
+    inspection: string;
+  };
+  // Evidence about a delegated child that stopped without a report.
+  interruption?: Interruption;
+  // Consecutive unsuccessful children of this parent since the last report.
+  recoveries?: number;
   history?: string[];
   consecutiveHandoffs?: number;
   notify?: boolean;
@@ -138,7 +153,8 @@ export type Run = {
     | "timeout"
     | "process_alive"
     | "delivery_unknown"
-    | "conflicting_reply";
+    | "conflicting_reply"
+    | "interrupted";
   id: string;
   subject: string;
   text: string;
@@ -450,14 +466,66 @@ export class Store {
       inputs: this.all<NativeInput>("inputs").filter(
         (i) => !detached.has(i.subject),
       ),
-      runs: runs.map(({ policy, ...run }) => {
-        if (run.status !== "queued") return run;
-        const key = keys.get(run.subject)!;
-        const blockedBy = writers
-          .filter((w) => overlaps(key, keys.get(w.subject)!))
-          .map((w) => w.id);
-        return { ...run, blockedBy };
-      }),
+      runs: runs.map(
+        ({
+          policy,
+          supervision,
+          interrupt,
+          interruption,
+          resumeFrom,
+          ...fields
+        }) => {
+          // Coordination handles and continuation proofs stay in the store.
+          const run = {
+            ...fields,
+            supervision: supervision && {
+              v: supervision.v,
+              attempt: supervision.attempt,
+              startedAt: supervision.startedAt,
+              idleMs: supervision.idleMs,
+              hardLimitMs: supervision.hardLimitMs,
+              lastProgressAt: supervision.lastProgressAt,
+              progressSeq: supervision.progressSeq,
+              plannedAt: supervision.plannedAt,
+              deferredAt: supervision.deferredAt,
+              checkAt: supervision.checkAt,
+              checkReason: supervision.checkReason,
+              paused: supervision.paused,
+              reason: supervision.reason,
+              last: supervision.last,
+              unavailable: supervision.unavailable,
+              inspection: supervision.inspection && {
+                claimedAt: supervision.inspection.claimedAt,
+              },
+              pending: supervision.pending && {
+                kind: supervision.pending.question
+                  ? "question"
+                  : "confirmation",
+              },
+            },
+            interrupt: interrupt && {
+              actor: interrupt.actor,
+              attempt: interrupt.attempt,
+              at: interrupt.at,
+              reason: interrupt.reason,
+            },
+            interruption: interruption && {
+              cause: interruption.cause,
+              established: interruption.established,
+              operations: interruption.operations,
+              unknownEffects: interruption.unknownEffects,
+              eligible: interruption.eligible,
+            },
+            resumeFrom: resumeFrom && { job: resumeFrom.job },
+          };
+          if (run.status !== "queued") return run;
+          const key = keys.get(run.subject)!;
+          const blockedBy = writers
+            .filter((w) => overlaps(key, keys.get(w.subject)!))
+            .map((w) => w.id);
+          return { ...run, blockedBy };
+        },
+      ),
       entries: this.all<Entry>("entries")
         .filter((e) =>
           e.subject === "main"

@@ -36,6 +36,14 @@ export type Supervision = {
   // Automatic inspection stopped after repeated quiet deferrals.
   paused?: boolean;
   reason?: string;
+  // An unanswered diagnostic stays at one address across restarts.
+  pending?: {
+    id: string;
+    binding: string;
+    question?: string;
+    progressSeq: number;
+    revision: number;
+  };
   inspection?: {
     id: string;
     revision: number;
@@ -72,7 +80,7 @@ export function arm(
 function recompute(s: Supervision): Supervision {
   const before = [s.checkAt, s.checkReason];
   const ordinary = Math.max(s.lastProgressAt, s.continuedAt ?? 0) + s.idleMs;
-  if (s.paused) {
+  if (s.paused || s.pending) {
     s.checkAt = s.checkReason = undefined;
   } else if (s.deferredAt !== undefined) {
     // Replace the ordinary deadline. Never take the earlier of the two.
@@ -109,6 +117,7 @@ export function progress(s: Supervision, at: number) {
   s.continuedAt = undefined;
   s.deferrals = 0;
   s.paused = undefined;
+  s.pending = undefined;
   s.reason = undefined;
   s.unavailable = undefined;
   s.failures = 0;
@@ -157,7 +166,13 @@ export function unavailable(s: Supervision, reason: string, now: number) {
 
 // Apply a validated decision. Returns false when the deferral limit is
 // reached and automatic inspection stops for this attempt.
-export function decide(s: Supervision, d: Decision, now: number) {
+export function decide(
+  s: Supervision,
+  d: Decision,
+  now: number,
+  binding?: string,
+) {
+  const address = s.inspection?.id;
   s.inspection = undefined;
   s.unavailable = undefined;
   s.failures = 0;
@@ -169,15 +184,30 @@ export function decide(s: Supervision, d: Decision, now: number) {
     s.continuedAt = d.decision === "continue" ? now : undefined;
     s.reason = d.reason;
   } else {
-    // Stop proposals and user questions wait for a person. Keep checking
-    // at the ordinary interval so new evidence can retire the request.
+    // Keep the same question until the user responds or fresh progress
+    // invalidates it. The dispatcher continues observing the child.
+    if (address && binding)
+      s.pending = {
+        id: address,
+        binding,
+        progressSeq: s.progressSeq,
+        revision: s.revision,
+        question: d.decision === "needs_user" ? d.question : undefined,
+      };
     s.deferredAt = undefined;
     s.continuedAt = now;
     s.reason = d.reason;
   }
   if (s.deferrals >= s.deferralLimit) s.paused = true;
   recompute(s);
+  if (s.pending) s.pending.revision = s.revision;
   return !s.paused;
+}
+
+export function answered(s: Supervision, now: number) {
+  s.pending = undefined;
+  s.continuedAt = now;
+  return recompute(s);
 }
 
 // A claim left by an earlier daemon process cannot finish. Release it

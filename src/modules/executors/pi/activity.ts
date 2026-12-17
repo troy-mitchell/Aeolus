@@ -69,6 +69,10 @@ export default function activity(pi: Extension) {
     type: "string",
     description: "Attempt-local activity file owned by this extension",
   });
+  pi.registerFlag("aeolus-resume", {
+    type: "string",
+    description: "Expected session of an interrupted job",
+  });
   let fd: number | undefined;
   let seq = 0,
     bytes = 0,
@@ -137,7 +141,15 @@ export default function activity(pi: Extension) {
           : undefined,
     });
   });
-  pi.on("before_provider_request", () => {
+  pi.on("before_provider_request", (_event, ctx) => {
+    // Pi can log and ignore thrown extension errors. Reject a substituted
+    // session before it can send the first request.
+    const expected = pi.getFlag("aeolus-resume");
+    if (
+      typeof expected === "string" &&
+      expected !== ctx.sessionManager?.getSessionId?.()
+    )
+      process.exit(78);
     emit({ kind: "request.started" });
   });
   pi.on("message_end", ({ message }) => {

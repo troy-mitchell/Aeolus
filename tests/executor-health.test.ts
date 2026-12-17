@@ -291,8 +291,15 @@ test("unknown delivery or changed work prevents automatic replay even with anoth
     ),
   );
   await f.follow("develop");
-  const sample = await f.until((s) => s.runs[0].status === "waiting");
+  const sample = await f.until((s) => s.runs[0].status === "completed");
+  assert.equal(sample.runs.length, 2);
   assert.equal(sample.runs[1].status, "failed");
+  assert.equal(sample.runs[0].recoveries, 1);
+  assert.equal(readFileSync(f.cwd + "/effect", "utf8"), "partial");
+  const { calls } = await import("./fixture.ts");
+  const reviews = calls(f.cwd).slice(1);
+  assert.equal(reviews.length, 1);
+  assert.match(reviews[0].input, /interrupted before it reported/);
   assert.equal(
     readFileSync(f.dir + "/attempts", "utf8"),
     "fixture/one develop\n",

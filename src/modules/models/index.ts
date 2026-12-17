@@ -1,18 +1,19 @@
 import type {
   ModelInput,
   ModelProvider,
+  NativeSettings,
   Inference,
 } from "../../contracts/model.ts";
 import type { ModelSettings } from "../../core/models.ts";
 
-type Catalog = ReadonlyMap<string, () => Promise<ModelProvider>>;
-export class ModelService {
-  private readonly providers: Catalog;
+type Catalog<S> = ReadonlyMap<string, () => Promise<ModelProvider<S>>>;
+export class ModelService<S extends {provider:string;model?:string} = ModelSettings> {
+  private readonly providers: Catalog<S>;
   private readonly timeout: number;
   private active = new Set<AbortController>();
   private stopped = false;
   readonly totals = { calls: 0, elapsedMs: 0, input: 0, output: 0, metered: 0 };
-  constructor(providers: Catalog, timeout = 60000) {
+  constructor(providers: Catalog<S>, timeout = 60000) {
     this.providers = providers;
     this.timeout = timeout;
   }
@@ -22,7 +23,7 @@ export class ModelService {
       controller.abort(Error("Console inference stopped"));
   }
   async infer(
-    settings: ModelSettings,
+    settings: S,
     input: ModelInput,
     signal?: AbortSignal,
   ): Promise<Inference> {
@@ -60,7 +61,7 @@ export class ModelService {
         return provider.infer(settings, request);
       };
       const result = await Promise.race([run(), cancelled]);
-      if (result.model !== settings.model)
+      if (!result.model || (settings.model !== undefined && result.model !== settings.model))
         throw Error("Unexpected console model");
       if (result.usage) {
         this.totals.metered++;
@@ -77,11 +78,19 @@ export class ModelService {
   }
 }
 
+const native: Catalog<NativeSettings> = new Map([
+  ["codex", async () => (await import("./native/codex.ts")).codex],
+  ["claude", async () => (await import("./native/claude.ts")).claude],
+]);
+
+export function createInspectionService() {
+  return new ModelService(native, 120000);
+}
+
 export function createModelService() {
-  return new ModelService(
+  return new ModelService<ModelSettings>(
     new Map<string, () => Promise<ModelProvider>>([
-      ["codex", async () => (await import("./native/codex.ts")).codex],
-      ["claude", async () => (await import("./native/claude.ts")).claude],
+      ...native,
       [
         "openai-compatible",
         async () => (await import("./openai-compatible/index.ts")).pi,

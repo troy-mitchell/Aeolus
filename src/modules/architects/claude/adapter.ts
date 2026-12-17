@@ -19,6 +19,7 @@ export const claude: ArchitectAdapter = {
     liveAppend: true,
     resume: true,
     efforts: ["low", "medium", "high", "xhigh", "max"],
+    inspection: "claude",
   },
   open(spec) {
     const { settings, dispose } = projectSettings(spec.work, spec.state);

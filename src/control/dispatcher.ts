@@ -3,6 +3,7 @@ import { displayTitle } from "../contracts/work.ts";
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { markRead, publish, withdraw } from "../core/inbox.ts";
+import { fingerprint } from "../modules/recovery/workspace.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
@@ -28,10 +29,11 @@ import {
 } from "../modules/architects/index.ts";
 import { append, base, read, reconcile } from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
+import { boundModel } from "../modules/sessions/bindings.ts";
 import type * as Sessions from "../modules/sessions/index.ts";
 import type * as Recovery from "../modules/recovery/index.ts";
 import { activityView, track } from "../modules/supervision/activity.ts";
-import { Supervisor } from "../modules/supervision/index.ts";
+import { Supervisor, request } from "../modules/supervision/index.ts";
 import { summary, type AttemptActivity } from "../contracts/activity.ts";
 
 type Attempt = {
@@ -135,7 +137,22 @@ export class Dispatcher {
     this.db = db;
     this.cfg = cfg;
     this.supervisor = new Supervisor(db);
-    this.supervisor.reconcile = (r) => this.observe(r, true);
+    this.supervisor.reconcile = (r) => {
+      const a = db.get<Attempt>("attempts", r.attempt!);
+      if (a.run !== r.id) return false;
+      this.observe(r, true);
+    };
+    this.supervisor.processes = (r) => {
+      const a = this.db.get<Attempt>("attempts", r.attempt!);
+      const group = read<{ pid?: number; birth?: string }>(base(r) + ".pid");
+      return {
+        worker: a.run === r.id && this.recovery.alive(a),
+        group:
+          !!group?.birth &&
+          this.recovery.alive(group) &&
+          this.recovery.childGroupAlive(group),
+      };
+    };
     this.supervisor.recover();
   }
   action(
@@ -159,6 +176,10 @@ export class Dispatcher {
       const item = this.db.get<Notice>("inbox", key);
       if (!item.questionId || item.questionId !== b.questionId)
         throw Error("Question changed");
+      // An inspection request is answered beside the live job, never by
+      // turning the delegated parent into a writable turn.
+      if (item.source.startsWith(request("")))
+        return this.supervisor.answer(item, b);
       if (item.subject === "main") {
         if (!this.stage)
           throw Error("Main console module disabled or unavailable");
@@ -236,6 +257,7 @@ export class Dispatcher {
       r.cancel = true;
       if (r.executorRoute) this.routing?.cancel(r.id);
       if (r.status === "running") {
+        if (r.parent) this.supervisor.settle(r);
         this.db.put("runs", r);
         this.db.event("run.cancelling", r.id);
       } else this.end(r, "cancelled", "Cancelled");
@@ -265,6 +287,7 @@ export class Dispatcher {
         (b.expectedIssue !== undefined && b.expectedIssue !== (r.issue ?? null))
       )
         throw Error("Run changed. Review its current status.");
+      let activity: AttemptActivity | undefined, partial: string | undefined;
       if (r.attempt) {
         const path = base(r);
         if (this.recovery.awaitingResult(r) && read<Outcome>(path + ".done"))
@@ -277,8 +300,21 @@ export class Dispatcher {
           this.recovery.childGroupAlive(read(path + ".pid"))
         )
           throw Error("The worker or its child is still running");
+        if (r.parent) {
+          activity = attempt && JSON.parse(String(attempt.body)).activity;
+          partial = read<Outcome>(path + ".done")?.result;
+        }
       }
       r.checked = true;
+      if (r.parent)
+        r.interruption = this.recovery.interruption(r, {
+          error: r.result ?? "Confirmed stopped",
+          report: partial,
+          activity,
+          established: "user",
+          workspace: this.db.subject(r.subject).key,
+          resumable: false,
+        });
       this.end(r, "failed", "Confirmed stopped");
       const s = this.db.subject(r.subject);
       if (
@@ -390,7 +426,18 @@ export class Dispatcher {
             stored.issue = "launch_failed";
             this.sessions.finish(this.db, stored, "uncertain", String(e));
           } else if (stored.answer) this.rejectAnswer(stored, String(e));
-          else this.end(stored, "failed", String(e));
+          else {
+            if (stored.parent) {
+              stored.issue = "launch_failed";
+              stored.interruption = this.recovery.interruption(stored, {
+                error: String(e),
+                workspace: s.key,
+                resumable: false,
+                established: "not_started",
+              });
+            }
+            this.end(stored, "failed", String(e));
+          }
         });
       }
     }
@@ -447,6 +494,12 @@ export class Dispatcher {
     if (r.parent && (!this.collaboration || !options))
       throw Error("Executor not configured");
     const adapter = options && executors.get(options);
+    if (adapter && r.resumeFrom && !r.executorRoute) {
+      const binding = executors.binding(r.executor!, options!, home);
+      if (executors.queuedBinding(binding, r.resumeFrom) !== r.executorBinding)
+        throw Error("Executor configuration changed");
+      r.executorBinding = binding;
+    }
     if (
       adapter &&
       r.executorBinding &&
@@ -454,6 +507,34 @@ export class Dispatcher {
         r.executorBinding
     )
       throw Error("Executor configuration changed");
+    if (r.resumeFrom) {
+      const previous = this.db.run(r.resumeFrom.job);
+      if (
+        !r.parent ||
+        !r.executorResume ||
+        !r.executorSession ||
+        !r.executor ||
+        !adapter ||
+        previous.parent !== r.parent ||
+        previous.subject !== r.subject ||
+        previous.category !== r.category ||
+        previous.attempt !== r.resumeFrom.attempt ||
+        previous.executor !== r.executor ||
+        previous.executorBinding !== r.executorBinding ||
+        previous.executorSession !== r.executorSession ||
+        previous.executorRoute?.revision !== r.executorRoute?.revision ||
+        this.recovery.childGroupAlive(read(base(previous) + ".pid")) ||
+        !this.recovery.continuable(
+          this.db,
+          previous,
+          adapter.sessionRevision?.(r.executor, home, r.executorSession, s.cwd),
+        ) ||
+        fingerprint(s) !== r.resumeFrom.workspace
+      )
+        throw Error(
+          "Interrupted job or workspace changed. Review the remaining work.",
+        );
+    }
     const work =
       !r.parent || adapter?.workProfile
         ? workProfile(this.cfg.dir, s.cwd, s.key)
@@ -543,10 +624,7 @@ export class Dispatcher {
       previousUsage: s.nativeUsage,
       adapter: s.adapter,
       effort: r.parent ? undefined : this.cfg.architect.efforts?.[s.adapter],
-      model:
-        s.model === undefined && s.adapter === this.cfg.architect.adapter
-          ? this.cfg.architect.model
-          : (s.model ?? undefined),
+      model: boundModel(s, this.cfg),
       executor,
       session: s.session,
       resume: s.resume,
@@ -573,6 +651,8 @@ export class Dispatcher {
         );
       if (r.review && r.child) {
         const child = this.db.run(r.child);
+        if (child.status === "failed" && child.interruption?.eligible)
+          spec.reviewWorkspace = { cwd: s.cwd, key: s.key };
         child.reviewStartedAt = a.started;
         record(this.db, r, {
           source: a.id + ":review",
@@ -591,6 +671,22 @@ export class Dispatcher {
     });
     return { a, spec };
   }
+  private sessionRevision(r: Run, s: Subject) {
+    if (
+      !r.executor ||
+      !r.executorSession ||
+      !Object.hasOwn(this.cfg.executors, r.executor)
+    )
+      return;
+    const adapter = executors.get(this.cfg.executors[r.executor]);
+    if (!adapter.resumable) return;
+    return adapter.sessionRevision?.(
+      r.executor,
+      home,
+      r.executorSession,
+      s.cwd,
+    );
+  }
   // Display tail of a delegated child's current attempt, if visible.
   activity(id: string) {
     return activityView(this.db, id);
@@ -603,6 +699,7 @@ export class Dispatcher {
     const path = base(r),
       a = this.db.get<Attempt>("attempts", r.attempt!);
     if (
+      (a.run !== undefined && a.run !== r.id) ||
       (a.packet && a.packet.generation !== a.generation) ||
       (a.generation &&
         (a.generation !== this.db.subject(r.subject).generation ||
@@ -618,6 +715,9 @@ export class Dispatcher {
     if (r.status !== "running" && (!this.recovery.awaitingResult(r) || !out))
       return;
     if (r.cancel && !out) writeFileSync(path + ".cancel", "", { mode: 0o600 });
+    // Signal an approved stop only after it was recorded for this attempt.
+    if (r.interrupt?.attempt === r.attempt && !r.cancel && !out)
+      writeFileSync(path + ".interrupt", "", { mode: 0o600 });
     const lost =
       !out && !this.recovery.alive(a) && Date.now() - a.started > 2000;
     this.db.tx(() => {
@@ -692,10 +792,25 @@ export class Dispatcher {
         );
       }
       if (!out) return;
-      if (out.exhausted && this.recovery.childGroupAlive(read(path + ".pid"))) {
+      if (
+        (out.exhausted || r.parent) &&
+        this.recovery.childGroupAlive(read(path + ".pid"))
+      ) {
         out.issue = "process_alive";
         out.unconfirmed = true;
         out.error = "Child processes remain. Check the run.";
+      }
+      if (
+        r.resumeFrom &&
+        !out.error &&
+        (!r.executorSession ||
+          a.activity?.session !== r.executorSession ||
+          a.activity.gap)
+      ) {
+        out.unconfirmed = true;
+        out.issue = "delivery_unknown";
+        out.error =
+          "Cannot verify the interrupted session. Check the result before continuing.";
       }
       r.issue = out.issue;
       if (r.status === "uncertain") {
@@ -919,7 +1034,22 @@ export class Dispatcher {
       // Cancellation still suppresses every subsequent handoff.
       if (r.cancel && (out.error || out.question || out.delegate))
         return this.end(r, "cancelled", out.result || "Cancelled");
-      if (out.error) return this.end(r, "failed", out.error);
+      if (out.error) {
+        if (r.parent)
+          r.interruption = this.recovery.interruption(r, {
+            error: out.error,
+            report: out.result,
+            established:
+              out.issue === "launch_failed" ? "not_started" : undefined,
+            unconfirmed: out.unconfirmed,
+            activity: a.activity,
+            workspace: s.key,
+            resumable: !!r.executorSession,
+            native: this.sessionRevision(r, s),
+            generation: s.generation,
+          });
+        return this.end(r, "failed", out.error);
+      }
       if (!r.parent && out.delegate) {
         if (!this.collaboration)
           return this.end(r, "failed", "Executor not configured");

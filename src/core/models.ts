@@ -28,7 +28,7 @@ export type ModelSettings = Pick<
   key: () => string | undefined;
 };
 
-function resolveModel(dir: string, m: ModelConfig): ModelSettings {
+export function resolveModel(dir: string, m: ModelConfig): ModelSettings {
   if (
     !m ||
     typeof m.model !== "string" ||

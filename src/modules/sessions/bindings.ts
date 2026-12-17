@@ -1,5 +1,13 @@
-import { id } from "../../core/config.ts";
+import { id, type Config } from "../../core/config.ts";
 import type { Store, Subject, Binding } from "../../core/db.ts";
+
+// Null pins the native default. Only legacy bindings inherit a configured
+// model, and only for the configured adapter.
+export function boundModel(subject: Binding, cfg: Config) {
+  return subject.model === undefined && subject.adapter === cfg.architect.adapter
+    ? cfg.architect.model
+    : subject.model ?? undefined;
+}
 
 // Keep the selected binding on the subject for compatibility with existing
 // clients and databases. Park only native state when switching architects.

@@ -11,7 +11,8 @@ records, clocks and limits.
 - Mark a gap for a malformed line, skipped sequence, shrunk file or
   overflow. A gap never means completion or permission to retry.
 - Keep reads bounded per tick. Persist only the summary and a short tail.
-  Never copy activity into transcripts, work records or model input.
+  Keep raw activity out of transcripts, work records and model input.
+  Only the bounded inspection packet can include safe activity summaries.
 - Executors write their own attempt file. The dispatcher owns persistence.
   Workers never open the database.
 - Keep deadline rules in the pure schedule with an explicit clock. Store
@@ -19,12 +20,18 @@ records, clocks and limits.
 - Claim an inspection for the exact attempt, progress sequence and check
   revision in one transaction. Run it outside transactions. Apply a reply
   only while that claim is current. Never guess a lost reply.
+- Resolve the current architect binding before inspection. Keep tools,
+  project files, live sessions and console roles out of the call. Reject
+  unvalidated replies and back off if the restricted client is unavailable.
+- Recheck receipt ownership, progress and the binding before accepting a
+  user decision. An approved stop records an interruption. Keep cancellation
+  independent and never deliver a diagnostic answer to the executor.
 - A check never stops, retries or reroutes a job. Ticks before a deadline
   must not write, launch or call a model.
 
 ## Verification
 
-Run `node --test tests/activity.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts`
+Run `node --test tests/activity.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts tests/inspection.test.ts`
 and the dispatcher cases in `tests/execution-reliability.test.ts`. Run
 `node probes/long-execution.ts` to confirm a healthy job outlives the
 former 15-minute limit in real time. For the native extension run

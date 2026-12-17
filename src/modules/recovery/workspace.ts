@@ -25,7 +25,7 @@ export function revision(s: Subject) {
 // A wait relinquishes the writer claim. Compare revision, index, dirty path
 // metadata and checkout identity before automatic recovery. Never read file
 // contents, follow project symlinks or persist filenames in the wait state.
-export function fingerprint(s: Subject) {
+export function fingerprint(s: Pick<Subject, "cwd" | "key">) {
   const hash = createHash("sha256");
   const deadline = performance.now() + 1500;
   let remaining = 12000;
