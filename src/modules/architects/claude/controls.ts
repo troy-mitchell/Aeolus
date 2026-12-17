@@ -1,0 +1,174 @@
+import type { Update } from "../../../contracts/architect.ts";
+
+// A control acknowledgement authorizes one native user frame. The
+// original input needs a correlated cancellation or terminal abort.
+export function controls(session: string, abandon: () => void) {
+  const sent = new Set<string>();
+  const running = new Set<string>();
+  const cancelled = new Set<string>();
+  const expired = new Set<string>();
+  let write: (frame: string) => void, emit: (event: Update) => void;
+  let pending:
+    | {
+        id: string;
+        prompt: string;
+        request: string;
+        previous: Set<string>;
+        accepted: boolean;
+        timeout: NodeJS.Timeout;
+      }
+    | undefined;
+
+  function input(uuid: string, content: string) {
+    sent.add(uuid);
+    return (
+      JSON.stringify({
+        type: "user",
+        uuid,
+        session_id: session,
+        message: { role: "user", content },
+      }) + "\n"
+    );
+  }
+  function clear() {
+    clearTimeout(pending?.timeout);
+    pending = undefined;
+  }
+  let reported = false;
+  function uncertain() {
+    if (reported) return;
+    reported = true;
+    emit({
+      type: "reply",
+      commandIds: [],
+      outcome: {
+        result: "",
+        error: "Interrupted command without a confirmed control response",
+        unconfirmed: true,
+      },
+    });
+  }
+  function retire(id: string) {
+    if (cancelled.has(id)) return;
+    cancelled.add(id);
+    running.delete(id);
+    abandon();
+    emit({ type: "receipt", id, state: "interrupted" });
+    if (expired.delete(id)) uncertain();
+    if (
+      pending?.accepted &&
+      [...pending.previous].every((key) => !running.has(key))
+    )
+      clear();
+  }
+  function reject(timeout = false) {
+    if (!pending || pending.accepted) return;
+    const { id, previous } = pending;
+    clear();
+    emit({ type: "receipt", id, state: "rejected" });
+    if (timeout)
+      for (const key of previous) if (running.has(key)) expired.add(key);
+    if ([...previous].some((key) => cancelled.has(key))) uncertain();
+  }
+
+  return {
+    input(id: string, prompt: string) {
+      if (pending && !pending.accepted) {
+        emit({ type: "receipt", id, state: "rejected" });
+        return "";
+      }
+      return input(id, prompt);
+    },
+    dispose: clear,
+    bind(send: typeof write, notify: typeof emit) {
+      write = send;
+      emit = notify;
+    },
+    interrupt(id: string, prompt: string) {
+      if (pending || !running.size || expired.size) {
+        emit({ type: "receipt", id, state: "rejected" });
+        return;
+      }
+      const request = "interrupt:" + id;
+      const timeout = setTimeout(() => reject(true), 15000).unref();
+      pending = {
+        id,
+        prompt,
+        request,
+        previous: new Set(running),
+        accepted: false,
+        timeout,
+      };
+      write(
+        JSON.stringify({
+          type: "control_request",
+          request_id: request,
+          request: { subtype: "interrupt" },
+        }) + "\n",
+      );
+    },
+    read(event: any) {
+      if (event.type === "control_response") {
+        const reply = event.response;
+        if (
+          pending &&
+          !pending.accepted &&
+          reply?.request_id === pending.request
+        ) {
+          if (reply.subtype !== "success" || reply.error) reject();
+          else {
+            pending.accepted = true;
+            clearTimeout(pending.timeout);
+            write(input(pending.id, pending.prompt));
+            if ([...pending.previous].every((id) => !running.has(id))) clear();
+          }
+        }
+        return true;
+      }
+      if (event.type !== "command_lifecycle" || !sent.has(event.command_uuid))
+        return false;
+      const id = event.command_uuid;
+      if (cancelled.has(id)) return true;
+      if (event.state === "started") running.add(id);
+      if (
+        event.state === "cancelled" &&
+        (pending?.previous.has(id) || expired.has(id))
+      ) {
+        retire(id);
+        return true;
+      }
+      if (["completed", "rejected"].includes(event.state)) {
+        running.delete(id);
+        expired.delete(id);
+        if (
+          pending?.previous.has(id) &&
+          [...pending.previous].every((key) => !running.has(key))
+        ) {
+          if (pending.accepted) clear();
+          else reject();
+        }
+      }
+      return false;
+    },
+    interrupted(event: any) {
+      const ids = event.user_message_uuids;
+      const interrupted =
+        event.is_error === true &&
+        [
+          "aborted_tools",
+          "aborted_streaming",
+          "interrupted",
+          "aborted",
+        ].includes(event.terminal_reason) &&
+        Array.isArray(ids) &&
+        ids.length > 0 &&
+        ids.every(
+          (id) =>
+            typeof id === "string" &&
+            (cancelled.has(id) || expired.has(id) || pending?.previous.has(id)),
+        );
+      if (interrupted) for (const id of ids) retire(id);
+      return interrupted;
+    },
+  };
+}

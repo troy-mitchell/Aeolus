@@ -44,7 +44,7 @@ type Result = {
   subjectId?: string;
   runId?: string;
   inputId?: string;
-  delivery?: "sending" | "rejected";
+  delivery?: "sending" | "held" | "rejected";
 };
 type Action = (path: string, body: Record<string, unknown>) => Result;
 

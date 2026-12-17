@@ -27,7 +27,7 @@ import {
   type Outcome,
   type Spec,
 } from "../modules/architects/index.ts";
-import { append, base, read, reconcile } from "./inputs.ts";
+import { append, base, read, reconcile, settleQueue } from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
 import { boundModel } from "../modules/sessions/bindings.ts";
 import type * as Sessions from "../modules/sessions/index.ts";
@@ -67,7 +67,7 @@ type Receipt = {
   inputId?: string;
   itemId?: string;
   throughSeq?: number;
-  delivery?: "sending" | "rejected";
+  delivery?: "sending" | "held" | "rejected";
 };
 
 function settlePacket(
@@ -163,14 +163,24 @@ export class Dispatcher {
     b: Record<string, unknown>,
     notify = false,
   ): Receipt & { exchangeId?: string } {
+    if (!this.db.db.isTransaction)
+      return this.db.tx(() => this.action(path, b, notify));
     const [kind, key, action] = path.split("/").slice(2);
+    const mode =
+      kind === "subjects" &&
+      key &&
+      action === "send" &&
+      !notify &&
+      (b.mode === "interrupt" || b.mode === "queue")
+        ? b.mode
+        : undefined;
     const text = typeof b.text === "string" && b.text.trim() ? b.text : "";
     if (
       "adapter" in b ||
       "architectId" in b ||
       "model" in b ||
       "effort" in b ||
-      "mode" in b ||
+      ("mode" in b && !mode) ||
       ("cwd" in b && (kind !== "subjects" || key))
     )
       throw Error("Session settings cannot be overridden");
@@ -244,7 +254,20 @@ export class Dispatcher {
           active = this.db.active().find((r) => r.subject === key && !r.parent);
           s = this.db.subject(key);
         }
-        if (active) return append(this.db, active, text, notify, this.catalog);
+        if (
+          mode &&
+          (!active ||
+            active.status !== "running" ||
+            !active.attempt ||
+            active.cancel ||
+            active.id !== b.expectedRun ||
+            active.attempt !== b.expectedAttempt)
+        )
+          throw Error(
+            "Project turn changed. Review the current turn before sending.",
+          );
+        if (active)
+          return append(this.db, active, text, notify, this.catalog, mode);
       }
       return this.db.enqueue(s, text, notify);
     }
@@ -252,6 +275,7 @@ export class Dispatcher {
     let r = this.db.run(key);
     if (action === "cancel" && r.status === "delegated" && r.child) {
       r.cancel = true;
+      settleQueue(this.db, r);
       this.db.put("runs", r);
       r = this.db.run(r.child);
     }
@@ -260,6 +284,7 @@ export class Dispatcher {
       ["queued", "running", "waiting", "waiting_quota"].includes(r.status)
     ) {
       r.cancel = true;
+      settleQueue(this.db, r);
       if (r.executorRoute) this.routing?.cancel(r.id);
       if (r.status === "running") {
         this.supervisor.settle(r);
@@ -275,10 +300,12 @@ export class Dispatcher {
       r.status = "queued";
       r.answer = answerText(r.form, b);
       r.answerId = id();
+      r.answerAt = Date.now();
+      r.answerReceipt = undefined;
       r.consecutiveHandoffs = 0;
       // Keep the question recoverable until the native CLI accepts the reply.
       r.notify ||= notify;
-      withdraw(this.db, r.id);
+      r.answerTo = withdraw(this.db, r.id);
       this.db.event("run.answer_queued", r.id);
       this.db.put("runs", r);
     } else if (
@@ -338,8 +365,7 @@ export class Dispatcher {
     if (r.parent) this.recovery.collect(this.db, r);
   }
   rejectAnswer(r: Run, reason: string) {
-    this.db.entry(r.subject, "Not delivered", r.answer!, r.id);
-    r.answer = r.answerId = undefined;
+    this.db.answerEntry(r, "Not delivered");
     this.sessions.finish(
       this.db,
       r,
@@ -661,7 +687,14 @@ export class Dispatcher {
       r.session = s.session;
       r.progress = undefined;
       r.activity = undefined;
-      if (!r.parent) r.architect = s.adapter;
+      if (!r.parent) {
+        r.architect = s.adapter;
+        r.interruptAttempt =
+          client.capabilities.interrupt && client.capabilities.liveAppend
+            ? a.id
+            : undefined;
+        r.answerReceipt = undefined;
+      }
       if (r.parent)
         this.supervisor.arm(
           r,
@@ -715,8 +748,10 @@ export class Dispatcher {
   observe(r: Run, beforeCheck = false) {
     const current = this.db.run(r.id);
     if (current.attempt !== r.attempt || current.status !== r.status) return;
-    // Cancellation can arrive locally or through another control request.
+    // New inputs and cancellation can arrive after the scheduler took its snapshot.
     if (current.cancel) r.cancel = true;
+    if (current.notify) r.notify = true;
+    r.queuedTurns = current.queuedTurns;
     const path = base(r),
       a = this.db.get<Attempt>("attempts", r.attempt!);
     if (
@@ -760,6 +795,18 @@ export class Dispatcher {
         }
       }
       const unresolved = reconcile(this.db, r, !!out, lost);
+      const receipt =
+        (out || r.answer) &&
+        read<Record<string, string>>(path + ".inputs")?.[a.id];
+      const received = receipt === "completed" || receipt === "interrupted";
+      if (!out && r.answer && (received || receipt === "rejected")) {
+        const state = received ? "received" : "rejected";
+        if (state !== r.answerReceipt) {
+          r.answerReceipt = state;
+          this.db.put("runs", r);
+          this.db.event("run.answer_receipt", r.id);
+        }
+      }
       const session = read<string>(path + ".session");
       if (session && !a.nativeSession) {
         a.nativeSession = r.session = session;
@@ -865,9 +912,7 @@ export class Dispatcher {
       r.activityAt = a.finished;
       a.usage = out.usage;
       a.commandIds = out.commandIds;
-      const receipt = read<Record<string, string>>(path + ".inputs")?.[a.id];
-      const confirmed =
-        receipt === "completed" && !out.unconfirmed && !unresolved;
+      const confirmed = received && !out.unconfirmed && !unresolved;
       if (a.packet) {
         const status = confirmed
           ? "confirmed"
@@ -1004,9 +1049,9 @@ export class Dispatcher {
           if (out.nativeSession) s.session = out.nativeSession;
           this.db.put("subjects", s);
           if (r.answer && receipt !== "rejected") {
-            this.db.entry(r.subject, "You", r.answer, r.id, undefined, [a.id]);
+            this.db.answerEntry(r, "You", a.id);
             r.form = undefined;
-            r.question = r.questionId = r.answer = r.answerId = undefined;
+            r.question = r.questionId = undefined;
           }
           // The report is durable evidence. A later receiver may already
           // know it, so let its cursor decide whether it needs the result.
@@ -1036,18 +1081,17 @@ export class Dispatcher {
       )
         return this.rejectAnswer(r, out.error ?? "CLI rejected the input");
       if (r.answer)
-        this.db.entry(
-          r.subject,
-          out.unconfirmed || unresolved || out.error
-            ? "Verify answer delivery"
-            : "You",
-          r.answer,
-          r.id,
-          undefined,
-          [a.id],
+        this.db.answerEntry(
+          r,
+          receipt === "rejected"
+            ? "Not delivered"
+            : received
+              ? "You"
+              : "Verify answer delivery",
+          a.id,
         );
       r.form = undefined;
-      r.question = r.questionId = r.answer = r.answerId = undefined;
+      r.question = r.questionId = undefined;
       r.continuation = undefined;
       r.review = undefined;
       if (out.unconfirmed || unresolved) {

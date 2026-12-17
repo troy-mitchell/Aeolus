@@ -119,6 +119,15 @@ fn message(lines: &mut Lines, role: &str, text: &str, color: Color) {
 fn entry(lines: &mut Lines, e: &Value, width: usize) {
     let role = e["role"].as_str().unwrap_or_default();
     let kind = e["kind"].as_str();
+    if role == "You" && e["pendingAnswer"] == true {
+        message(
+            lines,
+            "You · queued",
+            e["text"].as_str().unwrap_or_default(),
+            ACCENT,
+        );
+        return;
+    }
     // Keep the original report syntax and link destinations available for copying.
     if matches!(kind, Some("assignment" | "job_result")) {
         message(lines, role, e["text"].as_str().unwrap_or_default(), OK);
@@ -314,6 +323,13 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
 
 fn receipt(input: &Value) -> String {
     match input["status"].as_str() {
+        Some("held") if input["mode"] == "queue" => "Waiting for this turn to finish".into(),
+        Some("released") if input["mode"] == "queue" => "Next turn".into(),
+        Some("sending" | "queued") if input["mode"] == "step" => {
+            "Queued · read after the current step".into()
+        }
+        Some("sending" | "queued") if input["mode"] == "interrupt" => "Interrupting…".into(),
+        Some("interrupted") => "Interrupted".into(),
         Some("sending") => "Sending".into(),
         Some("queued") => "CLI queued".into(),
         Some("started") => "Running".into(),
@@ -910,6 +926,16 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
         .enumerate()
         .filter(|(_, e)| e["subject"] == id)
     {
+        if e["kind"] == "status"
+            && e["role"] == "Not delivered"
+            && let Some(i) = e["inputId"].as_str().and_then(|id| all.get(id))
+            && i["mode"] == "queue"
+        {
+            pending.remove(i["id"].as_str().unwrap_or_default());
+            starts.push((lines.len(), Message::Entry(index)));
+            entry(&mut lines, e, width);
+            continue;
+        }
         if matches!(e["role"].as_str(), Some("Not delivered" | "Needs review"))
             && e["inputId"].as_str().is_some_and(|id| all.contains_key(id))
         {

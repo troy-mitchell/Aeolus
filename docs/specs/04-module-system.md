@@ -65,6 +65,9 @@ adapter on demand. Each worker resolves only the adapter for its attempt.
 - Declare `liveAppend` only when the process can accept further commands on
   the open stream. Declare `resume` only for tools that can reopen a native
   session. The registry rejects unsupported resume requests.
+- Set `capabilities.interrupt` only with verified native controls and
+  `liveAppend`. Implement `interrupt(id, prompt)` for one correction.
+  Bind the capability at worker launch. Keep run cancellation separate.
 - Advertise supported reasoning levels in `capabilities.efforts` when the
   client can request one. Validate configured levels before starting work.
   Pass `spec.effort` on creation and resume. Claude Code uses `--effort`
@@ -85,7 +88,7 @@ line, `read(line)` returns an update or ignores an unrelated record.
 
 | Update | Meaning |
 | --- | --- |
-| `receipt` | A command ID and its queued, started, completed, rejected, or unknown state |
+| `receipt` | A command ID and its queued, started, completed, interrupted, rejected or unknown state |
 | `session` | Native session identifier for recovery |
 | `quota` | Normalized observation and an optional explicit rejection flag |
 | `observation` | A filtered public statement, plan, operation or gap with a stable source ID |
@@ -112,6 +115,13 @@ interrupt capability and correlation of follow-up receipts. Verify changes
 with the [native probes](../PROBES.md#native-cli-compatibility).
 
 ## Claude Code
+
+Send a stream-JSON `control_request` of subtype `interrupt` only for
+an active command. Require a successful response with its request ID
+before writing a correction. Pair cancellation with the earlier command
+UUIDs. A matching aborted tool or stream result can also retire the
+command if the cancellation event is missing. It contributes usage and
+leaves the correction open. Preserve other errors.
 
 The built-in `claude` adapter uses print mode, verbose stream JSON input and
 output, and replayed user messages. A new session uses `--session-id` and a
@@ -153,6 +163,13 @@ a native thread with approval policy `never` and sandbox `danger-full-access`.
 The worker starts a turn and routes live input through `turn/steer` with
 the expected turn ID. A matching steer response acknowledges acceptance.
 The adapter also checks the user message ID before reporting completion.
+During an open tool, keep unsent additions in worker memory until the last
+tool ends. A steer acknowledged before consumption can disappear during
+an interrupt. Require the `turn/interrupt` response and the matching
+interrupted turn in either order. Submit the unsent additions in order
+with the correction under one new `turn/start` message ID. Correlate
+consumption of that message before acknowledging the group. Reject a
+competing interrupt while a native steer remains unverified.
 An ambiguous delivery requires review. Only final agent messages can
 ask a question. Delegation uses the MCP tool.
 

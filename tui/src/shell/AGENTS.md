@@ -13,6 +13,7 @@ Own key transitions, focus, tab identity and per-editor draft storage.
   again. Preserve unfamiliar fields or refuse an unsafe overwrite.
 - Discard removed subject views without retargeting input. Respect draft retirement markers even while offline.
 - Check the selected inbox identity after refresh. Only an explicit user decision can confirm an action.
+- Gate Ctrl+X and Ctrl+E on the advertised mode, current project worker, nonempty INSERT draft and absence of selection. Preserve editing elsewhere. Pin the mode and attempt on retry.
 - Never send a restored answer to a different question. Preserve unsent text on transport failure.
 - Keep drafts local during quota waits and allow cancellation until the daemon confirms a new state.
 - Answer a subject's inbox request through its inbox address. Never route

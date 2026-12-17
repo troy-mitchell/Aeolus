@@ -110,7 +110,7 @@ ID. The table lists additional body fields.
 | `/v1/inbox/:id/ignore` | The displayed `questionId` if present. Mark ordinary messages read or mute the individual reminder. |
 | `/v1/inbox/:id/restore` | The displayed `questionId` if present. Restore one muted reminder. |
 | `/v1/inbox/:id/answer` | `questionId` and one of `text`, `choices` (zero-based indices), or `decision` for a console prompt |
-| `/v1/subjects/:id/send` | `text` |
+| `/v1/subjects/:id/send` | `text`, optionally `mode` with `expectedRun` and `expectedAttempt` |
 | `/v1/subjects/:id/rotate` | None |
 | `/v1/runs/:id/answer` | `questionId` and either `text` or `choices` (zero-based indices) |
 | `/v1/runs/:id/cancel` | None |
@@ -118,6 +118,26 @@ ID. The table lists additional body fields.
 
 Only the console router can create subjects. Clients send a request with a
 project path to `/v1/mainstage/send`.
+
+Omit `mode` for an ordinary message. The snapshot advertises explicit
+modes in `features.send`. Both require the displayed top-level running
+project and its exact run and attempt IDs. Reject stale or cancelling
+attempts and unsupported modes with HTTP 409. Console proposals cannot
+supply these fields.
+
+- `interrupt` requires `run.canInterrupt`. Record `actor` and `at` in Unix
+  milliseconds on the input. The correction has its own delivery receipt.
+  The earlier command's `interrupted` receipt confirms consumption before
+  the stop. It makes no claim about the correction.
+- `queue` returns `delivery: "held"`. An input in state `held` has no
+  worker attempt. Promotion changes it to `released` and links it to its
+  new run. Follow the new run for execution. Cancellation changes held
+  inputs to `rejected` and preserves their text.
+- A pending answer uses the answer ID as the snapshot entry ID with
+  `pendingAnswer: true`. The durable entry keeps the ID on settlement.
+  When available, `answerTo` identifies the question entry in the same
+  subject and run. A receipt or failure replaces the pending display in
+  place even when a later correction arrived first.
 
 HTTP 202 returns a command receipt. Follow the run or exchange to learn
 its outcome. If the response is lost, retry the same URL and exact JSON

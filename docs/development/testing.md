@@ -150,6 +150,15 @@ separately. Keep the probe on disposable profiles and loopback responses.
 Run `node --test tests/architect-turns.test.ts tests/architect-activity.test.ts tests/architect-stall.test.ts`
 and the Rust terminal suite. Check for zero writes before a quiet-step
 deadline and a single readable warning through restarts and late results.
+Run `node --test tests/native.test.ts tests/send-modes.test.ts tests/faults.test.ts`.
+Exercise a blocked native tool, competing controls, response loss, queued
+answers and restart between submission, promotion and delivery. Use a
+schema 7 checkout from before send modes to change an unrelated field on
+a copy with a pending answer. After a queue or interrupt request, verify
+that the older writer refuses both pending and promoted state. Compare
+the database bytes and all rows. Keep preflight rejection and transaction
+rollback at schema 7. Run the PTY test with the rebuilt terminal.
+
 Check each pending reproduction separately, including ignored Rust cases
 with `cargo test --manifest-path tui/Cargo.toml -- --ignored`. Enable the
 corresponding regression when behavior ships. For client changes also run

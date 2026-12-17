@@ -79,8 +79,20 @@ export type NativeInput = {
   run: string;
   attempt?: string;
   text: string;
+  mode?: "step" | "interrupt" | "queue";
+  actor?: "user";
+  at?: number;
+  // Released means promoted into a normal run, without claiming native delivery.
   status:
-    "sending" | "queued" | "started" | "completed" | "rejected" | "unknown";
+    | "held"
+    | "released"
+    | "sending"
+    | "queued"
+    | "started"
+    | "completed"
+    | "interrupted"
+    | "rejected"
+    | "unknown";
   reason?: string;
 };
 export type Run = {
@@ -98,6 +110,13 @@ export type Run = {
   };
   continuation?: boolean;
   answerId?: string;
+  answerAt?: number;
+  answerTo?: string;
+  answerReceipt?: "received" | "rejected";
+  // One owner across delegation, questions, quota waits and daemon restart.
+  queuedTurns?: string[];
+  // Bound to the worker launched for this attempt. Absent on older workers.
+  interruptAttempt?: string;
   handoff?: {
     from: string;
     to: string;
@@ -189,6 +208,8 @@ export type RoutingResult = { status: Run["status"]; summary?: string };
 export type EntryKind = "assignment" | "job_result" | "status";
 export type Entry = {
   architect?: string;
+  pendingAnswer?: true;
+  answerTo?: string;
   id?: string;
   kind?: EntryKind;
   routing?: RoutingResult | null;
@@ -200,6 +221,31 @@ export type Entry = {
   run?: string;
   at: number;
 };
+// A correction can be recorded before the previous answer settles. Keep
+// both the temporary and final answer beside its own question, without
+// moving the console mirror or reordering unrelated transcript entries.
+function orderedAnswers(entries: Entry[]) {
+  const replies = new Map<string, Entry>();
+  for (const e of entries) if (e.answerTo) replies.set(e.answerTo, e);
+  if (!replies.size) return entries;
+  const paired = new Map<Entry, Entry>();
+  for (const q of entries) {
+    const reply = q.id && replies.get(q.id);
+    if (
+      reply &&
+      !q.answerTo &&
+      q.subject === reply.subject &&
+      q.run === reply.run
+    )
+      paired.set(q, reply);
+  }
+  const moved = new Set(paired.values());
+  return entries.flatMap((e) => {
+    const answer = paired.get(e);
+    if (answer) return [e, answer];
+    return moved.has(e) ? [] : [e];
+  });
+}
 // Normalize stored role labels on read without changing the original transcript.
 export const earlierRoles: ReadonlyMap<string, string> = new Map([
   ["你", "You"],
@@ -216,7 +262,13 @@ export const earlierRoles: ReadonlyMap<string, string> = new Map([
 export class Store {
   db = new DatabaseSync(join(home, "state.sqlite"));
   constructor() {
-    this.db.exec(`PRAGMA busy_timeout=3000;PRAGMA journal_mode=WAL;
+    try {
+      this.db.exec("PRAGMA busy_timeout=3000");
+      this.checkVersion();
+      this.db.exec("PRAGMA journal_mode=WAL");
+      this.tx(() => {
+        const version = this.checkVersion();
+        this.db.exec(`
  CREATE TABLE IF NOT EXISTS inputs(id TEXT PRIMARY KEY, body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS exchanges(id TEXT PRIMARY KEY, body TEXT NOT NULL);
@@ -228,47 +280,60 @@ export class Store {
  CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,topic TEXT,entity TEXT,at INTEGER);
  CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY,input TEXT,output TEXT);
 `);
-    this.tx(() => {
-      const prev = this.db.prepare("SELECT * FROM owner").get();
-      if (prev && identity(Number(prev.pid)) === prev.birth)
-        throw Error("daemon already running");
-      this.db.exec("DELETE FROM owner");
-      this.db
-        .prepare("INSERT INTO owner VALUES(?,?)")
-        .run(process.pid, identity(process.pid)!);
-      const version = Number(
-        this.db.prepare("PRAGMA user_version").get()?.user_version,
-      );
-      if (version > 7) throw Error("Database created by a newer version");
-      if (version < 2) {
-        // The first schema used local profile names for a single native adapter.
-        this.db.exec(`
+        const prev = this.db.prepare("SELECT * FROM owner").get();
+        if (prev && identity(Number(prev.pid)) === prev.birth)
+          throw Error("daemon already running");
+        this.db.exec("DELETE FROM owner");
+        this.db
+          .prepare("INSERT INTO owner VALUES(?,?)")
+          .run(process.pid, identity(process.pid)!);
+        if (version < 2) {
+          // The first schema used local profile names for a single native adapter.
+          this.db.exec(`
        UPDATE subjects SET body=json_set(json_remove(body,'$.architect'),'$.adapter','claude') WHERE json_type(body,'$.adapter') IS NULL;
        UPDATE runs SET body=json_remove(body,'$.mode');
        UPDATE runs SET body=json_set(body,'$.questionId',id) WHERE json_extract(body,'$.status')='waiting';
        UPDATE runs SET body=json_set(body,'$.status','uncertain') WHERE json_extract(body,'$.status') IN ('queued','running','delegated');
        PRAGMA user_version=2;`);
-      }
-      if (version < 3)
-        this.db.exec(`
+        }
+        if (version < 3)
+          this.db.exec(`
           CREATE TABLE work(subject TEXT NOT NULL, position INTEGER NOT NULL,
             source TEXT NOT NULL, body TEXT NOT NULL,
             PRIMARY KEY(subject,position), UNIQUE(subject,source));
           PRAGMA user_version=3;`);
-      if (version < 4)
-        this.db.exec(`
+        if (version < 4)
+          this.db.exec(`
         CREATE TABLE quota_state(adapter TEXT PRIMARY KEY, body TEXT NOT NULL);
         PRAGMA user_version=4;`);
-      if (version < 5) migrateInbox(this);
-      if (version < 6)
-        this.db
-          .exec(`CREATE TABLE IF NOT EXISTS local_cleanup(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+        if (version < 5) migrateInbox(this);
+        if (version < 6)
+          this.db
+            .exec(`CREATE TABLE IF NOT EXISTS local_cleanup(id TEXT PRIMARY KEY,body TEXT NOT NULL);
         PRAGMA user_version=6;`);
-      if (version < 7)
-        this.db
-          .exec(`CREATE TABLE IF NOT EXISTS executor_state(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+        if (version < 7)
+          this.db
+            .exec(`CREATE TABLE IF NOT EXISTS executor_state(id TEXT PRIMARY KEY, body TEXT NOT NULL);
         PRAGMA user_version=7;`);
-    });
+      });
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+  private checkVersion() {
+    const version = Number(
+      this.db.prepare("PRAGMA user_version").get()?.user_version,
+    );
+    if (version > 8) throw Error("Database created by a newer version");
+    return version;
+  }
+  // Writers through schema 7 cannot drain held turns or interpret an
+  // interrupted receipt. Exclude them only when the feature is first used.
+  protectDelivery() {
+    if (!this.db.isTransaction)
+      throw Error("Delivery must be recorded atomically");
+    if (this.checkVersion() < 8) this.db.exec("PRAGMA user_version=8");
   }
   tx<T>(f: () => T): T {
     const nested = this.db.isTransaction;
@@ -403,7 +468,11 @@ export class Store {
   }
   entry(
     subject: string,
-    author: string | Pick<Entry, "role" | "kind" | "architect">,
+    author:
+      | string
+      | (Pick<Entry, "role" | "kind" | "architect" | "answerTo"> & {
+          at?: number;
+        }),
     text: string,
     run?: string,
     inputId?: string,
@@ -411,12 +480,13 @@ export class Store {
     routing?: RoutingResult | null,
     messageId: string = id(),
   ) {
-    const { role, kind } =
+    const { role, kind, architect, answerTo, at } =
       typeof author === "string" ? { role: author } : author;
     this.db.prepare("INSERT INTO entries VALUES(?)").run(
       JSON.stringify({
         id: messageId,
-        architect: typeof author === "string" ? undefined : author.architect,
+        architect,
+        answerTo,
         kind,
         subject,
         role,
@@ -425,11 +495,34 @@ export class Store {
         inputId,
         commandIds,
         routing,
-        at: Date.now(),
+        at: at ?? Date.now(),
       }),
     );
     this.event("message", subject);
     return messageId;
+  }
+  answerEntry(
+    r: Run,
+    role: "You" | "Not delivered" | "Verify answer delivery",
+    commandId?: string,
+  ) {
+    if (!r.answer) return;
+    this.entry(
+      r.subject,
+      { role, answerTo: r.answerTo, at: r.answerAt },
+      r.answer,
+      r.id,
+      undefined,
+      commandId ? [commandId] : undefined,
+      undefined,
+      r.answerId,
+    );
+    r.answer =
+      r.answerId =
+      r.answerAt =
+      r.answerReceipt =
+      r.answerTo =
+        undefined;
   }
   pendingNotices(includeMuted = false) {
     return this.db
@@ -467,9 +560,52 @@ export class Store {
       runs.filter((r) => r.parent).map((r) => [r.id, r]),
     );
     const assigned = new Set<string>();
+    const inputs = this.all<NativeInput>("inputs").filter(
+      (i) => !detached.has(i.subject),
+    );
+    const pending: Entry[] = [];
+    const held = new Map(
+      inputs.filter((i) => i.status === "held").map((i) => [i.id, i]),
+    );
+    for (const r of runs) {
+      // Pending text stays out of history and model context. The permanent
+      // entry takes its identity when the answer settles or the turn starts.
+      if (r.answer && r.answerId) {
+        const role =
+          r.answerReceipt === "rejected"
+            ? "Not delivered"
+            : r.status === "uncertain" && !r.answerReceipt
+              ? "Verify answer delivery"
+              : "You";
+        pending.push({
+          id: r.answerId,
+          subject: r.subject,
+          run: r.id,
+          inputId: r.answerId,
+          answerTo: r.answerTo,
+          text: r.answer,
+          role,
+          at: r.answerAt ?? r.activityAt ?? r.started ?? 0,
+          pendingAnswer: role === "You" && !r.answerReceipt ? true : undefined,
+        });
+      }
+      for (const key of r.queuedTurns ?? []) {
+        const input = held.get(key);
+        if (input?.subject === r.subject)
+          pending.push({
+            id: input.id,
+            inputId: input.id,
+            subject: r.subject,
+            run: r.id,
+            role: "You",
+            text: input.text,
+            at: input.at ?? 0,
+          });
+      }
+    }
     return {
       throughSeq: this.seq(),
-      features: { inbox: ["ignore", "restore"] },
+      features: { inbox: ["ignore", "restore"], send: ["queue", "interrupt"] },
       inbox: this.pendingNotices(true).map(({ action, ...item }) => item),
       exchanges: this.all<Exchange>("exchanges").map(({ job, ...x }) => {
         if (x.subject && detached.has(x.subject)) {
@@ -482,12 +618,13 @@ export class Store {
         return x;
       }),
       subjects,
-      inputs: this.all<NativeInput>("inputs").filter(
-        (i) => !detached.has(i.subject),
-      ),
+      inputs,
       runs: runs.map(
         ({
           policy,
+          queuedTurns,
+          answerReceipt,
+          interruptAttempt,
           supervision,
           interrupt,
           interruption,
@@ -497,6 +634,14 @@ export class Store {
           // Coordination handles and continuation proofs stay in the store.
           const run = {
             ...fields,
+            canInterrupt:
+              interruptAttempt &&
+              fields.attempt === interruptAttempt &&
+              fields.status === "running" &&
+              !fields.parent &&
+              !fields.cancel
+                ? true
+                : undefined,
             supervision: supervision && {
               v: supervision.v,
               attempt: supervision.attempt,
@@ -545,7 +690,7 @@ export class Store {
           return { ...run, blockedBy };
         },
       ),
-      entries: this.all<Entry>("entries")
+      entries: orderedAnswers(this.all<Entry>("entries").concat(pending))
         .filter((e) =>
           e.subject === "main"
             ? !e.run || !hidden.has(e.run)
@@ -590,17 +735,32 @@ export class Store {
     this.put("subjects", s);
     this.event("subject.created", s.id);
   }
-  enqueue(s: Subject, text: string, notify = false) {
+  enqueue(
+    s: Subject,
+    text: string,
+    notify = false,
+    held?: { messageId: string; rest?: string[] },
+  ) {
     const r: Run = {
       id: id(),
       subject: s.id,
       architect: s.adapter,
+      queuedTurns: held?.rest,
       text,
       notify,
       status: "queued",
     };
     this.put("runs", r);
-    this.entry(s.id, "You", text, r.id);
+    this.entry(
+      s.id,
+      "You",
+      text,
+      r.id,
+      held?.messageId,
+      undefined,
+      undefined,
+      held?.messageId,
+    );
     this.event("run.queued", r.id);
     return { subjectId: s.id, runId: r.id };
   }

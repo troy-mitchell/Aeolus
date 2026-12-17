@@ -48,18 +48,50 @@ function change(
   }
 }
 
+// Preserve submission order even if the socket appears between two sends.
+// The worker closes each connection after parsing its single command.
+const writes = new WeakMap<Store, Map<string, NativeInput[]>>();
+function schedule(db: Store, input: NativeInput) {
+  const queues = writes.get(db) ?? new Map<string, NativeInput[]>();
+  writes.set(db, queues);
+  const key = input.attempt!;
+  const queue = queues.get(key) ?? [];
+  queues.set(key, queue);
+  if (queue.push(input) === 1) setImmediate(next);
+  function next() {
+    const pending = queue[0];
+    if (!pending || !db.db.isOpen) {
+      queues.delete(key);
+      return;
+    }
+    send(db, pending, Date.now() + 1500, () => {
+      queue.shift();
+      if (queue.length) setImmediate(next);
+      else queues.delete(key);
+    });
+  }
+}
+
 // Never retry a write. A connection can race worker startup before any bytes have been sent.
-function send(db: Store, input: NativeInput, deadline: number) {
-  if (!db.db.isOpen) return;
-  const stored = db.db
-    .prepare("SELECT body FROM inputs WHERE id=?")
-    .get(input.id);
-  if (!stored || JSON.parse(String(stored.body)).status !== "sending") return;
-  const run = db.run(input.run);
-  const fail = (unknown: boolean) => {
-    if (!db.db.isOpen) return;
-    const current = db.get<NativeInput>("inputs", input.id);
-    if (current.status === "sending")
+function send(
+  db: Store,
+  input: NativeInput,
+  deadline: number,
+  done: () => void,
+) {
+  function writable() {
+    if (!db.db.isOpen) return false;
+    const stored = db.db
+      .prepare("SELECT body FROM inputs WHERE id=?")
+      .get(input.id);
+    return stored && JSON.parse(String(stored.body)).status === "sending";
+  }
+  function current() {
+    const r = db.run(input.run);
+    return r.status === "running" && r.attempt === input.attempt && !r.cancel;
+  }
+  function fail(unknown: boolean) {
+    if (writable())
       db.tx(() =>
         change(
           db,
@@ -70,21 +102,38 @@ function send(db: Store, input: NativeInput, deadline: number) {
             : "Native input channel unavailable. Message not delivered.",
         ),
       );
-  };
-  if (run.status !== "running" || run.attempt !== input.attempt || run.cancel)
-    return fail(false);
-  let sent = false;
-  const sock = createConnection(base(run) + ".sock");
+  }
+  if (!writable()) return done();
+  if (!current()) {
+    fail(false);
+    return done();
+  }
+  let sent = false,
+    retry = false;
+  const sock = createConnection(base(db.run(input.run)) + ".sock");
+  sock.setTimeout(2000, () => sock.destroy(Error("Input channel stalled")));
   sock.on("connect", () => {
+    if (!writable() || !current()) {
+      fail(false);
+      sock.destroy();
+      return;
+    }
     sent = true;
     sock.end(
-      JSON.stringify({ commandId: input.id, prompt: input.text }) + "\n",
+      JSON.stringify({
+        commandId: input.id,
+        prompt: input.text,
+        mode: input.mode === "interrupt" ? input.mode : undefined,
+      }) + "\n",
     );
   });
   sock.on("error", (e: NodeJS.ErrnoException) => {
-    if (!sent && e.code === "ENOENT" && Date.now() < deadline) {
-      setTimeout(() => send(db, input, deadline), 30).unref();
-    } else fail(sent);
+    retry = !sent && e.code === "ENOENT" && Date.now() < deadline;
+    if (!retry) fail(sent);
+  });
+  sock.on("close", () => {
+    if (retry) setTimeout(() => send(db, input, deadline, done), 30).unref();
+    else done();
   });
 }
 
@@ -94,27 +143,47 @@ export function append(
   text: string,
   notify: boolean,
   catalog = new Architects(),
+  mode: "step" | "queue" | "interrupt" = "step",
 ) {
+  const capabilities = catalog.get(db.subject(r.subject).adapter).capabilities;
+  const running = r.status === "running" && r.attempt && !r.cancel && !r.parent;
+  if (mode !== "step") {
+    if (!running || notify) throw Error("Send mode requires a running project");
+    if (
+      mode === "interrupt" &&
+      (r.interruptAttempt !== r.attempt ||
+        !capabilities.interrupt ||
+        !capabilities.liveAppend)
+    )
+      throw Error("This client cannot interrupt the current step");
+    db.protectDelivery();
+  }
   const input: NativeInput = {
     id: id(),
     subject: r.subject,
     run: r.id,
     text,
-    attempt: r.attempt,
-    status: "sending",
+    mode,
+    actor: "user",
+    at: Date.now(),
+    attempt: mode === "queue" ? undefined : r.attempt,
+    status: mode === "queue" ? "held" : "sending",
   };
+  db.put("inputs", input);
+  const result = { runId: r.id, subjectId: r.subject, inputId: input.id };
+  if (mode === "queue") {
+    (r.queuedTurns ??= []).push(input.id);
+    db.put("runs", r);
+    db.event("input.held", input.id);
+    return { ...result, delivery: "held" as const };
+  }
   if (notify) {
     r.notify = true;
     db.put("runs", r);
   }
-  db.put("inputs", input);
   correction(db, input);
   db.entry(r.subject, "You", text, r.id, input.id);
-  const live =
-    r.status === "running" &&
-    r.attempt &&
-    !r.cancel &&
-    catalog.get(db.subject(r.subject).adapter).capabilities.liveAppend;
+  const live = running && capabilities.liveAppend;
   if (!live)
     change(
       db,
@@ -122,18 +191,60 @@ export function append(
       "rejected",
       "Session cannot receive input. Message not delivered.",
     );
-  else setImmediate(() => send(db, input, Date.now() + 1500));
+  else schedule(db, input);
   return {
-    runId: r.id,
-    subjectId: r.subject,
-    inputId: input.id,
+    ...result,
     delivery: live ? ("sending" as const) : ("rejected" as const),
   };
 }
+
+// Called inside the run transition. Held text must never reach a packet,
+// native socket or work history before its own turn becomes eligible.
+export function settleQueue(db: Store, r: Run) {
+  if (r.parent || !r.queuedTurns?.length) return;
+  const cancel = r.cancel || r.status === "cancelled";
+  if (!cancel && r.status !== "completed" && r.status !== "failed") return;
+  const [first, ...rest] = r.queuedTurns;
+  r.queuedTurns = undefined;
+  for (const key of cancel ? [first, ...rest] : [first]) {
+    const input = db.get<NativeInput>("inputs", key);
+    if (
+      input.status !== "held" ||
+      input.mode !== "queue" ||
+      input.subject !== r.subject
+    )
+      throw Error("Held turn changed");
+    if (cancel) {
+      input.status = "rejected";
+      input.reason = "Run cancelled before this turn started";
+      db.entry(
+        r.subject,
+        { role: "Not delivered", kind: "status" },
+        input.text,
+        r.id,
+        input.id,
+        undefined,
+        undefined,
+        input.id,
+      );
+    } else {
+      const next = db.enqueue(db.managed(r.subject), input.text, false, {
+        messageId: input.id,
+        rest: rest.length ? rest : undefined,
+      });
+      input.status = "released";
+      input.run = next.runId;
+    }
+    db.put("inputs", input);
+    db.event("input." + input.status, input.id);
+  }
+  db.put("runs", r);
+}
+
 export function reconcile(db: Store, r: Run, ended: boolean, lost = false) {
   const pending = db.db
     .prepare(
-      "SELECT body FROM inputs WHERE json_extract(body,'$.attempt')=? AND json_extract(body,'$.status') NOT IN ('completed','rejected')",
+      "SELECT body FROM inputs WHERE json_extract(body,'$.attempt')=? AND json_extract(body,'$.status') NOT IN ('completed','interrupted','rejected')",
     )
     .all(r.attempt!);
   if (!pending.length) return false;
@@ -144,7 +255,11 @@ export function reconcile(db: Store, r: Run, ended: boolean, lost = false) {
   for (const row of pending) {
     const input: NativeInput = JSON.parse(String(row.body));
     const state = states?.[input.id];
-    if (state === "completed" || state === "rejected")
+    if (
+      state === "completed" ||
+      state === "interrupted" ||
+      state === "rejected"
+    )
       change(
         db,
         input,

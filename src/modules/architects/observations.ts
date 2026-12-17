@@ -17,6 +17,15 @@ export function observations() {
     bind(emit: (event: Update) => void) {
       notify = emit;
     },
+    active: () => open.size > 0,
+    abandon() {
+      for (const [operation, tool] of open)
+        notify?.({
+          type: "activity",
+          event: { kind: "tool.unconfirmed", operation, tool },
+        });
+      open.clear();
+    },
     statement(kind: "plan" | "finding", id: unknown, value: unknown) {
       if (typeof value !== "string" || !value.trim()) return;
       const hash = createHash("sha256")

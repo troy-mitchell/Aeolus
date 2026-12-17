@@ -78,11 +78,11 @@ test("the architect inactivity setting accepts a bounded duration", () => {
   });
 });
 
-test.todo("only clients with a verified native interrupt advertise it", () => {
+test("only clients with a verified native interrupt advertise it", () => {
   const clients = new Architects();
   const supported = clients
     .ids()
-    .filter((id) => Reflect.get(clients.get(id).capabilities, "interrupt"));
+    .filter((id) => clients.get(id).capabilities.interrupt);
   assert.deepEqual(supported.sort(), ["claude", "codex"]);
 });
 
@@ -103,7 +103,7 @@ function question(t: TestContext) {
   return { f, r };
 }
 
-test.todo("a submitted answer stays visible while delivery is pending", (t) => {
+test("a submitted answer stays visible while delivery is pending", (t) => {
   const { f, r } = question(t);
   f.dispatcher.action("/v1/runs/" + r.id + "/answer", {
     questionId: r.questionId,

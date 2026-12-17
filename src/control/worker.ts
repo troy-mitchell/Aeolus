@@ -90,16 +90,24 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     [...sent].some(
       (id) =>
         receipts[id] !== "rejected" &&
+        receipts[id] !== "interrupted" &&
         (receipts[id] !== "completed" || !answered.has(id)),
     );
-  function send(id: string, prompt: string) {
+  function send(id: string, prompt: string, interrupt = false) {
     if (sent.has(id) || Object.hasOwn(receipts, id)) return;
-    if (closing || cancelled() || !child.stdin.writable || !pid) {
+    if (
+      closing ||
+      cancelled() ||
+      !child.stdin.writable ||
+      !pid ||
+      (interrupt && !invocation.interrupt)
+    ) {
       receipts[id] = "rejected";
       publish(".inputs", receipts);
       return;
     }
     sent.add(id);
+    if (interrupt) return invocation.interrupt!(id, prompt);
     const data = invocation.input(id, prompt);
     if (data) child.stdin.write(data);
   }
@@ -123,7 +131,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
         typeof data?.commandId === "string" &&
         typeof data.prompt === "string"
       )
-        send(data.commandId, data.prompt);
+        send(data.commandId, data.prompt, data.mode === "interrupt");
       socket.end();
     }
     socket.on("data", consume);
@@ -227,6 +235,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (!sent.has(id)) return;
       if (
         receipts[id] === "rejected" ||
+        receipts[id] === "interrupted" ||
         receipts[id] === "completed" ||
         (receipts[id] === "started" && state === "queued")
       )
@@ -234,7 +243,12 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       receipts[id] = state;
       publish(".inputs", receipts);
       // A refused follow-up must not terminate the active command.
-      if (receipts[spec.commandId] === "rejected" && !pending()) closeInput();
+      if (
+        !pending() &&
+        (receipts[spec.commandId] === "rejected" ||
+          (receipts[spec.commandId] === "interrupted" && !outcome))
+      )
+        closeInput();
     } else {
       if (
         event.outcome.resumeFailure &&
@@ -307,7 +321,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     publish(".inputs", receipts);
   } else if (invocation.live) {
     for (const id of sent)
-      if (receipts[id] !== "completed" && receipts[id] !== "rejected")
+      if (!["completed", "rejected", "interrupted"].includes(receipts[id]))
         receipts[id] = "unknown";
     publish(".inputs", receipts);
   }

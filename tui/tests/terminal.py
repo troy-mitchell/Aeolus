@@ -11,6 +11,8 @@ import select
 import shutil
 import signal
 import socket
+import sqlite3
+import uuid
 import subprocess
 import sys
 import tempfile
@@ -527,6 +529,125 @@ dest.write_bytes(sys.stdin.buffer.read())
         os.close(master)
 
 
+def send_modes(home):
+    # Real terminal, daemon and detached worker with a local protocol fixture.
+    state = home / "state"
+    project = home / "project"
+    project.mkdir()
+    config = home / "config/config.json"
+    config.parent.mkdir(mode=0o700)
+    config.write_text(json.dumps({"architect": {"adapter": "codex"}, "timeoutMs": 40000}))
+    client = home / "codex"
+    client.write_bytes((ROOT / "tests/fixtures/interrupt.cjs").read_bytes())
+    client.chmod(0o700)
+    path = str(state / "aeolusd.sock")
+    env = dict(HOME=str(home), TERM="xterm-256color", AEOLUS_CONFIG=str(config),
+               PATH=str(home) + ":" + os.environ["PATH"], AEOLUS_HOME=str(state), AEOLUS_SOCKET=path)
+    daemon = subprocess.Popen([NODE, ROOT / "src/daemon.ts"], env=env)
+    ui = master = None
+
+    def api(route="snapshot", **data):
+        body = json.dumps(dict(data, requestId=str(uuid.uuid4()))).encode() if data else b""
+        method = "POST" if body else "GET"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            conn.settimeout(3)
+            conn.connect(path)
+            conn.sendall((f"{method} /v1/{route} HTTP/1.0\r\n"
+                          f"Content-Length: {len(body)}\r\n\r\n").encode() + body)
+            reply = conn.makefile("rb").read()
+            result = json.loads(reply.split(b"\r\n\r\n", 1)[1])
+            assert "error" not in result, result
+            return result
+
+    def until(check):
+        current = {}
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                current = api()
+                if check(current):
+                    return current
+            except (FileNotFoundError, ConnectionRefusedError):
+                pass
+            time.sleep(0.05)
+        raise AssertionError(("Missing delivery transition", current.get("runs"), current.get("inputs")))
+
+    def expect(*words):
+        deadline = time.monotonic() + 8
+        output = b""
+        while not all(w.encode() in ANSI.sub(b"", output) for w in words):
+            assert time.monotonic() < deadline, (words, ANSI.sub(b"", output)[-900:])
+            if select.select([master], [], [], 0.1)[0]:
+                output += os.read(master, 65536)
+
+    def open_project():
+        nonlocal ui, master
+        master, slave = pty.openpty()
+        termios.tcsetwinsize(slave, (32, 112))
+        ui = subprocess.Popen([BIN], env=env, stdin=slave, stdout=slave, stderr=slave)
+        os.close(slave)
+        expect("●")
+        os.write(master, b" e")
+        expect("Project")
+        os.write(master, b"\x08\r")
+        expect("Preview", "hold step")
+
+    def quit_ui():
+        nonlocal master
+        os.write(master, b"\x03")
+        assert ui.wait(timeout=4) == 0
+        os.close(master)
+        master = None
+
+    try:
+        until(lambda s: s["throughSeq"] == 0)
+        subject = dict(id="example", title="Project", cwd=str(project), key=str(project),
+                       adapter="codex", session=str(uuid.uuid4()), turns=0, resume=False)
+        db = sqlite3.connect(state / "state.sqlite")
+        try:
+            with db:
+                db.execute("INSERT INTO subjects VALUES(?, ?)", ("example", json.dumps(subject)))
+        finally:
+            db.close()
+        api("subjects/example/send", text="hold step")
+        until(lambda s: s["runs"][0].get("activity", {}).get("current"))
+        open_project()
+        os.write(master, b"imake it short")
+        expect("Ctrl+X", "Ctrl+E")
+        os.write(master, b"\r")
+        until(lambda s: s["inputs"] and s["inputs"][0]["status"] == "queued")
+        expect("read after the current step")
+        os.write(master, b"inext turn\x05")
+        until(lambda s: len(s["inputs"]) == 2 and s["inputs"][1]["status"] == "held")
+        quit_ui()
+        assert len(api()["runs"]) == 1
+        open_project()
+        # The first client is gone. A second client can still interrupt this
+        # step without dropping either the earlier append or the held turn.
+        os.write(master, b"ireview now\x18")
+        end = until(lambda s: len(s["runs"]) == 2 and s["runs"][1]["status"] == "completed")
+        assert [i["mode"] for i in end["inputs"]] == ["step", "queue", "interrupt"]
+        assert [i["status"] for i in end["inputs"]] == ["completed", "released", "completed"]
+        frames = [json.loads(line) for line in (project / "frames").read_text().splitlines()]
+        assert [e["text"] for e in frames if "text" in e] == [
+            "hold step", "make it short\n\nreview now", "next turn"]
+        quit_ui()
+    finally:
+        if ui and ui.poll() is None:
+            ui.kill()
+            ui.wait(timeout=4)
+        if master is not None:
+            os.close(master)
+        try:
+            for r in api()["runs"]:
+                if r["status"] == "running":
+                    api("runs/" + r["id"] + "/cancel", confirm=True)
+            until(lambda s: all(r["status"] != "running" for r in s["runs"]))
+        finally:
+            daemon.terminate()
+            daemon.wait(timeout=6)
+
+
 def delegation_cards(home):
     # Drive the built TUI against a disposable Unix socket serving delegated
     # provenance and activity details across narrow and wide PTY widths.
@@ -680,6 +801,8 @@ def delegation_cards(home):
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="aeolus-send-", dir="/tmp") as temp:
+        send_modes(Path(temp))
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-", dir="/tmp") as temp:
         disconnected(Path(temp))
         output_disconnect(Path(temp))

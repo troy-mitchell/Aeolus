@@ -1,7 +1,7 @@
 # Architect turns
 
-Activity, quiet-step reviews, clocks and client labels are available. The other acceptance
-cases specify the target behavior. The
+Activity, quiet-step reviews, clocks, client labels and send modes are
+available. The questions and history cases specify the remaining work. The
 [terminal guide](../guide/terminal.md) lists the controls available in a
 given build. See the [adapter probe](../PROBES.md#native-cli-compatibility)
 and [regression tests](../../tests/architect-turns.test.ts).
@@ -58,8 +58,8 @@ native client and evidence of consumption. Never replay an uncertain write.
 | Ctrl+X | Interrupting… | Interrupt the step, then deliver one correction |
 | Ctrl+E | Waiting for this turn to finish | Hold for the next turn, in submission order |
 
-Only intercept the editing keys in a running subject with a nonempty draft
-and no selection. Offer native interrupt only when advertised and explain
+Only intercept the editing keys in a running subject with a nonempty
+INSERT draft and no selection. Offer native interrupt only when advertised and explain
 its absence otherwise. Preserve normal cut and end-of-line behavior outside
 those conditions. An interrupt records the actor and time. It neither
 cancels the run nor suppresses later input. Never signal the process group
@@ -71,6 +71,12 @@ from the next command's result. Codex uses `turn/interrupt` for the exact
 thread and turn. Check both the response and the interrupted terminal event
 before starting the correction. A successful steering response alone does
 not prove that Codex read the input before the interruption.
+
+An adapter refuses overlapping controls. Codex also refuses an interrupt
+while awaiting evidence of consumption for an earlier steer. Time out
+a missing control acknowledgement after 15 seconds and leave an unsent
+correction rejected. Preserve ambiguity if the command stopped without a
+matching response. The worker never resends a native write.
 
 A held turn survives a terminal close and daemon restart. Release one at a
 time when the previous turn finishes, including any delegated work and

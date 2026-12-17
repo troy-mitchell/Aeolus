@@ -12,6 +12,7 @@ checks and version discovery. Keep scheduling in control.
 - Check compatibility before persistent journal changes, table creation
   or owner writes. Commit conversions with their version markers. Never
   lower a marker to let a rejected binary write.
+- Commit the schema 8 guard only with an accepted explicit send mode. Test rollback, version refusal and pending snapshot identity in `tests/send-modes.test.ts`.
 - Preserve existing behavior for missing optional settings. Validate
   malformed input separately. Check for data loss on whole-record updates.
 - Use process birth identity when distinguishing an existing worker from a reused PID.
