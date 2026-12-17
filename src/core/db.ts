@@ -64,6 +64,8 @@ export type Exchange = {
     | "interrupted";
   answer?: string;
   respondingTo?: string;
+  // Pin a workspace clarification to the question visible when it opened.
+  waitingFor?: string;
   subject?: string;
   run?: string;
   inputId?: string;

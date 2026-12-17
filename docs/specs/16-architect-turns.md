@@ -84,7 +84,8 @@ message. Retain the text and show delivery failures.
 
 ## Questions and history
 
-A console dispatch to a project waiting for an answer explains the wait,
+Offer a [reply preview](03-mainstage.md) for an eligible waiting question.
+Otherwise a console dispatch to a waiting project explains the wait,
 quotes up to 160 characters of the redacted question and offers `Space n` and
 `answer <questionId> <text>`. Leave the question open and create no input.
 Preserve any ignored reminder. Reconcile a completed worker before this

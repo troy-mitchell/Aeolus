@@ -4,7 +4,11 @@ import type { Run, Store } from "./db.ts";
 import { id } from "./config.ts";
 
 // Private data for one addressed decision. Never accept it from a client.
-export type Decision = SessionDecision | { type: "send"; target: string };
+export type Decision =
+  | SessionDecision
+  | { type: "send"; target: string }
+  // No legacy target field. An older daemon must never send a directory selection.
+  | { type: "reply"; entry: string; questionId: string; text: string };
 
 export type Notice = {
   action?: Decision;
@@ -75,9 +79,9 @@ export function withdraw(db: Store, source: string) {
   // Answering the original question invalidates previews in every client.
   for (const dependent of db.db
     .prepare(
-      `DELETE FROM inbox WHERE json_extract(body,'$.action.target')=? RETURNING id`,
+      `DELETE FROM inbox WHERE json_extract(body,'$.action.target')=? OR json_extract(body,'$.action.entry')=? RETURNING id`,
     )
-    .all(row.id)) {
+    .all(row.id, row.id)) {
     db.event("inbox.removed", String(dependent.id));
   }
   return String(row.id);

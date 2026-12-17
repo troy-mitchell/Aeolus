@@ -76,8 +76,7 @@ ID. Declining an ordinary console question closes it. Cancelling a run
 uses the run control endpoint. A model cannot submit a decision.
 
 A console proposal that would send ordinary input to a waiting project
-produces a [status exchange](03-mainstage.md) with the current reply
-address. It creates no `inputId`. Direct subject input still follows the
+produces an addressed [reply preview or status](03-mainstage.md). It creates no `inputId`. Direct subject input still follows the
 normal delivery checks.
 
 A [report of client closure](12-session-management.md#discover-and-adopt)

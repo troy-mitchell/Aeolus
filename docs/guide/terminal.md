@@ -245,8 +245,13 @@ Activity and delivery receipts stay out of the inbox.
 
 ## Answer a question
 
-If you ask the console to continue a project that needs an answer, it
-shows **This project is waiting for your answer** with a short excerpt
+You can ask for an explanation or add a reference in the console. If a
+project question accepts text, review the suggested reply in `Space n`.
+Check the project, question and original wording. Choosing a directory
+only selects the workspace. Approve the reply with `Y` or decline with `N`.
+A changed question requires a fresh reply.
+
+If the console cannot offer a reply, it shows **This project is waiting for your answer** with a short excerpt
 and a command containing the question ID. The project has received no
 new input. Review the full question in `Space n` and answer it there, or
 replace `<text>` in the displayed command with your reply. For an ignored

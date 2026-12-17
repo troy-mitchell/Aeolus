@@ -173,13 +173,17 @@ A changed address, new ambiguity or failed handoff rolls the dispatch
 back. Other open questions stay available. An addressed answer to the
 original question still requires the directory alone.
 
-A validated dispatch can reach a project that is waiting for an answer,
-including when a result arrives during routing. Check the current parent
-after reconciling any ready result. Return a `status` exchange linked to
-the project and run. Show a redacted question excerpt, `Space n` and
-`answer QUESTION_ID TEXT` with the stored address. Keep ignored reminders
-muted. Leave the question open and create no project input or rejection.
-This status conveys no authority to answer.
+When a dispatch reaches a waiting project, offer a reply preview if the
+question was visible to routing or the user selected its project and the
+form allows text. Show the complete question, recipient and original
+words. Keep directory selections, references inferred by a model and
+console context out of the reply. Approval rechecks the question and
+submits once. Declining leaves the original open. Reject a stale selection.
+Question hints include the end of long prompts within the same size limit.
+
+For other cases, including newly discovered questions, show a redacted
+excerpt, Space n and the addressed reply command. Preserve muted reminders.
+Neither a dispatch nor a directory selection answers a question.
 
 The literal commands `answer QUESTION_ID TEXT` and `cancel RUN_ID` remain
 available. The [inbox](12-session-management.md) also accepts addressed
