@@ -180,6 +180,8 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
             (false, _) => " Ctrl+E queue ",
         };
         b = b.title_bottom(Line::from(hint).right_aligned());
+    } else if active && app.send_keys() && app.supports_send(SendMode::Interrupt) {
+        b = b.title_bottom(Line::from(" Ctrl+X interrupt ").right_aligned());
     }
     let inner = b.inner(area);
     f.render_widget(b, area);
@@ -373,8 +375,12 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 "Enter on a question   Y approve   N decline   Esc leave pending".into(),
             ]);
             if app.running_draft().is_some() {
-                let modes = if app.supports_send(SendMode::Interrupt) {
+                let modes = if app.supports_send(SendMode::Interrupt)
+                    && app.supports_send(SendMode::Queue)
+                {
                     "Running project   Ctrl+X interrupt and send   Ctrl+E queue next turn"
+                } else if app.supports_send(SendMode::Interrupt) {
+                    "Running project   Ctrl+X interrupt and send"
                 } else if app.supports_send(SendMode::Queue) {
                     "Ctrl+E queue next turn   This worker lacks native interrupt support"
                 } else {
@@ -383,7 +389,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 lines.insert(5, modes.into());
                 lines.insert(
                     6,
-                    "Send keys require INSERT, a nonempty draft and no selection".into(),
+                    "Send only in INSERT with text and no selection. Otherwise ignored.".into(),
                 );
             }
         }

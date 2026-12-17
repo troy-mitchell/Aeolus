@@ -303,8 +303,10 @@ and no selection, choose when the architect should read the message.
 
 The draft shows the available shortcuts. Claude Code and Codex support
 native interrupts. Antigravity and workers started by older daemons lack
-that capability. Check `Space h` in NORMAL mode. Outside an eligible
-draft, Ctrl+X cuts a selection and Ctrl+E moves to the end of the line.
+that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
+for sending. An unavailable key does nothing, including in the console,
+over a selection or in an overlay. Use End or NORMAL `$` to move to the
+end of the line.
 
 You can close the terminal while a message waits. The daemon starts held
 turns in order, one at a time. Interrupting a step keeps them. Cancelling
@@ -333,6 +335,8 @@ clipboard behavior, or the [CLI guide](cli.md) for scripted operations.
 While a subject shows `Waiting for quota`, open it and press Enter for
 the next scheduled check. Press `X` to cancel the wait. Aeolus keeps
 drafts unsent until the [wait ends](configuration.md#when-all-architects-are-exhausted).
+Waiting for availability means a transfer still needs confirmation.
+Check the next retry time and any sign-in or setup warning.
 
 For a delegated task, `Selecting executor` means a local program is
 choosing a target. `Waiting for executor` means the program requested a

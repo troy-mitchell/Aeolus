@@ -172,7 +172,11 @@ stale data and failed or unavailable readings. Scroll with `j/k`, use
 Items show the remaining amount and, when available, the total,
 percentage left and amount used. Usage rounds amounts to at most two
 decimal places. For example, `49.999998` displays as `50`. A positive
-amount below `0.01` appears as `<0.01`. The daemon uses the original
+amount below `0.01` normally appears as `<0.01`. For finite USD and CNY
+subscriptions, a remainder strictly below `0.005` displays as zero in the
+amount, percentage, color and bar. Exactly `0.005` still shows `<0.01`.
+A real `0.01/3000` shows `<0.1%`. Small wallets and custom units retain
+their original display rules. The daemon uses the original
 values for routing and reports them through `./bin/aeolus quota`.
 
 A renewal (↻) resets the allowance. An expiration ends the subscription.
@@ -181,7 +185,10 @@ unlimited items until they report positive use. The quota command still
 lists them.
 `display only` marks an item excluded by the site's billing rules.
 A budget shows its available amount, holds and recorded spending against
-the allowance.
+the allowance. Bars and percentages use the reported remaining amount
+divided by a positive allowance. Account floors, balances and holds can
+reduce this amount. Holds are already included. Narrow views can omit
+the bar or wrap fields. Missing or zero limits have no percentage.
 
 The platform list marks running delegated tasks with `● Active` or a count
 such as `● Active × 3`. Several platforms can be active at once. This

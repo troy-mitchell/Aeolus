@@ -56,10 +56,10 @@ native client and evidence of consumption. Never replay an uncertain write.
 | Ctrl+X | Interrupting… | Interrupt the step, then deliver one correction |
 | Ctrl+E | Waiting for this turn to finish | Hold for the next turn, in submission order |
 
-Only intercept the editing keys in a running subject with a nonempty
-INSERT draft and no selection. Offer native interrupt only when advertised and explain
-its absence otherwise. Preserve normal cut and end-of-line behavior outside
-those conditions. An interrupt records the actor and time. It neither
+Reserve both control keys for sending. Require a running subject, a
+nonblank INSERT draft, no selection and support for the requested mode.
+Explain missing native interrupt support. Ignore ineligible keys without
+changing the editor or dismissing a panel. An interrupt records the actor and time. It neither
 cancels the run nor suppresses later input. Never signal the process group
 to interrupt a step.
 

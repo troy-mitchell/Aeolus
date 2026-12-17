@@ -105,6 +105,7 @@ export type Run = {
     since: number;
     checkAt?: number;
     workspace?: string;
+    availability?: "unknown" | "setup";
     selector?: "pending" | "paused";
     announced?: true;
   };

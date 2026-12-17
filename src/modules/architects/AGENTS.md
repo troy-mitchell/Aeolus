@@ -6,6 +6,7 @@ behavior in [Claude](claude/AGENTS.md), [Codex](codex/AGENTS.md) and
 
 - Register adapters through the catalog. Keep dispatcher and worker independent of client names.
 - Select from enabled adapters. Preserve a subject's binding across default changes.
+- Check model pins against the effective enabled list. A pin cannot authorize a client.
 - Declare supported reasoning levels in the adapter. Apply only the receiving architect's effort on launch and resume. Keep effort independent of priority, console settings and session fingerprints.
 - Use the shared work profile on creation and resume. Exclude personal customization without replacing the native login or project rules.
 - Scope instructions and MCP registration to the current attempt. Leave user instruction files intact.

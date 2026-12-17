@@ -1918,10 +1918,11 @@ fn usage_frames_follow_the_daemon_list_and_keep_shortcuts_on_their_own_row() {
 
 #[test]
 fn usage_distinguishes_both_agy_pools_from_the_claude_subscription() {
-    let mut a = app(json!({"architects":["agy","claude"]}));
+    let mut a = app(json!({"architects":["agy","claude","codex"]}));
     a.overlay = "Architect quota".into();
     let now = crate::transcript::now_ms();
     a.quota = Some(json!({
+        "codex":{"state":"available","checkedAt":now,"windows":[{"minutes":300,"usedPercent":48}]},
         "agy":{"state":"exhausted","checkedAt":now,"windows":[{"minutes":300,"usedPercent":100}],
             "groups":[
                 {"name":"Gemini","state":"available","checkedAt":now,"windows":[
@@ -1943,9 +1944,27 @@ fn usage_distinguishes_both_agy_pools_from_the_claude_subscription() {
             second.contains("exhausted") && second.contains("0%left") && second.contains("99%left")
         );
         assert!(last.contains("62%left"));
-        assert_eq!(frame.matches("5h").count(), 3);
+        assert!(last.contains("Codexavailable") && last.contains("52%left"));
+        assert_eq!(frame.matches("5h").count(), 4);
         assert_eq!(frame.matches("7d").count(), 2);
     }
+    let mut t = Terminal::new(TestBackend::new(47, 9)).unwrap();
+    let mut seen = String::new();
+    for _ in 0..24 {
+        t.draw(|f| view::render(f, &a)).unwrap();
+        seen.extend(t.backend().buffer().content.iter().map(|c| c.symbol()));
+        press(&mut a, Char('j'));
+    }
+    for label in [
+        "Agy · Gemini",
+        "Agy · Claude / GPT",
+        "Claude ",
+        "Codex",
+        "52% left",
+    ] {
+        assert!(seen.contains(label), "{label}");
+    }
+    press(&mut a, Char('k'));
 }
 
 #[test]
@@ -1978,6 +1997,17 @@ fn quota_wait_keeps_the_run_cancellable_and_the_draft_unsent() {
     assert!(screen(&a, 120).contains("Waitingforquota"));
     press(&mut a, Enter);
     assert!(screen(&a, 120).contains("Nextquotacheckin0s"));
+    a.data["runs"][0]["quotaWait"]["availability"] = json!("unknown");
+    for width in [60, 120] {
+        let screen = screen(&a, width);
+        assert!(
+            screen.contains("Waitingforarchitectavailability")
+                && screen.contains("Nextquotacheckin0s"),
+            "{screen}"
+        );
+    }
+    a.data["runs"][0]["quotaWait"]["availability"] = json!("setup");
+    assert!(screen(&a, 120).contains("Checkarchitectsign-inandconfiguration"));
     a.data["runs"][0]["quotaWait"] = json!({});
     assert!(screen(&a, 120).contains("Waitingforfreshquotaevidence"));
     press(&mut a, Char('i'));
@@ -2261,7 +2291,9 @@ fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
             "BuildsUnlimited",
             "4used",
             "Uncertainunavailable",
-            "6/10used",
+            "4/10",
+            "40.0%",
+            "6used",
             "secondarystale",
             "Subscriptionsonly",
             "Subscription#5",
@@ -2327,11 +2359,11 @@ fn usage_groups_accounts_and_rounds_amounts_even_when_the_panel_scrolls() {
         for id in ["First", "primary", "backup"] {
             assert!(top[position(id)].contains('╭'), "{id} has no frame at {w}");
         }
-        assert!(position("249.67 left") < position("Requests"));
+        assert!(position("249.67/250.67") < position("Requests"));
         assert!(position("1234.57 USD") < position("Plan #0"));
-        position("1/250.67 used");
-        position("<0.01/200 USD");
-        position("<0.1%");
+        position("1 used");
+        position("0/200 USD");
+        position("0.0%");
         position("j/k scroll");
         press(&mut a, End);
         let tail = rows(&a, w, 18);
@@ -2361,6 +2393,98 @@ fn usage_groups_accounts_and_rounds_amounts_even_when_the_panel_scrolls() {
         assert!(seen.contains(&format!("Plan #{i} ")), "missing plan {i}");
     }
     assert_eq!(a.quota.as_ref(), Some(&data));
+}
+
+#[test]
+fn usage_remaining_styles_and_cells_follow_the_display_amount() {
+    use crate::theme::{ACCENT, DANGER, FG, SELECT, WARN};
+    let mut a = app(json!({}));
+    keys(&mut a, " u");
+    let mut t = Terminal::new(TestBackend::new(110, 25)).unwrap();
+    for (left, total, amount, pct, fill) in [
+        (0., 80., "0/80", "0.0%", 0),
+        (0.00002, 0.00004, "0/<0.01", "0.0%", 0),
+        (0.004999, 83., "0/83", "0.0%", 0),
+        (0.005, 83., "<0.01/83", "<0.1%", 0),
+        (0.00501, 83., "<0.01/83", "<0.1%", 0),
+        (0.01, 3000., "0.01/3000", "<0.1%", 0),
+        (5., 80., "5/80", "6.2%", 1),
+        (60., 80., "60/80", "75.0%", 12),
+    ] {
+        let data = json!({"executorAccounts":[{"id":"a","items":[{"type":"subscription","name":"Tier","unit":"CNY","remaining":left,"total":total,"used":total-left}],
+"budgets":[{"id":"cap","remaining":25,"allowance":100,"spent":2,"reserved":3,"eligible":true,"unit":"USD"},{"id":"out","remaining":0,"allowance":17,"eligible":false}]}]});
+        a.quota = Some(data.clone());
+        t.draw(|f| view::render(f, &a)).unwrap();
+        for (label, value, pct, n, color) in [
+            (
+                "Tier",
+                amount,
+                pct,
+                fill,
+                if left < 0.005 { DANGER } else { FG },
+            ),
+            ("Budget cap", "25/100 USD", "25.0%", 4, FG),
+            ("Budget out", "0/17", "0.0%", 0, WARN),
+        ] {
+            let (row, text) = t
+                .backend()
+                .buffer()
+                .content
+                .chunks(110)
+                .map(|row| (row, row.iter().map(|c| c.symbol()).collect::<String>()))
+                .find(|(_, line)| line.contains(label))
+                .unwrap();
+            assert!(text.contains(pct), "{text}");
+            assert_eq!(
+                row[text[..text.find(value).expect(&text)].chars().count()].fg,
+                color
+            );
+            assert_eq!(
+                row.iter()
+                    .filter(|c| c.symbol() == "━" && c.fg == if n <= 1 { WARN } else { ACCENT })
+                    .count(),
+                n
+            );
+            assert_eq!(
+                row.iter()
+                    .filter(|c| c.symbol() == "─" && c.fg == SELECT)
+                    .count(),
+                16 - n
+            );
+        }
+        assert_eq!(a.quota.as_ref(), Some(&data));
+    }
+}
+
+#[test]
+fn usage_unknown_limits_and_non_currency_counters_keep_their_units() {
+    let mut a = app(json!({}));
+    keys(&mut a, " u");
+    a.quota = Some(json!({"executorAccounts":[{"id":"demo","items":[
+{"name":"Small","type":"subscription","remaining":0.0001,"unit":"tokens","total":20},
+{"name":"Other","type":"subscription","remaining":0.001,"unit":"pts","total":3},
+{"name":"Calls","type":"counter","remaining":0.003,"unit":"USD","total":8}],
+"budgets":[{"id":"large","remaining":123456789.12,"allowance":999999999.98,"unit":"credits","eligible":true},{"id":"zero","remaining":0,"allowance":0},{"id":"free","reason":"unlimited"},{"id":"hold","remaining":8,"reserved":3,"spent":1,"unit":"USD","allowance":32,"eligible":true,"emergencyRemaining":9}]}]}));
+    for width in [35, 110] {
+        let text = screen(&a, width);
+        for label in [
+            "<0.01/20tokens",
+            "<0.01/3pts",
+            "<0.01/8USD",
+            "123456789.12/",
+            "999999999.98credits",
+            "Budgetzero0/0",
+            "BudgetfreeUnlimited",
+            "8/32USD",
+            "25.0%",
+            "3held",
+            "1used",
+            "Emergencyupto9",
+        ] {
+            assert!(text.contains(label), "{label} at {width} {text}");
+        }
+        assert!(!text.contains("NaN") && !text.contains("0.0%"));
+    }
 }
 
 #[test]
@@ -3424,54 +3548,62 @@ fn running_project() -> App {
 }
 
 #[test]
-fn send_keys_keep_cut_and_end_outside_a_running_project_draft() {
+fn send_keys_never_edit_an_ineligible_draft() {
     use crate::shell::SendMode::*;
     use ratatui::crossterm::event::KeyEventKind;
     use ratatui_textarea::CursorMove;
+    fn ignored(a: &mut App) {
+        let cursor = a.editor().cursor();
+        let lines = a.editor().lines().to_vec();
+        let selection = a.editor().selection_range();
+        let overlay = a.overlay.clone();
+        a.draft_mut().text.set_yank_text("clipboard");
+        for c in ['x', 'e'] {
+            ctrl(a, c);
+            assert_eq!(a.editor().cursor(), cursor);
+            assert_eq!(a.editor().lines(), lines);
+            assert_eq!(a.editor().selection_range(), selection);
+            assert_eq!(a.editor().yank_text(), "clipboard");
+            assert_eq!(a.overlay, overlay);
+            assert!(a.info.is_empty(), "{}", a.info);
+        }
+    }
     let mut a = running_project();
     a.online = false;
-    for c in ['x', 'e'] {
-        ctrl(&mut a, c);
-        assert!(a.info.is_empty());
-    }
+    ignored(&mut a);
     a.paste("   ");
     press(&mut a, Home);
-    ctrl(&mut a, 'e');
-    assert_eq!(a.editor().cursor(), (0, 3));
-    assert!(!a.send_keys());
+    ignored(&mut a);
     a.paste("abc");
     assert!(a.send_keys());
     assert!(a.supports_send(Interrupt) && a.supports_send(Queue));
-    press(&mut a, Home);
     let t = &mut a.draft_mut().text;
     t.start_selection();
     t.move_cursor(CursorMove::Forward);
     assert!(!a.send_keys());
     assert!(a.request_mode(Some(Interrupt)).is_err());
-    ctrl(&mut a, 'x');
-    assert_eq!(a.editor().lines(), ["  abc"]);
-    assert!(a.info.is_empty());
+    ignored(&mut a);
+    a.draft_mut().text.cancel_selection();
+    for panel in ["Help", "Inbox", "Architect quota"] {
+        a.overlay = panel.into();
+        ignored(&mut a);
+    }
+    a.overlay.clear();
     for kind in [KeyEventKind::Release, KeyEventKind::Repeat] {
-        a.key(KeyEvent::new_with_kind(
-            Char('e'),
-            KeyModifiers::CONTROL,
-            kind,
-        ));
-        assert!(a.info.is_empty());
+        for key in ['x', 'e'] {
+            a.key(KeyEvent::new_with_kind(
+                Char(key),
+                KeyModifiers::CONTROL,
+                kind,
+            ));
+            assert!(a.info.is_empty());
+        }
     }
     for c in ['x', 'e'] {
         ctrl(&mut a, c);
         assert!(a.info.contains("Offline"));
         a.info.clear();
     }
-    a.draft_mut().text.start_selection();
-    ctrl(&mut a, 'e');
-    assert_eq!(a.editor().cursor(), (0, 5));
-    assert!(a.info.is_empty());
-    a.draft_mut().text.cancel_selection();
-    press(&mut a, Esc);
-    assert!(!a.send_keys());
-    assert!(a.request_mode(Some(Queue)).is_err());
     for state in [
         "waiting",
         "delegated",
@@ -3483,21 +3615,45 @@ fn send_keys_keep_cut_and_end_outside_a_running_project_draft() {
     ] {
         a.data["runs"][0]["status"] = json!(state);
         assert!(a.running_draft().is_none());
+        ignored(&mut a);
     }
     a.data["runs"][0]["status"] = json!("running");
-    a.data["runs"][0]["cancel"] = json!(true);
-    assert!(a.running_draft().is_none());
-    a.data["runs"][0]["cancel"] = json!(false);
-    a.data["runs"][0]["parent"] = json!("root");
-    assert!(a.running_draft().is_none());
+    for (field, value) in [
+        ("cancel", json!(true)),
+        ("parent", json!("root")),
+        ("attempt", Value::Null),
+    ] {
+        let old = a.data["runs"][0][field].take();
+        a.data["runs"][0][field] = value;
+        assert!(a.running_draft().is_none());
+        ignored(&mut a);
+        a.data["runs"][0][field] = old;
+    }
+    press(&mut a, Esc);
+    assert!(!a.send_keys());
+    assert!(a.request_mode(Some(Queue)).is_err());
+    ignored(&mut a);
+    press(&mut a, Char('p'));
+    assert!(a.preview.is_none());
+    press(&mut a, Char('i'));
+    a.data["features"] = Value::Null;
+    ignored(&mut a);
+    press(&mut a, End);
+    assert_eq!(a.editor().cursor(), (0, 6));
+    press(&mut a, Home);
+    press(&mut a, Esc);
+    press(&mut a, Char('x'));
+    assert_eq!(a.editor().lines(), ["bc   "]);
+    press(&mut a, Char('$'));
+    assert_eq!(a.editor().cursor(), (0, 5));
     a.open("main".into());
     ctrl(&mut a, 'j');
     ctrl(&mut a, 'j');
     a.paste("console");
     press(&mut a, Home);
-    ctrl(&mut a, 'e');
-    assert_eq!(a.editor().cursor(), (0, 7));
-    assert!(a.info.is_empty());
+    press(&mut a, Right);
+    assert_eq!(a.editor().cursor(), (0, 1));
+    ignored(&mut a);
     assert!(a.request_mode(Some(Queue)).is_err());
 }
 
@@ -3513,12 +3669,27 @@ fn send_hints_follow_the_daemon_and_specific_worker() {
     }
     a.overlay = "Help".into();
     assert!(screen(&a, 120).contains("Ctrl+Xinterruptandsend"));
+    a.data["features"]["send"] = json!(["interrupt"]);
+    let only_x = screen(&a, 120);
+    assert!(only_x.contains("Ctrl+X") && !only_x.contains("Ctrl+E"));
+    a.data["features"]["send"] = json!(["queue", "interrupt"]);
     a.data["runs"][0]["canInterrupt"] = Value::Null;
     assert!(a.supports_send(Queue));
     assert!(!a.supports_send(Interrupt));
     let unsupported = screen(&a, 120);
     assert!(unsupported.contains("lacksnativeinterrupt") && !unsupported.contains("Ctrl+X"));
     a.overlay.clear();
+    a.data["subjects"][0]["adapter"] = json!("agy");
+    a.online = false;
+    press(&mut a, Home);
+    press(&mut a, Right);
+    ctrl(&mut a, 'x');
+    assert_eq!(a.editor().cursor(), (0, 1));
+    assert_eq!(a.editor().lines(), ["revise"]);
+    assert!(a.info.is_empty());
+    ctrl(&mut a, 'e');
+    assert!(a.info.contains("Offline"));
+    a.info.clear();
     assert!(a.request_mode(Some(Interrupt)).is_err());
     a.data["features"] = Value::Null;
     let legacy = screen(&a, 120);
@@ -3526,7 +3697,7 @@ fn send_hints_follow_the_daemon_and_specific_worker() {
     assert!(a.request_mode(Some(Queue)).is_err());
     press(&mut a, Home);
     ctrl(&mut a, 'e');
-    assert_eq!(a.editor().cursor(), (0, 6));
+    assert_eq!(a.editor().cursor(), (0, 0));
     let ordinary = a.request().unwrap();
     assert_eq!(ordinary.0, "subjects/s/send");
     assert!(ordinary.1.get("mode").is_none());

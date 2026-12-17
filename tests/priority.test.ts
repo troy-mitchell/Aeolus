@@ -32,6 +32,58 @@ const architect = {
   priorities: { claude: "high", codex: "medium" },
 } as const;
 
+test("architect model pins validate actual enablement and preserve the legacy default", async () => {
+  const { Architects } = await import("../src/modules/architects/index.ts");
+  const catalog = new Architects();
+  const file = root + "/pins.json";
+  function read(models?: unknown, enabled?: string[], model?: string) {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        architect: { adapter: "claude", models, enabled, model },
+      }),
+    );
+    const cfg = config(file);
+    catalog.enabled(cfg);
+    return cfg.architect;
+  }
+  const pins = { agy: "gemini-4-carbon-high", codex: "example-1" };
+  assert.deepEqual(read(pins, ["claude", "codex", "agy"]).models, pins);
+  assert.deepEqual(read(), { adapter: "claude" });
+  assert.deepEqual(read({}).models, {});
+  assert.equal(read(undefined, undefined, "legacy").model, "legacy");
+  assert.equal(read({ claude: "same" }, undefined, "same").model, "same");
+  assert.throws(
+    () => read({ claude: "other" }, undefined, "legacy"),
+    /conflict/i,
+  );
+  assert.throws(() => read(pins), /disabled/i);
+  assert.throws(() => read({ codex: "test" }, ["claude"]), /architect/i);
+  for (const value of [
+    null,
+    1,
+    [],
+    "model",
+    { unknown: "id" },
+    { "bad id": "id" },
+    ...[
+      0,
+      false,
+      null,
+      {},
+      [],
+      "",
+      " ",
+      " lead",
+      "a b",
+      "tail\n",
+      "--flag",
+      "a\0b",
+    ].map((codex) => ({ codex })),
+  ])
+    assert.throws(() => read(value), /architect/i);
+});
+
 test("effort settings validate enabled adapter capabilities independently of priority", async () => {
   const { Architects } = await import("../src/modules/architects/index.ts");
   const catalog = new Architects();

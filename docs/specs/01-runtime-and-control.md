@@ -47,7 +47,7 @@ and its inputs for execution and delivery outcomes. See the
 | --- | --- | --- |
 | `queued` | The dispatcher has work to start. | Wait for an available workspace. |
 | `running` | A worker attempt has been recorded. | Observe receipts, progress, and the final outcome. |
-| `waiting_quota` | All eligible architects exhausted their quota. The workspace is free. | Wait for fresh availability, refresh idle clients, or cancel. |
+| `waiting_quota` | All eligible architects are blocked or preflight needs confirmation. The workspace is free. | Wait for fresh availability, refresh idle clients, or cancel. |
 | `waiting` | A question blocks further work. | Answer the current question or cancel. |
 | `delegated` | A child owns the next step. | Wait for the child report or cancel the parent. |
 | `uncertain` | The daemon cannot establish the outcome safely. | Check the process and workspace before resolving. |

@@ -23,3 +23,7 @@ checks from the matrix. Verify fixture processes exit and temporary files
 are removed even on failure.
 
 See the [related guide](../docs/development/testing.md) and [repository rules](../AGENTS.md).
+
+Run `node --test tests/architect-availability.test.ts tests/quota.test.ts`
+for busy candidates. Check partial reports against fixed expiry, shared
+reads, late denial, setup errors and recovery after restart or cancellation.

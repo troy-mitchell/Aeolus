@@ -351,3 +351,63 @@ test("failed deferred rotation restores the selected binding and keeps a legacy 
     close(db);
   }
 });
+
+test("new subjects pin configured models while parked, native and legacy bindings survive restart", async () => {
+  const { targetModel, boundModel } =
+    await import("../src/modules/sessions/bindings.ts");
+  const cfg = config();
+  cfg.architect.models = { claude: "new-default", codex: "new-secondary" };
+  let db = new Store();
+  try {
+    const dispatcher = testDispatcher(db, cfg);
+    function create() {
+      const { subjectId } = dispatcher.action("/v1/subjects", {
+        cwd: process.cwd(),
+        text: "start",
+      });
+      return db.subject(subjectId!);
+    }
+    const pinned = create();
+    assert.equal(pinned.model, "new-default");
+    assert.equal(targetModel(db, cfg, pinned, "codex"), "new-secondary");
+    delete cfg.architect.models.claude;
+    const native = create();
+    assert.equal(native.model, null);
+    cfg.architect.model = "legacy";
+    assert.equal(create().model, "legacy");
+    const legacy = create();
+    delete legacy.model;
+    db.put("subjects", legacy);
+    for (const subject of [pinned, native, legacy])
+      select(db, subject, "codex", null);
+    close(db);
+    db = new Store();
+    cfg.architect.model = "changed";
+    cfg.architect.models = { claude: "changed", codex: "changed-secondary" };
+    for (const original of [pinned, native, legacy]) {
+      const subject = db.subject(original.id);
+      const expected =
+        original === pinned
+          ? "new-default"
+          : original === native
+            ? undefined
+            : "changed";
+      assert.equal(boundModel(subject, cfg), undefined);
+      assert.equal(targetModel(db, cfg, subject, "claude"), expected);
+      assert.equal(db.subject(original.id).adapter, "codex");
+      select(db, subject, "claude", "ignored");
+      assert.equal(boundModel(subject, cfg), expected);
+      rotate(db, subject);
+      assert.equal(boundModel(subject, cfg), expected);
+      assert.equal(targetModel(db, cfg, subject, "codex"), undefined);
+      if (original === legacy) {
+        delete cfg.architect.model;
+        assert.equal(boundModel(subject, cfg), undefined);
+        cfg.architect.adapter = "codex";
+        assert.equal(boundModel(subject, cfg), undefined);
+      }
+    }
+  } finally {
+    close(db);
+  }
+});

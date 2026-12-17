@@ -764,6 +764,26 @@ impl App {
         if k.modifiers.contains(M::CONTROL) && k.code == Char('c') {
             return true;
         }
+        // Consume send-only keys before overlays or the textarea can interpret them.
+        if k.modifiers == M::CONTROL && matches!(k.code, Char('x' | 'e')) {
+            if k.kind == KeyEventKind::Press
+                && self.prompt.is_none()
+                && self.recovery.is_none()
+                && self.overlay.is_empty()
+                && self.shortcuts.is_none()
+                && self.send_keys()
+            {
+                let mode = if k.code == Char('x') {
+                    SendMode::Interrupt
+                } else {
+                    SendMode::Queue
+                };
+                if self.supports_send(mode) {
+                    self.submit(Some(mode));
+                }
+            }
+            return false;
+        }
         if self.prompt.is_some() {
             if matches!(k.code, Char('Y' | 'N'))
                 && (k.kind != KeyEventKind::Press || !(k.modifiers - M::SHIFT).is_empty())
@@ -859,23 +879,6 @@ impl App {
                 _ => return false,
             }
             self.shortcuts = None;
-            return false;
-        }
-        if k.modifiers == M::CONTROL && self.inserting() && matches!(k.code, Char('x' | 'e')) {
-            if k.kind == KeyEventKind::Press {
-                let mode = if k.code == Char('x') {
-                    SendMode::Interrupt
-                } else {
-                    SendMode::Queue
-                };
-                if self.send_keys() && self.supports_send(mode) {
-                    self.submit(Some(mode));
-                } else {
-                    self.edit(|t| {
-                        t.input(k);
-                    });
-                }
-            }
             return false;
         }
         if k.modifiers.contains(M::CONTROL) {

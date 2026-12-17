@@ -124,7 +124,9 @@ windows. A percentage in the terminal is the amount left. The JSON
 `usedPercent` measures consumption. Unused windows can omit the reset time.
 
 The top-level `agy.state` and `agy.windows` describe the configured
-model's group. Without a model pin, the state requires agreement between
+model's group. The [per-adapter pin](configuration.md#per-architect-models)
+applies even when another client is the default. Project transfers check
+the model stored on the current or parked session. Without a model pin, the state requires agreement between
 groups and the windows stay on each group. A missing CLI, failed login or
 unsupported account can yield `unknown`. The separate `claude` entry
 measures Claude Code. An Antigravity Claude model uses the Claude/GPT
@@ -138,7 +140,9 @@ can schedule its own checks even with no terminal connected.
 Claude Code and Codex can supply updates through `rate_limit_event` or
 `account/rateLimits/updated`. Antigravity's live token counters measure
 context and usage separately from its account limits. Even manual refresh
-skips the active adapter. These updates can be partial or absent. The panel
+skips the active adapter. A handoff can independently check a busy
+candidate when it needs evidence and the client supports a separate
+read-only query. These updates can be partial or absent. The panel
 can show reported percentages without proof of availability. Observations
 expire for scheduling after one minute or at reset. A waiting subject and
 an executor running on its own do not keep an architect active.

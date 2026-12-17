@@ -387,7 +387,16 @@ export class Router {
         const r = runs.findLast((r) => r.subject === t.id && !r.parent);
         const detail =
           r?.status === "waiting_quota"
-            ? "Waiting for architect quota · cancel " + r.id
+            ? (r.quotaWait?.availability === "setup"
+                ? "Check architect sign-in and configuration"
+                : r.quotaWait?.availability
+                  ? "Waiting for architect availability"
+                  : "Waiting for architect quota") +
+              (r.quotaWait?.checkAt
+                ? " · next check " + new Date(r.quotaWait.checkAt).toISOString()
+                : "") +
+              " · cancel " +
+              r.id
             : r?.status === "waiting" &&
                 r.question &&
                 this.questions.some((q) => q.id === r.id)

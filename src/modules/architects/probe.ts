@@ -25,6 +25,7 @@ export function probe(
     initial,
     receive,
     signal,
+    () => ({ ...unknown(), setupRequired: true }),
   ).then((value) => value ?? unknown());
 }
 
@@ -36,6 +37,7 @@ export function query<T extends object>(
   initial: string,
   receive: (event: any) => string | T | undefined,
   signal?: AbortSignal,
+  setupError?: () => T,
 ): Promise<T | undefined> {
   if (signal?.aborted) return Promise.resolve(undefined);
   return new Promise((resolve) => {
@@ -63,7 +65,15 @@ export function query<T extends object>(
     }
     const unavailable = () => finish(undefined);
     signal?.addEventListener("abort", unavailable, { once: true });
-    child.on("error", unavailable).on("close", unavailable);
+    child
+      .on("error", (e: NodeJS.ErrnoException) =>
+        finish(
+          ["ENOENT", "EACCES"].includes(e.code ?? "")
+            ? setupError?.()
+            : undefined,
+        ),
+      )
+      .on("close", unavailable);
     child.stdin.on("error", unavailable);
     child.stdout.setEncoding("utf8").on("data", (chunk) => {
       raw += chunk;

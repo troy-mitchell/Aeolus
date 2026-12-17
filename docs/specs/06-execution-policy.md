@@ -121,11 +121,25 @@ adapter. Expiration changes availability to unknown. Only strictly newer,
 confirmed availability clears a block. Repeated unavailable lookups back
 off from one minute to fifteen minutes. Explicit refresh remains available.
 
+Only handoff can request a read from a busy adapter with an independent
+quota channel. Share one lookup per adapter with a 16-second outer limit.
+Keep partial usage by account and group on its own observation clock.
+It cannot renew availability, count as a failed read or remove a block.
+Reject superseded results. Ignore legacy partial-report failure counts
+once when a busy candidate needs confirmation. A confirmed alternative
+takes precedence over waiting. Without one, unresolved preflight can
+enter a durable wait before the first attempt. This does not authorize
+replay after ambiguous delivery.
+
 An adapter can report independent model groups in one account sample.
 Store their blocks and retry times together in the existing quota row.
-Check the model of the active or parked binding before transfer. Use
-the configured model only for a new binding on its default adapter or
-for a matching legacy binding without a model field.
+At creation, confirmed adoption and first transfer, resolve the receiving
+adapter's `architect.models` entry. Only the default adapter falls back
+to `architect.model`. Store an absent choice as `null` for native defaults.
+Use this same resolution for the account overview and unbound candidates.
+For active and parked bindings, including inspection and rotation, keep
+the stored choice. A missing field follows only the legacy default-adapter
+rule. Preserve the first confirmed native resume before any transfer.
 
 With handoff enabled, check a due Antigravity pool before an idle launch.
 Gemini and Claude/GPT use separate five-hour and weekly limits. Any zero

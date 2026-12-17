@@ -433,3 +433,166 @@ test("resets expire only the affected pool and incomplete or conflicting buckets
     "unknown",
   );
 });
+
+test("priority transfers use Carbon only with Gemini capacity and resume the parked binding with a delta", async (t) => {
+  const carbon = "gemini-4-carbon-high";
+  const cfg = {
+    architect: {
+      adapter: "claude",
+      enabled: ["claude", "codex", "agy"],
+      autoHandoff: true,
+      priorities: { claude: "high", codex: "medium", agy: "low" },
+      models: { agy: carbon },
+      efforts: { claude: "high", codex: "xhigh", agy: "high" },
+    },
+  };
+  const f = await setup(cfg);
+  t.after(f.close);
+  const { dir, cwd, api, until } = f;
+  const install = (name: string, script: string) =>
+    writeFileSync(join(dir, name), script, { mode: 0o700 });
+  install(
+    "claude",
+    readFileSync(join(dir, "claude"), "utf8").replace(
+      "utilization:13",
+      'utilization:fs.existsSync("claude-off")?100:13',
+    ),
+  );
+  install(
+    "codex",
+    "#!/usr/bin/env node\n" +
+      readFileSync("tests/fixtures/codex.cjs", "utf8").replace(
+        "ordinaryUsageAllowed: true",
+        'ordinaryUsageAllowed: !fs.existsSync("codex-off")',
+      ),
+  );
+  const native = crypto.randomUUID();
+  install(
+    "agy",
+    [
+      "#!" + process.execPath,
+      'const fs=require("node:fs");',
+      'if(process.argv[2]==="usage"){console.log(fs.readFileSync("sample","utf8"));process.exit(0)}',
+      'if(process.argv[2]!=="acp")process.exit(2);',
+      'const send=v=>console.log(JSON.stringify({jsonrpc:"2.0",...v}));',
+      "const sessionId=" + JSON.stringify(native) + ";",
+      'require("node:readline").createInterface({input:process.stdin}).on("line",line=>{',
+      "const {id,method,params:p}=JSON.parse(line);",
+      'fs.appendFileSync("acp",line+"\\n");',
+      "const reply=result=>send({id,result});",
+      'if(method==="initialize")return reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}},_meta:{antigravity:{systemPrompt:{append:true}}}}});',
+      'if(method==="session/new"||method==="session/resume")return reply({sessionId,models:{availableModels:[{modelId:"gemini-4-carbon-high"}]}});',
+      'if(method==="session/set_model")return reply({modelId:p.modelId});',
+      'if(method==="session/set_config_option")return reply({configOptions:[{id:p.configId,currentValue:p.value}]});',
+      'if(method!=="session/prompt"||p.sessionId!==sessionId)process.exit(3);',
+      'send({method:"session/update",params:{sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"Carbon result"}}}});',
+      'reply({stopReason:"end_turn"});',
+      "});",
+    ].join("\n"),
+  );
+  const sample = usage();
+  const refresh = async (claude: boolean, codex: boolean, gemini: boolean) => {
+    for (const [name, on] of [
+      ["claude", claude],
+      ["codex", codex],
+    ] as const) {
+      const flag = join(dir, "state", name + "-off");
+      if (on) rmSync(flag, { force: true });
+      else writeFileSync(flag, "");
+    }
+    sample.command.data.groups[0].buckets[0].remaining_fraction = gemini
+      ? 1
+      : 0;
+    sample.command.data.groups[1].buckets[0].remaining_fraction = gemini
+      ? 0
+      : 1;
+    writeFileSync(join(dir, "state", "sample"), JSON.stringify(sample));
+    const q = await api("quota");
+    const state = (on: boolean) => (on ? "available" : "exhausted");
+    assert.deepEqual(
+      [q.claude.state, q.codex.state, q.agy.state, q.agy.groups[1].state],
+      [
+        state(claude),
+        state(codex),
+        state(cfg.architect.models.agy === carbon ? gemini : !gemini),
+        state(!gemini),
+      ],
+    );
+  };
+  const lines = (file: string) =>
+    readFileSync(join(cwd, file), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+  await refresh(true, true, true);
+  const { subjectId } = await f.follow("first");
+  const done = () => until((v) => v.runs.at(-1)?.status === "completed");
+  const first = await done();
+  assert.equal(first.subjects[0].adapter, "claude");
+  assert(!first.entries.some((e: any) => e.role === "Architect handoff"));
+  assert(!lines("calls")[0].args.includes("--model"));
+  const send = (text: string) =>
+    api("subjects/" + subjectId + "/send", { text });
+  await refresh(false, true, true);
+  await send("second");
+  const second = await done();
+  assert.equal(second.subjects[0].adapter, "codex");
+  assert.equal(second.subjects[0].model, null);
+  assert.equal(lines("codex-calls")[0].model, undefined);
+  await refresh(false, false, true);
+  await send("third");
+  const third = (await done()).subjects[0];
+  assert.deepEqual(
+    [third.adapter, third.session, third.model],
+    ["agy", native, carbon],
+  );
+  await refresh(true, true, true);
+  assert.equal((await api()).subjects[0].adapter, "agy");
+  await send("return-marker");
+  const back = (await done()).subjects[0];
+  assert.equal(back.session, first.subjects[0].session);
+  assert.equal(lines("calls").length, 2);
+  cfg.architect.models.agy = "claude-example-high";
+  writeFileSync(join(dir, "config/config.json"), JSON.stringify(cfg));
+  await f.restart();
+  // The overview follows the new pin. This subject still needs Gemini.
+  const q = await api("quota");
+  assert.equal(q.agy.state, "exhausted");
+  await refresh(false, false, false);
+  await send("last-marker");
+  const waiting = await until((s) => s.runs.at(-1).status === "waiting_quota");
+  assert.equal(waiting.subjects[0].adapter, "claude");
+  const frames = (method: string) =>
+    lines("acp")
+      .filter((e) => e.method === method)
+      .map((e) => e.params);
+  assert.equal(frames("session/prompt").length, 1);
+  await refresh(false, false, true);
+  const last = (await done()).subjects[0];
+  assert.deepEqual(
+    [last.session, last.generation, last.model],
+    [native, third.generation, carbon],
+  );
+  assert.equal(lines("codex-calls").length, 1);
+  assert.equal(frames("session/new").length, 1);
+  assert.deepEqual(
+    frames("session/resume").map((p) => p.sessionId),
+    [native],
+  );
+  assert.deepEqual(
+    frames("session/set_model").map((p) => p.modelId),
+    [carbon, carbon],
+  );
+  assert.deepEqual(
+    frames("session/set_config_option").map((p) => [p.configId, p.value]),
+    [
+      ["thought_level", "high"],
+      ["thought_level", "high"],
+    ],
+  );
+  const prompts = frames("session/prompt").map((p) => p.prompt[0].text);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /delta/);
+  assert.match(prompts[1], /return-marker/);
+  assert.equal(prompts[1].split("last-marker").length, 2);
+});

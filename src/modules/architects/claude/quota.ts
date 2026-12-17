@@ -1,6 +1,11 @@
 import { probe } from "../probe.ts";
 import type { Config } from "../../../core/config.ts";
-import { unknown, window, type Quota } from "../../../contracts/quota.ts";
+import {
+  accountScope,
+  unknown,
+  window,
+  type Quota,
+} from "../../../contracts/quota.ts";
 const control = (id: string, subtype: string) =>
   JSON.stringify({
     type: "control_request",
@@ -38,7 +43,10 @@ export function readClaude(cfg: Config, timeout = 8000, signal?: AbortSignal) {
         response?.request_id !== (ready ? "quota" : "init")
       )
         return;
-      if (response.subtype !== "success") return unknown();
+      if (response.subtype !== "success")
+        return [401, 403].includes(response.error?.code)
+          ? { ...unknown(), setupRequired: true }
+          : unknown();
       if (ready) return claudeUsage(response.response);
       ready = true;
       return control("quota", "get_usage");
@@ -48,6 +56,7 @@ export function readClaude(cfg: Config, timeout = 8000, signal?: AbortSignal) {
 }
 export function claudeQuota(info: any): Quota {
   const q = unknown();
+  if (info?.account_id) q.accountScope = accountScope(info.account_id);
   const mins =
     info?.rateLimitType === "five_hour"
       ? 300
@@ -96,6 +105,7 @@ function fraction(value: unknown) {
 // Control responses use percentages. Streamed events use fractions.
 export function claudeUsage(data: any): Quota {
   const q = unknown();
+  if (data?.account_id) q.accountScope = accountScope(data.account_id);
   if (data?.rate_limits_available !== true) return q;
   for (const [key, minutes] of periods) {
     const item = data.rate_limits?.[key];

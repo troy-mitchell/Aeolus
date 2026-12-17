@@ -1179,11 +1179,25 @@ test("project, client profile, cancellation and adapter failures are checked aga
     (await f.done(f.answer(item, { decision: "approve" }).exchangeId!)).answer!,
     /profile/,
   );
-  const s = attach(f.db, f.cfg, {
-    candidate: { ...candidate, title: "", adapter: "codex" },
-    messages,
-  });
+  const s = attach(
+    f.db,
+    {
+      ...f.cfg,
+      architect: {
+        adapter: "claude",
+        enabled: ["claude", "codex"],
+        models: { codex: "review-model" },
+      },
+    },
+    {
+      candidate: { ...candidate, title: "", adapter: "codex" },
+      messages,
+    },
+  );
   assert.equal(s.title, "codex session");
+  assert.equal(s.model, "review-model");
+  assert.equal(s.session, candidate.id);
+  assert.equal(s.firstResume, true);
   f.db.enqueue(s, "work");
   assert.throws(() => attach(f.db, f.cfg, { candidate, messages }), /in use/);
   t.mock.method(access, "find", async () => {

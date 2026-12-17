@@ -128,7 +128,9 @@ export async function readAgy(
     });
     // Keep the cached account sample independent of the configured default.
     return agyUsage(JSON.parse(stdout));
-  } catch {
+  } catch (e) {
+    if (["ENOENT", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? ""))
+      return { ...unknown(), setupRequired: true };
     // Never expose native error output, credentials or account metadata.
     return unknown();
   }

@@ -89,7 +89,10 @@ Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test
 for native evidence, restart, cursor gaps, repeated transfers and quota recovery.
 These fixtures exercise Claude Code, Codex and a real stdio MCP process.
 For [Antigravity](../PROBES.md#antigravity-cli), run the ACP and grouped
-quota fixtures. Check that a changed default cannot transfer a block
+quota fixtures. Exercise a default client and two fallbacks. Count native
+prompts and check model, effort and session on the first and resumed turns.
+Test conflicting settings, disabled clients, adoption, explicit native defaults
+and older records missing the model field. Check that a changed default cannot transfer a block
 between models, including a parked binding after restart.
 Run the [native probes](../PROBES.md#continuity-observations) separately
 when client versions change. The PTY script also exercises a wait,

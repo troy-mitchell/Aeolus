@@ -1,3 +1,12 @@
+import { createHash } from "node:crypto";
+
+// Only a digest crosses the worker boundary. Never expose it on the API.
+export function accountScope(id: unknown) {
+  return typeof id === "string" && id.length
+    ? createHash("sha256").update(id).digest("hex")
+    : undefined;
+}
+
 type Window = {
   observedAt?: number;
   usedPercent?: number;
@@ -12,7 +21,11 @@ type Capacity = {
 // Some clients report separate model families in a single account query.
 // A window belongs only to its own group, even for equal durations.
 export type QuotaGroup = Capacity & { id: string; name: string };
-export type Quota = Capacity & { groups?: QuotaGroup[] };
+export type Quota = Capacity & {
+  groups?: QuotaGroup[];
+  accountScope?: string;
+  setupRequired?: true;
+};
 export const unknown = (): Quota => ({
   state: "unknown",
   checkedAt: Date.now(),
@@ -24,6 +37,7 @@ export function forGroup(q: Quota, id?: string): Quota {
   const group = q.groups?.find((g) => g.id === id);
   return {
     ...q,
+    checkedAt: group?.checkedAt ?? q.checkedAt,
     state: group?.state ?? "unknown",
     windows: group?.windows ?? [],
   };

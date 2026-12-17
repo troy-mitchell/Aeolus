@@ -13,12 +13,29 @@ export function pause(
   enabled: string[],
   group?: (name: string) => string | undefined,
 ) {
-  const due = Math.min(
-    ...enabled.map((name) => quotas.retryAt(name, group?.(name)) ?? Infinity),
+  const unknown = enabled.filter(
+    (name) => !quotas.blocked(name, group?.(name)),
   );
-  const checkAt = Number.isFinite(due) && due > Date.now() ? due : undefined;
+  const availability = enabled.some((name) =>
+    quotas.needsSetup(name, group?.(name)),
+  )
+    ? "setup"
+    : unknown.length
+      ? "unknown"
+      : undefined;
+  const now = Date.now();
+  const checkAt = Math.min(
+    ...enabled.map((name) => {
+      const at = quotas.retryAt(name, group?.(name));
+      return at && at > now ? at : now + 60000;
+    }),
+  );
   if (r.quotaWait) {
-    if (r.quotaWait.checkAt !== checkAt) {
+    if (
+      r.quotaWait.checkAt !== checkAt ||
+      r.quotaWait.availability !== availability
+    ) {
+      r.quotaWait.availability = availability;
       r.quotaWait.checkAt = checkAt;
       db.put("runs", r);
       db.event("run.quota_check_scheduled", r.id);
@@ -27,11 +44,15 @@ export function pause(
   }
   const since = Date.now();
   r.status = "waiting_quota";
-  r.quotaWait = { since, checkAt, workspace: fingerprint(s) };
+  r.quotaWait = { since, checkAt, availability, workspace: fingerprint(s) };
   r.progress = undefined;
   db.put("runs", r);
   const message =
-    "Waiting for architect quota. Work has stopped. You can cancel this run.";
+    availability === "setup"
+      ? "Waiting for architect availability. Check client installation, sign-in and configuration."
+      : availability
+        ? "Waiting for architect availability. Aeolus will check again automatically."
+        : "Waiting for architect quota. Work has stopped. You can cancel this run.";
   db.entry(s.id, { role: "Quota", kind: "status" }, message, r.id);
   if (r.notify)
     db.entry(

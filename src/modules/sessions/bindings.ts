@@ -1,8 +1,8 @@
-import { id, type Config } from "../../core/config.ts";
+import { architectModel, id, type Config } from "../../core/config.ts";
 import type { Store, Subject, Binding } from "../../core/db.ts";
 
-// Null pins the native default. Only legacy bindings inherit a configured
-// model, and only for the configured adapter.
+// Null pins the native default. A missing field predates model pins.
+// Preserve its original default-only fallback even after adding a map.
 export function boundModel(subject: Binding, cfg: Config) {
   return subject.model === undefined &&
     subject.adapter === cfg.architect.adapter
@@ -61,7 +61,7 @@ export function targetModel(
     .prepare("SELECT body FROM sessions WHERE id=?")
     .get(key(s.id, adapter));
   if (row) return boundModel(JSON.parse(String(row.body)), cfg);
-  return adapter === cfg.architect.adapter ? cfg.architect.model : undefined;
+  return architectModel(cfg, adapter);
 }
 
 function fresh(adapter: string, model?: string | null): Binding {

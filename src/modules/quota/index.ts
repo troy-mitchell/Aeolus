@@ -1,54 +1,42 @@
 import type { Store } from "../../core/db.ts";
-import type { Config } from "../../core/config.ts";
+import { architectModel, type Config } from "../../core/config.ts";
 import { Architects } from "../architects/index.ts";
 import { forGroup, unknown, type Quota } from "../../contracts/quota.ts";
 export type { Quota } from "../../contracts/quota.ts";
 
-type Gate = {
-  blockedAt?: number;
-  failures: number;
-  retryAt: number;
-};
+import { combine, fresh, type Evidence } from "./samples.ts";
 
-type Evidence = Gate & {
-  sample: Quota;
-  groups?: Record<string, Gate>;
-};
-
-function reset(q: Quota) {
-  const windows = q.groups?.flatMap((g) => g.windows) ?? q.windows;
-  return Math.min(...windows.map((w) => (w.resetsAt ?? Infinity) * 1000));
-}
-function fresh(q: Quota) {
-  return Date.now() - q.checkedAt <= 60000 && reset(q) > Date.now();
-}
-
-function track(q: Quota, previous?: Gate): Gate {
-  const evidence: Gate = {
-    blockedAt: previous?.blockedAt,
-    failures: 0,
-    retryAt: Math.min(q.checkedAt + 60000, reset(q)),
-  };
-  if (q.state === "exhausted") {
-    evidence.blockedAt = q.checkedAt;
-    const boundary = reset(q);
-    evidence.retryAt =
-      Number.isFinite(boundary) && boundary > q.checkedAt
-        ? boundary
-        : q.checkedAt + 60000;
-  } else if (
-    q.state === "available" &&
-    fresh(q) &&
-    q.checkedAt > (previous?.blockedAt ?? 0)
-  ) {
-    evidence.blockedAt = undefined;
-  } else {
-    evidence.failures = Math.min(5, (previous?.failures ?? 0) + 1);
-    evidence.retryAt =
-      q.checkedAt + Math.min(900000, 60000 * 2 ** (evidence.failures - 1));
+// Native deadlines are shorter. Keep the shared slot bounded even if
+// a reader disconnects without settling its promise.
+async function lookupQuota(
+  read: (signal: AbortSignal) => Promise<Quota>,
+  shutdown: AbortSignal,
+) {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), 16000);
+  const signal = AbortSignal.any([shutdown, deadline.signal]);
+  try {
+    if (signal.aborted) return unknown();
+    return await Promise.race([
+      new Promise<Quota>((resolve) =>
+        signal.addEventListener("abort", () => resolve(unknown()), {
+          once: true,
+        }),
+      ),
+      read(signal),
+    ]);
+  } catch {
+    return unknown();
+  } finally {
+    clearTimeout(timer);
   }
-  return evidence;
 }
+
+type Lookup = {
+  task: Promise<void>;
+  superseded: boolean;
+  demand: boolean;
+};
 
 export class Quotas {
   private values = new Map<string, Evidence>();
@@ -57,7 +45,7 @@ export class Quotas {
   stop() {
     this.controller.abort();
   }
-  private pending = new Map<string, Promise<void>>();
+  private pending = new Map<string, Lookup>();
   private active: (adapter: string) => boolean;
   private catalog: Architects;
   constructor(
@@ -72,75 +60,62 @@ export class Quotas {
     this.catalog = catalog;
     this.active = active;
   }
-  // Rolling updates can omit a window. Keep only unexpired evidence from the same account view.
   observe(adapter: string, q: Quota) {
-    const old = this.values.get(adapter)?.sample;
-    if (
-      old &&
-      (old.checkedAt > q.checkedAt ||
-        (old.checkedAt === q.checkedAt &&
-          (old.state === "exhausted" || q.state !== "exhausted")))
-    )
-      return;
-    const windows = [...q.windows];
-    if (old && q.checkedAt - old.checkedAt < 60000) {
-      for (const w of old.windows)
-        if (
-          q.checkedAt - (w.observedAt ?? old.checkedAt) < 60000 &&
-          w.minutes &&
-          !windows.some((next) => next.minutes === w.minutes) &&
-          (!w.resetsAt || w.resetsAt > Date.now() / 1000)
-        )
-          windows.push({ ...w, observedAt: w.observedAt ?? old.checkedAt });
-    }
-    windows.sort((a, b) => (a.minutes ?? 0) - (b.minutes ?? 0));
-    this.record(adapter, { ...q, windows });
+    this.store(adapter, q, true);
   }
   record(adapter: string, q: Quota) {
+    this.store(adapter, q, false);
+  }
+  private store(adapter: string, q: Quota, report: boolean, during?: number) {
     const previous = this.values.get(adapter);
+    const last = previous?.latest ?? previous?.sample.checkedAt;
+    const partial =
+      report &&
+      q.state === "unknown" &&
+      !q.groups?.some((g) => g.state !== "unknown");
     if (
       previous &&
-      (q.checkedAt < previous.sample.checkedAt ||
-        (q.checkedAt === previous.sample.checkedAt &&
-          (previous.sample.state === "exhausted" || q.state !== "exhausted")))
+      last !== undefined &&
+      ((q.checkedAt < last &&
+        (during === undefined ||
+          q.checkedAt < during ||
+          q.checkedAt <= previous.sample.checkedAt)) ||
+        (q.checkedAt === last &&
+          ((previous.sample.state === "exhausted" &&
+            previous.sample.checkedAt === last) ||
+            (q.state !== "exhausted" &&
+              (partial ||
+                (previous.sample.checkedAt === last &&
+                  previous.sample.state !== "unknown"))))))
     )
       return;
-    const evidence: Evidence = { sample: q, ...track(q, previous) };
-    // Update all families in one write. Failed probes preserve each block,
-    // even if the account response no longer includes the affected family.
-    if (q.groups || previous?.groups) {
-      const ids = new Set([
-        ...(q.groups ?? []).map((g) => g.id),
-        ...Object.keys(previous?.groups ?? {}),
-      ]);
-      evidence.groups = Object.fromEntries(
-        [...ids].map((id) => {
-          const group = forGroup(q, id);
-          return [
-            id,
-            track({ ...group, groups: undefined }, previous?.groups?.[id]),
-          ];
-        }),
-      );
-    }
+    const evidence = combine(q, previous, report, during);
     this.storage?.db
       .prepare(
         "INSERT INTO quota_state VALUES(?,?) ON CONFLICT(adapter) DO UPDATE SET body=excluded.body",
       )
       .run(adapter, JSON.stringify(evidence));
     this.values.set(adapter, evidence);
+    const lookup = this.pending.get(adapter);
+    if (
+      lookup &&
+      (!partial ||
+        (previous && previous.sample.accountScope !== q.accountScope))
+    )
+      lookup.superseded = true;
   }
   current(adapter: string, group?: string): Quota {
-    const q = this.values.get(adapter)?.sample;
-    if (!q) return unknown();
-    const sample = fresh(q) ? q : { ...q, state: "unknown" as const };
+    const stored = this.values.get(adapter);
+    if (!stored) return unknown();
+    const { accountScope, ...q } = stored.sample;
+    const sample = fresh(q, stored) ? q : { ...q, state: "unknown" as const };
     if (!q.groups) return forGroup(sample, group);
     const groups = q.groups.map((g) =>
-      fresh(g) ? g : { ...g, state: "unknown" as const },
+      fresh(g, stored.groups?.[g.id]) ? g : { ...g, state: "unknown" as const },
     );
     return forGroup({ ...sample, groups }, group);
   }
-  private gate(adapter: string, group?: string): Gate | undefined {
+  private gate(adapter: string, group?: string) {
     const evidence = this.values.get(adapter);
     return group === undefined
       ? evidence
@@ -149,24 +124,48 @@ export class Quotas {
   blocked(adapter: string, group?: string) {
     return this.gate(adapter, group)?.blockedAt !== undefined;
   }
-  due(adapter: string, group?: string) {
+  needsSetup(adapter: string, group?: string) {
     return (
-      (this.retryAt(adapter, group) ?? 0) <= Date.now() && !this.active(adapter)
+      this.values.get(adapter)?.sample.setupRequired === true ||
+      (this.gate(adapter, group)?.failures ?? 0) >= 3
     );
+  }
+  due(adapter: string, group?: string, demand = false) {
+    const gate = this.gate(adapter, group);
+    if (this.active(adapter)) {
+      if (!demand || !this.catalog.get(adapter).concurrentQuota) return false;
+      // Disregard legacy failure counters from sparse worker updates once.
+      if (gate?.failures && !gate.failedRead && !gate.blockedAt) return true;
+    }
+    return (gate?.retryAt ?? 0) <= Date.now();
   }
   retryAt(adapter: string, group?: string) {
     return this.gate(adapter, group)?.retryAt;
   }
-  async refresh(cfg: Config, only?: string, automatic = false) {
+  async refresh(
+    cfg: Config,
+    only?: string,
+    automatic = false,
+    demand?: { group?: string },
+  ) {
     const { signal } = this.controller;
     signal.throwIfAborted();
     const adapters = this.catalog.enabled(cfg);
     await Promise.all(
       adapters.map(async ({ id: adapter, readQuota }) => {
         if (only !== undefined && adapter !== only) return;
-        if (this.active(adapter)) return;
+        const required = demand !== undefined && only === adapter;
+        if (
+          required
+            ? !this.due(adapter, demand.group, true)
+            : this.active(adapter)
+        )
+          return;
         const pending = this.pending.get(adapter);
-        if (pending) return pending;
+        if (pending) {
+          pending.demand ||= required;
+          return pending.task;
+        }
         const previous = this.values.get(adapter);
         if (
           automatic &&
@@ -177,31 +176,46 @@ export class Quotas {
           )
         )
           return;
-        const task = readQuota(cfg, signal)
-          .catch(unknown)
+        const start = Date.now();
+        // Native readers bound their own I/O and honor shutdown. Keep
+        // ordinary background refreshes suppressed if a turn starts.
+        const lookup: Lookup = {
+          superseded: false,
+          demand: required,
+          task: Promise.resolve(),
+        };
+        this.pending.set(adapter, lookup);
+        lookup.task = lookupQuota((s) => readQuota(cfg, s), signal)
           .then((q) => {
-            // A worker may have started and reported a newer observation during the lookup.
             if (
-              !signal.aborted &&
-              this.values.get(adapter) === previous &&
-              !this.active(adapter)
+              signal.aborted ||
+              lookup.superseded ||
+              (!lookup.demand && this.active(adapter))
             )
-              this.record(adapter, q);
+              return;
+            const current = this.values.get(adapter);
+            if (
+              current !== previous &&
+              current?.sample.accountScope !== undefined &&
+              q.accountScope !== undefined &&
+              current.sample.accountScope !== q.accountScope
+            )
+              return;
+            this.store(
+              adapter,
+              q,
+              false,
+              current !== previous ? start : undefined,
+            );
           })
           .finally(() => this.pending.delete(adapter));
-        this.pending.set(adapter, task);
-        return task;
+        return lookup.task;
       }),
     );
     return Object.fromEntries(
       adapters.map(({ id, quotaGroup }) => [
         id,
-        this.current(
-          id,
-          quotaGroup?.(
-            id === cfg.architect.adapter ? cfg.architect.model : undefined,
-          ),
-        ),
+        this.current(id, quotaGroup?.(architectModel(cfg, id))),
       ]),
     );
   }

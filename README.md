@@ -35,7 +35,8 @@ Aeolus is in development for single-user Linux environments. The
 console routes project requests to Claude Code, Codex CLI or
 [Antigravity CLI](docs/guide/configuration.md#antigravity-cli) (`agy`). Configure
 [a fast model and at least one architect](docs/guide/configuration.md)
-before starting new work. Check [remaining quota](docs/guide/cli.md#inspect-architect-quota)
+before starting new work. You can [pin a model per architect](docs/guide/configuration.md#per-architect-models)
+without changing the default client. Check [remaining quota](docs/guide/cli.md#inspect-architect-quota)
 with `Space u`, including separate Gemini and Claude/GPT pools for `agy`.
 
 > [!WARNING]

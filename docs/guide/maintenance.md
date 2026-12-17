@@ -73,6 +73,21 @@ Older daemons reject `architect.idleTimeout` in settings and cannot
 maintain the warning. Preserve the matching configuration and finish or
 cancel active work before a downgrade.
 
+## Revert per-architect models
+
+Save a private copy of your configuration before adding
+[`architect.models`](configuration.md#per-architect-models). Older parsers
+reject this key. Before switching back, wait for idle, stop the daemon
+and restore a compatible configuration or remove the map. Keep the same
+enabled clients if the older version supports them. Check the database
+version separately before starting the older daemon.
+
+Model pins reuse the existing binding format. In a disposable upgrade test,
+the previous daemon refused the new setting before writing the database.
+After removing the map, an unrelated edit by the previous writer preserved
+the parked session, model and delivery cursor through two restarts.
+Removing the setting changes future bindings only.
+
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the
