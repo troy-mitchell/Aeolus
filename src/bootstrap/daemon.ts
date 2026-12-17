@@ -20,6 +20,9 @@ type Services = {
   delegation: NonNullable<Dispatcher["collaboration"]>;
   executorRouting: NonNullable<Dispatcher["routing"]>;
   models: import("../modules/models/index.ts").ModelService;
+  inspection: ReturnType<
+    typeof import("../modules/models/index.ts").createInspectionService
+  >;
   mainstage: NonNullable<Dispatcher["stage"]>;
   transport: { close(): void };
 };
@@ -121,6 +124,28 @@ export function daemonServices(cfg: Config): Service[] {
           ));
         },
         { optional: true, stop: (routing) => routing.stop() },
+      ),
+      // Keep diagnostic calls independent of console inference and its deadline.
+      define(
+        "inspection",
+        ["dispatcher", "storage", "architects", "delegation"],
+        async ({ dispatcher, storage, architects }) => {
+          const { createInspectionService } =
+            await import("../modules/models/index.ts");
+          const { inspector } =
+            await import("../modules/supervision/inspect.ts");
+          const models = createInspectionService();
+          dispatcher.supervisor.inspect = inspector(
+            storage,
+            cfg,
+            architects,
+            models,
+            Date.now,
+            (id) => dispatcher.quotas?.blocked(id) ?? false,
+          );
+          return models;
+        },
+        { optional: true, stop: (models) => models.stop() },
       ),
     );
   if (cfg.modules?.mainstage?.enabled !== false)

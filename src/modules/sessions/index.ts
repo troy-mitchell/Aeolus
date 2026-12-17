@@ -14,6 +14,7 @@ export function finish(
   message: string,
   commandIds?: string[],
   summary?: string,
+  source?: "daemon",
 ) {
   r.status = status;
   r.quotaWait = undefined;
@@ -25,22 +26,38 @@ export function finish(
         : status === "completed"
           ? "report"
           : "interruption",
-    origin: r.parent
-      ? "executor"
-      : status === "completed" || status === "waiting"
-        ? db.subject(r.subject).adapter
-        : "daemon",
+    origin:
+      source ??
+      (r.parent
+        ? "executor"
+        : status === "completed" || status === "waiting"
+          ? db.subject(r.subject).adapter
+          : "daemon"),
     operation: r.parent ? r.id : undefined,
     source: (r.attempt ?? r.id) + ":" + status,
     outcome: status === "completed" && !r.parent ? "reported" : status,
     owner:
       !r.parent &&
+      !source &&
       (status === "completed" ||
         (status === "waiting" && r.question === message))
         ? r.generation
         : undefined,
     // Preserve the same final report tail the first reviewer receives.
-    text: r.parent && status === "completed" ? message.slice(-6000) : message,
+    text:
+      r.parent && status === "completed"
+        ? message.slice(-6000)
+        : r.parent && status === "failed" && r.interruption
+          ? JSON.stringify({
+              cause: r.interruption.cause,
+              established: r.interruption.established,
+              error: r.interruption.error,
+              operations: r.interruption.operations,
+              unknownEffects: r.interruption.unknownEffects,
+              resumable: r.interruption.eligible,
+              report: r.interruption.report,
+            })
+          : message,
   });
   if (
     r.generation &&
@@ -70,11 +87,13 @@ export function finish(
     if (s.naming === "awaiting") db.put("subjects", { ...s, naming: "ready" });
   }
   db.put("runs", r);
-  const role = r.parent
-    ? "Execution result"
-    : status === "uncertain"
-      ? "Needs review"
-      : "Architect";
+  const role = source
+    ? "Aeolus"
+    : r.parent
+      ? "Execution result"
+      : status === "uncertain"
+        ? "Needs review"
+        : "Architect";
   const key = db.entry(r.subject, role, message, r.id, undefined, commandIds);
   notifyRun(db, r, key, message);
   if (r.notify)

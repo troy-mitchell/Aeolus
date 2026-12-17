@@ -296,11 +296,15 @@ export function activityView(db: Store, id: string) {
     run = db.run(id);
     if (!run.parent || db.subject(run.subject).detached) return;
     attempt = run.attempt
-      ? db.get<{ activity?: AttemptActivity }>("attempts", run.attempt)
+      ? db.get<{ run?: string; activity?: AttemptActivity }>(
+          "attempts",
+          run.attempt,
+        )
       : undefined;
   } catch {
     return;
   }
+  if (attempt?.run !== undefined && attempt.run !== run.id) return;
   const a = attempt?.activity;
   return {
     run: run.id,

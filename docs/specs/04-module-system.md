@@ -33,6 +33,12 @@ startup. It can serve executor accounts and select models with architect
 quota disabled. Disposal cancels account lookups, selections and health
 checks. A routed job requires the service even if its route is unmetered.
 
+Job [inspection](15-execution-supervision.md#read-only-inspection) is an
+optional service that depends on dispatch, storage, the architect catalog
+and delegation. It owns a separate native model service with its own
+deadline. Without it, a due check is recorded as unavailable and the
+executor keeps running. Disposal stops outstanding inspections.
+
 The console depends on the [model service](10-model-providers.md#request-and-ownership-boundaries).
 Disabling the console omits both services. The service loads a provider
 on demand and cancels remaining inference on disposal. It keeps aggregate

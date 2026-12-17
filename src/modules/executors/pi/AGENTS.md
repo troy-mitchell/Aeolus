@@ -12,6 +12,7 @@ per configured executor alias.
 - Load the activity extension for fixed and routed launches. It writes tool names, fixed labels and identifiers only, never arguments, output or prompts. Keep it independent of the routing extension and its model guard.
 - Run opt-in checks without project resources, tools or session storage. Preserve the private profile and disable automatic retries.
 - Keep session files scoped to delegated work. Check profile identity before revision.
+- Check the interrupted session's canonical private log, revision and working directory. Reject a different session before provider transport and fail closed on missing completion evidence.
 - Keep testing duties specific to the executor on launch and revision. Preserve verification-only scope and exclude the architect's private instructions and tools.
 - Reject unsupported inline options and incomplete profiles before launching.
 - Load work and project skills explicitly. Keep project extensions independent of project model settings.
@@ -19,7 +20,7 @@ per configured executor alias.
 
 ## Verification
 
-Run `node --test tests/executors.test.ts tests/pi-profiles.test.ts tests/delegation.test.ts`.
+Run `node --test tests/executors.test.ts tests/pi-profiles.test.ts tests/delegation.test.ts tests/delegation-recovery.test.ts`.
 Check profile immutability, missing settings and revision continuity.
 For CLI integration follow the [probe rules](../../../../probes/AGENTS.md).
 

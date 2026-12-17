@@ -593,6 +593,7 @@ test("initial refusals exhaust each eligible platform and model pair at most onc
 test("a refusal cannot replay a partial report, a revision or an uncertain delivery", () => {
   for (const mode of [
     "partial",
+    "stop",
     "resume",
     "uncertain",
     "cancel",
@@ -605,6 +606,14 @@ test("a refusal cannot replay a partial report, a revision or an uncertain deliv
     child.attempt = ticket.attempt;
     child.status = mode === "uncertain" ? "uncertain" : "running";
     child.executorResume = mode === "resume";
+    if (mode === "stop")
+      child.interrupt = {
+        actor: "user",
+        reason: "Approved stop",
+        inspection: "check",
+        at: Date.now(),
+        attempt: ticket.attempt,
+      };
     child.cancel = mode === "cancel";
     if (mode === "changed") writeFileSync(s.cwd + "/file", "change");
     const result = {

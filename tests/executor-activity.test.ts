@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { setup } from "./fixture.ts";
+import { setup, calls } from "./fixture.ts";
 import { profile, routedDaemon } from "./executor-routing-fixture.ts";
 
 // Writes the records a real Pi extension would write, then waits for a
@@ -270,4 +270,81 @@ console.log("report");
   // The only accepted record is displayed with the daemon's own label.
   assert.equal(child.activity.operations, 1);
   assert(view.body.tail.some((r: any) => r.label === "Running command"));
+});
+
+test("an interrupted Pi job that reported its session can be continued in that session", async (t) => {
+  const f = await setup({
+    executors: { worker: { adapter: "pi" } },
+    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+  });
+  t.after(f.close);
+  profile(f.dir + "/state", "worker");
+  // Fails after one completed tool unless it continues an earlier session.
+  writeFileSync(
+    f.dir + "/pi",
+    "#!" +
+      process.execPath +
+      "\n" +
+      String.raw`
+const fs = require("node:fs");
+const args = process.argv;
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const file = flag("--aeolus-activity");
+const input = fs.readFileSync(0, "utf8");
+const session = flag("--session-id") ?? flag("--session");
+if (!args.includes("--session")) fs.writeFileSync(flag("--session-dir")+"/example_"+session+".jsonl", JSON.stringify({type:"session",version:3,id:session,cwd:process.cwd()})+"\n"+JSON.stringify({type:"message",id:"message",parentId:null,message:{role:"user",content:"Test the sample"}})+"\n");
+fs.appendFileSync("jobs", JSON.stringify({ session, resumed: args.includes("--session") }) + "\n");
+let seq = 0;
+const emit = (r) => fs.appendFileSync(file, JSON.stringify({ v: 1, seq: ++seq, at: Date.now(), ...r }) + "\n");
+emit({ kind: "session.started", session });
+emit({ kind: "tool.started", operation: "o1", tool: "edit", label: "Editing file" });
+emit({ kind: "tool.ended", operation: "o1", tool: "edit", outcome: "succeeded" });
+if (input.includes("bad-resume")) {
+  console.log("Edited one file before the provider dropped.");
+  process.exit(2);
+}
+emit({ kind: "message.completed" });
+console.log("finished in the same session");
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    f.dir + "/config/delegation.yaml",
+    "assignments:\n  code: {scope: Implement code, executor: worker}\n",
+  );
+  await f.restart();
+  const a = await f.follow("bad-resume");
+  const done = await f.until((s) =>
+    ["completed", "waiting", "failed"].includes(
+      s.runs.find((r: any) => r.id === a.runId).status,
+    ),
+  );
+  const parent = done.runs.find((r: any) => r.id === a.runId);
+  assert.equal(parent.status, "completed", parent.question);
+  const [first, second] = done.runs
+    .filter((r: any) => r.parent === a.runId)
+    .sort((x: any, y: any) => x.started - y.started);
+  assert.equal(first.status, "failed");
+  assert.equal(first.interruption.eligible, true);
+  assert.equal(first.interruption.session, undefined);
+  assert.deepEqual(first.interruption.operations, {
+    completed: 1,
+    failed: 0,
+    interrupted: 0,
+  });
+  assert.equal(first.interruption.report, undefined);
+  assert.match(JSON.stringify(calls(f.cwd)), /provider dropped/);
+  assert.equal(second.status, "completed");
+  assert.equal(second.executorResume, true);
+  assert.equal(second.executorSession, first.executorSession);
+  assert.equal(parent.recoveries, 0);
+  const jobs = (await import("node:fs"))
+    .readFileSync(f.cwd + "/jobs", "utf8")
+    .trim()
+    .split("\n")
+    .map((l: string) => JSON.parse(l));
+  assert.deepEqual(jobs, [
+    { session: first.executorSession, resumed: false },
+    { session: first.executorSession, resumed: true },
+  ]);
 });

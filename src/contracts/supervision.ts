@@ -75,3 +75,27 @@ export function supervisionPolicy(value: unknown): Policy {
       (deferralLimit as number | undefined) ?? defaults.deferralLimit,
   };
 }
+
+// What is known about a delegated child that stopped without a report.
+// Built by the dispatcher when the attempt settles and read by recovery.
+export type Interruption = {
+  cause:
+    "exit" | "timeout" | "interrupted" | "launch_failed" | "confirmed_stopped";
+  // How the stop was established: a worker receipt or the user's check.
+  established: "receipt" | "user" | "not_started";
+  error: string;
+  // Tool operations from executor activity, when it was reported.
+  operations?: { completed: number; failed: number; interrupted: number };
+  // The end of any partial report. Untrusted.
+  report?: string;
+  // Delivery or activity evidence is incomplete.
+  unknownEffects: boolean;
+  // The native session the executor reported, if any.
+  session?: string;
+  workspace: string;
+  attempt?: string;
+  generation?: string;
+  native?: string;
+  // The parent may continue the same native session for the remaining work.
+  eligible: boolean;
+};

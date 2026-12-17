@@ -89,7 +89,10 @@ before the selected executor starts. A fixed assignment names an executor.
 For a [routed assignment](specs/14-executor-routing.md), the daemon checks
 account allowances and service health, selects the model and platform and
 reserves capacity with the launch attempt. A successful child returns a
-report for review. The [handoff protocol](specs/08-orchestration.md)
+report for review. A failed child returns its partial evidence once the
+writer has stopped. An isolated [inspection](specs/15-execution-supervision.md#read-only-inspection)
+can check a quiet child without acquiring the workspace or appending to
+the live architect session. The [handoff protocol](specs/08-orchestration.md)
 describes how the daemon keeps those steps separate.
 
 ### Delegation decisions
@@ -154,7 +157,7 @@ a run can wait for quota without holding a workspace.
 | `src/modules/executor-accounts` | Account readers and observation validation | [Executor accounts](guide/executor-routing.md) |
 | `src/modules/executor-routing` | Account cache, budget reservations and executor admission | [Executor routing](specs/14-executor-routing.md) |
 | `src/modules/executors` | Executor catalog, command adapter and Pi Coding Agent | [Delegation](guide/delegation.md) |
-| `src/modules/supervision` | Executor activity evidence and inactivity checks | [Execution supervision](specs/15-execution-supervision.md) |
+| `src/modules/supervision` | Executor activity, deadlines and restricted inspection | [Execution supervision](specs/15-execution-supervision.md) |
 | `src/modules/delegation/mcp.ts` | Per-attempt MCP tool | [Tool protocol](specs/04-module-system.md#delegation-tool) |
 | `src/modules/delegation/index.ts` | Child scheduling and parent review | [Orchestration](specs/08-orchestration.md) |
 | `src/core/config.ts`, `src/control/dispatcher.ts` | Canonical paths and writer exclusion | [Workspaces](specs/09-workspaces.md) |

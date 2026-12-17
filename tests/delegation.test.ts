@@ -7,7 +7,7 @@ const tool = (name: string) => ({
   command: process.execPath,
   args: [
     "-e",
-    `process.stdin.on('data',d=>{require('node:fs').appendFileSync("jobs","${name}:"+d+"\\n");setTimeout(()=>{if(String(d)==='bad')process.exit(2);console.log("evidence "+d)},900)})`,
+    `process.stdin.on('data',d=>{require('node:fs').appendFileSync("jobs","${name}:"+d+"\\n");setTimeout(()=>{if(String(d).startsWith('bad'))process.exit(2);console.log("evidence "+d)},900)})`,
   ],
 });
 const executors = { a: tool("a"), b: tool("b") };
@@ -175,18 +175,44 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
   assert.equal(calls(cwd)[3].session_id, data[0].session_id);
   assert(!calls(cwd)[3].input.includes("while away"));
 });
-test("repeat, missing target and executor failure wait for a decision", async (t) => {
+test("repeat and missing target wait for a decision", async (t) => {
   const { follow, api, until, dir, cwd, close } = await setup({ executors });
   t.after(close);
   writeFileSync(dir + "/config/delegation.yaml", yaml);
-  for (const text of ["missing", "repeat", "bad"]) {
+  for (const text of ["missing", "repeat"]) {
     const a = await follow(text);
     await until(
       (s) => s.runs.find((r: any) => r.id === a.runId).status === "waiting",
     );
     await api("runs/" + a.runId + "/cancel", {});
   }
-  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:repeat\na:bad\n");
+  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:repeat\n");
+});
+test("a failed executor returns its evidence to one architect review without a question", async (t) => {
+  const { follow, until, dir, cwd, close } = await setup({ executors });
+  t.after(close);
+  writeFileSync(dir + "/config/delegation.yaml", yaml);
+  const a = await follow("bad");
+  const done = await until((s) =>
+    ["completed", "waiting", "failed"].includes(
+      s.runs.find((r: any) => r.id === a.runId).status,
+    ),
+  );
+  const parent = done.runs.find((r: any) => r.id === a.runId);
+  const child = done.runs.find((r: any) => r.parent === a.runId);
+  assert.equal(parent.status, "completed", parent.question);
+  assert.equal(parent.question, undefined);
+  assert.equal(parent.recoveries, 1);
+  assert.equal(child.status, "failed");
+  assert.equal(child.interruption.cause, "exit");
+  assert.equal(child.interruption.eligible, false);
+  assert(!done.inbox.some((i: any) => i.kind === "question"));
+  const review = calls(cwd).slice(1);
+  assert.equal(review.length, 1);
+  assert.match(review[0].input, /interrupted before it reported/);
+  assert.match(review[0].input, /"cause":"exit"/);
+  assert.match(review[0].input, /"task":"bad"/);
+  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:bad\n");
 });
 test("cancel parent stops the running child without review", async (t) => {
   const { follow, api, until, dir, cwd, close } = await setup({ executors });
@@ -233,4 +259,34 @@ test("turning off delegation still collects a running child and blocks further a
   assert.equal(final.runs[1].status, "completed");
   assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:develop\n");
   assert.equal(calls(cwd).length, 2);
+});
+test("the third consecutive failed child asks the user once instead of another review", async (t) => {
+  const { follow, until, dir, cwd, close } = await setup({ executors });
+  t.after(close);
+  writeFileSync(dir + "/config/delegation.yaml", yaml);
+  const a = await follow("bad-loop");
+  const done = await until((s) =>
+    ["completed", "waiting", "failed"].includes(
+      s.runs.find((r: any) => r.id === a.runId).status,
+    ),
+  );
+  const parent = done.runs.find((r: any) => r.id === a.runId);
+  assert.equal(parent.status, "waiting");
+  assert.equal(parent.recoveries, 3);
+  assert(
+    done.entries.some(
+      (e: any) =>
+        e.run === parent.id &&
+        e.text === parent.question &&
+        e.role === "Aeolus",
+    ),
+  );
+  assert.match(parent.question, /stopped without a report 3 times in a row/);
+  assert.equal(done.inbox.filter((i: any) => i.kind === "question").length, 1);
+  // One delegation and two interruption reviews. No third review.
+  assert.equal(calls(cwd).length, 3);
+  assert.equal(
+    readFileSync(cwd + "/jobs", "utf8"),
+    "a:bad-loop\na:bad-loop+\na:bad-loop++\n",
+  );
 });

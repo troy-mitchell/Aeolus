@@ -60,7 +60,7 @@ export function delegationServer(tool: DelegationTool) {
             .boolean()
             .optional()
             .describe(
-              "Continue the previous completed executor session for a revision only when the report indicated resumable",
+              "Continue only the last matching job marked resumable in the review. For an interruption, inspect existing work first and request only what remains.",
             ),
           checkAfter: z
             .string()

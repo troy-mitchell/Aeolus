@@ -2,9 +2,11 @@
 // arms a child at its actual start, reports effective progress and calls
 // tick after reconciling every running attempt. Inspections run outside
 // transactions and apply at most one decision to the claim that asked.
+import { createHash } from "node:crypto";
 import { id } from "../../core/config.ts";
 import type { Run, Store } from "../../core/db.ts";
-import { publish, withdraw } from "../../core/inbox.ts";
+import { publish, withdraw, type Notice } from "../../core/inbox.ts";
+import { record } from "../sessions/work.ts";
 import {
   defaults,
   minute,
@@ -13,6 +15,7 @@ import {
 } from "../../contracts/supervision.ts";
 import {
   abandon,
+  answered,
   arm,
   claim,
   current,
@@ -28,12 +31,10 @@ export type InspectionRequest = {
   parent: Run;
   supervision: Supervision;
   signal: AbortSignal;
+  processes?: { worker: boolean; group: boolean };
 };
 // Returns a validated decision, or throws when no inspection was possible.
 export type Inspector = (request: InspectionRequest) => Promise<Decision>;
-// Applies stop proposals and user questions inside the decision's
-// transaction. Continue and defer need nothing beyond the schedule.
-export type Applier = (child: Run, parent: Run, decision: Decision) => void;
 
 const concurrency = 2;
 const unsupported = "Restricted inspection is not available";
@@ -44,9 +45,9 @@ export class Supervisor {
   readonly owner = id();
   // Re-read pending worker evidence before a claim or a decision. The
   // dispatcher owns the read and settlement, outside our transaction.
-  reconcile?: (child: Run) => void;
+  reconcile?: (child: Run) => false | void;
+  processes?: (child: Run) => InspectionRequest["processes"];
   inspect?: Inspector;
-  apply?: Applier;
   private next: number | undefined;
   private dirty = true;
   private running = new Map<string, AbortController>();
@@ -88,13 +89,21 @@ export class Supervisor {
     if (s.progressSeq === before) return;
     this.running.get(child.id)?.abort();
     withdraw(this.db, notice(s.attempt));
+    withdraw(this.db, request(s.attempt));
     this.dirty = true;
   }
 
   // The attempt ended. Its review notice no longer applies. Call inside
   // the transaction that settles the attempt.
   settle(child: Run) {
-    if (child.attempt) withdraw(this.db, notice(child.attempt));
+    if (child.supervision) {
+      child.supervision.pending = undefined;
+      child.supervision.inspection = undefined;
+    }
+    if (child.attempt) {
+      withdraw(this.db, notice(child.attempt));
+      withdraw(this.db, request(child.attempt));
+    }
     this.running.get(child.id)?.abort();
     this.dirty = true;
   }
@@ -103,15 +112,78 @@ export class Supervisor {
   // inspection may follow after the first backoff interval.
   recover(now = this.clock()) {
     this.db.tx(() => {
-      for (const r of this.db.active()) {
-        if (!r.parent || !r.supervision) continue;
-        if (abandon(r.supervision, this.owner, now)) {
+      const pending = new Map(
+        this.db
+          .all<Notice>("inbox")
+          .filter((item) => item.source.startsWith(request("")))
+          .map((item) => [item.source, item]),
+      );
+      const active = new Map(this.db.active().map((r) => [r.id, r]));
+      for (const r of active.values()) {
+        const s = r.supervision;
+        if (!r.parent || !s) continue;
+        let changed = abandon(s, this.owner, now);
+        if (s.pending) {
+          const item = pending.get(request(s.attempt));
+          const parent = active.get(r.parent);
+          if (
+            item &&
+            item.subject === r.subject &&
+            parent &&
+            bound(parent, r) &&
+            this.pendingCurrent(r, item)
+          )
+            pending.delete(item.source);
+          else {
+            answered(s, now);
+            changed = true;
+          }
+        }
+        if (changed) {
           this.db.put("runs", r);
           this.db.event("run.supervision", r.id);
         }
       }
+      // Older writers can finish a job or advance progress without
+      // understanding its diagnostic reminder. Never revive that address.
+      for (const source of pending.keys()) withdraw(this.db, source);
     });
     this.dirty = true;
+  }
+
+  private pendingCurrent(r: Run, item: Notice) {
+    const s = r.supervision;
+    const p = s?.pending;
+    return (
+      eligible(r) &&
+      !r.cancel &&
+      !r.interrupt &&
+      !!s &&
+      !!p &&
+      p.id === item.questionId &&
+      p.binding === this.binding(r) &&
+      p.progressSeq === s.progressSeq &&
+      p.revision === s.revision &&
+      s.checkAt === undefined &&
+      !s.inspection
+    );
+  }
+
+  // A client change or session rotation invalidates proposals even when
+  // nothing about the executor has changed.
+  private binding(r: Run) {
+    const subject = this.db.subject(r.subject);
+    return createHash("sha256")
+      .update(
+        JSON.stringify([
+          r.parent,
+          r.subject,
+          subject.adapter,
+          subject.generation,
+          subject.session,
+        ]),
+      )
+      .digest("hex");
   }
 
   // Cheap when nothing is due: one comparison with a cached deadline.
@@ -131,8 +203,7 @@ export class Supervisor {
     for (const r of this.db.active()) {
       if (this.running.size >= concurrency) break;
       if (eligible(r) && due(r.supervision!, now)) {
-        this.reconcile?.(r);
-        this.begin(r.id, now);
+        if (this.reconcile?.(r) !== false) this.begin(r.id, now);
       }
     }
   }
@@ -141,7 +212,7 @@ export class Supervisor {
     const claimed = this.db.tx(() => {
       const r = this.db.run(child);
       const s = r.supervision;
-      if (!eligible(r) || r.cancel || !due(s!, now)) return;
+      if (!eligible(r) || r.cancel || r.interrupt || !due(s!, now)) return;
       const parent = this.db.run(r.parent!);
       if (!bound(parent, r)) return;
       claim(s!, id(), now, this.owner);
@@ -153,7 +224,12 @@ export class Supervisor {
       }
       this.db.put("runs", r);
       this.db.event("run.inspecting", r.id);
-      return { r, parent, inspection: s!.inspection!.id };
+      return {
+        r,
+        parent,
+        inspection: s!.inspection!.id,
+        binding: this.binding(r),
+      };
     });
     if (!claimed) return;
     const controller = new AbortController();
@@ -165,14 +241,17 @@ export class Supervisor {
         parent: claimed.parent,
         supervision: structuredClone(claimed.r.supervision!),
         signal: controller.signal,
+        processes: this.processes?.(claimed.r),
       });
     } catch (e) {
       settled = Promise.reject(e);
     }
     settled
       .then(
-        (decision) => this.finish(child, claimed.inspection, decision),
-        (e) => this.finish(child, claimed.inspection, undefined, e),
+        (decision) =>
+          this.finish(child, claimed.inspection, claimed.binding, decision),
+        (e) =>
+          this.finish(child, claimed.inspection, claimed.binding, undefined, e),
       )
       .finally(() => {
         if (this.running.get(child) === controller) this.running.delete(child);
@@ -183,6 +262,7 @@ export class Supervisor {
   private finish(
     child: string,
     inspection: string,
+    binding: string,
     decision?: Decision,
     error?: unknown,
   ) {
@@ -194,7 +274,7 @@ export class Supervisor {
       !current(pending.supervision!, inspection)
     )
       return;
-    this.reconcile?.(pending);
+    if (this.reconcile?.(pending) === false) return;
     const now = this.clock();
     this.db.tx(() => {
       const r = this.db.run(child);
@@ -202,32 +282,159 @@ export class Supervisor {
       // Progress, completion, cancellation or a newer claim make it stale.
       if (!s || !current(s, inspection)) return;
       const parent = r.parent && this.db.run(r.parent);
-      if (!eligible(r) || r.cancel || !parent || !bound(parent, r)) {
+      if (
+        !eligible(r) ||
+        r.cancel ||
+        r.interrupt ||
+        !parent ||
+        !bound(parent, r) ||
+        this.binding(r) !== binding
+      ) {
         s.inspection = undefined;
         this.db.put("runs", r);
         return;
       }
-      if (!decision)
-        unavailable(
-          s,
-          error instanceof Error
-            ? error.message.slice(0, 200)
-            : "Inspection failed",
-          now,
-        );
+      if (!decision) unavailable(s, failureMessage(error), now);
       else if (decision.decision === "defer" && decision.at <= now)
         unavailable(s, "Deferred check is already due", now);
       else {
-        if (!decide(s, decision, now)) this.paused(r, s, now);
-        if (
-          decision.decision === "investigate_stop" ||
-          decision.decision === "needs_user"
-        )
-          this.apply?.(r, parent, decision);
+        if (!decide(s, decision, now, binding)) this.paused(r, s, now);
+        if (decision.decision === "investigate_stop")
+          this.ask(r, inspection, {
+            kind: "confirmation",
+            text:
+              "Inspection suggests stopping the running " +
+              (r.category ?? "") +
+              " job: " +
+              decision.reason +
+              "\nApprove to stop it and return its partial work to the architect for review. Otherwise it keeps running.",
+          });
+        if (decision.decision === "needs_user")
+          this.ask(r, inspection, {
+            kind: "question",
+            form: { choices: [], custom: true },
+            text:
+              "The architect asks about the running " +
+              (r.category ?? "") +
+              " job: " +
+              decision.question +
+              "\nYour answer goes to the architect's next turn, not to the running job.",
+          });
       }
       this.db.put("runs", r);
       this.db.event("run.supervision", r.id);
     });
+  }
+
+  // One addressed request per attempt. A newer one replaces it. Progress,
+  // settlement or an answer retires it.
+  private ask(
+    r: Run,
+    inspection: string,
+    item: Pick<Notice, "kind" | "text" | "form">,
+  ) {
+    // The full text stays in the transcript. The notice keeps an excerpt.
+    const key = id();
+    this.db.entry(
+      r.subject,
+      "Supervision",
+      item.text,
+      r.id,
+      undefined,
+      undefined,
+      undefined,
+      key,
+    );
+    publish(this.db, {
+      ...item,
+      id: key,
+      source: request(r.attempt!),
+      subject: r.subject,
+      questionId: inspection,
+    });
+  }
+
+  // Apply the user's reply to an inspection request. Never reaches the
+  // live executor. `stop` records the approved interruption on the child.
+  answer(item: Notice, body: Record<string, unknown>) {
+    const attempt = item.source.slice(request("").length);
+    const found = this.db
+      .active()
+      .find(
+        (c) => c.parent && c.attempt === attempt && c.subject === item.subject,
+      );
+    const changed = () => Error("The job changed. Review its current status.");
+    if (!found || !eligible(found)) throw changed();
+    if (this.reconcile?.(found) === false) throw changed();
+    const r = this.db.run(found.id);
+    const s = r.supervision;
+    const pending = s?.pending;
+    if (
+      !s ||
+      !pending ||
+      !this.pendingCurrent(r, item) ||
+      r.attempt !== attempt ||
+      !this.db.db
+        .prepare("SELECT 1 FROM inbox WHERE id=? AND source=?")
+        .get(item.id, item.source)
+    )
+      throw changed();
+    const parent = this.db.run(r.parent!);
+    if (!bound(parent, r)) throw changed();
+    const now = this.clock();
+    const resumeChecks = () => {
+      answered(s, now);
+      this.db.put("runs", r);
+      this.db.event("run.supervision", r.id);
+      withdraw(this.db, item.source);
+      this.dirty = true;
+    };
+    const only = (key: string) =>
+      Object.keys(body).every(
+        (k) => k === key || k === "requestId" || k === "questionId",
+      );
+    if (body.decision === "decline" && only("decision")) {
+      resumeChecks();
+      return { subjectId: r.subject, runId: r.id };
+    }
+    if (item.kind === "confirmation") {
+      if (body.decision !== "approve" || !only("decision"))
+        throw Error("Approve or decline");
+      if (s.last?.decision !== "investigate_stop" || !s.last.reason)
+        throw changed();
+      const processes = this.processes?.(r);
+      if (processes && (!processes.worker || !processes.group)) throw changed();
+      r.interrupt = {
+        at: now,
+        attempt,
+        actor: "user",
+        inspection: pending.id,
+        reason: s.last.reason,
+      };
+      s.pending = undefined;
+      this.db.put("runs", r);
+      this.db.event("run.interrupt_requested", r.id);
+      withdraw(this.db, item.source);
+      return { subjectId: r.subject, runId: r.id };
+    }
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (!text || !only("text") || !pending.question)
+      throw Error("Enter an answer");
+    // Stored for the architect's next turn as user input.
+    record(this.db, parent, {
+      source: "inspection-answer:" + item.questionId,
+      kind: "answer",
+      origin: "user",
+      outcome: "completed",
+      text:
+        "While the job ran, the user answered an inspection question.\nQuestion: " +
+        pending.question +
+        "\nAnswer: " +
+        text,
+    });
+    this.db.entry(r.subject, "You", text, parent.id);
+    resumeChecks();
+    return { subjectId: r.subject, runId: parent.id };
   }
 
   // Automatic checks stop after repeated quiet deferrals. Ask for one
@@ -256,6 +463,28 @@ export class Supervisor {
 }
 
 const notice = (attempt: string) => "supervision:" + attempt;
+// The source of an inspection's addressed request for the user.
+export const request = (attempt: string) => "inspection:" + attempt;
+
+// Do not copy native client stderr, credential values or model output
+// into the persisted status. Expose only a fixed class of failure.
+function failureMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  if (/timed out/i.test(message)) return "Inspection timed out";
+  if (/sign in|login/i.test(message)) return "Check the architect login";
+  if (
+    message === "Architect quota exhausted" ||
+    message === "Architect profile changed"
+  )
+    return message;
+  if (/model/i.test(message)) return "Check the architect model";
+  if (/proposal|defer|duration|timestamp/i.test(message))
+    return "Invalid inspection proposal";
+  if (/isolation|sandbox|bubblewrap|bwrap|isolated/i.test(message))
+    return "Inspection sandbox unavailable";
+  if (/cannot inspect|install/i.test(message)) return unsupported;
+  return "Inspection failed";
+}
 
 function bound(parent: Run, child: Run) {
   return (

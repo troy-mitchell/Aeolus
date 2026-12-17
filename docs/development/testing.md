@@ -137,6 +137,13 @@ deferrals, restarts, stale answers and the unavailable fallback. Run
 stalled request, its retry, a tool and the recovery through a loopback
 provider. See the [contract](../specs/15-execution-supervision.md).
 
+Run `node --test tests/inspection.test.ts tests/delegation-recovery.test.ts tests/delegation.test.ts tests/faults.test.ts tests/continuity.test.ts`
+for client restrictions, interruption evidence, delayed receipts, process
+ownership, failed launches, question addressing and resume guards. Use
+`node probes/interrupted-execution.ts` with installed Pi to check a real
+timeout, restart and continuation against a local provider. The native
+CLI probes remain separate from offline CI.
+
 ## Continuous integration
 
 [CI](../../.github/workflows/ci.yml) runs on pull requests, pushes to main,

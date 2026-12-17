@@ -12,6 +12,9 @@ assignment for the worker. The parent architect reviews the outcome.
 - Keep read_work independent of delegate. A history-only attempt exposes no assignment tool.
 - Stage one job per attempt exclusively and return promptly. Never wait inside MCP for a child that needs the parent's workspace.
 - Revalidate the request in the worker. Wait for parent exit and process group drain before transferring the writer claim.
+- Keep workspace proofs outside model arguments. A worker stamps an
+  interrupted continuation at review completion. Verify the proof at
+  collection and admission. Keep the failed child and its evidence intact.
 - Reject stale, cancelled or conflicting work. Keep delegation out of executor launches.
 
 ## Verification

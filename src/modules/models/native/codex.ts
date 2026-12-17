@@ -1,4 +1,4 @@
-import type { ModelProvider, ModelResult } from "../../../contracts/model.ts";
+import type { ModelProvider, ModelResult, NativeSettings } from "../../../contracts/model.ts";
 import { run } from "./sandbox.ts";
 import { decode, parse, prompt, schema } from "./protocol.ts";
 const flags = [
@@ -26,9 +26,10 @@ const flags = [
 ].flatMap((k) => ["-c", k]);
 const frame = (id: number, method: string, params: object) =>
   JSON.stringify({ id, method, params }) + "\n";
-export const codex: ModelProvider = {
+export const codex: ModelProvider<NativeSettings> = {
   async infer(settings, request) {
-    const { model } = settings;
+    let model = settings.model;
+    const listed = new Set<string>();
     const { system, input } = prompt(request);
     let phase = 1,
       thread = "",
@@ -67,11 +68,10 @@ export const codex: ModelProvider = {
                 send(frame(3, "model/list", { limit: 200 }));
                 break;
               case 3:
-                if (
-                  !result.data?.some(
-                    (item: { model: string }) => item.model === model,
-                  )
-                )
+                if (!Array.isArray(result.data)) throw fail();
+                for (const entry of result.data)
+                  if (typeof entry?.model === "string" && entry.model) listed.add(entry.model);
+                if (model !== undefined && !listed.has(model))
                   throw Error(
                     "Model unavailable. Check the native Codex model list.",
                   );
@@ -93,7 +93,8 @@ export const codex: ModelProvider = {
                 break;
               case 4:
                 if (
-                  result.model !== model ||
+                  !listed.has(result.model) ||
+                  (model !== undefined && result.model !== model) ||
                   result.modelProvider !== "openai" ||
                   result.thread?.ephemeral !== true ||
                   result.sandbox?.type !== "readOnly" ||
@@ -104,6 +105,7 @@ export const codex: ModelProvider = {
                   throw Error(
                     "Codex did not confirm an isolated temporary thread",
                   );
+                model = result.model;
                 thread = result.thread.id;
                 send(
                   frame(5, "turn/start", {
@@ -126,6 +128,7 @@ export const codex: ModelProvider = {
           if (!thread || p?.threadId !== thread) return;
           if (method === "turn/completed") {
             if (
+              !model ||
               !turn ||
               p.turn?.id !== turn ||
               p.turn.status !== "completed" ||

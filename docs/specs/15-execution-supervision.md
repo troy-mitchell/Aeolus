@@ -1,11 +1,7 @@
 # Execution supervision
 
-> **Status: proposed.** This contract is implemented in phases. Each
-> section names the phase that ships it. Until a section ships, the
-> [runtime](01-runtime-and-control.md), [orchestration](08-orchestration.md)
-> and [execution policy](06-execution-policy.md) specifications describe
-> current behavior. Move shipped behavior into those documents and the
-> user guides with the implementing commit.
+> Activity, scheduling, read-only inspection and recovery are implemented.
+> The attention section describes the remaining terminal work.
 
 A delegated job can legitimately run for hours. It can wait for a scheduled
 measurement, hold a long build open or recover a failed model request
@@ -156,9 +152,6 @@ or work records. `GET /v1/runs/:id/activity` returns the tail for the
 
 ## Clocks
 
-*Shipped in Phase 2.* Until [inspection](#read-only-inspection) ships,
-every due check records `Inspection unavailable` and backs off.
-
 | Clock | Owner | On expiry |
 | --- | --- | --- |
 | Native transport timeout and retry | Native client | Native retry or an evidenced error |
@@ -245,9 +238,6 @@ A deadline above the host timer range is never passed to a timer.
 
 ## Read-only inspection
 
-*Ships in Phase 3. Until then an overdue check is visible as
-`Inspection unavailable` with bounded backoff, and nothing is invoked.*
-
 The parent stays `delegated` and holds no writer claim. The child keeps
 the only writer claim. An inspection is not a parent attempt.
 
@@ -263,16 +253,18 @@ Observed with Claude Code 2.1.310, Codex CLI 0.177.3 and Pi 1.9.1.
 
 The adapter reuses the console's [local sandbox](10-model-providers.md#local-sandbox)
 directly. It does not go through the console, its history or its model
-roles. The bound architect's client and configured model answer; no other
-provider is contacted. The original native session is untouched, so the
-later review resumes it normally.
+roles. The inspector uses the current binding's client, login profile and
+pinned model. A binding that selected the native default keeps that
+choice. A changed profile, known quota block or unsupported adapter makes
+inspection unavailable. There is no fallback to another provider. A later
+review can resume the original native session.
 
 ### Packet
 
 The packet contains the original assignment (bounded to 4,000
 characters), the category, the executor alias and safe model label, the
 attempt start, last progress, current open operations and their ages,
-retry state, recent activity records (at most 20), gaps, earlier
+retry state, recent activity records (at most 12), gaps, earlier
 inspection decisions, process liveness and the reason for the check. It
 contains no diff, file contents, raw output, private paths or native
 transcripts. It is untrusted data. Total size is bounded to 16,000
@@ -286,27 +278,32 @@ characters.
 | `defer` | Validate `checkAfter` or `checkAt` and a reason of at most 300 characters. Store one absolute deadline. |
 | `investigate_stop` | Never stops automatically. Publishes a confirmation that names the reason. Approval writes a recoverable stop request. |
 | `needs_user` | Publishes one addressed question tied to this inspection. The answer is stored for the architect's next turn and never sent to the live executor. |
-| Malformed, stale or unsupported | Rejected. The executor is unaffected. The failure counts toward backoff. |
+| Malformed or unsupported | Keep the executor running and back off. |
+| Stale | Discard the reply without changing the current schedule. |
 
 A reply is applied only if the attempt, progress sequence, check revision
 and claim still match and the child is still running. Progress,
 completion, cancellation or a newer claim makes it stale. A lost reply is
 never guessed. An abandoned claim from a previous daemon process is
 released on startup, and one catch-up inspection may follow after backoff.
-At most two inspections run concurrently across subjects.
+At most two inspections run concurrently across subjects. A pending
+question or confirmation is bound to the attempt, progress, deadline
+revision and architect identity. Reconcile the full bounded backlog before
+applying a decision. Withdraw an obsolete notice on progress, a terminal
+outcome or a binding change, including at daemon restart. An unanswered
+current request keeps its address across restart.
 
 ### Stop policy
 
-Silence alone never authorizes termination. In this version no rule
-stops an executor without the user's confirmation. An approved stop is
+Silence alone never authorizes termination. A diagnostic stop always
+requires the user's explicit approval. Cancellation and a configured
+hard limit keep their independent semantics. An approved stop is
 recorded with its cause and actor before the worker receives the
 request (`workers/<attempt>.interrupt`). It is distinct from cancellation
 and leads to an architect review. A stop request does not prove exit; the
 writer claim stays until the process group is gone.
 
 ## Recovery
-
-*Ships in Phase 3.*
 
 | Child outcome | Parent disposition |
 | --- | --- |
@@ -318,13 +315,16 @@ writer claim stays until the process group is gone.
 | Third consecutive unsuccessful child | One specific question from Aeolus. No further automatic review. |
 
 `Run.interruption` records the cause, how the stop was established, a
-summary of operations (completed, failed, interrupted, never started), the
+summary of completed, failed and open operations, the
 report tail if any, unknown effects and whether a continuation is
 eligible. The parent review states what is known and what is unverified,
 includes the original assignment and acceptance criteria once and asks
 the architect to inspect existing changes before assigning only the
 missing work. It never describes every changed file as an executor edit
-or every returned tool as a passing check.
+or every returned tool as a passing check. A failure before launch records
+`not_started`. A user-confirmed stop leaves effects unknown and cannot
+authorize a native continuation. Oversized evidence is available to the
+reviewer through the addressed `read_work` record.
 
 ### Interrupted continuation
 
@@ -334,11 +334,21 @@ interruption marks it eligible and every one of these holds: the adapter
 is resumable, the private session ID is recorded, the parent, subject,
 category, binding, route revision and workspace match, the process group
 is gone and no effect is uncertain. A continuation is a new child job
-with a new attempt that reuses the native session. Pi refuses a missing
-session (`No session found`) instead of starting a new one, and the
-activity extension reports the opened session ID, which the daemon
-compares with the binding. Duplicate-task and ten-handoff limits still
-apply. Inspections never count as handoffs.
+with a new attempt that reuses the native session. Duplicate-task and
+ten-handoff limits still apply. Inspections never count as handoffs.
+
+The architect worker fingerprints the checkout when it publishes a
+continuation request. The daemon checks that proof at collection and again
+before launch, including after a capacity wait. Missing or changed evidence
+requires a new decision. This bounded metadata check cannot attribute
+edits or verify ignored files.
+
+Pi requires one matching private v3 session log with the original working
+directory and a complete history chain containing user input. Inspection
+is bounded to 10,000 directory entries and a 16 MiB log. Only a revision
+digest is retained. The adapter checks the revision again before launch.
+The extension rejects a substituted ID before transport. A completion
+without matching session evidence leaves delivery uncertain.
 
 ## Attention
 
@@ -372,15 +382,23 @@ run. The terminal never infers provenance from labels or text.
 | `config.json` `timeoutMs` omitted | Meaning change: no implicit limit | Any | Any |
 | Run and attempt JSON fields (`supervision`, `activity`, `interruption`, `interrupt`, `recoveries`) | Additive | v0.1.4 ignores them | v0.1.4 preserves unknown JSON fields on whole-record updates but does not honor them |
 | Inbox `muted`, entry `kind` | Additive | v0.1.4 shows muted items normally | v0.1.4 |
-| Worker spec without `timeoutMs` | Additive | Same-release worker | — |
+| Worker spec without `timeoutMs` | Additive | Same-release worker | Daemon |
+| Worker `reviewWorkspace` and receipt `reviewedWorkspace` | Additive | This release for interrupted continuation | Same-release worker and daemon |
+| Queued `resumeFrom` and guarded executor binding | Additive with incompatible binding for earlier launchers | This release to launch | This release |
 | `.activity`, `.interrupt` worker files | New | This release | Executor extension, daemon |
 | Local API activity endpoint | Additive | An older daemon returns 404 | — |
 | Local API ignore and restore | Additive | Snapshot `features` lists them (Phase 5) | — |
 
-SQLite `user_version` stays at 7. With an older daemon a deferred check is
-not honored, a failed child produces the old question and muted items are
-shown. No field is lost and no work is repeated. A newer terminal offers
-ignore only when the snapshot lists the feature.
+SQLite `user_version` stays at 7. An older daemon cannot enforce a
+deferral or inspection. It can still ask the former failure question.
+Do not downgrade with work in flight. An older worker cannot establish a
+reviewed workspace and an older launcher rejects the guarded binding of
+a queued interrupted continuation. Neither case authorizes replay. On
+reopening, validate outstanding claims and inbox addresses before action.
+Preserve historical failures and questions without starting new reviews.
+
+Snapshots expose check times and safe outcomes. Inspection ownership,
+binding digests, native revisions and workspace proofs stay private.
 
 ## Bounds
 

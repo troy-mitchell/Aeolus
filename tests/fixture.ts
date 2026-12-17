@@ -15,6 +15,20 @@ import { setTimeout as wait } from "node:timers/promises";
 const fixture = String.raw`#!/usr/bin/env node
 const fs=require("node:fs")
 const log=v=>console.log(JSON.stringify(v))
+// Restricted native inference, such as a job inspection. No tools.
+if(process.argv.includes("auth")){
+ log({loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty",subscriptionType:"pro"})
+ process.exit(0)
+}
+if(process.argv.includes("--system-prompt-file")){
+ const args=process.argv.slice(2)
+ if(args[args.indexOf("--tools")+1]!=="")process.exit(3)
+ const packet=JSON.parse(JSON.parse(fs.readFileSync(0,"utf8")).currentRequest)
+ const model=args.includes("--model")?args[args.indexOf("--model")+1]:"claude-default-1"
+ const proposal=packet.job.task.includes("stall")?{name:"investigate_stop",value:JSON.stringify({reason:"Validation repeated without output"})}:{name:"continue",value:"{}"}
+ log({is_error:false,subtype:"success",num_turns:1,modelUsage:{[model]:{}},result:JSON.stringify(proposal),usage:{input_tokens:1,output_tokens:1}})
+ process.exit(0)
+}
 if(process.argv[2]==="agents"){
  fs.appendFileSync(process.env.HOME+"/lookups",JSON.stringify(process.argv.slice(2))+"\n")
  log([])
@@ -54,6 +68,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  let requestTask
  if(["develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input}
  if(input==="wait8h")requestTask={category:"code",task:input,checkAfter:"8h"}
+ if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}
+ if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-resume"')&&input.includes('"resumable":true'))requestTask={category:"code",task:"finish the remaining work",resume:true}
+ if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-loop'))requestTask={category:"code",task:JSON.parse(input.slice(input.indexOf("\n")+1)).task+"+"}
  if(input.startsWith("Review ") && input.includes("repeat"))requestTask={category:"code",task:"repeat"}
  if(input.startsWith("Review ") && input.includes("develop"))requestTask={category:"tests",task:"verify"}
  if(requestTask){

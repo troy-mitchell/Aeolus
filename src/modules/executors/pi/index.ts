@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectArgs, withServers } from "./profile.ts";
 import { observation } from "./routing.ts";
+import { revision } from "./session.ts";
 import { probe } from "./probe.ts";
 import type {
   ExecutorModule,
@@ -49,6 +50,9 @@ export const pi: ExecutorModule = {
   workProfile: true,
   activity: true,
   validateModel,
+  sessionRevision(alias, home, session, cwd) {
+    return revision(directory(home, alias), session, cwd);
+  },
   observe: observation,
   probe(alias, home, target, timeout, signal) {
     const dir = directory(home, alias);
@@ -113,6 +117,11 @@ export const pi: ExecutorModule = {
         "--aeolus-activity",
         activityFile,
       );
+    if (run.resumeFrom) {
+      if (!activityFile || !run.executorResume || !run.executorSession)
+        throw Error("Missing verified continuation");
+      args.push("--aeolus-resume", run.executorSession);
+    }
     if (work) args.push(...projectArgs(work));
     const launch = work?.mcp
       ? withServers(args, dir, sessions, work.mcp)

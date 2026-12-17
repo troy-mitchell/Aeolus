@@ -57,7 +57,9 @@ impl App {
         if let (Some(subject), Some(key)) = (item["subject"].as_str(), item["id"].as_str()) {
             self.open(subject.to_owned());
             *self.draft_mut().seek.get_mut() = Some(key.to_owned());
-            if item["questionId"].is_string() && (subject == "main" || item["form"].is_object()) {
+            if item["questionId"].is_string()
+                && (subject == "main" || item["form"].is_object() || item["kind"] == "confirmation")
+            {
                 self.overlay = "Question".into();
                 self.prompt = Some(Prompt {
                     item: item.clone(),
@@ -97,6 +99,14 @@ impl Prompt {
         self.item["kind"] == "question"
             && (self.choices().is_empty() || self.item["form"]["custom"] == true)
     }
+    // A subject item answered beside its run, such as a request from a job
+    // inspection, rather than a waiting run's own question.
+    pub fn inbox_answer(&self) -> bool {
+        self.item["subject"] != "main"
+            && self.item["source"]
+                .as_str()
+                .is_some_and(|source| source.starts_with("inspection:"))
+    }
     pub fn multiple(&self) -> bool {
         self.item["form"]["multiple"] == true
     }
@@ -106,7 +116,9 @@ impl Prompt {
     pub(crate) fn request(&mut self, key: KeyCode) -> Option<(String, Value)> {
         let mut body = json!({"questionId":self.item["questionId"]});
         match key {
-            Char('N') if self.item["subject"] == "main" => body["decision"] = json!("decline"),
+            Char('N') if self.item["subject"] == "main" || self.inbox_answer() => {
+                body["decision"] = json!("decline")
+            }
             Char('Y') if self.item["kind"] == "confirmation" => {
                 if !self.seen.get() {
                     self.error = "Review the full prompt first".into();
@@ -181,7 +193,7 @@ impl App {
             }
             Char('i') if prompt.can_type() => {
                 let item = &prompt.item;
-                let recipient = if self.current() == "main" {
+                let recipient = if self.current() == "main" || prompt.inbox_answer() {
                     (
                         format!("inbox/{}/answer", item["id"].as_str().unwrap()),
                         json!({"questionId":item["questionId"]}),

@@ -7,6 +7,9 @@ import { validateDelegation } from "./bridge.ts";
 import { record } from "../sessions/work.ts";
 import { finish } from "../sessions/index.ts";
 
+import { continuable } from "../recovery/index.ts";
+import { fingerprint } from "../recovery/workspace.ts";
+
 export const collaboration = {
   prepare: preparePolicy,
   delegate(
@@ -27,7 +30,15 @@ export const collaboration = {
       parent.questionId = id();
       parent.question =
         "Invalid delegation receipt. Review the assignment or cancel.";
-      finish(db, parent, "waiting", parent.question);
+      finish(
+        db,
+        parent,
+        "waiting",
+        parent.question,
+        undefined,
+        undefined,
+        "daemon",
+      );
       return;
     }
     const targets = parent.policy?.targets;
@@ -53,7 +64,15 @@ export const collaboration = {
         target && parent.history?.includes(key)
           ? "This task was already delegated. Specify a new goal or cancel the run."
           : "The assignment is unavailable. Check the category or cancel and update the configuration.";
-      finish(db, parent, "waiting", parent.question);
+      finish(
+        db,
+        parent,
+        "waiting",
+        parent.question,
+        undefined,
+        undefined,
+        "daemon",
+      );
       return;
     }
     // Changing task descriptions can evade exact duplicate detection.
@@ -61,13 +80,21 @@ export const collaboration = {
       parent.questionId = id();
       parent.question =
         "Ten consecutive handoffs. Review the results and specify what remains, or cancel.";
-      finish(db, parent, "waiting", parent.question);
+      finish(
+        db,
+        parent,
+        "waiting",
+        parent.question,
+        undefined,
+        undefined,
+        "daemon",
+      );
       return;
     }
     const options = executor && cfg.executors[executor];
     const adapter = options ? executors.get(options) : undefined;
     const binding =
-      executor && options
+      executor && options && (!task.resume || adapter?.resumable)
         ? executors.binding(
             executor,
             options,
@@ -75,6 +102,36 @@ export const collaboration = {
             route && previous?.executorTarget,
           )
         : undefined;
+    let resumeFrom: Run["resumeFrom"];
+    if (
+      previous?.status === "failed" &&
+      previous.subject === parent.subject &&
+      previous.parent === parent.id &&
+      previous.executor === executor &&
+      executor &&
+      previous.executorSession &&
+      previous.executorBinding === binding &&
+      adapter?.resumable
+    ) {
+      const s = db.subject(parent.subject);
+      const native = adapter.sessionRevision?.(
+        executor,
+        home,
+        previous.executorSession,
+        s.cwd,
+      );
+      if (continuable(db, previous, native)) {
+        // A worker may have finished while the daemon was down. Never
+        // accept a later checkout as the one the architect reviewed.
+        const workspace = task.reviewedWorkspace;
+        if (workspace && workspace === fingerprint(s))
+          resumeFrom = {
+            job: previous.id,
+            attempt: previous.attempt!,
+            workspace,
+          };
+      }
+    }
     if (
       task.resume &&
       (!adapter?.resumable ||
@@ -83,14 +140,24 @@ export const collaboration = {
           (!previous.executorTarget ||
             previous.executorRoute?.revision !== route.revision)) ||
         previous.parent !== parent.id ||
-        previous.status !== "completed" ||
+        previous.subject !== parent.subject ||
+        previous.executor !== executor ||
+        !(previous.status === "completed" || resumeFrom) ||
         previous.category !== task.category ||
         previous.executorBinding !== binding)
     ) {
       parent.questionId = id();
       parent.question =
-        "No matching completed executor session to resume. Specify a fresh task or cancel.";
-      finish(db, parent, "waiting", parent.question);
+        "No matching completed or interrupted executor session to resume. Specify a fresh task or cancel.";
+      finish(
+        db,
+        parent,
+        "waiting",
+        parent.question,
+        undefined,
+        undefined,
+        "daemon",
+      );
       return;
     }
     parent.consecutiveHandoffs = (parent.consecutiveHandoffs ?? 0) + 1;
@@ -102,11 +169,12 @@ export const collaboration = {
       executor,
       executorRoute: route,
       executorTarget: route && previous?.executorTarget,
-      executorBinding: binding,
+      executorBinding: binding && executors.queuedBinding(binding, resumeFrom),
       executorSession: adapter?.resumable
         ? (previous?.executorSession ?? id())
         : undefined,
       executorResume: task.resume,
+      resumeFrom,
       checkAfterMs,
       status: "queued",
       text: task.task,

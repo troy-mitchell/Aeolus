@@ -57,6 +57,14 @@ export interface ExecutorModule {
   activity?: boolean;
   validateModel?(id: string, effort?: string): void;
   validate(options: ExecutorConfig): void;
+  // Optional local proof of the exact private log used for an interrupted
+  // continuation. Never return its path or contents.
+  sessionRevision?(
+    alias: string,
+    home: string,
+    session: string,
+    cwd: string,
+  ): string | undefined;
   fingerprint?(alias: string, home: string, target?: ExecutorTarget): string;
   observe?(file: string): ExecutorObservation | undefined;
   probe?(

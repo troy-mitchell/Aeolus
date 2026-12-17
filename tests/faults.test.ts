@@ -324,6 +324,89 @@ test("rotation bounds intermediate replies and excludes background titles from u
   }
 });
 
+test("confirmed group exit releases one interrupted review with the original partial report", () => {
+  const { db, r, s, d, close } = fixture();
+  try {
+    const parent: Run = {
+      id: id(),
+      subject: s.id,
+      status: "delegated",
+      child: r.id,
+      text: "Verify",
+    };
+    r.parent = parent.id;
+    db.put("runs", parent);
+    db.put("runs", r);
+    const path = base(r);
+    writeFileSync(path + ".pid", JSON.stringify({ pid: process.pid }));
+    writeFileSync(
+      path + ".done",
+      JSON.stringify({ error: "Executor exited", result: "Two tests remain" }),
+    );
+    d.observe(r);
+    assert.equal(db.run(r.id).status, "uncertain");
+    assert.equal(db.run(r.id).issue, "process_alive");
+    assert.equal(db.run(parent.id).status, "delegated");
+    const resolve = () =>
+      d.action("/v1/runs/" + r.id + "/resolve", {
+        confirmStopped: true,
+        expectedAttempt: r.attempt,
+      });
+    assert.throws(resolve, /still running/);
+    writeFileSync(path + ".pid", "{}");
+    resolve();
+    const ready = db.run(parent.id);
+    assert.equal(ready.status, "queued");
+    const report = JSON.parse(ready.review!);
+    assert.equal(report.interruption.established, "user");
+    assert(report.interruption.unknownEffects);
+    assert.equal(report.resumable, false);
+    assert.equal(report.report, "Two tests remain");
+    assert(!ready.question);
+    assert.throws(resolve, /State changed/);
+    assert.equal(db.run(parent.id).recoveries, 1);
+  } finally {
+    close();
+  }
+});
+
+test("a failed preflight records a job that never started for the architect", async (t) => {
+  const { db, s, r, d, close } = fixture();
+  try {
+    const parent: Run = {
+      id: id(),
+      subject: s.id,
+      status: "delegated",
+      child: r.id,
+      text: "Verify",
+    };
+    db.put("runs", parent);
+    db.put("runs", {
+      ...r,
+      status: "queued",
+      attempt: undefined,
+      parent: parent.id,
+      executor: "missing",
+    });
+    t.mock.method(db, "active", () => [db.run(parent.id), db.run(r.id)]);
+    d.tick();
+    const child = db.run(r.id);
+    assert.equal(child.status, "failed");
+    assert.equal(child.issue, "launch_failed");
+    assert.equal(child.interruption?.established, "not_started");
+    assert.equal(child.interruption?.unknownEffects, false);
+    assert.equal(child.attempt, undefined);
+    assert.equal(
+      JSON.parse(db.run(parent.id).review!).interruption.established,
+      "not_started",
+    );
+    const { history } = await import("../src/modules/sessions/work.ts");
+    assert.match(history(db, s.id).at(-1)!.text, /not_started/);
+  } finally {
+    close();
+  }
+});
+
 test("a surviving child group prevents a stale workspace release", async () => {
   const { db, d, r, close } = fixture();
   const child = childProcess.spawn("python3", [

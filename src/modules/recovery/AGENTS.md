@@ -8,11 +8,14 @@ ownership with [control](../../control/AGENTS.md) before releasing work.
 - Treat absent or ambiguous delivery as uncertain. Never infer success from process disappearance.
 - Keep evidence needed for diagnosis. Avoid duplicate writers and blind retries.
 - Check child collection and parent state together, including when delegation is disabled.
+- Queue one review of a confirmed interruption. Keep uncertainty,
+  cancellation, a user-approved stop and pre-launch failure distinct.
+  Require matching session evidence before a remaining-work continuation.
 - Bound workspace inspection after a quota wait. If either observation is incomplete or the workspace changed, ask the user before resuming.
 
 ## Verification
 
-Run `node --test tests/lifecycle.test.ts tests/faults.test.ts tests/daemon.test.ts tests/features.test.ts tests/quota-wait.test.ts`.
+Run `node --test tests/lifecycle.test.ts tests/faults.test.ts tests/daemon.test.ts tests/features.test.ts tests/quota-wait.test.ts tests/delegation-recovery.test.ts`.
 Include stale identities, missing results, a surviving process group and
 restart during active work. Check claims as well as final state.
 

@@ -20,6 +20,8 @@ export type Spec = {
   // Attempt-local prefix available to the detached worker only.
   state?: string;
   tool?: DelegationTool;
+  // Only a worker finalizing an interrupted review can attest its workspace.
+  reviewWorkspace?: { cwd: string; key: string };
   adapter: string;
   trackQuota?: boolean;
   delegation?: boolean;
@@ -56,6 +58,7 @@ export type Outcome = {
     task: string;
     resume?: boolean;
     jobId?: string;
+    reviewedWorkspace?: string;
     // A validated duration such as 8h for the first inactivity check.
     checkAfter?: string;
   };
@@ -91,6 +94,8 @@ export interface ArchitectAdapter {
     liveAppend: boolean;
     resume: boolean;
     efforts?: readonly string[];
+    // The native model provider that can answer a restricted inspection.
+    inspection?: "claude" | "codex";
   };
   sessionKey?(instructions?: string, delegation?: boolean): string;
   instructions?(

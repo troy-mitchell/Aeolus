@@ -128,7 +128,7 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
     if p.can_type() {
         hints.push("i type");
     }
-    if p.item["subject"] == "main" {
+    if p.item["subject"] == "main" || p.inbox_answer() {
         hints.push("N decline");
     }
     hints.push("Esc close");

@@ -122,7 +122,8 @@ export class ExecutorRouting {
       profile(this.cfg, this.policy, target.platform) !==
         this.profiles[target.platform] ||
       (r.executorResume &&
-        (!r.executorSession || binding !== r.executorBinding))
+        (!r.executorSession ||
+          executors.queuedBinding(binding, r.resumeFrom) !== r.executorBinding))
     )
       throw Error(
         "Executor configuration changed. Restart the daemon and review the assignment.",
@@ -176,6 +177,7 @@ export class ExecutorRouting {
       !out.error ||
       out.result ||
       r.executorResume ||
+      r.interrupt?.attempt === r.attempt ||
       r.status !== "running" ||
       !admission.workspace ||
       fingerprint(s) !== admission.workspace
