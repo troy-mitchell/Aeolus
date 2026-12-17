@@ -57,6 +57,12 @@ models. Finish affected assignments and retain a matching backup before
 changing versions. A pending job that captured different routing rules
 requires review.
 
+Antigravity adds the `agy` architect ID and optional group data to the
+existing quota record. The SQLite schema stays unchanged. Older settings
+keep their enabled clients. Older daemons cannot launch `agy` and older
+terminals may show only its top-level state. Keep a matching configuration
+and backup before switching versions. Finish or cancel active work first.
+
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the

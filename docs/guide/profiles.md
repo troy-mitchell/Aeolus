@@ -7,7 +7,7 @@ contents can reach the model configured for that role.
 | Where to put a preference | Who uses it | When it takes effect |
 | --- | --- | --- |
 | `console/AGENTS.md` and `console/skills/` | Main console | Next routed message |
-| `work/AGENTS.md`, `work/skills/` and `work/mcp.json` | Claude Code, Codex CLI and all Pi executor aliases | Next launch or resume |
+| `work/AGENTS.md`, `work/skills/` and `work/mcp.json` | Claude Code, Codex CLI, Antigravity CLI and all Pi executor aliases | Next launch or resume |
 | Repository instructions, skills and hooks | Project clients that support them | According to the client's project rules and trust settings |
 
 Create only the files you need. Personal client tools stay excluded even
@@ -132,6 +132,22 @@ message. Removing the file withdraws the personal preferences. Past
 instructions can remain in the history. Changes to delegation policy
 still follow the separate
 [rotation rules](../specs/06-execution-policy.md#session-rotation).
+
+### Antigravity CLI
+
+Install Bubblewrap at `/usr/bin/bwrap` with Linux user namespaces and
+`--tmp-overlay` support. Use the default native data directory
+`~/.gemini/antigravity-cli`. Aeolus hides personal `~/.agents` and
+`~/.gemini` customizations from the client and exposes its native data
+directory for login and session continuity. Use ordinary directories
+for these paths. Quota checks use a temporary overlay so their writes
+disappear on exit. Project turns keep native sessions writable.
+
+The adapter appends the work instructions at session creation and
+resume, points the architect to the work skills directory and registers
+stdio servers over the ACP stream. HTTP entries in `work/mcp.json`
+stop the launch. Start with a trusted project and review its hooks.
+This profile view leaves the architect's normal filesystem access in place.
 
 ### Pi Coding Agent
 

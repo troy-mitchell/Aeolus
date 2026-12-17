@@ -121,6 +121,18 @@ adapter. Expiration changes availability to unknown. Only strictly newer,
 confirmed availability clears a block. Repeated unavailable lookups back
 off from one minute to fifteen minutes. Explicit refresh remains available.
 
+An adapter can report independent model groups in one account sample.
+Store their blocks and retry times together in the existing quota row.
+Check the model of the active or parked binding before transfer. Use
+the configured model only for a new binding on its default adapter or
+for a matching legacy binding without a model field.
+
+With handoff enabled, check a due Antigravity pool before an idle launch.
+Gemini and Claude/GPT use separate five-hour and weekly limits. Any zero
+remaining fraction establishes exhaustion for that group. Availability
+requires both windows. Without a model pin, require agreement across
+groups. Never infer exhaustion from token counts or a failed ACP call.
+
 ## Native input and evidence
 
 The daemon freezes a record range and stores a packet identity, receiver

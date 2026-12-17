@@ -11,9 +11,10 @@ export function pause(
   r: Run,
   quotas: Quotas,
   enabled: string[],
+  group?: (name: string) => string | undefined,
 ) {
   const due = Math.min(
-    ...enabled.map((name) => quotas.retryAt(name) ?? Infinity),
+    ...enabled.map((name) => quotas.retryAt(name, group?.(name)) ?? Infinity),
   );
   const checkAt = Number.isFinite(due) && due > Date.now() ? due : undefined;
   if (r.quotaWait) {

@@ -32,13 +32,16 @@ running when you close the terminal.
   questions, or resume a conversation after its native session rotates.
 
 Aeolus is in development for single-user Linux environments. The
-console routes project requests to Claude Code or Codex CLI. Configure
+console routes project requests to Claude Code, Codex CLI or
+[Antigravity CLI](docs/guide/configuration.md#antigravity-cli) (`agy`). Configure
 [a fast model and at least one architect](docs/guide/configuration.md)
-before starting new work. You can enable both architects.
+before starting new work. Check [remaining quota](docs/guide/cli.md#inspect-architect-quota)
+with `Space u`, including separate Gemini and Claude/GPT pools for `agy`.
 
 > [!WARNING]
-> Project architects run Claude Code with `bypassPermissions` and Codex CLI with
-> `danger-full-access` and approval policy `never`. Both can run commands
+> Project architects run Claude Code with `bypassPermissions`, Codex CLI with
+> `danger-full-access` and approval policy `never`, and Antigravity CLI with
+> `--dangerously-skip-permissions`. All can run commands
 > and modify files with your account's permissions without asking first.
 > Delegated executors, project hooks, extensions, configured MCP servers and
 > local routing scripts can also run with your account's permissions.

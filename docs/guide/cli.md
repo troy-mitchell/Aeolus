@@ -15,7 +15,7 @@ snapshot can include private prompts, directory names, and results.
 ## Send a project request
 
 Use `ask` to send a project request through the [console](configuration.md#configure-the-main-console).
-Include a trusted, existing directory. Both Claude Code and Codex CLI can
+Include a trusted, existing directory. Claude Code, Codex CLI and Antigravity CLI can
 [run commands and edit files](../ARCHITECTURE.md#trust-boundary) with
 your account's permissions without asking first.
 
@@ -115,14 +115,29 @@ Each adapter reports `available`, `exhausted` or `unknown`.
 The response includes observation time in milliseconds, usage percentages,
 window lengths in minutes and reset times in Unix seconds when provided.
 
-The daemon queries idle adapters in parallel using Claude Code `get_usage`
-and Codex `account/rateLimits/read`. Automatic panel polls share a one-minute
+The daemon queries idle adapters in parallel using Claude Code `get_usage`,
+Codex `account/rateLimits/read` and Antigravity
+[`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/).
+One Antigravity query returns `agy.groups` with separate Gemini and
+Claude/GPT allowances. Each group has its own five-hour and seven-day
+windows. A percentage in the terminal is the amount left. The JSON
+`usedPercent` measures consumption. Unused windows can omit the reset time.
+
+The top-level `agy.state` and `agy.windows` describe the configured
+model's group. Without a model pin, the state requires agreement between
+groups and the windows stay on each group. A missing CLI, failed login or
+unsupported account can yield `unknown`. The separate `claude` entry
+measures Claude Code. An Antigravity Claude model uses the Claude/GPT
+group even when the `claude` adapter is disabled.
+
+Automatic panel polls share a one-minute
 cache per adapter across terminals, subject to reset and retry times. Manual refresh and the CLI bypass the
 interval for idle adapters. A [run waiting for quota](configuration.md#when-all-architects-are-exhausted)
 can schedule its own checks even with no terminal connected.
 
-An architect running an Aeolus task supplies its own updates through
-`rate_limit_event` or `account/rateLimits/updated`. Even manual refresh
+Claude Code and Codex can supply updates through `rate_limit_event` or
+`account/rateLimits/updated`. Antigravity's live token counters measure
+context and usage separately from its account limits. Even manual refresh
 skips the active adapter. These updates can be partial or absent. The panel
 can show reported percentages without proof of availability. Observations
 expire for scheduling after one minute or at reset. A waiting subject and

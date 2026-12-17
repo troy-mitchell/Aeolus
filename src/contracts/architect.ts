@@ -79,6 +79,8 @@ export type Update =
 export interface Invocation {
   bin: string;
   args: string[];
+  // Native diagnostics may contain credentials or private server data.
+  privateStderr?: boolean;
   // Private launch data sent on file descriptors 3 and up, in order.
   files?: string[];
   bind?(write: (frame: string) => void, emit: (update: Update) => void): void;
@@ -108,5 +110,9 @@ export interface ArchitectAdapter {
 
 export interface ArchitectModule extends ArchitectAdapter {
   sessions?: SessionAccess;
+  // A client may bind a local profile without offering history discovery.
+  profile?: SessionAccess["profile"];
+  // Select one model family from a shared account query for this binding.
+  quotaGroup?(model?: string): string | undefined;
   readQuota(cfg: Config, signal: AbortSignal): Promise<Quota>;
 }

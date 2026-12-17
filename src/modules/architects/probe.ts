@@ -2,6 +2,12 @@ import { spawn } from "node:child_process";
 import { home, type Config } from "../../core/config.ts";
 import { unknown, type Quota } from "../../contracts/quota.ts";
 
+export function probeEnv(cfg: Config) {
+  const env = { ...process.env };
+  for (const name of cfg.models?.secretNames ?? []) delete env[name];
+  return env;
+}
+
 export function probe(
   cfg: Config,
   adapter: string,
@@ -33,8 +39,7 @@ export function query<T extends object>(
 ): Promise<T | undefined> {
   if (signal?.aborted) return Promise.resolve(undefined);
   return new Promise((resolve) => {
-    const env = { ...process.env };
-    for (const name of cfg.models?.secretNames ?? []) delete env[name];
+    const env = probeEnv(cfg);
     const child = spawn(adapter, args, {
       cwd: home,
       env,

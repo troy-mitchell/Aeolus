@@ -1,7 +1,8 @@
 # Project architects
 
 Own adapter registration and the common project protocol. Keep native
-behavior in [Claude](claude/AGENTS.md) and [Codex](codex/AGENTS.md).
+behavior in [Claude](claude/AGENTS.md), [Codex](codex/AGENTS.md) and
+[Antigravity](agy/AGENTS.md).
 
 - Register adapters through the catalog. Keep dispatcher and worker independent of client names.
 - Select from enabled adapters. Preserve a subject's binding across default changes.

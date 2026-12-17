@@ -11,7 +11,7 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
 - Private drafts for the console and each subject.
 - A local daemon, durable history, detached workers, and a terminal client
   that can disconnect while work continues.
-- Native Claude Code and Codex adapters with session resume and
+- Native Claude Code, Codex and opt-in Antigravity CLI adapters with session resume and
   manual rotation or replacement of incompatible and missing sessions.
 - Separate [console and work profiles](guide/profiles.md). The project
   architects and Pi executors share preferences, skills and MCP servers.

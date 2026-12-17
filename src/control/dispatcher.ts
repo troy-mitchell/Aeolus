@@ -387,7 +387,13 @@ export class Dispatcher {
           !this.handoffs ||
           !this.quotas ||
           !this.cfg.architect.autoHandoff ||
-          !this.handoffs.ready(this.quotas, this.architects, r)
+          !this.handoffs.ready(
+            this.db,
+            this.cfg,
+            this.quotas,
+            this.architects,
+            r,
+          )
         )
           continue;
       } else if (
@@ -572,11 +578,12 @@ export class Dispatcher {
     let prompt = r.text;
     if (!r.parent) {
       this.sessions.adopt(this.db, s);
-      if (s.profile && s.profile !== client.sessions?.profile())
+      const profile = client.sessions?.profile() ?? client.profile?.();
+      if (s.profile && s.profile !== profile)
         throw Error(
           "Native profile changed. Restore the original profile or rotate.",
         );
-      s.profile = client.sessions?.profile();
+      s.profile = profile;
       if (
         s.resume &&
         s.sessionKey !== sessionKey &&
@@ -585,7 +592,7 @@ export class Dispatcher {
         if (s.firstResume)
           throw Error("Native instructions changed before the first resume.");
         this.sessions.replace(this.db, s, "Incompatible native instructions");
-        s.profile = client.sessions?.profile();
+        s.profile = profile;
       }
       s.sessionKey = sessionKey;
       this.db.put("subjects", s);

@@ -1,11 +1,12 @@
 # Getting started
 
-Build Aeolus on Linux and use Claude Code or Codex CLI to inspect a project.
+Build Aeolus on Linux and use Claude Code, Codex CLI or Antigravity CLI to inspect a project.
 Configure a [fast model](configuration.md#configure-the-main-console) for routing.
 
 > [!WARNING]
-> Project architects run Claude Code with `bypassPermissions` and Codex CLI with
-> `danger-full-access` and approval policy `never`. Both can run commands
+> Project architects run Claude Code with `bypassPermissions`, Codex CLI with
+> `danger-full-access` and approval policy `never`, and Antigravity CLI with
+> `--dangerously-skip-permissions`. All can run commands
 > and modify files accessible to your account without asking first.
 > Choose a trusted checkout. A request to inspect files does not enforce
 > [read-only access](../ARCHITECTURE.md#trust-boundary).
@@ -15,10 +16,11 @@ Configure a [fast model](configuration.md#configure-the-main-console) for routin
 Start in the Aeolus repository root, where `bin/aeolus`, `package.json`,
 and `tui/` are present. Install Git, Node.js 24.12 or later, pnpm, and a
 Rust toolchain that supports the 2024 edition. Install at least one architect CLI on
-your `PATH` and sign in to each CLI you plan to use. You can use both.
-For Codex, install Bubblewrap with user namespaces to isolate
-[personal configuration](profiles.md#codex-cli).
-Aeolus defaults to `claude`. To use `codex` by default,
+your `PATH` and sign in to each CLI you plan to use.
+For [Codex](profiles.md#codex-cli) or [Antigravity](profiles.md#antigravity-cli),
+install Bubblewrap with Linux user namespaces. Antigravity quota checks
+also require temporary overlay support.
+Aeolus defaults to `claude`. To use `codex` or `agy` by default,
 [configure the architect](configuration.md#configure-the-architect).
 
 ```sh

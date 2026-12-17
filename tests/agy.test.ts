@@ -1,0 +1,536 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Spec, Update } from "../src/contracts/architect.ts";
+import { setup, calls } from "./fixture.ts";
+
+const root = mkdtempSync("/tmp/aeolus-acp-");
+process.env.HOME = process.env.AEOLUS_HOME = root;
+after(() => rmSync(root, { recursive: true, force: true }));
+const { architect } = await import("../src/modules/architects/index.ts");
+const sessionId = crypto.randomUUID();
+const model = "gemini-4-hydrogen-low";
+const init = {
+  protocolVersion: 1,
+  agentCapabilities: {
+    sessionCapabilities: { resume: {} },
+    _meta: { antigravity: { systemPrompt: { append: true } } },
+  },
+};
+const opened = {
+  sessionId,
+  models: { availableModels: [{ modelId: model }] },
+  configOptions: [{ id: "model", options: [{ value: "gemini-4-hydrogen" }] }],
+};
+const end = { stopReason: "end_turn" };
+function client(extra: Partial<Spec> = {}) {
+  const spec = {
+    adapter: "agy",
+    session: sessionId,
+    resume: false,
+    commandId: "first",
+    prompt: "  private\ntext  ",
+    ...extra,
+  };
+  const cli = architect(spec);
+  const sent: any[] = [];
+  const events: Update[] = [];
+  cli.bind!(
+    (line) => sent.push(JSON.parse(line)),
+    (e) => events.push(e),
+  );
+  sent.push(JSON.parse(cli.input(spec.commandId, spec.prompt)));
+  function read(frame: object) {
+    const e = cli.read(JSON.stringify({ jsonrpc: "2.0", ...frame }));
+    if (e) events.push(e);
+    return e;
+  }
+  const result = (result: object, id = sent.at(-1).id) => read({ id, result });
+  const update = (update: object, session = sessionId) =>
+    read({ method: "session/update", params: { sessionId: session, update } });
+  const chunk = (text: string, session = sessionId) =>
+    update(
+      { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+      session,
+    );
+  const receipts = () =>
+    events.filter((e) => e.type === "receipt").map((e) => [e.id, e.state]);
+  return { spec, cli, sent, events, read, result, update, chunk, receipts };
+}
+test("Agy configures a private ACP session, selects the model and accepts only its final answer", () => {
+  const mcp = join(root, "mcp.json");
+  writeFileSync(
+    mcp,
+    JSON.stringify({
+      mcpServers: {
+        local: { command: "example", env: { SECRET: "sensitive" } },
+      },
+    }),
+  );
+  const c = client({
+    model,
+    work: {
+      root,
+      cwd: root,
+      skills: join(root, "skills"),
+      mcp,
+      instructions: "Private preference",
+    },
+    tool: { file: join(root, "delegate"), jobId: "task", categories: ["test"] },
+  });
+  const { sent, events, cli, result, read, chunk, update } = c;
+  assert.equal(cli.bin, "agy");
+  assert.equal(cli.args[0], "acp");
+  assert(cli.args.includes("--include-default-customizations=false"));
+  assert(cli.args.includes("--dangerously-skip-permissions"));
+  assert.doesNotMatch(
+    cli.args.join(" "),
+    /private|sensitive|preference|delegate/i,
+  );
+  assert.equal(sent[0].method, "initialize");
+  assert.equal(sent[0].params.protocolVersion, 1);
+  assert(!cli.input("premature", "do not send"));
+  assert.deepEqual(c.receipts(), [["premature", "rejected"]]);
+  result(init);
+  const request = sent[1];
+  assert.equal(request.method, "session/new");
+  assert.equal(request.params.cwd, process.cwd());
+  assert.equal(request.params.sessionId, undefined);
+  const { mcpServers, _meta } = request.params;
+  assert.deepEqual(
+    mcpServers.find((v: any) => v.name === "local"),
+    {
+      name: "local",
+      command: "example",
+      args: [],
+      env: [{ name: "SECRET", value: "sensitive" }],
+    },
+  );
+  assert(mcpServers.some((v: any) => v.name === "aeolus"));
+  assert.match(_meta.antigravity.systemPrompt.append, /Private preference/);
+  assert.match(_meta.antigravity.systemPrompt.append, /skills/);
+  result(opened);
+  assert.equal(sent[2].method, "session/set_model");
+  assert.deepEqual(sent[2].params, { sessionId, modelId: model });
+  assert.equal(sent.length, 3);
+  result({});
+  const prompt = sent[3];
+  assert.equal(prompt.method, "session/prompt");
+  assert.deepEqual(prompt.params, {
+    sessionId,
+    prompt: [{ type: "text", text: c.spec.prompt }],
+  });
+  assert(events.some((e) => e.type === "session" && e.id === sessionId));
+  assert.equal(cli.read("bad frame"), undefined);
+  read({ id: 41, method: "session/request_permission", params: { sessionId } });
+  assert.equal(sent.at(-1).result.outcome.outcome, "cancelled");
+  read({ id: 43, method: "fs/read_text_file" });
+  assert.equal(sent.at(-1).error.code, -32601);
+  chunk("sensitive", crypto.randomUUID());
+  update({
+    sessionUpdate: "agent_thought_chunk",
+    content: { type: "text", text: "sensitive" },
+  });
+  update({
+    sessionUpdate: "plan",
+    entries: [{ content: "Check state" }, { text: "sensitive" }],
+  });
+  assert(
+    events.some(
+      (e) =>
+        e.type === "observation" &&
+        e.event.kind === "plan" &&
+        e.event.text === "Check state",
+    ),
+  );
+  chunk("Interim");
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "op",
+    kind: "edit",
+    title: "sensitive",
+  });
+  update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "op",
+    status: "completed",
+    rawOutput: "sensitive",
+  });
+  update({ sessionUpdate: "usage_update", used: 700, size: 20000 });
+  chunk('{"report":"Full answer",');
+  chunk('"summary":"Short"}');
+  assert.equal(result(end, "another"), undefined);
+  assert.deepEqual(c.receipts(), [["premature", "rejected"]]);
+  assert.deepEqual(
+    result(
+      {
+        ...end,
+        usage: {
+          inputTokens: 20,
+          outputTokens: 6,
+          totalTokens: 26,
+          private: "sensitive",
+        },
+      },
+      prompt.id,
+    ),
+    {
+      type: "reply",
+      commandIds: ["first"],
+      outcome: {
+        result: "Full answer",
+        summary: "Short",
+        nativeSession: sessionId,
+        context: 700,
+        usage: { input_tokens: 20, output_tokens: 6 },
+      },
+    },
+  );
+  assert.equal(result(end, prompt.id), undefined);
+  assert.deepEqual(c.receipts().at(-1), ["first", "completed"]);
+  assert.deepEqual(
+    events
+      .filter((e) => e.type === "observation" && e.event.kind === "tool")
+      .map((e) => e.type === "observation" && e.event.outcome),
+    ["started", "succeeded"],
+  );
+  assert(!events.some((e) => e.type === "quota"));
+  assert(!JSON.stringify(events).includes("sensitive"));
+});
+
+test("Agy requires exact resume identity and a successful effort change before sending", () => {
+  const c = client({ resume: true, model: "gemini-4-hydrogen", effort: "low" });
+  c.result(init);
+  assert.equal(c.sent[1].method, "session/resume");
+  assert.equal(c.sent[1].params.sessionId, sessionId);
+  c.result(opened);
+  for (const [id, value] of [
+    ["model", "gemini-4-hydrogen"],
+    ["thought_level", "low"],
+  ]) {
+    const req = c.sent.at(-1);
+    assert.equal(req.method, "session/set_config_option");
+    assert.deepEqual(req.params, { sessionId, configId: id, value });
+    c.result({ configOptions: [{ id, currentValue: value }] });
+  }
+  assert.equal(c.sent.at(-1).method, "session/prompt");
+  assert.throws(
+    () => client({ resume: true, session: "--latest" }),
+    /session/i,
+  );
+  for (const failure of [
+    "protocol",
+    "capability",
+    "session",
+    "model",
+    "effort",
+    "missing",
+    "auth",
+    "server",
+  ]) {
+    const f = client({
+      resume: true,
+      model: failure === "model" ? "unknown" : undefined,
+      effort: "low",
+    });
+    if (failure === "protocol") f.result({ protocolVersion: 2 });
+    else if (failure === "capability")
+      f.result({ protocolVersion: 1, agentCapabilities: {} });
+    else {
+      f.result(init);
+      if (failure === "session")
+        f.result({ ...opened, sessionId: crypto.randomUUID() });
+      else if (failure === "model") f.result(opened);
+      else if (failure === "effort") {
+        f.result(opened);
+        f.result({
+          configOptions: [{ id: "thought_level", currentValue: "high" }],
+        });
+      } else
+        f.read({
+          id: f.sent.at(-1).id,
+          error: {
+            code:
+              failure === "missing"
+                ? -32002
+                : failure === "auth"
+                  ? -32000
+                  : -32603,
+            message: "sensitive",
+          },
+        });
+    }
+    assert(
+      !f.sent.some(
+        (r) => r.method === "session/prompt" || r.method === "session/new",
+      ),
+    );
+    assert.deepEqual(f.receipts(), [["first", "rejected"]], failure);
+    const reply = f.events.at(-1)!;
+    assert(reply.type === "reply" && reply.outcome.error);
+    assert.equal(
+      reply.outcome.resumeFailure,
+      failure === "missing" ? "missing" : undefined,
+    );
+    assert(!JSON.stringify(f.events).includes("sensitive"));
+  }
+});
+
+test("Agy correlates steering replies and never executes printed delegation or ambiguous output", () => {
+  for (const kind of [
+    "accept",
+    "refuse",
+    "lost",
+    "empty",
+    "malformed",
+    "mismatch",
+    "cancel",
+  ]) {
+    const c = client();
+    c.result(init);
+    c.result(opened);
+    const req = c.sent.at(-1);
+    c.chunk('{"delegate":{"task":"stale"}}');
+    const steer = JSON.parse(c.cli.input("next", "corrected"));
+    assert.notEqual(steer.id, req.id);
+    assert.equal(steer.method, "session/prompt");
+    assert.equal(steer.params.prompt[0].text, "corrected");
+    if (kind === "refuse") {
+      c.read({ id: steer.id, error: { code: -32602, message: "sensitive" } });
+      assert.deepEqual(c.receipts(), [["next", "rejected"]]);
+      const r = c.result(end, req.id);
+      assert(r?.type === "reply" && r.outcome.error && !r.outcome.delegate);
+      assert.deepEqual(r.commandIds, ["first"]);
+      continue;
+    }
+    assert.equal(c.result(end, req.id), undefined);
+    if (kind !== "empty") c.chunk('{"question":"Continue?"}');
+    const reply =
+      kind === "lost"
+        ? c.read({
+            id: steer.id,
+            error: { code: -32603, message: "sensitive" },
+          })
+        : c.result(
+            kind === "malformed"
+              ? {}
+              : kind === "mismatch"
+                ? { ...end, sessionId: crypto.randomUUID() }
+                : kind === "cancel"
+                  ? { stopReason: "cancelled" }
+                  : end,
+            steer.id,
+          );
+    assert(reply?.type === "reply");
+    if (kind === "accept") {
+      assert.equal(reply.outcome.question, "Continue?");
+      assert.deepEqual(reply.commandIds, ["first", "next"]);
+    } else {
+      assert(reply.outcome.error);
+      assert(!reply.outcome.question && !reply.outcome.delegate);
+      assert(!JSON.stringify(reply).includes("sensitive"));
+      if (kind !== "cancel") assert(reply.outcome.unconfirmed);
+    }
+  }
+});
+
+async function daemon() {
+  const f = await setup({
+    architect: {
+      adapter: "agy",
+      enabled: ["agy"],
+      model,
+      efforts: { agy: "low" },
+    },
+  });
+  const script = [
+    "#!" + process.execPath,
+    'const fs=require("node:fs");',
+    'if(process.argv[2]!=="acp")process.exit(2);',
+    'const log=data=>console.log(JSON.stringify({jsonrpc:"2.0",...data}));',
+    "const opened=" + JSON.stringify(opened) + ";",
+    "const sessionId=opened.sessionId;",
+    'const update=u=>log({method:"session/update",params:{sessionId,update:u}});',
+    "let pending;",
+    'require("node:readline").createInterface({input:process.stdin}).on("line",l=>{',
+    "const {id,method,params:p}=JSON.parse(l);",
+    "const result=result=>log({id,result});",
+    'fs.appendFileSync("calls",JSON.stringify({method,session:p.sessionId,model:p.modelId,input:p.prompt?.[0].text,effort:p.value})+"\\n");',
+    'if(method==="initialize")return result(' + JSON.stringify(init) + ");",
+    'if(method==="session/new"||method==="session/resume")return result(opened);',
+    'if(method==="session/set_model")return result({});',
+    'if(method==="session/set_config_option")return result({configOptions:[{id:p.configId,currentValue:p.value}]});',
+    'if(method!=="session/prompt"||p.sessionId!==sessionId)process.exit(3);',
+    "const prompt=p.prompt[0].text;",
+    'if(prompt==="disconnect"){console.error("sensitive diagnostic");process.exit(4)}',
+    'if(prompt==="hold"||prompt==="cancel"){pending=id;return update({sessionUpdate:"tool_call",kind:"read",toolCallId:"op"})}',
+    'if(pending){update({sessionUpdate:"tool_call_update",toolCallId:"op",status:"completed"});log({id:pending,result:{stopReason:"end_turn"}})}',
+    'update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"ok "+prompt}});',
+    'result({stopReason:"end_turn",usage:{inputTokens:10,outputTokens:3}});',
+    "});",
+  ].join("\n");
+  writeFileSync(join(f.dir, "agy"), script, { mode: 0o700 });
+  return f;
+}
+
+test("Agy resumes after daemon restart and delivers a steer once on the active turn", async (t) => {
+  const f = await daemon();
+  t.after(f.close);
+  const first = await f.follow("first");
+  const path = "subjects/" + first.subjectId + "/send";
+  const state = await f.until((v) => v.runs[0].status === "completed");
+  assert.equal(state.subjects[0].session, sessionId);
+  assert.match(state.subjects[0].profile, /^[0-9a-f]{64}$/);
+  assert.equal(state.runs[0].result, "ok first");
+  assert.deepEqual(state.runs[0].usage, { input_tokens: 10, output_tokens: 3 });
+  await f.restart();
+  const next = await f.api(path, { text: "hold" });
+  await f.until((v) => v.runs.at(-1).progress === "Agy tool started");
+  const appended = await f.api(path, { text: "updated" });
+  assert.equal(appended.runId, next.runId);
+  const done = await f.until((v) => v.runs.at(-1).status === "completed");
+  assert.equal(done.runs.length, 2);
+  assert.equal(done.subjects[0].session, sessionId);
+  assert.equal(done.runs.at(-1).result, "ok updated");
+  assert.deepEqual(
+    done.entries.find((e: any) => e.text === "ok updated").commandIds,
+    [done.runs.at(-1).attempt, appended.inputId],
+  );
+  assert.equal(done.inputs[0].status, "completed");
+  const frames = calls(f.cwd);
+  assert.deepEqual(
+    frames.filter((r) => r.model).map((r) => r.model),
+    [model, model],
+  );
+  assert.deepEqual(
+    frames.filter((r) => r.effort).map((r) => r.effort),
+    ["low", "low"],
+  );
+  assert.deepEqual(
+    frames.filter((r) => r.input).map((r) => r.input),
+    ["first", "hold", "updated"],
+  );
+  assert.deepEqual(
+    frames.filter((r) => r.method === "session/resume"),
+    [{ method: "session/resume", session: sessionId }],
+  );
+  assert.equal(frames.filter((r) => r.method === "session/new").length, 1);
+});
+test("Agy handles streaming cancellation and keeps a disconnect uncertain without leaking stderr", async (t) => {
+  const f = await daemon();
+  t.after(f.close);
+  const run = await f.follow("cancel");
+  await f.until((v) => v.runs[0].progress === "Agy tool started");
+  await f.api("runs/" + run.runId + "/cancel", {});
+  await f.until((v) => v.runs[0].status === "cancelled");
+  await f.follow("disconnect");
+  const done = await f.until((v) => v.runs.at(-1).status === "uncertain");
+  assert(!JSON.stringify(done).includes("sensitive diagnostic"));
+  assert.deepEqual(
+    calls(f.cwd)
+      .filter((r) => r.input)
+      .map((r) => r.input),
+    ["cancel", "disconnect"],
+  );
+  await f.restart();
+  assert.equal((await f.api()).runs.at(-1).status, "uncertain");
+  assert.equal(calls(f.cwd).filter((r) => r.input).length, 2);
+});
+
+test("Agy rejects conflicting pins, unconfirmed settings and unsupported work transports before dispatch", () => {
+  assert.throws(() => client({ model, effort: "high" }), /effort/i);
+  const mcp = join(root, "remote.json");
+  writeFileSync(
+    mcp,
+    JSON.stringify({
+      mcpServers: {
+        remote: {
+          type: "http",
+          url: "https://example.invalid/mcp",
+          headers: { Authorization: "private" },
+        },
+      },
+    }),
+  );
+  assert.throws(
+    () => client({ work: { root, cwd: root, mcp } }),
+    /^Error: Agy requires stdio/,
+  );
+  const mismatched = client({ model });
+  mismatched.result(init);
+  mismatched.result(opened);
+  mismatched.result({ sessionId: crypto.randomUUID() });
+  assert.deepEqual(mismatched.receipts(), [["first", "rejected"]]);
+  for (const selected of [model, "gemini-4-hydrogen"]) {
+    const c = client({ model: selected });
+    c.result(init);
+    c.result(opened);
+    c.result(selected === model ? { modelId: "other" } : { configOptions: [] });
+    assert.deepEqual(c.receipts(), [["first", "rejected"]]);
+    assert(!c.sent.some((e) => e.method === "session/prompt"));
+  }
+  const c = client();
+  c.result(init);
+  c.cli.dispose!();
+  assert.deepEqual(c.receipts(), [["first", "rejected"]]);
+  assert.equal(c.events.at(-1)?.type, "reply");
+});
+test("the last visible Agy message survives tool updates and out-of-order steer receipts", () => {
+  const c = client();
+  c.result(init);
+  c.result(opened);
+  const first = c.sent.at(-1);
+  const steer = JSON.parse(c.cli.input("next", "new scope"));
+  c.result(end, steer.id);
+  c.update({
+    sessionUpdate: "tool_call",
+    toolCallId: "failed",
+    status: "pending",
+  });
+  c.update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "failed",
+    status: "in_progress",
+  });
+  c.update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "failed",
+    status: "failed",
+  });
+  const message = (messageId: string, text: string) =>
+    c.update({
+      sessionUpdate: "agent_message_chunk",
+      messageId,
+      content: { type: "text", text },
+    });
+  message("a", "Earlier");
+  message("b", "Visible");
+  message("b", " answer");
+  c.update({ sessionUpdate: "usage_update", used: -5, size: 100 });
+  c.update({
+    sessionUpdate: "agent_message_chunk",
+    content: { type: "image", data: "sensitive" },
+  });
+  const reply = c.result(
+    {
+      ...end,
+      usage: { cachedReadTokens: 3, thoughtTokens: 2, outputTokens: -1 },
+    },
+    first.id,
+  );
+  assert(reply?.type === "reply");
+  assert.equal(reply.outcome.result, "Visible answer");
+  assert.deepEqual(reply.commandIds, ["first", "next"]);
+  assert.equal(reply.outcome.context, undefined);
+  assert.deepEqual(reply.outcome.usage, {
+    cached_input_tokens: 3,
+    reasoning_output_tokens: 2,
+  });
+  assert(!JSON.stringify(c.events).includes("sensitive"));
+  assert(
+    c.events.some(
+      (e) => e.type === "observation" && e.event.outcome === "failed",
+    ),
+  );
+});

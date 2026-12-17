@@ -54,7 +54,9 @@ target, emergency use and recovery trials even when a local selector
 supplies its own explanation. See [executor routing](14-executor-routing.md).
 
 Group [Usage](../guide/executor-routing.md#inspect-usage) by architects,
-executor accounts and executor platforms. Keep account frames visible
+executor accounts and executor platforms. Give each reported model group
+its own header, age, state and windows. Keep Antigravity's Claude/GPT group
+separate from the Claude Code card. Keep account frames visible
 while scrolling and repeat the header when a detail row still fits.
 Show the age of the last successful check on each account. Omit a normal
 status label and hide unlimited counters without recorded use. Round

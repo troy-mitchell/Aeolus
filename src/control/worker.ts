@@ -167,7 +167,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (!closing) stop("Input channel disconnected");
   });
   child.stderr.on("data", (b) => {
-    err = (err + b).slice(-1200);
+    if (!invocation.privateStderr) err = (err + b).slice(-1200);
   });
   const decode = invocation.read;
   if (!decode) {
