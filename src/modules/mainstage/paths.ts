@@ -3,6 +3,23 @@ import { resolve } from "node:path";
 
 const marker = /(?:^|[^\w.:/~])(?:~|\.{1,2})?\//u;
 
+// Check web links as a whole before looking for local paths. Stop at
+// prose delimiters so a second directory after a link stays visible.
+const webLink =
+  /(?<![\w./~+-])https?:\/\/(?![/?#])[\p{L}\p{M}\p{N}._~:/?#\[\]@!$&*+=%-]+/giu;
+
+function localPaths(text: string, links?: Set<string>) {
+  if (!text.includes("://")) return text;
+  return text.replace(webLink, (url) => {
+    if (!URL.parse(url)?.hostname) return url;
+    links?.add(url);
+    // A copied URL may omit the sentence's final punctuation.
+    links?.add(url.replace(/[.!?]$/u, ""));
+    // A NUL keeps the two sides from joining into a valid filesystem path.
+    return "\0";
+  });
+}
+
 function bounded(text: string, at: number, path: string, reference = false) {
   const before = text[at - 1];
   const end = at + path.length;
@@ -32,6 +49,7 @@ function* occurrences(text: string, path: string, reference = false) {
 // A model may omit adjacent prose, but cannot substitute a parent, a
 // sibling, a URL fragment or one of several conflicting workspaces.
 export function pathEvidence(text: string, cwd?: string) {
+  text = localPaths(text);
   if (!cwd) return !marker.test(text);
   if (!(cwd.startsWith("/") || cwd.startsWith("~/"))) return false;
   const offset = text.indexOf(cwd);
@@ -47,6 +65,8 @@ export function workspaceHint(text: string, cwd: string) {
   const home = homedir();
   const paths = [cwd];
   if (cwd.startsWith(home + "/")) paths.push("~" + cwd.slice(home.length));
+  if (!paths.some((path) => text.includes(path))) return;
+  text = localPaths(text);
   return paths.find((path) => !occurrences(text, path).next().done);
 }
 
@@ -79,9 +99,12 @@ export function withoutReferences(
   workspace?: string,
 ) {
   if (!refs?.length) return text;
+  const links = new Set<string>();
+  text = localPaths(text, links);
   const projects = new Set(subjects.map((s) => s.cwd));
   const spans: [number, number][] = [];
   for (const ref of new Set(refs)) {
+    if (links.has(ref)) continue;
     if (
       directoryReply(text.trim(), ref) ||
       !/^(?:~|\.{1,2})?\/[^/\s]/u.test(ref) ||

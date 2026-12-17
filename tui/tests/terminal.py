@@ -254,7 +254,8 @@ dest.write_bytes(sys.stdin.buffer.read())
                 [NODE, ROOT / "bin/aeolus", "status"], env=env))
             assert not snap["inbox"]
             assert snap["exchanges"][-1]["text"] == "Core\nTerminal"
-        send('iReview "~/project A"\r')
+        request = 'Review "~/project A" using https://review.example/c/sample/+/41/2'
+        send("i" + request + "\r")
         if quota_wait:
             expect("Waiting for architect quota")
             send("\x0b\r")
@@ -334,7 +335,7 @@ dest.write_bytes(sys.stdin.buffer.read())
             assert snap["runs"][0]["handoff"]["to"] == "codex"
             assert "handoff" not in snap["runs"][1]
         assert [s["cwd"] for s in snap["subjects"]] == [str(project)]
-        assert [r["text"] for r in snap["runs"]] == ['Review "~/project A"', "offline-draft"]
+        assert [r["text"] for r in snap["runs"]] == [request, "offline-draft"]
         send("\x0b")  # Ctrl+K, reader
         expect("der")  # The terminal may reuse the a in Draft.
         reply = base64.b64encode(b"fixture-result").decode()

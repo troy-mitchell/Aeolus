@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { Exchange, Subject } from "../src/core/db.ts";
-import { workspaceHint } from "../src/modules/mainstage/paths.ts";
+import { pathEvidence, workspaceHint } from "../src/modules/mainstage/paths.ts";
 import { call, consoleFixture, project } from "./console-fixture.ts";
 
 type Fixture = ReturnType<typeof consoleFixture>;
@@ -31,6 +31,125 @@ function focus(f: Fixture, cwd = project) {
   });
   return s;
 }
+
+test("an explicit directory and a review link create one new subject without a directory prompt", async (t) => {
+  const url = "http://review.example:8080/c/library/+/431/2";
+  const text =
+    project +
+    " contains our earlier commits. Rebase them and address the review at " +
+    url +
+    ". Report the changes.";
+  const f = consoleFixture(t, (req, exchangeId) => {
+    assert.equal(req.text, text);
+    return call("dispatch_to_subject", {
+      exchangeId,
+      newTopic: { title: "Address review feedback", cwd: project },
+      refs: [url],
+    });
+  });
+  const x = await f.ask(text);
+  assert.equal(x.kind, "dispatch", x.answer);
+  assert.equal(f.db.subject(x.subject!).cwd, project);
+  assert.equal(f.db.all("subjects").length, 1);
+  assert.equal(f.db.run(x.run!).text, text);
+  assert.equal(f.db.all("runs").length, 1);
+  assert.equal(f.db.pendingNotices().length, 0);
+  assert.equal(f.requests.length, 1);
+});
+
+test("web paths, queries and fragments cannot select or obscure a local project", () => {
+  const cwd = "/tmp/work";
+  for (const url of [
+    "http://code.example:8080/c/project/+/32/4",
+    "https://code.example/group/-/merge_requests/8",
+    "https://docs.example/#/guide/a",
+    "https://code.example/search?file=/tmp/work&from=../ref",
+    "HTTPS://code.example/review?ref=~/project",
+    "https://code.example" + cwd,
+    "https://host.example/?next=https://docs.example/#/path",
+    "http://[::1]:8080/#/path?workspace=/tmp/work",
+  ]) {
+    assert(pathEvidence("See " + url), url);
+    assert(!pathEvidence("See " + url, cwd), url);
+    assert.equal(workspaceHint("See " + url, cwd), undefined);
+    assert(pathEvidence("Use " + cwd + " and see <" + url + ">", cwd), url);
+    assert(pathEvidence("[details](" + url + ") in " + cwd, cwd), url);
+    for (const suffix of [
+      " /other",
+      ",/other",
+      "\n~/other",
+      ") /other",
+      " ./trace",
+    ]) {
+      assert(
+        !pathEvidence("Use " + cwd + " and see " + url + suffix, cwd),
+        url + suffix,
+      );
+    }
+  }
+  assert(!pathEvidence("Use /tmp/work and http://host:bad/+/ref", cwd));
+});
+
+test("only a complete, literal web link can be ignored in path metadata", async (t) => {
+  const url = "https://review.example/check?dir=/tmp/sample";
+  let reference = url;
+  const f = consoleFixture(t, (_req, exchangeId) =>
+    call("dispatch_to_subject", {
+      exchangeId,
+      newTopic: { title: "Inspect review", cwd: project },
+      pathReferences: [reference, "/tmp/trace.log"],
+    }),
+  );
+  const text =
+    "Use " + project + " to compare /tmp/trace.log with " + url + ".";
+  const x = await f.ask(text);
+  assert.equal(x.kind, "dispatch", x.answer);
+  assert.equal(f.db.run(x.run!).text, text);
+  for (reference of [url + "/missing", "/tmp/sample", url.split("?")[0]]) {
+    assert.equal((await f.ask(text)).clarify, "project");
+  }
+  assert.equal(f.db.all("runs").length, 1);
+});
+
+test("a linked follow-up keeps the selected subject and verifies local references separately", async (t) => {
+  const url = "https://review.example/changes/+/23?file=/var";
+  const f = consoleFixture(t, (req, exchangeId) => {
+    const hints = JSON.parse(req.history.split("\n").at(-1)!);
+    assert.equal(hints.focus, s.id);
+    return call("dispatch_to_subject", {
+      exchangeId,
+      subjectId: s.id,
+      pathReferences: ["/tmp/trace.log"],
+    });
+  });
+  focus(f, "/var");
+  const s = focus(f);
+  const text =
+    "Follow up on " + url + " and compare /tmp/trace.log with the result.";
+  const x = await f.ask(text);
+  assert.equal(x.subject, s.id, x.answer);
+  assert.equal(f.db.run(x.run!).text, text);
+  assert.equal(f.db.all("subjects").length, 2);
+});
+
+test("a URL cannot supply a missing directory or resolve conflicting local paths", async (t) => {
+  const url = "https://review.example/changes?dir=" + project;
+  const f = consoleFixture(t, (_req, exchangeId) =>
+    call("dispatch_to_subject", {
+      exchangeId,
+      newTopic: { title: "Review project", cwd: project },
+    }),
+  );
+  for (const text of [
+    "Review " + url,
+    "Review " + project + " at " + url + " and /var",
+    "Review " + project + " and /var using " + url,
+  ]) {
+    assert.equal((await f.ask(text)).clarify, "project", text);
+  }
+  assert.equal(f.db.all("subjects").length, 0);
+  assert.equal(f.db.all("runs").length, 0);
+});
 
 test("quoted report paths stay in a follow-up without changing the workspace or adding context", async (t) => {
   const paths = ["~/previews/.../build-7", "/tmp/manual-preview"];

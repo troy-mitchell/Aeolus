@@ -9,6 +9,7 @@ import { delegationServer } from "../src/modules/delegation/mcp.ts";
 
 const root = mkdtempSync("/tmp/ae-packet-");
 process.env.AEOLUS_HOME = root;
+process.env.AEOLUS_CONFIG = root + "/config/config.json";
 mkdirSync(root + "/workers");
 after(() => rmSync(root, { recursive: true, force: true }));
 const { Store } = await import("../src/core/db.ts");
