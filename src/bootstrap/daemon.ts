@@ -170,6 +170,7 @@ export function daemonServices(cfg: Config): Service[] {
         return {
           close() {
             clearInterval(timer);
+            dispatcher.supervisor.dispose();
             server.close();
             server.closeAllConnections();
           },

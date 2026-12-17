@@ -15,7 +15,9 @@ A category may also use Unicode letters and numbers. Each assignment needs
 a nonempty, single-line scope and either an existing executor alias or a
 [logical model on a route](14-executor-routing.md). Unknown fields
 are rejected. Setting `requireDelegation` to `true` requires at least one
-assignment.
+assignment. An optional `supervision` section sets the inactivity
+interval and deferral limit for delegated jobs. Each parent run captures
+it with its assignments. See [execution supervision](15-execution-supervision.md#settings).
 
 ## How instructions are built
 

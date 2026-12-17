@@ -148,7 +148,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   const start = Date.now();
   const check = setInterval(() => {
     if (cancelled()) cancel();
-    if (Date.now() - start >= spec.timeoutMs) stop("timeout");
+    // Only an explicit operator limit ends an attempt by elapsed time.
+    if (spec.timeoutMs !== undefined && Date.now() - start >= spec.timeoutMs)
+      stop("timeout");
   }, 100);
   child.on("error", (e) => {
     err = e.message;

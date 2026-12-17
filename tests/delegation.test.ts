@@ -38,6 +38,49 @@ test("validate aliases, schemas and fixed + generated instructions", () => {
   );
   assert(!x.instructions.includes(process.execPath));
 });
+test("the supervision section is optional, strict and captured with the policy", () => {
+  const config = {
+    dir: "",
+    architect: { adapter: "claude" },
+    executors,
+  } as any;
+  // Without the section older records and the defaults stay unchanged.
+  assert.equal(compile(yaml, config).supervision, undefined);
+  assert.deepEqual(
+    compile(yaml + "supervision: {idleTimeout: 8h, deferralLimit: 5}", config)
+      .supervision,
+    { idleMs: 8 * 3600_000, deferralLimit: 5 },
+  );
+  assert.deepEqual(compile(yaml + "supervision: {}", config).supervision, {
+    idleMs: 3600_000,
+    deferralLimit: 3,
+  });
+  assert.equal(
+    compile(yaml + "supervision: {idleTimeout: 10s}", config).supervision!
+      .idleMs,
+    10_000,
+  );
+  for (const invalid of [
+    "supervision: 60m",
+    "supervision: []",
+    "supervision: {idleTimeout: 9s}",
+    "supervision: {idleTimeout: 0m}",
+    "supervision: {idleTimeout: 8d}",
+    "supervision: {idleTimeout: 1.5h}",
+    "supervision: {idleTimeout: 60}",
+    "supervision: {idleTimeout: '1 h'}",
+    "supervision: {deferralLimit: 0}",
+    "supervision: {deferralLimit: 21}",
+    "supervision: {deferralLimit: 2.5}",
+    "supervision: {deferralLimit: '3'}",
+    "supervision: {timeout: 60m}",
+  ])
+    assert.throws(
+      () => compile(yaml + invalid, config),
+      /supervision/,
+      invalid,
+    );
+});
 test("the architect owns investigation before both optional and required delegation", () => {
   const config = { dir: "", architect: { adapter: "claude" }, executors };
   for (const required of [false, true]) {

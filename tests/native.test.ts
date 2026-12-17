@@ -381,6 +381,24 @@ test("foreground executor receives only its task, never interprets controls", as
   assert.deepEqual(read(base + ".done"), { result: input.prompt });
   assert(!existsSync(base + ".inputs"));
 });
+test("only an explicit limit stops an executor by elapsed time", async (t) => {
+  const base = temp(t);
+  // Busy for longer than the explicit limit below, then reports.
+  const executor = {
+    command: process.execPath,
+    args: [
+      "-e",
+      "process.stdin.resume();process.stdin.on('end',()=>setTimeout(()=>console.log('finished'),1500))",
+    ],
+  };
+  const { timeoutMs: _, ...unlimited } = spec("task");
+  await runWorker(base, { ...unlimited, executor });
+  assert.deepEqual(read(base + ".done"), { result: "finished" });
+  await runWorker(base + "2", { ...spec("task"), executor, timeoutMs: 500 });
+  const stopped = read(base + "2.done");
+  assert.equal(stopped.issue, "timeout");
+  assert.equal(stopped.error, "timeout");
+});
 test("cancellation closes the stream and stops the CLI, timeout preserves uncertainty", async (t) => {
   const base = temp(t),
     input = spec("block");

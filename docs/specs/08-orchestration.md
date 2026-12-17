@@ -31,8 +31,11 @@ cannot settle a newer question.
    The parent enters `delegated`. The daemon records the child run and the
    parent link together. The parent holds no writer reservation at this
    point, so the child can acquire the same checkout.
-3. The child executes in the subject directory. A successful report queues
-   the parent for review. The architect resumes only after it can acquire
+3. The child executes in the subject directory without an implicit
+   elapsed limit. The daemon checks a quiet child after the captured
+   inactivity interval or a planned `checkAfter`, counted from the child's
+   actual start. See [execution supervision](15-execution-supervision.md#next-check).
+   A successful report queues the parent for review. The architect resumes only after it can acquire
    the workspace again.
 4. The architect verifies the result against the original task. Both
    inline reports and references to longer reports prompt a review of

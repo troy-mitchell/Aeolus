@@ -226,7 +226,9 @@ process-local `mcp_servers.aeolus` overrides. Global CLI settings stay
 unchanged. A final text response containing a delegation object is invalid.
 
 The `delegate` tool accepts an assigned `category`, a nonempty `task` of
-at most 32,000 characters and an optional boolean `resume`. The task
+at most 32,000 characters, an optional boolean `resume` and an optional
+`checkAfter` duration from `1m` to `7d` for a known long wait. See
+[execution supervision](15-execution-supervision.md#proposals). The task
 description asks for [acceptance checks](06-execution-policy.md#assignment-responsibilities),
 expected outcomes, failures to catch and evidence to return. The tool
 cannot select an executable, workspace, session ID, provider, model or

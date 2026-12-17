@@ -1439,6 +1439,49 @@ fn queued_subject_names_the_workspace_holder_in_details() {
 }
 
 #[test]
+fn details_show_the_next_inactivity_check_and_an_unavailable_inspection() {
+    let now = crate::transcript::now_ms();
+    let run = |supervision: serde_json::Value| {
+        json!({"subjects":[{"id":"s","title":"Job"}],"runs":[
+          {"id":"p","subject":"s","status":"delegated","child":"c"},
+          {"id":"c","subject":"s","parent":"p","status":"running","attempt":"a","category":"code","executor":"pi","supervision":supervision}]})
+    };
+    let mut a = app(run(
+        json!({"attempt":"a","checkAt":now + 8 * 3_600_000 - 1,"checkReason":"planned"}),
+    ));
+    a.open("s".into());
+    press(&mut a, Enter);
+    assert!(screen(&a, 120).contains("Nextplannedcheckin8h"));
+    a.data = run(
+        json!({"attempt":"a","startedAt":now,"hardLimitMs":900_000,"checkAt":now+8*3_600_000,"checkReason":"planned"}),
+    );
+    assert!(screen(&a, 120).contains("Hardlimit15mbeforecheck"));
+    a.data = run(json!({"attempt":"a","startedAt":now,"hardLimitMs":900_000,"checkAt":now+30_000}));
+    assert!(!screen(&a, 120).contains("beforecheck"));
+    a.data = run(
+        json!({"attempt":"a","checkAt":now + 300_000,"unavailable":{"reason":"Restricted inspection is not available","retryAt":now + 300_000}}),
+    );
+    assert!(
+        screen(&a, 120)
+            .contains("Inspectionunavailable·Restrictedinspectionisnotavailable·nexttryin5m")
+    );
+    a.data = run(json!({"attempt":"a","paused":true}));
+    assert!(screen(&a, 120).contains("Automaticcheckspaused"));
+    // A record for an earlier attempt is not shown.
+    a.data = run(json!({"attempt":"old","checkAt":now + 60_000}));
+    assert!(!screen(&a, 120).contains("check"));
+}
+
+#[test]
+fn spans_round_up_to_the_largest_readable_unit() {
+    use crate::transcript::span;
+    assert_eq!(span(0), "0s");
+    assert_eq!(span(59_001), "1m");
+    assert_eq!(span(3_600_000), "1h");
+    assert_eq!(span(8 * 3_600_000 + 5 * 60_000), "8h 5m");
+}
+
+#[test]
 fn recovery_requires_a_current_run_and_explicit_confirmation() {
     let mut a = app(
         json!({"runs":[{"id":"old","subject":"s","status":"uncertain","issue":"worker_lost"}]}),

@@ -10,6 +10,8 @@ Keep the default Node suite deterministic and isolated. Root-level
   values after restart and after any supported older write. On refusal,
   assert unchanged storage as well as the error.
 - Use controlled barriers for races. Test delivery, cancellation and restart at the boundary where evidence can be lost.
+- Drive deadlines with an injected clock. Never sleep to reach a scheduled
+  check, and assert that ticks before it write nothing.
 - Count model requests, writes and dispatches when checking duplicate effects.
 - Preserve explicit skip reasons for missing host capabilities. Never silently fall back to a live client.
 - Keep [live tests](live/AGENTS.md) outside default discovery.

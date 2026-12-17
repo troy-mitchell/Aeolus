@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { home, type Config } from "../../core/config.ts";
 import type { Run } from "../../core/db.ts";
 import { capture, configuration } from "../executor-routing/config.ts";
+import { supervisionPolicy } from "../../contracts/supervision.ts";
 
 const fixed = `# Delegation rules
 Before calling delegate, investigate the request yourself as the architect. Keep this responsibility even when delegation is required.
@@ -40,10 +41,16 @@ function parsePolicy(text: string, cfg: Config) {
       "platforms",
       "routes",
       "defaultRoute",
+      "supervision",
     ],
     "delegation.yaml",
   );
-  const { assignments = {}, requireDelegation = false, ...options } = doc;
+  const {
+    assignments = {},
+    requireDelegation = false,
+    supervision,
+    ...options
+  } = doc;
   const routing = configuration(options, cfg.dir, cfg.executors);
   if (typeof requireDelegation !== "boolean")
     throw Error("requireDelegation must be a boolean");
@@ -94,6 +101,10 @@ function parsePolicy(text: string, cfg: Config) {
     routing,
     policy: {
       required: requireDelegation,
+      // Stored only when configured. Older records use the defaults.
+      ...(supervision === undefined
+        ? {}
+        : { supervision: supervisionPolicy(supervision) }),
       targets,
       instructions: lines.length
         ? [fixed, execution, "", ...lines].join("\n")

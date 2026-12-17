@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { evidence } from "../sessions/reader.ts";
 import type { DelegationTool } from "../../contracts/architect.ts";
+import { duration, minute } from "../../contracts/supervision.ts";
 
 export function delegationServer(tool: DelegationTool) {
   const server = new McpServer({ name: "aeolus", version: "1.0.0" });
@@ -60,6 +61,19 @@ export function delegationServer(tool: DelegationTool) {
             .optional()
             .describe(
               "Continue the previous completed executor session for a revision only when the report indicated resumable",
+            ),
+          checkAfter: z
+            .string()
+            .refine((v) => {
+              try {
+                return !!duration(v, minute);
+              } catch {
+                return false;
+              }
+            }, "Expected a whole number with s, m, h or d, from 1m to 7d")
+            .optional()
+            .describe(
+              "Only when the task includes a known long wait, such as 8h for a scheduled measurement: when to check first if the executor is quiet. Counted from the executor start.",
             ),
         }),
       },
