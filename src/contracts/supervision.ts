@@ -27,6 +27,16 @@ export function duration(value: unknown, min: number, max = maxDuration) {
   return ms;
 }
 
+// An architect can never inspect itself. This deadline only notifies a user.
+export function architectIdle(value?: unknown) {
+  if (value === undefined) return 10 * minute;
+  try {
+    return duration(value, 10_000);
+  } catch (error) {
+    throw Error("architect.idleTimeout: " + (error as Error).message);
+  }
+}
+
 // An explicit UTC timestamp. Local time or offsets are ambiguous here.
 export function instant(value: unknown, now: number) {
   if (

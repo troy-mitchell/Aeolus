@@ -335,5 +335,13 @@ panel is too narrow. Press Enter again to return to the compact view.
 Open a subject, focus the reader with Ctrl+K and press Enter to expand
 run details. A workspace wait lists the blocking subjects and directories.
 Check their status before starting another task in the same checkout.
-The tool timer measures time since that operation started. A quiet tool may still be
-working.
+The tool timer measures time since that operation started. A quiet tool
+may still be working.
+
+After [ten minutes by default](configuration.md#configure-the-architect)
+without new activity in an open architect step, `Space n` shows a review
+with its tool, quiet interval and any safe command summary. Open the
+subject to inspect the step. Marking the review read keeps the project
+running and suppresses repeats for this step. New activity, cancellation
+or the end of the turn clears the review. A model thinking between tools
+does not trigger this warning.

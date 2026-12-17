@@ -21,6 +21,20 @@ Aeolus defaults to Claude Code (`claude`). To use Codex CLI instead, set
 Sign in to the selected CLI and restart the daemon if it is running.
 The optional `architect.model` overrides the native model.
 
+An open architect tool with no activity for ten minutes raises one
+[inbox review](terminal.md#diagnose-a-delay). Set `architect.idleTimeout`
+in `config.json` to change the interval for new attempts.
+
+```json
+{
+  "architect": { "adapter": "claude", "idleTimeout": "20m" }
+}
+```
+
+Use a whole number with one suffix (`s`, `m`, `h` or `d`) from ten seconds
+through seven days. This setting leaves the tool running. The separate
+`timeoutMs` hard limit applies only when explicitly configured.
+
 > [!WARNING]
 > Claude Code uses `bypassPermissions`. Codex CLI uses `danger-full-access`
 > with approval policy `never`. Antigravity CLI uses `--dangerously-skip-permissions`.

@@ -1,3 +1,4 @@
+import { architectIdle } from "../contracts/supervision.ts";
 import type { ExecutorConfig as Executor } from "../contracts/executor.ts";
 import { executors as catalog } from "../modules/executors/index.ts";
 import { loadModels } from "./models.ts";
@@ -20,6 +21,7 @@ export type Config = {
     model?: string;
     enabled?: string[];
     autoHandoff?: boolean;
+    idleTimeout?: string;
     priorities?: Record<string, Priority>;
     efforts?: Record<string, string>;
   };
@@ -106,12 +108,14 @@ export function config(file = configFile()): Config {
           "model",
           "enabled",
           "autoHandoff",
+          "idleTimeout",
           "priorities",
           "efforts",
         ].includes(k),
     )
   )
     throw Error("Invalid architect configuration");
+  architectIdle(architect.idleTimeout);
   if (
     modules !== undefined &&
     (!modules ||

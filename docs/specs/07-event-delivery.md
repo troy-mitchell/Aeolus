@@ -50,6 +50,12 @@ work require their own resolution. A snapshot, stream read or list query
 never acknowledges a message. Schema 5 imports current waiting and
 uncertain runs and each subject's latest failure where applicable.
 
+A quiet architect step creates a readable `review` with source
+`architect-step:<attempt>` and a distinct entry ID. It carries no
+`questionId` or approval. Reading it dismisses the notice once. A new
+step can publish another ID. The attempt retains its private warning
+state when the terminal disconnects or the daemon restarts.
+
 A supporting daemon advertises `ignore` and `restore` in `features.inbox`.
 The snapshot includes ignored decisions with `muted: true` and omits the
 private decision payload. Use the exact item ID and, when present, its

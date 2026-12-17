@@ -68,6 +68,11 @@ and replies in schema 7. Earlier readers can omit the extra detail. A
 schema 7 writer can retain these fields across unrelated edits but cannot
 track a new worker's activity. Finish active turns before changing versions.
 
+Quiet-step reviews use the existing inbox and optional attempt fields.
+Older daemons reject `architect.idleTimeout` in settings and cannot
+maintain the warning. Preserve the matching configuration and finish or
+cancel active work before a downgrade.
+
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the

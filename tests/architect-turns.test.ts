@@ -65,7 +65,7 @@ test("a shell step reports activity without arguments or output", () => {
   }
 });
 
-test.todo("the architect inactivity setting accepts a bounded duration", () => {
+test("the architect inactivity setting accepts a bounded duration", () => {
   const file = process.env.AEOLUS_CONFIG!;
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(

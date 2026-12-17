@@ -147,7 +147,9 @@ separately. Keep the probe on disposable profiles and loopback responses.
 
 ## Architect turns
 
-Run `node --test tests/architect-turns.test.ts tests/architect-activity.test.ts` and the Rust terminal suite.
+Run `node --test tests/architect-turns.test.ts tests/architect-activity.test.ts tests/architect-stall.test.ts`
+and the Rust terminal suite. Check for zero writes before a quiet-step
+deadline and a single readable warning through restarts and late results.
 Check each pending reproduction separately, including ignored Rust cases
 with `cargo test --manifest-path tui/Cargo.toml -- --ignored`. Enable the
 corresponding regression when behavior ships. For client changes also run

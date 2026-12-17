@@ -18,6 +18,9 @@ records, clocks and limits.
   summarization. The dispatcher owns persistence. Workers never open the database.
 - Keep deadline rules in the pure schedule with an explicit clock. Store
   absolute times and never recompute them from boot.
+- For an architect, reconcile the current open tool before warning once.
+  Keep its claim across reads and restarts. Withdraw on new evidence and
+  settlement. Never invoke an inspector for the architect.
 - Claim an inspection for the exact attempt, progress sequence and check
   revision in one transaction. Run it outside transactions. Apply a reply
   only while that claim is current. Never guess a lost reply.
@@ -32,7 +35,7 @@ records, clocks and limits.
 
 ## Verification
 
-Run `node --test tests/activity.test.ts tests/architect-activity.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts tests/inspection.test.ts`
+Run `node --test tests/activity.test.ts tests/architect-activity.test.ts tests/architect-stall.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts tests/inspection.test.ts`
 and the dispatcher cases in `tests/execution-reliability.test.ts`. Run
 `node probes/long-execution.ts` to confirm a healthy job outlives the
 former 15-minute limit in real time. For the native extension run

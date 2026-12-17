@@ -1,0 +1,341 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { mkdirSync, appendFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { consoleFixture, project } from "./console-fixture.ts";
+import { home, identity, config } from "../src/core/config.ts";
+import { architectIdle } from "../src/contracts/supervision.ts";
+import type { ActivityRecord } from "../src/contracts/activity.ts";
+import { DatabaseSync } from "node:sqlite";
+import { setup } from "./fixture.ts";
+import { base } from "../src/control/inputs.ts";
+
+const start = Date.UTC(2030, 0, 1);
+
+function watch(t: TestContext, idle?: number) {
+  let now = start;
+  t.mock.method(Date, "now", () => now);
+  const f = consoleFixture(t, () => {
+    throw Error("unexpected inference");
+  });
+  const { runId } = f.dispatcher.action("/v1/subjects", {
+    cwd: project,
+    text: "Check status",
+  });
+  const run = f.db.run(runId!);
+  run.status = "running";
+  run.started = run.activityAt = start;
+  run.attempt = crypto.randomUUID();
+  run.architect = "claude";
+  f.db.put("runs", run);
+  const attempt = {
+    id: run.attempt,
+    run: run.id,
+    started: start,
+    pid: process.pid,
+    birth: identity(process.pid),
+    architectIdleMs: idle,
+  };
+  f.db.put("attempts", attempt);
+  const file = base(run);
+  mkdirSync(join(home, "workers"), { recursive: true });
+  let seq = 0;
+  const emit = (
+    kind: ActivityRecord["kind"],
+    operation = "first",
+    at = now,
+  ) => {
+    const record: ActivityRecord = {
+      v: 1,
+      seq: ++seq,
+      at,
+      kind,
+      tool: "bash",
+      operation,
+      label: kind === "tool.started" ? "git fetch …" : undefined,
+      outcome: kind === "tool.ended" ? "succeeded" : undefined,
+    };
+    appendFileSync(file + ".activity", JSON.stringify(record) + "\n");
+  };
+  const tick = (elapsed: number) => {
+    now = start + elapsed;
+    f.dispatcher.tick();
+  };
+  const notices = () =>
+    f.db
+      .pendingNotices(true)
+      .filter((n) => n.source.startsWith("architect-step:"));
+  const writes = () =>
+    Number(f.db.db.prepare("SELECT total_changes() AS n").get()!.n);
+  return { f, run, file, attempt, emit, tick, notices, writes };
+}
+
+test("only bounded architect inactivity durations are accepted", () => {
+  const filename = process.env.AEOLUS_CONFIG!;
+  mkdirSync(join(filename, ".."), { recursive: true });
+  assert.equal(architectIdle(), 600_000);
+  for (const value of [
+    10,
+    null,
+    "",
+    "9s",
+    "01m",
+    "1.5h",
+    "5 m",
+    "-10s",
+    "100",
+    "8d",
+    "0s",
+    "1W",
+    "10ms",
+    {},
+    false,
+  ]) {
+    writeFileSync(
+      filename,
+      JSON.stringify({ architect: { adapter: "claude", idleTimeout: value } }),
+    );
+    assert.throws(() => config(filename), /architect.idleTimeout/);
+  }
+  for (const [value, ms] of [
+    ["10s", 10_000],
+    ["10m", 600_000],
+    ["2h", 7_200_000],
+    ["7d", 604800000],
+  ]) {
+    writeFileSync(
+      filename,
+      JSON.stringify({ architect: { adapter: "claude", idleTimeout: value } }),
+    );
+    const cfg = config(filename);
+    assert.equal(architectIdle(cfg.architect.idleTimeout), ms);
+    assert.equal(cfg.timeoutMs, undefined);
+  }
+});
+
+test("one quiet step publishes once at the deadline and stays read across restart", (t) => {
+  const { f, tick, notices, emit, run, writes } = watch(t);
+  emit("tool.started");
+  tick(0);
+  const before = writes();
+  for (const ms of [1, 1000, 591_000, 599999]) tick(ms);
+  assert.equal(writes(), before);
+  assert.deepEqual(notices(), []);
+  tick(600000);
+  const [review] = notices();
+  assert.equal(review.kind, "review");
+  assert.match(
+    review.text,
+    /Bash has produced no activity for 10 minutes · git fetch …/,
+  );
+  assert(!review.questionId && !review.requiresResolution);
+  const entry = f.db.snapshot().entries.find((e) => e.id === review.id);
+  assert.equal(entry?.kind, "status");
+  assert(!entry!.text.includes("git fetch"));
+  const after = writes();
+  tick(605000);
+  assert.equal(writes(), after);
+  f.restart();
+  tick(610000);
+  assert.deepEqual(notices(), [review]);
+  f.dispatcher.action("/v1/inbox/" + review.id + "/read", {});
+  f.restart();
+  tick(3_600_000);
+  assert.deepEqual(notices(), []);
+  assert.equal(f.db.run(run.id).status, "running");
+  assert(!f.db.run(run.id).cancel);
+  assert.equal(
+    f.db.snapshot().entries.filter((e) => e.role === "Supervision").length,
+    1,
+  );
+  assert.equal(f.requests.length, 0);
+});
+
+test("a matching end at the deadline wins and the next step can warn independently", (t) => {
+  const { emit, tick, notices, f } = watch(t, 10000);
+  emit("tool.started");
+  tick(0);
+  emit("tool.ended", "first", start + 10_000);
+  tick(10000);
+  assert.deepEqual(notices(), []);
+  emit("tool.started", "later");
+  tick(11000);
+  tick(20000);
+  assert.equal(notices().length, 1);
+  emit("tool.ended", "later");
+  tick(21000);
+  assert.deepEqual(notices(), []);
+  assert.equal(f.db.snapshot().runs[0].status, "running");
+  assert.equal(f.requests.length, 0);
+});
+
+test("parallel tool calls retire the prior review without repeating it", (t) => {
+  const { emit, tick, notices } = watch(t, 10000);
+  emit("tool.started");
+  tick(0);
+  tick(10000);
+  const [first] = notices();
+  assert(first);
+  emit("tool.started", "second");
+  tick(11000);
+  assert.deepEqual(notices(), []);
+  tick(20000);
+  assert.equal(notices().length, 1);
+  assert.notEqual(notices()[0].id, first.id);
+  emit("tool.ended", "second");
+  tick(21000);
+  tick(31000);
+  assert.deepEqual(notices(), []);
+});
+
+for (const reason of [
+  "completed",
+  "cancelled",
+  "lost",
+  "replaced",
+  "rebound",
+  "progress",
+] as const) {
+  test("architect review retires on " + reason, (t) => {
+    const { f, run, emit, tick, file, attempt, notices } = watch(t, 10_000);
+    emit("tool.started");
+    tick(0);
+    tick(10000);
+    const [item] = notices();
+    assert(item);
+    if (reason === "completed") {
+      writeFileSync(file + ".done", JSON.stringify({ result: "Finished" }));
+    } else if (reason === "cancelled") {
+      f.dispatcher.action("/v1/runs/" + run.id + "/cancel", {});
+      assert.deepEqual(notices(), []);
+    } else if (reason === "lost") {
+      const a = f.db.get<typeof attempt>("attempts", attempt.id);
+      f.db.put("attempts", { ...a, birth: "lost" });
+    } else if (reason === "rebound") {
+      f.db.put("attempts", {
+        ...f.db.get<typeof attempt>("attempts", attempt.id),
+        generation: "foreign",
+      });
+      f.restart();
+      assert.deepEqual(notices(), []);
+    } else if (reason === "replaced") {
+      f.db.put("runs", {
+        ...f.db.run(run.id),
+        attempt: "replacement",
+        activity: undefined,
+      });
+      f.db.put("attempts", { ...attempt, id: "replacement" });
+      f.restart();
+      assert.deepEqual(notices(), []);
+    } else {
+      writeFileSync(
+        file + ".progress",
+        JSON.stringify({ at: start + 11_000, text: "Read" }),
+      );
+    }
+    tick(11000);
+    assert.deepEqual(notices(), []);
+    assert.throws(
+      () => f.dispatcher.action("/v1/inbox/" + item.id + "/read", {}),
+      /unknown inbox/,
+    );
+    f.restart();
+    tick(40000);
+    assert.deepEqual(notices(), []);
+    assert.equal(f.requests.length, 0);
+    const r = f.db.run(run.id);
+    if (reason === "completed") assert.equal(r.status, "completed");
+    if (reason === "lost") assert.equal(r.status, "uncertain");
+    if (reason === "cancelled") assert.equal(r.cancel, true);
+  });
+}
+
+test("a late worker result after loss is applied once and never reopens a quiet-step review", (t) => {
+  const { f, run, emit, tick, file, attempt, notices } = watch(t, 10000);
+  emit("tool.started");
+  tick(0);
+  tick(10000);
+  assert.equal(notices().length, 1);
+  const a = f.db.get<typeof attempt>("attempts", attempt.id);
+  f.db.put("attempts", { ...a, birth: "lost" });
+  tick(12000);
+  assert.equal(f.db.run(run.id).status, "uncertain");
+  writeFileSync(file + ".done", JSON.stringify({ result: "Late result" }));
+  f.restart();
+  tick(14000);
+  tick(60000);
+  assert.deepEqual(notices(), []);
+  assert.equal(f.db.run(run.id).status, "completed");
+  assert.equal(
+    f.db.snapshot().entries.filter((e) => e.text === "Late result").length,
+    1,
+  );
+});
+
+test("a result beyond one read batch at the deadline prevents a false alarm", (t) => {
+  const { emit, tick, notices, f, file } = watch(t, 10000);
+  emit("tool.started");
+  tick(0);
+  const lines = Array.from({ length: 1100 }, (_, i) =>
+    JSON.stringify({ v: 1, seq: i + 2, kind: "request.started", at: start }),
+  );
+  lines.push(
+    JSON.stringify({
+      v: 1,
+      seq: 1102,
+      kind: "tool.ended",
+      operation: "first",
+      tool: "bash",
+      at: start + 10000,
+      outcome: "succeeded",
+    }),
+  );
+  const text = lines.join("\n") + "\n";
+  assert(Buffer.byteLength(text) > 65536);
+  appendFileSync(file + ".activity", text);
+  tick(10000);
+  assert.deepEqual(notices(), []);
+  assert.equal(f.db.snapshot().runs[0].activity?.completed, 1);
+});
+
+test("a foreign attempt, a silent model and incomplete overflow evidence cannot trigger a tool warning", (t) => {
+  const { f, attempt, tick, emit, file, notices } = watch(t, 10000);
+  tick(12000);
+  assert.deepEqual(notices(), []);
+  f.db.put("attempts", { ...attempt, run: "other" });
+  emit("tool.started");
+  tick(22000);
+  assert.deepEqual(notices(), []);
+  f.db.put("attempts", attempt);
+  appendFileSync(
+    file + ".activity",
+    JSON.stringify({ v: 1, seq: 2, kind: "overflow", at: start + 22000 }) +
+      "\n",
+  );
+  tick(32000);
+  assert.deepEqual(notices(), []);
+  assert(f.db.snapshot().runs[0].activity?.gap);
+});
+
+test("the launch captures the configured interval for the architect attempt", async (t) => {
+  const f = await setup({
+    architect: { adapter: "claude", idleTimeout: "42s" },
+    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+  });
+  t.after(f.close);
+  await f.follow("sample");
+  const done = await f.until((s) => s.runs[0]?.status === "completed");
+  const db = new DatabaseSync(join(f.dir, "state", "state.sqlite"), {
+    readOnly: true,
+  });
+  try {
+    const row = db
+      .prepare("SELECT body FROM attempts WHERE id=?")
+      .get(done.runs[0].attempt)!;
+    assert.equal(JSON.parse(String(row.body)).architectIdleMs, 42000);
+    assert.equal(done.runs[0].supervision, undefined);
+    assert.equal(done.runs[0].architectIdleMs, undefined);
+  } finally {
+    db.close();
+  }
+});

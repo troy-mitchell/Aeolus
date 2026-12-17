@@ -34,6 +34,7 @@ import type * as Sessions from "../modules/sessions/index.ts";
 import type * as Recovery from "../modules/recovery/index.ts";
 import { activityView, track } from "../modules/supervision/activity.ts";
 import { Supervisor, request } from "../modules/supervision/index.ts";
+import { architectIdle } from "../contracts/supervision.ts";
 import { summary, type AttemptActivity } from "../contracts/activity.ts";
 
 type Attempt = {
@@ -58,6 +59,7 @@ type Attempt = {
   usage?: unknown;
   commandIds?: string[];
   activity?: AttemptActivity;
+  architectIdleMs?: number;
 };
 type Receipt = {
   subjectId?: string;
@@ -106,7 +108,7 @@ export class Dispatcher {
   private sessions: typeof Sessions;
   private recovery: typeof Recovery;
   readonly architects: string[];
-  // Owns inactivity checks for delegated children.
+  // Owns quiet step notices and delegated inactivity checks.
   readonly supervisor: Supervisor;
 
   db: Store;
@@ -260,7 +262,7 @@ export class Dispatcher {
       r.cancel = true;
       if (r.executorRoute) this.routing?.cancel(r.id);
       if (r.status === "running") {
-        if (r.parent) this.supervisor.settle(r);
+        this.supervisor.settle(r);
         this.db.put("runs", r);
         this.db.event("run.cancelling", r.id);
       } else this.end(r, "cancelled", "Cancelled");
@@ -570,6 +572,9 @@ export class Dispatcher {
       id: attempt,
       run: r.id,
       started: Date.now(),
+      architectIdleMs: r.parent
+        ? undefined
+        : architectIdle(this.cfg.architect.idleTimeout),
       executor: r.executor,
       executorTarget: r.executorTarget,
       executorDecision: r.executorDecision,
@@ -651,6 +656,7 @@ export class Dispatcher {
       r.activityAt = a.started;
       r.issue = undefined;
       r.status = "running";
+      if (!r.parent && r.attempt) this.supervisor.settle(r);
       r.attempt = a.id;
       r.session = s.session;
       r.progress = undefined;
@@ -778,13 +784,21 @@ export class Dispatcher {
         this.db.event("run.progress", r.id);
       }
       {
+        // At an architect deadline drain the bounded file before claiming a
+        // notice. A matching result may still be waiting beyond a batch.
+        const now = Date.now();
+        const deadline =
+          !r.parent &&
+          !a.activity?.review &&
+          now - (a.activity?.lastActivityAt ?? a.started) >=
+            (a.architectIdleMs ?? architectIdle());
         const update = track(
           path + ".activity",
           a.activity,
           a.started,
-          Date.now(),
+          now,
           !!out || lost,
-          beforeCheck,
+          beforeCheck || deadline,
         );
         if (update) {
           a.activity = update.activity;
@@ -808,6 +822,7 @@ export class Dispatcher {
         this.db.put("attempts", a);
         this.db.put("runs", r);
       }
+      if (!r.parent) this.supervisor.architect(r, a, !!out || lost);
       if (r.parent && (lost || out)) this.supervisor.settle(r);
       if (lost) {
         settlePacket(this.db, r, a, "unknown");

@@ -51,6 +51,7 @@ Antigravity accepts stdio entries only.
 | --- | --- | --- |
 | `architect.adapter` | `claude` | Registered adapter for a new subject |
 | `architect.enabled` | `claude`, `codex`, plus `agy` when selected as the default | Ordered IDs for usage checks and eligible architects, including the default |
+| `architect.idleTimeout` | `10m` | Time without activity during an open [architect step](16-architect-turns.md#a-quiet-step) before an inbox review. Accepts `10s` through `7d`. |
 | `architect.autoHandoff` | `false` | Allow [quota and priority transfers](06-execution-policy.md#quota-handoff) |
 | `architect.priorities` | `medium` | Map enabled IDs to `high`, `medium` or `low` |
 | `architect.efforts` | Omitted | Map enabled IDs to [native reasoning levels](../guide/configuration.md#architect-reasoning-effort) for project turns |
