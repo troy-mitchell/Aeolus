@@ -5,6 +5,7 @@ import type {
   RoutedAssignment,
 } from "../contracts/executor.ts";
 import type { Form } from "../contracts/question.ts";
+import type { RunActivity } from "../contracts/activity.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -150,6 +151,8 @@ export type Run = {
   result?: string;
   progress?: string;
   activityAt?: number;
+  // Display summary of the current attempt's executor activity.
+  activity?: RunActivity;
   usage?: unknown;
   cancel?: boolean;
   question?: string;

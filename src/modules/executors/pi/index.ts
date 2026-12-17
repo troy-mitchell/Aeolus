@@ -47,6 +47,7 @@ export const pi: ExecutorModule = {
   id: "pi",
   resumable: true,
   workProfile: true,
+  activity: true,
   validateModel,
   observe: observation,
   probe(alias, home, target, timeout, signal) {
@@ -70,7 +71,7 @@ export const pi: ExecutorModule = {
       return "unconfigured";
     }
   },
-  launch(_options, run, home, work, observationFile) {
+  launch(_options, run, home, work, observationFile, activityFile) {
     const dir = directory(home, run.executor!);
     const selected = model(dir, run.executorTarget);
     const sessions = join(dir, "sessions");
@@ -105,6 +106,13 @@ export const pi: ExecutorModule = {
       args.push("--thinking", effort, "--aeolus-effort", effort);
     if (run.executorTarget && observationFile)
       args.push("--aeolus-observation", observationFile);
+    if (activityFile)
+      args.push(
+        "--extension",
+        fileURLToPath(new URL("./activity.ts", import.meta.url)),
+        "--aeolus-activity",
+        activityFile,
+      );
     if (work) args.push(...projectArgs(work));
     const launch = work?.mcp
       ? withServers(args, dir, sessions, work.mcp)

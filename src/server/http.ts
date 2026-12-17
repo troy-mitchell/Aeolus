@@ -49,6 +49,10 @@ export function api(d: Dispatcher) {
           });
         if (/^\/v1\/runs\/[\w-]+$/.test(url))
           return json(db.run(url.split("/")[3]));
+        if (/^\/v1\/runs\/[\w-]+\/activity$/.test(url)) {
+          const view = d.activity(url.split("/")[3]);
+          return view ? json(view) : json({ error: "not found" }, 404);
+        }
         if (url === "/v1/health") return json(health);
         if (url === "/v1/events/stream") {
           let seq = Number(req.headers["last-event-id"] ?? 0);

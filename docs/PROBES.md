@@ -294,6 +294,15 @@ seconds crosses the former 900-second limit. It makes no model calls and
 takes the requested time. Keep it out of CI. It prints the child and
 parent outcome, architect call count and executor starts.
 
+### Executor activity
+
+`node probes/executor-activity.ts` launches the installed `pi` through the
+adapter's fixed and routed command lines against a loopback provider. The
+first request stalls past Pi's HTTP idle timeout, the retry asks for one
+`bash` call and the last request finishes. It checks that the activity file
+records the timeout, the retry, the tool and the recovery with the session
+ID and no gap. It makes no model calls and needs no login.
+
 ## Console provider evaluation
 
 Run `node probes/console-providers.ts` to reproduce the

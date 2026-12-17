@@ -77,6 +77,7 @@ function files({ subject, runs, attempts }: Cleanup, remove: boolean) {
   if (directory(workers)) {
     for (const id of attempts)
       for (const ext of [
+        "activity",
         "cancel",
         "delegate",
         "done",

@@ -30,6 +30,8 @@ import { append, base, read, reconcile } from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
 import type * as Sessions from "../modules/sessions/index.ts";
 import type * as Recovery from "../modules/recovery/index.ts";
+import { activityView, track } from "../modules/supervision/activity.ts";
+import { summary, type AttemptActivity } from "../contracts/activity.ts";
 
 type Attempt = {
   id: string;
@@ -52,6 +54,7 @@ type Attempt = {
   finished?: number;
   usage?: unknown;
   commandIds?: string[];
+  activity?: AttemptActivity;
 };
 type Receipt = {
   subjectId?: string;
@@ -453,6 +456,7 @@ export class Dispatcher {
       home,
       work,
       r.executorTarget ? base({ ...r, attempt }) + ".service" : undefined,
+      adapter?.activity ? base({ ...r, attempt }) + ".activity" : undefined,
     );
     const instructions = r.parent
       ? undefined
@@ -550,6 +554,7 @@ export class Dispatcher {
       r.attempt = a.id;
       r.session = s.session;
       r.progress = undefined;
+      r.activity = undefined;
       if (r.review && r.child) {
         const child = this.db.run(r.child);
         child.reviewStartedAt = a.started;
@@ -569,6 +574,10 @@ export class Dispatcher {
       this.db.event("run.started", r.id);
     });
     return { a, spec };
+  }
+  // Display tail of a delegated child's current attempt, if visible.
+  activity(id: string) {
+    return activityView(this.db, id);
   }
   observe(r: Run) {
     const current = this.db.run(r.id);
@@ -631,6 +640,26 @@ export class Dispatcher {
         r.activityAt = progress.at ?? Date.now();
         this.db.put("runs", r);
         this.db.event("run.progress", r.id);
+      }
+      if (r.parent) {
+        const update = track(
+          path + ".activity",
+          a.activity,
+          a.started,
+          Date.now(),
+          !!out || lost,
+        );
+        if (update) {
+          a.activity = update.activity;
+          r.activity = summary(update.activity);
+          r.activityAt = Math.max(
+            r.activityAt ?? 0,
+            update.activity.lastActivityAt ?? 0,
+          );
+          this.db.put("attempts", a);
+          this.db.put("runs", r);
+          this.db.event("run.activity", r.id);
+        }
       }
       if (lost) {
         settlePacket(this.db, r, a, "unknown");

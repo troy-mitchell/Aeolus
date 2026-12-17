@@ -53,6 +53,8 @@ export interface ExecutorModule {
   id: string;
   resumable: boolean;
   workProfile?: boolean;
+  // The adapter writes the attempt's activity file itself.
+  activity?: boolean;
   validateModel?(id: string, effort?: string): void;
   validate(options: ExecutorConfig): void;
   fingerprint?(alias: string, home: string, target?: ExecutorTarget): string;
@@ -70,5 +72,6 @@ export interface ExecutorModule {
     home: string,
     work?: WorkProfile,
     observationFile?: string,
+    activityFile?: string,
   ): Launch;
 }
