@@ -99,6 +99,14 @@ refused the database both before and after queue promotion. The original
 rows and database bytes were unchanged. Use a matching terminal and
 daemon to see the new controls.
 
+[Turn history](terminal.md#read-project-history) adds a first-start
+timestamp and an index of attempts with activity at the existing schema
+revision. Old records stay intact. On a disposable database, an earlier
+schema 7 writer preserved the timestamp and an explicit architect limit
+during an unrelated edit. Its activity write updated the index. Two
+subsequent restarts kept the same history boundary. An older terminal
+can omit the labels.
+
 The development version keeps schema 7 for individual reminder visibility.
 Older clients can show an ignored decision as pending. The original
 question or confirmation still needs its own response. After reconnecting

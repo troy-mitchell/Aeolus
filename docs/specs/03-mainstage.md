@@ -173,6 +173,14 @@ A changed address, new ambiguity or failed handoff rolls the dispatch
 back. Other open questions stay available. An addressed answer to the
 original question still requires the directory alone.
 
+A validated dispatch can reach a project that is waiting for an answer,
+including when a result arrives during routing. Check the current parent
+after reconciling any ready result. Return a `status` exchange linked to
+the project and run. Show a redacted question excerpt, `Space n` and
+`answer QUESTION_ID TEXT` with the stored address. Keep ignored reminders
+muted. Leave the question open and create no project input or rejection.
+This status conveys no authority to answer.
+
 The literal commands `answer QUESTION_ID TEXT` and `cancel RUN_ID` remain
 available. The [inbox](12-session-management.md) also accepts addressed
 answers. A natural language proposal previews the original reply and its

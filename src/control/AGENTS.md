@@ -9,6 +9,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 - Check run ownership even on executor attempts without an architect generation. Never signal or consume someone else's attempt.
 - Keep approved interruption separate from cancellation. Drain the process group before releasing the writer claim. Fingerprint a reviewed checkout at the worker receipt and verify it again before continuation.
 - Keep submitted, acknowledged and uncertain delivery distinct. Never synthesize acknowledgement on disconnect.
+- Reconcile a ready result before admitting a console dispatch. Return a waiting project to the router without appending input or changing notification settings.
 - Consume a pending answer once. Show its stable identity while queued and retain the text on rejection.
 - Bind explicit send modes to the active project attempt. Keep native interrupts separate from process signals. Serialize socket writes and never replay a write on recovery.
 - Promote one held turn atomically at parent settlement. Keep held text out of work packets and visibly reject the backlog on cancellation.

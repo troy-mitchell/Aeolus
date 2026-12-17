@@ -1,8 +1,6 @@
 # Architect turns
 
-Activity, quiet-step reviews, clocks, client labels and send modes are
-available. The questions and history cases specify the remaining work. The
-[terminal guide](../guide/terminal.md) lists the controls available in a
+The [terminal guide](../guide/terminal.md) lists the controls available in a
 given build. See the [adapter probe](../PROBES.md#native-cli-compatibility)
 and [regression tests](../../tests/architect-turns.test.ts).
 
@@ -43,8 +41,8 @@ Retire the review on progress, completion, cancellation or replacement.
 When several tools overlap, track the latest open step. A new observation
 retires the notice and restarts the quiet interval. Keep each step's
 warning marker until it ends. A restart, read or dismissal never duplicates
-the notice. The daemon
-makes no inspection, retry, cancellation or routing decision for the user.
+the notice. The daemon leaves inspection, retry, cancellation and routing
+to the user.
 
 ## Delivery while running
 
@@ -87,16 +85,22 @@ message. Retain the text and show delivery failures.
 ## Questions and history
 
 A console dispatch to a project waiting for an answer explains the wait,
-quotes a bounded question and offers `Space n` and
+quotes up to 160 characters of the redacted question and offers `Space n` and
 `answer <questionId> <text>`. Leave the question open and create no input.
-A routing proposal cannot answer on behalf of the user.
+Preserve any ignored reminder. Reconcile a completed worker before this
+check. A routing proposal cannot answer on behalf of the user.
 
 Group each run with the entries of its turn and the children linked by
 parent ID. Collapse finished turns by default. In expanded history only
 the newest turn belongs at the bottom. Preserve navigation and full text.
 
-Use the persisted version boundary and structured evidence to identify
-runs started before the upgrade that lack activity and supervision.
-Label them `Recorded by an earlier version`. A historical timeout issue
-without a recorded explicit limit also explains that the former 15-minute
-limit no longer applies. Never infer either fact from transcript text.
+On the first successful start with turn history, record the time in the
+[ownership transaction](01-runtime-and-control.md). Label a run
+`Recorded by an earlier version` only if its positive start timestamp
+precedes this boundary and it lacks structured activity on the run and
+all attempts as well as supervision on the run. `activityAt` alone is a
+timestamp. An equal or missing start time gets no label.
+
+For a labeled run with `issue: "timeout"` and no recorded explicit hard
+limit, explain that the 15-minute limit no longer applies. Never infer
+the cause from a message, elapsed time or current settings.

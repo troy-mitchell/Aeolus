@@ -44,7 +44,7 @@ type Result = {
   subjectId?: string;
   runId?: string;
   inputId?: string;
-  delivery?: "sending" | "held" | "rejected";
+  delivery?: "sending" | "held" | "rejected" | "waiting";
 };
 type Action = (path: string, body: Record<string, unknown>) => Result;
 
@@ -478,6 +478,32 @@ export class MainStage {
             throw Error("The replacement was not dispatched.");
           checkReplacement(db, x, plan.replaces, plan.cwd);
           withdraw(db, plan.replaces.source);
+        }
+        if (result.delivery === "waiting") {
+          const r = db.run(result.runId!);
+          if (
+            plan.kind !== "dispatch" ||
+            r.subject !== plan.subject ||
+            r.parent ||
+            r.status !== "waiting"
+          )
+            throw Error("Question changed");
+          const question = excerpt(r.question ?? "", 160)
+            .replace(/[\s\p{Cc}\p{Cf}]+/gu, " ")
+            .replaceAll("`", "'")
+            .trim();
+          const command = "answer " + (r.questionId ?? r.id) + " <text>";
+          return this.save(x, {
+            kind: "status",
+            subject: r.subject,
+            run: r.id,
+            answer:
+              "This project is waiting for your answer." +
+              (question ? "\n\n`" + question + "`" : "") +
+              "\n\nOpen Space n (g for ignored reminders) or type `" +
+              command +
+              "`.",
+          });
         }
         x.inputId = result.inputId;
         plan.run = result.runId ?? plan.run;

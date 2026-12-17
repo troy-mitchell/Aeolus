@@ -245,6 +245,13 @@ Activity and delivery receipts stay out of the inbox.
 
 ## Answer a question
 
+If you ask the console to continue a project that needs an answer, it
+shows **This project is waiting for your answer** with a short excerpt
+and a command containing the question ID. The project has received no
+new input. Review the full question in `Space n` and answer it there, or
+replace `<text>` in the displayed command with your reply. For an ignored
+reminder, press `g` in the inbox.
+
 Open a question from `Space n` or press Enter on its transcript message.
 For a plain architect question, type in its subject draft. In a question
 dialog, use `i` for text when available. A console reply keeps the original
@@ -347,6 +354,19 @@ hosts, arguments, output or prompt text.
 Use `Space f` to inspect recent tools and their outcomes. Open the subject
 reader and press Enter for longer history. A missing result leaves a gap.
 Each new reply keeps the client that wrote it, including in the console.
+
+## Read project history
+
+A turn includes your request, follow-ups, replies and any delegated
+jobs. Finished turns start collapsed. Focus the subject reader with
+Ctrl+K and press Enter to see each run and its jobs under that turn's
+messages. An earlier failure stays above the next request. The bottom
+card belongs to the newest turn. Press Enter again to collapse details.
+
+**Recorded by an earlier version** marks older runs without structured
+activity or supervision. A historical timeout with no recorded limit
+also explains that the 15-minute limit no longer applies. An explicit
+`timeoutMs` still stops a new attempt at the configured limit.
 
 ## Inspect a delegated task
 

@@ -44,6 +44,19 @@ or open question, required behavior and verification in the owning suite.
 
 ## Project work
 
+An ordinary console message can meet a waiting project after routing
+has already started. Reconcile a published result before appending input.
+Preserve the original question and require a user decision. Check
+[waiting dispatch](../../tests/architect-turns.test.ts) and
+[reply confirmation](../../tests/console-questions.test.ts).
+
+A late child report can make a previous failure look current. Group by
+the stored parent link, preserve reader addresses and test copying after
+an earlier turn grows. Use the first successful startup boundary across
+restarts. Check [structured evidence](../../tests/architect-turns.test.ts),
+[reader selection](../../tui/src/tests.rs) and the
+[built terminal](../../tui/tests/terminal.py).
+
 A tool result can be past the ordinary read budget at the exact warning
 deadline. Drain bounded evidence before notifying. Verify the absence of
 a stale notice and repeated claims with the

@@ -588,7 +588,7 @@ fn ops_summary(completed: u64, failed: u64, open: u64) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 // Compact evolving card for one delegated child in the normal conversation view.
-fn card(lines: &mut Lines, app: &App, r: &Value, width: usize) {
+fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) {
     let now = now_ms();
     let label = executor_label(r);
     let (phase, color) = card_phase(r);
@@ -599,6 +599,15 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize) {
         format!("  {label} · {phase}")
     };
     lines.push(Line::from(header.fg(color)));
+    history_label(lines, r, None);
+    if collapsed
+        && matches!(
+            r["status"].as_str(),
+            Some("completed" | "failed" | "cancelled")
+        )
+    {
+        return;
+    }
 
     let elapsed_text = elapsed_ms(r).map(span_precise);
     match r["status"].as_str() {
@@ -895,263 +904,379 @@ pub(crate) fn activity_detail_lines(
     }
 }
 
-pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, Starts) {
-    let mut starts = vec![];
-    let mut lines = vec![];
-    let inputs = items(&app.data["inputs"])
-        .iter()
-        .filter(|v| v["subject"] == id);
-    let all: HashMap<_, _> = inputs
-        .clone()
-        .filter_map(|i| Some((i["id"].as_str()?, i)))
-        .collect();
-    let mut pending = all.clone();
-    let subject_runs: Vec<(usize, &Value)> = items(&app.data["runs"])
+pub(crate) fn history_label(lines: &mut Lines, r: &Value, panel_width: Option<u16>) {
+    if r["earlierVersion"] != true {
+        return;
+    }
+    // The reader wraps logical lines itself. The activity panel clips
+    // them, so fit each notice inside its own columns before painting.
+    let mut note = |text: &str| {
+        if let Some(width) = panel_width {
+            let available = usize::from(width.saturating_sub(2));
+            for row in crate::markdown::wrap_plain_limited(text, available, usize::MAX) {
+                lines.push(Line::from(format!("  {row}").fg(MUTED)));
+            }
+        } else {
+            lines.push(Line::from(format!("  {text}").fg(MUTED)));
+        }
+    };
+    note("Recorded by an earlier version");
+    if r["issue"] == "timeout"
+        && r["timeoutMs"].is_null()
+        && r["hardLimitMs"].is_null()
+        && r["supervision"]["hardLimitMs"].is_null()
+    {
+        note("The 15-minute limit no longer applies.");
+    }
+}
+
+fn run_details(lines: &mut Lines, app: &App, r: &Value) {
+    let role = if let Some(parent) = r["parent"].as_str() {
+        let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
+            (Some(alias), _) => format!("Executor {alias}"),
+            (_, route) if route.is_object() => format!(
+                "Route {} · {}",
+                route["route"].as_str().unwrap_or("?"),
+                route["model"].as_str().unwrap_or("?")
+            ),
+            _ => "Executor ?".into(),
+        };
+        format!(
+            "  ↳ {owner} · {} · parent {:.8}",
+            r["category"].as_str().unwrap_or("?"),
+            parent
+        )
+    } else {
+        architect_label(app, r)
+    };
+    let usage = if r["usage"].is_null() {
+        "unknown".into()
+    } else {
+        r["usage"].to_string()
+    };
+    lines.push(Line::from(
+        format!(
+            " {role} · {} · Time {} · Usage {usage}",
+            state(r),
+            elapsed(r)
+        )
+        .fg(MUTED),
+    ));
+    history_label(lines, r, None);
+    if let Some(platform) = r["executorTarget"]["platform"].as_str() {
+        let target = &r["executorTarget"];
+        let decision = &r["executorDecision"];
+        let model = target["model"].as_str().unwrap_or("?");
+        let native = target["modelId"].as_str().unwrap_or("?");
+        let reason = if decision["emergency"] == true {
+            "emergency allowance"
+        } else {
+            decision["reason"].as_str().unwrap_or("bound session")
+        };
+        let trial = if decision["trial"] == true {
+            " · recovery trial"
+        } else {
+            ""
+        };
+        lines.push(Line::from(
+            format!("   {platform} · {model} → {native} · {reason}{trial}").fg(CURSOR),
+        ));
+        if decision["selected"] == true {
+            let note = decision["explanation"]
+                .as_str()
+                .map(|s| format!(" · {s}"))
+                .unwrap_or_default();
+            lines.push(Line::from(format!("   Local selector{note}").fg(MUTED)));
+        }
+    }
+    if r["status"] == "waiting_quota" {
+        let check = r["quotaWait"]["checkAt"]
+            .as_u64()
+            .map(|at| {
+                let seconds = at.saturating_sub(now_ms()).div_ceil(1000);
+                if r["quotaWait"]["selector"] == "paused" {
+                    format!("Next selection in {seconds}s")
+                } else {
+                    format!("Next quota check in {seconds}s")
+                }
+            })
+            .unwrap_or_else(|| {
+                if r["quotaWait"]["selector"] == "pending" {
+                    "Waiting for local selector".into()
+                } else if r["parent"].is_string() {
+                    "Waiting for executor availability".into()
+                } else {
+                    "Waiting for fresh quota evidence".into()
+                }
+            });
+        lines.push(Line::from(format!("   {check} · X to cancel").fg(WARN)));
+    }
+    if let Some(check) = supervision(r, true) {
+        lines.push(Line::from(format!("   {check}").fg(MUTED)));
+    }
+    if let Some(step) = current_step(r, now_ms()) {
+        lines.push(Line::from(format!("   {step}").fg(FG)));
+    }
+    activity_detail_lines(lines, app, r, 12, "   ");
+    if r["reviewStartedAt"].is_number() {
+        lines.push(Line::from("   Architect review started".fg(MUTED)));
+    }
+    if r["parent"].is_string()
+        && matches!(r["status"].as_str(), Some("failed" | "uncertain"))
+        && let Some(reason) = r["result"].as_str()
+    {
+        lines.push(Line::from(
+            format!(
+                "   {}",
+                truncate(reason.lines().next().unwrap_or_default(), 160)
+            )
+            .fg(DANGER),
+        ));
+    }
+    for blocker in items(&r["blockedBy"]) {
+        if let Some(owner) = items(&app.data["runs"])
+            .iter()
+            .find(|other| other["id"] == *blocker)
+        {
+            let subject = owner["subject"].as_str().unwrap_or_default();
+            let cwd = items(&app.data["subjects"])
+                .iter()
+                .find(|s| s["id"] == subject)
+                .and_then(|s| s["cwd"].as_str())
+                .unwrap_or_default();
+            lines.push(Line::from(
+                format!(
+                    " Blocked by {} · {} · {} · {:.8}",
+                    app.title(subject),
+                    state(owner),
+                    cwd,
+                    blocker.as_str().unwrap_or_default()
+                )
+                .fg(WARN),
+            ));
+        }
+    }
+    if let Some(at) = r["activityAt"].as_u64()
+        && r["ended"].is_null()
+    {
+        lines.push(Line::from(
+            format!(" Last activity {}s ago", now_ms().saturating_sub(at) / 1000).fg(MUTED),
+        ));
+    }
+    if r["activity"]["current"].is_null()
+        && let Some(p) = r["progress"].as_str()
+    {
+        lines.push(Line::from(format!(" {}", sanitize(p)).fg(FG)));
+    }
+}
+
+fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
+    lines.push(Line::from(
+        format!(
+            " ▸ {} · {} · {} · Enter to expand",
+            architect_label(app, r),
+            state(r),
+            elapsed(r)
+        )
+        .fg(card_phase(r).1),
+    ));
+    history_label(lines, r, None);
+    if let Some(step) = current_step(r, now_ms()) {
+        lines.push(Line::from(format!("   {step}").fg(FG)));
+    }
+    if r["activity"]["gap"] == true {
+        lines.push(Line::from("   Activity incomplete · gap recorded".fg(WARN)));
+    }
+    if !app.online && r["status"] == "running" {
+        lines.push(Line::from("   Offline · activity may be stale".fg(DANGER)));
+    }
+}
+
+#[derive(Default)]
+struct Turn {
+    parent: Option<usize>,
+    children: Vec<usize>,
+    entries: Vec<(usize, Option<usize>)>,
+    inputs: Vec<usize>,
+}
+
+// Keep snapshot indices as reader addresses. A child, a correction or a
+// late answer can arrive long after the request that owns it.
+fn turns(app: &App, id: &str, inputs: &[&Value]) -> Vec<Turn> {
+    let runs = items(&app.data["runs"])
         .iter()
         .enumerate()
-        .filter(|(_, r)| r["subject"] == id)
-        .collect();
-    let child_runs: HashMap<&str, (usize, &Value)> = subject_runs
+        .filter(|(_, r)| r["subject"] == id);
+    let mut turns = vec![Turn::default()];
+    let mut owners = HashMap::new();
+    for (i, r) in runs.clone().filter(|(_, r)| !r["parent"].is_string()) {
+        if let Some(run) = r["id"].as_str() {
+            owners.insert(run, turns.len());
+        }
+        turns.push(Turn {
+            parent: Some(i),
+            ..Turn::default()
+        });
+    }
+    // Detached fragments of older history have no parent in this view.
+    // Keep them with the preamble, outside the latest turn.
+    for (i, r) in runs.filter(|(_, r)| r["parent"].is_string()) {
+        let order = r["parent"]
+            .as_str()
+            .and_then(|p| owners.get(p))
+            .copied()
+            .unwrap_or(0);
+        turns[order].children.push(i);
+        if let Some(child) = r["id"].as_str() {
+            owners.insert(child, order);
+        }
+    }
+    let indices: HashMap<_, _> = inputs
         .iter()
-        .filter_map(|&(idx, r)| {
-            r["parent"]
-                .is_string()
-                .then_some(r["id"].as_str()?)
-                .map(|id| (id, (idx, r)))
-        })
+        .enumerate()
+        .filter_map(|(i, input)| Some((input["id"].as_str()?, i)))
         .collect();
-    let mut cards_rendered: HashSet<&str> = HashSet::new();
+    let mut position = 0;
+    let mut linked = HashSet::new();
     for (index, e) in items(&app.data["entries"])
         .iter()
         .enumerate()
         .filter(|(_, e)| e["subject"] == id)
     {
-        if e["kind"] == "status"
-            && e["role"] == "Not delivered"
-            && let Some(i) = e["inputId"].as_str().and_then(|id| all.get(id))
-            && i["mode"] == "queue"
-        {
-            pending.remove(i["id"].as_str().unwrap_or_default());
-            starts.push((lines.len(), Message::Entry(index)));
-            entry(&mut lines, e, width);
-            continue;
-        }
-        if matches!(e["role"].as_str(), Some("Not delivered" | "Needs review"))
-            && e["inputId"].as_str().is_some_and(|id| all.contains_key(id))
-        {
-            continue;
-        }
-        // Collapse only by daemon-assigned typed provenance, never by label or text.
-        if !details && matches!(e["kind"].as_str(), Some("assignment" | "job_result")) {
-            if let Some(run_id) = e["run"].as_str()
-                && let Some(&(child_idx, child)) = child_runs.get(run_id)
-            {
-                if cards_rendered.insert(run_id) {
-                    starts.push((lines.len(), Message::Card(child_idx)));
-                    card(&mut lines, app, child, width);
+        let input = e["inputId"]
+            .as_str()
+            .and_then(|key| indices.get(key))
+            .copied();
+        let mut receipt = None;
+        if let Some(i) = input {
+            if e["role"] == "You" {
+                if linked.insert(i) {
+                    receipt = Some(i);
                 }
+            } else if e["kind"] == "status"
+                && e["role"] == "Not delivered"
+                && inputs[i]["mode"] == "queue"
+            {
+                // A cancelled held turn has just one permanent entry.
+                linked.insert(i);
+            } else if matches!(e["role"].as_str(), Some("Not delivered" | "Needs review")) {
+                // Other errors are already part of the input receipt.
+                continue;
+            }
+        }
+        let order = e["run"]
+            .as_str()
+            .or_else(|| input.and_then(|i| inputs[i]["run"].as_str()))
+            .and_then(|k| owners.get(k))
+            .copied()
+            .unwrap_or(position);
+        turns[order].entries.push((index, receipt));
+        position = position.max(order);
+    }
+    for (index, i) in inputs.iter().enumerate() {
+        if i["id"].is_string() && !linked.contains(&index) {
+            let order = i["run"]
+                .as_str()
+                .and_then(|k| owners.get(k))
+                .copied()
+                .unwrap_or(position);
+            turns[order].inputs.push(index);
+        }
+    }
+    turns
+}
+
+pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, Starts) {
+    let mut starts = vec![];
+    let mut lines = vec![];
+    let inputs: Vec<_> = items(&app.data["inputs"])
+        .iter()
+        .filter(|v| v["subject"] == id)
+        .collect();
+    let entries = items(&app.data["entries"]);
+    let runs = items(&app.data["runs"]);
+    let turns = turns(app, id, &inputs);
+    for (position, turn) in turns.iter().enumerate() {
+        let latest = position + 1 == turns.len();
+        let children: HashMap<_, _> = turn
+            .children
+            .iter()
+            .filter_map(|&i| Some((runs[i]["id"].as_str()?, i)))
+            .collect();
+        let mut rendered = HashSet::new();
+        for &(index, receipt) in &turn.entries {
+            let e = &entries[index];
+            // Collapse only typed assignments and reports. Never infer a
+            // child from the message's author or its contents.
+            if !details && matches!(e["kind"].as_str(), Some("assignment" | "job_result")) {
+                if let Some(&i) = e["run"].as_str().and_then(|key| children.get(key)) {
+                    if latest && rendered.insert(i) {
+                        starts.push((lines.len(), Message::Card(i)));
+                        card(&mut lines, app, &runs[i], width, false);
+                    }
+                    continue;
+                }
+                starts.push((lines.len(), Message::Entry(index)));
+                lines.push(Line::from("  Delegated job · Enter for details".fg(MUTED)));
+                lines.push(Line::default());
                 continue;
             }
             starts.push((lines.len(), Message::Entry(index)));
-            lines.push(Line::from("  Delegated job · Enter for details".fg(MUTED)));
-            lines.push(Line::default());
-            continue;
+            if let Some(i) = receipt {
+                input_message(&mut lines, inputs[i]);
+            } else {
+                entry(&mut lines, e, width);
+            }
         }
-        starts.push((lines.len(), Message::Entry(index)));
-        if e["role"] == "You"
-            && let Some(i) = e["inputId"].as_str().and_then(|id| pending.remove(id))
-        {
-            message(
-                &mut lines,
-                &format!("You · {}", receipt(i)),
-                i["text"].as_str().unwrap_or(""),
-                ACCENT,
-            );
+        for &index in &turn.inputs {
+            starts.push((lines.len(), Message::Input(index)));
+            input_message(&mut lines, inputs[index]);
+        }
+        if details {
+            for index in turn.parent.into_iter().chain(turn.children.iter().copied()) {
+                starts.push((lines.len(), Message::Run(index)));
+                run_details(&mut lines, app, &runs[index]);
+            }
         } else {
-            entry(&mut lines, e, width);
-        }
-    }
-    for (index, i) in inputs
-        .enumerate()
-        .filter(|(_, i)| pending.contains_key(i["id"].as_str().unwrap_or("")))
-    {
-        starts.push((lines.len(), Message::Input(index)));
-        message(
-            &mut lines,
-            &format!("You · {}", receipt(i)),
-            i["text"].as_str().unwrap_or(""),
-            ACCENT,
-        );
-    }
-    if details {
-        for &(index, r) in &subject_runs {
-            starts.push((lines.len(), Message::Run(index)));
-            let role = if let Some(parent) = r["parent"].as_str() {
-                let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
-                    (Some(alias), _) => format!("Executor {alias}"),
-                    (_, route) if route.is_object() => format!(
-                        "Route {} · {}",
-                        route["route"].as_str().unwrap_or("?"),
-                        route["model"].as_str().unwrap_or("?")
-                    ),
-                    _ => "Executor ?".into(),
-                };
-                format!(
-                    "  ↳ {owner} · {} · parent {:.8}",
-                    r["category"].as_str().unwrap_or("?"),
-                    parent
-                )
-            } else {
-                architect_label(app, r)
-            };
-            let usage = if r["usage"].is_null() {
-                "unknown".into()
-            } else {
-                r["usage"].to_string()
-            };
-            lines.push(Line::from(
-                format!(
-                    " {role} · {} · Time {} · Usage {usage}",
-                    state(r),
-                    elapsed(r)
-                )
-                .fg(MUTED),
-            ));
-            if let Some(platform) = r["executorTarget"]["platform"].as_str() {
-                let target = &r["executorTarget"];
-                let decision = &r["executorDecision"];
-                let model = target["model"].as_str().unwrap_or("?");
-                let native = target["modelId"].as_str().unwrap_or("?");
-                let reason = if decision["emergency"] == true {
-                    "emergency allowance"
-                } else {
-                    decision["reason"].as_str().unwrap_or("bound session")
-                };
-                let trial = if decision["trial"] == true {
-                    " · recovery trial"
-                } else {
-                    ""
-                };
-                lines.push(Line::from(
-                    format!("   {platform} · {model} → {native} · {reason}{trial}").fg(CURSOR),
-                ));
-                if decision["selected"] == true {
-                    let note = decision["explanation"]
-                        .as_str()
-                        .map(|s| format!(" · {s}"))
-                        .unwrap_or_default();
-                    lines.push(Line::from(format!("   Local selector{note}").fg(MUTED)));
-                }
-            }
-            if r["status"] == "waiting_quota" {
-                let check = r["quotaWait"]["checkAt"]
-                    .as_u64()
-                    .map(|at| {
-                        let seconds = at.saturating_sub(now_ms()).div_ceil(1000);
-                        if r["quotaWait"]["selector"] == "paused" {
-                            format!("Next selection in {seconds}s")
-                        } else {
-                            format!("Next quota check in {seconds}s")
-                        }
-                    })
-                    .unwrap_or_else(|| {
-                        if r["quotaWait"]["selector"] == "pending" {
-                            "Waiting for local selector".into()
-                        } else if r["parent"].is_string() {
-                            "Waiting for executor availability".into()
-                        } else {
-                            "Waiting for fresh quota evidence".into()
-                        }
-                    });
-                lines.push(Line::from(format!("   {check} · X to cancel").fg(WARN)));
-            }
-            if let Some(check) = supervision(r, true) {
-                lines.push(Line::from(format!("   {check}").fg(MUTED)));
-            }
-            if let Some(step) = current_step(r, now_ms()) {
-                lines.push(Line::from(format!("   {step}").fg(FG)));
-            }
-            activity_detail_lines(&mut lines, app, r, 12, "   ");
-            if r["reviewStartedAt"].is_number() {
-                lines.push(Line::from("   Architect review started".fg(MUTED)));
-            }
-            if r["parent"].is_string()
-                && matches!(r["status"].as_str(), Some("failed" | "uncertain"))
-                && let Some(reason) = r["result"].as_str()
-            {
-                lines.push(Line::from(
-                    format!(
-                        "   {}",
-                        truncate(reason.lines().next().unwrap_or_default(), 160)
-                    )
-                    .fg(DANGER),
-                ));
-            }
-            for blocker in items(&r["blockedBy"]) {
-                if let Some(owner) = items(&app.data["runs"])
-                    .iter()
-                    .find(|other| other["id"] == *blocker)
+            for &index in &turn.children {
+                // An older snapshot can omit typed delegation entries.
+                // Only the active child represents the current delegation.
+                let child = &runs[index];
+                if !rendered.contains(&index)
+                    && (!latest
+                        || child["earlierVersion"] == true
+                        || turn.parent.is_some_and(|p| {
+                            child["id"].is_string() && runs[p]["child"] == child["id"]
+                        }))
                 {
-                    let subject = owner["subject"].as_str().unwrap_or_default();
-                    let cwd = items(&app.data["subjects"])
-                        .iter()
-                        .find(|s| s["id"] == subject)
-                        .and_then(|s| s["cwd"].as_str())
-                        .unwrap_or_default();
-                    lines.push(Line::from(
-                        format!(
-                            " Blocked by {} · {} · {} · {:.8}",
-                            app.title(subject),
-                            state(owner),
-                            cwd,
-                            blocker.as_str().unwrap_or_default()
-                        )
-                        .fg(WARN),
-                    ));
+                    starts.push((lines.len(), Message::Card(index)));
+                    card(&mut lines, app, &runs[index], width, !latest);
                 }
             }
-            if let Some(at) = r["activityAt"].as_u64()
-                && r["ended"].is_null()
-            {
-                lines.push(Line::from(
-                    format!(" Last activity {}s ago", now_ms().saturating_sub(at) / 1000).fg(MUTED),
+            if let Some(index) = turn.parent {
+                starts.push((
+                    lines.len(),
+                    if latest {
+                        Message::Summary
+                    } else {
+                        Message::Run(index)
+                    },
                 ));
+                turn_summary(&mut lines, app, &runs[index]);
             }
-            if r["activity"]["current"].is_null()
-                && let Some(p) = r["progress"].as_str()
-            {
-                lines.push(Line::from(format!(" {}", sanitize(p)).fg(FG)));
-            }
-        }
-    } else if let Some(r) = app.active(id).or_else(|| {
-        subject_runs
-            .iter()
-            .rev()
-            .map(|(_, r)| *r)
-            .find(|r| r["parent"].is_null())
-    }) {
-        starts.push((lines.len(), Message::Summary));
-        lines.push(Line::from(
-            format!(
-                " ▸ {} · {} · {} · Enter to expand",
-                architect_label(app, r),
-                state(r),
-                elapsed(r)
-            )
-            .fg(WARN),
-        ));
-        if let Some(step) = current_step(r, now_ms()) {
-            lines.push(Line::from(format!("   {step}").fg(FG)));
-        }
-        if r["activity"]["gap"] == true {
-            lines.push(Line::from("   Activity incomplete · gap recorded".fg(WARN)));
-        }
-        if !app.online && r["status"] == "running" {
-            lines.push(Line::from("   Offline · activity may be stale".fg(DANGER)));
         }
     }
     if app.active(id).is_some_and(|r| r["status"] == "uncertain") {
         lines.push(Line::from(" Needs review · Space r to inspect".fg(WARN)));
     }
     (lines, starts)
+}
+
+fn input_message(lines: &mut Lines, input: &Value) {
+    message(
+        lines,
+        &format!("You · {}", receipt(input)),
+        input["text"].as_str().unwrap_or(""),
+        ACCENT,
+    );
 }

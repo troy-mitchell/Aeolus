@@ -20,6 +20,7 @@ the project's final result.
 - A lookup may focus an already managed conversation. Recheck the link at commit. Keep the lookup out of project input and require a choice when multiple sessions match.
 - Preserve a pending selection across turns. Keep discovery questions in the console. Resolve client closure and project intent independently. Recheck the client before sending saved work or an exact, unique excerpt of the current request. Never forward the closure report or infer approval from a keyword.
 - Route corrections about project results to the matching subject, including after completion. Keep status queries read-only and omit report bodies.
+- When dispatch encounters a waiting project, show a bounded question excerpt and its reply address. Keep the question and mute state intact. Test a result that reaches the dispatcher during routing.
 - Bind approvals to a pending user decision. A model can propose the recipient of a reply but cannot supply the user's message, approve deletion or cancel a run.
 - Bind console follow-ups to their original question even after other turns complete. Keep internal decision payloads out of inference.
 - Retain full reports in the ledger. Pass bounded conclusions, direct replies and relevant references to inference.
@@ -30,7 +31,7 @@ the project's final result.
 
 ## Verification
 
-Run `node --test tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts`.
+Run `node --test tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts tests/architect-turns.test.ts`.
 Exercise reversed completion, a gap during compaction, a late report,
 ambiguous follow-ups, repeated lookups, work in the same turn as a closure
 report, adjacent path text and a restart. Inspect the next model input and

@@ -67,7 +67,7 @@ type Receipt = {
   inputId?: string;
   itemId?: string;
   throughSeq?: number;
-  delivery?: "sending" | "held" | "rejected";
+  delivery?: "sending" | "held" | "rejected" | "waiting";
 };
 
 function settlePacket(
@@ -266,6 +266,10 @@ export class Dispatcher {
           throw Error(
             "Project turn changed. Review the current turn before sending.",
           );
+        // The console may discover a question only when the result above
+        // settles. Let it explain the wait before creating any input.
+        if (notify && active?.status === "waiting")
+          return { subjectId: key, runId: active.id, delivery: "waiting" };
         if (active)
           return append(this.db, active, text, notify, this.catalog, mode);
       }
@@ -689,6 +693,7 @@ export class Dispatcher {
       r.activity = undefined;
       if (!r.parent) {
         r.architect = s.adapter;
+        r.timeoutMs = spec.timeoutMs;
         r.interruptAttempt =
           client.capabilities.interrupt && client.capabilities.liveAppend
             ? a.id

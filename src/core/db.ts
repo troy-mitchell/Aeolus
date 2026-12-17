@@ -191,11 +191,13 @@ export type Run = {
     | "uncertain";
   attempt?: string;
   started?: number;
+  // Explicit limit for the latest architect attempt, in milliseconds.
+  timeoutMs?: number;
   ended?: number;
   result?: string;
   progress?: string;
   activityAt?: number;
-  // Display summary of the current attempt's executor activity.
+  // Display summary of the current attempt's activity.
   activity?: RunActivity;
   usage?: unknown;
   cancel?: boolean;
@@ -261,12 +263,13 @@ export const earlierRoles: ReadonlyMap<string, string> = new Map([
 ]);
 export class Store {
   db = new DatabaseSync(join(home, "state.sqlite"));
+  private readonly turnHistoryStart: number;
   constructor() {
     try {
       this.db.exec("PRAGMA busy_timeout=3000");
       this.checkVersion();
       this.db.exec("PRAGMA journal_mode=WAL");
-      this.tx(() => {
+      this.turnHistoryStart = this.tx(() => {
         const version = this.checkVersion();
         this.db.exec(`
  CREATE TABLE IF NOT EXISTS inputs(id TEXT PRIMARY KEY, body TEXT NOT NULL);
@@ -315,6 +318,24 @@ export class Store {
           this.db
             .exec(`CREATE TABLE IF NOT EXISTS executor_state(id TEXT PRIMARY KEY, body TEXT NOT NULL);
         PRAGMA user_version=7;`);
+        // Keep the first successful start across restarts and older writes.
+        // A later attempt can replace the run summary. Index earlier evidence
+        // without fetching private attempt bodies on each snapshot.
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS turn_history(
+            id INTEGER PRIMARY KEY CHECK(id=1), first_start INTEGER NOT NULL);
+          CREATE INDEX IF NOT EXISTS attempt_activity ON attempts(json_extract(body,'$.run'))
+            WHERE json_type(body,'$.activity')='object';`);
+        this.db
+          .prepare(
+            "INSERT INTO turn_history VALUES(1,?) ON CONFLICT(id) DO NOTHING",
+          )
+          .run(Date.now());
+        return Number(
+          this.db
+            .prepare("SELECT first_start FROM turn_history WHERE id=1")
+            .get()!.first_start,
+        );
       });
     } catch (error) {
       this.db.close();
@@ -560,6 +581,9 @@ export class Store {
       runs.filter((r) => r.parent).map((r) => [r.id, r]),
     );
     const assigned = new Set<string>();
+    const recorded = this.db.prepare(
+      "SELECT 1 FROM attempts WHERE json_extract(body,'$.run')=? AND json_type(body,'$.activity')='object' LIMIT 1",
+    );
     const inputs = this.all<NativeInput>("inputs").filter(
       (i) => !detached.has(i.subject),
     );
@@ -634,6 +658,16 @@ export class Store {
           // Coordination handles and continuation proofs stay in the store.
           const run = {
             ...fields,
+            earlierVersion:
+              fields.started !== undefined &&
+              Number.isSafeInteger(fields.started) &&
+              fields.started > 0 &&
+              fields.started < this.turnHistoryStart &&
+              !fields.activity &&
+              !supervision &&
+              !recorded.get(fields.id)
+                ? true
+                : undefined,
             canInterrupt:
               interruptAttempt &&
               fields.attempt === interruptAttempt &&

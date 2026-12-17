@@ -73,6 +73,11 @@ Choices refer to the original stored labels. The inbox endpoint requires
 ID. Declining an ordinary console question closes it. Cancelling a run
 uses the run control endpoint. A model cannot submit a decision.
 
+A console proposal that would send ordinary input to a waiting project
+produces a [status exchange](03-mainstage.md) with the current reply
+address. It creates no `inputId`. Direct subject input still follows the
+normal delivery checks.
+
 A [report of client closure](12-session-management.md#discover-and-adopt)
 arrives as a new console exchange. The daemon rechecks the selected
 session before claiming the pending request. A successful claim retires
@@ -162,6 +167,13 @@ owner. An uncertain writer retains its reservation until reconciled.
 attempt start, tool progress, sampled executor output, or result. Repeated
 tool names can advance it. Silence alone cannot prove a process has stopped.
 Older records may lack this field.
+
+The snapshot may set `earlierVersion: true` on a run with a positive
+`started` timestamp before the [first start](01-runtime-and-control.md)
+and no structured activity or supervision. Any recorded attempt activity
+excludes the run. This display hint does not change stored run state.
+An explicit architect hard limit appears as `timeoutMs` in milliseconds.
+For a supervised child use `supervision.hardLimitMs`.
 
 An architect or delegated child reporting [activity](15-execution-supervision.md#activity-evidence)
 also carries `activity`. It contains the current operation with its tool,
