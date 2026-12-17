@@ -1,6 +1,7 @@
 # Architect turns
 
-The acceptance cases below specify the target behavior. The
+Activity, clocks and client labels are available. The other acceptance
+cases specify the target behavior. The
 [terminal guide](../guide/terminal.md) lists the controls available in a
 given build. See the [adapter probe](../PROBES.md#native-cli-compatibility)
 and [regression tests](../../tests/architect-turns.test.ts).

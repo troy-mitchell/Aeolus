@@ -100,9 +100,13 @@ export function finish(
     : status === "failed" || status === "cancelled" || status === "uncertain"
       ? "status"
       : undefined;
+  const architect =
+    !r.parent && !source && (status === "completed" || status === "waiting")
+      ? (r.architect ?? db.subject(r.subject).adapter)
+      : undefined;
   const key = db.entry(
     r.subject,
-    { role, kind },
+    { role, kind, architect },
     message,
     r.id,
     undefined,
@@ -112,7 +116,7 @@ export function finish(
   if (r.notify)
     db.entry(
       "main",
-      { role: db.subject(r.subject).title, kind },
+      { role: db.subject(r.subject).title, kind, architect },
       message,
       r.id,
       undefined,

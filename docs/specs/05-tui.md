@@ -39,6 +39,13 @@ run details with the next check when known. Press `X` in NORMAL mode to
 cancel the run. Use [Usage](../guide/cli.md#inspect-architect-quota) for
 individual availability.
 
+The latest turn card identifies the client and run, for example
+`Architect-Codex abcdef01`. Replies and their console mirrors retain the
+producing adapter. Use the current binding for an older card without it.
+The step clock advances locally from the latest open tool's start time
+and disappears on its matching end. Request bounded architect history on
+demand from the selected activity row or an expanded turn.
+
 Delegated assignments and child reports carry typed provenance from the
 daemon and collapse into one evolving compact card per child in the normal
 subject transcript. The card shows executor/platform/model, phase, current

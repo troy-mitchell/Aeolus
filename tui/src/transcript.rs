@@ -132,20 +132,22 @@ fn entry(lines: &mut Lines, e: &Value, width: usize) {
         message(lines, role, e["text"].as_str().unwrap_or_default(), color);
         return;
     }
-    if matches!(
-        role,
-        "You"
-            | "Error"
-            | "Needs review"
-            | "Not delivered"
-            | "Delegated task"
-            | "Aeolus"
-            | "Supervision"
-            | "Rotation failed"
-            | "Quota"
-            | "Delegation"
-            | "Architect handoff"
-    ) {
+    if e["architect"].is_null()
+        && matches!(
+            role,
+            "You"
+                | "Error"
+                | "Needs review"
+                | "Not delivered"
+                | "Delegated task"
+                | "Aeolus"
+                | "Supervision"
+                | "Rotation failed"
+                | "Quota"
+                | "Delegation"
+                | "Architect handoff"
+        )
+    {
         message(
             lines,
             role,
@@ -160,6 +162,16 @@ fn entry(lines: &mut Lines, e: &Value, width: usize) {
         );
         return;
     }
+    let role = if let Some(adapter) = e["architect"].as_str() {
+        let author = architect_name(adapter);
+        if e["subject"] == "main" {
+            format!("{} · {author}", sanitize(role))
+        } else {
+            author
+        }
+    } else {
+        role.to_owned()
+    };
     lines.push(Line::from(format!(" {role}").fg(OK)));
     lines.extend(
         crate::markdown::logical(
@@ -431,6 +443,69 @@ pub fn elapsed(r: &Value) -> String {
         .map(|ms| format!("{}s", ms / 1000))
         .unwrap_or_else(|| "unknown".into())
 }
+fn architect_name(adapter: &str) -> String {
+    let name = truncate(adapter, 48);
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) => format!("Architect-{}{}", c.to_uppercase(), chars.as_str()),
+        None => "Architect".into(),
+    }
+}
+
+pub(crate) fn architect_label(app: &App, r: &Value) -> String {
+    let adapter = r["architect"]
+        .as_str()
+        .or_else(|| {
+            items(&app.data["subjects"])
+                .iter()
+                .find(|s| s["id"] == r["subject"])
+                .and_then(|s| s["adapter"].as_str())
+        })
+        .unwrap_or_default();
+    format!(
+        "{} {:.8}",
+        architect_name(adapter),
+        r["id"].as_str().unwrap_or_default()
+    )
+}
+
+// Advance from the individual operation start, independently of progress
+// updates and of the elapsed time of the whole run.
+pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
+    if r["status"] != "running" {
+        return None;
+    }
+    let current = &r["activity"]["current"];
+    let label = sanitize(current["label"].as_str()?);
+    let name = match current["tool"].as_str() {
+        Some("bash") => "Bash",
+        Some("read") => "Read",
+        Some("edit") => "Edit",
+        Some("write") => "Write",
+        Some("grep") => "Grep",
+        Some("find") => "Find",
+        Some("ls") => "Ls",
+        _ => "Tool",
+    };
+    let age = current["at"]
+        .as_u64()
+        .map(|at| format!(" · running {}", span_precise(now.saturating_sub(at))))
+        .unwrap_or_default();
+    let extra = r["activity"]["operations"]
+        .as_u64()
+        .filter(|&n| n > 1)
+        .map(|n| format!(" (+{} open)", n - 1))
+        .unwrap_or_default();
+    let detail = if r["parent"].is_null()
+        && (label == "Running command" || label == "Running tool" || label == name)
+    {
+        String::new()
+    } else {
+        format!(" · {label}")
+    };
+    Some(format!("{name}{age}{detail}{extra}"))
+}
+
 pub(crate) fn executor_label(r: &Value) -> String {
     let mut parts = Vec::new();
     let base = match (r["executor"].as_str(), &r["executorRoute"]) {
@@ -512,21 +587,8 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize) {
     let elapsed_text = elapsed_ms(r).map(span_precise);
     match r["status"].as_str() {
         Some("running") => {
-            if let Some(op_label) = r["activity"]["current"]["label"].as_str() {
-                let age = r["activity"]["current"]["at"]
-                    .as_u64()
-                    .map(|at| span_precise(now.saturating_sub(at)));
-                let extra = r["activity"]["operations"]
-                    .as_u64()
-                    .filter(|&n| n > 1)
-                    .map(|n| format!(" (+{} open)", n - 1))
-                    .unwrap_or_default();
-                let op = sanitize(op_label);
-                let text = match age {
-                    Some(age) => format!("  {op}{extra} · {age}"),
-                    None => format!("  {op}{extra}"),
-                };
-                lines.push(Line::from(text.fg(FG)));
+            if let Some(step) = current_step(r, now) {
+                lines.push(Line::from(format!("  {step}").fg(FG)));
             } else if let Some(reason) = r["supervision"]["reason"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
@@ -914,7 +976,7 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                     parent
                 )
             } else {
-                format!("Architect {:.8}", r["id"].as_str().unwrap_or_default())
+                architect_label(app, r)
             };
             let usage = if r["usage"].is_null() {
                 "unknown".into()
@@ -980,9 +1042,10 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
             if let Some(check) = supervision(r, true) {
                 lines.push(Line::from(format!("   {check}").fg(MUTED)));
             }
-            if r["parent"].is_string() {
-                activity_detail_lines(&mut lines, app, r, 12, "   ");
+            if let Some(step) = current_step(r, now_ms()) {
+                lines.push(Line::from(format!("   {step}").fg(FG)));
             }
+            activity_detail_lines(&mut lines, app, r, 12, "   ");
             if r["reviewStartedAt"].is_number() {
                 lines.push(Line::from("   Architect review started".fg(MUTED)));
             }
@@ -1028,8 +1091,10 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                     format!(" Last activity {}s ago", now_ms().saturating_sub(at) / 1000).fg(MUTED),
                 ));
             }
-            if let Some(p) = r["progress"].as_str() {
-                lines.push(Line::from(format!(" {p}").fg(FG)));
+            if r["activity"]["current"].is_null()
+                && let Some(p) = r["progress"].as_str()
+            {
+                lines.push(Line::from(format!(" {}", sanitize(p)).fg(FG)));
             }
         }
     } else if let Some(r) = app.active(id).or_else(|| {
@@ -1041,8 +1106,23 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
     }) {
         starts.push((lines.len(), Message::Summary));
         lines.push(Line::from(
-            format!(" ▸ {} · {} · Enter to expand", state(r), elapsed(r)).fg(WARN),
+            format!(
+                " ▸ {} · {} · {} · Enter to expand",
+                architect_label(app, r),
+                state(r),
+                elapsed(r)
+            )
+            .fg(WARN),
         ));
+        if let Some(step) = current_step(r, now_ms()) {
+            lines.push(Line::from(format!("   {step}").fg(FG)));
+        }
+        if r["activity"]["gap"] == true {
+            lines.push(Line::from("   Activity incomplete · gap recorded".fg(WARN)));
+        }
+        if !app.online && r["status"] == "running" {
+            lines.push(Line::from("   Offline · activity may be stale".fg(DANGER)));
+        }
     }
     if app.active(id).is_some_and(|r| r["status"] == "uncertain") {
         lines.push(Line::from(" Needs review · Space r to inspect".fg(WARN)));

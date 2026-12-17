@@ -3266,7 +3266,6 @@ fn a_partially_clipped_reply_does_not_suppress_a_complete_following_one() {
 }
 
 #[test]
-#[ignore = "TODO show architect names and current step time"]
 fn architect_step_has_a_name_a_clock_and_a_safe_summary() {
     let mut a = app(json!({
         "subjects":[{"id":"s","title":"Sample","adapter":"claude"}],
@@ -3309,4 +3308,86 @@ fn older_child_stays_above_the_next_request() {
         "{text}"
     );
     assert!(first.contains("Recordedbyanearlierversion"), "{text}");
+}
+
+#[test]
+fn subject_and_console_keep_the_client_that_produced_a_reply() {
+    for (id, name) in [("codex", "Codex"), ("claude", "Claude"), ("agy", "Agy")] {
+        let mut a = app(json!({
+         "subjects":[{"id":"s","title":"Library","adapter":"new-client"}],
+         "runs":[{"id":"abcdef01234","subject":"s","architect":id,"status":"completed"}],
+         "entries":[
+             {"subject":"s","run":"abcdef01234","role":"Architect","architect":id,"text":"First result"},
+             {"subject":"main","run":"abcdef01234","role":"Library","architect":id,"text":"First result"},
+             {"subject":"s","role":"Architect","kind":"status","text":"Legacy label"}
+         ]
+        }));
+        let client = format!("Architect-{name}");
+        for width in [58, 120] {
+            let main = screen(&a, width);
+            assert!(main.contains(&format!("Library·{client}")), "{main}");
+        }
+        a.open("s".into());
+        let text = screen(&a, 120);
+        assert_eq!(text.matches(&client).count(), 3, "{text}");
+        assert!(
+            text.contains(&format!("{client}abcdef01")) && !text.contains("Architect-New"),
+            "{text}"
+        );
+        assert!(text.contains("Legacylabel"), "{text}");
+    }
+}
+
+#[test]
+fn step_time_uses_the_open_tool_and_is_cleared_when_it_finishes() {
+    use crate::transcript::current_step;
+    for parent in [json!(null), json!("job")] {
+        let mut r = json!({"parent":parent,"status":"running","started":1,"activityAt":900_000,
+       "activity":{"current":{"tool":"bash","at":500_000,"label":"git fetch …"},"operations":2}});
+        assert_eq!(
+            current_step(&r, 932_000).unwrap(),
+            "Bash · running 7m 12s · git fetch … (+1 open)"
+        );
+        assert!(current_step(&r, 933_000).unwrap().contains("7m 13s"));
+        assert!(current_step(&r, 490_000).unwrap().contains("0s"));
+        r["status"] = json!("completed");
+        assert!(current_step(&r, 934_000).is_none());
+        r["status"] = json!("running");
+        r["activity"]["current"] = Value::Null;
+        assert!(current_step(&r, 935_000).is_none());
+    }
+}
+
+#[test]
+fn architect_details_follow_the_attempt_at_narrow_and_wide_sizes() {
+    let mut a = app(json!({
+        "throughSeq":21,
+        "subjects":[{"id":"s","title":"Sample","adapter":"codex"}],
+        "runs":[{"id":"job","subject":"s","status":"running","attempt":"first","activity":{
+            "current":{"tool":"bash","label":"git fetch …","at":crate::transcript::now_ms()-432_000},
+            "operations":1
+        }}]
+    }));
+    a.open("s".into());
+    for width in [54, 128] {
+        let text = screen(&a, width);
+        assert!(
+            text.contains("running7m") && text.contains("gitfetch"),
+            "{text}"
+        );
+    }
+    a.feed = true;
+    assert_eq!(a.poll_activity(), vec![("job".into(), 21)]);
+    a.receive_activity("job".into(),21,Ok(json!({"run":"job","attempt":"first","tail":[{"kind":"tool.ended","label":"cargo test","outcome":"succeeded"}]})));
+    a.draft_mut().details = true;
+    for width in [64, 148] {
+        let text = screen(&a, width);
+        assert!(text.contains("cargotest"), "{text}");
+    }
+    let mut next = a.data.clone();
+    next["runs"][0]["attempt"] = json!("second");
+    next["throughSeq"] = json!(22);
+    a.update_snapshot(next);
+    assert!(a.activity.is_empty());
+    assert_eq!(a.poll_activity(), vec![("job".into(), 22)]);
 }

@@ -88,6 +88,10 @@ that a tool is broken.
 
 ### Channel
 
+An architect worker translates native tool events into the same private
+channel. It hashes operation IDs and reduces command labels to a closed
+vocabulary before writing. These summaries are display data only.
+
 An executor module that supports activity declares `activity: true`. The
 dispatcher passes a private attempt file, `workers/<attempt>.activity`,
 to its launch. The existing `observed` flag keeps its meaning: provider
@@ -120,14 +124,18 @@ is visible in both launch variants. No descriptor is inherited.
 | --- | --- |
 | `v` | `1` |
 | `seq` | Positive safe integer, strictly increasing per attempt |
-| `at` | Unix milliseconds from the extension clock. Clamped to the attempt start and the daemon observation time. |
-| `kind` | `session.started`, `request.started`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `overflow` |
-| `operation` | Native tool call ID, at most 128 characters, required for tool records |
+| `at` | Unix milliseconds from the writer clock. Clamped to the attempt start and the daemon observation time. |
+| `kind` | `session.started`, `request.started`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `overflow` |
+| `operation` | Tool call ID or its digest, at most 128 characters, required for tool records |
 | `tool` | Built-in tool name or `tool` for other tools. Accepted input matches `[A-Za-z0-9_.:-]` up to 64 characters |
-| `label` | Optional. Ignored for display: the daemon derives a fixed label from the tool name. Must not contain `/`. |
+| `label` | Optional on starts. The daemon derives fixed labels and accepts only [recognized shell summaries](16-architect-turns.md#activity-and-time) after revalidation. |
 | `outcome` | `succeeded` or `failed` for `tool.ended` |
 | `error` | `timeout`, `aborted`, `provider` or `other` for `request.failed` |
 | `session` | Native session ID for `session.started` |
+
+An unconfirmed end closes the corresponding timer and records a gap
+without counting a successful or failed operation. Retain unmatched starts
+at settlement for review. A terminal run has no live timer.
 
 The daemon reads complete lines from its saved byte offset during the
 existing observation tick and applies each record once. It rejects unknown

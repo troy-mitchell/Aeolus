@@ -11,12 +11,13 @@ behavior in [Claude](claude/AGENTS.md), [Codex](codex/AGENTS.md) and
 - Scope instructions and MCP registration to the current attempt. Leave user instruction files intact.
 - Use native live input when supported. Distinguish a written frame from accepted input.
 - Keep history discovery on demand and scoped to one project. Report observed activity during discovery. Recheck the selected native identity and activity before applying a user decision.
+- Pair native tool events by ID on the current session or turn. Send only validated tool names and [safe command summaries](../../../docs/specs/16-architect-turns.md#activity-and-time) to the activity writer. Keep display summaries out of work records.
 - Normalize usage, failures and terminal evidence. Never execute arbitrary JSON in a reply.
 - Review README permissions when launch flags change.
 
 ## Verification
 
-Run `node --test tests/native.test.ts tests/modules.test.ts tests/daemon.test.ts`.
+Run `node --test tests/native.test.ts tests/modules.test.ts tests/daemon.test.ts tests/architect-activity.test.ts`.
 Verify replacement registration, session continuity, malformed frames,
 rejected follow-ups and cancellation during streaming.
 

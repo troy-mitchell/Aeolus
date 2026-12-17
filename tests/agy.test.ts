@@ -195,6 +195,15 @@ test("Agy configures a private ACP session, selects the model and accepts only i
       .map((e) => e.type === "observation" && e.event.outcome),
     ["started", "succeeded"],
   );
+  assert.deepEqual(
+    events
+      .filter((e) => e.type === "activity")
+      .map((e) => [e.event.kind, e.event.tool]),
+    [
+      ["tool.started", "edit"],
+      ["tool.ended", "edit"],
+    ],
+  );
   assert(!events.some((e) => e.type === "quota"));
   assert(!JSON.stringify(events).includes("sensitive"));
 });

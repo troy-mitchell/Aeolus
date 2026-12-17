@@ -1,6 +1,6 @@
 # Execution supervision
 
-Turn executor activity into bounded, validated evidence for the dispatcher.
+Turn architect and executor activity into bounded, validated evidence for the dispatcher.
 The [contract](../../../docs/specs/15-execution-supervision.md) defines the
 records, clocks and limits.
 
@@ -13,8 +13,9 @@ records, clocks and limits.
 - Keep reads bounded per tick. Persist only the summary and a short tail.
   Keep raw activity out of transcripts, work records and model input.
   Only the bounded inspection packet can include safe activity summaries.
-- Executors write their own attempt file. The dispatcher owns persistence.
-  Workers never open the database.
+- The architect worker or an executor extension owns its attempt file.
+  Both use the bounded writer. Only recognized operations survive command
+  summarization. The dispatcher owns persistence. Workers never open the database.
 - Keep deadline rules in the pure schedule with an explicit clock. Store
   absolute times and never recompute them from boot.
 - Claim an inspection for the exact attempt, progress sequence and check
@@ -31,7 +32,7 @@ records, clocks and limits.
 
 ## Verification
 
-Run `node --test tests/activity.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts tests/inspection.test.ts`
+Run `node --test tests/activity.test.ts tests/architect-activity.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts tests/inspection.test.ts`
 and the dispatcher cases in `tests/execution-reliability.test.ts`. Run
 `node probes/long-execution.ts` to confirm a healthy job outlives the
 former 15-minute limit in real time. For the native extension run

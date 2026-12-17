@@ -10,6 +10,7 @@ processes. inputs.ts tracks delivery to a specific attempt.
 - Keep approved interruption separate from cancellation. Drain the process group before releasing the writer claim. Fingerprint a reviewed checkout at the worker receipt and verify it again before continuation.
 - Keep submitted, acknowledged and uncertain delivery distinct. Never synthesize acknowledgement on disconnect.
 - Consume a pending answer once. Preserve it when validation fails before dispatch.
+- Keep activity and continuity evidence separate. Coalesce activity writes during a turn and drain the final records before settlement.
 - Publish worker evidence before relying on daemon observation. Coordinate changes with recovery and sessions.
 
 ## Verification

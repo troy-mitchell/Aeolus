@@ -4,8 +4,8 @@ use crate::{
     shell::App,
     theme::*,
     transcript::{
-        activity_detail_lines, elapsed, executor_label, now_ms, retry_line, sanitize, span_precise,
-        state, supervision,
+        activity_detail_lines, architect_label, current_step, elapsed, executor_label, now_ms,
+        retry_line, state, supervision,
     },
 };
 use ratatui::{prelude::*, widgets::Paragraph};
@@ -56,18 +56,21 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
             line = line.bg(SELECT)
         }
         lines.push(line);
+        lines.push(Line::from(
+            format!("  {}", architect_label(app, r)).fg(MUTED),
+        ));
+        if let Some(step) = current_step(r, now) {
+            lines.push(Line::from(format!("  {step}").fg(FG)));
+        }
+        if i == cursor && r["activity"].is_object() {
+            activity_detail_lines(&mut lines, app, r, 6, "  ");
+        }
         if let Some(c) = latest_child {
             lines.push(Line::from(
                 format!("  ↳ {} · {}", executor_label(c), elapsed(c)).fg(MUTED),
             ));
-            if c["status"] == "running"
-                && let Some(op) = c["activity"]["current"]["label"].as_str()
-            {
-                let age = c["activity"]["current"]["at"]
-                    .as_u64()
-                    .map(|at| format!(" · {}", span_precise(now.saturating_sub(at))))
-                    .unwrap_or_default();
-                lines.push(Line::from(format!("  {}{age}", sanitize(op)).fg(FG)));
+            if let Some(step) = current_step(c, now) {
+                lines.push(Line::from(format!("  {step}").fg(FG)));
             }
             if let Some(check) = supervision(c, false) {
                 lines.push(Line::from(format!("  {check}").fg(MUTED)));
@@ -86,6 +89,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         let detail = ["question", "result", "progress", "text"]
             .iter()
             .filter(|k| **k != "question" || visible["status"] == "waiting")
+            .filter(|k| **k != "progress" || visible["activity"]["current"].is_null())
             .filter_map(|k| visible[*k].as_str())
             .find(|v| !v.trim().is_empty() && v.trim() != name.trim());
         if let Some(v) = detail {

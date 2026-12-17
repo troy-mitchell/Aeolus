@@ -11,7 +11,7 @@ import {
 } from "../src/modules/architects/index.ts";
 import { finish } from "../src/modules/sessions/index.ts";
 
-test.todo("a shell step reports activity without arguments or output", () => {
+test("a shell step reports activity without arguments or output", () => {
   const client = architect({
     adapter: "claude",
     session: crypto.randomUUID(),
@@ -56,7 +56,7 @@ test.todo("a shell step reports activity without arguments or output", () => {
         },
       }),
     );
-    const steps = events.filter((u) => String(u.type) === "activity");
+    const steps = events.filter((u) => u.type === "activity");
     assert.equal(steps.length, 2);
     assert.match(JSON.stringify(steps), /git fetch/);
     assert.doesNotMatch(JSON.stringify(events), /private|secret|hidden/);
