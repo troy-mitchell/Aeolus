@@ -1,10 +1,6 @@
 import type { Store } from "../../core/db.ts";
-import {
-  fresh,
-  type Accounts,
-  type Item,
-  type Observation,
-} from "./accounts.ts";
+import { fresh, type Accounts, type Observation } from "./accounts.ts";
+import type { MeasuredItem } from "../executor-accounts/items.ts";
 import type { Budget } from "./config.ts";
 import { readState, saveState } from "./state.ts";
 
@@ -66,7 +62,7 @@ function accountKey(rule: Metered) {
 function advance(
   rule: Metered,
   previous: Book | undefined,
-  item: Item,
+  item: MeasuredItem,
   at: number,
 ) {
   const today = day(at, rule.timezone);
@@ -216,7 +212,7 @@ export class Budgets {
     scheduled: boolean,
   ) {
     const item = q.items.find((i) => i.id === rule.item);
-    if (!item) return;
+    if (!item || item.unlimited || item.displayOnly) return;
     const key = accountKey(rule);
     const prior = readState<Book>(this.db, key);
     if (prior && (prior.at > q.checkedAt || prior.unit !== item.unit)) return;

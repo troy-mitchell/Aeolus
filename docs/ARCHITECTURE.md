@@ -136,7 +136,8 @@ a run can wait for quota without holding a workspace.
 | `tui/src`, `src/cli` | Interactive and command-line clients | [Terminal](specs/05-tui.md) |
 | `src/modules/delegation/policy.ts` | Assignment rules and instruction generation | [Execution policy](specs/06-execution-policy.md) |
 | `src/server`, `src/daemon.ts` | Local API and event stream | [Event delivery](specs/07-event-delivery.md) |
-| `src/modules/executor-routing` | Account observations, budget reservations and executor admission | [Executor routing](specs/14-executor-routing.md) |
+| `src/modules/executor-accounts` | Account readers and observation validation | [Executor accounts](guide/executor-routing.md) |
+| `src/modules/executor-routing` | Account cache, budget reservations and executor admission | [Executor routing](specs/14-executor-routing.md) |
 | `src/modules/executors` | Executor catalog, command adapter and Pi Coding Agent | [Delegation](guide/delegation.md) |
 | `src/modules/delegation/mcp.ts` | Per-attempt MCP tool | [Tool protocol](specs/04-module-system.md#delegation-tool) |
 | `src/modules/delegation/index.ts` | Child scheduling and parent review | [Orchestration](specs/08-orchestration.md) |
@@ -160,7 +161,14 @@ skills and MCP servers. Client-specific filtering removes personal tool
 registrations from new launches. It does not erase history, block explicit
 file reads or override managed policy. Repository hooks can execute code.
 
-Treat [executor account readers, selectors and health checks](guide/executor-routing.md)
+Built-in executor account readers receive only their configured credential.
+The Copilot reader passes it through a private pipe to a temporary SDK
+process. The New API reader sends its system token to two authenticated
+endpoints on the configured site. Provider responses and system tokens
+stay out of user prompts and the persistent cache. Only validated account
+measurements and timing information enter the cache.
+
+Treat [custom account readers, selectors and health checks](guide/executor-routing.md)
 as trusted local programs. They run with the daemon user's permissions.
 The daemon validates their replies and omits project text and credentials
 from the requests. Programs can still read local files and contact services.

@@ -7,9 +7,111 @@ Restart the daemon after changing account settings.
 
 ## Read an account
 
-Add one entry per account. A single script can report several subscription
-windows, balances and other counters. An account can stand alone for
-display. Put this example in `delegation.yaml`.
+Use one account per shared allowance, even across models. An account
+supplies observations for display and optional budgets. Adding one starts
+periodic checks when delegation is enabled. It does not switch executors
+or override the provider's spending settings.
+
+### Private credentials
+
+Built-in readers accept a credential name. Put the token alone on one line
+in `credentials/NAME.token` beside `config.json`, outside the project.
+For example, `credential: personal` resolves to
+`~/.config/aeolus/credentials/personal.token` with the default configuration.
+The daemon user must own both the directory (0700) and the regular file
+(0600 or 0400). Symlinks are rejected. Keep tokens out of YAML, command
+arguments and logs. Replacing a token invalidates its cached observation
+on the next check or restart. Use a new account ID for a different payer.
+
+### GitHub Copilot
+
+For [execution through Pi](delegation.md#use-pi-coding-agent), register a
+Pi alias such as `pi-copilot`. Sign into the private alias from a terminal.
+
+```sh
+agent="${AEOLUS_HOME:-$HOME/.local/state/aeolus}/executors/pi/pi-copilot"
+mkdir -p -m 700 "$agent"
+pi --agent-dir "$agent" auth login github-copilot
+pi --agent-dir "$agent" auth check --provider github-copilot --no-refresh
+pi --agent-dir "$agent" --list-models
+```
+
+For GitHub.com, press Enter at the GitHub Enterprise domain prompt. On
+a machine without a browser, append `--no-browser` to the login command.
+Open the verification URL printed by Pi on another device and enter the
+one-time code there.
+
+Set `defaultProvider` to `github-copilot` in that alias's `settings.json`.
+Map one or more supported model IDs under the platform. A fixed assignment
+also needs `defaultModel`. Pi owns its login and session history.
+
+For **account usage**, use a [supported GitHub token](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+for the same payer, such as a personal fine-grained token with Copilot
+Requests permission. The reader never extracts tokens from Pi. If you
+already authenticate Pi with a compatible API key, Pi can reference
+the same private file through its [credential command](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/providers.md#load-an-api-key-from-a-command).
+Do not overwrite an existing OAuth login.
+
+```yaml
+accounts:
+  coding:
+    provider: github-copilot
+    credential: personal
+    billing: ai-credits
+```
+
+Use `billing: ai-credits` for AI credits or `billing: premium-requests`
+for a request plan. The chosen value is also the budget item ID. Omit
+`billing` to keep the raw `premium` counter in provider units. Confirm the
+unit with the payer before setting a reservation. Overage permission adds
+no capacity to the included amount. Chat and completion windows are
+independent. An unlimited item is for display only.
+
+The optional Microsoft Copilot SDK ships with its native runtime on
+supported platforms. Only a configured reader starts a short-lived helper
+and calls [account.getQuota](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing).
+It creates no agent session and sends no prompt. Without the SDK,
+a usable token or a valid snapshot this account is unavailable. Other
+readers and Pi execution remain independent.
+
+### New API
+
+Use your site's [system access token](https://docs.newapi.pro/en/docs/api/management/auth)
+and numeric user ID for account queries. Keep the model API key in Pi's
+private execution profile. Only give a system token to a site you trust.
+It may grant more access than these read-only requests need.
+
+```yaml
+accounts:
+  platform:
+    provider: newapi
+    baseUrl: https://api.example.org
+    userId: 123
+    credential: platform
+```
+
+Use the site root, including a reverse proxy prefix when required. HTTPS
+is required except on loopback. Each refresh makes one public request to
+`/api/status` and authenticated requests to `/api/user/self` and
+`/api/subscription/self`. Redirects and partial results fail the entire
+refresh. Check the site's management API version if a lookup fails.
+
+The wallet item is `wallet`. Each active subscription has its own
+`subscription-ID` item, usage, limit, reset and expiration. For example,
+use `subscription-42` for subscription 42. Budgets select one item.
+Expired, unlimited or explicitly excluded funding sources cannot grant a
+metered start. Charging order remains a site setting. Aeolus never sums
+balances or switches the site's billing preference.
+
+Amounts use the site's display unit and exchange rate. Sites without a
+declared currency report native units. A missing required exchange rate
+fails the refresh. Review budgets before changing the site's unit. Use a
+new account ID when amounts change meaning.
+
+### Local command
+
+A single script can report several subscription windows, balances and
+other counters. Put this example in `delegation.yaml`.
 
 ```yaml
 accounts:
@@ -61,9 +163,15 @@ JSON
 ## Inspect usage
 
 Press `Space u` to see executor accounts below the architect cards. Each
-account has its own update time. Items show remaining amounts in their
-original units, with bars for known totals when space allows. Scroll with
-`j/k`, use `g/G` for the top or bottom, and press Esc to close.
+account has its own update time. A short timestamp such as `3m` means
+three minutes since the last successful check. Items show the remaining
+amount and, when available, the total, percentage left and amount used.
+A renewal (↻) resets the allowance. An expiration ends the subscription.
+`Unlimited` means there is no finite entitlement to reserve.
+`Display only` marks an item excluded by the site's billing rules.
+A budget shows its available amount, holds and recorded spending against
+the allowance. Scroll with `j/k`, use `g/G` for the top or bottom, and
+press Esc to close.
 
 Press `r` or run `./bin/aeolus quota` to refresh manually. The daemon shares concurrent
 lookups, reuses observations across restarts, and backs off after errors.
@@ -127,6 +235,73 @@ Only daily fixed and distributed rules allow emergency capacity.
 > These checks govern new starts. A native task can make several requests
 > and the provider may report usage late. Use provider-side controls for
 > a guaranteed billing limit.
+
+## Prefer a daily allowance
+
+The following standalone `delegation.yaml` uses a credit plan and an
+alternate provider. Register `pi-copilot` and `pi-endpoint` in
+[the executor catalog](delegation.md#use-pi-coding-agent). Configure the
+two private Pi profiles, replace the model IDs and supply credentials for
+the same payers that the executors use. Choose a reservation appropriate
+for the expected cost of one assignment.
+
+```yaml
+accounts:
+  copilot:
+    provider: github-copilot
+    credential: personal
+    billing: ai-credits
+  site:
+    provider: newapi
+    credential: platform
+    baseUrl: https://api.example.org
+    userId: 123
+
+budgets:
+  daily:
+    account: copilot
+    item: ai-credits
+    strategy: distribute
+    timezone: UTC
+    reservation: 2
+    emergency:
+      multiplier: 3
+
+platforms:
+  primary:
+    executor: pi-copilot
+    budget: daily
+    models:
+      code: COPILOT_MODEL_ID
+  secondary:
+    executor: pi-endpoint
+    account: site
+    models:
+      code: ENDPOINT_MODEL_ID
+
+routes:
+  development:
+    priority: [primary, secondary]
+    emergency:
+      when: secondary.unhealthy
+      use: primary
+    onUnavailable: ask
+
+assignments:
+  code:
+    scope: Implement the reviewed change
+    model: code
+  tests:
+    scope: Add and run the requested tests
+    model: code
+```
+
+Both assignments share the daily allowance. When the next reservation
+would exceed it, the secondary platform takes new work. Its account is
+for display and has no local cap. Only an observed outage of that platform
+or the requested model enables the higher primary limit. When service
+recovers, the next decision uses normal limits again. A failed quota
+lookup alone cannot trigger emergency spending.
 
 ## Route an assignment
 

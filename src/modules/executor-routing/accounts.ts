@@ -1,44 +1,12 @@
-import { z } from "zod";
 import type { Store } from "../../core/db.ts";
-import { key, type AccountConfig } from "./config.ts";
+import {
+  readAccount,
+  sourceIdentity,
+  type AccountConfig,
+  type Item,
+} from "../executor-accounts/index.ts";
 import { digest, readState, saveState } from "./state.ts";
-import { program } from "./program.ts";
 
-const label = z
-  .string()
-  .trim()
-  .min(1)
-  .max(96)
-  .regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
-const amount = z.number().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const item = z
-  .strictObject({
-    id: key,
-    name: label,
-    type: z.enum([
-      "subscription",
-      "balance",
-      "credits",
-      "requests",
-      "tokens",
-      "window",
-    ]),
-    unit: label,
-    remaining: amount,
-    total: amount.optional(),
-    resetAt: z.iso.datetime({ offset: true }).optional(),
-  })
-  .refine((i) => i.total === undefined || i.remaining <= i.total);
-const response = z.strictObject({
-  version: z.literal(1),
-  items: z
-    .array(item)
-    .min(1)
-    .max(128)
-    .refine((items) => new Set(items.map((i) => i.id)).size === items.length),
-});
-
-export type Item = z.output<typeof item>;
 export type Observation = {
   items: Item[];
   attemptedAt: number;
@@ -47,6 +15,7 @@ export type Observation = {
 type Observer = (account: string, observation: Observation) => void;
 type RecordState = {
   source: string;
+  billing?: string;
   items: Item[];
   checkedAt?: number;
   attemptedAt?: number;
@@ -55,7 +24,10 @@ type RecordState = {
 };
 
 export function fresh(item: Item, now: number) {
-  return !item.resetAt || Date.parse(item.resetAt) > now;
+  return (
+    (!item.resetAt || Date.parse(item.resetAt) > now) &&
+    (!item.expiresAt || Date.parse(item.expiresAt) > now)
+  );
 }
 
 export class Accounts {
@@ -77,7 +49,7 @@ export class Accounts {
     this.configs = configs;
     this.observe = observe;
     for (const [id, config] of Object.entries(configs)) {
-      const source = digest(config.command);
+      const source = digest(sourceIdentity(config, dir));
       const saved = readState<RecordState>(db, "account:" + id);
       this.cache.set(
         id,
@@ -111,6 +83,7 @@ export class Accounts {
       checkedAt,
       attemptedAt,
       items,
+      ...(state.billing ? { billing: state.billing } : {}),
       next,
       checking: this.pending.has(id),
       failed: failures > 0,
@@ -123,8 +96,9 @@ export class Accounts {
       const view = this.view(id)!;
       return {
         ...view,
-        items: view.items.map(({ resetAt, ...item }) => ({
+        items: view.items.map(({ resetAt, expiresAt, ...item }) => ({
           ...item,
+          expiresAt: expiresAt ? Date.parse(expiresAt) / 1000 : undefined,
           resetsAt: resetAt ? Date.parse(resetAt) / 1000 : undefined,
         })),
       };
@@ -143,34 +117,41 @@ export class Accounts {
     await Promise.all(Array.from(this.cache.keys(), (id) => this.refresh(id)));
   }
   refresh(id: string): Promise<void> {
-    const state = this.cache.get(id);
+    let state = this.cache.get(id);
     if (!state || this.stopSignal.signal.aborted) return Promise.resolve();
     const current = this.pending.get(id);
     if (current) return current;
     const config = this.configs[id];
+    const source = digest(sourceIdentity(config, this.dir));
+    if (source !== state.source) {
+      state = { source, items: [], failures: 0, next: 0 };
+      this.cache.set(id, state);
+    }
     const attemptedAt = Date.now();
     const query = async () => {
       let next: RecordState;
       try {
-        const raw = await program(
-          config.command,
+        const { items, billing } = await readAccount(
+          config,
           this.dir,
-          { version: 1, account: id },
-          config.timeout,
+          id,
           this.stopSignal.signal,
         );
-        const { items } = response.parse(raw);
+        if (source !== digest(sourceIdentity(config, this.dir)))
+          throw Error("Account credentials changed during refresh");
         const at = Date.now();
-        const resets = items.flatMap((i) =>
-          i.resetAt && fresh(i, at) ? [Date.parse(i.resetAt)] : [],
-        );
+        const deadlines = items
+          .flatMap((i) => [i.resetAt, i.expiresAt])
+          .flatMap((date) => (date ? [Date.parse(date)] : []))
+          .filter((deadline) => deadline > at);
         next = {
           source: state.source,
           items,
+          billing,
           attemptedAt,
           checkedAt: at,
           failures: 0,
-          next: Math.min(at + config.refresh, ...resets),
+          next: Math.min(at + config.refresh, ...deadlines),
         };
       } catch {
         const failures = state.failures + 1;

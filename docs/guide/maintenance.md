@@ -41,6 +41,15 @@ cargo build --locked --manifest-path tui/Cargo.toml
 ./bin/aeolus
 ```
 
+Built-in [executor account readers](executor-routing.md#read-an-account)
+use the existing schema 7 cache. A command-only policy retains its
+fingerprint and cached observations when upgrading from v0.1.4.
+That release rejects built-in account settings. Restore a compatible
+`delegation.yaml` on a disposable copy before testing a downgrade.
+Refreshing a separate command account with v0.1.4 preserves the built-in
+account's cached record for a later upgrade. This check covers account
+records only. Review captured assignments after changing a policy.
+
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the

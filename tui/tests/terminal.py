@@ -2,6 +2,7 @@
 
 import base64
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import pty
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -86,7 +88,31 @@ def output_disconnect(home):
                 os.close(fd)
 
 
-def smoke(home, tmux=False, codex=False, handoff=False, quota_wait=False):
+class AccountSite(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == "/api/status":
+            data = {"quota_display_type": "USD", "quota_per_unit": 100}
+        elif self.headers.get("Authorization") != "Bearer fixture-only":
+            return self.send_error(403)
+        elif self.path == "/api/user/self":
+            data = {"id": 1, "quota": 975}
+        elif self.path == "/api/subscription/self":
+            data = dict(billing_preference="subscription_only", subscriptions=[
+                dict(id=24, status="active", amount_used=200, amount_total=500,
+                     next_reset_time=int(time.time()) + 3600, end_time=int(time.time()) + 172800),
+                dict(id=25, status="active", amount_used=0, amount_total=0),
+            ])
+        else:
+            return self.send_error(404)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(dict(success=True, data=data)).encode())
+
+
+def smoke(home, tmux=False, codex=False, handoff=False, quota_wait=False, site=None):
     state = home / "state"
     project = home / "project A"
     project.mkdir()
@@ -121,7 +147,15 @@ print(json.dumps(dict(version=1, items=[
 ])))
 """)
         checker.chmod(0o700)
-        config.with_name("delegation.yaml").write_text("accounts:\n  sample:\n    command: ./balance\n")
+        credentials = config.parent / "credentials"
+        credentials.mkdir(mode=0o700)
+        token = credentials / "site.token"
+        token.write_text("fixture-only")
+        token.chmod(0o600)
+        config.with_name("delegation.yaml").write_text(json.dumps({"accounts": {
+            "plans": dict(provider="newapi", baseUrl=site, credential="site", userId=1),
+            "sample": {"command": "./balance"}
+        }}))
         stub.write_text(stub.read_text().replace(
             "usedPercent: 16", 'usedPercent: fs.existsSync("updated") ? 63 : 16'))
     if tmux:
@@ -256,7 +290,8 @@ dest.write_bytes(sys.stdin.buffer.read())
         expect("Directory")
         if codex:
             send(" u")
-            expect("84%", "Executor accounts", "51.25", "j/k scroll")
+            expect("84%", "Executor accounts", "Subscriptions only", "Subscription #24",
+                   "3/5 USD", "expires in", "Unlimited", "display only", "51.25", "j/k scroll")
             send("G")
             expect("FINISH")
             termios.tcsetwinsize(master, (24, 47))
@@ -423,7 +458,14 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-tmux-", dir="/tmp") as temp:
         smoke(Path(temp), tmux=True)
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-codex-", dir="/tmp") as temp:
-        smoke(Path(temp), codex=True)
+        with ThreadingHTTPServer(("127.0.0.1", 0), AccountSite) as site:
+            thread = threading.Thread(target=site.serve_forever, daemon=True)
+            thread.start()
+            try:
+                smoke(Path(temp), codex=True, site=f"http://127.0.0.1:{site.server_port}")
+            finally:
+                site.shutdown()
+                thread.join(timeout=4)
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-handoff-", dir="/tmp") as temp:
         smoke(Path(temp), handoff=True)
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-quota-", dir="/tmp") as temp:

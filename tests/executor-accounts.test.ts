@@ -11,9 +11,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { setup } from "./fixture.ts";
 import { Accounts, fresh } from "../src/modules/executor-routing/accounts.ts";
-import { program } from "../src/modules/executor-routing/program.ts";
+import { runJsonProgram } from "../src/core/program.ts";
 import { configuration } from "../src/modules/executor-routing/config.ts";
-import { readState } from "../src/modules/executor-routing/state.ts";
+import {
+  digest,
+  readState,
+  saveState,
+} from "../src/modules/executor-routing/state.ts";
 const root = mkdtempSync("/tmp/aeolus-accounts-");
 process.env.AEOLUS_HOME = root;
 const { Store } = await import("../src/core/db.ts");
@@ -73,6 +77,34 @@ test("account paths resolve from configuration and invalid scripts never start",
   );
   assert.equal(fresh(money, Date.now()), true);
   assert.equal(fresh(item, Date.parse(item.resetAt)), false);
+});
+test("the previous command policy and cached snapshot survive source extraction", () => {
+  // Hashes captured from the v0.1.4 command configuration and cache writer.
+  const policy = configuration(
+    { accounts: { shared: { command: "./read", refresh: "2m" } } },
+    "/config",
+  );
+  assert.equal(
+    digest(policy),
+    "f7166dd20448f112aa1895448384c997c5019c51e49c459d5b6b23ecdf4f6707",
+  );
+  const at = Date.now();
+  const saved = {
+    source: "ea9fa687b5e8b904542079a0f0e8268b464772ab4197cd50ed1b8a6c82bf9885",
+    items: [item, money],
+    checkedAt: at,
+    attemptedAt: at,
+    failures: 0,
+    next: at + 120000,
+  };
+  saveState(db, "account:legacy", saved);
+  const accounts = new Accounts(db, "/config", {
+    legacy: policy.accounts.shared,
+  });
+  assert.deepEqual(accounts.view("legacy")!.items, saved.items);
+  assert.equal(accounts.view("legacy")!.stale, false);
+  accounts.stop();
+  assert.deepEqual(readState(db, "account:legacy"), saved);
 });
 test("refreshes coalesce, preserve units and times, survive restart and ignore a changed source", async () => {
   const a = create();
@@ -159,7 +191,8 @@ test("invalid samples and errors retain the last good values, mark them stale an
 });
 test("script runner bounds output and process lifetime and disposal ignores late results", async () => {
   const ac = new AbortController();
-  const run = (timeout = 1500) => program(file, root, {}, timeout, ac.signal);
+  const run = (timeout = 1500) =>
+    runJsonProgram(file, root, {}, timeout, ac.signal);
   for (const command of [
     "echo garbage",
     'echo "{}"; exit 4',
@@ -169,7 +202,9 @@ test("script runner bounds output and process lifetime and disposal ignores late
     script(command);
     await assert.rejects(run(), /unavailable/);
   }
-  await assert.rejects(program(file + ".absent", root, {}, 1000, ac.signal));
+  await assert.rejects(
+    runJsonProgram(file + ".absent", root, {}, 1000, ac.signal),
+  );
   script("(sleep .3; echo orphan > orphan) & wait");
   await assert.rejects(run(75), /unavailable/);
   await delay(400);

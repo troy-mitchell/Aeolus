@@ -100,6 +100,39 @@ test("Pi reads only its private profile and never rewrites it", () => {
   assert.notEqual(binding(), original);
   assert(launch().args.includes("test/changed"));
 });
+test("routed Copilot models use the logged-in Pi profile without exposing the quota credential", () => {
+  const alias = "pi-copilot";
+  const dir = join(root, "executors/pi", alias);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "settings.json"),
+    JSON.stringify({ defaultProvider: "github-copilot" }),
+  );
+  writeFileSync(join(dir, "auth.json"), "opaque login", { mode: 0o600 });
+  for (const modelId of ["example-code", "example-review"]) {
+    const run = {
+      executor: alias,
+      executorTarget: {
+        platform: "primary",
+        model: "code",
+        modelId,
+        account: "sensitive-account",
+      },
+      executorSession: "session",
+    } as Run;
+    const launch = pi.launch(options, run, root);
+    assert(launch.args.includes(dir));
+    assert(launch.args.includes("github-copilot/" + modelId));
+    assert(!("env" in launch));
+    assert.doesNotMatch(
+      JSON.stringify(launch),
+      /sensitive-account|opaque login/,
+    );
+    run.executorResume = true;
+    assert(pi.launch(options, run, root).args.includes("--session"));
+  }
+  assert.equal(readFileSync(join(dir, "auth.json"), "utf8"), "opaque login");
+});
 test("a revision can reuse only the last completed matching child of its own parent", (t) => {
   const db = new Store();
   t.after(() => db.db.close());

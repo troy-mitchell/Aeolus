@@ -1,6 +1,7 @@
 # Executor routing
 
-Own third-layer account observations and pre-launch admission. Keep
+Cache observations from [account readers](../executor-accounts/AGENTS.md)
+and own pre-launch admission. Keep
 architect quota, console models and client protocols outside this module.
 
 - Read trusted local programs only from validated delegation configuration.
