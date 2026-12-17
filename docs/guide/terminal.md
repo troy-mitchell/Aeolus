@@ -29,7 +29,7 @@ You can paste a table, log or stack trace into a follow-up. For example,
 ask "Why does the preview still fail? Compare /tmp/preview.log with
 ../logs/server.log." The console can keep working in the same project.
 If a path might refer to a different project, open the question with
-`Space n` and Enter. Review the suggested directory. Press Enter to send
+`Space n` and Enter. Review the suggested directory. Press Space then Enter to send
 the original request there, or `N` to decline and start a separate request.
 
 When asked for a missing project, reply with just the directory to continue
@@ -264,16 +264,17 @@ question as its recipient, even after another conversation advances.
 
 | Key | Action |
 | --- | --- |
-| `j` / `k` | Move between choices |
-| Space | Toggle an option in a multiple selection |
+| `j` / `k` | Select a choice or move the cursor in a multiple selection |
+| Space | Select the current choice or toggle a multiple selection |
 | Enter | Send the selected answer |
 | Page Up / Page Down | Scroll a long question or confirmation |
 | `Y` / `N` | Approve or decline the displayed confirmation |
 | `N` on a console question | Dismiss the request |
 | Esc | Leave the question pending |
 
-For a long confirmation, scroll to the end before pressing uppercase
-`Y`. Enter never approves a confirmation. A proposed natural language
+Single choices start unselected. Use Space to choose the first item.
+Page through long prompts before sending a choice or pressing uppercase
+`Y` to confirm. Enter never approves a confirmation. A proposed natural language
 answer shows the recipient, the full question and your original message. Declining the proposal leaves the original question open.
 Cancel a waiting project run with `X` in its subject.
 

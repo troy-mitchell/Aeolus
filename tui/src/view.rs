@@ -372,7 +372,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                     "Enter in Inbox   Open one result or question"
                 }
                 .into(),
-                "Enter on a question   Y approve   N decline   Esc leave pending".into(),
+                "Question   j/k or Space select   Enter send   Y approve   N decline".into(),
             ]);
             if app.running_draft().is_some() {
                 let modes = if app.supports_send(SendMode::Interrupt)

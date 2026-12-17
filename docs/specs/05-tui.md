@@ -95,7 +95,7 @@ only when no platform or model has a block, trial or scheduled retry.
 ## Interaction
 
 Use [the question dialog](../guide/terminal.md#answer-a-question) for
-choices and confirmations. Bind the displayed item by identity across
+choices and confirmations. Enter alone must not select a default. Page by the visible body height with one line of overlap and require the last page before sending a selection. Bind the displayed item by identity across
 refreshes. A dismissed dialog preserves its question. A custom text
 answer uses the ordinary draft, preserving its original recipient.
 

@@ -342,6 +342,8 @@ impl App {
 pub(crate) struct Prompt {
     pub item: Value,
     pub selected: usize,
+    pub chosen: bool,
+    pub page: std::cell::Cell<usize>,
     pub checked: Vec<usize>,
     pub scroll: usize,
     pub end: std::cell::Cell<usize>,
@@ -404,6 +406,10 @@ impl Prompt {
                 body["decision"] = json!("approve");
             }
             Enter if !self.choices().is_empty() => {
+                if !self.seen.get() {
+                    self.error = "Review the full prompt first · PgDn".into();
+                    return None;
+                }
                 if self.multiple() {
                     if self.checked.is_empty() {
                         self.error = "Select at least one option with Space".into();
@@ -411,6 +417,10 @@ impl Prompt {
                     }
                     body["choices"] = json!(self.checked);
                 } else {
+                    if !self.chosen {
+                        self.error = "Choose with j/k or Space before sending".into();
+                        return None;
+                    }
                     body["choices"] = json!([self.selected]);
                 }
             }
@@ -451,15 +461,20 @@ impl App {
         }
         prompt.error.clear();
         let has_choices = !prompt.choices().is_empty();
+        if has_choices && matches!(key, Up | Down | Char('j' | 'k' | ' ')) {
+            prompt.chosen = true;
+        }
         match key {
+            PageUp => prompt.scroll = prompt.scroll.saturating_sub(prompt.page.get().max(1)),
+            PageDown => {
+                prompt.scroll = (prompt.scroll + prompt.page.get().max(1)).min(prompt.end.get())
+            }
             Up | Char('k') if has_choices => prompt.selected = prompt.selected.saturating_sub(1),
             Down | Char('j') if has_choices => {
                 prompt.selected = (prompt.selected + 1).min(prompt.choices().len() - 1)
             }
-            PageUp | Up | Char('k') => prompt.scroll = prompt.scroll.saturating_sub(1),
-            PageDown | Down | Char('j') => {
-                prompt.scroll = (prompt.scroll + 1).min(prompt.end.get())
-            }
+            Up | Char('k') => prompt.scroll = prompt.scroll.saturating_sub(1),
+            Down | Char('j') => prompt.scroll = (prompt.scroll + 1).min(prompt.end.get()),
             Char(' ') if prompt.multiple() => {
                 let n = prompt.selected;
                 if prompt.checked.contains(&n) {

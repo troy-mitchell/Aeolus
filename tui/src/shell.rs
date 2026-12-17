@@ -785,7 +785,7 @@ impl App {
             return false;
         }
         if self.prompt.is_some() {
-            if matches!(k.code, Char('Y' | 'N'))
+            if matches!(k.code, Char('Y' | 'N') | Enter | Char(' '))
                 && (k.kind != KeyEventKind::Press || !(k.modifiers - M::SHIFT).is_empty())
             {
                 return false;

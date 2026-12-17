@@ -2136,6 +2136,7 @@ fn choice_dialog_uses_stable_indices_and_reuses_only_an_identical_retry() {
     screen(&a, 60);
     press(&mut a, Enter);
     keys(&mut a, "ji");
+    screen(&a, 64);
     assert!(!a.inserting());
     assert_eq!(
         a.prompt.as_mut().unwrap().request(Enter).unwrap().1["choices"],
@@ -4068,4 +4069,39 @@ fn answered_project_question_follows_its_mirror_without_duplicate_or_hidden_repl
     assert!(screen(&a, 100).contains("Notdelivered→Library"));
     a.data["entries"][1]["subject"] = json!("s");
     assert!(!screen(&a, 100).contains("Clarifyfirst"));
+}
+
+#[test]
+fn single_choice_requires_intent_and_page_review_before_submission() {
+    let mut a = prompt_app(json!({"choices":["Accept","Defer"]}));
+    a.data["entries"][0]["text"] = json!("Long context\n".repeat(68) + "Final decision");
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    let initial = screen(&a, 58);
+    assert!(!initial.contains(">Accept"));
+    press(&mut a, Enter);
+    assert!(screen(&a, 58).contains("fullprompt"));
+    press(&mut a, PageDown);
+    assert!(a.prompt.as_ref().unwrap().scroll > 1);
+    for _ in 0..6 {
+        press(&mut a, PageDown);
+    }
+    assert!(screen(&a, 58).contains("Finaldecision"));
+    press(&mut a, Enter);
+    assert!(screen(&a, 58).contains("Choosewith"));
+    ctrl(&mut a, ' ');
+    assert!(!a.prompt.as_ref().unwrap().chosen);
+    press(&mut a, Char(' '));
+    assert!(screen(&a, 58).contains(">Accept"));
+    press(&mut a, PageUp);
+    screen(&a, 58);
+    assert!(a.prompt.as_mut().unwrap().request(Enter).is_none());
+    for _ in 0..6 {
+        press(&mut a, PageDown);
+    }
+    screen(&a, 58);
+    assert_eq!(
+        a.prompt.as_mut().unwrap().request(Enter).unwrap().1["choices"],
+        json!([0])
+    );
 }
