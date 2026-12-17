@@ -67,6 +67,9 @@ export type AttemptActivity = {
   retries: number;
   // The last identical failing tool and how often it repeated in a row.
   repeat?: { key: string; count: number };
+  // Latest observed provider request. Sequence guards against stale
+  // timing after another writer advances the activity stream.
+  request?: { seq: number; at: number };
   requestFailed?: ActivityRecord["error"];
   // A new request followed the failure and nothing has completed since.
   retrying?: boolean;
@@ -86,6 +89,8 @@ export type RunActivity = {
   lastProgressAt?: number;
   completed: number;
   failed: number;
+  requestStartedAt?: number;
+  requestTimedOut?: true;
   retry?: "retrying" | "recovered";
   gap?: boolean;
 };
@@ -233,6 +238,9 @@ export function summary(a: AttemptActivity): RunActivity {
     lastProgressAt: a.lastProgressAt,
     completed: a.completed,
     failed: a.failed,
+    requestStartedAt:
+      !current && a.request?.seq === a.seq ? a.request.at : undefined,
+    requestTimedOut: a.requestFailed === "timeout" ? true : undefined,
     retry: a.retrying ? "retrying" : a.recovered ? "recovered" : undefined,
     gap: a.gap || a.overflow || undefined,
   };

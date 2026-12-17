@@ -31,6 +31,7 @@ function remember(a: AttemptActivity, row: AttemptActivity["tail"][number]) {
 
 function gap(a: AttemptActivity, at: number) {
   if (!a.gap) remember(a, { seq: a.seq, at, kind: "gap" });
+  a.request = undefined;
   a.gap = true;
 }
 
@@ -55,6 +56,7 @@ export function apply(
     if ((a.lastProgressAt ?? 0) < at) a.lastProgressAt = at;
     out.progress = true;
   };
+  a.request = undefined;
   switch (r.kind) {
     case "session.started":
       if (a.session && r.session && a.session !== r.session) gap(a, now);
@@ -63,6 +65,7 @@ export function apply(
       out.transition = true;
       break;
     case "request.started":
+      a.request = { seq: r.seq, at };
       // A new request after a failure in this attempt is the native retry.
       if (a.requestFailed && !a.recovered) {
         a.retries++;
@@ -71,6 +74,7 @@ export function apply(
       break;
     case "request.failed":
       a.requestFailed = r.error;
+      a.retrying = undefined;
       a.recovered = false;
       remember(a, { seq: r.seq, at, kind: r.kind, error: r.error });
       out.transition = true;

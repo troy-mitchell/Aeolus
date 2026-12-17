@@ -408,6 +408,11 @@ current operation, retries and next check through completion. Use
 `Space f` to inspect recent activity. A gap or truncation warning means
 the history is incomplete. Cached activity can be stale while offline.
 
+**Waiting for model** measures time since the executor reported a model
+request. A timeout appears separately. **Retrying** requires a new request
+and **Recovered** requires a completed tool or reply. These indicators do
+not change supervision deadlines or trigger a resend.
+
 Focus the subject reader with Ctrl+K and press Enter to expand the
 recorded assignment, original report, diagnostic decisions and UTC check
 times. Move to an older job's details to load its available tool history.

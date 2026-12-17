@@ -144,6 +144,13 @@ records an explicit gap. A tool result must match an open operation to count as 
 retry. Records for another attempt are never read because each attempt
 has its own file.
 
+Show the elapsed wait from the latest observed `request.started` timestamp
+in milliseconds, clamped to the attempt and observation times. Clear the
+wait on the next different event, a gap or termination. Suppress stale
+request timing if its sequence no longer matches the attempt. Show a
+timeout only from the validated error category. No request start, failure
+or retry advances effective progress.
+
 A `request.failed` followed by a later `request.started` in the same
 attempt is shown as a retry. A failure without a new request, such as an
 aborted request, is not. Aeolus shows the request as recovered only after

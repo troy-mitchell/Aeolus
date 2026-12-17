@@ -698,3 +698,46 @@ test("the extension refuses a substituted session before sending a provider requ
     assert.equal(result.stdout, id === "expected" ? "sent" : "");
   }
 });
+
+test("model wait is scoped to one observed request and cannot extend the progress deadline", () => {
+  next = 0;
+  const a = emptyActivity();
+  const send = (
+    event: Partial<ActivityRecord> & Pick<ActivityRecord, "kind">,
+  ) => apply(a, rec(event), t0, t0 + 600000);
+  assert.equal(summary(a).requestStartedAt, undefined);
+  assert.equal(send({ kind: "request.started" }).progress, false);
+  assert.equal(summary(a).requestStartedAt, t0 + 1000);
+  const saved = JSON.parse(JSON.stringify(a));
+  assert.equal(summary(saved).requestStartedAt, t0 + 1000);
+  saved.seq++;
+  assert.equal(summary(saved).requestStartedAt, undefined);
+  send({ kind: "request.failed", at: t0 + 301000, error: "timeout" });
+  assert.equal(summary(a).requestStartedAt, undefined);
+  assert(summary(a).requestTimedOut);
+  assert.equal(summary(a).retry, undefined);
+  send({ kind: "request.started", at: t0 + 302000 });
+  assert.equal(summary(a).requestStartedAt, t0 + 302000);
+  assert.equal(summary(a).retry, "retrying");
+  send({ kind: "request.failed", at: t0 + 303000, error: "timeout" });
+  assert.equal(summary(a).retry, undefined);
+  send({ kind: "request.started", at: t0 + 304000 });
+  send({ kind: "tool.started", at: t0 + 305000, operation: "t", tool: "bash" });
+  assert.equal(summary(a).requestStartedAt, undefined);
+  assert.equal(summary(a).lastProgressAt, undefined);
+  send({
+    kind: "tool.ended",
+    at: t0 + 306000,
+    operation: "t",
+    tool: "bash",
+    outcome: "succeeded",
+  });
+  assert.equal(summary(a).retry, "recovered");
+  send({ kind: "request.started", at: t0 + 700000 });
+  assert.equal(summary(a).requestStartedAt, t0 + 600000);
+  send({ kind: "message.completed", at: t0 + 700001 });
+  assert.equal(summary(a).requestStartedAt, undefined);
+  send({ kind: "request.started" });
+  send({ kind: "overflow" });
+  assert.equal(summary(a).requestStartedAt, undefined);
+});

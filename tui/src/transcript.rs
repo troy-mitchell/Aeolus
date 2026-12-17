@@ -543,6 +543,14 @@ pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
         return None;
     }
     let current = &r["activity"]["current"];
+    if current.is_null()
+        && let Some(start) = r["activity"]["requestStartedAt"].as_u64()
+    {
+        return Some(format!(
+            "Waiting for model · {}",
+            span_precise(now.saturating_sub(start))
+        ));
+    }
     let label = sanitize(current["label"].as_str()?);
     let name = match current["tool"].as_str() {
         Some("bash") => "Bash",
@@ -616,6 +624,15 @@ fn card_phase(r: &Value) -> (&'static str, Color) {
     (state(r), color)
 }
 pub(crate) fn retry_line(r: &Value) -> Option<(&'static str, Color)> {
+    if r["activity"]["requestTimedOut"] == true {
+        return match r["activity"]["retry"].as_str() {
+            Some("recovered") => Some(("Earlier request timed out · Recovered", OK)),
+            Some("retrying") if r["status"] == "running" => {
+                Some(("Request timed out · Retrying", WARN))
+            }
+            _ => Some(("Request timed out", WARN)),
+        };
+    }
     match r["activity"]["retry"].as_str() {
         Some("retrying") => Some(("Request failed · Retrying", WARN)),
         Some("recovered") => Some(("Earlier request failed · Recovered", OK)),

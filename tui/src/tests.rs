@@ -4185,3 +4185,30 @@ fn delegated_send_requires_the_parent_and_keeps_one_request_across_keys() {
     assert!(a.request_mode(Some(Queue)).is_err());
     assert_eq!(a.editor().lines(), &["later"]);
 }
+
+#[test]
+fn model_wait_distinguishes_timeout_retry_recovery_and_old_snapshots() {
+    use crate::transcript::{current_step, retry_line};
+    let mut r = json!({"status":"running","parent":"p","activity":{"requestStartedAt":1000}});
+    assert_eq!(current_step(&r, 301000).unwrap(), "Waiting for model · 5m");
+    assert_eq!(
+        current_step(&r, 302000).unwrap(),
+        "Waiting for model · 5m 1s"
+    );
+    r["activity"] = json!({"requestTimedOut":true});
+    assert!(current_step(&r, 302000).is_none());
+    assert_eq!(retry_line(&r).unwrap().0, "Request timed out");
+    r["activity"] = json!({"requestTimedOut":true,"retry":"retrying","requestStartedAt":302000});
+    assert_eq!(retry_line(&r).unwrap().0, "Request timed out · Retrying");
+    assert_eq!(current_step(&r, 303000).unwrap(), "Waiting for model · 1s");
+    r["status"] = json!("failed");
+    assert!(current_step(&r, 304000).is_none());
+    assert_eq!(retry_line(&r).unwrap().0, "Request timed out");
+    r["activity"] = json!({"requestTimedOut":true,"retry":"recovered"});
+    assert!(retry_line(&r).unwrap().0.contains("Recovered"));
+    r["activity"] = json!({"retry":"recovered"});
+    assert_eq!(
+        retry_line(&r).unwrap().0,
+        "Earlier request failed · Recovered"
+    );
+}
