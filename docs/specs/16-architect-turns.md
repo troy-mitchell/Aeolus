@@ -70,6 +70,13 @@ thread and turn. Check both the response and the interrupted terminal event
 before starting the correction. A successful steering response alone does
 not prove that Codex read the input before the interruption.
 
+Antigravity sends one ACP `session/cancel` notification for a single
+outstanding prompt without steers. Wait for that prompt's matching
+`cancelled` result before sending the correction on the same session.
+Discard partial answer text and retain reported usage. A normal finish
+wins the race. A timeout rejects the correction even if cancellation
+arrives later.
+
 An adapter refuses overlapping controls. Codex also refuses an interrupt
 while awaiting evidence of consumption for an earlier steer. Time out
 a missing control acknowledgement after 15 seconds and leave an unsent

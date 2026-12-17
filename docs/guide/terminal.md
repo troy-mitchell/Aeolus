@@ -310,9 +310,9 @@ and no selection, choose when the architect should read the message.
 | Ctrl+X | Interrupt the native step and send a correction. **Interrupting…** lasts until the client starts or refuses it. |
 | Ctrl+E | Start a new turn after this one finishes. **Waiting for this turn to finish** includes any delegated work and questions. |
 
-The draft shows the available shortcuts. Claude Code and Codex support
-native interrupts. Antigravity and workers started by older daemons lack
-that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
+The draft shows the available shortcuts. Claude Code, Codex and Antigravity support
+native interrupts. Antigravity requires a single outstanding prompt and
+waits for confirmed cancellation. Older workers may lack that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
 for sending. An unavailable key does nothing, including in the console,
 over a selection or in an overlay. Use End or NORMAL `$` to move to the
 end of the line.

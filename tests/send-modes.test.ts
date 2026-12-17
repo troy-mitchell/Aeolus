@@ -248,7 +248,7 @@ function running(t: TestContext) {
   return { f, run, send, version };
 }
 
-test("older workers and unsupported clients cannot receive a disguised interrupt", (t) => {
+test("older workers including Agy cannot receive a disguised interrupt", (t) => {
   const { f, run, send, version } = running(t);
   const body = { mode: "interrupt", ...target(run) };
   assert.throws(() => send(body), /cannot interrupt/);
@@ -272,7 +272,7 @@ test("older workers and unsupported clients cannot receive a disguised interrupt
   assert(!f.db.snapshot().runs[0].canInterrupt);
   assert.throws(() => send(body), /cannot interrupt/);
   f.db.put("subjects", { ...f.db.subject(run.subject), adapter: "agy" });
-  f.db.put("runs", { ...run, interruptAttempt: run.attempt });
+  f.db.put("runs", { ...run, interruptAttempt: undefined });
   assert.throws(() => send(body), /cannot interrupt/);
   assert.deepEqual(f.db.snapshot().inputs, []);
   assert.equal(version(), 7);

@@ -15,6 +15,11 @@ export function output() {
   }
   return {
     bind: work.bind,
+    discard() {
+      message = "";
+      messageId = undefined;
+      start = offset;
+    },
     offset: () => offset,
     update(event: any) {
       switch (event?.sessionUpdate) {
