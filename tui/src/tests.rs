@@ -2173,6 +2173,7 @@ fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
         let rendered = screen(&a, width);
         for text in [
             "380/500AIcredits",
+            "76.0%",
             "120used",
             "ChatUnlimited",
             "Uncertainunavailable",
@@ -2181,11 +2182,12 @@ fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
             "Subscriptionsonly",
             "Subscription#5",
             "2.75/10pts",
+            "27.5%",
             "7.25used",
             "↻1h0m",
             "expiresin2d0h",
             "Endedexpired",
-            "<0.000001USD",
+            "<0.01USD",
             "displayonly",
             "rrefreshEscclose",
         ] {
@@ -2193,8 +2195,87 @@ fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
         }
         assert!(!rendered.contains("949") && !rendered.contains("0requests"));
     }
-    let wide = screen(&a, 110);
-    assert!(wide.contains("76.0%") && wide.contains("27.5%"));
+}
+
+#[test]
+fn usage_groups_accounts_and_rounds_amounts_even_when_the_panel_scrolls() {
+    fn rows(app: &App, width: u16, height: u16) -> Vec<String> {
+        let mut t = Terminal::new(TestBackend::new(width, height)).unwrap();
+        t.draw(|f| view::render(f, app)).unwrap();
+        t.backend()
+            .buffer()
+            .content
+            .chunks(width.into())
+            .map(|row| row.iter().map(|c| c.symbol()).collect())
+            .collect()
+    }
+    let mut a = app(json!({"architects":["first"]}));
+    let now = crate::transcript::now_ms();
+    let mut items: Vec<_> = (0..18)
+        .map(|i| {
+            json!({"type":"subscription","name":format!("Plan #{i}"),
+            "used":199.999984,"remaining":0.000014,"total":199.999998,"unit":"USD",
+            "expiresAt":now/1000+86400})
+        })
+        .collect();
+    items.push(json!({"name":"Wallet","type":"balance","remaining":1234.567892,"unit":"USD"}));
+    let data = json!({
+        "first":{"state":"available","checkedAt":now},
+        "executorAccounts":[
+            {"id":"primary","checkedAt":now,"items":[{"name":"Requests","unlimited":true}],
+             "budgets":[{"id":"day","remaining":249.6666667,"allowance":250.6666667,"spent":1,"eligible":true}]},
+            {"id":"backup","checkedAt":now-120000,"items":items}
+        ],
+        "executorPlatforms":[{"id":"worker","phase":"healthy"}]
+    });
+    a.quota = Some(data.clone());
+    keys(&mut a, " u");
+    for w in [35, 47, 90] {
+        press(&mut a, Home);
+        let top = rows(&a, w, 24);
+        let position = |label: &str| {
+            top.iter()
+                .position(|line| line.contains(label))
+                .unwrap_or_else(|| panic!("missing {label} at {w}: {top:#?}"))
+        };
+        assert!(position("Architects") < position("Executor accounts"));
+        for id in ["First", "primary", "backup"] {
+            assert!(top[position(id)].contains('╭'), "{id} has no frame at {w}");
+        }
+        assert!(position("249.67 left") < position("Requests"));
+        assert!(position("1234.57 USD") < position("Plan #0"));
+        position("1/250.67 used");
+        position("<0.01/200 USD");
+        position("<0.1%");
+        position("j/k scroll");
+        press(&mut a, End);
+        let tail = rows(&a, w, 18);
+        let text = tail.join("\n");
+        for label in [
+            "backup",
+            "Plan #17",
+            "Executor platforms",
+            "Healthy  worker",
+            "Esc close",
+        ] {
+            assert!(text.contains(label), "{label} at {w}: {text}");
+        }
+        assert!(!text.contains("primary") && !text.contains("0.000014"));
+    }
+    // A repeated header must leave every row reachable in a short viewport.
+    press(&mut a, End);
+    rows(&a, 47, 7);
+    let last = a.quota_scroll.get();
+    press(&mut a, Home);
+    let mut seen = String::new();
+    for _ in 0..=last {
+        seen.push_str(&rows(&a, 47, 7).join("\n"));
+        press(&mut a, Down);
+    }
+    for i in 0..18 {
+        assert!(seen.contains(&format!("Plan #{i} ")), "missing plan {i}");
+    }
+    assert_eq!(a.quota.as_ref(), Some(&data));
 }
 
 #[test]
@@ -2262,5 +2343,18 @@ fn usage_exposes_unhealthy_models_without_listing_every_healthy_model() {
             assert!(view.contains(label), "{label} at {width}: {view}");
         }
         assert!(!view.contains("normalhealthy"));
+    }
+    a.quota = Some(json!({"executorPlatforms":[
+        {"id":"worker","phase":"healthy","models":[
+            {"id":"probe","phase":"healthy","trial":true},
+            {"id":"busy","phase":"healthy","blocked":"throttled"},
+            {"id":"waiting","phase":"healthy","next":now+310000}]}]}));
+    let view = screen(&a, 90);
+    for label in [
+        "probehealthychecking",
+        "busythrottled",
+        "waitinghealthyretryin6m",
+    ] {
+        assert!(view.contains(label), "{label}: {view}");
     }
 }
