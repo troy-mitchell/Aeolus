@@ -63,6 +63,9 @@ These are the original observations. The linked tests now assert the corrected b
 Only the dispatcher launches work. Only the daemon writes SQLite. A model
 proposal never supplies a clock, a process ID, a job ID or a workspace.
 
+[Architect turns](16-architect-turns.md) share the activity bounds and
+have a separate user-facing inactivity policy.
+
 ## Activity evidence
 
 *Shipped in Phase 1.* The [runtime](01-runtime-and-control.md#workers) and

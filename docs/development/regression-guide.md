@@ -44,6 +44,12 @@ or open question, required behavior and verification in the owning suite.
 
 ## Project work
 
+An acknowledged steer may still be absent from the next model request
+when the turn is interrupted during a tool call. Track native consumption
+separately from acceptance. Check both clients with the
+[interrupt probe](../PROBES.md#native-cli-compatibility) and exercise
+[architect turns](../../tests/architect-turns.test.ts).
+
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
 | Automatic naming races a manual rename | The manual title survives delayed inference, another turn and a restart. | [Titles](../../tests/titles.test.ts) |

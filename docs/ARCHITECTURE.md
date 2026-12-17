@@ -150,7 +150,7 @@ a run can wait for quota without holding a workspace.
 | `src/modules/models` | Inference lifecycle, endpoint and sandboxed clients | [Model service](specs/10-model-providers.md) |
 | `src/modules/topics` | Subject memory, local vectors and term ranking | [Retrieval](specs/13-subject-retrieval.md) |
 | `src/modules/mainstage` | Console context, routing, validation, and history | [Main console](specs/03-mainstage.md) |
-| `src/contracts`, `src/modules/architects` | Native architect protocol | [Adapter contract](specs/04-module-system.md) |
+| `src/contracts`, `src/modules/architects` | Native architect protocol | [Adapter contract](specs/04-module-system.md) and [architect turns](specs/16-architect-turns.md) |
 | `tui/src`, `src/cli` | Interactive and command-line clients | [Terminal](specs/05-tui.md) |
 | `src/modules/delegation/policy.ts` | Assignment rules and instruction generation | [Execution policy](specs/06-execution-policy.md) |
 | `src/server`, `src/daemon.ts` | Local API and event stream | [Event delivery](specs/07-event-delivery.md) |

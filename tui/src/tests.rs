@@ -3264,3 +3264,49 @@ fn a_partially_clipped_reply_does_not_suppress_a_complete_following_one() {
     assert_eq!(a.take_read().unwrap().0, "inbox/v/read");
     assert!(a.take_read().is_none());
 }
+
+#[test]
+#[ignore = "TODO show architect names and current step time"]
+fn architect_step_has_a_name_a_clock_and_a_safe_summary() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Sample","adapter":"claude"}],
+        "runs":[{"id":"12345678","subject":"s","status":"running","activity":{
+            "current":{"tool":"bash","label":"git fetch …","at":crate::transcript::now_ms()-432_000},
+            "operations":1
+        }}]
+    }));
+    a.open("s".into());
+    let text = screen(&a, 120);
+    assert!(text.contains("Architect-Claude12345678"), "{text}");
+    assert!(
+        text.contains("running7m") && text.contains("gitfetch"),
+        "{text}"
+    );
+}
+
+#[test]
+#[ignore = "TODO keep earlier child details with the original turn"]
+fn older_child_stays_above_the_next_request() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Sample","adapter":"codex"}],
+        "runs":[
+            {"id":"first","subject":"s","status":"completed"},
+            {"id":"child","subject":"s","parent":"first","executor":"builder","status":"failed",
+                "earlierVersion":true,"issue":"timeout"},
+            {"id":"second","subject":"s","status":"running"}
+        ],
+        "entries":[
+            {"subject":"s","run":"first","role":"You","text":"before"},
+            {"subject":"s","run":"second","role":"You","text":"after"}
+        ]
+    }));
+    a.open("s".into());
+    press(&mut a, Enter);
+    let text = screen(&a, 120);
+    let (first, second) = text.split_once("after").unwrap();
+    assert!(
+        first.contains("Executorbuilder") && !second.contains("Executorbuilder"),
+        "{text}"
+    );
+    assert!(first.contains("Recordedbyanearlierversion"), "{text}");
+}

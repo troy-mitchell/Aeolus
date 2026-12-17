@@ -75,10 +75,11 @@ export function reply(
       ? {
           type: "function_call",
           name:
-            tool?.type === "namespace"
+            call.native || tool?.type === "namespace"
               ? call.name
               : "mcp__aeolus__" + call.name,
-          namespace: tool?.type === "namespace" ? tool.name : undefined,
+          namespace:
+            !call.native && tool?.type === "namespace" ? tool.name : undefined,
           id: "fc_" + index,
           call_id: "call_" + index,
           arguments: JSON.stringify(call.args),

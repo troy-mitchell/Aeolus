@@ -1,0 +1,92 @@
+# Architect turns
+
+The acceptance cases below specify the target behavior. The
+[terminal guide](../guide/terminal.md) lists the controls available in a
+given build. See the [adapter probe](../PROBES.md#native-cli-compatibility)
+and [regression tests](../../tests/architect-turns.test.ts).
+
+## Activity and time
+
+The adapter translates native evidence into paired tool starts and ends.
+Claude Code supplies `tool_use` and `tool_result`. Codex supplies
+`item/started` and `item/completed`. An adapter may report a tool without
+command details. No progress prompt goes to a model. A missing end leaves
+the outcome unverified. A retired attempt has no running clock.
+
+Apply the [activity bounds](15-execution-supervision.md#persistence) to
+each attempt. Show the latest open tool, its age from the start record,
+and a short label on the card. The terminal advances both architect and
+executor clocks locally. Show the bounded history in `Space f`.
+For example, a card can show `Bash · running 7m12s · git fetch …`.
+
+Only recognized command names and safe operations from the first line
+may appear. Limit the summary to 120 characters, redact secrets and omit
+arguments, paths, hosts, output and prompt text. Fall back to the tool
+name when uncertain. Only the bounded display data crosses the activity
+channel. Never use the summary as a model input or work record.
+
+Identify architect cards, roles and console mirrors by the subject's
+adapter, for example `Architect-Claude` or `Architect-Codex`. Include the
+short run ID on cards. Keep executor alias, platform and model separate.
+
+## A quiet step
+
+`architect.idleTimeout` in `config.json` sets the quiet interval for an
+open step. The default is `10m`. Use the same duration syntax and range as
+[executor inactivity](15-execution-supervision.md#settings), from `10s`
+through `7d`. Leave explicit hard limits unchanged.
+
+At the deadline reconcile the attempt before publishing one inbox review
+per step. Show the tool, quiet interval and safe summary when available.
+Retire the review on progress, completion, cancellation or replacement.
+A restart, read or dismissal must never duplicate the notice. The daemon
+makes no inspection, retry, cancellation or routing decision for the user.
+
+## Delivery while running
+
+The daemon owns each request ID, its delivery state and its position in
+the subject. Distinguish acceptance by the daemon, acknowledgement by the
+native client and evidence of consumption. Never replay an uncertain write.
+
+| Key | Pending display | Delivery |
+| --- | --- | --- |
+| Enter | Queued · read after the current step | Append to the native conversation at the next step |
+| Ctrl+X | Interrupting… | Interrupt the step, then deliver one correction |
+| Ctrl+E | Waiting for this turn to finish | Hold for the next turn, in submission order |
+
+Only intercept the editing keys in a running subject with a nonempty draft
+and no selection. Offer native interrupt only when advertised and explain
+its absence otherwise. Preserve normal cut and end-of-line behavior outside
+those conditions. An interrupt records the actor and time. It neither
+cancels the run nor suppresses later input. Never signal the process group
+to interrupt a step.
+
+Claude Code acknowledges a stream-JSON `control_request` of subtype
+`interrupt`. Match its response ID and distinguish the interrupted result
+from the next command's result. Codex uses `turn/interrupt` for the exact
+thread and turn. Check both the response and the interrupted terminal event
+before starting the correction. A successful steering response alone does
+not prove that Codex read the input before the interruption.
+
+A held turn survives a terminal close and daemon restart. Release one at a
+time when the previous turn finishes, including any delegated work and
+questions. Cancelling the run visibly rejects outstanding held turns.
+Show answers immediately as `You · queued`. On receipt update the same
+message. Retain the text and show delivery failures.
+
+## Questions and history
+
+A console dispatch to a project waiting for an answer explains the wait,
+quotes a bounded question and offers `Space n` and
+`answer <questionId> <text>`. Leave the question open and create no input.
+A routing proposal cannot answer on behalf of the user.
+
+Group each run with the entries of its turn and the children linked by
+parent ID. Collapse finished turns by default. In expanded history only
+the newest turn belongs at the bottom. Preserve navigation and full text.
+
+Use the persisted version boundary and structured evidence to identify
+runs started before the upgrade that lack activity and supervision.
+Label them `Recorded by an earlier version`. A historical timeout issue
+without a recorded explicit limit also explains that the former 15-minute
+limit no longer applies. Never infer either fact from transcript text.

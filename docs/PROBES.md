@@ -211,6 +211,15 @@ instruction files have been read.
 
 ## Native CLI compatibility
 
+Run `node probes/interrupt.ts` with both `claude` and `codex` on `PATH`.
+Use a disposable environment with only loopback network access. The probe
+runs real clients with full tool permissions in temporary homes. Local HTTP
+fixtures request a short `printf` and a blocked `sleep` then answer one
+correction. Check the version, two starts, one successful end, native
+interrupt acknowledgement, interrupted turn, command exit and exactly one
+correction. A missing binary or an unexpected extra request fails the run.
+This check is separate from offline CI and uses no subscription prompts.
+
 Run `pnpm probe` with the Claude Code CLI on `PATH`. The probe starts the
 installed executable with a temporary home and project, a placeholder key,
 and a loopback model endpoint. It exercises the CLI protocol with controlled

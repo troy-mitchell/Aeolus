@@ -88,6 +88,9 @@ Events describe changes. The recent list in a snapshot is only a preview.
 Starting the stream from the snapshot cursor recovers changes that occurred
 between the two requests.
 
+See [architect turns](16-architect-turns.md#delivery-while-running) for
+how native delivery evidence differs from a command receipt.
+
 ## Submit commands
 
 Send a JSON object with a unique `requestId` of 1 to 256 characters.

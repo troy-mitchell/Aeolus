@@ -113,6 +113,9 @@ the same line breaks, and copying a line omits soft wraps.
 Copying uses OSC 52 or the tmux buffer. Clipboard forwarding depends on the
 terminal and tmux settings. The client limits a single copy to 1 MiB.
 
+See the [architect turn acceptance cases](16-architect-turns.md) for step
+clocks, conditional editing keys and grouping by run identity.
+
 ## Writing and controlling work
 
 Ctrl+J moves from the reader to the draft in NORMAL mode. Press it again to
