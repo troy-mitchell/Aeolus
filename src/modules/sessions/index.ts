@@ -5,7 +5,7 @@ export { replace, select, advance };
 import { adopt } from "./migrate.ts";
 export { adopt };
 export { prepare, projected, type Packet } from "./packet.ts";
-import type { Run, Store, Subject } from "../../core/db.ts";
+import type { EntryKind, Run, Store, Subject } from "../../core/db.ts";
 
 export function finish(
   db: Store,
@@ -87,19 +87,32 @@ export function finish(
     if (s.naming === "awaiting") db.put("subjects", { ...s, naming: "ready" });
   }
   db.put("runs", r);
-  const role = source
-    ? "Aeolus"
-    : r.parent
-      ? "Execution result"
-      : status === "uncertain"
-        ? "Needs review"
-        : "Architect";
-  const key = db.entry(r.subject, role, message, r.id, undefined, commandIds);
+  const role =
+    source || (!r.parent && (status === "failed" || status === "cancelled"))
+      ? "Aeolus"
+      : r.parent
+        ? "Execution result"
+        : status === "uncertain"
+          ? "Needs review"
+          : "Architect";
+  const kind: EntryKind | undefined = r.parent
+    ? "job_result"
+    : status === "failed" || status === "cancelled" || status === "uncertain"
+      ? "status"
+      : undefined;
+  const key = db.entry(
+    r.subject,
+    { role, kind },
+    message,
+    r.id,
+    undefined,
+    commandIds,
+  );
   notifyRun(db, r, key, message);
   if (r.notify)
     db.entry(
       "main",
-      db.subject(r.subject).title,
+      { role: db.subject(r.subject).title, kind },
       message,
       r.id,
       undefined,

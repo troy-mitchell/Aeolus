@@ -39,6 +39,7 @@ fn main() -> std::io::Result<()> {
         }
         app.open("main".into());
         let (quota_tx, quota_rx) = mpsc::channel();
+        let (activity_tx, activity_rx) = mpsc::channel();
         let (read_tx, read_rx) = mpsc::channel::<(String, serde_json::Value)>();
         std::thread::spawn(move || {
             for (path, body) in read_rx {
@@ -79,6 +80,17 @@ fn main() -> std::io::Result<()> {
             if let Ok(result) = quota_rx.try_recv() {
                 app.receive_quota(result, std::time::Instant::now());
                 redraw |= app.overlay == "Architect quota";
+            }
+            for (run_id, seq) in app.poll_activity() {
+                let sender = activity_tx.clone();
+                std::thread::spawn(move || {
+                    let path = format!("runs/{run_id}/activity");
+                    let _ = sender.send((run_id, seq, daemon::call(&path, None)));
+                });
+            }
+            while let Ok((run_id, seq, result)) = activity_rx.try_recv() {
+                app.receive_activity(run_id, seq, result);
+                redraw |= app.feed || app.draft().details;
             }
             if let Some(direction) = app.pane_move.take()
                 && let Err(e) = select_pane(direction)

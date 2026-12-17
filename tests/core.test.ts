@@ -352,6 +352,75 @@ test("legacy role labels are translated without renaming user-defined subject ti
   }
 });
 
+test("legacy child provenance requires the linked subject, role and recorded payload", () => {
+  const db = new Store();
+  try {
+    db.db.exec("BEGIN");
+    const s: Subject = {
+      id: id(),
+      title: "Delegated task",
+      session: id(),
+      turns: 1,
+      resume: true,
+      adapter: "claude",
+      ...workspace(root + "/project"),
+    };
+    db.create(s);
+    const parentId = id();
+    const childId = id();
+    db.put("runs", {
+      id: parentId,
+      subject: s.id,
+      text: "Execution result",
+      status: "completed",
+      ended: Date.now(),
+      result: "Delegated task",
+    });
+    db.put("runs", {
+      id: childId,
+      parent: parentId,
+      subject: s.id,
+      text: "same text",
+      status: "completed",
+      ended: Date.now(),
+      result: "same text",
+    });
+    // Legacy rows lack `kind`.
+    db.entry(s.id, "You", "Execution result", parentId);
+    db.entry(s.id, "You", "same text", childId);
+    db.entry(s.id, "Supervision", "same text", childId);
+    db.entry(s.id, "Delegated task", "same text", childId, id());
+    db.entry(s.id, "Delegated task", "same text", childId);
+    db.entry(s.id, "Supervision", "Still waiting?", childId);
+    db.entry(s.id, "Execution result", "same text", childId);
+    db.entry(s.id, "Architect", "Delegated task", parentId);
+    db.entry("main", s.title, "Delegated task", parentId);
+    const snap = db.snapshot();
+    const subjectEntries = snap.entries.filter((e) => e.subject === s.id);
+    assert.deepEqual(
+      subjectEntries.map((e) => e.kind),
+      [
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "assignment",
+        undefined,
+        "job_result",
+        undefined,
+      ],
+    );
+    const mirrored = snap.entries.find(
+      (e) => e.subject === "main" && e.run === parentId,
+    );
+    assert.equal(mirrored?.role, "Delegated task");
+    assert.equal(mirrored?.kind, undefined);
+  } finally {
+    db.db.exec("ROLLBACK; DELETE FROM owner");
+    db.db.close();
+  }
+});
+
 test("rotation retains constraints when dropping old evidence and reopening a newer schema fails closed", async () => {
   const { homedir } = await import("node:os");
   assert.throws(() => workspace(undefined as unknown as string));

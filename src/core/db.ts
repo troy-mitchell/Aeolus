@@ -184,8 +184,10 @@ export type Run = {
 };
 // A null routing record marks a display-only reply. Legacy entries lack the field.
 export type RoutingResult = { status: Run["status"]; summary?: string };
+export type EntryKind = "assignment" | "job_result" | "status";
 export type Entry = {
   id?: string;
+  kind?: EntryKind;
   routing?: RoutingResult | null;
   subject: string;
   role: string;
@@ -398,7 +400,7 @@ export class Store {
   }
   entry(
     subject: string,
-    role: string,
+    author: string | Pick<Entry, "role" | "kind">,
     text: string,
     run?: string,
     inputId?: string,
@@ -406,9 +408,12 @@ export class Store {
     routing?: RoutingResult | null,
     messageId: string = id(),
   ) {
+    const { role, kind } =
+      typeof author === "string" ? { role: author } : author;
     this.db.prepare("INSERT INTO entries VALUES(?)").run(
       JSON.stringify({
         id: messageId,
+        kind,
         subject,
         role,
         text,
@@ -449,6 +454,10 @@ export class Store {
     const writers = runs.filter(
       (r) => r.status === "running" || r.status === "uncertain",
     );
+    const childRuns = new Map(
+      runs.filter((r) => r.parent).map((r) => [r.id, r]),
+    );
+    const assigned = new Set<string>();
     return {
       throughSeq: this.seq(),
       inbox: this.pendingNotices().map(({ action, ...item }) => item),
@@ -535,6 +544,31 @@ export class Store {
         .map((e) => {
           if (e.subject === "main" && e.run && labels.get(e.run) !== undefined)
             e.role = labels.get(e.run)!;
+          // A historical label is meaningful only in the child's own
+          // transcript and with the matching stored assignment or outcome.
+          if (!e.kind && e.subject !== "main" && !e.inputId && e.run) {
+            const child = childRuns.get(e.run);
+            if (child?.subject === e.subject) {
+              if (
+                e.role === "Delegated task" &&
+                !assigned.has(child.id) &&
+                e.text === child.text
+              ) {
+                assigned.add(child.id);
+                e.kind = "assignment";
+              } else if (
+                e.role === "Execution result" &&
+                child.result !== undefined &&
+                e.text === child.result &&
+                (child.status === "completed" ||
+                  child.status === "failed" ||
+                  child.status === "cancelled" ||
+                  child.status === "uncertain")
+              ) {
+                e.kind = "job_result";
+              }
+            }
+          }
           return e;
         }),
       events: this.db

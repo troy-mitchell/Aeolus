@@ -1,9 +1,12 @@
 use crate::{
     feed::{rows, selection},
     markdown,
-    shell::{App, items},
+    shell::App,
     theme::*,
-    transcript::{elapsed, state},
+    transcript::{
+        activity_detail_lines, elapsed, executor_label, now_ms, retry_line, sanitize, span_precise,
+        state, supervision,
+    },
 };
 use ratatui::{prelude::*, widgets::Paragraph};
 pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
@@ -14,11 +17,15 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
     f.render_widget(b, area);
     let rows = rows(&app.data, id);
     let mut lines = Vec::new();
+    if !app.online {
+        lines.push(Line::from(" Offline · activity may be stale".fg(DANGER)));
+    }
     if rows.is_empty() {
         lines.push(Line::from(" No activity".fg(MUTED)))
     }
     let mut selected = 0;
     let cursor = selection(&rows, app.feed_target.as_deref());
+    let now = now_ms();
     for (i, row) in rows.iter().enumerate() {
         let r = row.run;
         let highlight = active && i == cursor;
@@ -26,14 +33,10 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
             selected = lines.len()
         }
         // Keep the parent row stable while its current child owns execution.
-        let child = (r["status"] == "delegated")
-            .then(|| {
-                items(&app.data["runs"])
-                    .iter()
-                    .find(|c| c["parent"] == row.id && c["id"] == r["child"])
-            })
-            .flatten();
-        let visible = child.unwrap_or(r);
+        let latest_child = row.child(&app.data);
+        let visible = latest_child
+            .filter(|_| r["status"] == "delegated")
+            .unwrap_or(r);
         let color = match visible["status"].as_str() {
             Some("failed" | "waiting" | "uncertain") => DANGER,
             Some("completed") => OK,
@@ -53,15 +56,27 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
             line = line.bg(SELECT)
         }
         lines.push(line);
-        if let Some(c) = child {
+        if let Some(c) = latest_child {
             lines.push(Line::from(
-                format!(
-                    "  ↳ {} · {}",
-                    c["category"].as_str().unwrap_or("Executor"),
-                    elapsed(c)
-                )
-                .fg(MUTED),
+                format!("  ↳ {} · {}", executor_label(c), elapsed(c)).fg(MUTED),
             ));
+            if c["status"] == "running"
+                && let Some(op) = c["activity"]["current"]["label"].as_str()
+            {
+                let age = c["activity"]["current"]["at"]
+                    .as_u64()
+                    .map(|at| format!(" · {}", span_precise(now.saturating_sub(at))))
+                    .unwrap_or_default();
+                lines.push(Line::from(format!("  {}{age}", sanitize(op)).fg(FG)));
+            }
+            if let Some(check) = supervision(c, false) {
+                lines.push(Line::from(format!("  {check}").fg(MUTED)));
+            }
+            if i == cursor {
+                activity_detail_lines(&mut lines, app, c, 6, "  ");
+            } else if let Some((text, retry_color)) = retry_line(c) {
+                lines.push(Line::from(format!("  {text}").fg(retry_color)));
+            }
         }
         if visible["status"] == "uncertain"
             && let Some(progress) = visible["progress"].as_str()
@@ -74,15 +89,21 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
             .filter_map(|k| visible[*k].as_str())
             .find(|v| !v.trim().is_empty() && v.trim() != name.trim());
         if let Some(v) = detail {
-            let sample: String = v.trim().chars().take(240).collect();
+            let trimmed = v.trim();
+            let sample: String = trimmed.chars().take(240).collect();
             let snippets = markdown::render(
                 &sample,
-                inner.width.saturating_sub(2) as usize,
+                inner.width.saturating_sub(2).max(1) as usize,
                 &Theme::default(),
             );
-            for mut line in snippets.into_iter().filter(|l| l.width() > 0).take(2) {
+            let non_empty: Vec<_> = snippets.into_iter().filter(|l| l.width() > 0).collect();
+            let truncated = trimmed.chars().count() > 240 || non_empty.len() > 2;
+            for mut line in non_empty.into_iter().take(2) {
                 line.spans.insert(0, Span::raw("  "));
                 lines.push(line);
+            }
+            if truncated {
+                lines.push(Line::from("  Truncated · Enter for details".fg(MUTED)));
             }
         }
         lines.push(Line::default());

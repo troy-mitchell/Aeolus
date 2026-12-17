@@ -365,7 +365,11 @@ export class Dispatcher {
             restored.rotatePending = false;
             restored.rotateTarget = undefined;
             this.db.put("subjects", restored);
-            this.db.entry(s.id, "Rotation failed", String(e));
+            this.db.entry(
+              s.id,
+              { role: "Rotation failed", kind: "status" },
+              String(e),
+            );
           });
         }
       }

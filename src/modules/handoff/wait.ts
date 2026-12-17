@@ -31,11 +31,19 @@ export function pause(
   db.put("runs", r);
   const message =
     "Waiting for architect quota. Work has stopped. You can cancel this run.";
-  db.entry(s.id, "Quota", message, r.id);
+  db.entry(s.id, { role: "Quota", kind: "status" }, message, r.id);
   if (r.notify)
-    db.entry("main", s.title, message, r.id, undefined, undefined, {
-      status: r.status,
-    });
+    db.entry(
+      "main",
+      { role: s.title, kind: "status" },
+      message,
+      r.id,
+      undefined,
+      undefined,
+      {
+        status: r.status,
+      },
+    );
   db.event("run.waiting_quota", r.id);
 }
 

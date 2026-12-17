@@ -282,6 +282,19 @@ capacity and recovery trials appear separately from any selector note.
 Use [Usage](executor-routing.md#inspect-usage) to check the account
 and platform status.
 
+## Inspect a delegated task
+
+The subject shows one card per delegated job. It follows the executor,
+current operation, retries and next check through completion. Use
+`Space f` to inspect recent activity. A gap or truncation warning means
+the history is incomplete. Cached activity can be stale while offline.
+
+Focus the subject reader with Ctrl+K and press Enter to expand the
+recorded assignment, original report, diagnostic decisions and UTC check
+times. Move to an older job's details to load its available tool history.
+Use the reader to select and copy report text even when the activity
+panel is too narrow. Press Enter again to return to the compact view.
+
 ## Diagnose a delay
 
 Open a subject, focus the reader with Ctrl+K and press Enter to expand

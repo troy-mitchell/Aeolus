@@ -5,11 +5,110 @@ use crate::{
 use ratatui::prelude::*;
 use serde_json::Value;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     time::{SystemTime, UNIX_EPOCH},
 };
+use unicode_width::UnicodeWidthStr;
 
 type Lines = Vec<Line<'static>>;
+// Strip terminal escape sequences and control characters from untrusted
+// single-line display text such as reasons, progress tails or error strings.
+pub(crate) fn sanitize(s: &str) -> String {
+    let mut out = String::with_capacity(s.len().min(256));
+    let mut chars = s.chars().peekable();
+    let mut space = false;
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    for n in chars.by_ref() {
+                        if ('@'..='~').contains(&n) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(n) = chars.next() {
+                        if n == '\x07' || (n == '\x1b' && chars.peek() == Some(&'\\')) {
+                            if n == '\x1b' {
+                                chars.next();
+                            }
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    chars.next();
+                }
+                None => {}
+            }
+            continue;
+        }
+        if c.is_control() || c == '\u{0085}' || c == '\u{2028}' || c == '\u{2029}' {
+            if !out.is_empty() {
+                space = true;
+            }
+            continue;
+        }
+        if c.is_whitespace() {
+            if !out.is_empty() {
+                space = true;
+            }
+            continue;
+        }
+        if space {
+            out.push(' ');
+            space = false;
+        }
+        out.push(c);
+    }
+    out
+}
+
+pub(crate) fn truncate(s: &str, max: usize) -> String {
+    let clean = sanitize(s);
+    let mut iter = clean.chars();
+    let prefix: String = iter.by_ref().take(max).collect();
+    if iter.next().is_some() {
+        format!("{prefix}…")
+    } else {
+        prefix
+    }
+}
+
+// Exact UTC timestamp (`YYYY-MM-DD HH:MM UTC`) from Unix milliseconds.
+pub(crate) fn utc_time(ms: u64) -> String {
+    let secs = ms / 1000;
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hour = rem / 3600;
+    let min = (rem % 3600) / 60;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(m <= 2);
+    format!("{year:04}-{m:02}-{d:02} {hour:02}:{min:02} UTC")
+}
+
+pub(crate) fn span_precise(ms: u64) -> String {
+    let s = ms / 1000;
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 if s.is_multiple_of(60) => format!("{}m", s / 60),
+        60..3600 => format!("{}m {}s", s / 60, s % 60),
+        _ if (s % 3600) / 60 == 0 => format!("{}h", s / 3600),
+        _ => format!("{}h {}m", s / 3600, (s % 3600) / 60),
+    }
+}
+
 fn message(lines: &mut Lines, role: &str, text: &str, color: Color) {
     lines.push(Line::from(format!(" {role}").fg(color)));
     for l in text.lines() {
@@ -19,41 +118,68 @@ fn message(lines: &mut Lines, role: &str, text: &str, color: Color) {
 }
 fn entry(lines: &mut Lines, e: &Value, width: usize) {
     let role = e["role"].as_str().unwrap_or_default();
-    if !matches!(
-        role,
-        "You" | "Error" | "Needs review" | "Not delivered" | "Delegated task"
-    ) {
-        lines.push(Line::from(format!(" {role}").fg(OK)));
-        lines.extend(
-            crate::markdown::logical(
-                e["text"].as_str().unwrap_or_default(),
-                width,
-                &Theme::default(),
-            )
-            .into_iter()
-            .map(|mut line| {
-                line.spans.insert(0, Span::raw(" "));
-                line
-            }),
-        );
-        lines.push(Line::default());
+    let kind = e["kind"].as_str();
+    // Keep the original report syntax and link destinations available for copying.
+    if matches!(kind, Some("assignment" | "job_result")) {
+        message(lines, role, e["text"].as_str().unwrap_or_default(), OK);
         return;
     }
-    message(
-        lines,
+    if kind == Some("status") {
+        let color = match role {
+            "Error" | "Needs review" | "Not delivered" | "Rotation failed" => DANGER,
+            _ => MUTED,
+        };
+        message(lines, role, e["text"].as_str().unwrap_or_default(), color);
+        return;
+    }
+    if matches!(
         role,
-        e["text"].as_str().unwrap_or_default(),
-        match role {
-            "You" => ACCENT,
-            "Error" | "Needs review" => DANGER,
-            _ => OK,
-        },
+        "You"
+            | "Error"
+            | "Needs review"
+            | "Not delivered"
+            | "Delegated task"
+            | "Aeolus"
+            | "Supervision"
+            | "Rotation failed"
+            | "Quota"
+            | "Delegation"
+            | "Architect handoff"
+    ) {
+        message(
+            lines,
+            role,
+            e["text"].as_str().unwrap_or_default(),
+            match role {
+                "You" => ACCENT,
+                "Error" | "Needs review" | "Not delivered" | "Rotation failed" => DANGER,
+                "Supervision" => WARN,
+                "Aeolus" | "Quota" | "Delegation" | "Architect handoff" => MUTED,
+                _ => OK,
+            },
+        );
+        return;
+    }
+    lines.push(Line::from(format!(" {role}").fg(OK)));
+    lines.extend(
+        crate::markdown::logical(
+            e["text"].as_str().unwrap_or_default(),
+            width,
+            &Theme::default(),
+        )
+        .into_iter()
+        .map(|mut line| {
+            line.spans.insert(0, Span::raw(" "));
+            line
+        }),
     );
+    lines.push(Line::default());
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Message {
     Prompt(usize),
     Entry(usize),
+    Card(usize),
     Input(usize),
     Run(usize),
     Summary,
@@ -194,7 +320,7 @@ fn receipt(input: &Value) -> String {
         }
     }
 }
-pub fn state(r: &Value) -> &str {
+pub fn state(r: &Value) -> &'static str {
     if r["status"] == "uncertain" {
         return "Needs review";
     }
@@ -229,7 +355,7 @@ pub(crate) fn span(ms: u64) -> String {
     }
 }
 // The daemon's next inactivity check for a running delegated child.
-fn supervision(r: &Value) -> Option<String> {
+pub(crate) fn supervision(r: &Value, absolute: bool) -> Option<String> {
     let s = &r["supervision"];
     if r["status"] != "running" || !s.is_object() || s["attempt"] != r["attempt"] {
         return None;
@@ -247,8 +373,14 @@ fn supervision(r: &Value) -> Option<String> {
     };
     if let Some(reason) = s["unavailable"]["reason"].as_str() {
         let retry = s["unavailable"]["retryAt"].as_u64().unwrap_or(now);
+        let suffix = if absolute && s["unavailable"]["retryAt"].is_u64() {
+            format!(" ({})", utc_time(retry))
+        } else {
+            String::new()
+        };
         return Some(format!(
-            "{warning}Inspection unavailable · {reason} · next try in {}",
+            "{warning}Inspection unavailable · {} · next try in {}{suffix}",
+            sanitize(reason),
             span(retry.saturating_sub(now))
         ));
     }
@@ -261,8 +393,13 @@ fn supervision(r: &Value) -> Option<String> {
     } else {
         ""
     };
+    let suffix = if absolute {
+        format!(" ({})", utc_time(at))
+    } else {
+        String::new()
+    };
     Some(format!(
-        "{warning}Next {planned}check in {}",
+        "{warning}Next {planned}check in {}{suffix}",
         span(at.saturating_sub(now))
     ))
 }
@@ -272,7 +409,7 @@ pub(crate) fn now_ms() -> u64 {
         .unwrap_or_default()
         .as_millis() as u64
 }
-pub fn elapsed(r: &Value) -> String {
+fn elapsed_ms(r: &Value) -> Option<u64> {
     let now = now_ms();
     let end = r["ended"].as_u64().or_else(|| {
         if r["status"] == "uncertain" {
@@ -287,9 +424,399 @@ pub fn elapsed(r: &Value) -> String {
     r["started"]
         .as_u64()
         .zip(end)
-        .map(|(a, b)| format!("{}s", b.saturating_sub(a) / 1000))
+        .map(|(a, b)| b.saturating_sub(a))
+}
+pub fn elapsed(r: &Value) -> String {
+    elapsed_ms(r)
+        .map(|ms| format!("{}s", ms / 1000))
         .unwrap_or_else(|| "unknown".into())
 }
+pub(crate) fn executor_label(r: &Value) -> String {
+    let mut parts = Vec::new();
+    let base = match (r["executor"].as_str(), &r["executorRoute"]) {
+        (Some(alias), _) if !alias.is_empty() => sanitize(alias),
+        (_, route) if route.is_object() => format!(
+            "Route {} · {}",
+            sanitize(route["route"].as_str().unwrap_or("?")),
+            sanitize(route["model"].as_str().unwrap_or("?"))
+        ),
+        _ => "Executor".into(),
+    };
+    parts.push(base);
+    if let Some(platform) = r["executorTarget"]["platform"].as_str() {
+        let model = r["executorTarget"]["model"].as_str().unwrap_or("?");
+        parts.push(format!("{}/{}", sanitize(platform), sanitize(model)));
+    }
+    if let Some(cat) = r["category"].as_str().filter(|c| !c.is_empty()) {
+        parts.push(sanitize(cat));
+    }
+    parts.join(" · ")
+}
+fn card_phase(r: &Value) -> (&'static str, Color) {
+    if r["status"] == "failed" && r["interruption"].is_object() {
+        return ("Interrupted", DANGER);
+    }
+    if r["cancel"] == true && r["ended"].is_null() {
+        return (state(r), WARN);
+    }
+    if r["status"] == "running" && r["supervision"]["inspection"].is_object() {
+        return ("Inspecting", WARN);
+    }
+    if r["status"] == "running" && r["supervision"]["deferredAt"].is_u64() {
+        return ("Waiting", WARN);
+    }
+    let color = match r["status"].as_str() {
+        Some("completed") => OK,
+        Some("failed" | "uncertain") => DANGER,
+        Some("cancelled") => MUTED,
+        _ => WARN,
+    };
+    (state(r), color)
+}
+pub(crate) fn retry_line(r: &Value) -> Option<(&'static str, Color)> {
+    match r["activity"]["retry"].as_str() {
+        Some("retrying") => Some(("Request failed · Retrying", WARN)),
+        Some("recovered") => Some(("Earlier request failed · Recovered", OK)),
+        _ => None,
+    }
+}
+fn ops_summary(completed: u64, failed: u64, open: u64) -> Option<String> {
+    let mut parts = Vec::new();
+    if completed > 0 {
+        parts.push(format!(
+            "{completed} {}",
+            if completed == 1 { "tool" } else { "tools" }
+        ));
+    }
+    if failed > 0 {
+        parts.push(format!("{failed} failed"));
+    }
+    if open > 0 {
+        parts.push(format!("{open} open"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+// Compact evolving card for one delegated child in the normal conversation view.
+fn card(lines: &mut Lines, app: &App, r: &Value, width: usize) {
+    let now = now_ms();
+    let label = executor_label(r);
+    let (phase, color) = card_phase(r);
+    let header = if width >= 44 && label.width() + phase.width() + 6 <= width {
+        let gap = width - label.width() - phase.width() - 4;
+        format!("  {label}{} {phase}", " ".repeat(gap))
+    } else {
+        format!("  {label} · {phase}")
+    };
+    lines.push(Line::from(header.fg(color)));
+
+    let elapsed_text = elapsed_ms(r).map(span_precise);
+    match r["status"].as_str() {
+        Some("running") => {
+            if let Some(op_label) = r["activity"]["current"]["label"].as_str() {
+                let age = r["activity"]["current"]["at"]
+                    .as_u64()
+                    .map(|at| span_precise(now.saturating_sub(at)));
+                let extra = r["activity"]["operations"]
+                    .as_u64()
+                    .filter(|&n| n > 1)
+                    .map(|n| format!(" (+{} open)", n - 1))
+                    .unwrap_or_default();
+                let op = sanitize(op_label);
+                let text = match age {
+                    Some(age) => format!("  {op}{extra} · {age}"),
+                    None => format!("  {op}{extra}"),
+                };
+                lines.push(Line::from(text.fg(FG)));
+            } else if let Some(reason) = r["supervision"]["reason"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+            {
+                lines.push(Line::from(format!("  {}", truncate(reason, 120)).fg(FG)));
+            } else if let Some(progress) = r["progress"]
+                .as_str()
+                .and_then(|s| s.lines().find(|l| !l.trim().is_empty()))
+            {
+                lines.push(Line::from(format!("  {}", truncate(progress, 100)).fg(FG)));
+            }
+        }
+        Some("waiting_quota") => {
+            let detail = r["quotaWait"]["checkAt"]
+                .as_u64()
+                .map(|at| format!("Next check in {}", span(at.saturating_sub(now))))
+                .unwrap_or_else(|| state(r).to_owned());
+            lines.push(Line::from(format!("  {detail} · X to cancel").fg(WARN)));
+        }
+        Some("queued") => {
+            lines.push(Line::from(format!("  {}", state(r)).fg(MUTED)));
+        }
+        Some("completed") => {
+            let mut parts = vec!["Completed".to_owned()];
+            if let Some(t) = elapsed_text {
+                parts.push(t);
+            }
+            let c = r["activity"]["completed"].as_u64().unwrap_or(0);
+            let f = r["activity"]["failed"].as_u64().unwrap_or(0);
+            if let Some(ops) = ops_summary(c, f, 0) {
+                parts.push(ops);
+            }
+            parts.push("Enter for details".into());
+            lines.push(Line::from(format!("  {}", parts.join(" · ")).fg(MUTED)));
+        }
+        Some("failed") => {
+            let mut parts = Vec::new();
+            if r["interruption"].is_object() {
+                let cause = sanitize(r["interruption"]["cause"].as_str().unwrap_or("interrupted"));
+                parts.push(format!("Interrupted ({cause})"));
+                if let Some(t) = elapsed_text {
+                    parts.push(t);
+                }
+                let ops = &r["interruption"]["operations"];
+                if let Some(summary) = ops_summary(
+                    ops["completed"].as_u64().unwrap_or(0),
+                    ops["failed"].as_u64().unwrap_or(0),
+                    ops["open"].as_u64().unwrap_or(0),
+                ) {
+                    parts.push(summary);
+                }
+                if r["interruption"]["unknownEffects"] == true {
+                    parts.push("unknown effects".into());
+                }
+            } else {
+                parts.push("Failed".into());
+                if let Some(t) = elapsed_text {
+                    parts.push(t);
+                }
+                if let Some(err) = r["result"]
+                    .as_str()
+                    .and_then(|s| s.lines().find(|l| !l.trim().is_empty()))
+                {
+                    parts.push(truncate(err, 80));
+                }
+            }
+            parts.push("Enter for details".into());
+            lines.push(Line::from(format!("  {}", parts.join(" · ")).fg(DANGER)));
+        }
+        Some("uncertain") => {
+            let t = elapsed_text.map(|t| format!(" · {t}")).unwrap_or_default();
+            lines.push(Line::from(
+                format!("  Needs review{t} · Space r to inspect · Enter for details").fg(DANGER),
+            ));
+        }
+        Some("cancelled") => {
+            let t = elapsed_text.map(|t| format!(" · {t}")).unwrap_or_default();
+            lines.push(Line::from(
+                format!("  Cancelled{t} · Enter for details").fg(MUTED),
+            ));
+        }
+        _ => {}
+    }
+
+    if let Some((text, retry_color)) = retry_line(r) {
+        lines.push(Line::from(format!("  {text}").fg(retry_color)));
+    }
+    if r["activity"]["gap"] == true {
+        lines.push(Line::from("  Activity incomplete · gap recorded".fg(WARN)));
+    }
+    if !app.online
+        && matches!(
+            r["status"].as_str(),
+            Some("running" | "queued" | "waiting_quota")
+        )
+    {
+        lines.push(Line::from("  Offline · activity may be stale".fg(DANGER)));
+    }
+
+    if r["status"] == "running" {
+        let mut meta = Vec::new();
+        if let Some(ms) = elapsed_ms(r) {
+            meta.push(format!("Elapsed {}", span_precise(ms)));
+        }
+        if let Some(at) = r["supervision"]["last"]["at"].as_u64() {
+            meta.push(format!(
+                "Architect checked {} ago",
+                span_precise(now.saturating_sub(at))
+            ));
+        }
+        if let Some(at) = r["activity"]["lastProgressAt"]
+            .as_u64()
+            .or_else(|| r["supervision"]["lastProgressAt"].as_u64())
+        {
+            meta.push(format!(
+                "Last progress {} ago",
+                span_precise(now.saturating_sub(at))
+            ));
+        }
+        if let Some(check) = supervision(r, false) {
+            meta.push(check);
+        }
+        if let Some(kind) = r["supervision"]["pending"]["kind"].as_str() {
+            meta.push(format!("Pending {} · Space n", sanitize(kind)));
+        }
+        if !meta.is_empty() {
+            let tone = if r["supervision"]["unavailable"].is_object()
+                || r["supervision"]["paused"] == true
+                || r["supervision"]["pending"].is_object()
+            {
+                WARN
+            } else {
+                MUTED
+            };
+            lines.push(Line::from(format!("  {}", meta.join(" · ")).fg(tone)));
+        }
+    }
+    lines.push(Line::default());
+}
+
+// Render inspection, interruption and bounded tool history lines for details / Space f.
+pub(crate) fn activity_detail_lines(
+    lines: &mut Lines,
+    app: &App,
+    r: &Value,
+    max_items: usize,
+    indent: &str,
+) {
+    if let Some(last) = r["supervision"]["last"].as_object()
+        && let Some(decision) = last.get("decision").and_then(Value::as_str)
+    {
+        let when = last
+            .get("at")
+            .and_then(Value::as_u64)
+            .map(utc_time)
+            .unwrap_or_default();
+        let reason = last
+            .get("reason")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| format!(" · {}", truncate(s, 100)))
+            .unwrap_or_default();
+        lines.push(Line::from(
+            format!(
+                "{indent}Last inspection: {} ({when}){reason}",
+                sanitize(decision)
+            )
+            .fg(MUTED),
+        ));
+    }
+    if let Some(stop) = r["interrupt"].as_object() {
+        let actor = stop.get("actor").and_then(Value::as_str).unwrap_or("user");
+        let when = stop
+            .get("at")
+            .and_then(Value::as_u64)
+            .map(utc_time)
+            .unwrap_or_default();
+        let reason = stop
+            .get("reason")
+            .and_then(Value::as_str)
+            .map(|s| format!(" · {}", truncate(s, 100)))
+            .unwrap_or_default();
+        lines.push(Line::from(
+            format!(
+                "{indent}Stop approved by {} ({when}){reason}",
+                sanitize(actor)
+            )
+            .fg(WARN),
+        ));
+    }
+    if let Some(int) = r["interruption"].as_object() {
+        let cause = sanitize(int.get("cause").and_then(Value::as_str).unwrap_or("exit"));
+        let est = sanitize(
+            int.get("established")
+                .and_then(Value::as_str)
+                .unwrap_or("receipt"),
+        );
+        let ops = int.get("operations");
+        let mut parts = vec![format!("Interrupted: {cause} ({est})")];
+        if let Some(summary) = ops_summary(
+            ops.and_then(|o| o["completed"].as_u64()).unwrap_or(0),
+            ops.and_then(|o| o["failed"].as_u64()).unwrap_or(0),
+            ops.and_then(|o| o["open"].as_u64()).unwrap_or(0),
+        ) {
+            parts.push(summary);
+        }
+        if int.get("unknownEffects").and_then(Value::as_bool) == Some(true) {
+            parts.push("unknown effects".into());
+        } else if int.get("eligible").and_then(Value::as_bool) == Some(true) {
+            parts.push("continuable".into());
+        }
+        lines.push(Line::from(
+            format!("{indent}{}", parts.join(" · ")).fg(DANGER),
+        ));
+    }
+    if let Some((text, color)) = retry_line(r) {
+        lines.push(Line::from(format!("{indent}{text}").fg(color)));
+    }
+    let Some(run_id) = r["id"].as_str() else {
+        return;
+    };
+    if !app.online && app.activity.contains_key(run_id) {
+        lines.push(Line::from(
+            format!("{indent}Offline · cached activity may be stale").fg(DANGER),
+        ));
+    }
+    if let Some(view) = app.activity.get(run_id) {
+        let tail = items(&view["tail"]);
+        let shown: Vec<_> = tail
+            .iter()
+            .filter(|row| {
+                matches!(
+                    row["kind"].as_str(),
+                    Some("tool.started" | "tool.ended" | "request.failed" | "gap" | "overflow")
+                )
+            })
+            .collect();
+        let omitted = shown.len().saturating_sub(max_items);
+        if omitted > 0 || view["summary"]["gap"] == true || r["activity"]["gap"] == true {
+            lines.push(Line::from(
+                format!("{indent}Activity history truncated or incomplete").fg(WARN),
+            ));
+        }
+        for row in shown.iter().skip(omitted) {
+            let (text, color) = match row["kind"].as_str() {
+                Some("tool.started") => (
+                    format!(
+                        "… {}",
+                        sanitize(row["label"].as_str().unwrap_or("Running tool"))
+                    ),
+                    MUTED,
+                ),
+                Some("tool.ended") if row["outcome"] == "failed" => (
+                    format!(
+                        "✗ {} (failed)",
+                        sanitize(row["label"].as_str().unwrap_or("Running tool"))
+                    ),
+                    DANGER,
+                ),
+                Some("tool.ended") => (
+                    format!(
+                        "✓ {}",
+                        sanitize(row["label"].as_str().unwrap_or("Running tool"))
+                    ),
+                    OK,
+                ),
+                Some("request.failed") => (
+                    format!(
+                        "Request failed ({})",
+                        sanitize(row["error"].as_str().unwrap_or("other"))
+                    ),
+                    WARN,
+                ),
+                Some("overflow") => ("Activity limit reached (records omitted)".into(), WARN),
+                Some("gap") => ("Activity gap recorded".into(), WARN),
+                _ => continue,
+            };
+            lines.push(Line::from(format!("{indent}{text}").fg(color)));
+        }
+    } else if let Some(err) = app.activity_error.get(run_id) {
+        lines.push(Line::from(
+            format!(
+                "{indent}Activity details unavailable · {}",
+                truncate(err, 80)
+            )
+            .fg(MUTED),
+        ));
+    }
+}
+
 pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, Starts) {
     let mut starts = vec![];
     let mut lines = vec![];
@@ -301,6 +828,21 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
         .filter_map(|i| Some((i["id"].as_str()?, i)))
         .collect();
     let mut pending = all.clone();
+    let subject_runs: Vec<(usize, &Value)> = items(&app.data["runs"])
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r["subject"] == id)
+        .collect();
+    let child_runs: HashMap<&str, (usize, &Value)> = subject_runs
+        .iter()
+        .filter_map(|&(idx, r)| {
+            r["parent"]
+                .is_string()
+                .then_some(r["id"].as_str()?)
+                .map(|id| (id, (idx, r)))
+        })
+        .collect();
+    let mut cards_rendered: HashSet<&str> = HashSet::new();
     for (index, e) in items(&app.data["entries"])
         .iter()
         .enumerate()
@@ -309,6 +851,22 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
         if matches!(e["role"].as_str(), Some("Not delivered" | "Needs review"))
             && e["inputId"].as_str().is_some_and(|id| all.contains_key(id))
         {
+            continue;
+        }
+        // Collapse only by daemon-assigned typed provenance, never by label or text.
+        if !details && matches!(e["kind"].as_str(), Some("assignment" | "job_result")) {
+            if let Some(run_id) = e["run"].as_str()
+                && let Some(&(child_idx, child)) = child_runs.get(run_id)
+            {
+                if cards_rendered.insert(run_id) {
+                    starts.push((lines.len(), Message::Card(child_idx)));
+                    card(&mut lines, app, child, width);
+                }
+                continue;
+            }
+            starts.push((lines.len(), Message::Entry(index)));
+            lines.push(Line::from("  Delegated job · Enter for details".fg(MUTED)));
+            lines.push(Line::default());
             continue;
         }
         starts.push((lines.len(), Message::Entry(index)));
@@ -337,11 +895,8 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
             ACCENT,
         );
     }
-    let runs = items(&app.data["runs"])
-        .iter()
-        .filter(|r| r["subject"] == id);
     if details {
-        for (index, r) in runs.enumerate() {
+        for &(index, r) in &subject_runs {
             starts.push((lines.len(), Message::Run(index)));
             let role = if let Some(parent) = r["parent"].as_str() {
                 let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
@@ -422,8 +977,11 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                     });
                 lines.push(Line::from(format!("   {check} · X to cancel").fg(WARN)));
             }
-            if let Some(check) = supervision(r) {
+            if let Some(check) = supervision(r, true) {
                 lines.push(Line::from(format!("   {check}").fg(MUTED)));
+            }
+            if r["parent"].is_string() {
+                activity_detail_lines(&mut lines, app, r, 12, "   ");
             }
             if r["reviewStartedAt"].is_number() {
                 lines.push(Line::from("   Architect review started".fg(MUTED)));
@@ -433,7 +991,11 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                 && let Some(reason) = r["result"].as_str()
             {
                 lines.push(Line::from(
-                    format!("   {}", reason.lines().next().unwrap_or_default()).fg(DANGER),
+                    format!(
+                        "   {}",
+                        truncate(reason.lines().next().unwrap_or_default(), 160)
+                    )
+                    .fg(DANGER),
                 ));
             }
             for blocker in items(&r["blockedBy"]) {
@@ -470,10 +1032,13 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                 lines.push(Line::from(format!(" {p}").fg(FG)));
             }
         }
-    } else if let Some(r) = app
-        .active(id)
-        .or_else(|| runs.rev().find(|r| r["parent"].is_null()))
-    {
+    } else if let Some(r) = app.active(id).or_else(|| {
+        subject_runs
+            .iter()
+            .rev()
+            .map(|(_, r)| *r)
+            .find(|r| r["parent"].is_null())
+    }) {
         starts.push((lines.len(), Message::Summary));
         lines.push(Line::from(
             format!(" ▸ {} · {} · Enter to expand", state(r), elapsed(r)).fg(WARN),

@@ -37,11 +37,19 @@ export function wait(
     return;
   }
   const message = "Waiting for an eligible executor. You can cancel this run.";
-  db.entry(s.id, "Delegation", message, r.id);
+  db.entry(s.id, { role: "Delegation", kind: "status" }, message, r.id);
   if (db.run(r.parent!).notify)
-    db.entry("main", s.title, message, r.id, undefined, undefined, {
-      status: r.status,
-    });
+    db.entry(
+      "main",
+      { role: s.title, kind: "status" },
+      message,
+      r.id,
+      undefined,
+      undefined,
+      {
+        status: r.status,
+      },
+    );
   db.event("run.waiting_quota", r.id);
 }
 

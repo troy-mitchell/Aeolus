@@ -201,7 +201,7 @@ export class ExecutorRouting {
     this.db.put("runs", r);
     this.db.entry(
       s.id,
-      "Delegation",
+      { role: "Delegation", kind: "status" },
       "Executor declined before work started. Trying another eligible target.",
       r.id,
     );
