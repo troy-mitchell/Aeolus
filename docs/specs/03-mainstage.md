@@ -159,6 +159,20 @@ chain transactionally, so two clients cannot dispatch the request twice.
 An independent request omits the link. A model can reference the previous
 direct reply with `includePriorAnswer`. It remains untrusted context.
 
+A full resubmission can retire one obsolete project reminder. The new
+request must independently pass dispatch validation for a new topic.
+The original must be an unbound, single-source project question. Require
+the same request with just one explicit directory added at the beginning
+or end, separated by whitespace. An identical full request also qualifies
+when its explicit directory now validates. A bare directory follows the
+addressed reply rules. Preserve quotes and the complete new text in the
+worker request. Do not compile the earlier request again.
+Count ignored questions when checking uniqueness. Recheck the source,
+notice, transcript address and directory in the dispatch transaction.
+A changed address, new ambiguity or failed handoff rolls the dispatch
+back. Other open questions stay available. An addressed answer to the
+original question still requires the directory alone.
+
 The literal commands `answer QUESTION_ID TEXT` and `cancel RUN_ID` remain
 available. The [inbox](12-session-management.md) also accepts addressed
 answers. A natural language proposal previews the original reply and its

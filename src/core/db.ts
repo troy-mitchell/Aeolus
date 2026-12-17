@@ -427,15 +427,20 @@ export class Store {
     this.event("message", subject);
     return messageId;
   }
-  pendingNotices() {
+  pendingNotices(includeMuted = false) {
     return this.db
       .prepare(
         `SELECT i.body FROM inbox i
       LEFT JOIN subjects s ON json_extract(i.body,'$.subject')=s.id
-      WHERE json_extract(s.body,'$.detached') IS NOT 1 ORDER BY i.rowid`,
+      WHERE json_extract(s.body,'$.detached') IS NOT 1
+        AND (? OR json_type(i.body,'$.muted') IS NOT 'true') ORDER BY i.rowid`,
       )
-      .all()
-      .map((r) => JSON.parse(String(r.body)) as Notice);
+      .all(Number(includeMuted))
+      .map((r) => {
+        const item = JSON.parse(String(r.body)) as Notice;
+        if (item.muted !== true) delete item.muted;
+        return item;
+      });
   }
   snapshot() {
     const allSubjects = this.all<Subject>("subjects");
@@ -460,7 +465,8 @@ export class Store {
     const assigned = new Set<string>();
     return {
       throughSeq: this.seq(),
-      inbox: this.pendingNotices().map(({ action, ...item }) => item),
+      features: { inbox: ["ignore", "restore"] },
+      inbox: this.pendingNotices(true).map(({ action, ...item }) => item),
       exchanges: this.all<Exchange>("exchanges").map(({ job, ...x }) => {
         if (x.subject && detached.has(x.subject)) {
           delete x.subject;

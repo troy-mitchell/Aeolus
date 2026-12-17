@@ -71,6 +71,23 @@ choices and confirmations. Bind the displayed item by identity across
 refreshes. A dismissed dialog preserves its question. A custom text
 answer uses the ordinary draft, preserving its original recipient.
 
+Show separate decision and unread counts. Group subjects by `Needs you`,
+`Running` and `Idle`. Count distinct subjects in each group. A muted
+decision still leaves a waiting or uncertain state visible. In the
+[inbox and subject lists](../guide/terminal.md#work-through-the-inbox),
+bind `i` to a single displayed revision. Open the filtered list for a
+subject with several items. In the inbox, `g` toggles ignored reminders.
+Preserve selection by identity and require a new selection after removal.
+
+Queue automatic read receipts only after a successful draw of a complete
+direct console answer. Match the entry ID, exchange ID, source and subject.
+Include every wrapped body row in the visibility check. Suppress automatic
+reads during selection, scrolling, a covering menu, a preview, an inactive
+tab or pane, reported focus loss or disconnection. In tmux require an
+attached client, active window and active pane outside copy mode. Explicit
+opening can acknowledge a longer ordinary item once the reader locates it.
+A mirrored result retains its original subject address.
+
 ## Reading and copying
 
 Ctrl+K focuses the transcript. The highlighted line and cursor mark the

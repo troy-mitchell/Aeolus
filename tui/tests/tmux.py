@@ -7,6 +7,7 @@ import re
 import select
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -81,6 +82,116 @@ def test_handoff():
                 client.wait(timeout=5)
             os.close(slave)
             os.close(master)
+
+
+
+def test_attention():
+    # The two clients share only disposable state. Keep tmux focus events
+    # disabled so a hidden window must establish its own visibility.
+    with tempfile.TemporaryDirectory(prefix="aeolus-attention-", dir="/tmp") as tmp:
+        home = Path(tmp)
+        node = shutil.which("node")
+        config = home / "config.json"
+        (home / "tmux").symlink_to(shutil.which("tmux"))
+        tmux = ["tmux", "-S", tmp + "/tmux.sock"]
+        env = dict(HOME=tmp, PATH=tmp, SHELL="/bin/sh", LC_ALL="C.UTF-8",
+                   TERM="xterm-256color", AEOLUS_HOME=tmp + "/state",
+                   AEOLUS_SOCKET=tmp + "/state/aeolusd.sock", AEOLUS_CONFIG=str(config))
+
+        def run(*args):
+            return subprocess.check_output(tmux + list(args), env=env, timeout=5, text=True).strip()
+
+        def api(text=None):
+            data = json.dumps(dict(text=text, requestId=str(uuid.uuid4()))).encode() if text else b""
+            command = "POST /v1/mainstage/send" if text else "GET /v1/snapshot"
+            with socket.socket(socket.AF_UNIX) as conn:
+                conn.settimeout(4)
+                conn.connect(env["AEOLUS_SOCKET"])
+                conn.sendall(f"{command} HTTP/1.0\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data)
+                with conn.makefile("rb") as response:
+                    reply = json.loads(response.read().split(b"\r\n\r\n", 1)[1])
+                assert "error" not in reply, reply
+                return reply
+
+        master, slave = pty.openpty()
+        termios.tcsetwinsize(slave, (32, 120))
+
+        def expect(pane, *labels):
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                if select.select([master], [], [], 0.04)[0]:
+                    os.read(master, 65536)
+                screen = run("capture-pane", "-p", "-t", pane)
+                if all(label in screen for label in labels):
+                    return
+            raise AssertionError((labels, screen))
+
+        router = subprocess.Popen([node, ROOT / "tests/router-fixture.ts"], env=env,
+                                  stdout=subprocess.PIPE)
+        daemon = client = None
+        try:
+            config.write_text(json.dumps(dict(models=json.loads(router.stdout.readline()),
+                                             modules={"quota": {"enabled": False}})))
+            daemon = subprocess.Popen([node, ROOT / "src/daemon.ts"], env=env)
+            cmd = "exec " + shlex.quote(str(BIN))
+            first = run("-f", "/dev/null", "new-session", "-d", "-s", "inbox", "-P",
+                        "-F", "#{pane_id}", "-x", "120", "-y", "32", cmd)
+            run("set-option", "-s", "focus-events", "off")
+            second = run("new-window", "-d", "-P", "-F", "#{pane_id}", cmd)
+            for pane in [first, second]:
+                expect(pane, "Needs you 0", "Unread 0", "●")
+            run("send-keys", "-t", first, "Space", "n")
+            expect(first, "No pending items")
+            api("Local reply one")
+            api("Local reply two")
+            expect(second, "Console response one", "Console response two", "Unread 2")
+            expect(first, "Inbox", "Unread 2")
+            assert len(api()["inbox"]) == 2
+            client = subprocess.Popen(tmux + ["attach-session"], env=env,
+                                      stdin=slave, stdout=slave, stderr=slave)
+            expect(first, "Inbox", "Unread 2")
+            api("Local reply three")
+            expect(second, "Console response three", "Unread 3")
+            expect(first, "Inbox", "Unread 3")
+            assert len(api()["inbox"]) == 3
+            run("send-keys", "-t", first, "Escape")
+            for pane in [first, second]:
+                expect(pane, "Unread 0", "Console response three")
+            assert not api()["inbox"]
+            api("Offer targets")
+            expect(first, "Needs you 1", "Which targets?")
+            run("send-keys", "-t", first, "Space", "n")
+            expect(first, "Question", "i ignore")
+            run("send-keys", "-t", first, "i")
+            expect(first, "Reminder ignored", "Needs you 0")
+            expect(second, "Needs you 0")
+            muted = api()["inbox"]
+            assert len(muted) == 1 and muted[0]["muted"]
+            daemon.terminate()
+            daemon.wait(timeout=5)
+            for pane in [first, second]:
+                expect(pane, "Offline")
+            daemon = subprocess.Popen([node, ROOT / "src/daemon.ts"], env=env)
+            run("select-window", "-t", second)
+            expect(second, "Needs you 0", "●")
+            assert api()["inbox"] == muted
+            run("send-keys", "-t", second, "Space", "n", "g")
+            expect(second, "Ignored", "i restore", "Which targets?")
+            run("send-keys", "-t", second, "i")
+            expect(second, "Needs you 1", "Reminder restored")
+            expect(first, "Needs you 1")
+            restored = api()
+            assert restored["inbox"][0]["id"] == muted[0]["id"]
+            assert "muted" not in restored["inbox"][0]
+            assert not restored["runs"] and not restored["inputs"]
+        finally:
+            subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
+            for process in [client, daemon, router]:
+                if process and process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=5)
+            os.close(master)
+            os.close(slave)
 
 
 def test_open_session(mode="manual"):
@@ -208,6 +319,7 @@ else:
 
 if __name__ == "__main__":
     test_handoff()
+    test_attention()
     test_open_session()
     test_open_session("saved")
     test_open_session("mixed")

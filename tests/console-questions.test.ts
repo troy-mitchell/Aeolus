@@ -1,8 +1,10 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { consoleFixture, call, project } from "./console-fixture.ts";
 import { finish } from "../src/modules/sessions/index.ts";
-import type { Notice } from "../src/core/inbox.ts";
+import { publish, type Notice } from "../src/core/inbox.ts";
 
 test("addressed console choices retain the original request across independent turns and restart", async (t) => {
   const f = consoleFixture(t, ({ text, history }, exchangeId) => {
@@ -167,7 +169,6 @@ test("answer previews use the entire question and expire with its source", async
   assert.equal(preview.kind, "confirm");
   assert(preview.answer!.includes(long));
   const [original] = f.db.snapshot().inbox;
-  const { publish } = await import("../src/core/inbox.ts");
   const item = { ...original, id: crypto.randomUUID() };
   publish(f.db, item);
   assert.deepEqual(
@@ -180,6 +181,50 @@ test("answer previews use the entire question and expire with its source", async
   f.db.put("exchanges", { ...previous, answer: "" });
   assert.equal((await f.ask("Reply again")).kind, "failed");
 });
+
+for (const race of ["ignored", "declined", "replaced"] as const) {
+  test(
+    "a pending answer preview expires if the question was " +
+      race +
+      " during routing",
+    async (t) => {
+      let questionId = "";
+      const f = consoleFixture(t, ({ text }, exchangeId) =>
+        text === "Ask"
+          ? call("ask_user", { exchangeId, question: "Which target?" })
+          : call("answer_question", { exchangeId, questionId }),
+      );
+      questionId = (await f.ask("Ask")).id;
+      const [item] = f.db.snapshot().inbox;
+      const merge = f.stage.merge.bind(f.stage);
+      let intercepted = false;
+      f.stage.merge = (key, plan) => {
+        if (plan.action?.type === "send") {
+          intercepted = true;
+          if (race === "ignored")
+            f.dispatcher.action("/v1/inbox/" + item.id + "/ignore", {
+              questionId,
+            });
+          if (race === "declined") f.answer(item, { decision: "decline" });
+          if (race === "replaced")
+            publish(f.db, { ...item, id: crypto.randomUUID() });
+        }
+        merge(key, plan);
+      };
+      const result = await f.ask("Build the desktop release");
+      assert(intercepted);
+      assert.equal(result.kind, "failed", result.answer);
+      f.restart();
+      const inbox = f.db.snapshot().inbox;
+      assert(!inbox.some((i) => i.kind === "confirmation"));
+      assert.equal(
+        inbox.filter((i) => i.kind === "question").length,
+        race === "declined" ? 0 : 1,
+      );
+      assert.equal(f.db.snapshot().runs.length, 0);
+    },
+  );
+}
 
 test("a choice retains the user's original directory through nested console questions", async (t) => {
   const goal = "Inspect " + project;
@@ -261,30 +306,277 @@ test("a legacy waiting run without a question ID remains inspectable but cannot 
   assert.equal(f.requests.length, 2);
 });
 
-test(
-  "a verified resubmission with its directory retires only the matching clarification",
-  { todo: "Phase 5 retires a provably replaced clarification at dispatch" },
-  async (t) => {
-    const f = consoleFixture(t, ({ text }, exchangeId) =>
-      call("dispatch_to_subject", {
-        exchangeId,
-        newTopic: {
-          title: "Settings review",
-          cwd: text.includes(project) ? project : undefined,
-        },
+test("a verified resubmission with its directory retires only the matching clarification", async (t) => {
+  const f = consoleFixture(t, ({ text }, exchangeId) =>
+    call("dispatch_to_subject", {
+      exchangeId,
+      newTopic: {
+        title: "Settings review",
+        cwd: text.includes(project) ? project : undefined,
+      },
+    }),
+  );
+  const missing = await f.ask("Review settings");
+  assert.equal(missing.clarify, "project");
+  const unrelated = await f.ask("Check the build");
+  assert.equal(unrelated.clarify, "project");
+  assert.equal(f.db.snapshot().inbox.length, 2);
+  const accepted = await f.ask("Review settings " + project);
+  assert.equal(accepted.kind, "dispatch", accepted.answer);
+  const left = f.db.snapshot().inbox;
+  assert.deepEqual(
+    left.map((i: Notice) => i.source),
+    [unrelated.id],
+  );
+});
+
+test("a muted confirmation retains its private target and needs explicit approval after restart", async (t) => {
+  const questionId = crypto.randomUUID();
+  const f = consoleFixture(t, ({ text }, exchangeId) =>
+    text.startsWith("Inspect")
+      ? call("dispatch_to_subject", {
+          exchangeId,
+          newTopic: { title: "Library", cwd: project },
+        })
+      : text === "List"
+        ? call("inbox_list", {})
+        : call("answer_question", { exchangeId, questionId }),
+  );
+  const x = await f.ask("Inspect " + project);
+  const run = f.db.run(x.run!);
+  run.questionId = questionId;
+  run.question = "Choose a build target";
+  finish(f.db, run, "waiting", run.question);
+  const prompt = await f.ask("Build the desktop release");
+  assert.equal(prompt.kind, "confirm", prompt.answer);
+  const [question, confirmation] = f.db.snapshot().inbox;
+  for (const item of [confirmation, question]) {
+    f.db.tx(() =>
+      f.dispatcher.action("/v1/inbox/" + item.id + "/ignore", {
+        questionId: item.questionId,
       }),
     );
-    const missing = await f.ask("Review settings");
-    assert.equal(missing.clarify, "project");
-    const unrelated = await f.ask("Check the build");
-    assert.equal(unrelated.clarify, "project");
-    assert.equal(f.db.snapshot().inbox.length, 2);
-    const accepted = await f.ask("Review settings " + project);
-    assert.equal(accepted.kind, "dispatch", accepted.answer);
-    const left = f.db.snapshot().inbox;
+  }
+  f.restart();
+  const saved = f.db.snapshot().inbox;
+  assert.deepEqual(saved, [
+    { ...question, muted: true },
+    { ...confirmation, muted: true },
+  ]);
+  assert(saved.every((i) => !("action" in i)));
+  assert.equal(f.db.get<Notice>("inbox", confirmation.id).action?.type, "send");
+  assert.equal(f.db.run(run.id).status, "waiting");
+  assert.equal(f.db.run(run.id).answer, undefined);
+  assert.equal((await f.ask("List")).answer, "No pending items");
+  assert.equal((await f.ask("Reply again")).clarify, "question");
+  assert.equal(f.db.run(run.id).status, "waiting");
+  assert.equal(f.answer(confirmation, { decision: "approve" }).runId, run.id);
+  assert.equal(f.db.run(run.id).answer, "Build the desktop release");
+  assert(
+    !f.db
+      .snapshot()
+      .inbox.some((i) => i.id === confirmation.id || i.id === question.id),
+  );
+  assert.throws(
+    () =>
+      f.dispatcher.action("/v1/inbox/" + question.id + "/restore", {
+        questionId,
+      }),
+    /unknown inbox/,
+  );
+});
+
+function projectFixture(t: TestContext) {
+  return consoleFixture(t, ({ text }, exchangeId) =>
+    call("dispatch_to_subject", {
+      exchangeId,
+      newTopic: {
+        title: "Validation",
+        cwd: text.includes(project) ? project : undefined,
+      },
+    }),
+  );
+}
+
+test("repeating an exact request with a quoted directory retires the linked preview and never repeats the task", async (t) => {
+  const f = projectFixture(t);
+  const original = await f.ask("Review settings");
+  const [item] = f.db.snapshot().inbox;
+  publish(f.db, {
+    id: crypto.randomUUID(),
+    source: crypto.randomUUID(),
+    subject: "main",
+    kind: "confirmation",
+    questionId: crypto.randomUUID(),
+    text: "Send?",
+    action: { type: "send", target: item.id },
+  });
+  f.restart();
+  const repeated = await f.ask("Review settings\n“" + project + "”");
+  assert.equal(repeated.kind, "dispatch", repeated.answer);
+  assert.deepEqual(repeated.sources, [repeated.id]);
+  assert.equal(f.db.run(repeated.run!).text, repeated.text);
+  assert.equal(f.db.snapshot().inbox.length, 0);
+  assert.throws(() => f.answer(item, { text: project }), /unknown inbox/);
+  f.restart();
+  assert.equal(f.db.snapshot().runs.length, 1);
+  assert.equal(f.db.snapshot().inbox.length, 0);
+  assert(
+    f.db
+      .snapshot()
+      .entries.some((e) => e.run === original.id && e.id === item.id),
+  );
+});
+
+test("an identical full request retires its directory question once the directory exists", async (t) => {
+  const cwd = join(project, crypto.randomUUID());
+  const text = "Review settings in " + cwd;
+  const f = consoleFixture(t, (_, exchangeId) =>
+    call("dispatch_to_subject", {
+      exchangeId,
+      newTopic: { title: "Settings", cwd },
+    }),
+  );
+  const original = await f.ask(text);
+  assert.equal(original.clarify, "project", original.answer);
+  const [item] = f.db.snapshot().inbox;
+  assert.equal(item.source, original.id);
+  mkdirSync(cwd);
+  const repeated = await f.ask(text);
+  assert.equal(repeated.kind, "dispatch", repeated.answer);
+  assert.deepEqual(repeated.sources, [repeated.id]);
+  assert.equal(f.db.run(repeated.run!).text, text);
+  f.restart();
+  assert.equal(f.db.snapshot().inbox.length, 0);
+  assert.equal(f.db.snapshot().runs.length, 1);
+  assert.throws(() => f.answer(item, { text: cwd }), /unknown inbox/);
+});
+
+test("ambiguous and merely similar requests preserve every independent question", async (t) => {
+  const f = projectFixture(t);
+  await f.ask("Review settings");
+  await f.ask("Review settings");
+  await f.ask("Run checks");
+  const questions = f.db.snapshot().inbox;
+  assert.equal(questions.length, 3);
+  f.dispatcher.action("/v1/inbox/" + questions[0].id + "/ignore", {
+    questionId: questions[0].questionId,
+  });
+  for (const text of [
+    "Review settings " + project,
+    "Run checks " + project + " later",
+    "run checks " + project,
+  ]) {
+    const result = await f.ask(text);
+    assert.equal(result.kind, "dispatch", result.answer);
     assert.deepEqual(
-      left.map((i: Notice) => i.source),
-      [unrelated.id],
+      f.db.snapshot().inbox.map((i) => i.id),
+      questions.map((i) => i.id),
     );
-  },
-);
+  }
+  assert.equal(f.db.snapshot().inbox[0].muted, true);
+});
+
+for (const race of [
+  "changed address",
+  "accepted reply",
+  "failed dispatch",
+  "rejected dispatch",
+  "replaced during dispatch",
+  "changed source",
+  "lost uniqueness",
+] as const) {
+  test("project resubmission rolls back on " + race, async (t) => {
+    const f = projectFixture(t);
+    const old = await f.ask("Review settings");
+    const [item] = f.db.snapshot().inbox;
+    const merge = f.stage.merge.bind(f.stage);
+    let intercepted = false;
+    f.stage.merge = (key, plan) => {
+      if (plan.kind === "dispatch" && !intercepted) {
+        intercepted = true;
+        if (race === "changed address")
+          publish(f.db, { ...item, id: crypto.randomUUID() });
+        if (race === "accepted reply") f.answer(item, { text: project });
+        if (race === "changed source")
+          f.db.put("exchanges", { ...old, text: "Another request" });
+        if (race === "lost uniqueness") {
+          const other = crypto.randomUUID();
+          f.db.put("exchanges", {
+            ...old,
+            id: other,
+            seq: old.seq + 2,
+            sources: [other],
+          });
+          publish(f.db, {
+            ...item,
+            id: crypto.randomUUID(),
+            source: other,
+            questionId: other,
+          });
+        }
+        if (race.endsWith("dispatch")) {
+          const action = f.stage.action;
+          f.stage.action = (path, body) => {
+            const receipt = action(path, body);
+            if (race === "failed dispatch")
+              throw Error("fixture failure after enqueue");
+            if (race === "replaced during dispatch") {
+              publish(f.db, { ...item, id: crypto.randomUUID() });
+              return receipt;
+            }
+            return { ...receipt, delivery: "rejected" };
+          };
+        }
+      }
+      merge(key, plan);
+    };
+    const result = await f.ask("Review settings " + project);
+    assert(intercepted);
+    assert.equal(result.kind, "failed", result.answer);
+    assert.equal(f.db.snapshot().subjects.length, 0);
+    assert.equal(f.db.snapshot().runs.length, 0);
+    assert.equal(
+      f.db.db
+        .prepare("SELECT 1 FROM receipts WHERE id=?")
+        .get("ms:" + result.id),
+      undefined,
+    );
+    const current = f.db.snapshot().inbox.filter((i) => i.kind === "question");
+    assert.equal(
+      current.length,
+      race === "accepted reply" ? 0 : race === "lost uniqueness" ? 2 : 1,
+    );
+    if (race === "changed address") assert.notEqual(current[0].id, item.id);
+    if (race.endsWith("dispatch")) assert.deepEqual(current[0], item);
+  });
+}
+
+test("two resubmissions prepared against one address can enqueue only one job", async (t) => {
+  const ready = Promise.withResolvers<void>();
+  let count = 0;
+  const f = consoleFixture(t, async ({ text }, exchangeId) => {
+    const explicit = text.includes(project);
+    if (explicit) {
+      if (++count === 2) ready.resolve();
+      await ready.promise;
+    }
+    return call("dispatch_to_subject", {
+      exchangeId,
+      newTopic: { title: "Check", cwd: explicit ? project : undefined },
+    });
+  });
+  await f.ask("Run checks");
+  const ids = [
+    f.stage.accept("Run checks " + project).exchangeId,
+    f.stage.accept("Run checks " + project).exchangeId,
+  ];
+  const results = await Promise.all(ids.map((id) => f.done(id)));
+  assert.deepEqual(results.map((x) => x.kind).sort(), ["dispatch", "failed"]);
+  assert.equal(f.db.snapshot().runs.length, 1);
+  assert.equal(f.db.snapshot().subjects.length, 1);
+  assert.equal(
+    f.db.snapshot().inbox.filter((i) => i.kind === "question").length,
+    0,
+  );
+});

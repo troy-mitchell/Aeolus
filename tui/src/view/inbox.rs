@@ -8,21 +8,56 @@ use ratatui::{
 
 pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
     let rect = middle.centered(Constraint::Max(92), Constraint::Max(24));
-    let block = panel("Inbox", true)
-        .title_bottom(Line::from(" j/k select · Enter open · Esc close ").fg(MUTED));
+    let mut label = if app.list.ignored {
+        "Ignored".to_owned()
+    } else {
+        "Inbox".to_owned()
+    };
+    if let Some(subject) = &app.list.filter {
+        label.push_str(&format!(
+            " · {}",
+            crate::transcript::sanitize(app.title(subject))
+        ));
+    }
+    let hint = if !app.supports_disposition() {
+        " j/k select · Enter open · Esc close "
+    } else if app.list.ignored {
+        " i restore · g Inbox · Enter open · Esc close "
+    } else {
+        " i ignore · g Ignored · Enter open · Esc close "
+    };
+    let block = panel(&label, true).title_bottom(Line::from(hint).fg(MUTED));
     let inner = block.inner(rect);
     f.render_widget(Clear, rect);
     f.render_widget(block, rect);
-    let selected = app.inbox_index();
-    let visible = (inner.height as usize / 2).max(1);
+    let rows = app.inbox_rows();
+    let selected = app.inbox_index(&rows);
+    // Format only a viewport of two-line messages. Keep the widget's
+    // scroll offset local even when the selection moves past 65,535 lines.
+    let visible = usize::from(inner.height).div_ceil(2).max(1);
     let first = (selected.unwrap_or_default() + 1).saturating_sub(visible);
+    let mut previous = None;
+    let mut at = 0;
     let mut lines = vec![];
     let now = crate::transcript::now_ms();
-    for (i, item) in app.inbox().iter().enumerate().skip(first).take(visible) {
+    for (i, item) in rows.iter().enumerate().skip(first).take(visible) {
+        let needs = App::needs(item);
+        if !app.list.ignored && previous != Some(needs) {
+            let section = if needs { "Needs you" } else { "Unread" };
+            lines.push(Line::from(format!(" {section}").bold().fg(if needs {
+                DANGER
+            } else {
+                ACCENT
+            })));
+        }
+        previous = Some(needs);
+        if selected == Some(i) {
+            at = lines.len();
+        }
         let (label, color) = match item["kind"].as_str() {
             Some("question") => ("Question", WARN),
             Some("confirmation") => ("Confirm", DANGER),
-            Some("review") => ("Review", DANGER),
+            Some("review") => ("Review", if needs { DANGER } else { MUTED }),
             _ => ("Unread", ACCENT),
         };
         let seconds = now.saturating_sub(item["at"].as_u64().unwrap_or(now)) / 1000;
@@ -32,13 +67,9 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
             3600..86400 => format!("{}h", seconds / 3600),
             _ => format!("{}d", seconds / 86400),
         };
-        let title = app.title(item["subject"].as_str().unwrap_or_default());
-        let text = item["text"]
-            .as_str()
-            .unwrap_or_default()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let title =
+            crate::transcript::sanitize(app.title(item["subject"].as_str().unwrap_or_default()));
+        let text = crate::transcript::sanitize(item["text"].as_str().unwrap_or_default());
         let heading = Line::from(vec![
             format!(" {label:<8} ").fg(color),
             format!("{age:>4} · ").fg(MUTED),
@@ -52,9 +83,21 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
         }
     }
     if lines.is_empty() {
-        lines.push(" No pending items".fg(MUTED).into());
+        lines.push(
+            if app.list.ignored {
+                " No ignored reminders"
+            } else {
+                " No pending items"
+            }
+            .fg(MUTED)
+            .into(),
+        );
     }
-    f.render_widget(Paragraph::new(lines), inner);
+    let top = (at + 2).saturating_sub(inner.height as usize);
+    f.render_widget(
+        Paragraph::new(lines).scroll((top.min(u16::MAX as usize) as u16, 0)),
+        inner,
+    );
 }
 
 pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {

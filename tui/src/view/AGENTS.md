@@ -16,6 +16,8 @@ state from the selected conversation, current layout and daemon snapshot.
 - Show one compact card per delegated child. Keep the full assignment,
   report and bounded tool history in details loaded on demand. Mark cached
   details stale while offline and drop activity from an earlier attempt.
+- Count decisions and unread replies separately. A muted decision still
+  leaves a waiting or uncertain state visible.
 
 ## Verification
 

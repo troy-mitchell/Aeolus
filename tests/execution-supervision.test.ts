@@ -23,6 +23,7 @@ process.env.AEOLUS_CONFIG = join(home, "config.json");
 mkdirSync(join(home, "workers"));
 after(() => rmSync(home, { recursive: true, force: true }));
 const { Store } = await import("../src/core/db.ts");
+const { disposition } = await import("../src/core/inbox.ts");
 const { Supervisor } = await import("../src/modules/supervision/index.ts");
 
 const { testDispatcher } = await import("./runtime.ts");
@@ -205,6 +206,57 @@ test("without an inspector an overdue check is visible and backs off without spi
   supervisor.dispose();
 });
 
+test("a restart repairs a legacy paused review once and retires it when the child settles", async () => {
+  finishAll();
+  const clock = { now: t0 };
+  const { r, supervisor } = child(clock, t0, {
+    idleMs: hour,
+    deferralLimit: 1,
+  });
+  const probe = inspector();
+  supervisor.inspect = probe.fn as any;
+  clock.now += hour;
+  supervisor.tick();
+  probe.answer({ decision: "continue" });
+  await settle();
+  supervisor.dispose();
+  const notice = db
+    .pendingNotices()
+    .find((i) => i.source === "supervision:" + r.attempt)!;
+  // The first writer recorded a review with no transcript address.
+  db.db
+    .prepare("DELETE FROM entries WHERE json_extract(body,'$.id')=?")
+    .run(notice.id);
+  db.db
+    .prepare(
+      "UPDATE inbox SET body=json_remove(body,'$.requiresResolution') WHERE id=?",
+    )
+    .run(notice.id);
+  const reopened = new Supervisor(db, () => clock.now);
+  try {
+    reopened.recover();
+    const repaired = db.pendingNotices().find((i) => i.id === notice.id);
+    assert.deepEqual(repaired, notice);
+    db.tx(() => disposition(db, notice.id, "ignore", {}));
+    reopened.recover();
+    assert(db.snapshot().inbox.some((i) => i.id === notice.id && i.muted));
+    const entries = db.snapshot().entries.filter((e) => e.id === notice.id);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].run, r.id);
+    // An earlier writer can settle a child without supervision cleanup.
+    db.put("runs", { ...db.run(r.id), status: "completed" });
+    reopened.recover();
+    assert(!db.snapshot().inbox.some((i) => i.id === notice.id));
+    assert.throws(
+      () => disposition(db, notice.id, "restore", {}),
+      /unknown inbox/,
+    );
+    assert.equal(probe.calls.length, 1);
+  } finally {
+    reopened.dispose();
+  }
+});
+
 test("repeated quiet deferrals pause checks with one review and progress resumes them", async () => {
   finishAll();
   const clock = { now: t0 };
@@ -228,6 +280,20 @@ test("repeated quiet deferrals pause checks with one review and progress resumes
     .filter((i) => i.source === "supervision:" + r.attempt);
   assert.equal(notices.length, 1);
   assert.match(notices[0].text, /quiet for 120 minutes after 2 checks/);
+  assert.equal(notices[0].requiresResolution, true);
+  assert(
+    db
+      .snapshot()
+      .entries.some(
+        (e) =>
+          e.id === notices[0].id &&
+          e.run === r.id &&
+          e.text === notices[0].text,
+      ),
+  );
+  db.tx(() => disposition(db, notices[0].id, "ignore", {}));
+  assert.equal(stored(r.id).paused, true);
+  assert.equal(db.run(r.id).interrupt, undefined);
   clock.now = t0 + 50 * hour;
   supervisor.tick();
   assert.equal(probe.calls.length, 2, "a paused attempt was inspected");
@@ -684,6 +750,11 @@ test("a stop proposal asks for approval and records an interruption only once ap
     .prepare("SELECT body FROM entries WHERE json_extract(body,'$.id')=?")
     .get(notice.id) as any;
   assert.match(JSON.parse(entry.body).text, /Approve to stop it/);
+  db.tx(() =>
+    disposition(db, notice.id, "ignore", { questionId: notice.questionId }),
+  );
+  assert.equal(item()[0].muted, true);
+  assert.equal(stored(r.id).pending?.id, notice.questionId);
   // A proposal alone neither stops the child nor changes the parent.
   assert.equal(db.run(r.id).interrupt, undefined);
   assert.equal(db.run(r.id).status, "running");

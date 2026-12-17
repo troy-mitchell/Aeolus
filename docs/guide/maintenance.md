@@ -68,6 +68,12 @@ format written by those releases after startup.
 | v0.1.3 | 4 | Subject work history and architect quota records |
 | v0.1.4 | 7 | Inbox items, local cleanup journal and executor state |
 
+The development version keeps schema 7 for individual reminder visibility.
+Older clients can show an ignored decision as pending. The original
+question or confirmation still needs its own response. After reconnecting
+to an updated daemon, use `Space n` then `g` to review ignored reminders.
+Avoid downgrading during active [supervision](../specs/15-execution-supervision.md#compatibility).
+
 For example, v0.1.4 can open a v0.1.3 database. It keeps existing
 session bindings and pending questions. Opening the upgraded database
 with v0.1.3 fails because that release accepts schemas only through 4.

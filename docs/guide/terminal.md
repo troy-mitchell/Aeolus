@@ -34,7 +34,11 @@ the original request there, or `N` to decline and start a separate request.
 
 When asked for a missing project, reply with just the directory to continue
 the original request. Quote a path containing spaces. A separate question
-about a directory does not confirm the earlier request.
+about a directory does not confirm the earlier request. You can also
+resend the full request with the directory at the beginning or end.
+When that starts a new task, the matching reminder closes if it is
+unambiguous. This also works if you repeat the complete request after
+its directory becomes available.
 
 The console displays the full report for work it routed. For future
 requests Pi keeps the task reference, status and a short conclusion when
@@ -197,7 +201,7 @@ See [recovery](maintenance.md#session-removal) for details.
 | --- | --- |
 | `Space e` | Toggle the subject tree. On wide screens, use Ctrl+H to focus it. |
 | `Space f` | Toggle activity. Use Ctrl+L to focus the right panel. |
-| `Space n` | List unread replies, questions, confirmations and reviews. |
+| `Space n` | List decisions first, then ordinary unread replies and reviews. |
 | `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Scroll with `j/k` and refresh with `r`. |
 | `j` / `k`, then Enter | Select an item and open its preview. |
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
@@ -210,16 +214,34 @@ At an outer edge, Aeolus can pass navigation to the adjacent tmux pane.
 
 ## Work through the inbox
 
-`Space e` groups subjects and shows their pending counts. The console
-appears there when it has pending items. `Space n` lists each item with
-its age, origin and a preview. Select with `j` or `k` and press Enter to
-open that message. Opening the list leaves all items pending. The header
-counts messages, so one subject can have several items.
+The header counts individual decisions under `Needs you`, ordinary messages
+under `Unread` and actively running subjects under `Running`. In very narrow
+windows `?` and `▶` stand for the decision and running counts. `Space e`
+groups subjects by attention, activity and idle state. Each section counts
+subjects. A subject can have both a decision and several unread messages.
 
-Opening a reply or failure acknowledges that item across connected
-clients. A question remains until answered or cancelled. Uncertain work
-requires [review](maintenance.md). Activity and delivery receipts stay
-out of the inbox.
+Open `Space n` to see decisions first and unread replies below them. Move
+with `j` or `k` and press Enter to open a specific message. Opening the list
+leaves everything pending. All clients share the same inbox.
+
+| Context | Key | Effect |
+| --- | --- | --- |
+| Inbox or focused Subjects panel | `i` | Mark one ordinary reply or informational failure read, or mute one reminder. With several items in a subject, choose one in its filtered list. |
+| Inbox | `g` | Switch between pending items and ignored reminders. |
+| Ignored | Enter | Open the original decision without restoring its reminder. |
+| Ignored | `i` | Restore the selected reminder. |
+
+Muting a decision leaves it unresolved. It cannot grant permission, stop
+a running job or release a workspace. A new decision has its own reminder.
+Waiting and [review](maintenance.md) states remain visible. These shortcuts
+require a daemon that supports individual reminders. In a draft or a
+question dialog, `i` keeps its text entry behavior.
+
+The terminal acknowledges a direct console answer after displaying the
+whole reply in the foreground at the end of the transcript. For a long or
+off-screen reply, open it from `Space n` or mark it read with `i`. A project
+report has a single unread item even when it appears in the console too.
+Activity and delivery receipts stay out of the inbox.
 
 ## Answer a question
 

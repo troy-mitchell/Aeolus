@@ -50,6 +50,17 @@ work require their own resolution. A snapshot, stream read or list query
 never acknowledges a message. Schema 5 imports current waiting and
 uncertain runs and each subject's latest failure where applicable.
 
+A supporting daemon advertises `ignore` and `restore` in `features.inbox`.
+The snapshot includes ignored decisions with `muted: true` and omits the
+private decision payload. Use the exact item ID and, when present, its
+`questionId`. Neither endpoint accepts answer text, choices or permission
+fields. Each successful command returns `itemId`. Muting and restoring
+also return the event cursor `throughSeq`. A snapshot at or beyond that
+cursor can already include a later change by another client. Retry with
+the same request ID and identical bytes. A new operation needs a new ID.
+Clients refresh on `inbox.ignored`, `inbox.restored`, `inbox.updated` and
+`inbox.removed`.
+
 For a question, send the displayed `questionId` along with the answer.
 Choices refer to the original stored labels. The inbox endpoint requires
 `decision` set to `approve` or `decline` with the confirmation's question
@@ -87,6 +98,8 @@ ID. The table lists additional body fields.
 | --- | --- |
 | `/v1/mainstage/send` | `text` |
 | `/v1/inbox/:id/read` | None |
+| `/v1/inbox/:id/ignore` | The displayed `questionId` if present. Mark ordinary messages read or mute the individual reminder. |
+| `/v1/inbox/:id/restore` | The displayed `questionId` if present. Restore one muted reminder. |
 | `/v1/inbox/:id/answer` | `questionId` and one of `text`, `choices` (zero-based indices), or `decision` for a console prompt |
 | `/v1/subjects/:id/send` | `text` |
 | `/v1/subjects/:id/rotate` | None |

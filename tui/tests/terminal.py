@@ -255,6 +255,22 @@ dest.write_bytes(sys.stdin.buffer.read())
                 [NODE, ROOT / "bin/aeolus", "status"], env=env))
             assert not snap["inbox"]
             assert snap["exchanges"][-1]["text"] == "Core\nTerminal"
+            # A real focus event can arrive while the terminal still draws
+            # new messages. Check the durable ID before returning focus.
+            send("\x1b[OiLocal reply covered\r")
+            expect("Console response covered")
+            def console_status():
+                return json.loads(subprocess.check_output(
+                    [NODE, ROOT / "bin/aeolus", "status"], env=env))
+            covered = console_status()
+            assert len(covered["inbox"]) == 1
+            item = covered["inbox"][0]
+            assert item["kind"] == "unread"
+            assert item["source"] == covered["exchanges"][-1]["id"]
+            send("\x1b[I")
+            deadline = time.monotonic() + 5
+            while console_status()["inbox"]:
+                assert time.monotonic() < deadline, "foreground reply stayed unread"
         request = 'Review "~/project A" using https://review.example/c/sample/+/41/2'
         send("i" + request + "\r")
         if quota_wait:
@@ -402,7 +418,7 @@ dest.write_bytes(sys.stdin.buffer.read())
                               and s["exchanges"][-1]["text"] == text
                               and s["exchanges"][-1]["status"] == "done")
 
-            def decision(text, key, workspace=False):
+            def decision(text, key, workspace=False, exercise_ignore=False):
                 pending = ask(text)
                 notice = pending["inbox"][-1]
                 if workspace:
@@ -411,12 +427,32 @@ dest.write_bytes(sys.stdin.buffer.read())
                     assert pending["exchanges"][-1]["clarify"] == "project"
                 else:
                     assert notice["kind"] == "confirmation"
-                # Allow the pending event to reach the terminal before
-                # selecting the newest item, including after an unread reply.
-                time.sleep(0.4)
+                # Decisions sort ahead of unread replies. Move only within
+                # their section and verify the addressed revision in the daemon.
+                decisions = [i for i in pending["inbox"] if not i.get("muted")
+                             and (i["kind"] in ("question", "confirmation")
+                                  or i.get("requiresResolution"))]
+                assert decisions == [notice], decisions
                 send(" n")
-                expect("Inbox")
-                send("j" * len(pending["inbox"]) + "\r")
+                expect("Inbox", "Question" if workspace else "Confirm")
+                send("k" * len(pending["inbox"]))
+                if exercise_ignore:
+                    send("i")
+                    expect("Reminder ignored")
+                    ignored = status(lambda s: any(n["id"] == notice["id"] and n.get("muted")
+                                                   for n in s["inbox"]))
+                    assert ignored["runs"] == pending["runs"]
+                    assert ignored["subjects"] == pending["subjects"]
+                    assert ignored["inputs"] == pending["inputs"]
+                    assert ignored["entries"] == pending["entries"]
+                    send("g")
+                    expect("restore")
+                    send("i")
+                    expect("Reminder restored")
+                    status(lambda s: notice in s["inbox"])
+                    send("g")
+                    expect("Question" if workspace else "Confirm")
+                send("\r")
                 expect("N decline" if workspace else "Y approve")
                 send(key)
                 expect("Response accepted")
@@ -425,7 +461,7 @@ dest.write_bytes(sys.stdin.buffer.read())
             # workspace, including when its name contains a space.
             message = "Inspect /tmp/trace.log"
             count = len(status(lambda _: True)["runs"])
-            decision(message, "N", workspace=True)
+            decision(message, "N", workspace=True, exercise_ignore=True)
             declined = status(lambda s: not any(n["kind"] == "question" for n in s["inbox"]))
             assert len(declined["runs"]) == count
             decision(message, "\r", workspace=True)
@@ -445,7 +481,7 @@ dest.write_bytes(sys.stdin.buffer.read())
             decision("Restore Compiler review", "Y")
             status(lambda s: s["subjects"] and s["subjects"][0]["id"] == subject)
             assert draft.exists()
-            decision("Delete Compiler review", "N")
+            decision("Delete Compiler review", "N", exercise_ignore=True)
             assert len(status(lambda s: not any(n["kind"] == "confirmation"
                        for n in s["inbox"]))["subjects"]) == 1
             decision("Delete Compiler review", "Y")

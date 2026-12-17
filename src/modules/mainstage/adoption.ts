@@ -30,8 +30,9 @@ export function adoptionContext(
   const selections = new Set(choices.map((x) => x.id));
   if (choices.length !== 1) return { selections };
   const [source] = choices;
-  const action = notices.get(source.id)?.action;
-  if (source.kind !== "confirm" || action?.type !== "adopt")
+  const item = notices.get(source.id);
+  const action = item?.action;
+  if (item?.muted || source.kind !== "confirm" || action?.type !== "adopt")
     return { selections };
   const request = previous.find((x) => x.id === action.request);
   if (action.request && !request) return { selections };
@@ -65,7 +66,9 @@ export function adoptionContext(
       notices.get(x.id)?.kind === "question",
   );
   const unresolved =
-    open.length === 1 && !later.some((x) => x.subject && x.seq < open[0].seq)
+    open.length === 1 &&
+    !notices.get(open[0].id)?.muted &&
+    !later.some((x) => x.subject && x.seq < open[0].seq)
       ? open[0]
       : undefined;
   return { selections, pending: { ...pending, unresolved } };

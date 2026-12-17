@@ -2,55 +2,263 @@ use super::{App, items};
 use ratatui::crossterm::event::KeyCode::{self, *};
 use serde_json::{Value, json};
 
+#[derive(Default)]
+pub(crate) struct Inbox {
+    pub ignored: bool,
+    pub filter: Option<String>,
+    pub tree_changed: bool,
+    target: Option<Value>,
+    pending: Option<Change>,
+    retry: Option<Change>,
+}
+
+struct Change {
+    item: Value,
+    path: String,
+    body: Value,
+    next: Option<Value>,
+    sent: bool,
+    accepted: Option<u64>,
+}
+
 impl App {
+    // Include muted decisions here for explicit answers and draft validation.
     pub(crate) fn inbox(&self) -> &[Value] {
         items(&self.data["inbox"])
     }
-    pub(crate) fn count(&self, id: &str) -> usize {
-        self.inbox().iter().filter(|i| i["subject"] == id).count()
+    pub(crate) fn needs(item: &Value) -> bool {
+        matches!(item["kind"].as_str(), Some("question" | "confirmation"))
+            || item["requiresResolution"] == true
     }
-    pub(crate) fn inbox_index(&self) -> Option<usize> {
-        let id = self.inbox_target.as_deref()?;
-        self.inbox().iter().position(|row| row["id"] == id)
+    pub(crate) fn counts(&self, subject: Option<&str>) -> (usize, usize) {
+        let mut needs = 0;
+        let mut unread = 0;
+        for item in self
+            .inbox()
+            .iter()
+            .filter(|i| i["muted"] != true && subject.is_none_or(|id| i["subject"] == id))
+        {
+            if Self::needs(item) {
+                needs += 1
+            } else {
+                unread += 1
+            }
+        }
+        (needs, unread)
+    }
+    pub(crate) fn inbox_rows(&self) -> Vec<&Value> {
+        let mut rows: Vec<_> = self
+            .inbox()
+            .iter()
+            .filter(|i| {
+                (i["muted"] == true) == self.list.ignored
+                    && self
+                        .list
+                        .filter
+                        .as_ref()
+                        .is_none_or(|id| i["subject"] == *id)
+            })
+            .collect();
+        rows.sort_by_key(|i| !Self::needs(i));
+        rows
+    }
+    pub(crate) fn inbox_index(&self, rows: &[&Value]) -> Option<usize> {
+        let item = self.list.target.as_ref()?;
+        rows.iter().position(|row| *row == item)
+    }
+    pub(crate) fn supports_disposition(&self) -> bool {
+        items(&self.data["features"]["inbox"])
+            .iter()
+            .any(|v| v == "ignore")
+            && items(&self.data["features"]["inbox"])
+                .iter()
+                .any(|v| v == "restore")
     }
     pub(super) fn show_inbox(&mut self) {
+        self.open_list(None, false);
+    }
+    fn open_list(&mut self, subject: Option<String>, ignored: bool) {
         self.overlay = "Inbox".into();
-        self.inbox_target = self
+        self.list.ignored = ignored;
+        self.list.filter = subject;
+        self.list.target = self.inbox_rows().first().copied().cloned();
+        self.info.clear();
+    }
+    pub(super) fn tree_notices(&self, id: &str) -> Vec<&Value> {
+        let mut rows: Vec<_> = self
             .inbox()
-            .first()
-            .and_then(|v| v["id"].as_str())
-            .map(String::from);
+            .iter()
+            .filter(|i| i["subject"] == id && i["muted"] != true)
+            .collect();
+        rows.sort_by_key(|i| !Self::needs(i));
+        rows
+    }
+    pub(super) fn tree_action(&mut self, ignore: bool) {
+        if self.list.tree_changed {
+            self.info = "Subject changed. Select the item again.".into();
+            self.list.tree_changed = false;
+            return;
+        }
+        let Some(id) = self.tree().get(self.selected).cloned() else {
+            return;
+        };
+        let rows = self.tree_notices(&id);
+        if ignore && rows.len() > 1 {
+            self.open_list(Some(id), false);
+        } else if let Some(item) = rows.first().copied().cloned() {
+            if ignore {
+                self.change_notice(item, None)
+            } else {
+                self.open_notice(&item)
+            }
+        } else if !ignore {
+            self.open(id);
+        }
     }
     pub(super) fn inbox_key(&mut self, key: KeyCode) {
-        let index = self.inbox_index();
+        let rows = self.inbox_rows();
+        let index = self.inbox_index(&rows);
         match key {
             Down | Char('j') | Up | Char('k') => {
                 let n = if matches!(key, Up | Char('k')) {
                     index.unwrap_or_default().saturating_sub(1)
                 } else {
                     index
-                        .map(|i| (i + 1).min(self.inbox().len() - 1))
+                        .map(|i| (i + 1).min(rows.len() - 1))
                         .unwrap_or_default()
                 };
-                self.inbox_target = self
-                    .inbox()
-                    .get(n)
-                    .and_then(|v| v["id"].as_str())
-                    .map(String::from);
+                self.list.target = rows.get(n).copied().cloned();
             }
-            Enter => {
-                // A refresh can remove the selected item while Enter is in flight.
-                // Never substitute whichever item moved into the same row.
-                if let Some(i) = index {
-                    let item = self.inbox()[i].clone();
+            Char('g') if self.supports_disposition() => {
+                self.open_list(self.list.filter.clone(), !self.list.ignored)
+            }
+            Enter | Char('i') => {
+                // A refresh can remove the selected item while a key is in
+                // flight. A second explicit selection is required in that case.
+                let Some(i) = index else {
+                    self.open_list(self.list.filter.clone(), self.list.ignored);
+                    return;
+                };
+                let item = rows[i].clone();
+                if key == Enter {
                     self.overlay.clear();
                     self.open_notice(&item);
                 } else {
-                    self.show_inbox();
+                    let next = rows
+                        .get(i + 1)
+                        .or_else(|| i.checked_sub(1).and_then(|j| rows.get(j)))
+                        .copied()
+                        .cloned();
+                    self.change_notice(item, next);
                 }
             }
             Esc | Char('q') => self.overlay.clear(),
             _ => {}
+        }
+    }
+
+    fn change_notice(&mut self, item: Value, next: Option<Value>) {
+        if !self.supports_disposition() {
+            self.info = "Update the daemon to ignore or restore reminders.".into();
+            return;
+        }
+        if !self.online {
+            self.info = "Offline. Try again after reconnecting.".into();
+            return;
+        }
+        if self.list.pending.is_some() {
+            return;
+        }
+        let Some(id) = item["id"].as_str() else {
+            return;
+        };
+        let action = if item["muted"] == true {
+            "restore"
+        } else {
+            "ignore"
+        };
+        let path = format!("inbox/{id}/{action}");
+        let mut body = json!({"requestId":uuid::Uuid::new_v4().to_string()});
+        if let Some(retry) = self
+            .list
+            .retry
+            .take()
+            .filter(|r| r.item == item && r.path == path)
+        {
+            body = retry.body;
+        } else if item["questionId"].is_string() {
+            body["questionId"] = item["questionId"].clone();
+        }
+        self.list.pending = Some(Change {
+            item,
+            path,
+            body,
+            next,
+            sent: false,
+            accepted: None,
+        });
+        self.info.clear();
+    }
+    pub fn take_disposition(&mut self) -> Option<(String, Value)> {
+        let change = self.list.pending.as_mut()?;
+        if change.sent {
+            return None;
+        }
+        change.sent = true;
+        Some((change.path.clone(), change.body.clone()))
+    }
+    pub fn receive_disposition(&mut self, result: Result<Value, String>) {
+        let Some(change) = self.list.pending.as_mut() else {
+            return;
+        };
+        match result {
+            Ok(value) if value["itemId"] == change.item["id"] => {
+                // Read-only acknowledgements cannot be reversed and need
+                // only the disappearance of the original notice.
+                change.accepted = Some(value["throughSeq"].as_u64().unwrap_or(u64::MAX));
+                self.finish_disposition();
+            }
+            other => {
+                self.info = other
+                    .err()
+                    .unwrap_or_else(|| "Unexpected inbox receipt".into());
+                self.list.retry = self.list.pending.take();
+            }
+        }
+    }
+    // The event stream and the command receipt may arrive in either order.
+    // Advance only to the captured neighbour, never to a replacement row.
+    pub(super) fn finish_disposition(&mut self) {
+        if self
+            .list
+            .retry
+            .as_ref()
+            .is_some_and(|c| !self.inbox().contains(&c.item))
+        {
+            self.list.retry = None;
+        }
+        if let Some(change) = &self.list.pending
+            && let Some(seq) = change.accepted
+        {
+            if self.inbox().contains(&change.item) {
+                if self.data["throughSeq"].as_u64().is_some_and(|s| s >= seq) {
+                    self.list.pending = None;
+                    self.info = "Reminder changed in another terminal".into();
+                }
+                return;
+            }
+            let change = self.list.pending.take().unwrap();
+            if self.overlay == "Inbox" && self.list.target.as_ref() == Some(&change.item) {
+                self.list.target = change.next.filter(|i| self.inbox_rows().contains(&i));
+            }
+            self.info = if change.item["muted"] == true {
+                "Reminder restored"
+            } else if Self::needs(&change.item) {
+                "Reminder ignored"
+            } else {
+                "Marked read"
+            }
+            .into();
         }
     }
     pub(super) fn open_notice(&mut self, item: &Value) {
@@ -68,14 +276,65 @@ impl App {
             }
         }
     }
-    pub fn take_read(&self) -> Option<(String, Value)> {
-        let id = self.viewed.take()?;
-        self.online.then(|| {
-            (
-                format!("inbox/{id}/read"),
-                json!({"requestId":format!("read-{id}")}),
-            )
-        })
+    pub(crate) fn visible_reply(&self, index: usize) {
+        let Some(entry) = items(&self.data["entries"]).get(index) else {
+            return;
+        };
+        let Some(id) = entry["id"].as_str() else {
+            return;
+        };
+        // A mirrored architect report has a single address in its own subject,
+        // even when its display label happens to be "Console".
+        if entry["subject"] == "main"
+            && entry["run"].is_string()
+            && !self.read_sent.contains(id)
+            && self.inbox().iter().any(|item| {
+                item["id"] == id
+                    && item["source"] == entry["run"]
+                    && item["subject"] == "main"
+                    && item["kind"] == "unread"
+                    && !Self::needs(item)
+                    && item["muted"] != true
+            })
+            && items(&self.data["exchanges"]).iter().any(|x| {
+                x["id"] == entry["run"]
+                    && x["status"] == "done"
+                    && x["kind"] == "direct"
+                    && x["answer"] == entry["text"]
+            })
+        {
+            self.viewed.borrow_mut().push_back(id.to_owned());
+        }
+    }
+    pub fn has_reads(&self) -> bool {
+        !self.viewed.borrow().is_empty()
+    }
+    // Drain only after Terminal::draw succeeds. A failed or superseded frame
+    // cannot enqueue a write, and a retry uses the identical command.
+    pub fn take_read(&mut self) -> Option<(String, Value)> {
+        if !self.online || self.blurred {
+            self.viewed.get_mut().clear();
+            return None;
+        }
+        while let Some(id) = self.viewed.get_mut().pop_front() {
+            if self.read_sent.insert(id.clone()) {
+                return Some((
+                    format!("inbox/{id}/read"),
+                    json!({"requestId":format!("read-{id}")}),
+                ));
+            }
+        }
+        None
+    }
+    pub fn read_failed(&mut self, path: &str) {
+        if let Some(id) = path.split('/').nth(1) {
+            self.read_sent.remove(id);
+        }
+    }
+    pub fn disconnected(&mut self) {
+        self.online = false;
+        self.read_sent.clear();
+        self.viewed.get_mut().clear();
     }
 }
 
@@ -111,7 +370,25 @@ impl Prompt {
         self.item["form"]["multiple"] == true
     }
     pub fn current(&self, app: &App) -> bool {
-        app.inbox().contains(&self.item)
+        // Another terminal may mute the reminder during review. Its
+        // presentation can change without invalidating the answer address.
+        app.inbox().iter().any(|row| {
+            if row["id"] != self.item["id"] {
+                return false;
+            }
+            if row == &self.item {
+                return true;
+            }
+            let mut original = self.item.clone();
+            let mut current = row.clone();
+            if let (Some(a), Some(b)) = (original.as_object_mut(), current.as_object_mut()) {
+                a.remove("muted");
+                b.remove("muted");
+                a == b
+            } else {
+                false
+            }
+        })
     }
     pub(crate) fn request(&mut self, key: KeyCode) -> Option<(String, Value)> {
         let mut body = json!({"questionId":self.item["questionId"]});

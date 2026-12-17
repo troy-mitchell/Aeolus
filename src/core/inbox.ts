@@ -17,11 +17,12 @@ export type Notice = {
   questionId?: string;
   form?: Form;
   requiresResolution?: boolean;
+  muted?: true;
 };
 
 // The item ID identifies a specific transcript entry. A later question on
 // the same run replaces its predecessor without reusing its reply address.
-export function publish(db: Store, item: Omit<Notice, "at">) {
+export function publish(db: Store, item: Omit<Notice, "at" | "muted">) {
   // A new question for an existing run also retires all previews addressed
   // to its preceding message.
   withdraw(db, item.source);
@@ -30,11 +31,39 @@ export function publish(db: Store, item: Omit<Notice, "at">) {
     item.source,
     JSON.stringify({
       ...item,
+      muted: undefined,
       at: Date.now(),
       text: item.text.slice(0, 320),
     }),
   );
   db.event("inbox.added", item.id);
+}
+
+// Early supervision reviews had an inbox ID but no corresponding message.
+// Only a still-paused, matching attempt may supply the missing link.
+export function linkReview(db: Store, item: Notice, run: string) {
+  if (item.requiresResolution === true) return;
+  if (
+    !db.db
+      .prepare("SELECT 1 FROM entries WHERE json_extract(body,'$.id')=?")
+      .get(item.id)
+  )
+    db.entry(
+      item.subject,
+      "Supervision",
+      item.text,
+      run,
+      undefined,
+      undefined,
+      undefined,
+      item.id,
+    );
+  db.db
+    .prepare(
+      "UPDATE inbox SET body=json_set(body,'$.requiresResolution',json('true')) WHERE id=? AND source=?",
+    )
+    .run(item.id, item.source);
+  db.event("inbox.updated", item.id);
 }
 
 export function withdraw(db: Store, source: string) {
@@ -53,7 +82,7 @@ export function withdraw(db: Store, source: string) {
   }
 }
 
-export function markRead(db: Store, key: string) {
+function attached(db: Store, key: string) {
   const item = db.get<Notice>("inbox", key);
   if (
     db.db
@@ -63,13 +92,57 @@ export function markRead(db: Store, key: string) {
       .get(item.subject)
   )
     throw Error("Conversation detached. Restore it first.");
-  if (
-    item.kind !== "unread" &&
-    (item.kind !== "review" || item.requiresResolution)
-  )
+  if (item.id !== key) throw Error("Inbox item changed");
+  return item;
+}
+
+function readable(item: Notice) {
+  return (
+    !item.requiresResolution &&
+    (item.kind === "unread" || item.kind === "review")
+  );
+}
+
+export function markRead(db: Store, key: string) {
+  const item = attached(db, key);
+  if (!readable(item))
     throw Error("This item requires a response or resolution");
   withdraw(db, item.source);
   return { itemId: key };
+}
+
+// The dispatcher wraps this transition and its command receipt in one
+// transaction. Muting changes presentation only, never the underlying job,
+// decision, or the private address used by a later answer.
+export function disposition(
+  db: Store,
+  key: string,
+  operation: "ignore" | "restore",
+  body: Record<string, unknown>,
+) {
+  if (
+    Object.keys(body).some(
+      (field) => field !== "requestId" && field !== "questionId",
+    )
+  )
+    throw Error("Unexpected field in inbox command");
+  const item = attached(db, key);
+  if (item.questionId !== body.questionId) throw Error("Question changed");
+  if (operation === "ignore" && readable(item)) return markRead(db, key);
+  if (operation === "restore" && item.muted !== true)
+    throw Error("Item is not ignored");
+  if (operation === "ignore" && item.muted === true)
+    throw Error("Item is already ignored");
+  if (operation === "ignore") item.muted = true;
+  else delete item.muted;
+  const result = db.db
+    .prepare("UPDATE inbox SET body=? WHERE id=? AND source=?")
+    .run(JSON.stringify(item), key, item.source);
+  if (result.changes !== 1) throw Error("Inbox item changed");
+  db.event(item.muted ? "inbox.ignored" : "inbox.restored", key);
+  // A later restore can already be in the next snapshot. The receipt
+  // identifies the event even if no client sampled the muted state.
+  return { itemId: key, throughSeq: db.seq() };
 }
 
 export function notifyRun(db: Store, r: Run, key: string, text: string) {

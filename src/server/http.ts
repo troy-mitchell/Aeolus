@@ -88,7 +88,7 @@ export function api(d: Dispatcher) {
       }
       if (
         req.method !== "POST" ||
-        !/^\/v1\/(mainstage\/send|inbox\/[\w-]+\/(read|answer)|subjects\/[\w-]+\/(send|rotate)|runs\/[\w-]+\/(answer|cancel|resolve))$/.test(
+        !/^\/v1\/(mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate)|runs\/[\w-]+\/(answer|cancel|resolve))$/.test(
           url,
         )
       )

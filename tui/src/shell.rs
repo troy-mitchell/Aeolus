@@ -51,8 +51,10 @@ pub struct App {
     pub focus: Focus,
     pub pane_move: Option<PaneDirection>,
     pub selected: usize,
-    pub(crate) inbox_target: Option<String>,
-    pub(crate) viewed: std::cell::Cell<Option<String>>,
+    pub(crate) list: inbox::Inbox,
+    pub(crate) viewed: std::cell::RefCell<std::collections::VecDeque<String>>,
+    pub(crate) read_sent: std::collections::HashSet<String>,
+    pub blurred: bool,
     pub tree_open: bool,
     pub shortcuts: Option<ShortcutMenu>,
     pub insert_mode: bool,
@@ -88,6 +90,13 @@ impl App {
         // editors without saving a stale draft or targeting the next tab.
         let present =
             |id: &str| id == "main" || items(&next["subjects"]).iter().any(|s| s["id"] == id);
+        let selected = (self.focus == Focus::Tree)
+            .then(|| self.tree().get(self.selected).cloned())
+            .flatten();
+        let old_items: Vec<_> = selected
+            .as_ref()
+            .map(|id| self.tree_notices(id).into_iter().cloned().collect())
+            .unwrap_or_default();
         let pinned = self.tabs[self.tab].id.clone();
         let lost = !present(self.current());
         self.tabs.retain(|d| present(&d.id));
@@ -129,8 +138,21 @@ impl App {
             .retain(|id, _| unchanged.contains(id.as_str()));
         self.activity_seq
             .retain(|id, _| unchanged.contains(id.as_str()));
+        self.viewed.get_mut().clear();
+        self.read_sent
+            .retain(|key| items(&next["inbox"]).iter().any(|item| item["id"] == *key));
         self.data = next;
-        self.selected = self.selected.min(self.tree().len().saturating_sub(1));
+        let tree = self.tree();
+        self.selected = self.selected.min(tree.len().saturating_sub(1));
+        if let Some(id) = selected {
+            if let Some(index) = tree.iter().position(|other| *other == id) {
+                self.selected = index;
+                self.list.tree_changed |= !self.tree_notices(&id).into_iter().eq(old_items.iter());
+            } else {
+                self.list.tree_changed = true;
+            }
+        }
+        self.finish_disposition();
     }
     pub fn draft(&self) -> &Draft {
         self.preview
@@ -206,10 +228,14 @@ impl App {
             })),
         )
     }
+    pub(crate) fn running(&self, id: &str) -> bool {
+        self.active(id)
+            .is_some_and(|r| matches!(r["status"].as_str(), Some("running" | "delegated")))
+    }
     pub fn group(&self, id: &str) -> usize {
-        if self.count(id) > 0 {
+        if self.counts(Some(id)).0 > 0 {
             0
-        } else if self.active(id).is_some() {
+        } else if self.running(id) {
             1
         } else {
             2
@@ -221,7 +247,11 @@ impl App {
             .rev()
             .filter_map(|s| s["id"].as_str().map(String::from))
             .collect();
-        if self.count("main") > 0 {
+        if self
+            .inbox()
+            .iter()
+            .any(|i| i["subject"] == "main" && i["muted"] != true)
+        {
             ids.insert(0, "main".into());
         }
         ids.sort_by_key(|id| self.group(id));
@@ -230,6 +260,7 @@ impl App {
     fn focus(&mut self, focus: Focus) {
         self.draft_mut().reader.get_mut().cancel();
         self.focus = focus;
+        self.list.tree_changed = false;
         self.insert_mode = false;
         self.pending_delete = false;
         self.info.clear();
@@ -688,7 +719,10 @@ impl App {
                 return false;
             }
             if self.overlay == "Inbox" {
-                self.inbox_key(k.code);
+                if k.code != Char('i') || (k.modifiers.is_empty() && k.kind == KeyEventKind::Press)
+                {
+                    self.inbox_key(k.code);
+                }
                 return false;
             }
             self.overlay.clear();
@@ -806,6 +840,11 @@ impl App {
         }
         match k.code {
             Char(' ') => self.shortcuts = Some(ShortcutMenu::Root),
+            Char('i') if self.focus == Focus::Tree => {
+                if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
+                    self.tree_action(true);
+                }
+            }
             Char('i' | 'a') => {
                 if k.code == Char('a') && self.focus == Focus::Input {
                     self.edit(|t| t.move_cursor(CursorMove::Forward))
@@ -844,25 +883,14 @@ impl App {
                 }
             }
             Char('j') | Down if self.focus == Focus::Tree => {
+                self.list.tree_changed = false;
                 self.selected = (self.selected + 1).min(self.tree().len().saturating_sub(1))
             }
             Char('k') | Up if self.focus == Focus::Tree => {
+                self.list.tree_changed = false;
                 self.selected = self.selected.saturating_sub(1)
             }
-            Enter if self.focus == Focus::Tree => {
-                if let Some(id) = self.tree().get(self.selected) {
-                    if let Some(item) = self
-                        .inbox()
-                        .iter()
-                        .find(|row| row["subject"] == *id)
-                        .cloned()
-                    {
-                        self.open_notice(&item);
-                    } else {
-                        self.open(id.clone());
-                    }
-                }
-            }
+            Enter if self.focus == Focus::Tree => self.tree_action(false),
             Enter if self.current() == "main" => {
                 if let Some(id) = items(&self.data["exchanges"])
                     .iter()
