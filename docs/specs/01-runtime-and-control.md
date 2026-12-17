@@ -63,6 +63,11 @@ The worker includes the expected byte count in its terminal result when
 it observed native evidence. Missing frames, a short file or an unreadable
 record leave a gap in the subject history. Only the daemon updates the database.
 
+An executor that supports [activity](15-execution-supervision.md#activity-evidence)
+appends bounded records to its own `workers/<attempt>.activity` file. The
+worker never writes that file. The daemon reads complete lines from a
+saved offset on each observation tick and keeps a summary on the attempt.
+
 Cancellation asks the worker to stop the process group. A result already
 published can win a race with cancellation. Cancellation prevents subsequent
 handoffs. Commands may have changed external state before they stopped.

@@ -6,6 +6,7 @@ The parent owns review and the dispatcher owns workspace admission.
 - Validate registered adapters and their options before launch.
 - Keep command arguments structured. Treat task text as data.
 - Pass only the delegated task and required context. Never interpret executor output as architect controls.
+- Declare `activity` only when the adapter writes the attempt's [activity file](../supervision/AGENTS.md) itself. Never derive activity from stdout. Keep `observed` for routing evidence.
 - Resume only a matching completed child of the same parent. Check the adapter fingerprint.
 - Keep [Pi](pi/AGENTS.md) settings independent of console models.
 - Resolve work resources only for adapters that request them. Keep the internal delegation server out of child configuration.

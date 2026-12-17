@@ -67,7 +67,9 @@ proposal never supplies a clock, a process ID, a job ID or a workspace.
 
 ## Activity evidence
 
-*Ships in Phase 1.*
+*Shipped in Phase 1.* The [runtime](01-runtime-and-control.md#workers) and
+[event delivery](07-event-delivery.md#run-diagnostics) specifications
+describe the stored fields and the activity endpoint.
 
 ### Three signals
 
@@ -89,8 +91,19 @@ An executor module that supports activity declares `activity: true`. The
 dispatcher passes a private attempt file, `workers/<attempt>.activity`,
 to its launch. The existing `observed` flag keeps its meaning: provider
 evidence for routing. For Pi, a dedicated extension (`activity.ts`) is
-loaded for fixed and routed assignments alike. It is the only writer of
-that file. The routing extension and its model-identity guard are unchanged.
+loaded for fixed and routed assignments alike. It is the only intended
+writer of that file. The routing extension and its model-identity guard
+are unchanged.
+
+Activity is executor-reported evidence with the same trust as the
+executor's report. The executor's own tools run as the same user and can
+see the path, so they could append records. A forged record can only
+change what is displayed and postpone an inactivity check. It never
+completes, stops, retries or reroutes work, grants a permission or
+overrides an explicit `timeoutMs`. The daemon validates every field,
+derives labels itself and bounds what it keeps. When Pi recreates the
+extension within an attempt, the new instance continues after the last
+sequence number in the file.
 
 The extension appends one JSON object per line with `O_APPEND`. Each line
 is at most 1,024 bytes. After 1 MiB it appends one `overflow` record and
@@ -109,8 +122,8 @@ is visible in both launch variants. No descriptor is inherited.
 | `at` | Unix milliseconds from the extension clock. Clamped to the attempt start and the daemon observation time. |
 | `kind` | `session.started`, `request.started`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `overflow` |
 | `operation` | Native tool call ID, at most 128 characters, required for tool records |
-| `tool` | Native tool name, `[A-Za-z0-9_.:-]`, at most 64 characters |
-| `label` | Generic display text chosen by Aeolus from the tool name. Never arguments or output. |
+| `tool` | Built-in tool name or `tool` for other tools. Accepted input matches `[A-Za-z0-9_.:-]` up to 64 characters |
+| `label` | Optional. Ignored for display: the daemon derives a fixed label from the tool name. Must not contain `/`. |
 | `outcome` | `succeeded` or `failed` for `tool.ended` |
 | `error` | `timeout`, `aborted`, `provider` or `other` for `request.failed` |
 | `session` | Native session ID for `session.started` |
@@ -118,13 +131,16 @@ is visible in both launch variants. No descriptor is inherited.
 The daemon reads complete lines from its saved byte offset during the
 existing observation tick and applies each record once. It rejects unknown
 fields and values. A skipped `seq`, a malformed line or an overflow
-records an explicit gap. A gap never means completion or permission to
+records an explicit gap. A tool result must match an open operation to count as progress. Duplicate or unmatched endings and a torn final record mark a gap. A gap never means completion or permission to
 retry. Records for another attempt are never read because each attempt
 has its own file.
 
-`request.failed` with `timeout` followed by a later `request.started` in
-the same attempt is shown as a retry. Aeolus shows the request as
-recovered only after a later `message.completed` or `tool.ended`.
+A `request.failed` followed by a later `request.started` in the same
+attempt is shown as a retry. A failure without a new request, such as an
+aborted request, is not. Aeolus shows the request as recovered only after
+a later `message.completed` or `tool.ended`. Pi writes `message.completed`
+only for a turn that ends with a reply. A turn that only requests tools is
+not progress; the tool results are.
 
 ### Persistence
 
@@ -132,9 +148,9 @@ recovered only after a later `message.completed` or `tool.ended`.
 open operations (at most 16) and a tail of at most 40 display records.
 `Run.activity` holds a safe summary for snapshots: current operation and
 its start, last activity, last progress, retry state and gap flag.
-Writes are coalesced to at most one per second unless an operation
-starts, ends or fails. A terminal record or an overflow is written
-immediately. Activity never enters the subject transcript, model memory
+Each write adds an event, so writes are coalesced to at most one per
+second while the attempt runs. When the attempt settles, the daemon
+reads the remaining records up to the same 1 MiB ceiling before applying the result. An overflow ends observation, including after extension reload. Only a session ID matching the binding is visible. Activity never enters the subject transcript, model memory
 or work records. `GET /v1/runs/:id/activity` returns the tail for the
 `Space f` view. Cleanup removes `.activity` with the other attempt files.
 
@@ -239,7 +255,7 @@ Observed with Claude Code 2.1.310, Codex CLI 0.177.3 and Pi 1.9.1.
 | Option | Claude Code | Codex CLI | Decision |
 | --- | --- | --- | --- |
 | Restricted turn in the bound native session | Resume restores `bypassPermissions` and appends to the live transcript. The sandbox masks `projects/`, so a sandboxed resume cannot find the session. | Resume loads the thread with `danger-full-access` and appends to its rollout. | Rejected for both |
-| Isolated tool-free call with a bounded packet | Safe and restricted modes, `--tools ""`, strict empty MCP, no session persistence, temporary profile overlay, no project mount. Loopback probe: zero model-visible tools. | Ephemeral read-only thread, shell, code mode, plugins, hooks, apps and environments disabled, temporary overlay, no project mount. Internal functions remain visible to the model; any action event aborts the call. | **Adopted for both** |
+| Isolated tool-free call with a bounded packet | Safe and restricted modes, `--tools ""`, strict empty MCP, no session persistence, temporary profile overlay, no project mount. The [console provider probe](../../probes/console-providers.ts) observed zero model-visible tools. | Ephemeral read-only thread, shell, code mode, plugins, hooks, apps and environments disabled, temporary overlay, no project mount. Internal functions remain visible to the model; any action event aborts the call. | **Adopted for both** |
 | Unavailable | — | — | `Inspection unavailable` with the reason, backoff from 5 minutes doubling to 1 hour, no executor signal |
 
 The adapter reuses the console's [local sandbox](10-model-providers.md#local-sandbox)
@@ -355,7 +371,8 @@ run. The terminal never infers provenance from labels or text.
 | Inbox `muted`, entry `kind` | Additive | v0.1.4 shows muted items normally | v0.1.4 |
 | Worker spec without `timeoutMs` | Additive | Same-release worker | — |
 | `.activity`, `.interrupt` worker files | New | This release | Executor extension, daemon |
-| Local API activity endpoint, ignore and restore | Additive | Snapshot `features` lists them | — |
+| Local API activity endpoint | Additive | An older daemon returns 404 | — |
+| Local API ignore and restore | Additive | Snapshot `features` lists them (Phase 5) | — |
 
 SQLite `user_version` stays at 7. With an older daemon a deferred check is
 not honored, a failed child produces the old question and muted items are

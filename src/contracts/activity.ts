@@ -1,0 +1,220 @@
+// Executor activity crosses a private, attempt-local file. Every record is
+// untrusted input even when a local extension produced it.
+export const activityLimits = {
+  line: 1024,
+  file: 1024 * 1024,
+  tail: 40,
+  open: 16,
+} as const;
+
+export type ActivityRecord = {
+  v: 1;
+  seq: number;
+  at: number;
+  kind:
+    | "session.started"
+    | "request.started"
+    | "request.failed"
+    | "message.completed"
+    | "retry.scheduled"
+    | "tool.started"
+    | "tool.ended"
+    | "overflow";
+  operation?: string;
+  tool?: string;
+  label?: string;
+  outcome?: "succeeded" | "failed";
+  error?: "timeout" | "aborted" | "provider" | "other";
+  session?: string;
+};
+
+// A display row retained for the activity view. It never contains
+// arguments, output, prompts or paths.
+export type ActivityTail = {
+  seq: number;
+  at: number;
+  kind: ActivityRecord["kind"] | "gap";
+  tool?: string;
+  label?: string;
+  outcome?: ActivityRecord["outcome"];
+  error?: ActivityRecord["error"];
+};
+
+// Owned by the dispatcher on the attempt record.
+export type AttemptActivity = {
+  v: 1;
+  offset: number;
+  fileId?: string;
+  seq: number;
+  lastActivityAt?: number;
+  lastProgressAt?: number;
+  open: { operation: string; tool: string; label: string; at: number }[];
+  completed: number;
+  failed: number;
+  retries: number;
+  // The last identical failing tool and how often it repeated in a row.
+  repeat?: { key: string; count: number };
+  requestFailed?: ActivityRecord["error"];
+  // A new request followed the failure and nothing has completed since.
+  retrying?: boolean;
+  recovered?: boolean;
+  session?: string;
+  gap?: boolean;
+  overflow?: boolean;
+  persistedAt?: number;
+  tail: ActivityTail[];
+};
+
+// Safe projection on the run record for snapshots.
+export type RunActivity = {
+  current?: { tool: string; label: string; at: number };
+  operations: number;
+  lastActivityAt?: number;
+  lastProgressAt?: number;
+  completed: number;
+  failed: number;
+  retry?: "retrying" | "recovered";
+  gap?: boolean;
+};
+
+const kinds = new Set<string>([
+  "session.started",
+  "request.started",
+  "request.failed",
+  "message.completed",
+  "retry.scheduled",
+  "tool.started",
+  "tool.ended",
+  "overflow",
+]);
+const fields = new Set([
+  "v",
+  "seq",
+  "at",
+  "kind",
+  "operation",
+  "tool",
+  "label",
+  "outcome",
+  "error",
+  "session",
+]);
+const errors = new Set(["timeout", "aborted", "provider", "other"]);
+const toolName = /^[A-Za-z0-9_.:-]{1,64}$/;
+const operationId = /^[\w.:-]{1,128}$/;
+const sessionId = /^[A-Za-z0-9][\w.-]{0,126}[A-Za-z0-9]$/;
+// The extension may send a label, but the daemon never displays it. It
+// derives the label from the tool name instead. Reject anything that could
+// carry a path, terminal control sequences or long free text.
+const safeLabel = /^[\p{L}\p{N} ._:()-]{1,80}$/u;
+
+const labels: Record<string, string> = {
+  bash: "Running command",
+  read: "Reading file",
+  edit: "Editing file",
+  write: "Writing file",
+  grep: "Searching files",
+  find: "Searching files",
+  ls: "Listing files",
+};
+// An unknown extension name is arbitrary user data, even if it looks like
+// an identifier. Only these built-in names may appear in a display.
+export function displayTool(name: unknown) {
+  return typeof name === "string" && Object.hasOwn(labels, name)
+    ? name
+    : "tool";
+}
+// Fixed display text for a validated tool name.
+export function activityLabel(tool: string) {
+  return Object.hasOwn(labels, tool) ? labels[tool] : "Running tool";
+}
+
+export function parseActivity(line: string): ActivityRecord | undefined {
+  if (Buffer.byteLength(line) > activityLimits.line) return;
+  let data: any;
+  try {
+    data = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data) ||
+    Object.keys(data).some((k) => !fields.has(k)) ||
+    data.v !== 1 ||
+    !Number.isSafeInteger(data.seq) ||
+    data.seq < 1 ||
+    !Number.isSafeInteger(data.at) ||
+    data.at < 1 ||
+    !kinds.has(data.kind)
+  )
+    return;
+  const tool = data.kind === "tool.started" || data.kind === "tool.ended";
+  if (tool) {
+    if (
+      typeof data.operation !== "string" ||
+      !operationId.test(data.operation) ||
+      typeof data.tool !== "string" ||
+      !toolName.test(data.tool)
+    )
+      return;
+  } else if (data.operation !== undefined || data.tool !== undefined) return;
+  if (
+    data.label !== undefined &&
+    (data.kind !== "tool.started" ||
+      typeof data.label !== "string" ||
+      !safeLabel.test(data.label))
+  )
+    return;
+  if (
+    (data.kind === "tool.ended") !==
+      (data.outcome === "succeeded" || data.outcome === "failed") ||
+    (data.kind !== "tool.ended" && data.outcome !== undefined)
+  )
+    return;
+  if (
+    (data.kind === "request.failed") !== errors.has(data.error) ||
+    (data.kind !== "request.failed" && data.error !== undefined)
+  )
+    return;
+  if (
+    data.session !== undefined &&
+    (data.kind !== "session.started" ||
+      typeof data.session !== "string" ||
+      !sessionId.test(data.session))
+  )
+    return;
+  return data as ActivityRecord;
+}
+
+export function emptyActivity(): AttemptActivity {
+  return {
+    v: 1,
+    offset: 0,
+    seq: 0,
+    open: [],
+    completed: 0,
+    failed: 0,
+    retries: 0,
+    tail: [],
+  };
+}
+
+export function summary(a: AttemptActivity): RunActivity {
+  const current = a.open.at(-1);
+  return {
+    current: current && {
+      tool: displayTool(current.tool),
+      label: activityLabel(current.tool),
+      at: current.at,
+    },
+    operations: a.open.length,
+    lastActivityAt: a.lastActivityAt,
+    lastProgressAt: a.lastProgressAt,
+    completed: a.completed,
+    failed: a.failed,
+    retry: a.retrying ? "retrying" : a.recovered ? "recovered" : undefined,
+    gap: a.gap || a.overflow || undefined,
+  };
+}

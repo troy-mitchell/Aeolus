@@ -135,6 +135,7 @@ test("deleting one local conversation retires its draft and receipts and preserv
     "workers/target.done",
     "workers/target.work",
     "workers/target.rules",
+    "workers/target.activity",
     "drafts/draft-" + s.id + ".json",
     "drafts/draft-" + s.id + "." + crypto.randomUUID() + ".tmp",
     "instructions/" + runId + "/delegation.md",

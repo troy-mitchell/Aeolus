@@ -1,0 +1,674 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  appendFileSync,
+  readFileSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import {
+  activityLimits,
+  emptyActivity,
+  parseActivity,
+  summary,
+  type ActivityRecord,
+} from "../src/contracts/activity.ts";
+import {
+  activityView,
+  apply,
+  ingest,
+  track,
+} from "../src/modules/supervision/activity.ts";
+import extension, {
+  operationId,
+  requestError,
+  toolName,
+} from "../src/modules/executors/pi/activity.ts";
+
+const t0 = 1_893_456_000_000;
+let next = 0;
+const rec = (r: Partial<ActivityRecord> & Pick<ActivityRecord, "kind">) =>
+  ({ v: 1, seq: ++next, at: t0 + next * 1000, ...r }) as ActivityRecord;
+
+test("activity records reject unknown fields, values and unsafe text", () => {
+  const ok = {
+    v: 1,
+    seq: 1,
+    at: t0,
+    kind: "tool.started",
+    operation: "c1",
+    tool: "bash",
+    label: "Running command",
+  };
+  assert(parseActivity(JSON.stringify(ok)));
+  for (const bad of [
+    { ...ok, v: 2 },
+    { ...ok, seq: 0 },
+    { ...ok, seq: 1.5 },
+    { ...ok, at: -1 },
+    { ...ok, kind: "tool.progress" },
+    { ...ok, extra: true },
+    { ...ok, operation: undefined },
+    { ...ok, tool: "rm -rf /" },
+    { ...ok, label: "\u001b[31mred" },
+    { ...ok, label: "x".repeat(81) },
+    { ...ok, label: "token=secret\nnext" },
+    { ...ok, outcome: "succeeded" },
+    { v: 1, seq: 1, at: t0, kind: "tool.ended", operation: "c1", tool: "bash" },
+    { v: 1, seq: 1, at: t0, kind: "request.failed" },
+    { v: 1, seq: 1, at: t0, kind: "request.failed", error: "unknown" },
+    { v: 1, seq: 1, at: t0, kind: "request.started", tool: "bash" },
+    { v: 1, seq: 1, at: t0, kind: "session.started", session: "../x" },
+    { v: 1, seq: 1, at: t0, kind: "message.completed", label: "Done" },
+  ])
+    assert.equal(
+      parseActivity(JSON.stringify(bad)),
+      undefined,
+      JSON.stringify(bad),
+    );
+  assert.equal(parseActivity("[1]"), undefined);
+  assert.equal(parseActivity("{"), undefined);
+  assert.equal(
+    parseActivity(JSON.stringify({ ...ok, operation: "x".repeat(2000) })),
+    undefined,
+  );
+});
+
+test("overlapping tools close independently and each distinct result is progress once", () => {
+  const a = emptyActivity();
+  next = 0;
+  apply(
+    a,
+    rec({ kind: "tool.started", operation: "a", tool: "bash" }),
+    t0,
+    t0 + 1e6,
+  );
+  apply(
+    a,
+    rec({ kind: "tool.started", operation: "b", tool: "read" }),
+    t0,
+    t0 + 1e6,
+  );
+  assert.equal(a.open.length, 2);
+  const end = rec({
+    kind: "tool.ended",
+    operation: "b",
+    tool: "read",
+    outcome: "succeeded",
+  });
+  const first = apply(a, end, t0, t0 + 1e6);
+  assert(first.progress);
+  assert.deepEqual(
+    a.open.map((o) => o.operation),
+    ["a"],
+  );
+  // A duplicate or stale frame changes nothing.
+  const before = structuredClone(a);
+  assert.deepEqual(apply(a, end, t0, t0 + 1e6), {
+    transition: false,
+    progress: false,
+  });
+  assert.deepEqual(a, before);
+  assert.equal(summary(a).current?.tool, "bash");
+  assert.equal(a.lastProgressAt, end.at);
+  // Two genuine invocations of the same tool keep separate IDs.
+  apply(
+    a,
+    rec({ kind: "tool.started", operation: "c", tool: "bash" }),
+    t0,
+    t0 + 1e6,
+  );
+  assert.equal(a.open.length, 2);
+});
+
+test("a request timeout followed by a retry is shown as recovered only after useful work", () => {
+  const a = emptyActivity();
+  next = 0;
+  apply(a, rec({ kind: "request.started" }), t0, t0 + 1e6);
+  apply(a, rec({ kind: "request.failed", error: "timeout" }), t0, t0 + 1e6);
+  // A failure alone is not a retry. A cancelled request never retries.
+  assert.equal(summary(a).retry, undefined);
+  apply(a, rec({ kind: "request.started" }), t0, t0 + 1e6);
+  assert.equal(a.retries, 1);
+  assert.equal(summary(a).retry, "retrying");
+  const progress = a.lastProgressAt;
+  apply(a, rec({ kind: "message.completed" }), t0, t0 + 1e6);
+  assert.equal(summary(a).retry, "recovered");
+  assert.notEqual(a.lastProgressAt, progress);
+  // An aborted request with no new request is not shown as retrying.
+  const aborted = emptyActivity();
+  next = 0;
+  apply(aborted, rec({ kind: "request.started" }), t0, t0 + 1e6);
+  apply(
+    aborted,
+    rec({ kind: "request.failed", error: "aborted" }),
+    t0,
+    t0 + 1e6,
+  );
+  assert.equal(summary(aborted).retry, undefined);
+});
+
+test("repeated identical failures and heartbeats cannot sustain the progress clock", () => {
+  const a = emptyActivity();
+  next = 0;
+  const progress: (number | undefined)[] = [];
+  for (let n = 0; n < 6; n++) {
+    // Pi sends a model request between tool calls. A turn that only asks
+    // for tools writes no message record.
+    apply(a, rec({ kind: "request.started" }), t0, t0 + 1e7);
+    apply(
+      a,
+      rec({ kind: "tool.started", operation: "f" + n, tool: "bash" }),
+      t0,
+      t0 + 1e7,
+    );
+    apply(
+      a,
+      rec({
+        kind: "tool.ended",
+        operation: "f" + n,
+        tool: "bash",
+        outcome: "failed",
+      }),
+      t0,
+      t0 + 1e7,
+    );
+    progress.push(a.lastProgressAt);
+  }
+  assert.equal(
+    progress[3],
+    progress[5],
+    "a fourth identical failure advanced progress",
+  );
+  assert.notEqual(progress[1], progress[2]);
+  // Requests alone are activity, not progress.
+  const last = a.lastProgressAt;
+  for (let n = 0; n < 5; n++)
+    apply(a, rec({ kind: "request.started" }), t0, t0 + 1e7);
+  assert.equal(a.lastProgressAt, last);
+  assert(a.lastActivityAt! > last!);
+});
+
+test("clock values are clamped to the attempt start and the daemon observation", () => {
+  const a = emptyActivity();
+  apply(a, { v: 1, seq: 1, at: 1, kind: "message.completed" }, t0, t0 + 10);
+  assert.equal(a.lastProgressAt, t0);
+  apply(
+    a,
+    { v: 1, seq: 2, at: t0 * 2, kind: "message.completed" },
+    t0,
+    t0 + 10,
+  );
+  assert.equal(a.lastProgressAt, t0 + 10);
+});
+
+test("ingest consumes complete lines, marks gaps and never follows links", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-activity-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.activity");
+  const line = (r: object) => JSON.stringify({ v: 1, at: t0 + 5, ...r }) + "\n";
+  writeFileSync(
+    file,
+    line({ seq: 1, kind: "tool.started", operation: "x", tool: "bash" }) +
+      '{"v":1,"seq":2',
+  );
+  let out = ingest(file, undefined, t0, t0 + 100);
+  assert(out.changed && out.transition);
+  assert.equal(out.activity.seq, 1);
+  const offset = out.activity.offset;
+  appendFileSync(
+    file,
+    ',"at":1,"kind":"message.completed"}\n' +
+      "garbage\n" +
+      line({ seq: 4, kind: "message.completed" }),
+  );
+  out = ingest(file, out.activity, t0, t0 + 100);
+  assert(out.activity.offset > offset);
+  assert.equal(out.activity.seq, 4);
+  assert(out.activity.gap, "malformed line or skipped sequence left no gap");
+  assert(out.activity.tail.some((r) => r.kind === "gap"));
+  // A shrunk file is incomplete evidence, never completion.
+  writeFileSync(file, "");
+  out = ingest(file, out.activity, t0, t0 + 100);
+  assert(out.activity.gap);
+  // The link target has valid records, so only O_NOFOLLOW keeps them out.
+  const target = join(dir, "target.activity");
+  writeFileSync(target, line({ seq: 1, kind: "message.completed" }));
+  assert.equal(ingest(target, undefined, t0, t0 + 1).changed, true);
+  const link = join(dir, "link.activity");
+  symlinkSync(target, link);
+  assert.equal(ingest(link, undefined, t0, t0 + 1).changed, false);
+  assert.equal(
+    ingest(join(dir, "missing"), undefined, t0, t0 + 1).changed,
+    false,
+  );
+});
+
+test("a burst is consumed in bounded slices with a bounded tail and open set", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-activity-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.activity");
+  let body = "";
+  for (let n = 1; n <= 3000; n++)
+    body +=
+      JSON.stringify({
+        v: 1,
+        seq: n,
+        at: t0 + n,
+        kind: "tool.started",
+        operation: "op" + n,
+        tool: "bash",
+      }) + "\n";
+  writeFileSync(file, body);
+  let out = ingest(file, undefined, t0, t0 + 1e6);
+  assert(
+    out.activity.offset < body.length,
+    "one slice consumed the entire burst",
+  );
+  for (let n = 0; n < 100 && out.activity.offset < body.length; n++)
+    out = ingest(file, out.activity, t0, t0 + 1e6);
+  assert.equal(out.activity.seq, 3000);
+  assert.equal(out.activity.open.length, activityLimits.open);
+  assert.equal(out.activity.tail.length, activityLimits.tail);
+  assert(JSON.stringify(out.activity).length < 16000);
+});
+
+test("the Pi extension writes only names, fixed labels and identifiers", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-activity-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.activity");
+  const handlers = new Map<string, (event: any, ctx: any) => unknown>();
+  extension({
+    registerFlag() {},
+    getFlag: (name) => (name === "aeolus-activity" ? file : undefined),
+    on: (name, f) => void handlers.set(name, f),
+  });
+  const ctx = { sessionManager: { getSessionId: () => "session-1" } };
+  const fire = (name: string, event: object) => handlers.get(name)!(event, ctx);
+  fire("session_start", { reason: "startup" });
+  fire("before_provider_request", {
+    payload: { messages: ["AEOLUS_TEST_SECRET=private"] },
+  });
+  fire("message_end", {
+    message: {
+      role: "assistant",
+      stopReason: "error",
+      errorMessage: "Request timed out.",
+    },
+  });
+  fire("agent_end", { willRetry: true });
+  fire("tool_execution_start", {
+    toolCallId: "call|fc 1",
+    toolName: "bash",
+    args: { command: "cat /home/user/.ssh/id_rsa; export TOKEN=abc" },
+  });
+  fire("tool_execution_end", {
+    toolCallId: "call|fc 1",
+    toolName: "bash",
+    isError: false,
+    result: { content: [{ text: "\u001b[2Jsecret output" }] },
+  });
+  fire("message_end", { message: { role: "user" } });
+  fire("message_end", {
+    message: { role: "assistant", stopReason: "toolUse" },
+  });
+  fire("message_end", { message: { role: "assistant", stopReason: "stop" } });
+  fire("session_shutdown", {});
+  fire("tool_execution_start", { toolCallId: "late", toolName: "bash" });
+  const raw = readFileSync(file, "utf8");
+  for (const leaked of [
+    "secret",
+    "id_rsa",
+    "TOKEN",
+    "/home",
+    "\u001b",
+    "private",
+    "call|fc",
+  ])
+    assert(!raw.includes(leaked), "leaked " + JSON.stringify(leaked));
+  const records = raw
+    .trim()
+    .split("\n")
+    .map((l) => parseActivity(l)!);
+  assert(records.every(Boolean), raw);
+  assert.deepEqual(
+    records.map((r) => r.kind),
+    [
+      "session.started",
+      "request.started",
+      "request.failed",
+      "retry.scheduled",
+      "tool.started",
+      "tool.ended",
+      "message.completed",
+    ],
+  );
+  assert.deepEqual(
+    records.map((r) => r.seq),
+    [1, 2, 3, 4, 5, 6, 7],
+  );
+  assert.equal(records[0].session, "session-1");
+  assert.equal(records[2].error, "timeout");
+  assert.equal(records[4].operation, records[5].operation);
+  assert.equal(records[4].label, "Running command");
+});
+
+test("tool names, operation IDs and request errors are normalized", () => {
+  assert.equal(toolName("mcp__srv__tool"), "tool");
+  assert.equal(toolName("a b\u001b"), "tool");
+  assert.equal(toolName(undefined), "tool");
+  assert.match(operationId("x".repeat(200)), /^h[0-9a-f]{40}$/);
+  assert.equal(operationId("call_1"), "call_1");
+  assert.equal(requestError("Request timed out."), "timeout");
+  assert.equal(requestError("500 internal"), "provider");
+  assert.equal(requestError(undefined), "other");
+});
+
+test("the extension stops at the file limit with one overflow record", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-activity-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.activity");
+  const handlers = new Map<string, (event: any, ctx: any) => unknown>();
+  extension({
+    registerFlag() {},
+    getFlag: () => file,
+    on: (name, f) => void handlers.set(name, f),
+  });
+  for (let n = 0; n < 20000; n++)
+    handlers.get("tool_execution_start")!(
+      { toolCallId: "c" + n, toolName: "bash" },
+      {},
+    );
+  const raw = readFileSync(file, "utf8");
+  assert(Buffer.byteLength(raw) <= activityLimits.file);
+  const lines = raw.trim().split("\n");
+  assert.equal(parseActivity(lines.at(-1)!)?.kind, "overflow");
+  assert.equal(lines.filter((l) => l.includes("overflow")).length, 1);
+  handlers.get("session_shutdown")!({}, {});
+  for (let i = 0; i < 10; i++) {
+    extension({
+      registerFlag() {},
+      getFlag: () => file,
+      on: (name, f) => void handlers.set(name, f),
+    });
+    handlers.get("before_provider_request")!({}, {});
+    handlers.get("session_shutdown")!({}, {});
+  }
+  assert.equal(readFileSync(file, "utf8"), raw);
+});
+
+test("activity is written at most once per second and drained fully at settlement", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-track-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.activity");
+  const line = (r: object) => appendFileSync(file, JSON.stringify(r) + "\n");
+  line({ v: 1, seq: 1, at: t0, kind: "request.started" });
+  // The first update is always written.
+  const first = track(file, undefined, t0, t0 + 10)!;
+  assert(first.activity.offset > 0);
+  assert.equal(first.activity.persistedAt, t0 + 10);
+  line({
+    v: 1,
+    seq: 2,
+    at: t0 + 20,
+    kind: "tool.started",
+    operation: "c1",
+    tool: "bash",
+  });
+  // Even a tool start waits for the interval, because each write is an event.
+  assert.equal(track(file, first.activity, t0, t0 + 500), undefined);
+  // The same bytes are read again from the stored offset later.
+  const later = track(file, first.activity, t0, t0 + 1010)!;
+  assert.equal(later.activity.open.length, 1);
+  assert.equal(later.activity.seq, 2);
+  // Nothing new is nothing to write.
+  assert.equal(track(file, later.activity, t0, t0 + 5000), undefined);
+  // A backlog larger than one slice is drained completely at settlement.
+  let seq = 2;
+  let backlog = "";
+  for (let n = 0; n < 1500; n++) {
+    backlog +=
+      JSON.stringify({
+        v: 1,
+        seq: ++seq,
+        at: t0 + 25,
+        kind: "tool.started",
+        operation: "op" + n,
+        tool: "bash",
+      }) + "\n";
+    backlog +=
+      JSON.stringify({
+        v: 1,
+        seq: ++seq,
+        at: t0 + 30,
+        kind: "tool.ended",
+        operation: "op" + n,
+        tool: "bash",
+        outcome: "succeeded",
+      }) + "\n";
+  }
+  appendFileSync(file, backlog);
+  assert(backlog.length > 64 * 1024 * 2);
+  const final = track(file, later.activity, t0, t0 + 5010, true)!;
+  assert.equal(final.activity.seq, seq);
+  assert.equal(final.activity.completed, 1500);
+  assert.equal(final.progress, true);
+  assert.equal(final.activity.offset, readFileSync(file).length);
+});
+
+test("a FIFO at the activity path never blocks the daemon", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-fifo-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fifo = join(dir, "a.activity");
+  execFileSync("mkfifo", [fifo]);
+  const started = Date.now();
+  assert.equal(ingest(fifo, undefined, t0, t0 + 1).changed, false);
+  assert.equal(track(fifo, undefined, t0, t0 + 1, true), undefined);
+  assert(Date.now() - started < 1000);
+});
+
+test("a recreated extension continues the sequence of the same attempt file", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-resume-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.activity");
+  const load = () => {
+    const handlers = new Map<string, (event: any, ctx: any) => unknown>();
+    extension({
+      registerFlag() {},
+      getFlag: (name) => (name === "aeolus-activity" ? file : undefined),
+      on: (name, f) => void handlers.set(name, f),
+    });
+    return (name: string, event: object) =>
+      handlers.get(name)!(event, { sessionManager: {} });
+  };
+  const first = load();
+  first("before_provider_request", {});
+  first("message_end", { message: { role: "assistant", stopReason: "stop" } });
+  // Pi recreates extensions on reload or a session switch.
+  const second = load();
+  second("before_provider_request", {});
+  const state = ingest(file, undefined, t0, Date.now() + 1000).activity;
+  assert.equal(state.seq, 3);
+  assert.equal(state.gap, undefined);
+});
+
+test("labels in the file are never displayed", () => {
+  const a = emptyActivity();
+  apply(
+    a,
+    {
+      v: 1,
+      seq: 1,
+      at: t0,
+      kind: "tool.started",
+      operation: "x",
+      tool: "custom_tool",
+      label: "Running tool",
+    },
+    t0,
+    t0 + 1,
+  );
+  assert.equal(a.open[0].label, "Running tool");
+  apply(
+    a,
+    {
+      v: 1,
+      seq: 2,
+      at: t0,
+      kind: "tool.started",
+      operation: "y",
+      tool: "bash",
+      label: "Deleting everything",
+    },
+    t0,
+    t0 + 1,
+  );
+  assert.equal(a.open[1].label, "Running command");
+  assert.equal(
+    parseActivity(
+      JSON.stringify({
+        v: 1,
+        seq: 1,
+        at: t0,
+        kind: "tool.started",
+        operation: "x",
+        tool: "bash",
+        label: "/home/user/.ssh/id_rsa",
+      }),
+    ),
+    undefined,
+  );
+});
+
+test("duplicate operation results cannot advance the clock after restart", () => {
+  const a = emptyActivity();
+  const event = { v: 1, operation: "call", tool: "bash", at: t0 } as const;
+  apply(a, { ...event, seq: 1, kind: "tool.started" }, t0, t0);
+  const end = {
+    ...event,
+    seq: 2,
+    kind: "tool.ended",
+    outcome: "succeeded",
+  } as const;
+  apply(a, end, t0, t0);
+  const restored = JSON.parse(JSON.stringify(a));
+  assert(
+    !apply(restored, { ...end, seq: 3, at: t0 + 5000 }, t0, t0 + 5000).progress,
+  );
+  assert.equal(restored.completed, 1);
+  assert.equal(restored.lastProgressAt, t0);
+  assert(
+    !apply(restored, { ...end, operation: "unknown", seq: 4 }, t0, t0 + 5000)
+      .progress,
+  );
+  assert(restored.gap);
+});
+
+test("a short torn line is pending until settlement, then marks a gap", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-torn-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.activity");
+  writeFileSync(file, '{"v":1');
+  assert.equal(track(file, undefined, t0, t0), undefined);
+  const settled = track(file, undefined, t0, t0, true)!;
+  assert(settled.activity.gap);
+  assert(!settled.progress);
+  assert.equal(track(file, settled.activity, t0, t0, true), undefined);
+});
+
+test("the daemon enforces the byte ceiling even if the producer keeps writing", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-ceiling-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.activity");
+  const late =
+    JSON.stringify({ v: 1, seq: 1, at: t0, kind: "message.completed" }) + "\n";
+  writeFileSync(file, "x".repeat(activityLimits.file - 1) + "\n" + late);
+  const out = track(file, undefined, t0, t0, true)!;
+  assert(out.activity.gap && out.activity.overflow);
+  assert.equal(out.activity.offset, activityLimits.file);
+  assert(!out.progress);
+  appendFileSync(file, late);
+  assert.equal(track(file, out.activity, t0, t0, true), undefined);
+  writeFileSync(
+    file,
+    JSON.stringify({ v: 1, seq: 1, at: t0, kind: "overflow" }) +
+      "\n" +
+      late.replace('"seq":1', '"seq":2'),
+  );
+  assert(!track(file, undefined, t0, t0, true)!.progress);
+});
+
+test("unknown tool and unbound session identifiers never reach activity views", () => {
+  const secret = "SENSITIVE-SYNTHETIC-IDENTIFIER";
+  const a = emptyActivity();
+  apply(
+    a,
+    { v: 1, seq: 1, at: t0, kind: "session.started", session: secret },
+    t0,
+    t0,
+  );
+  apply(
+    a,
+    {
+      v: 1,
+      seq: 2,
+      at: t0,
+      kind: "tool.started",
+      operation: "o",
+      tool: secret,
+    },
+    t0,
+    t0,
+  );
+  const projection = summary(a);
+  assert.equal(projection.current?.tool, "tool");
+  const db = {
+    run: () => ({
+      id: "child",
+      parent: "parent",
+      attempt: "attempt",
+      activity: projection,
+      executorSession: "expected",
+    }),
+    subject: () => ({}),
+    get: () => ({ activity: a }),
+  } as unknown as Parameters<typeof activityView>[0];
+  const view = activityView(db, "child")!;
+  assert(!JSON.stringify(view).includes(secret));
+  assert.equal(view.tail.at(-1)?.tool, "tool");
+  apply(
+    a,
+    { v: 1, seq: 3, at: t0, kind: "session.started", session: "expected" },
+    t0,
+    t0,
+  );
+  assert(a.gap);
+});
+
+test("previously consumed evidence disappearing before settlement leaves a gap", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-evidence-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "events");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      v: 1,
+      seq: 1,
+      at: t0,
+      kind: "session.started",
+      session: "bound-id",
+    }) + "\n",
+  );
+  const before = track(file, undefined, t0, t0)!.activity;
+  rmSync(file);
+  for (const path of [file, dir]) {
+    const after = track(path, before, t0, t0 + 1, true)!;
+    assert(after.activity.gap);
+    assert.equal(track(path, after.activity, t0, t0 + 2, true), undefined);
+  }
+});
