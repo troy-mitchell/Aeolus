@@ -173,6 +173,12 @@ export class Dispatcher {
       (b.mode === "clarify" || b.mode === "supplement")
         ? b.mode
         : undefined;
+    const redirect =
+      kind === "subjects" &&
+      key &&
+      action === "send" &&
+      !notify &&
+      b.mode === "redirect";
     const mode =
       kind === "subjects" &&
       key &&
@@ -187,7 +193,7 @@ export class Dispatcher {
       "architectId" in b ||
       "model" in b ||
       "effort" in b ||
-      ("mode" in b && !mode && !discussion) ||
+      ("mode" in b && !mode && !discussion && !redirect) ||
       ("cwd" in b && (kind !== "subjects" || key))
     )
       throw Error("Session settings cannot be overridden");
@@ -206,6 +212,8 @@ export class Dispatcher {
               (item.action?.type !== "send" && item.action?.type !== "reply"))))
       )
         throw Error("Discussion unavailable");
+      if (item.source.startsWith("direction:"))
+        return this.supervisor.directions.answer(item, b);
       // An inspection request is answered beside the live job, never by
       // turning the delegated parent into a writable turn.
       if (item.source.startsWith(request("")))
@@ -269,6 +277,7 @@ export class Dispatcher {
           active = this.db.active().find((r) => r.subject === key && !r.parent);
           s = this.db.subject(key);
         }
+        if (redirect) return this.supervisor.directions.start(active, text, b);
         if (
           mode &&
           (!active ||
@@ -785,6 +794,8 @@ export class Dispatcher {
     if (current.cancel) r.cancel = true;
     if (current.notify) r.notify = true;
     r.queuedTurns = current.queuedTurns;
+    r.direction = current.direction;
+    r.interrupt = current.interrupt;
     const path = base(r),
       a = this.db.get<Attempt>("attempts", r.attempt!);
     if (
@@ -1090,7 +1101,8 @@ export class Dispatcher {
           }
           // The report is durable evidence. A later receiver may already
           // know it, so let its cursor decide whether it needs the result.
-          if (confirmed && r.child) r.review = undefined;
+          if (confirmed && r.child && !this.db.run(r.child).interrupt?.plan)
+            r.review = undefined;
           record(this.db, r, {
             source: a.id + ":quota",
             kind: "interruption",
@@ -1133,6 +1145,10 @@ export class Dispatcher {
       r.form = undefined;
       r.question = r.questionId = undefined;
       r.continuation = undefined;
+      const takeOver =
+        r.review &&
+        r.child &&
+        this.db.run(r.child).interrupt?.plan === "take_over";
       r.review = undefined;
       if (out.unconfirmed || unresolved) {
         r.issue ??= "delivery_unknown";
@@ -1190,6 +1206,20 @@ export class Dispatcher {
           "waiting",
           explanation + "\n\nDecision still pending\n" + r.question,
           out.commandIds,
+        );
+      }
+      if (takeOver && out.delegate && !r.parent) {
+        r.questionId = id();
+        r.question =
+          "The architect requested delegation after taking over. Allow a new assignment or revise the request?";
+        return this.sessions.finish(
+          this.db,
+          r,
+          "waiting",
+          r.question,
+          undefined,
+          undefined,
+          "daemon",
         );
       }
       if (!r.parent && out.delegate) {

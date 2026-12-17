@@ -169,6 +169,10 @@ releases. Keep End and NORMAL `$` for end-of-line movement.
 During delegation or queued review, offer Enter and Ctrl+E for the
 next turn only with `queueAfterReview` and queue support. Keep a draft
 on an older daemon that cannot accept the delegated send.
+During delegation offer Ctrl+X only with interrupt support and a
+`directionTarget`. Warn that the job may stop. Pin the child ID and
+attempt as well as the parent. Show an ongoing decision or question on
+the job card and address clarification replies to the exact inbox item.
 
 Pin the delivery mode, run and attempt with the saved request identity
 before sending. Never change the recipient or mode on a lost response.

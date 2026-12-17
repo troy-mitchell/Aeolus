@@ -427,7 +427,11 @@ impl App {
     }
     pub(crate) fn supports_send(&self, mode: SendMode) -> bool {
         self.running_draft().is_some_and(|r| {
-            (mode != SendMode::Interrupt || (r["status"] == "running" && r["canInterrupt"] == true))
+            (mode != SendMode::Interrupt
+                || ((r["status"] == "running" && r["canInterrupt"] == true)
+                    || (r["status"] == "delegated"
+                        && r["directionTarget"]["job"].is_string()
+                        && r["directionTarget"]["attempt"].is_string())))
                 && items(&self.data["features"]["send"])
                     .iter()
                     .any(|v| *v == mode.name())
@@ -490,6 +494,11 @@ impl App {
                 return Err("Send mode unavailable. Draft kept.".into());
             };
             recipient.1 = json!({"mode":mode.name(),"expectedRun":run["id"],"expectedAttempt":run["attempt"]});
+            if mode == SendMode::Interrupt && run["status"] == "delegated" {
+                recipient.1["mode"] = json!("redirect");
+                recipient.1["expectedJob"] = run["directionTarget"]["job"].clone();
+                recipient.1["expectedJobAttempt"] = run["directionTarget"]["attempt"].clone();
+            }
         }
         let (path, mut body) = recipient.clone();
         let draft = self.draft_mut();
@@ -541,6 +550,9 @@ impl App {
         self.focus(Focus::Input);
         cleanup.map_err(|e| format!("Accepted, check draft · {e}"))?;
         self.info = match out["delivery"].as_str() {
+            _ if out["itemId"].is_string() && mode == Some(SendMode::Interrupt) => {
+                "Architect deciding · executor still running"
+            }
             Some("sending") => "",
             Some("held") => "Waiting for this turn to finish",
             _ => "Accepted",

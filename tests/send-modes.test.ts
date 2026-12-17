@@ -334,7 +334,7 @@ test("a newer database is refused without changing the journal, tables or owner"
   const path = join(home, "state.sqlite");
   const db = new DatabaseSync(path);
   db.exec(
-    "PRAGMA journal_mode=DELETE; CREATE TABLE owner(pid INTEGER,birth TEXT); INSERT INTO owner VALUES(2,'original'); PRAGMA user_version=10",
+    "PRAGMA journal_mode=DELETE; CREATE TABLE owner(pid INTEGER,birth TEXT); INSERT INTO owner VALUES(2,'original'); PRAGMA user_version=11",
   );
   db.close();
   const original = readFileSync(path);

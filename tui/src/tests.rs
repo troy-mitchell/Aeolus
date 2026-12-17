@@ -4212,3 +4212,26 @@ fn model_wait_distinguishes_timeout_retry_recovery_and_old_snapshots() {
         "Earlier request failed · Recovered"
     );
 }
+
+#[test]
+fn delegated_interrupt_pins_the_child_and_never_retargets_a_retry() {
+    use crate::shell::SendMode::*;
+    let mut a = running_project();
+    a.data["runs"][0]["status"] = json!("delegated");
+    a.data["runs"][0]["queueAfterReview"] = json!(true);
+    a.data["runs"][0]["directionTarget"] = json!({"job":"child","attempt":"one"});
+    a.paste("new goal");
+    assert!(a.supports_send(Interrupt));
+    assert!(screen(&a, 120).contains("maystopjob"));
+    let request = a.request_mode(Some(Interrupt)).unwrap();
+    assert_eq!(request.1["mode"], "redirect");
+    assert_eq!(request.1["expectedJob"], "child");
+    assert_eq!(request.1["expectedJobAttempt"], "one");
+    assert_eq!(a.request_mode(Some(Interrupt)).unwrap(), request);
+    a.data["runs"][0]["directionTarget"]["attempt"] = json!("two");
+    assert!(a.request_mode(Some(Interrupt)).is_err());
+    assert!(a.request().is_err());
+    a.data["runs"][0]["directionTarget"] = Value::Null;
+    assert!(!a.supports_send(Interrupt));
+    assert_eq!(a.editor().lines(), &["new goal"]);
+}

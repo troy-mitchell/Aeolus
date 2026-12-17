@@ -1022,3 +1022,133 @@ test("a staged routed continuation cannot block startup after the alias becomes 
     assert.equal(db.run(parent.id).child, r.id);
   }
 });
+
+test("an explicit decision cannot outlive cancellation, rotation, rollback, restart or a missing process", async () => {
+  for (const race of [
+    "cancel",
+    "rotation",
+    "rollback",
+    "restart",
+    "gone",
+    "failure",
+    "attempt",
+  ]) {
+    finishAll();
+    const { r, parent, supervisor } = child({ now: t0 });
+    parent.attempt = "architect";
+    db.put("runs", parent);
+    let calls = 0;
+    const pending = Promise.withResolvers<{
+      action: "reassign";
+      text: string;
+    }>();
+    supervisor.directions.client = {
+      supports: () => true,
+      decide: async () => {
+        calls++;
+        return pending.promise;
+      },
+    };
+    supervisor.processes = () => ({ worker: true, group: race !== "gone" });
+    const start = () =>
+      db.tx(() =>
+        supervisor.directions.start(parent, "change", {
+          expectedRun: parent.id,
+          expectedAttempt: parent.attempt,
+          expectedJob: r.id,
+          expectedJobAttempt: r.attempt,
+        }),
+      );
+    if (race === "rollback") {
+      assert.throws(
+        () =>
+          db.tx(() => {
+            start();
+            throw Error("rollback");
+          }),
+        /rollback/,
+      );
+      await settle();
+      assert.equal(calls, 0);
+      assert.equal(db.run(r.id).direction, undefined);
+      continue;
+    }
+    start();
+    assert.throws(start, /changed/);
+    await settle();
+    assert.equal(calls, 1);
+    const subject = db.subject(r.subject);
+    if (race === "cancel")
+      db.tx(() => {
+        const c = db.run(r.id);
+        c.cancel = true;
+        supervisor.settle(c);
+        db.put("runs", c);
+      });
+    if (race === "rotation")
+      db.put("subjects", { ...subject, model: "rotated" });
+    if (race === "attempt") db.put("runs", { ...parent, attempt: "new" });
+    if (race === "restart") {
+      supervisor.dispose();
+      new Supervisor(db, () => t0).recover();
+    }
+    if (race === "failure") pending.reject(Error("sensitive provider details"));
+    else pending.resolve({ action: "reassign", text: "obsolete" });
+    await settle();
+    db.put("subjects", subject);
+    assert.equal(db.run(r.id).direction, undefined, race);
+    assert.equal(db.run(r.id).interrupt, undefined, race);
+    assert.equal(calls, 1);
+    supervisor.dispose();
+  }
+});
+
+test("explicit requests preempt a probe only on commit and prevent it from proposing a stop", async () => {
+  finishAll();
+  const clock = { now: t0 };
+  const { r, parent, supervisor } = child(clock);
+  parent.attempt = "p";
+  db.put("runs", parent);
+  const probe = inspector();
+  supervisor.inspect = probe.fn as any;
+  supervisor.directions.client = {
+    supports: () => true,
+    async decide() {
+      return { action: "continue", text: "ok" };
+    },
+  };
+  clock.now += hour;
+  supervisor.tick();
+  const start = () =>
+    db.tx(() =>
+      supervisor.directions.start(parent, "go", {
+        expectedRun: parent.id,
+        expectedAttempt: parent.attempt,
+        expectedJob: r.id,
+        expectedJobAttempt: r.attempt,
+      }),
+    );
+  const version = () =>
+    db.db.prepare("pragma user_version").get()?.user_version;
+  const before = version();
+  assert.throws(
+    () =>
+      db.tx(() => {
+        start();
+        throw Error("rollback");
+      }),
+    /rollback/,
+  );
+  await settle();
+  assert.equal(version(), before);
+  assert.equal(probe.calls[0].signal.aborted, false);
+  start();
+  await settle();
+  assert.equal(version(), 10);
+  assert.equal(probe.calls[0].signal.aborted, true);
+  probe.answer({ decision: "investigate_stop", reason: "late" });
+  await settle();
+  assert.equal(stored(r.id).pending, undefined);
+  assert.equal(db.run(r.id).interrupt, undefined);
+  supervisor.dispose();
+});

@@ -137,6 +137,7 @@ export function interruption(
     generation: evidence.generation,
     native: evidence.native,
     eligible:
+      child.interrupt?.actor !== "architect" &&
       evidence.resumable &&
       !!child.attempt &&
       !!evidence.native &&

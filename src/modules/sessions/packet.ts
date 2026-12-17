@@ -157,7 +157,15 @@ export function prepare(
     (e) => e.source !== source && e.outcome !== "rejected" && !jobs.includes(e),
   );
   const instructions = r.review && stopped(r.review) ? interrupted : review;
-  const report = r.review ? instructions + r.review : "";
+  const plan =
+    r.review && r.child ? db.run(r.child).interrupt?.plan : undefined;
+  const direction =
+    plan === "reassign"
+      ? "The user redirected this job. Check the latest user correction and partial work first. Delegate only the remaining revised scope using the approved assignment policy. Do not repeat completed work.\n"
+      : plan === "take_over"
+        ? "The user redirected this job. Review the latest correction and partial work yourself. Do not delegate it again without a new user decision. Respect assignment policy and ask if necessary.\n"
+        : "";
+  const report = r.review ? instructions + direction + r.review : "";
   const direct =
     report && current
       ? report + "\nCurrent request:\n" + current
@@ -222,6 +230,7 @@ export function prepare(
     packet.references = jobs.map((e) => e.position);
     prefix =
       instructions +
+      direction +
       "Use read_work for job " +
       r.child +
       " at positions " +

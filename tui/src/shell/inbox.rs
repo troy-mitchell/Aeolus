@@ -268,6 +268,9 @@ impl App {
             if item["questionId"].is_string()
                 && (subject == "main"
                     || item["replyOptions"] == true
+                    || item["source"]
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("direction:"))
                     || item["form"].is_object()
                     || item["kind"] == "confirmation")
             {
@@ -368,9 +371,9 @@ impl Prompt {
     // inspection, rather than a waiting run's own question.
     pub fn inbox_answer(&self) -> bool {
         self.item["subject"] != "main"
-            && self.item["source"]
-                .as_str()
-                .is_some_and(|source| source.starts_with("inspection:"))
+            && self.item["source"].as_str().is_some_and(|source| {
+                source.starts_with("inspection:") || source.starts_with("direction:")
+            })
     }
     pub fn multiple(&self) -> bool {
         self.item["form"]["multiple"] == true

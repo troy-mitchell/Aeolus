@@ -162,6 +162,11 @@ that the older writer refuses both pending and promoted state. Compare
 the database bytes and all rows. Keep preflight rejection and transaction
 rollback at schema 7. Run the PTY test with the rebuilt terminal.
 
+For delegated Ctrl+X run `tests/execution-reliability.test.ts`,
+`tests/execution-supervision.test.ts` and `tests/inspection.test.ts`.
+Race the decision with job completion and restart. Verify the first
+committed request raises the minimum writer to schema 10. Check a
+schema 9 writer refuses the disposable copy without changing it.
 Exercise console dispatch before and after the worker publishes a question.
 Keep the notice address and any mute state. Assert zero rejected inputs.
 Use a disposable schema 7 copy to check the first successful start, a

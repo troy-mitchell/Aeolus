@@ -23,9 +23,10 @@ if(process.argv.includes("auth")){
 if(process.argv.includes("--system-prompt-file")){
  const args=process.argv.slice(2)
  if(args[args.indexOf("--tools")+1]!=="")process.exit(3)
- const packet=JSON.parse(JSON.parse(fs.readFileSync(0,"utf8")).currentRequest)
+ const request=JSON.parse(fs.readFileSync(0,"utf8"))
+ const packet=JSON.parse(request.untrustedHistory||request.currentRequest)
  const model=args.includes("--model")?args[args.indexOf("--model")+1]:"claude-default-1"
- const proposal=packet.job.task.includes("stall")?{name:"investigate_stop",value:JSON.stringify({reason:"Validation repeated without output"})}:{name:"continue",value:"{}"}
+ const proposal=request.untrustedHistory?{name:request.currentRequest.split(" ").at(-1),value:JSON.stringify({text:"Decision on "+packet.job.task})}:packet.job.task.includes("stall")?{name:"investigate_stop",value:JSON.stringify({reason:"Validation repeated without output"})}:{name:"continue",value:"{}"}
  log({is_error:false,subtype:"success",num_turns:1,modelUsage:{[model]:{}},result:JSON.stringify(proposal),usage:{input_tokens:1,output_tokens:1}})
  process.exit(0)
 }
@@ -67,6 +68,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask
+ if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement"}
  if(["develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input}
  if(input==="wait8h")requestTask={category:"code",task:input,checkAfter:"8h"}
  if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}

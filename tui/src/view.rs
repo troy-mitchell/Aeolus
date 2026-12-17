@@ -185,7 +185,13 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
             .running_draft()
             .is_some_and(|r| r["queueAfterReview"] == true)
         {
-            if area.width >= 46 {
+            if app.supports_send(SendMode::Interrupt) {
+                if area.width >= 62 {
+                    " Ctrl+X ask architect (may stop job) · Enter / Ctrl+E queue "
+                } else {
+                    " ^X may stop job · ^E queue "
+                }
+            } else if area.width >= 46 {
                 " Enter / Ctrl+E queue after review "
             } else {
                 " Queue after review "
@@ -400,7 +406,11 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                     .is_some_and(|r| r["queueAfterReview"] == true)
                     && app.supports_send(SendMode::Queue)
                 {
-                    "Delegated project   Enter or Ctrl+E queues a new turn after review"
+                    if app.supports_send(SendMode::Interrupt) {
+                        "Ctrl+X ask architect now (may stop job)   Enter or Ctrl+E queue"
+                    } else {
+                        "Delegated project   Enter or Ctrl+E queues a new turn after review"
+                    }
                 } else if app.supports_send(SendMode::Interrupt)
                     && app.supports_send(SendMode::Queue)
                 {

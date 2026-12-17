@@ -327,8 +327,24 @@ and no selection, choose when the architect should read the message.
 During delegation and while the review is queued, Enter and Ctrl+E both
 hold your message for the next architect turn. A console dispatch to the
 same project also waits and returns its result to the console. The executor
-does not receive these messages. Ctrl+X is unavailable until the architect
-is running again. After a change of attempt, review the draft before sending.
+does not receive these messages. After a change of attempt, review the draft before sending.
+
+When the draft shows **Ctrl+X ask architect (may stop job)**, use Ctrl+X
+to ask for an immediate decision during delegation. The executor keeps
+running while the project's Claude Code or Codex architect considers the
+message and a short progress summary in a separate tool-free call. This
+call cannot inspect files or see the entire native conversation. It can
+answer, keep the current assignment or ask a question. Open the question
+in Inbox and press `i` to reply or `N` to dismiss it.
+
+**Ctrl+X authorizes a stop for this job without another confirmation.**
+If your correction conflicts with the assignment, the architect can
+stop the executor and review partial work before taking over or assigning
+the remaining work. Changes already made stay on disk. The project
+session resumes for review after the executor exits. If the decision fails,
+the daemon restarts mid-call or the job finishes first, the message
+remains available for review. No automatic retry occurs. Use Ctrl+E
+when you want to leave the job alone or the shortcut is unavailable.
 
 The draft shows the available shortcuts. Claude Code, Codex and Antigravity support
 native interrupts. Antigravity requires a single outstanding prompt and

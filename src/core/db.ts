@@ -170,12 +170,21 @@ export type Run = {
   checkAfterMs?: number;
   // Daemon-owned inactivity checks for the current child attempt.
   supervision?: Supervision;
+  // One explicit user request beside a live child, scoped to that attempt.
+  direction?: {
+    id: string;
+    attempt: string;
+    binding: string;
+    question?: string;
+    instruction: string;
+  };
   // A user-approved recoverable stop, recorded before the worker is asked.
   interrupt?: {
     at: number;
     attempt: string;
     reason: string;
-    actor: "user";
+    actor: "user" | "architect";
+    plan?: "reassign" | "take_over";
     inspection: string;
   };
   // Evidence about a delegated child that stopped without a report.
@@ -365,11 +374,16 @@ export class Store {
     const version = Number(
       this.db.prepare("PRAGMA user_version").get()?.user_version,
     );
-    if (version > 9) throw Error("Database created by a newer version");
+    if (version > 10) throw Error("Database created by a newer version");
     return version;
   }
-  // Writers through schema 7 cannot drain held turns or interpret an
-  // interrupted receipt. Exclude them only when the feature is first used.
+  // Older writers cannot retire a pending decision or enforce a takeover.
+  protectDirection() {
+    if (!this.db.isTransaction)
+      throw Error("Direction must be recorded atomically");
+    if (this.checkVersion() < 10) this.db.exec("PRAGMA user_version=10");
+  }
+  // Writers through schema 7 cannot drain held turns or interpret an interrupted receipt.
   protectDelivery(discussion = false) {
     if (!this.db.isTransaction)
       throw Error("Delivery must be recorded atomically");
@@ -582,7 +596,7 @@ export class Store {
         return item;
       });
   }
-  snapshot() {
+  snapshot(canDirect?: (child: Run) => boolean) {
     const allSubjects = this.all<Subject>("subjects");
     const detached = new Set(
       allSubjects.filter((s) => s.detached).map((s) => s.id),
@@ -657,6 +671,7 @@ export class Store {
             i.kind === "question" &&
             i.subject !== "main" &&
             !i.source.startsWith("inspection:") &&
+            !i.source.startsWith("direction:") &&
             (!i.form || i.form.custom),
         )
         .map((i) => i.id),
@@ -691,6 +706,7 @@ export class Store {
           queuedTurns,
           answerReceipt,
           interruptAttempt,
+          direction,
           supervision,
           interrupt,
           interruption,
@@ -698,8 +714,23 @@ export class Store {
           ...fields
         }) => {
           // Coordination handles and continuation proofs stay in the store.
+          const child = fields.child ? childRuns.get(fields.child) : undefined;
           const run = {
             ...fields,
+            directing: direction
+              ? direction.question
+                ? "question"
+                : "deciding"
+              : undefined,
+            directionTarget:
+              fields.status === "delegated" &&
+              !fields.cancel &&
+              child &&
+              child.parent === fields.id &&
+              child.subject === fields.subject &&
+              canDirect?.(child)
+                ? { job: child.id, attempt: child.attempt }
+                : undefined,
             earlierVersion:
               fields.started !== undefined &&
               Number.isSafeInteger(fields.started) &&
@@ -746,6 +777,7 @@ export class Store {
             },
             interrupt: interrupt && {
               actor: interrupt.actor,
+              plan: interrupt.plan,
               attempt: interrupt.attempt,
               at: interrupt.at,
               reason: interrupt.reason,

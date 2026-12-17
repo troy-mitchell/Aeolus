@@ -107,7 +107,7 @@ on demand.
 | Development version | 7, 8 or 9 | Interrupts and held turns require 8. Clarifications and supplements require 9. |
 
 Opening schema 7 and sending ordinary messages outside delegation or
-answering questions keeps version 7. The first accepted [Ctrl+X or Ctrl+E](terminal.md#send-during-a-project-turn)
+answering questions keeps version 7. The first accepted native [Ctrl+X or Ctrl+E](terminal.md#send-during-a-project-turn)
 request commits version 8 with the input and receipt. This also applies
 to messages automatically held during delegation, including console sends.
 Schema 8 daemons predating automatic queueing still deliver held turns.
@@ -123,6 +123,12 @@ as a decision and lose the original question. Both reading and writing
 therefore require a schema 9 daemon after first use. Opening the dialog,
 declining and submitting an invalid answer leave the version unchanged.
 Restore a backup for downgrade. Never lower the database marker.
+
+The first accepted Ctrl+X during delegation commits schema 10 with the
+user request. Earlier daemons cannot retire a pending decision or enforce
+the resulting takeover. They refuse the database even after the job ends.
+Back up before use. Opening a project and rejecting a stale request leave
+the marker unchanged.
 
 On a disposable schema 7 database, an earlier writer preserved a pending
 answer during an unrelated edit. After enabling schema 8 the same writer

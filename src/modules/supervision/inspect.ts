@@ -140,7 +140,12 @@ function evidence(text: string, limit: number) {
 }
 
 // The bounded, untrusted packet. Times are seconds before `now`.
-export function packet(db: Store, req: InspectionRequest, now: number) {
+export function packet(
+  db: Store,
+  req: InspectionRequest,
+  now: number,
+  recent?: { origin: string; text: string }[],
+) {
   const { child, parent, supervision: s } = req;
   // An attempt without an activity record reports no evidence.
   const row = child.attempt
@@ -207,6 +212,12 @@ export function packet(db: Store, req: InspectionRequest, now: number) {
           })),
         }
       : { reported: false },
+    recent: recent
+      ?.slice(-4)
+      .map(({ origin, text }) => ({
+        origin: evidence(origin, 50),
+        text: evidence(text, 400),
+      })),
     parent: { cancelling: !!parent.cancel },
     processes: req.processes,
     effects:

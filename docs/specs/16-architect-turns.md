@@ -60,7 +60,11 @@ When the parent advertises `queueAfterReview` during delegation or
 queued review, bind Enter and Ctrl+E to the parent's queue. The console
 and ordinary subject sends use the same queue. Preserve console notification
 per message through promotion. Neither the executor nor the review receives
-held text. Disable interrupts until the architect is running again.
+held text. During delegated execution Ctrl+X can instead request an
+[immediate decision](15-execution-supervision.md#user-directed-decisions).
+Use `mode: redirect` with `expectedRun`, `expectedAttempt`, `expectedJob`
+and `expectedJobAttempt`. Require a live matching child. Never convert a
+failed redirect to a queue submission or native interrupt.
 
 Reserve both control keys for sending. Require an eligible subject, a
 nonblank INSERT draft, no selection and support for the requested mode.

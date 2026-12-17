@@ -135,6 +135,14 @@ export function daemonServices(cfg: Config): Service[] {
           const { inspector } =
             await import("../modules/supervision/inspect.ts");
           const models = createInspectionService();
+          const { adviser } = await import("../modules/supervision/adviser.ts");
+          dispatcher.supervisor.directions.client = adviser(
+            storage,
+            cfg,
+            architects,
+            models,
+            (id, group) => dispatcher.quotas?.blocked(id, group) ?? false,
+          );
           dispatcher.supervisor.inspect = inspector(
             storage,
             cfg,

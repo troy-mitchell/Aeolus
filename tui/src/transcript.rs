@@ -609,6 +609,20 @@ fn card_phase(r: &Value) -> (&'static str, Color) {
     if r["cancel"] == true && r["ended"].is_null() {
         return (state(r), WARN);
     }
+    if r["status"] == "running" {
+        if r["interrupt"]["plan"] == "reassign" {
+            return ("Stopping for reassignment", WARN);
+        }
+        if r["interrupt"]["plan"] == "take_over" {
+            return ("Stopping for review", WARN);
+        }
+        if r["directing"] == "deciding" {
+            return ("Architect deciding", WARN);
+        }
+        if r["directing"] == "question" {
+            return ("Awaiting clarification", WARN);
+        }
+    }
     if r["status"] == "running" && r["supervision"]["inspection"].is_object() {
         return ("Inspecting", WARN);
     }
