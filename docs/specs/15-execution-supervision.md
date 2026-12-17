@@ -343,7 +343,8 @@ A direct answer, `answer` or `continue` leaves the job running. A
 or dismissal. Reconcile completion, cancellation, binding and process
 ownership before accepting `reassign` or `take_over`. Record the plan
 and architect actor with the interruption before signalling the worker.
-Drain the writer before normal review. Preserve partial changes and
+Drain the writer before normal review. Carry the plan with the parent
+review so a returning architect can prepare its prompt from history alone. Preserve partial changes and
 require the normal assignment policy for a revised job. Block automatic
 delegation after takeover. Never automatically resume the stopped task.
 

@@ -157,8 +157,8 @@ export function prepare(
     (e) => e.source !== source && e.outcome !== "rejected" && !jobs.includes(e),
   );
   const instructions = r.review && stopped(r.review) ? interrupted : review;
-  const plan =
-    r.review && r.child ? db.run(r.child).interrupt?.plan : undefined;
+  // A parked session can receive a report without the original child row.
+  const plan = r.reviewPlan;
   const direction =
     plan === "reassign"
       ? "The user redirected this job. Check the latest user correction and partial work first. Delegate only the remaining revised scope using the approved assignment policy. Do not repeat completed work.\n"

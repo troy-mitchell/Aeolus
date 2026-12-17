@@ -322,6 +322,8 @@ test(
     assert.ok(groupGone(f.pid));
     assert.equal(calls(f.cwd).length, 2);
     assert.match(calls(f.cwd)[1].input, /please take_over/);
+    assert.match(calls(f.cwd)[1].input, /Do not delegate it again/);
+    assert.equal(calls(f.cwd)[1].session_id, calls(f.cwd)[0].session_id);
     assert.deepEqual(f.counters(), ["start", "write", "validation"]);
   },
 );
@@ -339,6 +341,7 @@ test(
     f.release();
     const end = await f.until((v) => v.runs[0].status === "completed");
     assert.equal(end.runs[1].interrupt.plan, "reassign");
+    assert.match(calls(f.cwd)[1].input, /remaining revised scope/);
     assert.equal(end.runs[2].status, "completed");
     assert.equal(f.counters().filter((x) => x === "write").length, 1);
     assert.equal(
@@ -368,5 +371,32 @@ test(
       }),
     );
     assert.match(calls(f.cwd)[1].input, /scope clarify/);
+  },
+);
+
+test(
+  "dismissing a clarification leaves the writer running and a later takeover blocks automatic redelegation",
+  restricted,
+  async (t) => {
+    const f = await directed(t);
+    await f.send("confirm clarify");
+    const snapshot = await f.until((v) => v.runs[1].directing === "question");
+    const notice = snapshot.inbox.find(
+      (i: any) => i.source === "direction:" + f.c.id,
+    );
+    await f.api("inbox/" + notice.id + "/answer", {
+      questionId: notice.questionId,
+      decision: "decline",
+    });
+    const running = await f.api();
+    assert.equal(running.runs[0].directionTarget.job, f.c.id);
+    assert.ok(!groupGone(f.pid));
+    // The fixture tries to delegate again during review.
+    await f.send("revised scope reassign take_over");
+    const end = await f.until((v) => v.runs[0].status === "waiting");
+    assert.match(end.runs[0].question, /taking over/);
+    assert.equal(end.runs.length, 2);
+    assert.ok(groupGone(f.pid));
+    assert.equal(f.counters().filter((x) => x === "start").length, 1);
   },
 );

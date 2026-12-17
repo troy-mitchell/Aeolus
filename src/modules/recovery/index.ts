@@ -158,6 +158,7 @@ export function collect(db: Store, child: Run) {
   if (child.status === "uncertain") return;
   if (parent.cancel || child.cancel || child.status === "cancelled")
     return finish(db, parent, "cancelled", "Delegation cancelled");
+  parent.reviewPlan = child.interrupt?.plan;
   if (child.status === "completed") {
     parent.recoveries = 0;
     parent.review = JSON.stringify({

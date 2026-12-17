@@ -107,6 +107,14 @@ test("each returning architect receives its own exact range including an unseen 
   assert.equal(s.through, 14);
   select(db, s, "claude", null);
   assert.equal(s.session, "C1");
+  const takeover = prepare(
+    db,
+    s,
+    { ...r, review: report, child: "J7", reviewPlan: "take_over" },
+    id(),
+    8000,
+  );
+  assert.match(takeover.prompt, /Do not delegate it again/);
   const review = prepare(
     db,
     s,

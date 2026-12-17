@@ -146,6 +146,7 @@ export type Run = {
   parent?: string;
   child?: string;
   review?: string;
+  reviewPlan?: "reassign" | "take_over";
   reviewStartedAt?: number;
   questionId?: string;
   form?: Form;

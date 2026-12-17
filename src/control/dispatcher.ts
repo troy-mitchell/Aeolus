@@ -1101,8 +1101,7 @@ export class Dispatcher {
           }
           // The report is durable evidence. A later receiver may already
           // know it, so let its cursor decide whether it needs the result.
-          if (confirmed && r.child && !this.db.run(r.child).interrupt?.plan)
-            r.review = undefined;
+          if (confirmed && r.child && !r.reviewPlan) r.review = undefined;
           record(this.db, r, {
             source: a.id + ":quota",
             kind: "interruption",
@@ -1145,10 +1144,8 @@ export class Dispatcher {
       r.form = undefined;
       r.question = r.questionId = undefined;
       r.continuation = undefined;
-      const takeOver =
-        r.review &&
-        r.child &&
-        this.db.run(r.child).interrupt?.plan === "take_over";
+      const takeOver = r.reviewPlan === "take_over";
+      r.reviewPlan = undefined;
       r.review = undefined;
       if (out.unconfirmed || unresolved) {
         r.issue ??= "delivery_unknown";
