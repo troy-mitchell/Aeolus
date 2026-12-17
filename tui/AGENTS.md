@@ -11,6 +11,8 @@ child modules. Check [Markdown](src/markdown/AGENTS.md) for layout changes.
 - Keep input responsive while awaiting snapshots, quota and reconnects.
 - Closing a tab or the terminal cannot cancel its project run. Restore terminal modes on exit.
 - Preserve the public [key map](../docs/guide/terminal.md) and update help with every binding change.
+- Take entry provenance from the daemon's typed `kind`. Never infer it from
+  role names or text. Entries without a kind keep rendering as before.
 
 ## Verification
 

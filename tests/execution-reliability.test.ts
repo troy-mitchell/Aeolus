@@ -221,33 +221,28 @@ test(
   },
 );
 
-test(
-  "a delegated assignment and its report carry typed display provenance",
-  { todo: "Phase 4 adds typed provenance for collapsed cards" },
-  async (t) => {
-    const f = await stalledJob({});
-    t.after(f.close);
-    writeFileSync(
-      f.dir + "/config/config.json",
-      JSON.stringify({ executors: { slow: slow(f.dir) } }),
-    );
-    await f.restart();
-    const a = await f.follow("stall");
-    await f.until(
-      (s) =>
-        s.runs.find((r: any) => r.parent === a.runId)?.status === "running",
-    );
-    writeFileSync(f.dir + "/release", "");
-    const done = await f.until(
-      (s) => s.runs.find((r: any) => r.id === a.runId).status === "completed",
-    );
-    const child = done.runs.find((r: any) => r.parent === a.runId);
-    const linked = done.entries.filter((e: any) => e.run === child.id);
-    assert.deepEqual(
-      linked.map((e: any) => e.kind),
-      ["assignment", "job_result"],
-    );
-    // The complete text stays available for details.
-    assert.equal(linked[0].text, "stall");
-  },
-);
+test("a delegated assignment and its report carry typed display provenance", async (t) => {
+  const f = await stalledJob({});
+  t.after(f.close);
+  writeFileSync(
+    f.dir + "/config/config.json",
+    JSON.stringify({ executors: { slow: slow(f.dir) } }),
+  );
+  await f.restart();
+  const a = await f.follow("stall");
+  await f.until(
+    (s) => s.runs.find((r: any) => r.parent === a.runId)?.status === "running",
+  );
+  writeFileSync(f.dir + "/release", "");
+  const done = await f.until(
+    (s) => s.runs.find((r: any) => r.id === a.runId).status === "completed",
+  );
+  const child = done.runs.find((r: any) => r.parent === a.runId);
+  const linked = done.entries.filter((e: any) => e.run === child.id);
+  assert.deepEqual(
+    linked.map((e: any) => e.kind),
+    ["assignment", "job_result"],
+  );
+  // The complete text stays available for details.
+  assert.equal(linked[0].text, "stall");
+});

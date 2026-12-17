@@ -9,6 +9,7 @@ import pty
 import re
 import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -460,10 +461,163 @@ dest.write_bytes(sys.stdin.buffer.read())
         os.close(master)
 
 
+def delegation_cards(home):
+    # Drive the built TUI against a disposable Unix socket serving delegated
+    # provenance and activity details across narrow and wide PTY widths.
+    sock_path = home / "cards.sock"
+    now_ms = int(time.time() * 1000)
+    snapshot = {
+        "throughSeq": 3,
+        "quotaEnabled": False,
+        "mainstage": True,
+        "inbox": [],
+        "exchanges": [],
+        "inputs": [],
+        "subjects": [{"id": "s1", "title": "Device check", "adapter": "claude", "cwd": str(home)}],
+        "runs": [
+            {"id": "p1", "subject": "s1", "status": "completed", "started": now_ms - 120_000, "ended": now_ms - 10_000},
+            {
+                "id": "c1", "subject": "s1", "parent": "p1", "status": "completed", "attempt": "a1",
+                "executor": "pi", "category": "verification",
+                "executorTarget": {"platform": "primary", "model": "code", "modelId": "code-v1"},
+                "started": now_ms - 110_000, "ended": now_ms - 20_000,
+                "activity": {"completed": 2, "failed": 1, "retry": "recovered"},
+                "supervision": {
+                    "attempt": "a1",
+                    "last": {"at": 1_893_459_600_000, "decision": "defer", "reason": "Waiting for sample"},
+                },
+                "result": "line\n" * 30 + "REPORT_MARKER",
+            },
+        ],
+        "entries": [
+            {"id": "e1", "subject": "s1", "role": "You", "text": "Run device check", "run": "p1", "at": now_ms - 120_000},
+            {"id": "e2", "subject": "s1", "role": "Delegated task", "kind": "assignment",
+             "text": "task\n" * 30 + "ASSIGNMENT_MARKER", "run": "c1", "at": now_ms - 110_000},
+            {"id": "e3", "subject": "s1", "role": "Execution result", "kind": "job_result",
+             "text": "line\n" * 30 + "REPORT_MARKER", "run": "c1", "at": now_ms - 20_000},
+            {"id": "e4", "subject": "s1", "role": "Architect", "text": "Summary complete.", "run": "p1", "at": now_ms - 10_000},
+        ],
+        "events": [],
+    }
+    activity_payload = {
+        "run": "c1",
+        "attempt": "a1",
+        "summary": {"completed": 2, "failed": 1, "retry": "recovered"},
+        "retries": 1,
+        "tail": [
+            {"seq": 1, "at": now_ms - 90_000, "kind": "tool.ended", "label": "Editing file", "outcome": "succeeded"},
+            {"seq": 2, "at": now_ms - 50_000, "kind": "tool.ended", "label": "Running command", "outcome": "failed"},
+        ],
+    }
+    activity_hits = []
+    stop = threading.Event()
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(str(sock_path))
+    srv.listen(8)
+    srv.settimeout(0.2)
+
+    def serve():
+        while not stop.is_set():
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+    def handle(conn):
+        with conn:
+            conn.settimeout(2)
+            try:
+                req = conn.recv(4096).decode("utf8", "ignore")
+            except OSError:
+                return
+            first = req.splitlines()[0] if req else ""
+            if "GET /v1/events/stream" in first:
+                try:
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n: connected\n\n")
+                    while not stop.is_set():
+                        time.sleep(0.1)
+                except OSError:
+                    return
+            elif "GET /v1/snapshot" in first:
+                body = json.dumps(snapshot).encode()
+                conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+            elif "GET /v1/runs/c1/activity" in first:
+                activity_hits.append(1)
+                body = json.dumps(activity_payload).encode()
+                conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+            else:
+                body = b'{"error":"not found"}'
+                conn.sendall(f"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+
+    server_thread = threading.Thread(target=serve, daemon=True)
+    server_thread.start()
+    env = dict(HOME=str(home), PATH=os.environ["PATH"], TERM="xterm-256color",
+               AEOLUS_SOCKET=str(sock_path))
+    master, slave = pty.openpty()
+    termios.tcsetwinsize(slave, (28, 100))
+    ui = subprocess.Popen([BIN], env=env, stdin=slave, stdout=slave, stderr=slave)
+    os.close(slave)
+    try:
+        buf = bytearray()
+
+        def expect(*words):
+            deadline = time.monotonic() + 6
+            while True:
+                plain = ANSI.sub(b"", bytes(buf))
+                if all(w.encode() in plain for w in words):
+                    return plain
+                assert time.monotonic() < deadline, (words, plain.decode(errors="replace")[-1600:])
+                if select.select([master], [], [], 0.05)[0]:
+                    buf.extend(os.read(master, 65536))
+
+        def send(keys):
+            buf.clear()
+            os.write(master, keys.encode())
+
+        expect("●")
+        send(" e")
+        expect("Device check")
+        send("\x08\r")  # Ctrl+H to tree, Enter to open preview
+        compact = expect("pi · primary/code · verification", "Summary complete.")
+        assert b"ASSIGNMENT_MARKER" not in compact
+        assert b"REPORT_MARKER" not in compact
+        # Narrow preview keeps card readable.
+        buf.clear()
+        termios.tcsetwinsize(master, (24, 48))
+        # openpty does not make the subprocess the foreground process group.
+        ui.send_signal(signal.SIGWINCH)
+        narrow = expect("Device check", "Completed", "Summary complete.")
+        assert b"ASSIGNMENT_MARKER" not in narrow and b"REPORT_MARKER" not in narrow
+        buf.clear()
+        termios.tcsetwinsize(master, (28, 100))
+        ui.send_signal(signal.SIGWINCH)
+        expect("Device check", "Summary complete.")
+        send("p")  # Pin tab
+        send(" f")  # Open Activity panel -> triggers GET /v1/runs/c1/activity
+        expect("Activity", "Running command (failed)")
+        assert activity_hits, "expected activity detail fetch"
+        send(" f")  # Close Activity panel
+        send("\r")  # Enter toggles details -> exposes full report & inspection decision
+        expect("REPORT_MARKER", "Last inspection: defer")
+        send("\x03")
+        assert ui.wait(timeout=4) == 0
+    finally:
+        stop.set()
+        srv.close()
+        if ui.poll() is None:
+            ui.kill()
+            ui.wait(timeout=4)
+        os.close(master)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-", dir="/tmp") as temp:
         disconnected(Path(temp))
         output_disconnect(Path(temp))
+        delegation_cards(Path(temp))
         smoke(Path(temp))
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-tmux-", dir="/tmp") as temp:
         smoke(Path(temp), tmux=True)

@@ -193,7 +193,12 @@ export const collaboration = {
       outcome: "queued",
       text: task.task,
     });
-    db.entry(parent.subject, "Delegated task", task.task, child.id);
+    db.entry(
+      parent.subject,
+      { role: "Delegated task", kind: "assignment" },
+      task.task,
+      child.id,
+    );
     db.event("delegation.accepted", parent.id);
   },
 };

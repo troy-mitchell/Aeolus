@@ -72,6 +72,10 @@ pub struct App {
     pub(crate) quota_pending: bool,
     pub quota_manual: bool,
     pub(crate) quota_scroll: std::cell::Cell<usize>,
+    pub(crate) activity: HashMap<String, Value>,
+    pub(crate) activity_error: HashMap<String, String>,
+    pub(crate) activity_pending: std::collections::HashSet<String>,
+    pub(crate) activity_seq: HashMap<String, u64>,
 
     pub narrow: bool,
 }
@@ -100,6 +104,31 @@ impl App {
             self.focus(Focus::Read);
             self.info = "Conversation removed from the subject list".into();
         }
+        // A settled job needs one final fetch, even if a running view was
+        // cached. Keep the in-flight slot until its worker returns so a late
+        // response cannot fill a new slot for the same child.
+        let previous: HashMap<_, _> = items(&self.data["runs"])
+            .iter()
+            .filter_map(|r| Some((r["id"].as_str()?, r)))
+            .collect();
+        let unchanged: std::collections::HashSet<_> = items(&next["runs"])
+            .iter()
+            .filter_map(|r| {
+                let id = r["id"].as_str()?;
+                let old = previous.get(id)?;
+                (old["attempt"] == r["attempt"]
+                    && old["status"] == r["status"]
+                    && old["parent"] == r["parent"]
+                    && old["subject"] == r["subject"])
+                    .then_some(id)
+            })
+            .collect();
+        self.activity
+            .retain(|id, _| unchanged.contains(id.as_str()));
+        self.activity_error
+            .retain(|id, _| unchanged.contains(id.as_str()));
+        self.activity_seq
+            .retain(|id, _| unchanged.contains(id.as_str()));
         self.data = next;
         self.selected = self.selected.min(self.tree().len().saturating_sub(1));
     }
@@ -510,6 +539,107 @@ impl App {
                 self.quota_error = None;
             }
             Err(e) => self.quota_error = Some(e),
+        }
+    }
+
+    // Fetch bounded tool timelines on demand for visible details or Space f.
+    // Never sends writes, never polls offline, and never schedules inspections.
+    pub fn poll_activity(&mut self) -> Vec<(String, u64)> {
+        if !self.online {
+            self.activity_seq.clear();
+            return Vec::new();
+        }
+        let mut targets = Vec::new();
+        let current = self.current().to_owned();
+        if self.draft().details && current != "main" {
+            use crate::transcript::Message;
+            let runs = items(&self.data["runs"]);
+            let selected = match self.draft().reader.borrow().message() {
+                Some(Message::Run(i)) => runs.get(i),
+                Some(Message::Entry(i)) => items(&self.data["entries"])
+                    .get(i)
+                    .and_then(|e| runs.iter().find(|r| r["id"] == e["run"])),
+                _ => None,
+            };
+            // Bound automatic requests even in a long conversation. Navigating
+            // to an earlier assignment or detail row loads that job as well.
+            let children = runs
+                .iter()
+                .rev()
+                .filter(|r| r["subject"] == current && r["parent"].is_string());
+            for r in children
+                .take(4)
+                .chain(selected.filter(|r| r["subject"] == current && r["parent"].is_string()))
+            {
+                if let Some(id) = r["id"].as_str()
+                    && !targets.iter().any(|t| t == id)
+                {
+                    targets.push(id.to_owned());
+                }
+            }
+        }
+        if self.feed {
+            let tab_id = self.tabs[self.tab].id.clone();
+            let rows = crate::feed::rows(&self.data, &tab_id);
+            let cursor = crate::feed::selection(&rows, self.feed_target.as_deref());
+            if let Some(row) = rows.get(cursor)
+                && let Some(child_id) = row.child(&self.data).and_then(|c| c["id"].as_str())
+                && !targets.iter().any(|id| id == child_id)
+            {
+                targets.push(child_id.to_owned());
+            }
+        }
+        let seq = self.data["throughSeq"].as_u64().unwrap_or(0);
+        let mut due = Vec::new();
+        for id in targets {
+            if self.activity_pending.contains(&id) {
+                continue;
+            }
+            let terminal = items(&self.data["runs"])
+                .iter()
+                .find(|r| r["id"] == id)
+                .is_some_and(|r| {
+                    matches!(
+                        r["status"].as_str(),
+                        Some("completed" | "failed" | "cancelled")
+                    )
+                });
+            if terminal && self.activity.contains_key(&id) && self.activity_seq.contains_key(&id) {
+                continue;
+            }
+            if self.activity_seq.get(&id).copied() == Some(seq) {
+                continue;
+            }
+            self.activity_seq.insert(id.clone(), seq);
+            self.activity_pending.insert(id.clone());
+            due.push((id, seq));
+        }
+        due
+    }
+
+    pub fn receive_activity(&mut self, run_id: String, seq: u64, result: Result<Value, String>) {
+        if !self.activity_pending.remove(&run_id) || self.activity_seq.get(&run_id) != Some(&seq) {
+            return;
+        }
+        let Some(run) = items(&self.data["runs"]).iter().find(|r| r["id"] == run_id) else {
+            return;
+        };
+        match result.and_then(|data| {
+            if data["run"] == run_id && data["attempt"] == run["attempt"] && data["tail"].is_array()
+            {
+                Ok(data)
+            } else {
+                Err("Activity no longer matches this attempt".into())
+            }
+        }) {
+            Ok(data) => {
+                self.activity.insert(run_id.clone(), data);
+                self.activity_error.remove(&run_id);
+            }
+            Err(e) => {
+                self.activity.remove(&run_id);
+                self.activity_error.insert(run_id, e);
+            }
         }
     }
 

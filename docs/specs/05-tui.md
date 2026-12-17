@@ -39,6 +39,15 @@ run details with the next check when known. Press `X` in NORMAL mode to
 cancel the run. Use [Usage](../guide/cli.md#inspect-architect-quota) for
 individual availability.
 
+Delegated assignments and child reports carry typed provenance from the
+daemon and collapse into one evolving compact card per child in the normal
+subject transcript. The card shows executor/platform/model, phase, current
+operation, retry or recovery state, last progress and next scheduled check.
+Press Enter on a subject to inspect the full recorded assignment, full
+report, absolute UTC check times, diagnostic decisions and bounded tool
+history. `Space f` shows the same bounded activity details on demand and
+marks cached state as stale while offline.
+
 Keep executor waits distinct from architect quota waits. Show the pending
 route, model and retry time in run details. Once admitted, show the native
 target, emergency use and recovery trials even when a local selector

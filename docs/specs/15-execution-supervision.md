@@ -1,7 +1,7 @@
 # Execution supervision
 
-> Activity, scheduling, read-only inspection and recovery are implemented.
-> The attention section describes the remaining terminal work.
+> Activity, scheduling, read-only inspection, recovery and compact visibility
+> are implemented. The attention section describes the remaining terminal work.
 
 A delegated job can legitimately run for hours. It can wait for a scheduled
 measurement, hold a long build open or recover a failed model request
@@ -40,7 +40,7 @@ resubmitted the same request with a valid directory.
 | --- | --- | --- |
 | [Explicit limit stops a busy executor](../../tests/execution-reliability.test.ts) | Passes. Partial work survives and no process remains. Kept. | Baseline |
 | [Stopped executor reaches one review](../../tests/execution-reliability.test.ts) | `todo`. Parent waits on `Delegation failed: timeout`. | Phase 3 |
-| [Typed display provenance](../../tests/execution-reliability.test.ts) | `todo`. Entries carry only display labels. | Phase 4 |
+| [Typed display provenance](../../tests/execution-reliability.test.ts) | Historical entries only carry display labels. Phase 4 adds typed records and a conservative legacy projection. | Phase 4 |
 | [Verified resubmission retires a clarification](../../tests/console-questions.test.ts) | `todo`. Both clarifications remain. | Phase 5 |
 | [`node probes/long-execution.ts`](../../probes/long-execution.ts) | Real 960-second job stopped at 902 seconds with `timeout`; the parent waited on "Delegation failed: timeout" and no review ran. | Phase 2 |
 | Rust `inbox_counts_messages_and_seeks_a_specific_reply_after_reordering` | The header counts replies and questions together. | Phase 5 |
@@ -352,7 +352,7 @@ without matching session evidence leaves delivery uncertain.
 
 ## Attention
 
-*Ships in Phase 4 and Phase 5.*
+*Visibility shipped in Phase 4. Action counts, ignore and clarification retirement ship in Phase 5.*
 
 | Event | Presentation | `Needs you` | `i` in a list |
 | --- | --- | --- | --- |
@@ -371,8 +371,8 @@ approves, cancels or releases anything. A replacement with a new ID is
 visible. Muted items stay answerable and can be restored by ID.
 
 Entries carry a typed `kind` (`assignment`, `job_result`, `status`)
-assigned by the daemon. Legacy entries are typed by their link to a child
-run. The terminal never infers provenance from labels or text.
+assigned by the daemon. A legacy record needs a matching child link,
+subject, historical role and payload. User inputs stay visible. The terminal never infers provenance from labels or text.
 
 ## Compatibility
 

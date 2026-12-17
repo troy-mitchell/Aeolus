@@ -5,6 +5,19 @@ pub struct Row<'a> {
     pub run: &'a Value,
     pub id: &'a str,
 }
+impl Row<'_> {
+    // Rendering and the on-demand history request must refer to the same child.
+    pub fn child<'a>(&self, data: &'a Value) -> Option<&'a Value> {
+        crate::shell::items(&data["runs"])
+            .iter()
+            .rev()
+            .find(|child| {
+                child["parent"] == self.id
+                    && child["subject"] == self.subject
+                    && (self.run["status"] != "delegated" || child["id"] == self.run["child"])
+            })
+    }
+}
 pub fn rows<'a>(data: &'a Value, id: &str) -> Vec<Row<'a>> {
     let mut rows: Vec<_> = data["runs"]
         .as_array()

@@ -36,7 +36,7 @@ impl Row {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 enum Viewport {
     // No cursor to restore until the reader has been focused.
     #[default]
@@ -135,22 +135,64 @@ impl Reader {
             .collect();
         // The daemon appends entries, but a late answer is displayed next to
         // its original prompt. Restore both ends relative to that message.
-        let restore = |(r, c): Pos| {
+        let visual_y = |list: &[Row], (r, c): Pos| -> usize {
+            list[..r].iter().map(|row| row.wraps.len()).sum::<usize>()
+                + list[r].wraps.partition_point(|&v| v <= c)
+                - 1
+        };
+        let old_y = (!self.rows.is_empty() && self.cursor.0 < self.rows.len())
+            .then(|| visual_y(&self.rows, self.cursor));
+        let restore_exact = |(r, c): Pos| {
             let old = self.rows.get(r)?;
             let row = rows.iter().position(|n| {
                 n.message == old.message && n.offset == old.offset && n.text == old.text
             })?;
-            Some((row, c))
+            Some((row, c.min(rows[row].last())))
         };
+        // Dynamic cards refresh elapsed times and lines in place. Keep an
+        // unselected cursor anchored on the same card rather than jumping.
+        let restore_card = |(r, c): Pos| {
+            let old = self.rows.get(r)?;
+            if !matches!(old.message, Message::Card(_)) {
+                return None;
+            }
+            let mut best = None;
+            for (idx, n) in rows.iter().enumerate() {
+                if n.message == old.message {
+                    best = Some((idx, c.min(n.last())));
+                    if n.offset == old.offset {
+                        return best;
+                    }
+                }
+            }
+            best
+        };
+        let anchor = self.anchor.and_then(restore_exact);
         let cursor = match self.viewport {
             Viewport::Unseen => None,
-            _ => restore(self.cursor),
+            _ => restore_exact(self.cursor).or_else(|| {
+                if self.anchor.is_none() {
+                    restore_card(self.cursor)
+                } else {
+                    None
+                }
+            }),
         };
-        let anchor = self.anchor.and_then(restore);
+        let adjusted_viewport = match (self.viewport, old_y, cursor) {
+            (Viewport::Scrolled(top), Some(before), Some(pos)) => {
+                let after = visual_y(&rows, pos);
+                let delta = after as isize - before as isize;
+                Some(Viewport::Scrolled(top.saturating_add_signed(delta)))
+            }
+            _ => None,
+        };
         self.rows = rows;
         if let Some(pos) = cursor {
             self.cursor = pos;
             self.anchor = anchor;
+            if let Some(vp) = adjusted_viewport {
+                self.viewport = vp;
+            }
         } else {
             self.cancel();
             self.cursor = self.end();

@@ -2495,3 +2495,362 @@ fn inspection_requests_are_answered_beside_a_running_job() {
     assert!(a.request().is_err());
     assert_eq!(a.editor().lines(), ["Use two GPUs"]);
 }
+
+#[test]
+fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_enter() {
+    let now = crate::transcript::now_ms();
+    let check_at = 1_893_484_800_000u64; // 2030-01-01 08:00 UTC
+    let long_task = format!(
+        "Implement feature\n{}ASSIGNMENT_TAIL_MARKER",
+        "step\n".repeat(12)
+    );
+    let long_report = format!(
+        "**Checks** [log](file:///build.log)\n{}REPORT_TAIL_MARKER",
+        "detail\n".repeat(12)
+    );
+    let mut a = app(json!({
+        "throughSeq": 5,
+        "subjects":[{"id":"s","title":"Validation","adapter":"claude"}],
+        "runs":[
+            {"id":"p","subject":"s","status":"delegated","child":"c","started":now - 60_000},
+            {"id":"c","subject":"s","parent":"p","status":"running","attempt":"a1",
+             "executor":"pi","category":"verification","started":now - 45_000,
+             "executorTarget":{"platform":"primary","model":"code","modelId":"code-v1"},
+             "activity":{"current":{"tool":"bash","label":"Running command","at":now - 15_000},
+                         "operations":2,"lastProgressAt":now - 20_000,"completed":3,"failed":1,
+                         "retry":"recovered","gap":true},
+             "supervision":{"attempt":"a1","startedAt":now - 45_000,"checkAt":check_at,
+                            "checkReason":"deferred","deferredAt":now - 10_000,
+                            "reason":"Scheduled sample due at 08:00 UTC",
+                            "last":{"at":1_893_459_600_000u64,"decision":"defer","reason":"Waiting for sample"}}}
+        ],
+        "entries":[
+            {"id":"e1","subject":"s","role":"You","text":"Run validation","run":"p"},
+            {"id":"e2","subject":"s","role":"Delegated task","kind":"assignment","text":long_task,"run":"c"}
+        ]
+    }));
+    a.open("s".into());
+    // Normal conversation shows compact card and hides the long assignment marker.
+    let compact = screen(&a, 120);
+    assert!(
+        compact.contains("pi·primary/code·verification"),
+        "{compact}"
+    );
+    assert!(compact.contains("Runningcommand(+1open)"), "{compact}");
+    assert!(
+        compact.contains("Earlierrequestfailed·Recovered"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("Activityincomplete·gaprecorded"),
+        "{compact}"
+    );
+    assert!(compact.contains("Architectchecked"), "{compact}");
+    assert!(
+        compact.contains("Elapsed") && compact.contains("Lastprogress"),
+        "{compact}"
+    );
+    assert!(!compact.contains("ASSIGNMENT_TAIL_MARKER"), "{compact}");
+    // When the child finishes, the same card transitions to terminal state without duplicating.
+    a.data["runs"][0]["status"] = json!("completed");
+    a.data["runs"][1]["status"] = json!("completed");
+    a.data["runs"][1]["ended"] = json!(now);
+    a.data["entries"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"e3","subject":"s","role":"Execution result","kind":"job_result","text":long_report,"run":"c"}));
+    a.data["entries"].as_array_mut().unwrap().push(
+        json!({"id":"e4","subject":"s","role":"Architect","text":"All checks passed.","run":"p"}),
+    );
+    let settled = screen(&a, 120);
+    assert_eq!(
+        settled.matches("pi·primary/code·verification").count(),
+        1,
+        "{settled}"
+    );
+    assert!(
+        settled.contains("Completed") && settled.contains("3tools·1failed"),
+        "{settled}"
+    );
+    assert!(settled.contains("Allcheckspassed."), "{settled}");
+    assert!(!settled.contains("ASSIGNMENT_TAIL_MARKER"), "{settled}");
+    assert!(!settled.contains("REPORT_TAIL_MARKER"), "{settled}");
+    // Enter reveals full assignment, full report, UTC timestamps, inspection decision and tool tail.
+    press(&mut a, Enter);
+    assert_eq!(a.poll_activity(), vec![("c".into(), 5)]);
+    a.receive_activity(
+        "c".into(),
+        5,
+        Ok(json!({
+            "run":"c","attempt":"a1","summary":{"gap":true},
+            "tail":[
+                {"seq":1,"at":now,"kind":"tool.ended","label":"Editing file","outcome":"succeeded"},
+                {"seq":2,"at":now,"kind":"tool.ended","label":"Running command","outcome":"failed"}
+            ]
+        })),
+    );
+    assert!(a.draft().details);
+    let (detail_lines, _) = crate::transcript::transcript(&a, "s", true, 100);
+    let detail_text: String = detail_lines
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(detail_text.contains("ASSIGNMENT_TAIL_MARKER"));
+    assert!(detail_text.contains("REPORT_TAIL_MARKER"));
+    assert!(detail_text.contains("**Checks** [log](file:///build.log)"));
+    assert!(detail_text.contains("Last inspection: defer (2030-01-01 01:00 UTC)"));
+    assert!(detail_text.contains("✓ Editing file"));
+    assert!(detail_text.contains("✗ Running command (failed)"));
+    assert!(detail_text.contains("Activity history truncated or incomplete"));
+    // Running supervision details include the exact absolute UTC deadline.
+    a.data["runs"][1]["status"] = json!("running");
+    let (running_details, _) = crate::transcript::transcript(&a, "s", true, 100);
+    let running_text: String = running_details
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        running_text.contains("2030-01-01 08:00 UTC"),
+        "{running_text}"
+    );
+    // Unavailable activity errors degrade gracefully.
+    a.activity.clear();
+    a.data["throughSeq"] = json!(6);
+    assert_eq!(a.poll_activity(), vec![("c".into(), 6)]);
+    a.receive_activity("c".into(), 6, Err("not found".into()));
+    let (missing_details, _) = crate::transcript::transcript(&a, "s", true, 100);
+    let missing_text: String = missing_details
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(missing_text.contains("Activity details unavailable · not found"));
+}
+
+#[test]
+fn typed_provenance_never_hides_messages_matching_internal_labels() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Delegated task"}],
+        "runs":[{"id":"p","subject":"s","status":"completed"}],
+        "entries":[
+            {"id":"u1","subject":"s","role":"You","text":"Execution result","run":"p"},
+            {"id":"a1","subject":"s","role":"Architect","text":"Delegated task","run":"p"},
+            {"id":"m1","subject":"main","role":"Delegated task","text":"Delegated task","run":"p"}
+        ]
+    }));
+    let main = screen(&a, 100);
+    assert!(main.contains("Delegatedtask"));
+    a.open("s".into());
+    let view = screen(&a, 100);
+    assert!(
+        view.contains("Executionresult") && view.contains("Delegatedtask"),
+        "{view}"
+    );
+}
+
+#[test]
+fn reader_stays_anchored_and_preserves_selection_while_cards_update() {
+    let now = crate::transcript::now_ms();
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Anchor"}],
+        "runs":[
+            {"id":"p","subject":"s","status":"delegated","child":"c"},
+            {"id":"c","subject":"s","parent":"p","status":"running","attempt":"a1",
+             "executor":"pi","category":"code","started":now - 5_000,
+             "supervision":{"attempt":"a1","reason":"\x1b[31mSafe\x1b[0m\t日本語\nnext"}}
+        ],
+        "entries":[
+            {"id":"e1","subject":"s","role":"Delegated task","kind":"assignment","text":"task","run":"c"},
+            {"id":"e2","subject":"s","role":"Architect","text":"Select target phrase here","run":"p"}
+        ]
+    }));
+    a.open("s".into());
+    // Render narrow preview and pinned tab; escape sequences must be stripped.
+    let narrow = screen(&a, 42);
+    assert!(
+        narrow.contains("Safe日本語next") && !narrow.contains("[31m"),
+        "{narrow}"
+    );
+    press(&mut a, Char('p'));
+    ctrl(&mut a, 'k');
+    let _ = screen(&a, 80);
+    // Start a visual selection on the architect line below the card.
+    keys(&mut a, "G0v$");
+    assert_eq!(a.draft().reader.borrow().mode(), "VISUAL");
+    // Card grows by adding retry + gap + supervision check lines while selection is active.
+    a.data["runs"][1]["activity"] = json!({"retry":"retrying","gap":true});
+    a.data["runs"][1]["supervision"]["checkAt"] = json!(now + 3_600_000);
+    let _ = screen(&a, 80);
+    assert_eq!(a.draft().reader.borrow().mode(), "VISUAL");
+    press(&mut a, Char('y'));
+    assert_eq!(a.clipboard.as_deref(), Some("Select target phrase here"));
+}
+
+#[test]
+fn activity_panel_shows_tool_history_truncation_and_offline_stale_state() {
+    let now = crate::transcript::now_ms();
+    let long_report = "line of output\n".repeat(40);
+    let mut a = app(json!({
+        "throughSeq": 9,
+        "subjects":[{"id":"s","title":"Build"}],
+        "runs":[
+            {"id":"p","subject":"s","status":"delegated","child":"c","text":"Run suite"},
+            {"id":"c","subject":"s","parent":"p","status":"running","attempt":"a1",
+             "executor":"pi","category":"test","started":now - 10_000,
+             "result":long_report,
+             "activity":{"current":{"tool":"bash","label":"Running command","at":now - 3_000},"retry":"retrying"},
+             "supervision":{"attempt":"a1","checkAt":now + 600_000}}
+        ]
+    }));
+    a.feed = true;
+    // Online polling requests the child's activity once per snapshot sequence.
+    assert_eq!(a.poll_activity(), vec![("c".into(), 9)]);
+    assert!(a.poll_activity().is_empty());
+    a.receive_activity(
+        "c".into(),
+        9,
+        Ok(json!({
+            "run":"c","attempt":"a1","summary":{},
+            "tail":[{"seq":1,"at":now,"kind":"tool.ended","label":"Running command","outcome":"failed"}]
+        })),
+    );
+    assert!(a.poll_activity().is_empty());
+    let online = screen(&a, 120);
+    assert!(online.contains("Runningcommand"), "{online}");
+    assert!(online.contains("✗Runningcommand(failed)"), "{online}");
+    assert!(online.contains("Truncated·Enterfordetails"), "{online}");
+    // Offline preserves cached view and marks it stale without polling.
+    a.online = false;
+    assert!(a.poll_activity().is_empty());
+    let offline = screen(&a, 120);
+    assert!(offline.contains("Offline·activitymaybestale"), "{offline}");
+}
+
+fn activity_app() -> App {
+    let mut a = app(json!({
+        "subjects":[{"id":"s"}],
+        "runs":[{"id":"c","subject":"s","parent":"p","status":"running","attempt":"a1"}]
+    }));
+    a.open("s".into());
+    a.draft_mut().details = true;
+    a
+}
+
+#[test]
+fn activity_refetches_on_completion_and_rejects_retired_attempts() {
+    let mut a = activity_app();
+    a.data["throughSeq"] = json!(1);
+    assert_eq!(a.poll_activity(), vec![("c".into(), 1)]);
+    a.receive_activity(
+        "c".into(),
+        1,
+        Ok(json!({"run":"c","attempt":"a1","tail":[]})),
+    );
+    let mut snapshot = a.data.clone();
+    snapshot["throughSeq"] = json!(2);
+    snapshot["runs"][0]["status"] = json!("completed");
+    a.update_snapshot(snapshot.clone());
+    assert_eq!(a.poll_activity(), vec![("c".into(), 2)]);
+    a.receive_activity(
+        "c".into(),
+        2,
+        Ok(json!({"run":"c","attempt":"a1","tail":[{"kind":"tool.ended"}]})),
+    );
+    snapshot["throughSeq"] = json!(3);
+    a.update_snapshot(snapshot.clone());
+    assert!(a.poll_activity().is_empty());
+    assert_eq!(a.activity["c"]["tail"][0]["kind"], "tool.ended");
+    snapshot["runs"][0]["status"] = json!("running");
+    snapshot["runs"][0]["attempt"] = json!("a2");
+    a.update_snapshot(snapshot.clone());
+    assert!(!a.activity.contains_key("c"));
+    assert_eq!(a.poll_activity(), vec![("c".into(), 3)]);
+    snapshot["throughSeq"] = json!(4);
+    snapshot["runs"][0]["attempt"] = json!("a3");
+    a.update_snapshot(snapshot);
+    a.receive_activity(
+        "c".into(),
+        3,
+        Ok(json!({"run":"c","attempt":"a2","tail":[]})),
+    );
+    assert!(!a.activity.contains_key("c"));
+    assert_eq!(a.poll_activity(), vec![("c".into(), 4)]);
+    a.update_snapshot(json!({"subjects":[],"runs":[]}));
+    a.receive_activity(
+        "c".into(),
+        4,
+        Ok(json!({"run":"c","attempt":"a3","tail":[]})),
+    );
+    assert!(a.activity.is_empty() && a.activity_error.is_empty());
+}
+
+#[test]
+fn activity_is_bounded_without_an_event_cursor_and_retries_on_reconnect() {
+    let mut a = activity_app();
+    assert_eq!(a.poll_activity(), vec![("c".into(), 0)]);
+    a.receive_activity("c".into(), 0, Err("unavailable".into()));
+    assert!(a.poll_activity().is_empty());
+    a.online = false;
+    assert!(a.poll_activity().is_empty());
+    a.online = true;
+    assert_eq!(a.poll_activity(), vec![("c".into(), 0)]);
+    a.receive_activity(
+        "c".into(),
+        0,
+        Ok(json!({"run":"c","attempt":"unrelated","tail":[]})),
+    );
+    assert!(!a.activity.contains_key("c"));
+    assert!(a.poll_activity().is_empty());
+}
+
+#[test]
+fn activity_panel_follows_the_linked_child_even_with_a_later_history_row() {
+    let mut a = app(json!({
+        "throughSeq": 2, "subjects":[{"id":"s","title":"Build"}],
+        "runs":[
+            {"id":"p","subject":"s","status":"delegated","child":"current"},
+            {"id":"current","parent":"p","subject":"s","status":"running","executor":"pi"},
+            {"id":"older","parent":"p","subject":"s","status":"failed","executor":"old"}
+        ]
+    }));
+    a.feed = true;
+    assert_eq!(a.poll_activity(), vec![("current".into(), 2)]);
+    assert!(screen(&a, 120).contains("pi"));
+}
+
+#[test]
+fn activity_completion_during_fetch_discards_the_partial_history() {
+    let mut a = activity_app();
+    assert_eq!(a.poll_activity(), vec![("c".into(), 0)]);
+    let mut done = a.data.clone();
+    done["runs"][0]["status"] = json!("completed");
+    a.update_snapshot(done);
+    a.receive_activity(
+        "c".into(),
+        0,
+        Ok(json!({"run":"c","attempt":"a1","tail":[]})),
+    );
+    assert!(!a.activity.contains_key("c"));
+    assert_eq!(a.poll_activity(), vec![("c".into(), 0)]);
+}
+
+#[test]
+fn history_is_available_when_visiting_earlier_child_details() {
+    let runs = (0..8)
+        .map(|n| json!({"id":format!("c{n}"),"parent":"p","subject":"s","status":"completed"}))
+        .collect::<Vec<_>>();
+    let mut a = app(json!({"runs": runs,"subjects":[{"id":"s","title":"Build"}]}));
+    a.open("s".into());
+    a.draft_mut().details = true;
+    assert_eq!(a.poll_activity().len(), 4);
+    let _ = screen(&a, 96);
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Run(0))
+    );
+    assert_eq!(a.poll_activity(), vec![("c0".into(), 0)]);
+}

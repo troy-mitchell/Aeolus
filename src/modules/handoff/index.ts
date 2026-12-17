@@ -151,8 +151,14 @@ export class Handoffs {
           (reason === "quota"
             ? "quota exhausted"
             : "higher priority available");
-        db.entry(s.id, "Architect handoff", message, r.id);
-        if (r.notify) db.entry("main", s.title, message, r.id);
+        db.entry(
+          s.id,
+          { role: "Architect handoff", kind: "status" },
+          message,
+          r.id,
+        );
+        if (r.notify)
+          db.entry("main", { role: s.title, kind: "status" }, message, r.id);
         db.event("run.architect_changed", r.id);
       });
       return true;

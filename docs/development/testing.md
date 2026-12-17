@@ -144,6 +144,12 @@ ownership, failed launches, question addressing and resume guards. Use
 timeout, restart and continuation against a local provider. The native
 CLI probes remain separate from offline CI.
 
+Run `node --test tests/core.test.ts tests/execution-reliability.test.ts`
+for legacy and current assignment, report and status records. Run the
+[terminal checks](../PROBES.md#terminal) for card updates during selection,
+late activity after completion or a new attempt, and original report access
+in narrow previews and pinned tabs.
+
 ## Continuous integration
 
 [CI](../../.github/workflows/ci.yml) runs on pull requests, pushes to main,
