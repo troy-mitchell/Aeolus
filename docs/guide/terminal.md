@@ -44,8 +44,11 @@ its directory becomes available.
 
 The console displays the full report for work it routed. For future
 requests Pi keeps the task reference, status and a short conclusion when
-available. You can question a result from the console after the task
-finishes. A status check shows the current state without repeating the
+available. Ask the console to translate the last reply, explain a section
+or outline a plan without starting work. It can retrieve a page of the
+original report on demand. Ask for the next page of a long report or name
+the conversation if several replies fit. To check the current project
+again, ask for fresh verification. A status check shows the current state without repeating the
 report. Open the subject to choose the recipient explicitly. Replies
 sent there stay in that subject. The console can later find their topics
 using [local retrieval](../specs/13-subject-retrieval.md).
@@ -340,6 +343,12 @@ During delegation and while the review is queued, Enter and Ctrl+E both
 hold your message for the next architect turn. A console dispatch to the
 same project also waits and returns its result to the console. The executor
 does not receive these messages. After a change of attempt, review the draft before sending.
+
+After a confirmed interruption, the previous command shows **Interrupted**
+above the correction. The correction uses its own ID and timer. A **Reply
+preview** can appear while the client finishes background work. The workspace
+remains occupied. Use Ctrl+E to queue your next request. The final reply
+replaces the preview. Expanded details retain the total run time.
 
 When the draft shows **Ctrl+X ask architect (may stop job)**, use Ctrl+X
 to ask for an immediate decision during delegation. The executor keeps

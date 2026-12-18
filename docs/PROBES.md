@@ -97,6 +97,11 @@ a paraphrase after a rename and two equally plausible recipients.
 The runner checks local eligibility before sending a prompt, rejects
 unexpected actions and stops at the first mismatch. It never starts work.
 
+Run `pnpm test:fast --allow-live --reports MODEL_ID` with separate approval
+for up to twelve fast calls. Check translation, shortening, a preview
+follow-up, planning, fresh verification and comparison. Stop at the first
+mismatch. Only save synthetic direct answers. Never merge a dispatch.
+
 For a separately approved path check, run
 `pnpm test:fast --allow-live --paths MODEL_ID` with the exact approved
 endpoint model ID. Up to six sequential calls cover a first request with

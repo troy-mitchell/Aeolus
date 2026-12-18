@@ -9,6 +9,7 @@ import {
   type Store,
   type Run,
   type NativeInput,
+  type InterruptTimeline,
 } from "../core/db.ts";
 
 export function base(r: Run) {
@@ -165,7 +166,13 @@ export function append(
       throw Error("This client cannot interrupt the current step");
   }
   if (deferred) mode = "queue";
+  if (mode !== "queue" && r.interruptTimeline?.preview)
+    throw Error("Client is finishing. Queue the message for the next turn.");
   if (mode !== "step") db.protectDelivery();
+  if (mode === "interrupt" && !r.watchInterrupt) {
+    r.watchInterrupt = true;
+    db.put("runs", r);
+  }
   const input: NativeInput = {
     id: id(),
     subject: r.subject,
@@ -294,4 +301,87 @@ export function reconcile(db: Store, r: Run, ended: boolean, lost = false) {
       change(db, input, state);
   }
   return unresolved;
+}
+
+// A worker may finish a correction while its native client drains an
+// earlier background process. Only .done can settle the run or its queue.
+export function syncTimeline(db: Store, r: Run, terminal: boolean) {
+  if (
+    !r.watchInterrupt ||
+    !r.attempt ||
+    r.parent ||
+    r.interruptAttempt !== r.attempt
+  )
+    return;
+  const prior = r.interruptTimeline;
+  if (prior?.preview && !terminal && !r.cancel) return;
+  const data = read<InterruptTimeline>(base(r) + ".timeline");
+  if (
+    data?.attempt !== r.attempt ||
+    !Array.isArray(data.segments) ||
+    !data.segments.length
+  ) {
+    if (prior?.preview && (terminal || r.cancel)) {
+      delete prior.preview;
+      db.put("runs", r);
+      db.event("run.timeline", r.id);
+    }
+    return;
+  }
+  if (terminal || r.cancel) {
+    if (
+      terminal &&
+      !r.cancel &&
+      data.preview &&
+      Number.isSafeInteger(data.preview.at)
+    )
+      data.answeredAt = data.preview.at;
+    delete data.preview;
+  }
+  if (
+    prior?.attempt === r.attempt &&
+    prior.segments.length === data.segments.length &&
+    prior.answeredAt === data.answeredAt &&
+    !prior.preview &&
+    !data.preview
+  )
+    return;
+  for (const segment of data.segments) {
+    if (
+      !segment ||
+      typeof segment.id !== "string" ||
+      !Number.isSafeInteger(segment.started)
+    )
+      return;
+    const row = db.db
+      .prepare("SELECT body FROM inputs WHERE id=?")
+      .get(segment.id);
+    if (!row) return;
+    const input: NativeInput = JSON.parse(String(row.body));
+    if (
+      input.run !== r.id ||
+      input.subject !== r.subject ||
+      input.attempt !== r.attempt ||
+      input.mode !== "interrupt" ||
+      !["started", "completed", "interrupted"].includes(input.status)
+    )
+      return;
+    if (
+      data.preview &&
+      input.id === data.preview.id &&
+      input.status !== "completed"
+    )
+      return;
+  }
+  if (
+    data.preview &&
+    (data.preview.id !== data.segments.at(-1)?.id ||
+      typeof data.preview.text !== "string" ||
+      data.preview.text.length > 32768 ||
+      !Number.isSafeInteger(data.preview.at))
+  )
+    return;
+  r.interruptTimeline = data;
+  db.put("runs", r);
+  db.event("run.timeline", r.id);
 }

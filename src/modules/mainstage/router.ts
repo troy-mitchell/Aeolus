@@ -182,7 +182,10 @@ export class Router {
         selecting = !recent.size;
         break;
       }
-      if (p.subject && ["dispatch", "answer", "managed"].includes(p.kind!)) {
+      if (
+        p.subject &&
+        ["dispatch", "answer", "managed", "direct"].includes(p.kind!)
+      ) {
         const t = byId.get(p.subject);
         if (t) recent.add(t);
       }
@@ -217,6 +220,30 @@ export class Router {
     this.scoped = this.named.length
       ? this.named
       : this.topics.filter((t) => locate(this.evidence, t.cwd));
+    // An architect may have replied inside a preview without a console
+    // dispatch. This hint permits reading only, never routing or approval.
+    if (
+      !this.selecting &&
+      !this.adoption &&
+      !x.respondingTo &&
+      this.topics.length
+    ) {
+      const row = db.db
+        .prepare(
+          `SELECT json_extract(e.body,'$.subject') subject
+        FROM entries e LEFT JOIN runs r ON r.id=json_extract(e.body,'$.run')
+        WHERE json_extract(e.body,'$.role')='Architect'
+          AND json_extract(r.body,'$.parent') IS NULL
+          AND e.rowid < (SELECT rowid FROM entries WHERE json_extract(body,'$.subject')='main'
+            AND json_extract(body,'$.run')=? AND json_extract(body,'$.role')='You'
+            ORDER BY rowid DESC LIMIT 1)
+        ORDER BY e.rowid DESC LIMIT 1`,
+        )
+        .get(x.id);
+      this.latestReply = (this.scoped.length ? this.scoped : this.topics).find(
+        (t) => t.id === row?.subject,
+      );
+    }
   }
   async suggest(
     ledger: TopicLedger,
@@ -276,10 +303,36 @@ export class Router {
       else candidates.pop();
     }
   }
+  private readonly latestReply?: Topic;
+  private readTarget?: Topic;
+  get canRead() {
+    return (
+      !this.adoption &&
+      !this.selecting &&
+      !this.x.respondingTo &&
+      (this.recipients.length > 0 || !!this.latestReply)
+    );
+  }
+  readReport(subject: string, earlier: number, page: number, run?: string) {
+    const target =
+      this.latestReply?.id === subject
+        ? this.latestReply
+        : this.recipients.find((t) => t.id === subject);
+    if (
+      !this.canRead ||
+      !target ||
+      (this.matches.length && !this.matches.includes(target))
+    )
+      throw Error("Choose a visible conversation to read its reply.");
+    checkBinding(this.db, target);
+    this.readTarget = target;
+    return precedingReply(this.db, subject, this.x.id, earlier, page, run);
+  }
   checkCandidates() {
     // A local search or compaction can yield to a confirmation on another
     // client. Do not send stale topic hints after the subject disappears.
     for (const t of this.recipients) checkBinding(this.db, t);
+    if (this.latestReply) checkBinding(this.db, this.latestReply);
   }
   private render(
     candidates: Topic[],
@@ -330,6 +383,7 @@ export class Router {
         question: questionHint(current.answer!),
       },
       focus: focus?.id,
+      latestReplySubjectId: this.latestReply?.id,
       recentSubjectIds: recent.length > 1 ? recent.map((t) => t.id) : undefined,
       candidates: candidates.map((t) => ({
         subjectId: t.id,
@@ -486,8 +540,14 @@ export class Router {
         // Preserve it verbatim even when it contains whitespace or quotes.
         const bound = this.topics.find((t) => t.id === p.subject)?.cwd;
         const selected = bound !== undefined && this.text === bound;
-        if (!selected && !/^(?:~?\/[^\s]*|["'`“]~?\/.+["'`”])$/u.test(this.text)) return;
-        const cwd = selected ? bound : this.text.replace(/^["'`“]|["'`”]$/gu, "");
+        if (
+          !selected &&
+          !/^(?:~?\/[^\s]*|["'`“]~?\/.+["'`”])$/u.test(this.text)
+        )
+          return;
+        const cwd = selected
+          ? bound
+          : this.text.replace(/^["'`“]|["'`”]$/gu, "");
         return this.resolve({
           name: "dispatch_to_subject",
           exchangeId: this.x.id,
@@ -546,6 +606,7 @@ export class Router {
       newTopic?.cwd ?? cwd ?? (target && workspaceHint(x.text, target.cwd)),
     );
     if (current === undefined) return;
+    if (prior?.kind === "direct" && prior.subject) return current;
     if (prior && !directory) return prior.text + "\n" + current;
     if (x.respondingTo && !directory)
       return [...this.linked.map((p) => p.text), current].join("\n");
@@ -565,12 +626,40 @@ export class Router {
     return withoutQuotedPaths(
       x.text,
       current,
-      precedingReply(this.db, target.id, x.id),
+      precedingReply(this.db, target.id, x.id).text,
     );
   }
 
   resolve(proposal: Proposal): Plan {
     return this.bind(this.route(proposal));
+  }
+  // A misplaced cwd or invalid reference can block an otherwise verifiable
+  // excerpt. Only retry the interpretation, never relax workspace checks.
+  quotedContinuation(proposal: Proposal, plan: Plan) {
+    if (
+      proposal.name !== "dispatch_to_subject" ||
+      plan.clarify !== "project" ||
+      !plan.subject ||
+      proposal.subjectId !== plan.subject ||
+      !this.canRead ||
+      proposal.replyTo ||
+      proposal.newTopic ||
+      proposal.includePriorAnswer ||
+      proposal.directoryAnswer ||
+      this.scoped.length ||
+      this.correctionSource() ||
+      !this.x.text.includes("\n") ||
+      pathEvidence(this.x.text) ||
+      (!proposal.cwd && !proposal.pathReferences?.length)
+    )
+      return;
+    const original = this.x.text;
+    const remainder = withoutQuotedPaths(
+      original,
+      original,
+      precedingReply(this.db, plan.subject, this.x.id).text,
+    );
+    if (pathEvidence(remainder)) return plan.subject;
   }
   correctionSource() {
     const source = this.directorySource();
@@ -631,6 +720,15 @@ export class Router {
       return selectionStatus(this.adoption);
     switch (proposal.name) {
       case "direct":
+        if (this.readTarget) {
+          checkBinding(this.db, this.readTarget);
+          return {
+            kind: "direct",
+            answer: proposal.text,
+            subject: this.readTarget.id,
+            bindings: [binding(this.readTarget)],
+          };
+        }
         return { kind: "direct", answer: proposal.text };
       case "subject_list":
         return this.inspect();
@@ -815,8 +913,13 @@ export class Router {
         if (includePriorAnswer && last?.kind !== "direct")
           return this.ask("dependency");
         const prior = replyTo || includePriorAnswer ? last : undefined;
+        // A report transformation is data for a later execution request.
+        // Never replay the earlier read-only instruction as project work.
         const previous =
-          prior?.sources ?? (prior ? [prior.id] : this.linked.map((p) => p.id));
+          prior?.kind === "direct" && prior.subject
+            ? []
+            : (prior?.sources ??
+              (prior ? [prior.id] : this.linked.map((p) => p.id)));
         const reply = includePriorAnswer ? prior!.id : prior?.prior;
         const resolvingProject =
           prior?.clarify === "project" || prior?.kind === "ask";

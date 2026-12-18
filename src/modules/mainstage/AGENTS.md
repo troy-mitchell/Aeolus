@@ -19,11 +19,11 @@ the project's final result.
 - Check visibility and explicit scope against the snapshot and current state. A semantic match must never offer an unrelated question, release a saved request or override a pending adoption.
 - A lookup may focus an already managed conversation. Recheck the link at commit. Keep the lookup out of project input and require a choice when multiple sessions match.
 - Preserve a pending selection across turns. Keep discovery questions in the console. Resolve client closure and project intent independently. Recheck the client before sending saved work or an exact, unique excerpt of the current request. Never forward the closure report or infer approval from a keyword.
-- Route corrections about project results to the matching subject, including after completion. Keep status queries read-only and omit report bodies.
+- Answer transformations and explanations from existing evidence without consuming decisions. Route corrections about project results to the matching subject, including after completion. Keep status queries read-only and omit report bodies.
 - When dispatch encounters a waiting project, offer an addressed reply preview for visible text questions. Otherwise show a bounded excerpt and its reply address. Never send a directory choice as an answer. Keep the question and mute state intact. Test a result that reaches the dispatcher during routing.
 - Bind approvals to a pending user decision. A model can propose the recipient of a reply but cannot supply the user's message, approve deletion or cancel a run.
 - Bind console follow-ups to their original question even after other turns complete. Keep internal decision payloads out of inference.
-- Retain full reports in the ledger. Pass bounded conclusions, direct replies and relevant references to inference.
+- Retain full reports in the ledger. Read a visible architect reply on demand against the pre-turn snapshot. Validate its conversation before and after inference. A report reader may return text only. Pass bounded conclusions, direct replies and relevant references to inference.
 - Scope console preferences and skill selection to one exchange. Validate the exact name and exchange ID. Exclude skill loading from the second call, summaries and titles.
 - Keep title generation independent of routing. Use bounded visible evidence and discard late suggestions after a manual change.
 - Share in-flight compaction. Advance the settled prefix and late-event cursor only on a valid summary and matching version.
@@ -31,7 +31,7 @@ the project's final result.
 
 ## Verification
 
-Run `node --test tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts tests/architect-turns.test.ts`.
+Run `node --test tests/console-report.test.ts tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts tests/architect-turns.test.ts`.
 Exercise reversed completion, a gap during compaction, a late report,
 ambiguous follow-ups, repeated lookups, work in the same turn as a closure
 report, adjacent path text and a restart. Inspect the next model input and

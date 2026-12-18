@@ -1,4 +1,5 @@
 // A detached worker owns exactly one process group and never opens the database.
+import type { InterruptTimeline } from "../core/db.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -94,6 +95,55 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   // These sets contain identifiers only. Input bytes go directly to the CLI.
   const sent = new Set<string>();
   const answered = new Set<string>();
+  const corrections = new Set<string>();
+  const started = new Map<string, number>();
+  const timeline: InterruptTimeline = { attempt: spec.commandId, segments: [] };
+  function updateTimeline() {
+    if (!corrections.size) return;
+    let changed = false;
+    for (const [id, at] of started) {
+      const previous = timeline.segments.at(-1)?.id ?? spec.commandId;
+      if (
+        receipts[previous] !== "interrupted" ||
+        receipts[id] === "rejected" ||
+        timeline.segments.some((segment) => segment.id === id)
+      )
+        continue;
+      timeline.segments.push({ id, started: at });
+      changed = true;
+    }
+    const current = timeline.segments.at(-1);
+    if (
+      current &&
+      !timeline.preview &&
+      !pending() &&
+      last.includes(current.id) &&
+      receipts[current.id] === "completed" &&
+      outcome?.result &&
+      !outcome.error &&
+      !outcome.unconfirmed &&
+      !outcome.delegate &&
+      !outcome.question &&
+      !conflict &&
+      !stopped
+    ) {
+      const limit = 32768;
+      timeline.preview = {
+        id: current.id,
+        at: Date.now(),
+        text: outcome.result.slice(0, limit).toWellFormed(),
+        truncated: outcome.result.length > limit,
+      };
+      changed = true;
+    }
+    if (changed) {
+      try {
+        publish(".timeline", timeline);
+      } catch {
+        // Presentation evidence must never prevent terminal reconciliation.
+      }
+    }
+  }
   const pending = () =>
     [...sent].some(
       (id) =>
@@ -115,7 +165,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       return;
     }
     sent.add(id);
-    if (interrupt) return invocation.interrupt!(id, prompt);
+    if (interrupt) {
+      corrections.add(id);
+      return invocation.interrupt!(id, prompt);
+    }
     const data = invocation.input(id, prompt);
     if (data) child.stdin.write(data);
   }
@@ -273,6 +326,12 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
         (receipts[id] === "started" && state === "queued")
       )
         return;
+      if (
+        corrections.has(id) &&
+        (state === "started" || state === "completed") &&
+        !started.has(id)
+      )
+        started.set(id, Date.now());
       receipts[id] = state;
       publish(".inputs", receipts);
       // A refused follow-up must not terminate the active command.
@@ -309,6 +368,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       last = ids;
       for (const id of ids) answered.add(id);
     }
+    updateTimeline();
     // Tool-interleaved inputs may complete before a shared result, or after it.
     if (outcome && (!pending() || outcome.unconfirmed)) closeInput();
   }

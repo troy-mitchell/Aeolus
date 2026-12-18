@@ -43,6 +43,11 @@ then inspect both the raw proposal and the validated plan. Do not count
 a rejected recipient as a successful clarification. Stop at the first
 unexpected result and never merge the plan.
 
+Run `pnpm test:fast --allow-live --reports MODEL_ID` with separate approval
+for up to twelve fast calls. Check translation, shortening, a preview
+follow-up, planning, fresh verification and comparison. Stop at the first
+mismatch. Only save synthetic direct answers. Never merge a dispatch.
+
 The independent `--paths MODEL_ID` mode checks at most six fast turns.
 Start with an empty ledger and a synthetic review link. Seed a completed
 report for the remaining cases. Verify the proposed target,

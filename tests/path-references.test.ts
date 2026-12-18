@@ -669,3 +669,69 @@ test("an unquoted bound workspace with spaces stays local after restart", async 
   assert.equal(f.db.active().length, 1);
   assert.throws(() => f.answer(item, { choices: [0] }));
 });
+
+test("rendered list excerpts can end with a request but cannot conceal a new workspace", async (t) => {
+  const f = consoleFixture(t, (_req, exchangeId) =>
+    call("dispatch_to_subject", { exchangeId, subjectId: s.id }),
+  );
+  const s = focus(f);
+  f.db.entry(
+    s.id,
+    "Architect",
+    "- **Remote checkout.** Use `~/mirror` for `alpha`.\n- **Impact.** All branches are included。",
+  );
+  const excerpt =
+    "• Remote checkout. Use ~/mirror for alpha.\n• Impact. All branches are included。";
+  for (const suffix of ["", "Switch to /elsewhere", "改到~/other 做"]) {
+    assert.equal((await f.ask(excerpt + suffix)).kind, "clarify");
+  }
+  const text = excerpt + "只列计划，不要执行。";
+  const x = await f.ask(text);
+  assert.equal(x.kind, "dispatch", x.answer);
+  assert.equal(x.subject, s.id);
+  assert.equal(f.db.run(x.run!).text, text);
+});
+
+for (const outcome of ["correct", "redirect", "invalid", "timeout"]) {
+  test(
+    "a grounded path correction stays within one subject: " + outcome,
+    async (t) => {
+      const f = consoleFixture(t, (req, exchangeId) => {
+        if (f.requests.length === 1)
+          return call("dispatch_to_subject", {
+            exchangeId,
+            subjectId: s.id,
+            cwd: "~/mirror",
+          });
+        assert.match(req.system, /workspace check failed/);
+        assert.deepEqual(
+          req.tools.map((t) => t.name),
+          ["dispatch_to_subject", "clarify_target"],
+        );
+        assert(!req.history.includes("private detail"));
+        if (outcome === "timeout") throw Error("provider unavailable");
+        return call("dispatch_to_subject", {
+          exchangeId,
+          subjectId: outcome === "redirect" ? other.id : s.id,
+          ...(outcome === "invalid" ? { cwd: "~/mirror" } : {}),
+        });
+      });
+      const other = focus(f, "/var");
+      const s = focus(f);
+      const excerpt = "Remote checkout ~/mirror\nAll repositories are indexed";
+      f.db.entry(s.id, "Architect", excerpt + "\nprivate detail");
+      const text = excerpt + "\nVerify again";
+      const x = await f.ask(text);
+      assert.equal(f.requests.length, 2);
+      if (outcome === "correct") {
+        assert.equal(x.kind, "dispatch");
+        assert.equal(x.subject, s.id);
+        assert.equal(f.db.run(x.run!).text, text);
+        assert.equal(f.db.all("runs").length, 1);
+      } else {
+        assert.equal(x.clarify, "project");
+        assert.equal(f.db.all("runs").length, 0);
+      }
+    },
+  );
+}

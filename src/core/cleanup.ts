@@ -83,6 +83,7 @@ function files({ subject, runs, attempts }: Cleanup, remove: boolean) {
         "done",
         "inputs",
         "interrupt",
+        "timeline",
         "pid",
         "progress",
         "quota",

@@ -112,6 +112,13 @@ export type NativeInput = {
     | "unknown";
   reason?: string;
 };
+// Display-only evidence. Neither a workspace release nor a final answer.
+export type InterruptTimeline = {
+  attempt: string;
+  segments: { id: string; started: number }[];
+  answeredAt?: number;
+  preview?: { id: string; at: number; text: string; truncated: boolean };
+};
 export type Run = {
   // Client bound for the latest attempt of this turn.
   architect?: string;
@@ -137,6 +144,8 @@ export type Run = {
   queuedTurns?: string[];
   // Bound to the worker launched for this attempt. Absent on older workers.
   interruptAttempt?: string;
+  interruptTimeline?: InterruptTimeline;
+  watchInterrupt?: boolean;
   handoff?: {
     from: string;
     to: string;
@@ -709,6 +718,7 @@ export class Store {
           queuedTurns,
           answerReceipt,
           interruptAttempt,
+          watchInterrupt,
           direction,
           supervision,
           interrupt,
@@ -748,6 +758,7 @@ export class Store {
             canInterrupt:
               interruptAttempt &&
               fields.attempt === interruptAttempt &&
+              !fields.interruptTimeline?.preview &&
               fields.status === "running" &&
               !fields.parent &&
               !fields.cancel

@@ -62,6 +62,11 @@ function claude(frame) {
       },
     });
   }
+  if (text === "reply then drain") {
+    const timer = setInterval(() => {
+      if (fs.existsSync("allow-exit")) clearInterval(timer);
+    }, 25);
+  }
   const ids = [...queued.splice(0), uuid];
   log({ type: "result", result: "received", user_message_uuids: ids });
   for (const id of ids) lifecycle(id, "completed");

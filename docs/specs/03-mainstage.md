@@ -71,10 +71,26 @@ of routing.
 | `ask_user` | Ask a question with optional single or multiple selections and a custom answer. |
 | `answer_question` | Propose the original message as an answer to a visible question. Without a target show the explicit reply command. |
 | `cancel_run` | Show the cancellation command for each eligible run of the proposed subject. |
+| `read_report` | Retrieve one page of a visible architect reply for a text-only fast answer. |
 | `subject_list`, `subject_status`, `inbox_list` | Read task state or pending [inbox items](12-session-management.md) locally. A single status shows the title, state and any pending action. |
 
-Questions about a project result, including corrections and challenges,
-go to the relevant subject even after its run completes. A missing
+Report reading is scoped to a suggested subject, a recent subject or the
+latest visible architect reply (including direct project chats) and the entries
+before this exchange. It excludes child runs. The default is the latest
+architect reply. Select an earlier reply by its run or by counting back
+up to 99 replies. Pages start at 1 and contain up to 4,096 Unicode code
+points. The second inference receives the page as untrusted history with
+no tools. It cannot send project input, answer a decision or run commands.
+The binding is checked again before the direct reply is saved.
+
+A request to translate, summarize, explain or reformat a report stays
+in the console. A language change alone refers to the preceding answer.
+Planning from the report leaves work and pending decisions untouched.
+On an explicit request to execute that plan in the same conversation,
+the plan can travel as untrusted context. Only the new instruction is
+project input. The earlier read-only request stays in the console.
+New investigations, corrections and actions go to the relevant subject
+even after its run completes. A missing
 conclusion in the console history does not erase the subject's context.
 An explicit status query leaves the current subject in focus and never
 replays its report. The full report remains available in the transcript.
@@ -114,12 +130,17 @@ original text once, including paths and line numbers.
 If a follow-up still has unexplained paths, the daemon can verify a
 pasted passage locally. It compares adjacent nonempty lines with the
 selected subject's last architect reply before the user sent the request.
-It reads at most 32,768 characters, ignores Markdown code spans and table
-padding for comparison, and requires a separate instruction. Neither a
+It reads at most 32,768 characters, normalizes list markers, emphasis, code
+spans and table padding, and requires an instruction outside the quote.
+The instruction can follow the last copied sentence on the same line.
+A new path in that suffix still requires validation. Neither a
 single repeated path nor a reply arriving during inference is sufficient.
 This fallback cannot change recipients, override a named workspace or
 release earlier work. The comparison adds no model call or report text
-to the model input.
+to the model input. If invalid path metadata blocks an independently
+verified excerpt, Pi can correct the interpretation once. Only a continuation
+in the same subject is eligible. The daemon checks the quote again without
+model-supplied references and keeps the initial clarification on failure.
 
 [Local retrieval](13-subject-retrieval.md) ranks topics from all visible
 subjects before limiting suggestions. A named directory narrows the search

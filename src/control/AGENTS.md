@@ -14,6 +14,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 - Bind explicit send modes to the active project attempt. Keep native interrupts separate from process signals. Serialize socket writes and never replay a write on recovery.
 - Promote one held turn atomically at parent settlement. Keep held text out of work packets and visibly reject the backlog on cancellation.
 - Keep activity and continuity evidence separate. Coalesce activity writes during a turn and drain the final records before settlement.
+- Keep interrupted command timing and reply previews scoped to the attempt. A preview cannot settle a run, release the workspace or advance the queue.
 - Publish worker evidence before relying on daemon observation. Coordinate changes with recovery and sessions.
 
 ## Verification
