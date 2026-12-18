@@ -199,6 +199,22 @@ handle or completion event. If neither exists, use one bounded script
 that checks a fresh job-specific marker and the actual result. After a
 timeout, check for surviving work before starting another build.
 
+For long commands Pi can use `aeolus_check`. It calls native Bash under
+the existing tool permissions with a timeout in seconds (default 900,
+maximum 7,200). Use a foreground command with an accurate exit status.
+For remote jobs use a blocking remote command or their native wait handle.
+Up to four background checks can overlap independent work. Pi receives
+the outcome, duration and an output handle at a tool boundary. A single
+empty call waits for outstanding work. If a reply finishes first, the
+extension waits and requests one continuation with the results. No model
+polling is required. Background output handles last for this executor
+process, up to the latest 16 results. Keep permanent logs separately.
+
+Cancellation requests native cancellation. After a disconnect, verify remote
+state before retrying. Detached processes started outside this tool do not
+send notifications. A daemon restart leaves the running worker in charge.
+A lost worker does not replay the command.
+
 Avoid estimating completion with fixed sleeps. Keep delays that are part
 of a test, such as a watchdog interval. This guidance does not restrict
 which shell commands the client can run.

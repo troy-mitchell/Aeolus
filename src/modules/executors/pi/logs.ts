@@ -16,6 +16,7 @@ export type LogHost = {
     label: string;
     description: string;
     parameters: object;
+    reachesTools?(): "all";
     execute(
       id: string,
       input: any,
@@ -59,6 +60,7 @@ export function logWindow(text: string, handle: string) {
 export function logs(pi: LogHost) {
   if (!pi.registerTool) return;
   const saved = new Map<string, string>();
+  const background = new Map<string, string>();
   pi.on("context", ({ messages }: { messages: Message[] }) => {
     const next = new Map<string, string>();
     const projected = messages.map((m) => {
@@ -81,6 +83,8 @@ export function logs(pi: LogHost) {
       if (next.size > 16) next.delete(next.keys().next().value!);
       return {
         ...m,
+        structuredContent: undefined,
+        details: undefined,
         content: [{ type: "text", text: logWindow(text, handle) }],
       };
     });
@@ -103,7 +107,7 @@ export function logs(pi: LogHost) {
       },
     },
     async execute(_id, { handle, offset }) {
-      const text = saved.get(handle);
+      const text = saved.get(handle) ?? background.get(handle);
       if (
         !text ||
         !Number.isSafeInteger(offset) ||
@@ -131,4 +135,11 @@ export function logs(pi: LogHost) {
       };
     },
   });
+  return (text: string) => {
+    const key = createHash("sha256").update(text).digest("hex").slice(0, 20);
+    if (background.size >= 16)
+      background.delete(background.keys().next().value!);
+    background.set(key, text.slice(0, 131072));
+    return key;
+  };
 }

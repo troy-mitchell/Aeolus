@@ -23,6 +23,7 @@ test("large command context is projected while source, errors and private output
   const command = {
     role: "toolResult",
     toolName: "bash",
+    structuredContent: {output:text},
     isError: true,
     content: [{ type: "text", text }],
   };
@@ -38,6 +39,7 @@ test("large command context is projected while source, errors and private output
   assert.deepEqual(rest, others);
   assert.equal(command.content[0].text, text);
   assert(short.isError);
+  assert(!JSON.stringify(short).includes(text));
   const view = short.content[0].text;
   assert(
     view.length < 4200 &&

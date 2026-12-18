@@ -182,6 +182,8 @@ const safeLabel = /^[\p{L}\p{N} ._:()-]{1,80}$/u;
 
 const labels: Record<string, string> = {
   bash: "Running command",
+  aeolus_check: "Running verification",
+  aeolus_log: "Inspecting output",
   read: "Reading file",
   edit: "Editing file",
   write: "Writing file",
