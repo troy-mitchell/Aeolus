@@ -76,10 +76,14 @@ test("active queries require a safe reader, share the deadline and back off only
   const unsafe = new Quotas(() => true, clients(read, false));
   await demand(unsafe);
   const q = new Quotas(() => true, clients(read));
-  await q.refresh(cfg);
-  await q.refresh(cfg, undefined, true);
+  await unsafe.refresh(cfg);
+  await unsafe.refresh(cfg, undefined, true);
   assert.equal(reads.length, 0);
-  const pending = Promise.all([demand(q), demand(q)]);
+  const pending = Promise.all([
+    demand(q),
+    q.refresh(cfg, "codex"),
+    q.refresh(cfg, "codex", true),
+  ]);
   assert.equal(reads.length, 1);
   now += 16000;
   t.mock.timers.tick(16000);
@@ -381,4 +385,249 @@ test("a partial group report cannot renew another pool or clear its block", (t) 
   now += 30000;
   assert.equal(q.current("agy", "gemini").state, "unknown");
   assert(q.blocked("agy", "3p"));
+});
+
+test("busy panel reads recheck reset, back off on failure and require positive recovery", async (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  let reads = 0;
+  const q = new Quotas(
+    () => true,
+    clients(async () => {
+      if (++reads === 1) throw Error("offline");
+      return sample("available", 0);
+    }),
+  );
+  const blocked = sample("exhausted", 100);
+  blocked.windows[0].resetsAt = now / 1000 + 60;
+  q.observe("codex", blocked);
+  const poll = () => q.refresh(cfg, "codex", true);
+  now += 59999;
+  await poll();
+  assert.equal(reads, 0);
+  now++;
+  const { codex } = await poll();
+  assert.equal(codex.state, "unknown");
+  assert.equal(codex.checkedAt, blocked.checkedAt);
+  assert(q.blocked("codex"));
+  now++;
+  await poll();
+  assert.equal(reads, 1);
+  await q.refresh(cfg, "codex");
+  assert.equal(reads, 2);
+  assert(!q.blocked("codex"));
+  assert.equal(q.current("codex").state, "available");
+});
+
+test("an empty probe cannot erase scoped windows or authorize a launch", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas();
+  const original = { ...sample("available", 42), accountScope: "first" };
+  q.record("codex", original);
+  for (const elapsed of [1, 61000, 900000]) {
+    now += elapsed;
+    q.record("codex", sample("unknown"));
+    assert.deepEqual(q.current("codex"), {
+      state: "unknown",
+      checkedAt: original.checkedAt,
+      windows: original.windows,
+    });
+  }
+  now++;
+  q.record("codex", { ...sample("unknown"), accountScope: "second" });
+  assert.deepEqual(q.current("codex").windows, []);
+  now++;
+  q.record("codex", { ...sample("exhausted", 100), accountScope: "second" });
+  now++;
+  q.record("codex", sample("unknown"));
+  assert(q.blocked("codex"));
+  assert.equal(q.current("codex").windows[0].usedPercent, 100);
+  now++;
+  q.record("codex", { ...sample("unknown"), setupRequired: true });
+  assert.deepEqual(q.current("codex").windows, []);
+  assert(q.needsSetup("codex"));
+});
+
+test("a premature zero keeps the original snapshot across retries and restart", async (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const trusted = {
+    ...sample("available"),
+    windows: [
+      { minutes: 300, usedPercent: 14, resetsAt: now / 1000 + 300 },
+      { minutes: 10080, usedPercent: 49, resetsAt: now / 1000 + 900 },
+    ],
+  };
+  let calls = 0;
+  const catalog = clients(async () => {
+    calls++;
+    return {
+      ...sample("available", 0),
+      windows: [
+        { minutes: 300, usedPercent: 0 },
+        { minutes: 10080, usedPercent: 48, resetsAt: now / 1000 + 900 },
+      ],
+    };
+  });
+  let db = new Store();
+  try {
+    let q = new Quotas(undefined, catalog, db);
+    q.record("codex", trusted);
+    now += 90000;
+    await q.refresh(cfg, "codex", true);
+    const expected = {
+      ...trusted,
+      state: "unknown",
+      pendingConfirmation: true,
+    };
+    assert.deepEqual(q.current("codex"), expected);
+    assert.equal(q.retryAt("codex"), now + 15000);
+    close(db);
+    db = new Store();
+    q = new Quotas(undefined, catalog, db);
+    now += 14999;
+    q.observe("codex", sample("unknown"));
+    q.observe("codex", {
+      ...sample("available"),
+      windows: [{ minutes: 10080, usedPercent: 49 }],
+    });
+    assert.deepEqual(q.current("codex"), expected);
+    await q.refresh(cfg, "codex", true);
+    assert.equal(calls, 1);
+    now++;
+    await q.refresh(cfg, "codex", true);
+    assert.equal(calls, 2);
+    assert.deepEqual(q.current("codex"), expected);
+    assert(!q.needsSetup("codex"));
+    now++;
+    q.record("codex", { ...trusted, checkedAt: now });
+    assert.deepEqual(q.current("codex"), { ...trusted, checkedAt: now });
+  } finally {
+    close(db);
+  }
+});
+
+test("a zero without a reset can be genuine on first use, reset or account change", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas();
+  const trusted = () => ({
+    ...sample("exhausted"),
+    windows: [{ minutes: 300, usedPercent: 100, resetsAt: now / 1000 + 5 }],
+  });
+  q.record("new", sample("available", 0));
+  assert.equal(q.current("new").state, "available");
+  q.record("reset", trusted());
+  q.record("changed", { ...trusted(), accountScope: "first" });
+  now++;
+  q.record("changed", { ...sample("available", 0), accountScope: "second" });
+  assert.equal(q.current("changed").state, "available");
+  assert(!q.blocked("changed"));
+  q.observe("reset", sample("available", 0));
+  assert(q.blocked("reset"));
+  assert.equal(q.retryAt("reset"), now + 4999);
+  now += 4999;
+  q.record("reset", sample("available", 0));
+  assert(!q.blocked("reset"));
+  assert.deepEqual(q.current("reset"), sample("available", 0));
+});
+
+test("premature zero readings cannot select a receiver or release model credits", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const db = new Store();
+  try {
+    const catalog = clients(async () => {
+      throw Error("unexpected read");
+    });
+    const h = new Handoffs(catalog);
+    const q = new Quotas(undefined, catalog);
+    const s = project();
+    db.create(s);
+    const r = db.run(db.enqueue(s, "test").runId);
+    q.record("claude", sample("exhausted"));
+    q.record("codex", {
+      ...sample("available"),
+      windows: [{ minutes: 300, usedPercent: 5, resetsAt: now / 1000 + 120 }],
+    });
+    now++;
+    q.record("codex", {
+      ...sample("unknown"),
+      creditLimit: { model: "other", checkedAt: now },
+    });
+    now++;
+    q.record("codex", {
+      ...sample("available", 0),
+      usageCredits: { state: "available", checkedAt: now },
+    });
+    assert(q.credit("codex", "credits:other"));
+    assert(!h.prepare(db, cfg, q, s, r));
+    assert.equal(s.adapter, "claude");
+    assert.equal(db.run(r.id).quotaWait?.checkAt, now + 15000);
+    now += 15000;
+    q.record("codex", sample("available", 6));
+    assert(h.prepare(db, cfg, q, s, r));
+    assert.equal(s.adapter, "codex");
+  } finally {
+    close(db);
+  }
+});
+
+test("premature zero readings stay isolated within the affected group", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas();
+  const group = (id: string, usedPercent: number) => ({
+    ...sample("available"),
+    id,
+    name: id,
+    windows: [
+      {
+        minutes: 1440,
+        usedPercent,
+        resetsAt: usedPercent ? now / 1000 + 90 : undefined,
+      },
+    ],
+  });
+  q.record("client", {
+    ...sample("available"),
+    groups: [group("a", 35), group("b", 12)],
+  });
+  now++;
+  q.record("client", {
+    ...sample("available"),
+    groups: [group("b", 15), group("a", 0)],
+  });
+  assert.equal(q.current("client").state, "unknown");
+  assert(q.current("client", "a").pendingConfirmation);
+  assert.equal(q.current("client", "a").windows[0].usedPercent, 35);
+  assert.equal(q.current("client", "b").state, "available");
+  assert(!q.current("client", "b").pendingConfirmation);
+  assert.equal(q.current("client", "b").windows[0].usedPercent, 15);
+});
+
+test("a premature zero stream event does not suppress a concurrent confirming read", async (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const barrier = Promise.withResolvers<Quota>();
+  const q = new Quotas(
+    () => true,
+    clients(() => barrier.promise),
+  );
+  const trusted = {
+    ...sample("available"),
+    windows: [{ minutes: 300, usedPercent: 22, resetsAt: now / 1000 + 600 }],
+  };
+  q.record("codex", trusted);
+  now += 61000;
+  const read = demand(q);
+  now++;
+  q.observe("codex", sample("available", 0));
+  assert(q.current("codex").pendingConfirmation);
+  now++;
+  barrier.resolve(sample("available", 23));
+  await read;
+  assert.equal(q.current("codex").state, "available");
+  assert.equal(q.current("codex").windows[0].usedPercent, 23);
 });

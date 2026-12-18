@@ -164,7 +164,44 @@ under `$AEOLUS_HOME/instructions/<run-id>/` and leaves project instruction
 files unchanged. See [execution policy](../specs/06-execution-policy.md)
 for the fixed instructions and assignment validation rules.
 
+## Check project instructions
+
+Pi receives the project instructions through its working directory at startup.
+Before composing changes it can call `aeolus_instructions` with up to 32 planned
+file paths, including new files. This lists outstanding nested instructions.
+Pi can batch independent native `read` calls and must wait for their results
+before writing. Discovery and shell commands do not register reads. Native
+`write` and `edit` recheck revisions, including after context compaction.
+The same guidance applies to shell changes, but the extension cannot enforce
+it inside arbitrary shell commands.
+
+## Choose checks
+
+Architects plan verification by risk. Documentation changes can use link
+and example checks. A local fix needs focused tests and a change spanning
+components needs integration checks. Shared contracts and lifecycle
+changes may require wider coverage. Reserve full regression for final
+acceptance unless risk, project instructions or the user require it earlier.
+
+Pi receives verification guidance on assignment and revision. Review the
+tested changes, build configuration, counts and failures before repeating
+work. A successful build or a run selecting zero tests leaves a gap.
+Custom commands receive their assignment on standard input and remain
+responsible for their own checks.
+
 ## Run long jobs
+
+Aeolus resumes the architect when the executor returns. The architect
+does not need to poll. Within the task, Pi is instructed to reuse compatible
+builds and wait for foreground commands to finish. A command should return
+its exit status and a bounded summary. For background work, prefer a job
+handle or completion event. If neither exists, use one bounded script
+that checks a fresh job-specific marker and the actual result. After a
+timeout, check for surviving work before starting another build.
+
+Avoid estimating completion with fixed sleeps. Keep delays that are part
+of a test, such as a watchdog interval. This guidance does not restrict
+which shell commands the client can run.
 
 A delegated job has no elapsed time limit unless you set `timeoutMs` in
 `config.json`. That setting stops every attempt after the given number of

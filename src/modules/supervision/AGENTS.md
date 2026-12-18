@@ -18,7 +18,7 @@ records, clocks and limits.
   summarization. The dispatcher owns persistence. Workers never open the database.
 - Keep deadline rules in the pure schedule with an explicit clock. Store
   absolute times and never recompute them from boot.
-- For an architect, reconcile the current open tool before warning once.
+- For an architect, reconcile activity before warning once per open tool or quiet interval without a tool. Silence alone never proves failure.
   Keep its claim across reads and restarts. Withdraw on new evidence and
   settlement. Never invoke an inspector for the architect.
 - Claim an inspection for the exact attempt, progress sequence and check

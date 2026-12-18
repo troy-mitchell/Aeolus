@@ -130,6 +130,8 @@ is visible in both launch variants. No descriptor is inherited.
 | `tool` | Built-in tool name or `tool` for other tools. Accepted input matches `[A-Za-z0-9_.:-]` up to 64 characters |
 | `label` | Optional on starts. The daemon derives fixed labels and accepts only [recognized shell summaries](16-architect-turns.md#activity-and-time) after revalidation. |
 | `outcome` | `succeeded` or `failed` for `tool.ended` |
+| `repeatedFailure` | Optional literal `true` on a failed `tool.ended` |
+| `repeatedWrite` | Optional literal `true` on a `write` tool end |
 | `error` | `timeout`, `aborted`, `provider` or `other` for `request.failed` |
 | `session` | Native session ID for `session.started` |
 
@@ -157,6 +159,36 @@ aborted request, is not. Aeolus shows the request as recovered only after
 a later `message.completed` or `tool.ended`. Pi writes `message.completed`
 only for a turn that ends with a reply. A turn that only requests tools is
 not progress; the tool results are.
+
+### Repetition diagnostics
+
+Pi compares the working directory, tool name and serialized arguments of
+failed calls. For native edits and writes compare the last failure per tool
+and resolved path. Either identical inputs or an identical text error match.
+A successful call clears its entry. Independently, Pi tracks
+native writes of at least 8,192 UTF-8 bytes by resolved path. Each history
+holds at most 64 recent digests in memory, with up to 64 pending calls.
+Reloading the extension clears the comparisons. Only flags cross the
+activity channel. Count each flag once on a matched completion. Persisted
+counts survive daemon restart. They do not change the consecutive failure
+rule, progress clock, inspection packet or authority to retry.
+
+Older readers can ignore the optional summary fields. Older daemons reject
+unread flagged events as gaps, so finish active jobs before downgrading.
+
+### Request and tool time
+
+For attempts with request events, `activity.timing` counts requests including
+retries. From the first request through the last observed event, charge each
+interval once. Open tools take precedence and overlap counts once. Otherwise
+charge the interval after a request start to the model and the remaining
+intervals to time between operations, including retry delays. Model time
+includes transport and client overhead. A wait inside a command counts as tool
+time. These observations cannot establish reasoning time or billable usage.
+
+The optional counters resume from the saved sequence after restart. A gap
+freezes the totals as partial. Old records start counting at the next request.
+No new timer, model call or scheduling decision depends on these counters.
 
 ### Persistence
 
@@ -215,7 +247,9 @@ The [quiet-step rule](16-architect-turns.md#a-quiet-step) uses the most
 recent open operation and any later activity. Reconcile the bounded file
 at the deadline before notifying. Keep a warning marker on that operation
 even while another tool is active. Reading a notice clears it without
-resetting the marker. A new attempt starts with its own threshold.
+resetting the marker. With no open operation, reserve step zero in the
+existing review claim for silence since startup or the latest activity.
+New activity ends that interval. A new attempt starts with its own threshold.
 
 Direct architect attempts have no implicit limit either. Aeolus never
 wakes an architect to inspect itself. Their last activity remains visible

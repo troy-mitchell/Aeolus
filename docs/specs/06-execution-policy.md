@@ -72,6 +72,12 @@ fix and a passing one afterward when safe and feasible. If the earlier
 failure cannot be reproduced, explain what evidence is missing. Preserve
 assertions and expected behavior unless a reviewed requirement changes.
 
+Scope checks to the risk of the change. Include the tested revision,
+uncommitted edits, configuration, counts and gaps in the evidence. Treat
+zero selected tests as a gap. On review, reuse matching evidence and
+investigate missing coverage or conflicting results. This guidance is
+added at launch and resume outside the native compatibility fingerprint.
+
 These are instructions to the participants. The daemon can validate
 the [handoff](08-orchestration.md#serial-handoff) and record results,
 but it cannot judge test quality or authorize a change in requirements.
@@ -121,8 +127,12 @@ adapter. Expiration changes availability to unknown. Only strictly newer,
 confirmed availability clears a block. Repeated unavailable lookups back
 off from one minute to fifteen minutes. Explicit refresh remains available.
 
-Only handoff can request a read from a busy adapter with an independent
-quota channel. Share one lookup per adapter with a 16-second outer limit.
+Manual refresh, scheduled polls and handoff can query a busy adapter only
+through a declared independent channel. Polls honor reset and retry times.
+Allow up to 15 seconds for native quota reads. An empty failed read
+without account identity retains the last windows at their original age
+for display only. Do not carry them across an account change or login error.
+Availability becomes unknown and an existing block remains in force. Share one lookup per adapter with a 16-second outer limit.
 Keep partial usage by account and group on its own observation clock.
 It cannot renew availability, count as a failed read or remove a block.
 Reject superseded results. Ignore legacy partial-report failure counts
@@ -130,6 +140,16 @@ once when a busy candidate needs confirmation. A confirmed alternative
 takes precedence over waiting. Without one, unresolved preflight can
 enter a durable wait before the first attempt. This does not authorize
 replay after ambiguous delivery.
+
+Within one account and group, compare periods of the same duration.
+If nonzero usage drops to zero without a reset time before the last
+known reset, retain the previous snapshot and its age. Mark availability
+unknown and preserve blocks. Explicit denials still take precedence.
+Schedule the next eligible check in 15 seconds or at reset, whichever
+comes first. A complete consistent reading can restore availability.
+The optional `pendingConfirmation` hint shares the existing quota row.
+Older readers see unknown availability. Older writers can drop the hint
+and do not validate subsequent readings.
 
 An adapter can report independent model groups in one account sample.
 Store their blocks and retry times together in the existing quota row.
@@ -150,13 +170,17 @@ credit reset times separate from the subscription renewal clock.
 State the model restriction once in the handoff or waiting notice so
 intermediate status messages do not shift the reader selection.
 
-A synthetic rate-limit error and a structured credit denial can arrive in
-either order. Close input and drain the process. When the sole started
-command lacks a terminal receipt, only this pair with no work evidence
-or staged delegation can establish refusal. Preserve the original question
-and answer for an eligible receiver. Incomplete evidence never authorizes
-a replay. Bound an incomplete credit refusal to five seconds before
-requesting shutdown and checking for uncertain delivery.
+A top-level synthetic rate-limit error and a structured subscription
+or model credit denial can arrive in either order. Close input and drain
+the process on the matched pair. Allow five seconds before requesting
+shutdown. Forced shutdown alone cannot confirm delivery.
+
+For a sole started command missing its terminal receipt, distinguish
+refusal before any work from interruption after matched tool results.
+Keep the latter's effects and review evidence for continuation. Preserve
+the original question and answer on refusal. Outstanding tools, gaps,
+multiple commands, a staged job or surviving processes prevent inference
+of a safe handoff. A warning or an error string alone cannot authorize it.
 
 With handoff enabled, check a due Antigravity pool before an idle launch.
 Gemini and Claude/GPT use separate five-hour and weekly limits. Any zero

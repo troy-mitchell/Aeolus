@@ -41,7 +41,7 @@ async function lookupQuota(
 type Lookup = {
   task: Promise<void>;
   superseded: boolean;
-  demand: boolean;
+  allowBusy: boolean;
 };
 
 // A fresh subscription balance cannot confirm model credits.
@@ -156,7 +156,9 @@ export class Quotas {
         previous.sample.accountScope !== q.accountScope
       )
     ) {
-      const keep = previous.credits?.filter((c) => !recovered(q, c));
+      const keep = previous.credits?.filter(
+        (c) => evidence.sample.pendingConfirmation || !recovered(q, c),
+      );
       if (keep?.length) evidence.credits = keep;
       if (report && previous.sample.usageCredits && !q.usageCredits)
         evidence.sample.usageCredits = previous.sample.usageCredits;
@@ -165,7 +167,7 @@ export class Quotas {
     const lookup = this.pending.get(adapter);
     if (
       lookup &&
-      (!partial ||
+      ((!partial && !evidence.sample.pendingConfirmation) ||
         (previous && previous.sample.accountScope !== q.accountScope))
     )
       lookup.superseded = true;
@@ -238,18 +240,15 @@ export class Quotas {
     signal.throwIfAborted();
     const adapters = this.catalog.enabled(cfg);
     await Promise.all(
-      adapters.map(async ({ id: adapter, readQuota }) => {
+      adapters.map(async ({ id: adapter, readQuota, concurrentQuota }) => {
         if (only !== undefined && adapter !== only) return;
         const required = demand !== undefined && only === adapter;
-        if (
-          required
-            ? !this.due(adapter, demand.group, true)
-            : this.active(adapter)
-        )
-          return;
+        const busy = this.active(adapter);
+        if (busy && !concurrentQuota) return;
+        if (required && !this.due(adapter, demand.group, true)) return;
         const pending = this.pending.get(adapter);
         if (pending) {
-          pending.demand ||= required;
+          pending.allowBusy ||= busy;
           return pending.task;
         }
         const previous = this.values.get(adapter);
@@ -263,11 +262,11 @@ export class Quotas {
         )
           return;
         const start = Date.now();
-        // Native readers bound their own I/O and honor shutdown. Keep
-        // ordinary background refreshes suppressed if a turn starts.
+        // A new turn can supersede an idle probe. Only an independent
+        // read requested alongside active work may cross that boundary.
         const lookup: Lookup = {
           superseded: false,
-          demand: required,
+          allowBusy: busy || required,
           task: Promise.resolve(),
         };
         this.pending.set(adapter, lookup);
@@ -276,7 +275,7 @@ export class Quotas {
             if (
               signal.aborted ||
               lookup.superseded ||
-              (!lookup.demand && this.active(adapter))
+              (!lookup.allowBusy && this.active(adapter))
             )
               return;
             const current = this.values.get(adapter);
@@ -298,8 +297,11 @@ export class Quotas {
         return lookup.task;
       }),
     );
+    return this.snapshot(cfg);
+  }
+  snapshot(cfg: Config) {
     return Object.fromEntries(
-      adapters.map(({ id, quotaGroup }) => [
+      this.catalog.enabled(cfg).map(({ id, quotaGroup }) => [
         id,
         {
           ...this.current(id, quotaGroup?.(architectModel(cfg, id))),

@@ -4,7 +4,7 @@ Compile delegation.yaml into run-scoped instructions and stage a single
 assignment for the worker. The parent architect reviews the outcome.
 
 - Combine fixed guidance with validated categories and configured aliases. Capture routed models and route revision without exposing the platform policy. Preserve the explicit required-delegation override for minor work.
-- The architect must read the design and applicable project instructions and locate the owning subsystem before delegating. Check both native prompts and the MCP task description when changing these duties.
+- The architect must read the design and applicable project instructions and locate the owning subsystem before delegating. Keep optional verification guidance outside the native binding fingerprint. Check both native prompts and the MCP task description when changing these duties.
 - Keep complexity decisions in the architect's interpretation of configured scopes. Do not hardcode category names, provider preferences or keyword routing.
 - The architect specifies observable acceptance criteria and reviews whether tests catch faults. The executor implements and runs the checks. Verify the assignment, executor input and review packet separately.
 - Keep prompt policy distinct from native tool permissions. Do not edit global client files.

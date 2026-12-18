@@ -54,6 +54,23 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const system=fs.readFileSync(args[args.indexOf("--append-system-prompt-file")+1],"utf8");
  fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args,system})+"\n")
  state("started")
+ if(input==="api-throttle"){
+  log({type:"assistant",session_id,error:"rate_limit",message:{model:"<synthetic>",content:[]}})
+  log({type:"result",is_error:true,terminal_reason:"api_error",user_message_uuids:[uuid],result:"HTTP 429"})
+  return state("cancelled")
+ }
+ if(input.startsWith("window-") || (input.startsWith("Review ") && input.includes("windowReview"))){
+  const limit=()=>log({type:"rate_limit_event",session_id,rate_limit_info:{status:"rejected",rateLimitType:input==="window-week"?"seven_day":"five_hour",utilization:1,resetsAt:Math.floor(Date.now()/1000)+3600}})
+  const failure=()=>log({type:"assistant",session_id,error:"rate_limit",message:{model:"<synthetic>",content:[{type:"text",text:"Private API failure"}]}})
+  if(input!=="window-week"){
+   log({type:"assistant",message:{content:[{type:"tool_use",name:"Write",id:"prior"}]}})
+   if(input!=="window-open")log({type:"user",message:{content:[{type:"tool_result",tool_use_id:"prior"}]}})
+  }
+  if(input==="window-week")failure()
+  limit()
+  if(input!=="window-week")failure()
+  return
+ }
  if(["credit-denied","credit-reverse","credit-ambiguous","credit-only"].includes(input)){
   const denied=()=>log({type:"rate_limit_event",session_id,rate_limit_info:{status:"rejected",errorCode:"credits_required",resetsAt:Math.floor(Date.now()/1000)+3600}})
   const synthetic=()=>log({type:"assistant",session_id,error:"rate_limit",message:{model:"<synthetic>",content:[{type:"text",text:"Private API failure"}]}})
@@ -78,7 +95,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask
  if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement"}
- if(["develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input}
+ if(["windowReview","develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input}
  if(input==="wait8h")requestTask={category:"code",task:input,checkAfter:"8h"}
  if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-resume"')&&input.includes('"resumable":true'))requestTask={category:"code",task:"finish the remaining work",resume:true}

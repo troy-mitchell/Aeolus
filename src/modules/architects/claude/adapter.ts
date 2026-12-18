@@ -121,7 +121,7 @@ export const claude: ArchitectAdapter = {
         if (control.read(e)) return;
         if (e.type === "rate_limit_event") {
           const quota = claudeQuota(e.rate_limit_info, spec.model);
-          refusal = quota.creditLimit ? quota : undefined;
+          refusal = quota.state === "exhausted" ? quota : undefined;
           if (refusal && syntheticLimit) return denied();
           return {
             type: "quota",
@@ -148,6 +148,14 @@ export const claude: ArchitectAdapter = {
           syntheticLimit = true;
           if (refusal) return denied();
           return;
+        }
+        // Never pair a stale refusal with an error after new model work.
+        if (
+          !e.parent_tool_use_id &&
+          (e.type === "assistant" || e.type === "user")
+        ) {
+          syntheticLimit = false;
+          refusal = undefined;
         }
         if (!e.parent_tool_use_id && Array.isArray(e.message?.content)) {
           for (const part of e.message.content) {

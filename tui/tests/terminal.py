@@ -353,7 +353,7 @@ dest.write_bytes(sys.stdin.buffer.read())
             usage = expect("Architects", "84%", "Executor accounts", "Subscriptions only",
                            "Subscription #24", "9.75 CNY", "3/5 CNY", "expires in", "Unlimited",
                            "7 used", "display only", "300/300 CNY", "0/3000 CNY", "51.25 USD",
-                           "Budget daily", "51.25/100 USD", "51.2%", "j/k scroll")
+                           "Budget daily", "51.25/100 USD", "51.2%", "j/k select")
             accounts = usage.split(b"Executor accounts", 1)[1]
             assert b"Subscription #28" not in accounts
             assert not re.search(rb"(plans|sample)\s+current\b", accounts)
@@ -369,8 +369,10 @@ dest.write_bytes(sys.stdin.buffer.read())
             time.sleep(0.2)
             send(" u")
             expect("84%")
-            send("r")
-            expect("37", "7.25")
+            send("jr")  # Select Codex. The executor account stays cached.
+            expect("37")
+            send("R")
+            expect("7.25")
             termios.tcsetwinsize(master, (28, 80))
             send("\x1b")
             time.sleep(0.2)

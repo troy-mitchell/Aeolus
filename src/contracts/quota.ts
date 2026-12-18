@@ -14,6 +14,8 @@ type Window = {
   minutes?: number;
 };
 type Capacity = {
+  // Display the last observation while a contradictory read awaits verification.
+  pendingConfirmation?: true;
   state: "available" | "exhausted" | "unknown";
   checkedAt: number;
   windows: Window[];
@@ -52,6 +54,7 @@ export function forGroup(q: Quota, id?: string): Quota {
   const group = q.groups?.find((g) => g.id === id);
   return {
     ...q,
+    pendingConfirmation: group?.pendingConfirmation,
     checkedAt: group?.checkedAt ?? q.checkedAt,
     state: group?.state ?? "unknown",
     windows: group?.windows ?? [],

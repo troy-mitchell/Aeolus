@@ -37,7 +37,7 @@ jumps and foreground changes in the [reader tests](../../tui/src/tests.rs).
 | Large reports are replayed on every inference | Keep full reports available to readers. Inspect bounded model input for both routing and compression. | [Concurrent reports](../../tests/stage-daemon.test.ts) |
 | A challenge to a completed result repeats the report | Check status twice with a long report and no conclusion. Verify the correction reaches the same subject once, with only the current input. | [Console routing](../../tests/stage-daemon.test.ts) and [opt-in follow-ups](../PROBES.md#live-fast-model-routing) |
 | Temporary client state contaminates another request or a personal profile | Run overlapping clients on the shared path. Inspect isolation and cleanup separately from durable history. | [Native sandbox](../../tests/native-console.test.ts) |
-| A model credit refusal hides available subscription quota or hangs a turn | Test both event orders, absent results, prior tools, restart, a second model and positive credit recovery. Count answers in the receiver. | [Handoff](../../tests/handoff.test.ts), [quota](../../tests/quota.test.ts) and [PTY](../../tui/tests/terminal.py) |
+| A subscription or model credit refusal hangs a turn or loses a review | Test both event orders, absent results, settled and outstanding tools, interrupted reviews, restart, a second model and positive credit recovery. Count answers in the receiver. | [Handoff](../../tests/handoff.test.ts), [quota](../../tests/quota.test.ts) and [PTY](../../tui/tests/terminal.py) |
 | A model change blocks the wrong pool or mixes two clients | Use opposite states for Gemini and Claude/GPT. Restore a parked binding and inspect the separate Claude Code card. | [Grouped quota](../../tests/agy-quota.test.ts) and [PTY](../../tui/tests/terminal.py) |
 | A steer confirms an old answer | Deliver ACP responses in reverse order and drop the last chunk. Check that earlier text cannot answer a correction. | [ACP](../../tests/agy.test.ts) |
 | Viewing usage starts a personal hook | Install a synthetic startup marker, request idle quota first and verify that only project turns load project resources. | [Quota](../../tests/quota.test.ts), [Antigravity](../../tests/agy-quota.test.ts) and [profile probes](../PROBES.md#project-profiles) |
@@ -68,7 +68,7 @@ restarts. Check [structured evidence](../../tests/architect-turns.test.ts),
 [reader selection](../../tui/src/tests.rs) and the
 [built terminal](../../tui/tests/terminal.py).
 
-A tool result can be past the ordinary read budget at the exact warning
+Check silence at startup and after all tools finish. A tool result can be past the ordinary read budget at the exact warning
 deadline. Drain bounded evidence before notifying. Verify the absence of
 a stale notice and repeated claims with the
 [quiet-step tests](../../tests/architect-stall.test.ts).
@@ -117,7 +117,7 @@ and the [terminal script](../../tui/tests/terminal.py).
 | Restart loses the in-memory record of a running health check | Keep the previous deadline for the entire platform. A second unhealthy model must wait for the outstanding check to expire. | [Recovery checks](../../tests/executor-probes.test.ts) |
 | A Pi task misses nested rules or loses its session after sharing tools | Write before and after a nested read, change the rule and resume the same private session. Verify the original MCP file. | [Pi profiles](../../tests/pi-profiles.test.ts) and [delegation probes](../PROBES.md#native-mcp-delegation) |
 | Rotation drops constraints or default changes rebind a subject | Retain subject and project identity. Defer busy rotation and preserve constraints in the checkpoint. | [Core](../../tests/core.test.ts) and [daemon](../../tests/daemon.test.ts) |
-| Opening usage repeatedly triggers probes or old responses overwrite fresh evidence | Reuse fresh observations, share pending reads, skip active adapters and expire windows. | [Quota](../../tests/quota.test.ts) |
+| Opening usage repeatedly triggers probes or old responses overwrite fresh evidence | Reuse fresh observations, share pending reads, require independent readers for active adapters and expire windows. | [Quota](../../tests/quota.test.ts) |
 | Returning to an earlier architect loses a review | Keep a cursor per generation. Check the second return in both directions, late results and a single job launch. | [Continuity](../../tests/continuity.test.ts) and [priority](../../tests/priority.test.ts) |
 | A reset, late probe or workspace edit restarts stale work | Verify cancellation, availability and the workspace before launch. | [Quota waits](../../tests/quota-wait.test.ts) |
 | Temporary failure triggers a transfer loop | Require new availability after each exhaustion and keep transfers at safe boundaries. | [Handoff](../../tests/handoff.test.ts) |

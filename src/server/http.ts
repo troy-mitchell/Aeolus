@@ -22,16 +22,33 @@ export function api(d: Dispatcher) {
         const accounts = d.routing?.accounts;
         const quotaEnabled =
           !!d.quotas || !!accounts?.enabled || !!d.routing?.hasPlatforms;
-        if (url === "/v1/quota" || url === "/v1/quota?poll=1") {
+        if (url === "/v1/quota" || url.startsWith("/v1/quota?")) {
           if (!quotaEnabled)
             return json({ error: "Quota module disabled" }, 503);
-          const automatic = url.endsWith("?poll=1");
-          const [architects] = await Promise.all([
-            d.quotas?.refresh(d.cfg, undefined, automatic),
-            automatic ? undefined : accounts?.all(),
-          ]);
+          const target =
+            /^\/v1\/quota\?(architect|account)=([a-zA-Z0-9_-]+)$/.exec(url);
+          if (url === "/v1/quota" || url === "/v1/quota?poll=1") {
+            const automatic = url.endsWith("?poll=1");
+            await Promise.all([
+              d.quotas?.refresh(d.cfg, undefined, automatic),
+              automatic ? undefined : accounts?.all(),
+            ]);
+          } else if (
+            target?.[1] === "architect" &&
+            d.quotas &&
+            d.architects.includes(target[2])
+          ) {
+            await d.quotas.refresh(d.cfg, target[2]);
+          } else if (target?.[1] === "account" && accounts?.view(target[2])) {
+            await accounts.refresh(target[2]);
+          } else if (
+            url !== "/v1/quota?platforms=1" ||
+            !d.routing?.hasPlatforms
+          ) {
+            return json({ error: "Invalid usage target" }, 400);
+          }
           return json({
-            ...architects,
+            ...d.quotas?.snapshot(d.cfg),
             executorPlatforms: d.routing?.hasPlatforms
               ? d.routing.platforms()
               : undefined,

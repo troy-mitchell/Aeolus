@@ -204,7 +204,7 @@ See [recovery](maintenance.md#session-removal) for details.
 | `Space e` | Toggle the subject tree. On wide screens, use Ctrl+H to focus it. |
 | `Space f` | Toggle activity. Use Ctrl+L to focus the right panel. |
 | `Space n` | Open Needs you, Unread and Running. |
-| `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Scroll with `j/k` and refresh with `r`. |
+| `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Select a frame with `j/k`, page through long frames with `PageUp/PageDown`, refresh the selection with `r` or all sources with `R`. |
 | `j` / `k`, then Enter | Select an item and open its preview. |
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
 | `H` / `L` | Move between pinned tabs and the main console. |
@@ -416,6 +416,21 @@ Use `Space f` to inspect recent tools and their outcomes. Open the subject
 reader and press Enter for longer history. A missing result leaves a gap.
 Each new reply keeps the client that wrote it, including in the console.
 
+For a delegated job with request events, `Requests` includes retries.
+The model clock includes network time. The tool clock counts overlapping
+calls once, including waits inside commands. `between` measures intervals
+outside both, such as retry delays. Totals run from the first observed
+request through the latest event. A live step has its own clock.
+A gap freezes the totals and marks them partial.
+
+Pi also reports two counts in job details. **Repeated failures** counts
+another failure with identical tool inputs, even after an intervening read.
+For writes and edits, the same error on the same file also counts if the
+generated content changes. A successful call clears the corresponding match. **Large rewrites** counts
+additional native write attempts of at least 8 KiB to the same target.
+Blocked writes count because the model already generated the content.
+A rewrite can be intentional. Neither signal stops or replays work.
+
 ## Read project history
 
 A turn includes your request, follow-ups, replies and any delegated
@@ -456,9 +471,9 @@ The tool timer measures time since that operation started. A quiet tool
 may still be working.
 
 After [ten minutes by default](configuration.md#configure-the-architect)
-without new activity in an open architect step, `Space n` shows a review
-with its tool, quiet interval and any safe command summary. Open the
+without new activity during an architect turn, `Space n` shows a review
+with the quiet interval, any open tool and its safe command summary. Open the
 subject to inspect the step. Marking the review read keeps the project
 running and suppresses repeats for this step. New activity, cancellation
-or the end of the turn clears the review. A model thinking between tools
-does not trigger this warning.
+or the end of the turn clears the review. A review without an open tool can also
+mean the model is still thinking. It does not stop or retry the turn.

@@ -22,14 +22,16 @@ export function quietStep(
   now: number,
 ) {
   const step = activity?.open.at(-1);
-  if (!activity || !step?.seq || activity.overflow) return;
+  if (!activity || activity.overflow || (step && !step.seq)) return;
+  // Zero is reserved for a quiet turn between tools, including startup.
+  if (!step && (activity.gap || !activityAt)) return;
   const since = Math.max(
-    step.at,
+    step?.at ?? 0,
     activity.lastActivityAt ?? 0,
     activityAt ?? 0,
   );
   if (now < since + idleMs) return;
-  return { step, since, seq: step.seq };
+  return { step, since, seq: step?.seq ?? 0 };
 }
 
 export type Supervision = {

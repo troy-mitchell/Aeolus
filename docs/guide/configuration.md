@@ -22,7 +22,7 @@ Sign in to the selected CLI and restart the daemon if it is running.
 The optional `architect.model` sets the model for the default architect.
 Use [per-architect models](#per-architect-models) to pin other clients.
 
-An open architect tool with no activity for ten minutes raises one
+An architect turn with no observed activity for ten minutes raises one
 [inbox review](terminal.md#diagnose-a-delay). Set `architect.idleTimeout`
 in `config.json` to change the interval for new attempts.
 
@@ -403,6 +403,6 @@ check quota. Disabling automatic handoff or the quota module leaves existing
 waits paused until you enable them again or cancel the run.
 
 The status is `waiting_quota`. You can use `./bin/aeolus quota` to refresh
-idle clients or `./bin/aeolus cancel "$RUN_ID"` to stop waiting. If the
+eligible clients, including busy clients with independent queries, or `./bin/aeolus cancel "$RUN_ID"` to stop waiting. If the
 [workspace check](../specs/09-workspaces.md#resuming-after-a-quota-wait)
 fails, review the project and answer the new question before work continues.

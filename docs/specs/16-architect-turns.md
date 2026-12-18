@@ -31,12 +31,15 @@ short run ID on cards. Keep executor alias, platform and model separate.
 ## A quiet step
 
 `architect.idleTimeout` in `config.json` sets the quiet interval for an
-open step. The default is `10m`. Use the same duration syntax and range as
+architect turn, including startup and pauses between tools. The default is `10m`. Use the same duration syntax and range as
 [executor inactivity](15-execution-supervision.md#settings), from `10s`
 through `7d`. Leave explicit hard limits unchanged.
 
 At the deadline reconcile the attempt before publishing one inbox review
-per step. Show the tool, quiet interval and safe summary when available.
+per step or uninterrupted period of silence. Show the tool, quiet interval
+and safe summary when available. With no open tool, report the absence
+of observable activity. Silence alone cannot distinguish reasoning from
+a stalled client. Do not infer an idle model from incomplete activity.
 Retire the review on progress, completion, cancellation or replacement.
 When several tools overlap, track the latest open step. A new observation
 retires the notice and restarts the quiet interval. Keep each step's

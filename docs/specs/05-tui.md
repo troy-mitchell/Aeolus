@@ -22,7 +22,7 @@ waits for a valid action or Esc. Unrelated keys leave it open.
 | `Space e` | Toggle the subject tree with pending counts on the left |
 | `Space f` | Toggle activity on the right |
 | `Space n` | Open individual [inbox items](12-session-management.md) |
-| `Space u` (usage available) | Open [Usage](../guide/cli.md#inspect-architect-quota). Scroll through accounts with `j/k` and press `r` to refresh. |
+| `Space u` (usage available) | Open [Usage](../guide/cli.md#inspect-architect-quota). Select a frame with `j/k`. Press `r` for the selected source or `R` for all. |
 | `Space h` | Show help |
 | Enter on a subject | Open a preview |
 | `p` in a preview | Pin the subject |
@@ -87,6 +87,15 @@ while scrolling and repeat the header when a detail row still fits.
 Show the age of the last successful check on each account. Omit a normal
 status label and hide unlimited counters without recorded use. Round
 amounts only for display and distinguish small positive balances from zero.
+
+Keep selection by adapter and group or by account ID across refreshes.
+Give only the selected frame the console and input panel focus border.
+Highlight its title and dim the outer border while cards are present.
+Reveal the selected frame and the next title when space permits. Page through
+oversized frames without skipping rows. Capture manual refresh targets at
+keypress, coalesce duplicate requests and let a full refresh replace queued
+targets. Allow 20 seconds for polls and architect queries and 65 seconds
+for full and account queries. Keep the snapshot visible on failure.
 
 Count running children by their admitted platform from the live run
 snapshot. Suppress activity while offline. Combine idle, healthy platforms

@@ -150,14 +150,11 @@ fn main() -> std::io::Result<()> {
                 });
             }
             if app.poll_quota(std::time::Instant::now()) {
-                let path = if std::mem::take(&mut app.quota_manual) {
-                    "quota"
-                } else {
-                    "quota?poll=1"
-                };
+                let path = app.quota_path().to_owned();
+                redraw |= app.overlay == "Architect quota";
                 let sender = quota_tx.clone();
                 std::thread::spawn(move || {
-                    let _ = sender.send(daemon::call(path, None));
+                    let _ = sender.send(daemon::call(&path, None));
                 });
             }
             if let Ok(result) = quota_rx.try_recv() {

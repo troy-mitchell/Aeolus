@@ -11,9 +11,12 @@ use ratatui::{
     widgets::{Block, Clear, Paragraph, Wrap},
 };
 fn panel(label: &str, active: bool) -> Block<'static> {
+    panel_frame(active).title(format!(" {label} "))
+}
+
+fn panel_frame(active: bool) -> Block<'static> {
     Block::bordered()
         .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(format!(" {label} "))
         .border_style(Style::default().fg(if active { ACCENT } else { MUTED }))
 }
 
@@ -408,7 +411,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 "Reader   v/V select   y copy   yy line   yi( inside parentheses".into(),
                 "R rotate   X cancel   q quit".into(),
                 if app.quota_enabled() {
-                    "Space b d close pinned tab   Space u usage (j/k scroll, r refresh)"
+                    "Space b d close pinned tab   Space u usage (j/k select, r selected, R all)"
                 } else {
                     "Space b d close pinned tab"
                 }

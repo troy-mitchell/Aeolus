@@ -1263,3 +1263,28 @@ test("a rejected Codex correction retains the thread and interrupted receipt", (
   );
   assert(!events.some((e) => e.state === "completed"));
 });
+
+test("Claude correlates cancellation with a failed API result only for the started command", (t) => {
+  const { s, feed, lifecycle, events } = claudeControl(t);
+  lifecycle("started");
+  const error = {
+    type: "result",
+    is_error: true,
+    terminal_reason: "api_error",
+    user_message_uuids: [s.commandId],
+  };
+  feed({ ...error, session_id: "foreign" });
+  feed({ ...error, user_message_uuids: ["other"] });
+  lifecycle("cancelled");
+  const interruptions = () => events.filter((e) => e.state === "interrupted");
+  assert.deepEqual(interruptions(), []);
+  feed(error);
+  lifecycle("cancelled", "other");
+  assert.deepEqual(interruptions(), []);
+  lifecycle("cancelled");
+  lifecycle("cancelled");
+  assert.deepEqual(
+    interruptions().map((e) => e.id),
+    [s.commandId],
+  );
+});

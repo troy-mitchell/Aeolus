@@ -255,7 +255,7 @@ test("Claude quota disables personal hooks and tools and ignores unrelated frame
   }
 });
 
-test("only idle adapters are probed and simultaneous clients share the automatic cache", async (t) => {
+test("independent reads refresh busy clients and automatic polls reuse the cache", async (t) => {
   const { follow, api, dir, close, cwd, until } = await setup();
   t.after(close);
   const codex = readFileSync("tests/fixtures/codex.cjs", "utf8")
@@ -276,21 +276,35 @@ test("only idle adapters are probed and simultaneous clients share the automatic
   assert.equal(first.claude.windows[1].usedPercent, 52);
   await api("quota?poll=1");
   assert.equal(count(), 1);
+  const only = await api("quota?architect=claude");
+  assert.deepEqual(only.codex, first.codex);
+  for (const query of [
+    "architect=missing",
+    "architect=codex&account=missing",
+    "account=absent",
+    "poll=1&architect=codex",
+  ])
+    await assert.rejects(api("quota?" + query), /Invalid usage target/);
+  assert.equal(count(), 1);
   const run = await follow("slow", "codex");
   await until((s) => s.runs[0]?.progress === "commandExecution");
-  const update = await api("quota");
+  assert.equal((await api("quota?poll=1")).codex.windows[0].usedPercent, 39);
   assert.equal(count(), 1);
-  assert.equal(update.codex.windows[0].usedPercent, 39);
+  const update = await api("quota");
+  assert.equal(count(), 2);
+  assert.equal(update.codex.windows[0].usedPercent, 16);
   assert.equal(update.claude.state, "available");
   await api("runs/" + run.runId + "/cancel", {});
   await until((s) => s.runs[0]?.status === "cancelled");
   await api("quota");
-  assert.equal(count(), 2);
-  const other = await follow("block", "claude");
-  await until((s) => s.runs[1]?.status === "running");
-  writeFileSync(dir + "/claude", "#!/usr/bin/env node\nprocess.exit(1)");
-  assert.equal((await api("quota")).claude.state, "available");
   assert.equal(count(), 3);
+  const other = await follow("block", "claude");
+  await until((s) => s.runs[1]?.progress === "read");
+  writeFileSync(dir + "/claude", "#!/usr/bin/env node\nprocess.exit(1)");
+  const failed = (await api("quota")).claude;
+  assert.equal(failed.state, "unknown");
+  assert.equal(failed.windows[1].usedPercent, 52);
+  assert.equal(count(), 4);
   await api("runs/" + other.runId + "/cancel", {});
 });
 
@@ -353,6 +367,11 @@ test("quota discovery follows the configured order and never starts a disabled a
     code: "ENOENT",
   });
   const cache = new Quotas(() => true);
+  const originalPath = process.env.PATH;
+  process.env.PATH = dir;
+  t.after(() => {
+    process.env.PATH = originalPath;
+  });
   const cfg = {
     architect: { adapter: "codex", enabled: ["codex", "claude"] },
     executors: {},
@@ -470,25 +489,19 @@ for (const fresh of [true, false])
       const initial = await until(
         (s) => s.runs[0]?.progress === "commandExecution",
       );
-      const snap = await api("quota");
-      assert.equal(snap.claude.state, "exhausted");
-      assert.equal(snap.codex.windows[0].usedPercent, 37);
-      assert.equal(snap.codex.state, fresh ? "available" : "unknown");
-      assert.equal(requests(), fresh ? 1 : 0);
+      const panel = api("quota?poll=1");
+      if (!fresh) await until(() => requests() === 1);
+      else assert.equal((await panel).codex.windows[0].usedPercent, 37);
+      assert.equal(requests(), 1);
       const paths = ["next", "parallel"].map((name) => dir + "/" + name);
       for (const path of paths) mkdirSync(path);
       const tasks = await Promise.all(
         paths.map((path) => follow("check", "claude", path)),
       );
       if (!fresh) {
-        const blocked = await until(
-          (s) =>
-            requests() > 0 || s.runs.some((r: any) => r.status === "failed"),
-        );
-        assert.equal(requests(), 1, blocked.runs.at(-1)?.result);
-        assert.equal((await api("quota?poll=1")).codex.state, "unknown");
         writeFileSync(state + "release", "");
       }
+      assert.equal((await panel).claude.state, "exhausted");
       const final = await until((s) =>
         s.runs.slice(1).every((r: any) => r.status === "completed"),
       );

@@ -71,6 +71,11 @@ test edits, and report failures, skips and missing evidence. For a
 regression, show the failure before the fix when safe. Preserve other
 work in the checkout. See [assignment responsibilities](06-execution-policy.md#assignment-responsibilities).
 
+The parent ends its turn after staging. The daemon queues review when
+the child settles. Inside the job, Pi receives [command waiting guidance](../guide/delegation.md#run-long-jobs)
+on launch and revision. Native tools own command completion. Aeolus
+does not monitor arbitrary remote processes or rewrite shell commands.
+
 Pi disables ambient resource discovery, prompt templates and automatic
 project approval. It passes project instructions and extension entry
 points explicitly, from the workspace root through the working directory.

@@ -741,3 +741,122 @@ test("model wait is scoped to one observed request and cannot extend the progres
   send({ kind: "overflow" });
   assert.equal(summary(a).requestStartedAt, undefined);
 });
+
+test("request timing charges parallel tools once, resumes and freezes at a gap", () => {
+  let a = emptyActivity();
+  next = 0;
+  const send = (e: Partial<ActivityRecord> & Pick<ActivityRecord, "kind">) =>
+    apply(a, rec(e), t0, t0 + 30000);
+  send({ kind: "session.started" });
+  assert.equal(summary(a).timing, undefined);
+  send({ kind: "request.started" });
+  send({ kind: "request.failed", error: "timeout" });
+  send({ kind: "retry.scheduled" });
+  send({ kind: "request.started" });
+  send({ kind: "tool.started", operation: "a", tool: "read" });
+  send({ kind: "tool.started", operation: "b", tool: "read" });
+  a = JSON.parse(JSON.stringify(a));
+  send({ kind: "tool.ended", operation: "a", tool: "read", outcome: "failed" });
+  send({
+    kind: "tool.ended",
+    operation: "b",
+    tool: "read",
+    outcome: "succeeded",
+  });
+  send({ kind: "request.started" });
+  send({ kind: "message.completed" });
+  const expected = {
+    requests: 3,
+    modelMs: 3000,
+    toolMs: 3000,
+    betweenMs: 3000,
+  };
+  assert.deepEqual(summary(a).timing, expected);
+  send({ kind: "request.started", at: t0 });
+  assert.deepEqual(summary(a).timing, { ...expected, requests: 4 });
+  next++;
+  send({ kind: "request.started" });
+  assert(a.gap);
+  assert.deepEqual(summary(a).timing, { ...expected, requests: 4 });
+});
+
+test("Pi detects repeated failed inputs and large writes without storing arguments or hashes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-activity-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "test.activity");
+  const handlers = new Map<string, (event: any, ctx: any) => unknown>();
+  extension({
+    registerFlag() {},
+    getFlag: (name) => (name === "aeolus-activity" ? file : undefined),
+    on: (name, f) => void handlers.set(name, f),
+  });
+  let id = 0;
+  const fire = (name: string, event: object) =>
+    handlers.get(name)!(event, { cwd: dir });
+  function call(
+    toolName: string,
+    args: object,
+    isError: boolean,
+    reason?: string,
+  ) {
+    const info = { toolCallId: "t" + ++id, toolName };
+    fire("tool_execution_start", { ...info, args });
+    fire("tool_execution_end", {
+      ...info,
+      isError,
+      result: reason
+        ? { content: [{ type: "text", text: reason }] }
+        : undefined,
+    });
+  }
+  const first = { path: "private.txt", content: "x".repeat(8192) };
+  call("write", first, true, "private rule");
+  call("read", { path: "AGENTS.md" }, false);
+  call(
+    "write",
+    { ...first, content: first.content + "!" },
+    true,
+    "private rule",
+  );
+  call("write", { path: "unrelated", content: "a" }, true, "private rule");
+  call("write", { path: "unrelated", content: "b" }, true, "private error");
+  call("write", { path: "unrelated", content: "c" }, false);
+  call("write", { path: "unrelated", content: "d" }, true, "private error");
+  call("write", { path: "other.txt", content: first.content }, false);
+  call("write", { path: "./private.txt", content: "y".repeat(8200) }, false);
+  call("write", { path: first.path, content: "z".repeat(8191) }, false);
+  call("bash", { command: "private-a" }, true);
+  call("bash", { command: "private-b" }, true);
+  call("bash", { command: "private-a" }, true);
+  call("bash", { command: "private-a" }, false);
+  call("bash", { command: "private-a" }, true);
+  fire("session_shutdown", {});
+  const raw = readFileSync(file, "utf8");
+  assert.doesNotMatch(raw, /private|AGENTS|other.txt|xxxx|[a-f0-9]{64}/);
+  const a = ingest(file, undefined, 0, Date.now()).activity;
+  assert(!a.gap);
+  assert.equal(summary(a).repeatedFailures, 2);
+  assert.equal(summary(a).repeatedWrites, 2);
+  assert.equal(a.completed + a.failed, id);
+  const stored = JSON.parse(JSON.stringify(a));
+  assert.equal(
+    ingest(file, stored, 0, Date.now()).activity.repeatedFailures,
+    2,
+  );
+  const end = {
+    v: 1,
+    at: 1,
+    seq: 1,
+    kind: "tool.ended",
+    operation: "a",
+    tool: "bash",
+    outcome: "succeeded",
+  };
+  for (const extra of [
+    { repeatedFailure: true },
+    { repeatedWrite: true },
+    { repeatedFailure: "true", outcome: "failed" },
+    { repeatedWrite: 1, tool: "write" },
+  ])
+    assert(!parseActivity(JSON.stringify({ ...end, ...extra })));
+});

@@ -884,6 +884,38 @@ pub(crate) fn activity_detail_lines(
     max_items: usize,
     indent: &str,
 ) {
+    let timing = &r["activity"]["timing"];
+    if let Some(count) = timing["requests"].as_u64() {
+        let duration = |key: &str| span_precise(timing[key].as_u64().unwrap_or(0));
+        let partial = if r["activity"]["gap"] == true {
+            " (partial)"
+        } else {
+            ""
+        };
+        lines.push(Line::from(
+            format!(
+                "{indent}Requests {count} · model {}{partial}",
+                duration("modelMs")
+            )
+            .fg(MUTED),
+        ));
+        lines.push(Line::from(
+            format!(
+                "{indent}Tools {} · between {}",
+                duration("toolMs"),
+                duration("betweenMs")
+            )
+            .fg(MUTED),
+        ));
+    }
+    for (key, label) in [
+        ("repeatedFailures", "Repeated failures"),
+        ("repeatedWrites", "Large rewrites"),
+    ] {
+        if let Some(count) = r["activity"][key].as_u64().filter(|n| *n > 0) {
+            lines.push(Line::from(format!("{indent}{label} {count}").fg(WARN)));
+        }
+    }
     if let Some(last) = r["supervision"]["last"].as_object()
         && let Some(decision) = last.get("decision").and_then(Value::as_str)
     {

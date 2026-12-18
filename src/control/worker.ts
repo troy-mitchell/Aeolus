@@ -77,6 +77,11 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     output = "";
   let lastOutput = 0;
   let evidenceBytes = 0;
+  // A missing result can still follow completed work. Only matched tool
+  // receipts are evidence that the sole command ran and stopped cleanly.
+  const openTools = new Set<string>();
+  let incomplete = false,
+    settledTool = false;
   let outcome: Outcome | undefined;
   let conflict = false;
   let limitRejected = false;
@@ -208,12 +213,25 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       return;
     }
     if (event.type === "observation") {
+      const { kind, operation, outcome } = event.event;
+      if (kind === "gap") incomplete = true;
+      if (kind === "tool") {
+        if (!operation || openTools.size >= 1024) incomplete = true;
+        else if (outcome === "started") openTools.add(operation);
+        else if (
+          !openTools.delete(operation) ||
+          !["succeeded", "failed"].includes(outcome ?? "")
+        )
+          incomplete = true;
+        else settledTool = true;
+      }
       const frame = { ...event.event, text: excerpt(event.event.text) };
       const line = JSON.stringify(frame) + "\n";
       evidenceBytes += Buffer.byteLength(line);
       try {
         appendFileSync(base + ".work", line, { mode: 0o600, flush: true });
       } catch {
+        incomplete = true;
         // Preserve the child and its receipts. The length in the final
         // outcome makes a failed append visible during reconciliation.
       }
@@ -222,14 +240,14 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (event.type === "quota") {
       limitRejected = event.rejected === true;
       creditDenied = limitRejected && !!event.quota.creditLimit;
-      terminalRefusal = creditDenied && !!event.terminalRefusal;
+      terminalRefusal = limitRejected && !!event.terminalRefusal;
       clearTimeout(refusalDeadline);
-      if (creditDenied && !stopped) {
+      if ((creditDenied || terminalRefusal) && !stopped) {
         // Bound a missing terminal receipt. A deadline can end a stuck
         // stream but cannot prove rejection or authorize replay.
         if (terminalRefusal) closeInput();
         refusalDeadline = setTimeout(
-          () => stop("Model requires usage credits. Verify delivery."),
+          () => stop("Quota refusal did not settle. Verify delivery."),
           5000,
         );
       }
@@ -332,23 +350,26 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   const alive = groupAlive();
   invocation.dispose?.();
   if (spec.executor && output.trim()) outcome = { result: output.trim() };
-  // Only the sole started request with a structured refusal and no
-  // earlier work can be returned undelivered. Never invent completion.
+  // A matched terminal denial proves rejection before work, or an
+  // interruption after settled tools. Never replay ambiguous writes.
   if (
     terminalRefusal &&
     !stopped &&
     !alive &&
-    !evidenceBytes &&
+    !incomplete &&
+    !openTools.size &&
     !existsSync(base + ".delegate") &&
     sent.size === 1 &&
     receipts[spec.commandId] === "started" &&
-    (!outcome || (outcome.error && !outcome.unconfirmed))
+    (!outcome || (outcome.error && !outcome.unconfirmed)) &&
+    (!evidenceBytes || settledTool)
   ) {
-    receipts[spec.commandId] = "rejected";
+    receipts[spec.commandId] = settledTool ? "interrupted" : "rejected";
     outcome = {
       result: "",
-      error:
-        "Model requires usage credits. Switch models or check the credit balance.",
+      error: creditDenied
+        ? "Model requires usage credits. Switch models or check the credit balance."
+        : "Subscription quota exhausted. Verify prior effects.",
     };
   }
   if (!pid && !spec.executor) {
