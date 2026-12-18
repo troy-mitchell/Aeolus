@@ -191,17 +191,25 @@ export function daemonServices(cfg: Config): Service[] {
           unlinkSync(socket);
         const server = api(dispatcher);
         dispatcher.tick();
-        server.listen(socket);
+        let web: { close(): void } | undefined;
         try {
+          if (cfg.web?.enabled)
+            web = await (
+              await import("../server/web.ts")
+            ).startWeb(dispatcher, cfg.web.listen);
+          server.listen(socket);
           await once(server, "listening");
           chmodSync(socket, 0o600);
         } catch (error) {
+          web?.close();
           server.close();
+          server.closeAllConnections();
           throw error;
         }
         const timer = setInterval(() => dispatcher.tick(), 180);
         return {
           close() {
+            web?.close();
             clearInterval(timer);
             dispatcher.supervisor.dispose();
             server.close();

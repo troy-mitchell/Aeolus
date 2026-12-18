@@ -1,0 +1,178 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { timingSafeEqual, randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync, lstatSync } from "node:fs";
+import { join } from "node:path";
+import { WebSocketServer, type WebSocket } from "ws";
+import { home } from "../core/config.ts";
+import { sourceRoot } from "../core/version.ts";
+import type { Dispatcher } from "../control/dispatcher.ts";
+import { application } from "./http.ts";
+import { browserState } from "./browser-state.ts";
+
+function secret() {
+  const path = join(home, "web.token");
+  try {
+    writeFileSync(path, randomBytes(32).toString("hex") + "\n", {
+      mode: 0o600,
+      flag: "wx",
+    });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
+  const stat = lstatSync(path);
+  if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+    throw Error("Protect web.token with mode 0600");
+  const value = readFileSync(path, "utf8").trim();
+  if (!/^[a-f0-9]{64}$/.test(value)) throw Error("Invalid web.token");
+  return (token: string) =>
+    /^[a-f0-9]{64}$/.test(token) &&
+    timingSafeEqual(Buffer.from(token), Buffer.from(value));
+}
+export async function startWeb(d: Dispatcher, listen: string) {
+  const [host, port] = listen.split(":"),
+    origin = "http://" + listen;
+  const authorized = secret(),
+    dispatch = application(d),
+    state = browserState(d);
+  const assets = new Map<string, [string, Buffer]>();
+  function asset(path: string, type: string, source: string) {
+    assets.set(path, [
+      type + "; charset=utf-8",
+      readFileSync(join(sourceRoot, source)),
+    ]);
+  }
+  asset("/license", "text/plain", "LICENSE");
+  asset("/zh-CN.json", "application/json", "ui/zh-CN.json");
+  assets.set("/marked.js", [
+    "text/javascript; charset=utf-8",
+    readFileSync(new URL(import.meta.resolve("marked"))),
+  ]);
+  for (const file of ["index.html", "style.css", "app.js", "model.js"]) {
+    asset(
+      file === "index.html" ? "/" : "/" + file,
+      file.endsWith(".html")
+        ? "text/html"
+        : file.endsWith(".css")
+          ? "text/css"
+          : "text/javascript",
+      "web/" + file,
+    );
+  }
+  const server = createServer((req, res) => {
+    const path = req.url ?? "";
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; connect-src 'self' ws://" +
+        listen +
+        "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    );
+    function reject(code: number) {
+      res.writeHead(code);
+      res.end();
+    }
+    if (
+      req.headers.host !== listen ||
+      (req.headers.origin !== undefined && req.headers.origin !== origin)
+    )
+      return reject(403);
+    const file = assets.get(path);
+    if (file && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": file[0] });
+      res.end(file[1]);
+      return;
+    }
+    if (!path.startsWith("/v1/")) return reject(404);
+    const bearer = req.headers.authorization ?? "";
+    if (!bearer.startsWith("Bearer ") || !authorized(bearer.slice(7)))
+      return reject(401);
+    if (
+      req.method === "POST" &&
+      (req.headers.origin !== origin ||
+        req.headers["content-type"] !== "application/json")
+    )
+      return reject(403);
+    const match = /^\/v1\/snapshot(?:\?since=([a-f0-9-]{36}))?$/.exec(path);
+    if (match && req.method === "GET") {
+      try {
+        const data = JSON.stringify(state(match[1] ?? ""));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(data);
+      } catch {
+        reject(503);
+      }
+      return;
+    }
+    dispatch(req, res);
+  });
+  server.maxConnections = 96;
+  const ws = new WebSocketServer({
+    noServer: true,
+    maxPayload: 128,
+    perMessageDeflate: false,
+  });
+  server.on("upgrade", (req, socket, head) => {
+    if (
+      req.url !== "/events" ||
+      req.headers.host !== listen ||
+      req.headers.origin !== origin ||
+      req.method !== "GET"
+    ) {
+      socket.destroy();
+      return;
+    }
+    ws.handleUpgrade(req, socket, head, (client) => {
+      const timer = setTimeout(() => client.terminate(), 5000);
+      client.on("error", () => client.terminate());
+      client.once("close", () => {
+        clearTimeout(timer);
+        clients.delete(client);
+      });
+      client.on("message", (data, binary) => {
+        if (binary || clients.has(client) || !authorized(data.toString())) {
+          client.terminate();
+          return;
+        }
+        clearTimeout(timer);
+        clients.set(client, -1);
+      });
+    });
+  });
+  const clients = new Map<WebSocket, number>();
+  server.listen(+port, host);
+  try {
+    await once(server, "listening");
+  } catch (e) {
+    server.close();
+    ws.close();
+    throw e;
+  }
+  let ticks = 0;
+  const timer = setInterval(() => {
+    if (!clients.size) return;
+    const seq = d.db.seq(),
+      heartbeat = ++ticks % 60 === 0;
+    for (const [client, last] of clients) {
+      if (client.bufferedAmount > 4096) {
+        client.terminate();
+        continue;
+      }
+      if (seq !== last || heartbeat) {
+        client.send(String(seq));
+        clients.set(client, seq);
+      }
+    }
+  }, 250);
+  return {
+    close() {
+      clearInterval(timer);
+      for (const client of ws.clients) client.terminate();
+      ws.close();
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}

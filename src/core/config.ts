@@ -1,3 +1,4 @@
+import { isIPv4 } from "node:net";
 import { architectIdle } from "../contracts/supervision.ts";
 import type { ExecutorConfig as Executor } from "../contracts/executor.ts";
 import { executors as catalog } from "../modules/executors/index.ts";
@@ -15,6 +16,7 @@ export type { Executor };
 const switches = ["quota", "mainstage", "delegation"] as const;
 export type Priority = "high" | "medium" | "low";
 export type Config = {
+  web?: { enabled: boolean; listen: string };
   ui?: { language: "en" | "zh-CN" };
   modules?: Partial<Record<(typeof switches)[number], { enabled: boolean }>>;
   architect: {
@@ -74,6 +76,7 @@ export function config(file = configFile()): Config {
     Object.keys(raw).some(
       (k) =>
         ![
+          "web",
           "ui",
           "architect",
           "modules",
@@ -95,6 +98,28 @@ export function config(file = configFile()): Config {
       Object.keys(raw.ui).length !== 1)
   )
     throw Error("Invalid UI language");
+  const web = raw.web;
+  if (web !== undefined) {
+    const address =
+      typeof web?.listen === "string" ? web.listen : "127.0.0.1:8769";
+    const [host, port] = address.split(":");
+    if (
+      typeof web?.enabled !== "boolean" ||
+      Object.keys(web).some((k) => !["enabled", "listen"].includes(k)) ||
+      (web.listen !== undefined && web.listen !== address) ||
+      !isIPv4(host) ||
+      !(
+        host.startsWith("127.") ||
+        (host.startsWith("100.") &&
+          +host.split(".")[1] >= 64 &&
+          +host.split(".")[1] <= 127)
+      ) ||
+      !/^[1-9]\d{0,4}$/.test(port) ||
+      +port > 65535 ||
+      address !== host + ":" + port
+    )
+      throw Error("Invalid web listener");
+  }
   const {
     modules,
     architect = { adapter: "claude" },
@@ -178,6 +203,10 @@ export function config(file = configFile()): Config {
   return {
     dir,
     ui: raw.ui,
+    web: web && {
+      enabled: web.enabled,
+      listen: web.listen ?? "127.0.0.1:8769",
+    },
     modules,
     architect,
     executors,

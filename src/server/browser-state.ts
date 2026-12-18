@@ -1,0 +1,127 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { Dispatcher } from "../control/dispatcher.ts";
+import { snapshot } from "./http.ts";
+
+// Keep private native bindings, work packets and context histories on the daemon.
+function project(d: Dispatcher) {
+  const {
+    throughSeq,
+    features,
+    language,
+    profiles,
+    quotaEnabled,
+    mainstage,
+    subjects,
+    entries,
+    runs,
+    inputs,
+    inbox,
+    exchanges,
+  } = snapshot(d);
+  return {
+    throughSeq,
+    features,
+    language,
+    profiles,
+    quotaEnabled,
+    mainstage,
+    subjects: subjects.map(
+      ({
+        id,
+        title,
+        cwd,
+        adapter,
+        model,
+        effortPreference,
+        rotatePending,
+      }) => ({
+        id,
+        title,
+        cwd,
+        adapter,
+        model,
+        effortPreference,
+        rotatePending,
+      }),
+    ),
+    entries: entries.map(({ routing, ...entry }) => entry),
+    runs: runs.map((run) =>
+      Object.fromEntries(
+        Object.entries(run).filter(([key]) => fields.has(key)),
+      ),
+    ),
+    inputs: inputs.map(({ id, status, mode, reason }) => ({
+      id,
+      status,
+      mode,
+      reason,
+    })),
+    inbox: inbox.map((item) => ({
+      ...item,
+      needs:
+        item.kind === "confirmation" ||
+        item.kind === "question" ||
+        !!item.requiresResolution,
+    })),
+    exchanges: exchanges.map(
+      ({ id, text, status, kind, answer, subject, run, inputId }) => ({
+        id,
+        text,
+        status,
+        kind,
+        answer,
+        subject,
+        run,
+        inputId,
+      }),
+    ),
+  };
+}
+const fields = new Set(
+  "id subject parent child status text result attempt started ended activityAt activity question questionId issue cancel review reviewStartedAt executor executorTarget category quotaWait externalWait blockedBy supervision directing directionTarget canInterrupt queueAfterReview inputClosed earlierVersion".split(
+    " ",
+  ),
+);
+
+// Deltas are positional replacements relative to an exact revision. Reordering,
+// deletion and a new daemon therefore cannot apply edits to the wrong record.
+export function browserState(d: Dispatcher) {
+  const versions = new Map<string, Map<string, string[]>>();
+  let current: ReturnType<typeof project> | undefined,
+    revision = "";
+  return (base: string) => {
+    if (!current || current.throughSeq !== d.db.seq()) {
+      current = project(d);
+      revision = randomUUID();
+      const hashes = new Map<string, string[]>();
+      for (const [key, rows] of Object.entries(current))
+        if (Array.isArray(rows))
+          hashes.set(
+            key,
+            rows.map((row) =>
+              createHash("sha256").update(JSON.stringify(row)).digest("hex"),
+            ),
+          );
+      versions.set(revision, hashes);
+      if (versions.size > 4) versions.delete(versions.keys().next().value!);
+    }
+    const previous = versions.get(base);
+    if (!previous) return { revision, state: current };
+    const state: Record<string, unknown> = {},
+      patch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(current)) {
+      if (!Array.isArray(value)) {
+        state[key] = value;
+        continue;
+      }
+      const old = previous.get(key),
+        next = versions.get(revision)!.get(key)!;
+      const edits = value.flatMap((row, i) =>
+        old?.[i] === next[i] ? [] : [[i, row]],
+      );
+      if (edits.length || old?.length !== value.length)
+        patch[key] = { length: value.length, edits };
+    }
+    return { revision, base, state, patch };
+  };
+}

@@ -64,17 +64,7 @@ export function application(d: Dispatcher, local = false): RequestListener {
         }
         if (local && url === "/v1/metrics/handoff")
           return json(handoffMetrics(db));
-        if (url === "/v1/snapshot")
-          return json({
-            ...db.snapshot(
-              (child) => d.supervisor?.directions.available(child) ?? false,
-            ),
-            architects: d.architects,
-            language: d.cfg.ui?.language ?? "en",
-            profiles: d.profiles(),
-            quotaEnabled,
-            mainstage: !!d.stage && !!d.cfg.models,
-          });
+        if (local && url === "/v1/snapshot") return json(snapshot(d));
         if (local && /^\/v1\/runs\/[\w-]+$/.test(url))
           return json({ ...db.run(url.split("/")[3]), direction: undefined });
         if (/^\/v1\/runs\/[\w-]+\/activity$/.test(url)) {
@@ -141,5 +131,19 @@ export function application(d: Dispatcher, local = false): RequestListener {
     } catch (e) {
       json({ error: String(e) }, 409);
     }
+  };
+}
+
+export function snapshot(d: Dispatcher) {
+  return {
+    ...d.db.snapshot(
+      (child) => d.supervisor?.directions.available(child) ?? false,
+    ),
+    architects: d.architects,
+    language: d.cfg.ui?.language ?? "en",
+    profiles: d.profiles(),
+    quotaEnabled:
+      !!d.quotas || !!d.routing?.accounts?.enabled || !!d.routing?.hasPlatforms,
+    mainstage: !!d.stage && !!d.cfg.models,
   };
 }

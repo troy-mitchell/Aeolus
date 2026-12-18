@@ -1,0 +1,81 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(white, black);
+  --ink: light-dark(#161619, #fafafa);
+  --muted: light-dark(#63636c, #b2b2bc);
+  --surface: light-dark(#fafafc, #1e1e21);
+  --line: light-dark(#1515201a, #ffffff24);
+  --accent: light-dark(#0064d8, #64b2ff);
+  --blue: #007aff;
+  --shadow: 0 3px 12px #17172a09, 0 10px 30px #17172a06;
+  font:
+    16px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Arial,
+    sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+body {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  border-radius: 16px;
+  min-width: 0;
+}
+button,
+select {
+  cursor: pointer;
+  min-height: 44px;
+}
+button:hover {
+  background: var(--surface);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#login {
+  display: grid;
+  gap: 12px;
+  max-width: 370px;
+  margin: 15vh auto;
+  padding: 28px;
+}
+#login button,
+.primary {
+  background: var(--blue);
+  color: white;
+  border: 0;
+}
+small {
+  color: var(--muted);
+}
+#toast {
+  position: fixed;
+  bottom: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 20px;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: 20px;
+  z-index: 12;
+  max-width: 90vw;
+  overflow-wrap: anywhere;
+}
