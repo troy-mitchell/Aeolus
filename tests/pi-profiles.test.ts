@@ -61,6 +61,7 @@ test("Pi gets the executor's testing duties on assignment and revision without a
     assert.equal(checks.length, 1);
     const guidance = checks[0];
     assert.match(guidance, /aeolus_check.*independent work.*never detach/i);
+    assert.match(guidance, /compareOnly.*original counts.*explicitly required/);
     assert.match(guidance, /Batch independent read-only/);
     assert.match(
       prompts.join(" "),

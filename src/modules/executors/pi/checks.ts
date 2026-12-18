@@ -1,5 +1,11 @@
 // Pi owns command execution, authorization and cancellation. Never spawn
 // a second shell or parse shell output to infer the result of a job.
+import {
+  compare,
+  evidenceSchema,
+  recordCheck,
+  type EvidenceHost,
+} from "./evidence.ts";
 import type { LogHost } from "./logs.ts";
 import { performance } from "node:perf_hooks";
 
@@ -30,7 +36,10 @@ const response = (text: string, isError = false) => ({
   isError,
   details: {},
 });
-export function checks(pi: LogHost, save: (text: string) => string) {
+export function checks(
+  pi: LogHost & EvidenceHost,
+  save: (text: string) => string,
+) {
   if (!pi.registerTool) return;
   const jobs = new Map<number, Job>();
   let sequence = 0;
@@ -115,7 +124,7 @@ export function checks(pi: LogHost, save: (text: string) => string) {
     name: "aeolus_check",
     label: "Run verification",
     description:
-      "Run one foreground build, test or external wait command through native Bash. Return on completion. Set background only for independent work. Completion arrives automatically. Call without a command to wait for outstanding checks once. Never detach, poll or use this for edits.",
+      "Run one foreground build, test or external wait command through native Bash. Return on completion. Set background only for independent work. Completion arrives automatically. Call without a command to wait for outstanding checks once. Never detach, poll or use this for edits. Include evidence with level, configuration and environment (no secrets). Set compareOnly with the same command and evidence to inspect prior results without execution.",
     reachesTools: () => "all",
     parameters: {
       type: "object",
@@ -124,10 +133,17 @@ export function checks(pi: LogHost, save: (text: string) => string) {
         command: { type: "string", minLength: 1, maxLength: 8192 },
         timeout: { type: "integer", minimum: 1, maximum: 7200 },
         background: { type: "boolean" },
+        evidence: evidenceSchema,
+        compareOnly: { type: "boolean" },
       },
     },
     async execute(_id, input, signal, _update, ctx: Context) {
       if (closed || signal?.aborted) throw Error("Check cancelled");
+      if (input.compareOnly) {
+        if (!input.command || !input.evidence)
+          throw Error("Comparison requires command and evidence");
+        return response(compare(ctx, input.command, input.evidence));
+      }
       if (!input.command) {
         const notices: string[] = [];
         signal?.addEventListener("abort", cancel, { once: true });
@@ -149,6 +165,9 @@ export function checks(pi: LogHost, save: (text: string) => string) {
       const linked = signal
         ? AbortSignal.any([signal, controller.signal])
         : controller.signal;
+      const record = input.evidence
+        ? recordCheck(pi, ctx, input.command, input.evidence)
+        : undefined;
       const start = performance.now();
       const done: Promise<Completion> = ctx
         .executeTool(
@@ -171,10 +190,21 @@ export function checks(pi: LogHost, save: (text: string) => string) {
             true,
           ),
         )
-        .then((result) => ({
-          result,
-          elapsed: Math.round(performance.now() - start),
-        }));
+        .then((result) => {
+          const elapsed = Math.round(performance.now() - start);
+          if (!closed && !linked.aborted && record) {
+            try {
+              record(
+                elapsed,
+                "exit" in result ? result.exit : undefined,
+                !!result.isError,
+              );
+            } catch {
+              /* A lost receipt must not retry or mask a completed command. */
+            }
+          }
+          return { result, elapsed };
+        });
       if (!input.background) {
         const { result, elapsed } = await done;
         if (linked.aborted) throw Error("Check cancelled");

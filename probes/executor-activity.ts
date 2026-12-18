@@ -40,6 +40,7 @@ const chunk = (model: string, delta: object, finish: string | null) =>
   "\n\n";
 let checkMode = false;
 let receivedCompletion = false;
+let matchedEvidence = false;
 const server = createServer(async (req, res) => {
   let body = "";
   for await (const part of req) body += part;
@@ -49,12 +50,17 @@ const server = createServer(async (req, res) => {
     JSON.stringify(messages).includes("Check 1 command succeeded")
   )
     receivedCompletion = true;
+  if (
+    checkMode &&
+    JSON.stringify(messages).includes("Matching command exited 0")
+  )
+    matchedEvidence = true;
   requests++;
   const turn = messages.filter((m: any) => m.role === "tool").length;
   // Stall the first request of each run without answering.
-  if (requests % 5 === 1) return;
+  if (!checkMode && requests % 5 === 1) return;
   res.writeHead(200, { "content-type": "text/event-stream" });
-  if (turn < (checkMode ? 1 : 3))
+  if (turn < (checkMode ? (receivedCompletion ? 2 : 1) : 3))
     res.write(
       chunk(
         model,
@@ -73,7 +79,16 @@ const server = createServer(async (req, res) => {
                     : "write",
                 arguments: JSON.stringify(
                   checkMode
-                    ? { command: "echo private-output", background: true }
+                    ? {
+                        command: "echo private-output",
+                        background: turn === 0,
+                        compareOnly: turn === 1,
+                        evidence: {
+                          level: "focused",
+                          configuration: "default",
+                          environment: "loopback",
+                        },
+                      }
                     : turn === 0
                       ? { command: "echo private-output" }
                       : {
@@ -184,7 +199,8 @@ try {
       assert.equal(stdout.trim(), "Done");
       assert(receivedCompletion, "missing background completion");
       assert(!state.gap);
-      assert.equal(state.completed, 2);
+      assert(matchedEvidence, "no receipt for completed check");
+      assert.equal(state.completed, 3);
       assert.equal(state.open.length, 0);
       assert(!raw.includes("private-output"));
       continue;

@@ -97,3 +97,94 @@ test("a single wait consumes all notices and abort cannot schedule a late turn",
   f.fire("session_shutdown");
   await assert.rejects(f.execute(background), /cancelled/);
 });
+
+test("verification lookup binds unchanged inputs, never executes and loses stale success", async (t) => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const dir = mkdtempSync("/tmp/aeolus-evidence-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let entries: unknown[] = [];
+  let run!: Parameters<NonNullable<LogHost["registerTool"]>>[0]["execute"];
+  let count = 0,
+    code = 0,
+    mutate = false;
+  const ctx = {
+    cwd: dir,
+    sessionManager: { getBranch: () => entries },
+    async executeTool() {
+      count++;
+      if (mutate) writeFileSync(dir + "/source", "changed");
+      return {
+        isError: code !== 0,
+        result: {
+          content: [{ type: "text", text: "private-output" }],
+          structuredContent: { exit_code: code },
+        },
+      };
+    },
+  };
+  checks(
+    {
+      on() {},
+      registerTool(t) {
+        run = t.execute;
+      },
+      appendEntry(customType, data) {
+        entries.push({ type: "custom", customType, data });
+      },
+    },
+    () => "log",
+  );
+  const scope = {
+    level: "focused",
+    configuration: "config-v2",
+    environment: "toolchain-1",
+  };
+  const request = async (compareOnly: boolean, extra: object = {}) =>
+    (
+      await run(
+        "id",
+        { command: "private-command", evidence: scope, compareOnly, ...extra },
+        undefined,
+        null,
+        ctx,
+      )
+    ).content[0].text;
+  assert.match(await request(true), /No matching/);
+  await request(false);
+  entries = JSON.parse(JSON.stringify(entries));
+  assert(!JSON.stringify(entries).includes("private"));
+  assert.match(await request(true), /Matching command/);
+  for (const key of ["configuration", "environment", "level"]) {
+    assert.match(
+      await request(true, {
+        evidence: { ...scope, [key]: key === "level" ? "full" : "new" },
+      }),
+      /No matching/,
+    );
+  }
+  assert.match(await request(true, { command: "other" }), /No matching/);
+  assert.equal(count, 1);
+  code = 1;
+  await request(false);
+  assert.match(await request(true), /No matching/);
+  code = 0;
+  await request(false);
+  writeFileSync(dir + "/source", "edit");
+  assert.match(await request(true), /No matching/);
+  mutate = true;
+  await request(false);
+  assert.match(await request(true), /No matching/);
+  assert.equal(count, 4);
+  const { recordCheck } =
+    await import("../src/modules/executors/pi/evidence.ts");
+  const host = {
+    appendEntry(customType: string, data: unknown) {
+      entries.push({ type: "custom", customType, data });
+    },
+  };
+  const first = recordCheck(host, ctx, "private-command", scope)!;
+  const second = recordCheck(host, ctx, "private-command", scope)!;
+  second(60, 1, true);
+  first(120, 0, false);
+  assert.match(await request(true), /No matching/);
+});

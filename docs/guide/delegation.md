@@ -189,6 +189,23 @@ work. A successful build or a run selecting zero tests leaves a gap.
 Custom commands receive their assignment on standard input and remain
 responsible for their own checks.
 
+When using `aeolus_check`, Pi can record a verification level
+(`documentation`, `focused`, `integration`, `risk` or `full`),
+configuration and environment identity. Include the target, toolchain
+and remote source digest when relevant. Never include secrets.
+With `compareOnly`, the same command and evidence look up the latest
+matching receipt in the last 2,000 entries of the current session branch.
+Comparison never runs the command. A normal request always executes.
+
+A match needs a zero exit and the same bounded workspace fingerprint
+before, after and at lookup. The fingerprint covers Git revision, index
+status and dirty path metadata. For other workspaces it uses file metadata.
+Ignored files, toolchain state and remote inputs are not observed automatically.
+Check those separately and review the original output and actual test counts.
+A match cannot waive required tests. An interrupted or failed check supersedes
+prior success for that key. Older clients can ignore the optional custom
+entries. Missing entries produce no match.
+
 ## Run long jobs
 
 Aeolus resumes the architect when the executor returns. The architect
