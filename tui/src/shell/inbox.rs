@@ -1,6 +1,10 @@
 use super::{App, items};
 use ratatui::crossterm::event::KeyCode::{self, *};
 use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 #[derive(Default)]
 pub(crate) struct Inbox {
@@ -11,6 +15,21 @@ pub(crate) struct Inbox {
     pub running: Option<String>,
     pending: Option<Change>,
     retry: Option<Change>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Exposure {
+    id: String,
+    subject: String,
+    width: u16,
+    first: usize,
+    end: usize,
+    total: usize,
+}
+#[derive(Default)]
+pub(crate) struct Reading {
+    frame: std::cell::RefCell<Vec<Exposure>>,
+    progress: HashMap<String, (Exposure, Instant)>,
 }
 
 struct Change {
@@ -354,38 +373,103 @@ impl App {
             }
         }
     }
-    pub(crate) fn visible_reply(&self, index: usize) {
-        let Some(entry) = items(&self.data["entries"]).get(index) else {
+    pub(crate) fn begin_frame(&self) {
+        self.reading.frame.borrow_mut().clear();
+    }
+    pub(crate) fn visible_reply(
+        &self,
+        (index, first, end, total): (usize, usize, usize, usize),
+        width: u16,
+    ) {
+        let entries = items(&self.data["entries"]);
+        let Some(e) = entries.get(index) else {
             return;
         };
-        let Some(id) = entry["id"].as_str() else {
+        let (Some(id), Some(run), Some(subject)) =
+            (e["id"].as_str(), e["run"].as_str(), e["subject"].as_str())
+        else {
             return;
         };
-        // A mirrored architect report has a single address in its own subject,
-        // even when its display label happens to be "Console".
-        if entry["subject"] == "main"
-            && entry["run"].is_string()
-            && !self.read_sent.contains(id)
-            && self.inbox().iter().any(|item| {
-                item["id"] == id
-                    && item["source"] == entry["run"]
-                    && item["subject"] == "main"
-                    && item["kind"] == "unread"
-                    && !Self::needs(item)
-                    && item["muted"] != true
-            })
-            && items(&self.data["exchanges"]).iter().any(|x| {
-                x["id"] == entry["run"]
-                    && x["status"] == "done"
-                    && x["kind"] == "direct"
-                    && x["answer"] == entry["text"]
-            })
-        {
-            self.viewed.borrow_mut().push_back(id.to_owned());
+        if self.read_sent.contains(id) || e["pendingAnswer"] == true || !e["text"].is_string() {
+            return;
+        }
+        let Some(item) = self.inbox().iter().find(|n| {
+            n["id"] == id && n["kind"] == "unread" && !Self::needs(n) && n["muted"] != true
+        }) else {
+            return;
+        };
+        let valid = if item["subject"] == "main" {
+            subject == "main"
+                && item["source"] == run
+                && items(&self.data["exchanges"]).iter().any(|x| {
+                    x["id"] == run
+                        && x["status"] == "done"
+                        && x["kind"] == "direct"
+                        && x["answer"] == e["text"]
+                })
+        } else {
+            // Project replies and their console mirrors share a durable ID.
+            // A run may emit several results, each with its own address.
+            (item["source"] == run || item["source"] == id)
+                && (item["subject"] == subject
+                    || subject == "main"
+                        && entries.iter().any(|original| {
+                            original["id"] == id
+                                && original["subject"] == item["subject"]
+                                && original["run"] == run
+                                && original["text"] == e["text"]
+                        }))
+        };
+        if valid && (first == 0 || self.reading.progress.contains_key(id)) {
+            self.reading.frame.borrow_mut().push(Exposure {
+                id: id.to_owned(),
+                subject: subject.to_owned(),
+                width,
+                first,
+                end,
+                total,
+            });
         }
     }
     pub fn has_reads(&self) -> bool {
-        !self.viewed.borrow().is_empty()
+        !self.viewed.borrow().is_empty() || !self.reading.frame.borrow().is_empty()
+    }
+    // A clipped tail alone is insufficient. Follow contiguous foreground
+    // coverage from the heading, then require a stable view of the end.
+    pub fn observe_frame(&mut self, now: Instant, visible: bool) {
+        let progress = &mut self.reading.progress;
+        if !visible || !self.online || self.blurred {
+            progress.clear();
+            self.viewed.get_mut().clear();
+            return;
+        }
+        let frame = self.reading.frame.get_mut();
+        progress.retain(|key, _| frame.iter().any(|e| &e.id == key));
+        for e in frame.iter() {
+            if self.read_sent.contains(&e.id) {
+                continue;
+            }
+            let prior = progress.remove(&e.id).filter(|(old, _)| {
+                old.subject == e.subject
+                    && old.width == e.width
+                    && old.total == e.total
+                    && old.end >= e.first
+            });
+            if prior.is_none() && e.first != 0 {
+                continue;
+            }
+            let since = prior
+                .filter(|(old, _)| old == e)
+                .map_or(now, |(_, when)| when);
+            if e.end == e.total
+                && now.saturating_duration_since(since) >= Duration::from_millis(300)
+            {
+                self.viewed.get_mut().push_back(e.id.clone());
+            } else {
+                progress.insert(e.id.clone(), (e.clone(), since));
+            }
+        }
+        frame.retain(|e| !self.read_sent.contains(&e.id));
     }
     // Drain only after Terminal::draw succeeds. A failed or superseded frame
     // cannot enqueue a write, and a retry uses the identical command.
@@ -411,6 +495,7 @@ impl App {
     }
     pub fn disconnected(&mut self) {
         self.online = false;
+        self.reading = Reading::default();
         self.read_sent.clear();
         self.viewed.get_mut().clear();
     }

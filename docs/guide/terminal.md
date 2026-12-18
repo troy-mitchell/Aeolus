@@ -242,10 +242,13 @@ Waiting and [review](maintenance.md) states remain visible. These shortcuts
 require a daemon that supports individual reminders. In a draft or a
 question dialog, `i` keeps its text entry behavior.
 
-The terminal acknowledges a direct console answer after displaying the
-whole reply in the foreground at the end of the transcript. For a long or
-off-screen reply, open it from `Space n` or mark it read with `i`. A project
-report has a single unread item even when it appears in the console too.
+Ordinary replies become read in the console, preview or pinned tab once
+you have viewed the message from its heading through the end and paused
+there for at least 300 ms. You can scroll through long replies. Jumping
+past unseen rows or briefly scrolling over a reply keeps it unread.
+A project report and its console copy share one receipt. You can also
+open a specific reply in `Space n` or mark it read with `i`.
+Decisions and reviews still require explicit attention.
 Activity and delivery receipts stay out of the inbox.
 
 ## Answer a question

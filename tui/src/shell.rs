@@ -69,6 +69,7 @@ pub struct App {
     pub selected: usize,
     pub(crate) list: inbox::Inbox,
     pub(crate) viewed: std::cell::RefCell<std::collections::VecDeque<String>>,
+    pub(crate) reading: inbox::Reading,
     pub(crate) read_sent: std::collections::HashSet<String>,
     pub blurred: bool,
     pub tree_open: bool,

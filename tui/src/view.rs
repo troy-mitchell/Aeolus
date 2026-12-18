@@ -176,17 +176,9 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
         app.viewed.borrow_mut().push_back(key);
     }
     reader.paint(f, inner, lines, active);
-    if unobscured
-        && id == "main"
-        && app.preview.is_none()
-        && app.current() == "main"
-        && app
-            .inbox()
-            .iter()
-            .any(|i| i["subject"] == "main" && i["kind"] == "unread")
-    {
+    if unobscured && std::ptr::eq(draft, app.draft()) && !app.inbox().is_empty() {
         for entry in reader.displayed_entries(inner) {
-            app.visible_reply(entry);
+            app.visible_reply(entry, inner.width);
         }
     }
 }
@@ -472,6 +464,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
 }
 pub fn render(f: &mut Frame, app: &App) {
     app.viewed.borrow_mut().clear();
+    app.begin_frame();
     let area = f.area();
     let pinned = &app.tabs[app.tab];
     let [top, middle, input, status] = Layout::vertical([

@@ -90,13 +90,29 @@ fn main() -> std::io::Result<()> {
             }
         });
         let (change_tx, change_rx) = mpsc::channel();
+        // Pane checks can block on the tmux server. Keep at most one in
+        // flight and never apply a positive result to a newer draw.
+        let tmux = std::env::var_os("TMUX").is_some();
+        let (check_tx, check_rx) = mpsc::channel::<u64>();
+        let (pane_tx, pane_rx) = mpsc::channel();
+        if tmux {
+            std::thread::spawn(move || {
+                for frame in check_rx {
+                    if pane_tx.send((frame, visible_pane())).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        let mut frame = 0u64;
+        let mut checking = false;
+        let mut checked = None::<std::time::Instant>;
         let mut pending = None;
         let mut redraw = true;
         let mut clock = std::time::Instant::now();
         loop {
             if clock.elapsed() >= Duration::from_secs(1)
                 && (matches!(app.overlay.as_str(), "Architect quota" | "Inbox")
-                    || app.has_reads()
                     || app.feed
                     || app.draft().details
                     || app.active(app.current()).is_some())
@@ -167,12 +183,39 @@ fn main() -> std::io::Result<()> {
                     app.narrow = f.area().width < 100;
                     view::render(f, &app)
                 })?;
-                if app.has_reads() && visible_pane() {
+                frame = frame.wrapping_add(1);
+                if !app.has_reads() {
+                    app.observe_frame(std::time::Instant::now(), false);
+                }
+                redraw = false;
+            }
+            let now = std::time::Instant::now();
+            let visible = if !tmux {
+                Some(true)
+            } else if let Ok((seq, visible)) = pane_rx.try_recv() {
+                checking = false;
+                if !visible || seq == frame {
+                    Some(visible)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if app.has_reads() {
+                if let Some(ok) = visible {
+                    app.observe_frame(now, ok);
                     while let Some(command) = app.take_read() {
                         let _ = read_tx.send(command);
                     }
                 }
-                redraw = false;
+                if tmux
+                    && !checking
+                    && checked.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(120))
+                {
+                    checking = check_tx.send(frame).is_ok();
+                    checked = Some(now);
+                }
             }
             if pending.is_none() && !event::poll(Duration::from_millis(120))? {
                 continue;

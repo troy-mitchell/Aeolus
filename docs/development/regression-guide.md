@@ -5,6 +5,14 @@ mechanism to an observable assertion. The mechanism describes what the test
 guards against. For a new incident, record the reproducer, confirmed cause
 or open question, required behavior and verification in the owning suite.
 
+## Terminal reading
+
+A new decision can arrive while a different group is selected. Keep the
+original row selected. Exercise Ctrl+J/K after opening the updated list
+and verify the exact question address in the [PTY test](../../tui/tests/terminal.py).
+Check full and clipped mirrors, scrolling across a long message, quick
+jumps and foreground changes in the [reader tests](../../tui/src/tests.rs).
+
 ## Console and inference
 
 | Failure mechanism | Required observation | Check |

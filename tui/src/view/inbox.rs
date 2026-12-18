@@ -26,7 +26,11 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
     } else {
         " Ctrl+J/K group · j/k select · Enter open · Esc close "
     };
-    let block = panel(&label, true).title_bottom(Line::from(hint).fg(MUTED));
+    let block = panel(&label, true).title_bottom(Line::from(hint).fg(if app.list.ignored {
+        WARN
+    } else {
+        MUTED
+    }));
     let inner = block.inner(rect);
     f.render_widget(Clear, rect);
     f.render_widget(block, rect);

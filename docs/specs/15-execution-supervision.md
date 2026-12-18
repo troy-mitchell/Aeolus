@@ -423,7 +423,7 @@ reminders and clarification retirement.*
 
 | Event | Presentation | `Needs you` | `i` in a list |
 | --- | --- | --- | --- |
-| Visible foreground console answer | Conversation, read after display | No | — |
+| Fully viewed foreground reply | Conversation, read after display | No | — |
 | Background or off-screen reply | Unread | No | Mark read |
 | Top-level architect completion | One unread item, also in the console | No | Mark read |
 | Assignment, dispatch, activity, child report | Card and details | No | — |
