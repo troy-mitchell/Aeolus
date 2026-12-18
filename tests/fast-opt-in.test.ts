@@ -21,6 +21,8 @@ test("live routing refuses implicit opt-in before reading model settings", (t) =
     ["--adoption", "fixture"],
     ["--topics", "fixture"],
     ["--paths", "fixture"],
+    ["--reports", "fixture"],
+    ["--allow-live", "--reports"],
     ["--allow-live", "--paths"],
     ["--allow-live", "--paths", "--other"],
     ["--allow-live", "--paths", "fixture", "extra"],
@@ -65,7 +67,7 @@ test("a mismatched topic or path model refuses inference and removes its disposa
       models: { fast: { model: "fixture", baseUrl: "http://127.0.0.1:1/v1" } },
     }),
   );
-  for (const mode of ["--topics", "--paths"]) {
+  for (const mode of ["--topics", "--paths", "--reports"]) {
     const result = spawnSync(
       process.execPath,
       ["tests/live/fast-routing.ts", "--allow-live", mode, "different"],

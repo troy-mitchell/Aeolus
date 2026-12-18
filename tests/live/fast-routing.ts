@@ -16,6 +16,7 @@ if (import.meta.main) {
     "--adoption",
     "--topics",
     "--paths",
+    "--reports",
   ].includes(mode);
   if (
     process.argv.length !== (scoped ? 5 : followUps ? 4 : 3) ||
@@ -130,20 +131,25 @@ async function register(
       "Configured fast model differs from the approved one",
     );
     const suite =
-      mode === "--paths"
+      mode === "--reports"
         ? {
-            name: "distinguish quoted paths from requested workspaces",
-            check: (await import("./paths.ts")).checkPaths,
+            name: "answer from existing reports and route fresh work",
+            check: (await import("./reports.ts")).checkReports,
           }
-        : mode === "--topics"
+        : mode === "--paths"
           ? {
-              name: "resolve earlier topics and ask when subjects are indistinguishable",
-              check: (await import("./topics.ts")).checkTopics,
+              name: "distinguish quoted paths from requested workspaces",
+              check: (await import("./paths.ts")).checkPaths,
             }
-          : undefined;
+          : mode === "--topics"
+            ? {
+                name: "resolve earlier topics and ask when subjects are indistinguishable",
+                check: (await import("./topics.ts")).checkTopics,
+              }
+            : undefined;
     if (mode === "--conversation" || mode === "--adoption" || suite) {
       const adoption = mode === "--adoption";
-      const limit = adoption || suite ? 6 : 8;
+      const limit = mode === "--reports" ? 12 : adoption || suite ? 6 : 8;
       const { confirmSession } =
         await import("../../src/modules/mainstage/management.ts");
       const { withdraw } = await import("../../src/core/inbox.ts");
@@ -198,7 +204,7 @@ async function register(
         }
         if (suite) {
           await suite.check(run);
-          assert.equal(calls, limit);
+          if (mode !== "--reports") assert.equal(calls, limit);
           return;
         }
         function selection({ stage, db }: Scenario) {
