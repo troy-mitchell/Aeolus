@@ -66,6 +66,29 @@ export async function router() {
       ],
       ["Core\nTerminal", ["subject_list", {}]],
     ]);
+    if (text === "Investigate the demo driver")
+      replies.set(
+        text,
+        action("ask_user", {
+          question: "Which directory?",
+          choices: ["Select a directory", "Other"],
+          custom: true,
+        }),
+      );
+    if (text === "放到~/project里面") {
+      const history = data.messages[1].content;
+      const { consoleQuestion } = JSON.parse(
+        (Array.isArray(history) ? history[0].text : history).split("\n").at(-1),
+      );
+      replies.set(
+        text,
+        action("dispatch_to_subject", {
+          replyTo: consoleQuestion.questionId,
+          directoryAnswer: true,
+          newTopic: { title: "Driver", cwd: "~/project" },
+        }),
+      );
+    }
     if (text === "Continue" || text === "Inspect /tmp/trace.log") {
       const history = data.messages[1].content;
       const last = (Array.isArray(history) ? history[0].text : history)

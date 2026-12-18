@@ -1,6 +1,8 @@
+import { accessSync, constants } from "node:fs";
 import type { TopicLedger } from "../topics/ledger.ts";
 import { type TopicSearch, type Match, shortlist } from "../topics/search.ts";
 import { prose, word } from "../topics/memory.ts";
+import { InvalidDispatch } from "./inference.ts";
 import { estimate, precedingReply } from "./context.ts";
 import type {
   Adoption,
@@ -50,6 +52,12 @@ export function checkBinding(db: Store, previous: Binding) {
     throw Error("Conversation changed while routing. Please try again.");
 }
 
+export function checkedDirectory(path: string) {
+  const { cwd } = workspace(path);
+  accessSync(cwd, constants.R_OK | constants.X_OK);
+  return cwd;
+}
+
 export type Plan = Pick<
   Exchange,
   | "kind"
@@ -72,6 +80,8 @@ export type Plan = Pick<
   consumes?: string;
   claims?: Pick<Notice, "id" | "source" | "questionId">[];
   replaces?: Replacement;
+  directoryLiteral?: string;
+  directorySources?: Exchange[];
   form?: Form;
   action?: Decision;
   cwd?: string;
@@ -137,6 +147,19 @@ export class Router {
     );
     const notices = (this.notices = db.pendingNotices(true));
     this.inbox = x.respondingTo ? [] : notices.filter((i) => !i.muted);
+    // A failed routing attempt did not consume a question. Allow a retry
+    // only across failures, never across intervening successful work.
+    if (!x.respondingTo && this.last?.kind === "failed") {
+      const open = this.previous.findLast(
+        (p) => p.status === "done" && !["status", "failed"].includes(p.kind!),
+      );
+      if (
+        open &&
+        (open.kind === "ask" || open.clarify === "project") &&
+        this.inbox.some((i) => i.source === open.id && i.questionId === open.id)
+      )
+        this.last = open;
+    }
     // An ignored selection still blocks implicit routing and cannot make
     // another pending choice unique. Omit it from unsolicited suggestions.
     const { pending, selections } = adoptionContext(
@@ -319,12 +342,13 @@ export class Router {
           : undefined,
       })),
       clarification:
-        this.last?.kind === "clarify" &&
+        (this.last?.kind === "clarify" ||
+          (this.x.respondingTo && this.last?.kind === "ask")) &&
         (this.x.respondingTo ||
           this.inbox.some((i) => i.source === this.last!.id))
           ? {
               id: this.last.id,
-              field: this.last.clarify,
+              field: this.last.clarify ?? "question",
               subjectId: this.last.subject,
               choices: this.last.candidates
                 ?.slice(0, 12)
@@ -357,7 +381,7 @@ export class Router {
       };
     const answer =
       clarify === "project"
-        ? "Which project should receive this request? Reply with only the directory (absolute or ~/). Quote paths containing spaces."
+        ? "Which project should receive this request? Give one directory (absolute or ~/), on its own or in a sentence. Quote paths containing spaces."
         : clarify === "dependency"
           ? "The previous request has no subject yet. Wait or specify a subject ID."
           : clarify === "question"
@@ -422,6 +446,27 @@ export class Router {
     };
   }
 
+  // A free-text question may be answered with a workspace. Fixed
+  // choices, confirmations and ignored notices keep their own protocol.
+  directorySource() {
+    const p = this.last;
+    if (
+      !p ||
+      p.status !== "done" ||
+      !(p.clarify === "project" || p.kind === "ask")
+    )
+      return;
+    if (this.x.respondingTo === p.id) return p;
+    const n = this.inbox.find((i) => i.source === p.id);
+    if (
+      n?.subject === "main" &&
+      n.kind === "question" &&
+      n.questionId === p.id &&
+      !n.action &&
+      (!n.form || n.form.custom)
+    )
+      return p;
+  }
   // These are literal user commands. A model proposal cannot authorize
   // cancellation or supply the user's answer to a waiting architect.
   command(): Plan | undefined {
@@ -437,6 +482,7 @@ export class Router {
         });
       }
       if (p.clarify === "project") {
+        if (!/^(?:~?\/[^\s]*|["'`“]~?\/.+["'`”])$/u.test(this.text)) return;
         const cwd = this.text.replace(/^["'`“]|["'`”]$/gu, "");
         return this.resolve({
           name: "dispatch_to_subject",
@@ -483,10 +529,10 @@ export class Router {
     prior?: Exchange,
   ) {
     // References belong to the current turn. A saved request still needs
-    // a standalone directory, and a separate subject needs its own scope.
+    // a verified directory answer, and a separate subject needs its own scope.
     const { x } = this;
     const { pathReferences, newTopic, cwd } = proposal;
-    const directory = prior?.clarify === "project";
+    const directory = prior?.clarify === "project" || prior?.kind === "ask";
     if (pathReferences?.length && (directory || newTopic?.sameProjectAs))
       return;
     const current = withoutReferences(
@@ -497,7 +543,7 @@ export class Router {
     );
     if (current === undefined) return;
     if (prior && !directory) return prior.text + "\n" + current;
-    if (x.respondingTo)
+    if (x.respondingTo && !directory)
       return [...this.linked.map((p) => p.text), current].join("\n");
 
     // A model can miss a line in pasted output. Only corroborate an
@@ -520,7 +566,39 @@ export class Router {
   }
 
   resolve(proposal: Proposal): Plan {
-    const plan = this.route(proposal);
+    return this.bind(this.route(proposal));
+  }
+  correctionSource() {
+    const source = this.directorySource();
+    if (!source || this.adoption || this.selecting) return;
+    if (source.kind === "ask") {
+      // A malformed unrelated dispatch must not turn an arbitrary menu
+      // into a project clarification or bypass original path constraints.
+      if (pathEvidence(this.text) || !this.unscopedRequest(source)) return;
+    }
+    return source;
+  }
+  private unscopedRequest(source: Exchange) {
+    const ids = new Set(source.sources ?? [source.id]);
+    const chain = this.previous.filter((p) => ids.has(p.id));
+    return (
+      ids.has(source.id) &&
+      chain.length === ids.size &&
+      chain.every(
+        (p) =>
+          pathEvidence(p.text) && !this.catalog.some((t) => word(p.text, t.id)),
+      )
+    );
+  }
+  retryDirectory(source: Exchange) {
+    return this.bind({
+      ...this.ask("project", source.sources ?? [source.id], source.prior),
+      subject: source.subject,
+      waitingFor: source.waitingFor,
+      consumes: source.id,
+    });
+  }
+  private bind(plan: Plan) {
     for (const source of [plan.consumes, plan.clarification]) {
       if (!source || source === this.x.respondingTo) continue;
       const item = this.inbox.find((i) => i.source === source);
@@ -537,6 +615,12 @@ export class Router {
     const { x, last } = this;
     if ("exchangeId" in proposal && proposal.exchangeId !== x.id)
       throw Error("Mismatched console exchange");
+    if (
+      x.respondingTo &&
+      last?.clarify === "project" &&
+      proposal.name !== "dispatch_to_subject"
+    )
+      throw new InvalidDispatch("Please give one project directory.");
     // Replaying the original lookup cannot replace a saved request, create
     // another selection or become a project instruction on a routing error.
     if (this.adoption?.lookup?.text.trim() === this.text)
@@ -692,24 +776,66 @@ export class Router {
       case "clarify_target":
         return this.ask(proposal.field);
       case "dispatch_to_subject": {
-        const { subjectId, newTopic, includePriorAnswer, refs, replyTo } =
-          proposal;
+        const { subjectId, newTopic, includePriorAnswer, refs } = proposal;
+        const open = this.directorySource();
+        const replyTo =
+          proposal.replyTo ??
+          (last?.clarify === "project" || proposal.directoryAnswer
+            ? x.respondingTo
+            : undefined);
+        if (
+          open &&
+          !replyTo &&
+          !x.respondingTo &&
+          directoryReply(this.text, newTopic?.cwd ?? proposal.cwd)
+        )
+          throw new InvalidDispatch(
+            "Identify the directory question before dispatch.",
+          );
+        if (proposal.directoryAnswer && (!open || !replyTo))
+          throw new InvalidDispatch(
+            "Select the open directory question in Space n. Nothing was sent.",
+          );
         if (!!subjectId === !!newTopic)
-          throw Error("Specify exactly one dispatch target");
+          throw new InvalidDispatch("Specify exactly one dispatch target");
         if (
           replyTo &&
           (last?.id !== replyTo ||
-            !["project", "subject"].includes(last.clarify!) ||
+            (!["project", "subject"].includes(last.clarify!) &&
+              !(last.kind === "ask" && open === last)) ||
             includePriorAnswer)
         )
-          throw Error("Stale clarification");
+          throw Error(
+            "This reply does not match an open question. Check Space n. Nothing was sent.",
+          );
         if (includePriorAnswer && last?.kind !== "direct")
           return this.ask("dependency");
         const prior = replyTo || includePriorAnswer ? last : undefined;
         const previous =
           prior?.sources ?? (prior ? [prior.id] : this.linked.map((p) => p.id));
         const reply = includePriorAnswer ? prior!.id : prior?.prior;
-        const resolvingProject = prior?.clarify === "project";
+        const resolvingProject =
+          prior?.clarify === "project" || prior?.kind === "ask";
+        if (resolvingProject && prior !== open)
+          throw Error("Request already accepted or dismissed.");
+        if (
+          prior?.kind === "ask" &&
+          (!this.unscopedRequest(prior) || this.adoption || this.selecting)
+        )
+          throw Error("Confirm the project in Space n. Nothing was sent.");
+        if (
+          resolvingProject &&
+          this.previous.some(
+            (p) =>
+              previous.includes(p.id) &&
+              this.catalog.some(
+                (t) => word(p.text, t.id) && t.id !== subjectId,
+              ),
+          )
+        )
+          throw Error(
+            "The original conversation does not match. Nothing was sent.",
+          );
         const target = this.topics.find((t) => t.id === subjectId);
         const waiting = this.questions.find(
           (r) => r.subject === subjectId && !r.parent,
@@ -786,7 +912,19 @@ export class Router {
         if (newTopic?.cwd && proposal.cwd && proposal.cwd !== newTopic.cwd)
           return ask();
         const cwd = newTopic?.cwd ?? proposal.cwd;
-        if (resolvingProject && !directoryReply(this.text, cwd)) return ask();
+        if (resolvingProject && !directoryReply(this.text, cwd)) {
+          if (!cwd || !pathEvidence(this.text, cwd)) {
+            if (proposal.directoryAnswer)
+              throw new InvalidDispatch(
+                "Check the exact directory in the reply.",
+              );
+            return ask();
+          }
+          if (/[?？\r\n]/u.test(this.text) || this.text.includes("://"))
+            return ask();
+          if (!proposal.directoryAnswer)
+            throw new InvalidDispatch("Confirm the intended directory.");
+        }
         // For an existing binding the model may omit an explicit path
         // or repeat a known directory the user omitted. Never substitute
         // another workspace or infer a new one from model output.
@@ -814,12 +952,14 @@ export class Router {
         const path = cwd ?? (explicit ? target.cwd : undefined);
         if (path) {
           try {
-            directory = workspace(path).cwd;
+            directory = resolvingProject
+              ? checkedDirectory(path)
+              : workspace(path).cwd;
           } catch {
             if (target) return ask();
             return {
               ...ask(),
-              answer: `Cannot use directory ${path}. Check the path and permissions. Reply with only the directory. Quote paths containing spaces.`,
+              answer: `Cannot use directory ${path}. Check the path and permissions. Give one project directory. Quote paths containing spaces.`,
             };
           }
           if (target && directory !== target.cwd) return ask();
@@ -841,6 +981,12 @@ export class Router {
               : undefined,
           bindings: recipient ? [binding(recipient)] : undefined,
           consumes: replyTo,
+          directoryLiteral: resolvingProject ? path : undefined,
+          directorySources: resolvingProject
+            ? this.previous.filter(
+                (p) => p === prior || previous.includes(p.id),
+              )
+            : undefined,
           subject: subjectId,
           cwd: directory,
           title: newTopic?.title.slice(0, 80),

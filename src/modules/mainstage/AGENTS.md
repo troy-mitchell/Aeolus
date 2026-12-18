@@ -11,7 +11,7 @@ the project's final result.
 - Exclude web links from local workspace evidence and keep them in the original request. Test both new work without a matching subject and an existing conversation.
 - Validate reference paths against current user text. Apply them only to the dispatch workspace check. Preserve complete messages and never treat a reference as a project or permission.
 - Keep topic search available when a request quotes files or logs. Check copied lines only against the selected subject's preceding reply. Never add raw reports to routing prompts for this check.
-- Require a standalone directory to release a pending project clarification. Offer the bound workspace in the inbox when available. Keep local choices and rejected replies out of architect instructions.
+- Bind a directory answer to its open console question or project clarification. Require a literal path and explicit model intent for prose. Offer the bound workspace in the inbox when available. Keep local choices and rejected replies out of architect instructions.
 - A full resubmission may retire one obsolete project reminder only when it
   passes dispatch validation on its own. Recheck the source, notice and
   directory in the dispatch transaction. Never compile the earlier request.

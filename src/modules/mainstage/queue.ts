@@ -33,10 +33,10 @@ import { publish, withdraw, type Notice } from "../../core/inbox.ts";
 import { estimate, History } from "./context.ts";
 import type { Store } from "../../core/db.ts";
 import { id, type Config } from "../../core/config.ts";
-import { infer, overhead } from "./inference.ts";
+import { infer, overhead, InvalidDispatch } from "./inference.ts";
 import { createModelService } from "../models/index.ts";
 import { compile } from "./compiler.ts";
-import { checkBinding, Router, type Plan } from "./router.ts";
+import { checkBinding, checkedDirectory, Router, type Plan } from "./router.ts";
 import { checkReplacement } from "./clarification.ts";
 import type { Exchange } from "./types.ts";
 
@@ -375,17 +375,42 @@ export class MainStage {
     );
     this.lifetime.signal.throwIfAborted();
     router.checkCandidates();
-    const result = await infer(
-      this.models,
-      fast,
-      x.text,
-      x.id,
-      history,
-      !!router.adoption,
-      profile,
-      this.lifetime.signal,
-    );
-    return router.resolve(result);
+    const route = (repair = false) =>
+      infer(
+        this.models,
+        fast,
+        x.text,
+        x.id,
+        history,
+        !!router.adoption,
+        repair ? undefined : profile,
+        this.lifetime.signal,
+        repair,
+      );
+    try {
+      return router.resolve(await route());
+    } catch (error) {
+      if (!(error instanceof InvalidDispatch)) throw error;
+      const source = router.correctionSource();
+      if (!source) throw error;
+      // One bounded correction against the same snapshot. Only the same
+      // question may be answered. No new action or skill can be selected.
+      this.lifetime.signal.throwIfAborted();
+      router.checkCandidates();
+      try {
+        const proposal = await route(true);
+        if (
+          proposal.name === "dispatch_to_subject" &&
+          proposal.replyTo === source.id &&
+          proposal.exchangeId === x.id &&
+          !proposal.includePriorAnswer
+        )
+          return router.resolve(proposal);
+      } catch (second) {
+        if (!(second instanceof InvalidDispatch)) throw second;
+      }
+      return router.retryDirectory(source);
+    }
   }
   merge(exchangeId: string, plan: Plan) {
     const db = this.db;
@@ -408,6 +433,23 @@ export class MainStage {
               ? " Check the native client before trying again."
               : "");
         }
+      }
+      if (
+        plan.directoryLiteral &&
+        checkedDirectory(plan.directoryLiteral) !== plan.cwd
+      )
+        throw Error("Project directory changed. Check the path and try again.");
+      for (const source of plan.directorySources ?? []) {
+        const current = db.get<Exchange>("exchanges", source.id);
+        if (
+          current.text !== source.text ||
+          current.kind !== source.kind ||
+          current.answer !== source.answer ||
+          current.subject !== source.subject ||
+          current.clarify !== source.clarify ||
+          JSON.stringify(current.sources) !== JSON.stringify(source.sources)
+        )
+          throw Error("The original question changed. Nothing was sent.");
       }
       for (const target of plan.bindings ?? []) checkBinding(db, target);
       if (plan.management) {

@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { consoleFixture, call, project } from "./console-fixture.ts";
 import { finish } from "../src/modules/sessions/index.ts";
@@ -82,7 +82,7 @@ test("an inferred answer requires an addressed choice and forwards only the orig
   assert.equal((await f.ask("Unknown choice")).clarify, "question");
 });
 
-test("addressed project and subject clarifications survive a later turn without another inference", async (t) => {
+test("addressed project prose uses inference while literal choices stay local", async (t) => {
   const f = consoleFixture(t, ({ text }, exchangeId) => {
     if (text === "Pick one")
       return call("clarify_target", { exchangeId, field: "subject" });
@@ -107,14 +107,14 @@ test("addressed project and subject clarifications survive a later turn without 
   const accepted = await f.done(f.answer(retry, { text: project }).exchangeId!);
   assert.equal(accepted.kind, "dispatch", accepted.answer);
   assert.equal(f.db.run(accepted.run!).text, "Review settings\n" + project);
-  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests.length, 4);
   await f.ask("Second " + project);
   await f.ask("Pick one");
   const choice = f.db.snapshot().inbox.at(-1)!;
   assert.equal(choice.form?.choices.length, 2);
   const chosen = await f.done(f.answer(choice, { choices: [0] }).exchangeId!);
   assert.equal(chosen.subject, accepted.subject);
-  assert.equal(f.requests.length, 4);
+  assert.equal(f.requests.length, 6);
 });
 
 test("invalid and declined console questions cannot trigger work", async (t) => {
@@ -580,3 +580,192 @@ test("two resubmissions prepared against one address can enqueue only one job", 
     0,
   );
 });
+
+const task = "Investigate the demo driver";
+const directoryQuestion = (exchangeId: string, custom = true) =>
+  call("ask_user", {
+    exchangeId,
+    question: "Which directory?",
+    choices: ["Select a directory", "Other"],
+    custom,
+  });
+const directoryProposal = (
+  exchangeId: string,
+  replyTo: string,
+  cwd = project,
+  directoryAnswer = true,
+) =>
+  call("dispatch_to_subject", {
+    exchangeId,
+    replyTo,
+    directoryAnswer,
+    newTopic: { title: "Driver", cwd },
+  });
+
+for (const mechanism of ["ask_user", "clarify_target"]) {
+  for (const reply of [
+    "~/project",
+    "放到~/project里面",
+    "就用~/project吧",
+    "新建一个会话，在~/project下面做",
+  ]) {
+    test(mechanism + " links a directory answer: " + reply, async (t) => {
+      const home = process.env.HOME;
+      process.env.HOME = join(project, "..");
+      t.after(() => {
+        if (home === undefined) delete process.env.HOME;
+        else process.env.HOME = home;
+      });
+      let id = "";
+      const f = consoleFixture(t, ({ text, history, system }, exchangeId) => {
+        if (text === task)
+          return mechanism === "ask_user"
+            ? directoryQuestion(exchangeId)
+            : call("clarify_target", { exchangeId, field: "project" });
+        assert(history.includes(id));
+        assert(system.includes("directoryAnswer"));
+        return directoryProposal(
+          exchangeId,
+          id,
+          "~/project",
+          reply !== "~/project",
+        );
+      });
+      id = (await f.ask(task)).id;
+      const result = await f.ask(reply);
+      assert.equal(result.kind, "dispatch", result.answer);
+      assert.equal(f.db.subject(result.subject!).cwd, project);
+      assert.equal(f.db.run(result.run!).text, task + "\n" + reply);
+      assert(!f.db.snapshot().inbox.some((i) => i.source === id));
+    });
+  }
+}
+
+test("an open question survives a failed link and restart, then accepts one correction", async (t) => {
+  let id = "";
+  const f = consoleFixture(t, ({ text, system }, exchangeId) => {
+    if (text === task) return directoryQuestion(exchangeId);
+    if (text.startsWith("First")) return directoryProposal(exchangeId, "stale");
+    if (!system.includes("Correct the invalid"))
+      return call("dispatch_to_subject", {
+        exchangeId,
+        replyTo: id,
+        newTopic: { cwd: project },
+      });
+    return directoryProposal(exchangeId, id);
+  });
+  id = (await f.ask(task)).id;
+  const failed = await f.ask("First " + project);
+  assert.equal(failed.kind, "failed");
+  assert.doesNotMatch(failed.answer!, /Stale clarification/);
+  f.restart();
+  const reply = "Use " + project + " please";
+  const result = await f.ask(reply);
+  assert.equal(result.kind, "dispatch", result.answer);
+  assert.equal(f.db.run(result.run!).text, task + "\n" + reply);
+  assert.equal(f.requests.length, 4);
+});
+
+test("a rejected answer becomes a project clarification without forwarding the rejected text", async (t) => {
+  let id = "";
+  const f = consoleFixture(t, ({ text }, exchangeId) =>
+    text === task
+      ? directoryQuestion(exchangeId)
+      : directoryProposal(exchangeId, id),
+  );
+  id = (await f.ask(task)).id;
+  const retry = await f.ask("Use " + project + " or /other");
+  assert.equal(retry.clarify, "project", retry.answer);
+  assert.equal(f.requests.length, 3);
+  assert.equal(f.db.active().length, 0);
+  id = retry.id;
+  const item = f.db.snapshot().inbox.find((i) => i.source === id)!;
+  const text = "Use " + project + " instead";
+  const done = await f.done(f.answer(item, { text }).exchangeId!);
+  assert.equal(done.kind, "dispatch", done.answer);
+  assert.equal(f.db.run(done.run!).text, task + "\n" + text);
+});
+
+test("a fixed menu cannot authorize a directory dispatch", async (t) => {
+  let id = "";
+  const f = consoleFixture(t, ({ text }, exchangeId) =>
+    text === task
+      ? directoryQuestion(exchangeId, false)
+      : directoryProposal(exchangeId, id),
+  );
+  id = (await f.ask(task)).id;
+  assert.equal((await f.ask(project)).kind, "failed");
+  assert.equal(f.db.active().length, 0);
+  assert.equal(f.db.snapshot().inbox[0].source, id);
+});
+
+test("concurrent directory answers consume a console question once", async (t) => {
+  let id = "";
+  const f = consoleFixture(t, ({ text }, exchangeId) =>
+    text === task
+      ? directoryQuestion(exchangeId)
+      : directoryProposal(exchangeId, id),
+  );
+  id = (await f.ask(task)).id;
+  const ids = ["Use ", "Go with "].map(
+    (prefix) => f.stage.accept(prefix + project).exchangeId,
+  );
+  const results = await Promise.all(ids.map(f.done));
+  assert.deepEqual(results.map((x) => x.kind).sort(), ["dispatch", "failed"]);
+  assert.equal(f.db.active().length, 1);
+});
+
+for (const race of ["question", "directory"]) {
+  test(
+    "a changed " + race + " before commit blocks a linked directory reply",
+    async (t) => {
+      const link = join(project, crypto.randomUUID());
+      symlinkSync(project, link);
+      let id = "";
+      const f = consoleFixture(t, ({ text }, exchangeId) =>
+        text === task
+          ? directoryQuestion(exchangeId)
+          : directoryProposal(exchangeId, id, link),
+      );
+      const q = await f.ask(task);
+      id = q.id;
+      const merge = f.stage.merge.bind(f.stage);
+      f.stage.merge = (key, plan) => {
+        if (plan.kind === "dispatch") {
+          if (race === "question")
+            f.db.put("exchanges", { ...q, text: "Different request" });
+          else {
+            renameSync(link, link + ".old");
+            mkdirSync(link);
+          }
+        }
+        merge(key, plan);
+      };
+      assert.equal((await f.ask("Use " + link)).kind, "failed");
+      assert.equal(f.db.active().length, 0);
+      assert(f.db.snapshot().inbox.some((i) => i.source === id));
+    },
+  );
+}
+for (const text of [
+  "See https://example.test" + project,
+  "Use " + project + "-sibling",
+  "Use " + project + "?",
+  "Use " + project + "\nWait",
+]) {
+  test(
+    "a directory proposal cannot release a request with ambiguous evidence: " +
+      text,
+    async (t) => {
+      let id = "";
+      const f = consoleFixture(t, ({ text }, exchangeId) =>
+        text === task
+          ? directoryQuestion(exchangeId)
+          : directoryProposal(exchangeId, id),
+      );
+      id = (await f.ask(task)).id;
+      assert.notEqual((await f.ask(text)).kind, "dispatch");
+      assert.equal(f.db.active().length, 0);
+    },
+  );
+}

@@ -64,7 +64,7 @@ of routing.
 | Proposal | Daemon behavior |
 | --- | --- |
 | `dispatch_to_subject` | Validate the exchange ID and exactly one of `subjectId` or `newTopic`. Forward the original text. |
-| `clarify_target` | List possible subjects or flag an unfinished dependency. |
+| `clarify_target` | Ask for a project directory, list possible subjects or flag an unfinished dependency. |
 | `manage_subject` | Resolve a label change against visible subjects. Require a literal new title or an explicit regeneration request. Bind detach, restore and delete to an addressed user confirmation. Require a second confirmation for the current native session. |
 | `find_sessions` | Validate the named project and optional adapter. Link a managed conversation or offer an external session for confirmation. Ask the user to choose among multiple matches. Start no run. |
 | `continue_adoption` | Report client closure and choose no work, saved work or current work independently for one [pending selection](12-session-management.md#discover-and-adopt). The daemon owns the recipient and validates the source text. |
@@ -146,10 +146,17 @@ remains possible to address other projects explicitly while that decision
 is pending. A short reply cannot silently resume the older project.
 
 A reply to a project or subject clarification carries its exchange ID in
-`replyTo`. To supply a missing directory for earlier work, the reply must
-contain only the exact path, optionally quoted. A sentence mentioning that
-path cannot authorize the earlier task. A failed attempt stays visible in
-the transcript and is excluded from subsequent instructions.
+`replyTo`. A free-text console question asking for a workspace uses the
+same address. The fast model supplies the exact directory and sets
+`directoryAnswer` for a sentence that answers the question. A separate
+request or a question mentioning a path cannot authorize earlier work.
+Check the single literal path against the reply, then verify the real
+directory and read and search permissions again at dispatch.
+
+Allow one correction of a malformed dispatch for the same open question.
+If still ambiguous, ask again. A failed attempt stays in the transcript
+and is excluded from subsequent instructions. A routing failure leaves
+the previous question eligible for retry until another task takes focus.
 For an existing subject with unresolved paths, the inbox offers its bound
 directory as an explicit choice. Selecting it treats the other paths as
 references. The daemon rechecks the binding and forwards the original
@@ -171,7 +178,7 @@ Count ignored questions when checking uniqueness. Recheck the source,
 notice, transcript address and directory in the dispatch transaction.
 A changed address, new ambiguity or failed handoff rolls the dispatch
 back. Other open questions stay available. An addressed answer to the
-original question still requires the directory alone.
+original question follows the same directory and intent checks.
 
 When a dispatch reaches a waiting project, offer a reply preview if the
 question was visible to routing or the user selected its project and the
