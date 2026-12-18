@@ -31,7 +31,7 @@ test("language is optional and invalid settings fail before startup", (t) => {
 test("both presentation clients have translations for every literal lookup", () => {
   const zh = JSON.parse(readFileSync("ui/zh-CN.json", "utf8"));
   let count = 0;
-  for (const root of ["tui/src"]) {
+  for (const root of ["tui/src", "web"]) {
     for (const file of readdirSync(root, {
       recursive: true,
       encoding: "utf8",

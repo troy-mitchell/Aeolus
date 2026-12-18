@@ -1,0 +1,93 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+// @ts-expect-error Browser modules run directly without a compilation step.
+import * as web from "../web/model.js";
+test("browser reconciles changes and deletions against the exact revision", () => {
+  const old = {
+    revision: "one",
+    state: { entries: [{ id: 1 }, { id: 2 }], runs: [] },
+  };
+  const delta = {
+    base: "one",
+    revision: "two",
+    state: { throughSeq: 2 },
+    patch: { entries: { length: 1, edits: [[0, { id: 2 }]] } },
+  };
+  const next = web.merge(old, delta);
+  assert.deepEqual(next.state.entries, [{ id: 2 }]);
+  assert.equal(old.state.entries.length, 2);
+  assert.throws(() => web.merge(next, delta), /Stale/);
+  assert.equal(web.merge(next, old), old);
+});
+test("console joins out of order replies by exchange, preserves background entries and project routes", () => {
+  const state = {
+    entries: [
+      { role: "You", run: "a", subject: "main" },
+      { role: "You", run: "b", subject: "main" },
+      { role: "Console", run: "b", text: "second", subject: "main" },
+      { role: "Console", run: "a", text: "first", subject: "main" },
+      { role: "App", run: "c", text: "notice", subject: "main" },
+      { subject: "p", text: "internal" },
+    ],
+    exchanges: [
+      { id: "a", text: "1", subject: "p" },
+      { id: "b", text: "2" },
+    ],
+  };
+  const rows = web.messages(state, "main");
+  assert.deepEqual(
+    rows.map((e: any) => e.text),
+    ["1", "first", "2", "second", "notice"],
+  );
+  assert.equal(rows[1].link, "p");
+  assert.equal(web.messages(state, "p").length, 1);
+});
+test("queue and redirect pin their distinct attempts and disappear when unavailable", () => {
+  const run = {
+    id: "r",
+    status: "delegated",
+    attempt: "a",
+    queueAfterReview: true,
+    directionTarget: { job: "job", attempt: "child" },
+  };
+  const state = { features: { send: ["queue", "interrupt"] } };
+  assert.deepEqual(web.modes(state, run), ["queue", "interrupt"]);
+  assert.deepEqual(web.sendBody("go", "interrupt", run), {
+    text: "go",
+    mode: "redirect",
+    expectedRun: "r",
+    expectedAttempt: "a",
+    expectedJob: "job",
+    expectedJobAttempt: "child",
+  });
+  assert.equal(web.sendBody("go", "queue", run).mode, "queue");
+  assert.deepEqual(web.modes({}, run), []);
+  assert.deepEqual(web.modes(state, { ...run, cancel: true }), []);
+  assert.deepEqual(web.modes(state, { ...run, directionTarget: null }), [
+    "queue",
+  ]);
+});
+test("independent counts, elapsed time and usage retain presentation semantics", () => {
+  const state = {
+    runs: [
+      { status: "running" },
+      { status: "running", parent: "r" },
+      { status: "waiting" },
+    ],
+    inbox: [{ needs: true }, { needs: true, muted: true }, { needs: false }],
+  };
+  assert.deepEqual(
+    web.attention(state).map((a: unknown[]) => a.length),
+    [1, 1, 1],
+  );
+  assert.equal(web.duration(90061000), "1d 1h 1m 1s");
+  const amount = {
+    remaining: 0.001,
+    unit: "USD",
+    total: 20,
+    type: "subscription",
+  };
+  assert.equal(web.remaining(amount), 0);
+  assert.equal(web.remaining({ ...amount, type: "balance" }), 0.001);
+  assert.equal(web.remaining({}), undefined);
+});

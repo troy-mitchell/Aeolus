@@ -115,3 +115,123 @@ export function connection(token, render, offline, logout) {
   connect();
   return { api, update, close };
 }
+export function active(state, id) {
+  return state.runs.find(
+    (r) =>
+      r.subject === id &&
+      !r.parent &&
+      [
+        "queued",
+        "running",
+        "delegated",
+        "waiting_quota",
+        "waiting",
+        "uncertain",
+      ].includes(r.status),
+  );
+}
+export function attention(state) {
+  const items = state.inbox.filter((i) => !i.muted);
+  return [
+    items.filter((i) => i.needs),
+    items.filter((i) => !i.needs),
+    state.runs.filter(
+      (r) => !r.parent && ["running", "delegated"].includes(r.status),
+    ),
+  ];
+}
+export function modes(state, run) {
+  if (
+    !run?.attempt ||
+    run.cancel ||
+    !(run.status === "running" || run.queueAfterReview)
+  )
+    return [];
+  return (state.features?.send ?? []).filter(
+    (m) =>
+      m === "queue" ||
+      (m === "interrupt" &&
+        (run.canInterrupt ||
+          (run.status === "delegated" && run.directionTarget?.attempt))),
+  );
+}
+export function sendBody(text, mode, run) {
+  if (!mode) return { text };
+  const bound = {
+    text,
+    mode,
+    expectedRun: run.id,
+    expectedAttempt: run.attempt,
+  };
+  if (mode === "interrupt" && run.status === "delegated")
+    return {
+      ...bound,
+      mode: "redirect",
+      expectedJob: run.directionTarget.job,
+      expectedJobAttempt: run.directionTarget.attempt,
+    };
+  return bound;
+}
+export function messages(state, id) {
+  const entries = state.entries.filter((e) => e.subject === id);
+  if (id !== "main") return entries;
+  const byId = new Map(
+    state.exchanges.map((x) => [x.id, { x, replies: [], after: [] }]),
+  );
+  const head = [];
+  let after = head;
+  for (const entry of entries) {
+    const group = byId.get(entry.run);
+    if (!group) after.push(entry);
+    else if (entry.role === "You") {
+      group.prompt = entry;
+      after = group.after;
+    } else group.replies.push(entry);
+  }
+  return head.concat(
+    [...byId.values()].flatMap(({ x, prompt, replies, after }) => [
+      {
+        ...prompt,
+        id: prompt?.id ?? x.id,
+        role: "You",
+        text: x.text,
+        inputId: x.inputId,
+        stage: x.status,
+      },
+      ...(replies.length
+        ? replies
+        : x.answer
+          ? [{ role: "Console", text: x.answer }]
+          : []
+      ).map((e) => ({ ...e, link: x.subject })),
+      ...after,
+    ]),
+  );
+}
+export function duration(ms) {
+  let s = Math.max(0, Math.floor(ms / 1000));
+  return [
+    [86400, "d"],
+    [3600, "h"],
+    [60, "m"],
+    [1, "s"],
+  ]
+    .map(([unit, label]) => {
+      const n = Math.floor(s / unit);
+      s %= unit;
+      return n || unit === 1 ? n + label : "";
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+export function remaining(item) {
+  if (
+    item.type === "subscription" &&
+    ["USD", "CNY"].includes(item.unit) &&
+    item.total > 0 &&
+    item.remaining >= 0 &&
+    item.remaining < 0.005
+  )
+    return 0;
+  return item.remaining;
+}

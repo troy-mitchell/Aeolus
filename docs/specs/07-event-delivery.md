@@ -237,3 +237,10 @@ frame and sends the latest sequence number on changes and heartbeats.
 Clients fetch `/v1/snapshot` on connect. With `?since=REVISION` they can
 apply array replacements to that revision only. Expired revisions and
 restarts return full state. Reconnects never resubmit a command.
+
+A browser groups console replies by exchange ID and keeps background
+notifications between prompts. A project view filters by subject ID. An
+interrupt on a delegated run requires the current direction target and both
+attempt IDs. A browser hides unavailable send modes and checks the question
+identity again on submission. A received command is distinct from delivery
+to a native client.
