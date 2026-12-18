@@ -4727,3 +4727,36 @@ fn external_wait_custom_reply_targets_the_question_even_during_drain() {
     a.data["inbox"] = json!([]);
     assert!(a.request().is_err());
 }
+
+#[test]
+fn reader_jumps_in_console_preview_and_pin_without_changing_editor_keys() {
+    use crate::transcript::Message;
+    let mut a = app(json!({"subjects":[{"id":"s","title":"Project"}],
+ "exchanges":[{"id":"x","text":"query","status":"done","subject":"s"}],
+ "entries":[{"subject":"main","role":"Console","run":"x","text":"long reply ".repeat(500)},
+ {"subject":"s","role":"You","text":"inspect"},
+ {"subject":"s","role":"Architect","text":"answer ".repeat(500)}]}));
+    ctrl(&mut a, 'k');
+    screen(&a, 50);
+    keys(&mut a, "ggJ");
+    assert!(a.draft().reader.borrow().message() == Some(Message::Entry(0)));
+    keys(&mut a, "K");
+    assert!(a.draft().reader.borrow().message() == Some(Message::Prompt(0)));
+    press(&mut a, Enter);
+    assert!(a.preview.is_some());
+    for pinned in [false, true] {
+        if pinned {
+            press(&mut a, Char('p'));
+            assert!(a.preview.is_none());
+        }
+        screen(&a, 64);
+        keys(&mut a, "ggJ");
+        assert!(a.draft().reader.borrow().message() == Some(Message::Entry(2)));
+        keys(&mut a, "K");
+        assert!(a.draft().reader.borrow().message() == Some(Message::Entry(1)));
+    }
+    ctrl(&mut a, 'j');
+    press(&mut a, Char('i'));
+    keys(&mut a, "JK");
+    assert_eq!(a.editor().lines()[0], "JK");
+}

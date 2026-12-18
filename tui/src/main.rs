@@ -53,8 +53,9 @@ fn visible_pane() -> bool {
 // command boundaries in order even when a terminal sends one large burst.
 fn motion(event: &Event, app: &shell::App) -> bool {
     matches!(event, Event::Key(k)
-        if k.kind != KeyEventKind::Release && k.modifiers.is_empty()
+        if k.kind != KeyEventKind::Release && ((k.modifiers.is_empty()
         && matches!(k.code,event::KeyCode::Char('j'|'k')|event::KeyCode::Down|event::KeyCode::Up))
+        || ((k.modifiers-event::KeyModifiers::SHIFT).is_empty() && matches!(k.code,event::KeyCode::Char('J'|'K')))))
         && app.focus == shell::Focus::Read
         && app.overlay.is_empty()
         && app.shortcuts.is_none()
@@ -274,6 +275,11 @@ fn batch_only_unmodified_reader_motions() {
     assert!(motion(&key('j'), &app) && motion(&key('k'), &app));
     assert!(!motion(
         &Event::Key(KeyEvent::new(Char('j'), KeyModifiers::CONTROL)),
+        &app
+    ));
+    assert!(motion(&key('J'), &app));
+    assert!(motion(
+        &Event::Key(KeyEvent::new(Char('K'), KeyModifiers::SHIFT)),
         &app
     ));
     assert!(!motion(&Event::FocusLost, &app) && !motion(&key('i'), &app));

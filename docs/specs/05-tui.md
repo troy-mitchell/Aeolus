@@ -97,6 +97,10 @@ keypress, coalesce duplicate requests and let a full refresh replace queued
 targets. Allow 20 seconds for polls and architect queries and 65 seconds
 for full and account queries. Keep the snapshot visible on failure.
 
+In the NORMAL reader, use `J/K` to move by visible message or card and
+`j/k` to move by visual line. Keep selection and input controls separate.
+Never expand folded content or count skipped rows as read during a jump.
+
 Count running children by their admitted platform from the live run
 snapshot. Suppress activity while offline. Combine idle, healthy platforms
 only when no platform or model has a block, trial or scheduled retry.

@@ -417,7 +417,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 "i/a or Ctrl+J insert   Enter send   Alt+Enter newline".into(),
                 "Esc normal mode   h/j/k/l move   w/b words   x/dd delete".into(),
                 "Enter preview   p pin   H/L switch tabs   Esc close preview".into(),
-                "Reader   v/V select   y copy   yy line   yi( inside parentheses".into(),
+                "Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses".into(),
                 "R rotate   X cancel   q quit".into(),
                 if app.quota_enabled() {
                     "Space b d close pinned tab   Space u usage (j/k select, r selected, R all)"
