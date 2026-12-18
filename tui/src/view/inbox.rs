@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
-    let rect = middle.centered(Constraint::Max(92), Constraint::Max(24));
+    let rect = middle.centered(Constraint::Max(92), Constraint::Max(30));
     let mut label = if app.list.ignored {
         "Ignored".to_owned()
     } else {
@@ -19,41 +19,134 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
             crate::transcript::sanitize(app.title(subject))
         ));
     }
-    let hint = if !app.supports_disposition() {
-        " j/k select · Enter open · Esc close "
-    } else if app.list.ignored {
+    if !app.list.ignored
+        && app.supports_disposition()
+        && rect.width >= 58
+        && app.list.filter.is_none()
+    {
+        label.push_str(" · Mark read: R subject · A all");
+    }
+    let hint = if app.list.ignored {
         " i restore · g Inbox · Enter open · Esc close "
+    } else if app.supports_disposition() {
+        " Ctrl+J/K group · j/k select · Enter open · i ignore · g Ignored · Esc close "
     } else {
-        " i ignore · g Ignored · Enter open · Esc close "
+        " Ctrl+J/K group · j/k select · Enter open · Esc close "
     };
-    let block = panel(&label, true).title_bottom(Line::from(hint).fg(MUTED));
+    let block = panel(&label, true).title_bottom(Line::from(hint).fg(if app.list.ignored {
+        WARN
+    } else {
+        MUTED
+    }));
     let inner = block.inner(rect);
     f.render_widget(Clear, rect);
     f.render_widget(block, rect);
     let rows = app.inbox_rows();
     let selected = app.inbox_index(&rows);
-    // Format only a viewport of two-line messages. Keep the widget's
-    // scroll offset local even when the selection moves past 65,535 lines.
-    let visible = usize::from(inner.height).div_ceil(2).max(1);
+    let split = rows.partition_point(|i| App::needs(i));
+    let running = app.running_rows();
+    let active = app.inbox_group();
+    if app.list.ignored {
+        messages(f, app, inner, &rows, selected, "No ignored reminders");
+        return;
+    }
+    // Give empty groups a single line and share spare height among groups
+    // with more rows. Very short panes show just the selected group.
+    let counts = [split, rows.len() - split, running.len()];
+    let compact = inner.height < 12;
+    let mut heights = [3u16; 3];
+    if compact {
+        heights = [0; 3];
+        heights[active] = inner.height;
+    } else {
+        let mut left = inner.height - 9;
+        while left > 0 {
+            let mut changed = false;
+            for i in [active, (active + 1) % 3, (active + 2) % 3] {
+                if left > 0 && usize::from(heights[i] - 2) < counts[i] * 2 {
+                    heights[i] += 1;
+                    left -= 1;
+                    changed = true;
+                }
+            }
+            if !changed {
+                heights[active] += left;
+                break;
+            }
+        }
+    }
+    let mut y = inner.y;
+    for (group, name) in ["Needs you", "Unread", "Running"].iter().enumerate() {
+        let area = Rect::new(inner.x, y, inner.width, heights[group]);
+        y += area.height;
+        if area.is_empty() {
+            continue;
+        }
+        let frame = panel(&format!("{name} {}", counts[group]), group == active);
+        let body = frame.inner(area);
+        f.render_widget(frame, area);
+        match group {
+            0 => messages(
+                f,
+                app,
+                body,
+                &rows[..split],
+                selected.filter(|n| *n < split),
+                "No pending items",
+            ),
+            1 => messages(
+                f,
+                app,
+                body,
+                &rows[split..],
+                selected.and_then(|n| n.checked_sub(split)),
+                "No unread replies",
+            ),
+            _ => {
+                let at = running
+                    .iter()
+                    .position(|id| app.list.running.as_deref() == Some(*id));
+                let visible = usize::from(body.height).max(1);
+                let first = (at.unwrap_or(0) + 1).saturating_sub(visible);
+                let mut lines = vec![];
+                for (index, id) in running.iter().enumerate().skip(first).take(visible) {
+                    let state = app
+                        .active(id)
+                        .map(crate::transcript::state)
+                        .unwrap_or("Running");
+                    let line = Line::from(vec![
+                        format!(" {state} · ").fg(WARN),
+                        crate::transcript::sanitize(app.title(id)).bold(),
+                    ]);
+                    lines.push(if at == Some(index) {
+                        line.bg(SELECT)
+                    } else {
+                        line
+                    });
+                }
+                if lines.is_empty() {
+                    lines.push(" No active work".fg(MUTED).into());
+                }
+                f.render_widget(Paragraph::new(lines), body);
+            }
+        }
+    }
+}
+
+fn messages(
+    f: &mut Frame,
+    app: &App,
+    inner: Rect,
+    rows: &[&serde_json::Value],
+    selected: Option<usize>,
+    empty: &str,
+) {
+    let visible = (usize::from(inner.height) / 2).max(1);
     let first = (selected.unwrap_or_default() + 1).saturating_sub(visible);
-    let mut previous = None;
-    let mut at = 0;
     let mut lines = vec![];
     let now = crate::transcript::now_ms();
     for (i, item) in rows.iter().enumerate().skip(first).take(visible) {
         let needs = App::needs(item);
-        if !app.list.ignored && previous != Some(needs) {
-            let section = if needs { "Needs you" } else { "Unread" };
-            lines.push(Line::from(format!(" {section}").bold().fg(if needs {
-                DANGER
-            } else {
-                ACCENT
-            })));
-        }
-        previous = Some(needs);
-        if selected == Some(i) {
-            at = lines.len();
-        }
         let (label, color) = match item["kind"].as_str() {
             Some("question") => ("Question", WARN),
             Some("confirmation") => ("Confirm", DANGER),
@@ -83,21 +176,9 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
         }
     }
     if lines.is_empty() {
-        lines.push(
-            if app.list.ignored {
-                " No ignored reminders"
-            } else {
-                " No pending items"
-            }
-            .fg(MUTED)
-            .into(),
-        );
+        lines.push(format!(" {empty}").fg(MUTED).into());
     }
-    let top = (at + 2).saturating_sub(inner.height as usize);
-    f.render_widget(
-        Paragraph::new(lines).scroll((top.min(u16::MAX as usize) as u16, 0)),
-        inner,
-    );
+    f.render_widget(Paragraph::new(lines), inner);
 }
 
 pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {

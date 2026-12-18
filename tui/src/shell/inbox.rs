@@ -1,6 +1,10 @@
 use super::{App, items};
 use ratatui::crossterm::event::KeyCode::{self, *};
 use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 #[derive(Default)]
 pub(crate) struct Inbox {
@@ -8,8 +12,25 @@ pub(crate) struct Inbox {
     pub filter: Option<String>,
     pub tree_changed: bool,
     target: Option<Value>,
+    batch: std::collections::VecDeque<String>,
+    pub running: Option<String>,
     pending: Option<Change>,
     retry: Option<Change>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Exposure {
+    id: String,
+    subject: String,
+    width: u16,
+    first: usize,
+    end: usize,
+    total: usize,
+}
+#[derive(Default)]
+pub(crate) struct Reading {
+    frame: std::cell::RefCell<Vec<Exposure>>,
+    progress: HashMap<String, (Exposure, Instant)>,
 }
 
 struct Change {
@@ -62,6 +83,47 @@ impl App {
         rows.sort_by_key(|i| !Self::needs(i));
         rows
     }
+    pub(crate) fn running_rows(&self) -> Vec<&str> {
+        if self.list.ignored {
+            return vec![];
+        }
+        items(&self.data["subjects"])
+            .iter()
+            .rev()
+            .filter_map(|s| s["id"].as_str())
+            .filter(|id| self.list.filter.as_deref().is_none_or(|f| f == *id) && self.running(id))
+            .collect()
+    }
+    pub(crate) fn inbox_group(&self) -> usize {
+        if self.list.running.is_some() {
+            2
+        } else if !self.list.ignored && self.list.target.as_ref().is_some_and(|i| !Self::needs(i)) {
+            1
+        } else {
+            0
+        }
+    }
+    pub(super) fn jump_group(&mut self, forward: bool) {
+        if self.list.ignored {
+            return;
+        }
+        let current = self.inbox_group();
+        let rows = self.inbox_rows();
+        for step in 1..=3 {
+            let group = (current + if forward { step } else { 3 - step }) % 3;
+            if group == 2 {
+                if let Some(id) = self.running_rows().first().map(|s| s.to_string()) {
+                    self.list.running = Some(id);
+                    self.list.target = None;
+                    return;
+                }
+            } else if let Some(row) = rows.iter().find(|i| Self::needs(i) == (group == 0)) {
+                self.list.target = Some((*row).clone());
+                self.list.running = None;
+                return;
+            }
+        }
+    }
     pub(crate) fn inbox_index(&self, rows: &[&Value]) -> Option<usize> {
         let item = self.list.target.as_ref()?;
         rows.iter().position(|row| *row == item)
@@ -82,6 +144,11 @@ impl App {
         self.list.ignored = ignored;
         self.list.filter = subject;
         self.list.target = self.inbox_rows().first().copied().cloned();
+        self.list.running = if self.list.target.is_none() {
+            self.running_rows().first().map(|id| id.to_string())
+        } else {
+            None
+        };
         self.info.clear();
     }
     pub(super) fn tree_notices(&self, id: &str) -> Vec<&Value> {
@@ -115,9 +182,78 @@ impl App {
             self.open(id);
         }
     }
+    // Capture the exact item IDs on the keypress. Later snapshots may
+    // remove a target but can never extend this batch to new messages.
+    fn queue_reads(&mut self, all: bool) {
+        if !self.supports_disposition() || self.list.ignored || !self.online || self.blurred {
+            return;
+        }
+        let selected = self
+            .list
+            .target
+            .as_ref()
+            .filter(|n| self.inbox().contains(n))
+            .and_then(|n| n["subject"].as_str())
+            .or_else(|| self.list.running.as_deref().filter(|id| self.running(id)));
+        if !all && selected.is_none() {
+            self.info = "Select a conversation first".into();
+            return;
+        }
+        let ids: Vec<_> = self
+            .inbox()
+            .iter()
+            .filter(|n| {
+                n["kind"] == "unread"
+                    && !Self::needs(n)
+                    && n["muted"] != true
+                    && (all || n["subject"].as_str() == selected)
+            })
+            .filter_map(|n| n["id"].as_str())
+            .filter(|id| !self.read_sent.contains(*id))
+            .map(str::to_owned)
+            .collect();
+        let count = ids.len();
+        if !self.list.batch.is_empty() {
+            return;
+        }
+        self.list.batch.extend(ids);
+        self.info = format!("Marking {count} replies read");
+    }
+    pub fn take_batch_read(&mut self) -> Option<(String, Value)> {
+        if !self.online || self.blurred {
+            self.list.batch.clear();
+            return None;
+        }
+        Self::read_command(&mut self.list.batch, &mut self.read_sent)
+    }
     pub(super) fn inbox_key(&mut self, key: KeyCode) {
+        if matches!(key, Char('R' | 'A')) {
+            self.queue_reads(key == Char('A'));
+            return;
+        }
         let rows = self.inbox_rows();
         let index = self.inbox_index(&rows);
+        if let Some(id) = self.list.running.clone()
+            && !matches!(key, Esc | Char('q' | 'g'))
+        {
+            let ids = self.running_rows();
+            let Some(i) = ids.iter().position(|s| *s == id) else {
+                self.open_list(self.list.filter.clone(), false);
+                return;
+            };
+            match key {
+                Down | Char('j') => {
+                    self.list.running = Some(ids[(i + 1).min(ids.len() - 1)].to_string())
+                }
+                Up | Char('k') => self.list.running = Some(ids[i.saturating_sub(1)].to_string()),
+                Enter => {
+                    self.overlay.clear();
+                    self.open(id);
+                }
+                _ => {}
+            }
+            return;
+        }
         match key {
             Down | Char('j') | Up | Char('k') => {
                 let n = if matches!(key, Up | Char('k')) {
@@ -127,7 +263,11 @@ impl App {
                         .map(|i| (i + 1).min(rows.len() - 1))
                         .unwrap_or_default()
                 };
-                self.list.target = rows.get(n).copied().cloned();
+                if self.list.ignored
+                    || index.is_none_or(|i| Self::needs(rows[i]) == Self::needs(rows[n]))
+                {
+                    self.list.target = rows.get(n).copied().cloned();
+                }
             }
             Char('g') if self.supports_disposition() => {
                 self.open_list(self.list.filter.clone(), !self.list.ignored)
@@ -282,38 +422,103 @@ impl App {
             }
         }
     }
-    pub(crate) fn visible_reply(&self, index: usize) {
-        let Some(entry) = items(&self.data["entries"]).get(index) else {
+    pub(crate) fn begin_frame(&self) {
+        self.reading.frame.borrow_mut().clear();
+    }
+    pub(crate) fn visible_reply(
+        &self,
+        (index, first, end, total): (usize, usize, usize, usize),
+        width: u16,
+    ) {
+        let entries = items(&self.data["entries"]);
+        let Some(e) = entries.get(index) else {
             return;
         };
-        let Some(id) = entry["id"].as_str() else {
+        let (Some(id), Some(run), Some(subject)) =
+            (e["id"].as_str(), e["run"].as_str(), e["subject"].as_str())
+        else {
             return;
         };
-        // A mirrored architect report has a single address in its own subject,
-        // even when its display label happens to be "Console".
-        if entry["subject"] == "main"
-            && entry["run"].is_string()
-            && !self.read_sent.contains(id)
-            && self.inbox().iter().any(|item| {
-                item["id"] == id
-                    && item["source"] == entry["run"]
-                    && item["subject"] == "main"
-                    && item["kind"] == "unread"
-                    && !Self::needs(item)
-                    && item["muted"] != true
-            })
-            && items(&self.data["exchanges"]).iter().any(|x| {
-                x["id"] == entry["run"]
-                    && x["status"] == "done"
-                    && x["kind"] == "direct"
-                    && x["answer"] == entry["text"]
-            })
-        {
-            self.viewed.borrow_mut().push_back(id.to_owned());
+        if self.read_sent.contains(id) || e["pendingAnswer"] == true || !e["text"].is_string() {
+            return;
+        }
+        let Some(item) = self.inbox().iter().find(|n| {
+            n["id"] == id && n["kind"] == "unread" && !Self::needs(n) && n["muted"] != true
+        }) else {
+            return;
+        };
+        let valid = if item["subject"] == "main" {
+            subject == "main"
+                && item["source"] == run
+                && items(&self.data["exchanges"]).iter().any(|x| {
+                    x["id"] == run
+                        && x["status"] == "done"
+                        && x["kind"] == "direct"
+                        && x["answer"] == e["text"]
+                })
+        } else {
+            // Project replies and their console mirrors share a durable ID.
+            // A run may emit several results, each with its own address.
+            (item["source"] == run || item["source"] == id)
+                && (item["subject"] == subject
+                    || subject == "main"
+                        && entries.iter().any(|original| {
+                            original["id"] == id
+                                && original["subject"] == item["subject"]
+                                && original["run"] == run
+                                && original["text"] == e["text"]
+                        }))
+        };
+        if valid && (first == 0 || self.reading.progress.contains_key(id)) {
+            self.reading.frame.borrow_mut().push(Exposure {
+                id: id.to_owned(),
+                subject: subject.to_owned(),
+                width,
+                first,
+                end,
+                total,
+            });
         }
     }
     pub fn has_reads(&self) -> bool {
-        !self.viewed.borrow().is_empty()
+        !self.viewed.borrow().is_empty() || !self.reading.frame.borrow().is_empty()
+    }
+    // A clipped tail alone is insufficient. Follow contiguous foreground
+    // coverage from the heading, then require a stable view of the end.
+    pub fn observe_frame(&mut self, now: Instant, visible: bool) {
+        let progress = &mut self.reading.progress;
+        if !visible || !self.online || self.blurred {
+            progress.clear();
+            self.viewed.get_mut().clear();
+            return;
+        }
+        let frame = self.reading.frame.get_mut();
+        progress.retain(|key, _| frame.iter().any(|e| &e.id == key));
+        for e in frame.iter() {
+            if self.read_sent.contains(&e.id) {
+                continue;
+            }
+            let prior = progress.remove(&e.id).filter(|(old, _)| {
+                old.subject == e.subject
+                    && old.width == e.width
+                    && old.total == e.total
+                    && old.end >= e.first
+            });
+            if prior.is_none() && e.first != 0 {
+                continue;
+            }
+            let since = prior
+                .filter(|(old, _)| old == e)
+                .map_or(now, |(_, when)| when);
+            if e.end == e.total
+                && now.saturating_duration_since(since) >= Duration::from_millis(300)
+            {
+                self.viewed.get_mut().push_back(e.id.clone());
+            } else {
+                progress.insert(e.id.clone(), (e.clone(), since));
+            }
+        }
+        frame.retain(|e| !self.read_sent.contains(&e.id));
     }
     // Drain only after Terminal::draw succeeds. A failed or superseded frame
     // cannot enqueue a write, and a retry uses the identical command.
@@ -322,8 +527,14 @@ impl App {
             self.viewed.get_mut().clear();
             return None;
         }
-        while let Some(id) = self.viewed.get_mut().pop_front() {
-            if self.read_sent.insert(id.clone()) {
+        Self::read_command(self.viewed.get_mut(), &mut self.read_sent)
+    }
+    fn read_command(
+        queue: &mut std::collections::VecDeque<String>,
+        sent: &mut std::collections::HashSet<String>,
+    ) -> Option<(String, Value)> {
+        while let Some(id) = queue.pop_front() {
+            if sent.insert(id.clone()) {
                 return Some((
                     format!("inbox/{id}/read"),
                     json!({"requestId":format!("read-{id}")}),
@@ -339,6 +550,8 @@ impl App {
     }
     pub fn disconnected(&mut self) {
         self.online = false;
+        self.reading = Reading::default();
+        self.list.batch.clear();
         self.read_sent.clear();
         self.viewed.get_mut().clear();
     }

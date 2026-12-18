@@ -49,6 +49,18 @@ fn visible_pane() -> bool {
         ["1","1",clients,"0"] if clients.parse::<usize>().is_ok_and(|n|n>0))
 }
 
+// Only adjacent, plain reader motions share a draw. Keep edit, focus and
+// command boundaries in order even when a terminal sends one large burst.
+fn motion(event: &Event, app: &shell::App) -> bool {
+    matches!(event, Event::Key(k)
+        if k.kind != KeyEventKind::Release && k.modifiers.is_empty()
+        && matches!(k.code,event::KeyCode::Char('j'|'k')|event::KeyCode::Down|event::KeyCode::Up))
+        && app.focus == shell::Focus::Read
+        && app.overlay.is_empty()
+        && app.shortcuts.is_none()
+        && !app.insert_mode
+}
+
 fn main() -> std::io::Result<()> {
     let mut terminal = ratatui::init();
     let result = (|| {
@@ -78,12 +90,29 @@ fn main() -> std::io::Result<()> {
             }
         });
         let (change_tx, change_rx) = mpsc::channel();
+        // Pane checks can block on the tmux server. Keep at most one in
+        // flight and never apply a positive result to a newer draw.
+        let tmux = std::env::var_os("TMUX").is_some();
+        let (check_tx, check_rx) = mpsc::channel::<u64>();
+        let (pane_tx, pane_rx) = mpsc::channel();
+        if tmux {
+            std::thread::spawn(move || {
+                for frame in check_rx {
+                    if pane_tx.send((frame, visible_pane())).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        let mut frame = 0u64;
+        let mut checking = false;
+        let mut checked = None::<std::time::Instant>;
+        let mut pending = None;
         let mut redraw = true;
         let mut clock = std::time::Instant::now();
         loop {
             if clock.elapsed() >= Duration::from_secs(1)
                 && (matches!(app.overlay.as_str(), "Architect quota" | "Inbox")
-                    || app.has_reads()
                     || app.feed
                     || app.draft().details
                     || app.active(app.current()).is_some())
@@ -102,6 +131,13 @@ fn main() -> std::io::Result<()> {
             }
             for path in failed_rx.try_iter() {
                 app.read_failed(&path)
+            }
+            // Bound the work handed to the receipt thread per input cycle.
+            for _ in 0..16 {
+                let Some(command) = app.take_batch_read() else {
+                    break;
+                };
+                let _ = read_tx.send(command);
             }
             if let Ok(result) = change_rx.try_recv() {
                 app.receive_disposition(result);
@@ -154,25 +190,72 @@ fn main() -> std::io::Result<()> {
                     app.narrow = f.area().width < 100;
                     view::render(f, &app)
                 })?;
-                if app.has_reads() && visible_pane() {
+                frame = frame.wrapping_add(1);
+                if !app.has_reads() {
+                    app.observe_frame(std::time::Instant::now(), false);
+                }
+                redraw = false;
+            }
+            let now = std::time::Instant::now();
+            let visible = if !tmux {
+                Some(true)
+            } else if let Ok((seq, visible)) = pane_rx.try_recv() {
+                checking = false;
+                if !visible || seq == frame {
+                    Some(visible)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if app.has_reads() {
+                if let Some(ok) = visible {
+                    app.observe_frame(now, ok);
                     while let Some(command) = app.take_read() {
                         let _ = read_tx.send(command);
                     }
                 }
-                redraw = false;
+                if tmux
+                    && !checking
+                    && checked.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(120))
+                {
+                    checking = check_tx.send(frame).is_ok();
+                    checked = Some(now);
+                }
             }
-            if event::poll(Duration::from_millis(120))? {
+            if pending.is_none() && !event::poll(Duration::from_millis(120))? {
+                continue;
+            }
+            let mut input = match pending.take() {
+                Some(e) => e,
+                None => event::read()?,
+            };
+            let started = std::time::Instant::now();
+            for count in 1..=64 {
+                let batch = motion(&input, &app);
                 redraw = true;
-                match event::read()? {
-                    Event::Key(k) if k.kind != KeyEventKind::Release && app.key(k) => break,
+                match input {
+                    Event::Key(k) if k.kind != KeyEventKind::Release && app.key(k) => return Ok(()),
                     Event::Paste(s) => app.paste(&s),
                     Event::FocusLost => app.blurred = true,
                     Event::FocusGained => app.blurred = false,
                     _ => {}
                 }
+                if !batch
+                    || count == 64
+                    || started.elapsed() >= Duration::from_millis(3)
+                    || !event::poll(Duration::ZERO)?
+                {
+                    break;
+                }
+                input = event::read()?;
+                if !motion(&input, &app) {
+                    pending = Some(input);
+                    break;
+                }
             }
         }
-        Ok(())
     })();
     let _ = ratatui::crossterm::execute!(
         std::io::stdout(),
@@ -181,4 +264,22 @@ fn main() -> std::io::Result<()> {
     );
     ratatui::restore();
     result
+}
+
+#[test]
+fn batch_only_unmodified_reader_motions() {
+    use event::{KeyCode::Char, KeyEvent, KeyModifiers};
+    let mut app = shell::App::default();
+    app.open("main".into());
+    let key = |c| Event::Key(KeyEvent::new(Char(c), KeyModifiers::NONE));
+    assert!(!motion(&key('j'), &app));
+    app.focus = shell::Focus::Read;
+    assert!(motion(&key('j'), &app) && motion(&key('k'), &app));
+    assert!(!motion(
+        &Event::Key(KeyEvent::new(Char('j'), KeyModifiers::CONTROL)),
+        &app
+    ));
+    assert!(!motion(&Event::FocusLost, &app) && !motion(&key('i'), &app));
+    app.overlay = "Inbox".into();
+    assert!(!motion(&key('k'), &app));
 }

@@ -73,6 +73,12 @@ fn header(f: &mut Frame, app: &App, area: Rect, counts: [usize; 3]) {
     f.render_widget(left, info);
     f.render_widget(Line::from(tabs[start..end].to_vec()).right_aligned(), bar);
 }
+pub(crate) type LayoutKey = (u64, usize, bool, bool, u64);
+pub(crate) struct TranscriptFrame {
+    id: String,
+    key: LayoutKey,
+    lines: Vec<Line<'static>>,
+}
 fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
     let id = draft.id.as_str();
     let cwd = if id == "main" {
@@ -105,22 +111,46 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
     f.render_widget(block, body);
     // Reserve the reader marker even when the draft has focus.
     let width = usize::from(inner.width.saturating_sub(1).max(1));
-    let (mut lines, starts) = if id == "main" {
-        crate::transcript::stage(app, width)
-    } else {
-        transcript(app, id, draft.details, width)
-    };
-    // A separator belongs between messages, never below the last visible row.
-    if lines.last().is_some_and(|line| line.spans.is_empty()) {
-        lines.pop();
-    }
-    if lines.is_empty() {
-        lines.push(Line::from(
-            " Press i to type or Space for shortcuts.".fg(MUTED),
-        ))
-    }
+    // Keep only the foreground surface and its background. Scrolling and
+    // selection change the reader, never the immutable transcript layout.
+    let slot = usize::from(app.preview.as_ref().is_some_and(|d| std::ptr::eq(d, draft)));
+    let mut cached = app.frames[slot].borrow_mut();
     let mut reader = draft.reader.borrow_mut();
-    reader.sync(&lines, &starts, width);
+    let tick = if draft.details || app.active(id).is_some() {
+        crate::transcript::now_ms() / 1000
+    } else {
+        0
+    };
+    let key = (app.revision, width, draft.details, app.online, tick);
+    if app.revision == 0
+        || reader.layout != Some(key)
+        || cached.as_ref().is_none_or(|c| c.id != id || c.key != key)
+    {
+        let (mut lines, starts) = if id == "main" {
+            crate::transcript::stage(app, width)
+        } else {
+            transcript(app, id, draft.details, width)
+        };
+        // A separator belongs between messages, never below the last visible row.
+        if lines.last().is_some_and(|line| line.spans.is_empty()) {
+            lines.pop();
+        }
+        if lines.is_empty() {
+            lines.push(Line::from(
+                " Press i to type or Space for shortcuts.".fg(MUTED),
+            ))
+        }
+
+        reader.sync(&lines, &starts, width);
+        reader.layout = Some(key);
+
+        *cached = Some(TranscriptFrame {
+            id: id.to_owned(),
+            key,
+            lines,
+        });
+    }
+    let lines = &cached.as_ref().unwrap().lines;
     let unobscured = app.online
         && !app.blurred
         && app.overlay.is_empty()
@@ -145,18 +175,10 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
     {
         app.viewed.borrow_mut().push_back(key);
     }
-    reader.paint(f, inner, &lines, active);
-    if unobscured
-        && id == "main"
-        && app.preview.is_none()
-        && app.current() == "main"
-        && app
-            .inbox()
-            .iter()
-            .any(|i| i["subject"] == "main" && i["kind"] == "unread")
-    {
+    reader.paint(f, inner, lines, active);
+    if unobscured && std::ptr::eq(draft, app.draft()) && !app.inbox().is_empty() {
         for entry in reader.displayed_entries(inner) {
-            app.visible_reply(entry);
+            app.visible_reply(entry, inner.width);
         }
     }
 }
@@ -392,8 +414,9 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 }
                 .into(),
                 "Space e Subjects   Space f Activity   Space n Inbox".into(),
+                "Inbox   Ctrl+J/K switch groups   j/k select   Enter open".into(),
                 if app.supports_disposition() {
-                    "In Inbox or Subjects   i ignore one   g ignored in Inbox   i restore"
+                    "Inbox   i ignore one   g ignored   i restore   R read subject   A read all"
                 } else {
                     "Enter in Inbox   Open one result or question"
                 }
@@ -441,6 +464,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
 }
 pub fn render(f: &mut Frame, app: &App) {
     app.viewed.borrow_mut().clear();
+    app.begin_frame();
     let area = f.area();
     let pinned = &app.tabs[app.tab];
     let [top, middle, input, status] = Layout::vertical([

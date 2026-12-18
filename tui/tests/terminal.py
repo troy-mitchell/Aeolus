@@ -478,7 +478,11 @@ dest.write_bytes(sys.stdin.buffer.read())
                 preview = " ".join(notice["text"].split())[:16]
                 send(" n")
                 expect("Inbox", "Question" if workspace else "Confirm", preview)
-                send("k" * len(pending["inbox"]))
+                # Reopen from the observed snapshot. A new decision must not
+                # steal focus from an unread row that was already selected.
+                send("q n")
+                expect("Inbox", "Question" if workspace else "Confirm", preview)
+                send("\x0a\x0b")  # Ctrl+J then Ctrl+K return to the decision.
                 if exercise_ignore:
                     send("i")
                     expect("Reminder ignored")

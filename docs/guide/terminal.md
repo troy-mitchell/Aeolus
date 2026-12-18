@@ -203,7 +203,7 @@ See [recovery](maintenance.md#session-removal) for details.
 | --- | --- |
 | `Space e` | Toggle the subject tree. On wide screens, use Ctrl+H to focus it. |
 | `Space f` | Toggle activity. Use Ctrl+L to focus the right panel. |
-| `Space n` | List decisions first, then ordinary unread replies and reviews. |
+| `Space n` | Open Needs you, Unread and Running. |
 | `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Scroll with `j/k` and refresh with `r`. |
 | `j` / `k`, then Enter | Select an item and open its preview. |
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
@@ -222,27 +222,36 @@ windows `?` and `▶` stand for the decision and running counts. `Space e`
 groups subjects by attention, activity and idle state. Each section counts
 subjects. A subject can have both a decision and several unread messages.
 
-Open `Space n` to see decisions first and unread replies below them. Move
-with `j` or `k` and press Enter to open a specific message. Opening the list
-leaves everything pending. All clients share the same inbox.
+Open `Space n` for three panels. **Needs you** lists decisions, **Unread**
+lists ordinary replies and informational reviews, and **Running** lists
+active subjects once each. Use `Ctrl+J` and `Ctrl+K` to cycle through
+nonempty groups, and `j` or `k` within a group. Enter opens the selected
+message or running conversation. Short windows show the active group.
+Opening the list leaves everything pending. All clients share the same inbox.
 
 | Context | Key | Effect |
 | --- | --- | --- |
 | Inbox or focused Subjects panel | `i` | Mark one ordinary reply or informational failure read, or mute one reminder. With several items in a subject, choose one in its filtered list. |
+| Inbox | `R` | Mark ordinary replies for the selected subject read. |
+| Inbox | `A` | Mark all current ordinary replies read across subjects. Later replies stay unread. |
 | Inbox | `g` | Switch between pending items and ignored reminders. |
 | Ignored | Enter | Open the original decision without restoring its reminder. |
 | Ignored | `i` | Restore the selected reminder. |
 
+Batch actions skip questions, confirmations, reviews and ignored reminders.
 Muting a decision leaves it unresolved. It cannot grant permission, stop
 a running job or release a workspace. A new decision has its own reminder.
 Waiting and [review](maintenance.md) states remain visible. These shortcuts
 require a daemon that supports individual reminders. In a draft or a
 question dialog, `i` keeps its text entry behavior.
 
-The terminal acknowledges a direct console answer after displaying the
-whole reply in the foreground at the end of the transcript. For a long or
-off-screen reply, open it from `Space n` or mark it read with `i`. A project
-report has a single unread item even when it appears in the console too.
+Ordinary replies become read in the console, preview or pinned tab once
+you have viewed the message from its heading through the end and paused
+there for at least 300 ms. You can scroll through long replies. Jumping
+past unseen rows or briefly scrolling over a reply keeps it unread.
+A project report and its console copy share one receipt. You can also
+open a specific reply in `Space n` or mark it read with `i`.
+Decisions and reviews still require explicit attention.
 Activity and delivery receipts stay out of the inbox.
 
 ## Answer a question
@@ -305,7 +314,8 @@ see **Verify answer delivery**, check the original session before you retry.
 ## Read and reply
 
 Press Ctrl+K to focus the transcript. Move with `h j k l` or the arrow keys.
-Moving past the last line keeps focus in the reader. Press `v`, move to the
+Consecutive reader motions can share a screen update. Each key still moves
+one visual line. Moving past the last line keeps focus in the reader. Press `v`, move to the
 end of the selection, and press `y` to copy. Use `yy` to copy a line or
 `yi(` to copy the contents of a pair of parentheses.
 

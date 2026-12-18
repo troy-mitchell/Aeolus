@@ -3087,22 +3087,82 @@ fn console_receipts() -> App {
     }))
 }
 
+fn dwell(app: &mut App) {
+    let now = std::time::Instant::now();
+    app.observe_frame(now, true);
+    app.observe_frame(now + std::time::Duration::from_millis(300), true);
+}
+
 #[test]
-fn foreground_acknowledges_each_visible_console_reply_once_and_leaves_mirrors_unread() {
+fn foreground_acknowledges_each_visible_console_reply_and_verified_mirror_once() {
     let mut a = console_receipts();
+    screen(&a, 120);
+    let now = std::time::Instant::now();
+    a.observe_frame(now, true);
+    a.observe_frame(now + std::time::Duration::from_millis(299), true);
     assert!(a.take_read().is_none());
-    let _ = screen(&a, 120);
-    assert_eq!(a.take_read().unwrap().0, "inbox/u/read");
-    assert_eq!(a.take_read().unwrap().0, "inbox/v/read");
-    assert!(a.take_read().is_none());
-    for _ in 0..3 {
-        let _ = screen(&a, 120);
-        assert!(a.take_read().is_none());
+    a.observe_frame(now + std::time::Duration::from_millis(300), true);
+    for id in ["mirror", "u", "v"] {
+        assert_eq!(a.take_read().unwrap().0, format!("inbox/{id}/read"));
     }
+    screen(&a, 120);
+    dwell(&mut a);
+    assert!(a.take_read().is_none());
     keys(&mut a, " njj");
     press(&mut a, Enter);
-    let _ = screen(&a, 100);
-    assert_eq!(a.take_read().unwrap().0, "inbox/mirror/read");
+    screen(&a, 100);
+    assert!(a.take_read().is_none());
+}
+
+#[test]
+fn project_reads_require_the_foreground_and_the_original_mirror_identity() {
+    for pinned in [false, true] {
+        let mut a = console_receipts();
+        a.data["entries"][2]["text"] = json!("Other report");
+        screen(&a, 100);
+        dwell(&mut a);
+        assert_eq!(a.take_read().unwrap().0, "inbox/u/read");
+        assert_eq!(a.take_read().unwrap().0, "inbox/v/read");
+        assert!(a.take_read().is_none());
+        a.open("s".into());
+        if pinned {
+            keys(&mut a, "p");
+        }
+        screen(&a, 100);
+        a.observe_frame(std::time::Instant::now(), false);
+        assert!(a.take_read().is_none());
+        dwell(&mut a);
+        assert_eq!(a.take_read().unwrap().0, "inbox/mirror/read");
+    }
+}
+
+#[test]
+fn read_a_long_reply_across_overlapping_viewports_but_never_by_jumping_to_the_end() {
+    let mut a = console_receipts();
+    a.data["inbox"].as_array_mut().unwrap().truncate(1);
+    a.data["entries"].as_array_mut().unwrap().truncate(1);
+    let text = json!("line  \n".repeat(112));
+    a.data["entries"][0]["text"] = text.clone();
+    a.data["exchanges"][0]["answer"] = text;
+    ctrl(&mut a, 'k');
+    screen(&a, 80);
+    dwell(&mut a);
+    assert!(a.take_read().is_none());
+    keys(&mut a, "gg");
+    screen(&a, 80);
+    dwell(&mut a);
+    keys(&mut a, "G");
+    screen(&a, 80);
+    dwell(&mut a);
+    assert!(a.take_read().is_none());
+    keys(&mut a, "gg");
+    for _ in 0..7 {
+        screen(&a, 80);
+        dwell(&mut a);
+        keys(&mut a, &"j".repeat(20));
+    }
+    assert_eq!(a.take_read().unwrap().0, "inbox/u/read");
+    assert!(a.take_read().is_none());
 }
 
 #[test]
@@ -3323,7 +3383,7 @@ fn foreground_requires_a_complete_unobscured_frame_for_the_right_exchange() {
         "question",
         "different text",
         "wrapped",
-        "scrolled",
+        "selection",
     ] {
         let mut a = console_receipts();
         a.data["inbox"].as_array_mut().unwrap().truncate(1);
@@ -3349,15 +3409,16 @@ fn foreground_requires_a_complete_unobscured_frame_for_the_right_exchange() {
                 a.data["entries"][0]["text"] = text.clone();
                 a.data["exchanges"][0]["answer"] = text;
             }
-            "scrolled" => {
+            "selection" => {
                 a.data["entries"][1]["text"] = json!("another line ".repeat(500));
                 ctrl(&mut a, 'k');
                 let _ = screen(&a, 60);
-                keys(&mut a, "gg");
+                keys(&mut a, "ggv");
             }
             _ => unreachable!(),
         }
         let _ = screen(&a, 60);
+        dwell(&mut a);
         assert!(a.take_read().is_none(), "{mode}");
     }
     let mut a = console_receipts();
@@ -3368,14 +3429,17 @@ fn foreground_requires_a_complete_unobscured_frame_for_the_right_exchange() {
     assert!(a.take_read().is_none());
     a.overlay.clear();
     let _ = screen(&a, 120);
+    dwell(&mut a);
     let first = a.take_read().unwrap();
     a.read_failed(&first.0);
     let _ = screen(&a, 120);
+    dwell(&mut a);
     assert_eq!(a.take_read().unwrap(), first);
     a.disconnected();
     assert!(a.take_read().is_none());
     a.online = true;
     let _ = screen(&a, 120);
+    dwell(&mut a);
     assert_eq!(a.take_read().unwrap(), first);
 }
 
@@ -3386,6 +3450,7 @@ fn a_partially_clipped_reply_does_not_suppress_a_complete_following_one() {
     a.data["entries"][0]["text"] = long.clone();
     a.data["exchanges"][0]["answer"] = long;
     let _ = screen(&a, 50);
+    dwell(&mut a);
     assert_eq!(a.take_read().unwrap().0, "inbox/v/read");
     assert!(a.take_read().is_none());
 }
@@ -4234,4 +4299,96 @@ fn delegated_interrupt_pins_the_child_and_never_retargets_a_retry() {
     a.data["runs"][0]["directionTarget"] = Value::Null;
     assert!(!a.supports_send(Interrupt));
     assert_eq!(a.editor().lines(), &["new goal"]);
+}
+
+#[test]
+fn cached_reader_keeps_motion_local_and_invalidates_for_content_and_resize() {
+    let mut a = app(json!({}));
+    let mut snapshot =
+        json!({"entries":[{"id":"e","role":"Architect","subject":"main","text":"**Before**"}]});
+    a.update_snapshot(snapshot.clone());
+    assert!(screen(&a, 120).contains("Before"));
+    let revision = a.revision;
+    a.update_snapshot(snapshot.clone());
+    assert_eq!(a.revision, revision);
+    ctrl(&mut a, 'k');
+    keys(&mut a, "kj");
+    assert!(screen(&a, 120).contains("Before"));
+    snapshot["entries"][0]["text"] = json!("**After**");
+    a.update_snapshot(snapshot);
+    assert!(screen(&a, 120).contains("After"));
+    assert!(screen(&a, 75).contains("After"));
+}
+
+#[test]
+fn inbox_group_navigation_keeps_running_separate_and_rechecks_identity() {
+    let mut a = attention_app();
+    keys(&mut a, " nj");
+    assert_eq!(a.inbox_group(), 0);
+    let rendered = screen(&a, 115);
+    for label in ["Needsyou1", "Unread3", "Running1", "Ctrl+J/K", "Worker"] {
+        assert!(rendered.contains(label), "{rendered}");
+    }
+    ctrl(&mut a, 'j');
+    assert_eq!(a.inbox_group(), 1);
+    keys(&mut a, "jjjj");
+    assert_eq!(a.inbox_group(), 1);
+    ctrl(&mut a, 'j');
+    assert_eq!(a.inbox_group(), 2);
+    keys(&mut a, "i");
+    assert!(a.take_disposition().is_none());
+    ctrl(&mut a, 'j');
+    assert_eq!(a.inbox_group(), 0);
+    ctrl(&mut a, 'k');
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "r");
+    assert!(a.take_read().is_none());
+    press(&mut a, Esc);
+    keys(&mut a, " n");
+    ctrl(&mut a, 'k');
+    a.data["runs"][1]["status"] = json!("completed");
+    press(&mut a, Enter);
+    assert_eq!(a.overlay, "Inbox");
+    assert_eq!(a.current(), "main");
+    assert!(a.take_disposition().is_none());
+}
+
+#[test]
+fn batch_reads_capture_only_current_replies_and_exclude_all_decisions() {
+    let mut a = attention_app();
+    keys(&mut a, " nR");
+    let mut next = a.data.clone();
+    next["inbox"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"late","subject":"s","kind":"unread"}));
+    a.update_snapshot(next);
+    assert_eq!(a.take_batch_read().unwrap().0, "inbox/u1/read");
+    assert!(a.take_batch_read().is_none());
+    keys(&mut a, "A");
+    assert_eq!(a.take_batch_read().unwrap().0, "inbox/u3/read");
+    assert_eq!(a.take_batch_read().unwrap().0, "inbox/late/read");
+    assert!(a.take_batch_read().is_none());
+    keys(&mut a, "A");
+    assert!(a.take_batch_read().is_none());
+    assert!(a.take_disposition().is_none());
+    assert_eq!(a.data["runs"][0]["status"], "waiting");
+}
+#[test]
+fn batch_reads_are_disabled_on_stale_selection_offline_and_ignored_lists() {
+    let mut a = attention_app();
+    keys(&mut a, " n");
+    a.data["inbox"][3]["questionId"] = json!("other");
+    keys(&mut a, "R");
+    assert!(a.take_batch_read().is_none());
+    keys(&mut a, "gA");
+    assert!(a.take_batch_read().is_none());
+    keys(&mut a, "g");
+    a.online = false;
+    keys(&mut a, "A");
+    assert!(a.take_batch_read().is_none());
+    a.online = true;
+    a.data["features"] = Value::Null;
+    keys(&mut a, "A");
+    assert!(a.take_batch_read().is_none());
 }

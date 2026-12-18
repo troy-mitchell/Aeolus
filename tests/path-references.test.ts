@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { Exchange, Subject } from "../src/core/db.ts";
@@ -644,4 +646,26 @@ test("a report received during inference cannot turn a conflicting path into evi
   const x = await f.ask(quote + "\nWhich should we use?");
   assert.equal(x.clarify, "project");
   assert.equal(f.db.active().length, 0);
+});
+
+test("an unquoted bound workspace with spaces stays local after restart", async (t) => {
+  const cwd = join(project, "project A");
+  mkdirSync(cwd, { recursive: true });
+  const f = consoleFixture(t, (_req, exchangeId) =>
+    call("dispatch_to_subject", { exchangeId, subjectId: s.id }),
+  );
+  const s = focus(f, cwd);
+  const text = "Inspect /tmp/trace.log";
+  const question = await f.ask(text);
+  const [item] = f.db.pendingNotices();
+  assert.equal(item.source, question.id);
+  assert.deepEqual(item.form?.choices, [cwd]);
+  f.restart();
+  const result = await f.done(f.answer(item, { choices: [0] }).exchangeId!);
+  assert.equal(result.kind, "dispatch", result.answer);
+  assert.equal(result.subject, s.id);
+  assert.equal(f.db.run(result.run!).text, text);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.db.active().length, 1);
+  assert.throws(() => f.answer(item, { choices: [0] }));
 });

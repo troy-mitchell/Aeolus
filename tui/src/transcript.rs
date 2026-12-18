@@ -143,6 +143,48 @@ fn reply(lines: &mut Lines, app: &App, e: &Value, mirror: bool) {
     }
     message(lines, &label, e["text"].as_str().unwrap_or_default(), color);
 }
+// Reuse parsed message bodies across snapshots and changing activity labels.
+// Bound both the number of entries and the total retained source and spans.
+#[derive(Default)]
+pub(crate) struct Bodies {
+    items: HashMap<(String, usize), (String, Lines)>,
+    cost: usize,
+}
+impl Bodies {
+    fn lines(&mut self, e: &Value, width: usize) -> Lines {
+        let text = e["text"].as_str().unwrap_or_default();
+        let key = e["id"].as_str().map(|id| (id.to_owned(), width));
+        if let Some((saved, lines)) = key.as_ref().and_then(|k| self.items.get(k))
+            && saved == text
+        {
+            return lines.clone();
+        }
+        let lines = crate::markdown::logical(text, width, &Theme::default());
+        let cost = text.len()
+            + lines
+                .iter()
+                .map(|l| {
+                    std::mem::size_of_val(l)
+                        + l.spans
+                            .iter()
+                            .map(|s| std::mem::size_of_val(s) + s.content.len())
+                            .sum::<usize>()
+                })
+                .sum::<usize>();
+        const LIMIT: usize = 8 * 1024 * 1024;
+        if let Some(key) = key
+            && cost <= LIMIT
+        {
+            if self.cost + cost > LIMIT || self.items.len() >= 512 {
+                self.items.clear();
+                self.cost = 0;
+            }
+            self.items.insert(key, (text.to_owned(), lines.clone()));
+            self.cost += cost;
+        }
+        lines
+    }
+}
 fn entry(lines: &mut Lines, app: &App, e: &Value, width: usize) {
     let role = e["role"].as_str().unwrap_or_default();
     let kind = e["kind"].as_str();
@@ -205,16 +247,14 @@ fn entry(lines: &mut Lines, app: &App, e: &Value, width: usize) {
     };
     lines.push(Line::from(format!(" {role}").fg(OK)));
     lines.extend(
-        crate::markdown::logical(
-            e["text"].as_str().unwrap_or_default(),
-            width,
-            &Theme::default(),
-        )
-        .into_iter()
-        .map(|mut line| {
-            line.spans.insert(0, Span::raw(" "));
-            line
-        }),
+        app.markdown
+            .borrow_mut()
+            .lines(e, width)
+            .into_iter()
+            .map(|mut line| {
+                line.spans.insert(0, Span::raw(" "));
+                line
+            }),
     );
     lines.push(Line::default());
 }

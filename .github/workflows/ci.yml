@@ -98,3 +98,4 @@ jobs:
         run: |
           python3 tui/tests/terminal.py
           python3 tui/tests/tmux.py
+          python3 tui/tests/scroll.py tui/target/debug/aeolus-tui

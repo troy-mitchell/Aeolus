@@ -21,9 +21,11 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Ignore and restore change presentation only. Send the displayed item ID
   and `questionId`. Bind `i` to the displayed revision and keep list
   selection by identity.
-- Queue an automatic read only after a complete foreground draw of the
-  direct answer. Suppress it while selecting, scrolling, covered, unfocused,
-  in tmux copy mode or disconnected.
+- Count only successfully drawn foreground rows toward reading a reply.
+  Require continuous coverage and a stable final view. Verify project
+  mirrors against their original address. Suppress automatic reads during
+  selection, obstruction, focus loss, tmux copy mode or disconnection.
+  Keep all decisions and reviews requiring resolution explicit.
 
 ## Verification
 

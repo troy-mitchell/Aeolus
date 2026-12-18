@@ -1,7 +1,9 @@
 # Command-line guide
 
 Run commands from the Aeolus source checkout. The interactive terminal
-starts the daemon automatically. For command-line use, start it explicitly.
+starts the daemon automatically. Keep Cargo on PATH. The launcher uses
+the locked release profile and checks for source changes on each start.
+Use `./bin/aeolus tui --debug` for a development build. For command-line use, start it explicitly.
 
 ```sh
 ./bin/aeolus daemon start

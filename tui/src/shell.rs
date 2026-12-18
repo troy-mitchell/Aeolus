@@ -55,6 +55,9 @@ pub struct Draft {
 }
 #[derive(Default)]
 pub struct App {
+    pub(crate) frames: [std::cell::RefCell<Option<crate::view::TranscriptFrame>>; 2],
+    pub(crate) markdown: std::cell::RefCell<crate::transcript::Bodies>,
+    pub(crate) revision: u64,
     pub(crate) drafts: Option<std::path::PathBuf>,
     pub clipboard: Option<String>,
     pub data: Value,
@@ -66,6 +69,7 @@ pub struct App {
     pub selected: usize,
     pub(crate) list: inbox::Inbox,
     pub(crate) viewed: std::cell::RefCell<std::collections::VecDeque<String>>,
+    pub(crate) reading: inbox::Reading,
     pub(crate) read_sent: std::collections::HashSet<String>,
     pub blurred: bool,
     pub tree_open: bool,
@@ -154,6 +158,20 @@ impl App {
         self.viewed.get_mut().clear();
         self.read_sent
             .retain(|key| items(&next["inbox"]).iter().any(|item| item["id"] == *key));
+        if self.revision == 0
+            || [
+                "subjects",
+                "entries",
+                "runs",
+                "inputs",
+                "exchanges",
+                "mainstage",
+            ]
+            .iter()
+            .any(|key| self.data[*key] != next[*key])
+        {
+            self.revision = self.revision.wrapping_add(1);
+        }
         self.data = next;
         let tree = self.tree();
         self.selected = self.selected.min(tree.len().saturating_sub(1));
@@ -559,6 +577,7 @@ impl App {
         }
         .into();
         self.draft_mut().reader = Default::default();
+        self.revision = self.revision.wrapping_add(1);
         Ok(())
     }
     fn edit(&mut self, action: impl FnOnce(&mut TextArea<'static>)) {
@@ -780,6 +799,7 @@ impl App {
         let Some(run) = items(&self.data["runs"]).iter().find(|r| r["id"] == run_id) else {
             return;
         };
+        self.revision = self.revision.wrapping_add(1);
         match result.and_then(|data| {
             if data["run"] == run_id && data["attempt"] == run["attempt"] && data["tail"].is_array()
             {
@@ -864,7 +884,11 @@ impl App {
                 return false;
             }
             if self.overlay == "Inbox" {
-                if k.code != Char('i') || (k.modifiers.is_empty() && k.kind == KeyEventKind::Press)
+                if k.modifiers == M::CONTROL && matches!(k.code, Char('j' | 'k')) {
+                    self.jump_group(k.code == Char('j'));
+                } else if (k.modifiers - M::SHIFT).is_empty()
+                    && (!matches!(k.code, Char('i' | 'A' | 'R') | Enter)
+                        || k.kind == KeyEventKind::Press)
                 {
                     self.inbox_key(k.code);
                 }

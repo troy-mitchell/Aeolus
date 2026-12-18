@@ -98,14 +98,22 @@ async function main() {
   }
   if (cmd === "tui") {
     const dir = fileURLToPath(new URL("../../tui/", import.meta.url));
-    const exe = dir + "target/debug/aeolus-tui";
+    if ((target && target !== "--debug") || rest.length)
+      throw Error("usage: aeolus tui [--debug]");
     await start();
+    // Let Cargo validate the selected profile against source and lockfile.
+    // Resolve its configuration in the checkout, never a launch project.
     const r = spawnSync(
-      existsSync(exe) ? exe : "cargo",
-      existsSync(exe)
-        ? []
-        : ["run", "--locked", "--quiet", "--manifest-path", dir + "Cargo.toml"],
-      { stdio: "inherit", env: { ...process.env, AEOLUS_SOCKET: socket } },
+      "cargo",
+      [
+        "run",
+        ...(target === "--debug" ? [] : ["--release"]),
+        "--locked",
+        "--quiet",
+        "--manifest-path",
+        dir + "Cargo.toml",
+      ],
+      { cwd: dir, stdio: "inherit", env: { ...process.env, AEOLUS_SOCKET: socket } },
     );
     if (r.error) throw r.error;
     process.exitCode = r.status ?? 1;
@@ -135,7 +143,7 @@ async function main() {
       return call(`runs/${target}/resolve`, { confirmStopped: true });
   }
   throw Error(
-    "usage: aeolus [--version|-V|tui|daemon [start|stop|restart|status]|status|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
+    "usage: aeolus [--version|-V|tui [--debug]|daemon [start|stop|restart|status]|status|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
   );
 }
 try {
