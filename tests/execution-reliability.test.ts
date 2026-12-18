@@ -2,9 +2,10 @@
 // See docs/specs/15-execution-supervision.md for the target behavior.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
+import { nativeSandboxSkip } from "./native-sandbox.ts";
 import { calls, setup } from "./fixture.ts";
 
 // One write, then a validation step that waits at a test-controlled barrier.
@@ -146,20 +147,10 @@ test("an executor stopped by an explicit limit returns its partial work to one a
   assert.deepEqual(f.counters(), ["start", "write", "validation"]);
 });
 
-const sandboxed =
-  existsSync("/usr/bin/bwrap") &&
-  spawnSync("/usr/bin/bwrap", [
-    "--unshare-all",
-    "--share-net",
-    "--ro-bind",
-    "/",
-    "/",
-    "--",
-    "/bin/true",
-  ]).status === 0;
+const skip = nativeSandboxSkip();
 test(
   "an approved stop interrupts the executor and returns its partial work to one review",
-  { skip: sandboxed ? false : "bubblewrap and user namespaces required" },
+  { skip },
   async (t) => {
     const f = await stalledJob({});
     t.after(f.close);
@@ -248,7 +239,7 @@ test("a delegated assignment and its report carry typed display provenance", asy
 });
 
 const restricted = {
-  skip: sandboxed ? false : "bubblewrap and user namespaces required",
+  skip,
 };
 async function directed(t: import("node:test").TestContext) {
   const f = await stalledJob({});
