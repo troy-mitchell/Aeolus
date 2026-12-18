@@ -210,7 +210,7 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
         };
         format!("{label} · {}", app.title(&draft.id))
     } else {
-        format!("To {}", app.title(&draft.id))
+        format!("{term0} {}", app.title(&draft.id), term0 = tr("To"))
     };
     let mut b = panel(&name, active && app.focus == Focus::Input);
     if active && app.send_keys() && app.supports_send(SendMode::Queue) {
@@ -394,7 +394,12 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 tr("Queued work may start immediately. No input will be replayed.").into(),
                 "".into(),
                 format!("{loc0} {id}", loc0 = tr("Run")).into(),
-                format!("Cause: {}", issue.as_str().unwrap_or("unknown")).into(),
+                format!(
+                    "{term0}: {}",
+                    issue.as_str().unwrap_or("unknown"),
+                    term0 = tr("Cause")
+                )
+                .into(),
             ]);
             if let Some(r) = app
                 .uncertain()
@@ -414,16 +419,16 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
             return inbox::draw(f, app, middle);
         } else {
             lines.extend([
-                concat!(
-                    "Aeolus v",
+                format!(
+                    "Aeolus v{}   {} {}{}",
                     env!("CARGO_PKG_VERSION"),
-                    "   Commit ",
+                    tr("Commit"),
                     env!("AEOLUS_REVISION"),
                     env!("AEOLUS_SUFFIX")
                 )
                 .bold()
                 .into(),
-                concat!("License ", env!("CARGO_PKG_LICENSE"))
+                format!("{} {}",tr("License"), env!("CARGO_PKG_LICENSE"))
                     .fg(MUTED)
                     .into(),
                 "".into(),

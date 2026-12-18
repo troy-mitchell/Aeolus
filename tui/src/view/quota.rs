@@ -342,7 +342,7 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
     let mut row = Line::from(vec!["  ".into(), label.fg(FG)]);
     if expiry == Some(0) || renewal == Some(0) {
         let note = if expiry == Some(0) {
-            "expired"
+            tr("expired")
         } else {
             tr("reset · refresh")
         };
@@ -392,7 +392,7 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
             lines,
             &mut row,
             width,
-            format!("{} used", quantity(n)).fg(MUTED),
+            format!("{} {term0}", quantity(n), term0 = tr("used")).fg(MUTED),
         );
     }
     if let Some(t) = renewal {
@@ -403,7 +403,7 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
             lines,
             &mut row,
             width,
-            format!("expires in {}", reset(t)).fg(MUTED),
+            format!("{term0} {}", reset(t), term0 = tr("expires in")).fg(MUTED),
         );
     }
     if item["displayOnly"] == true {
@@ -415,16 +415,16 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
 fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'static>> {
     let elapsed = q["checkedAt"].as_u64().map(|at| now.saturating_sub(at));
     let state = if q["checking"] == true {
-        "checking".fg(CURSOR)
+        tr("checking").fg(CURSOR)
     } else if q["failed"] == true {
         if elapsed.is_some() {
-            "failed"
+            tr("failed")
         } else {
             tr("unavailable")
         }
         .fg(WARN)
     } else if q["stale"] == true {
-        "stale".fg(WARN)
+        tr("stale").fg(WARN)
     } else {
         Span::default()
     };
@@ -477,7 +477,7 @@ fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'sta
                 &mut lines,
                 &mut row,
                 width,
-                format!("{}{unit} left", quantity(left)).fg(color),
+                format!("{}{unit} {term0}", quantity(left), term0 = tr("left")).fg(color),
             ),
             _ => field(&mut lines, &mut row, width, tr("unavailable").fg(WARN)),
         }
@@ -486,7 +486,7 @@ fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'sta
                 &mut lines,
                 &mut row,
                 width,
-                format!("{} held", quantity(held)).fg(CURSOR),
+                format!("{} {term0}", quantity(held), term0 = tr("held")).fg(CURSOR),
             );
         }
         if let Some(spent) = b["spent"].as_f64() {
@@ -494,7 +494,7 @@ fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'sta
                 &mut lines,
                 &mut row,
                 width,
-                format!("{} used", quantity(spent)).fg(MUTED),
+                format!("{} {term0}", quantity(spent), term0 = tr("used")).fg(MUTED),
             );
         }
         if row.width() > 0 {
@@ -502,9 +502,13 @@ fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'sta
         }
         if let Some(extra) = b["emergencyRemaining"].as_f64() {
             lines.push(
-                format!("  Emergency up to {}", quantity(extra))
-                    .fg(WARN)
-                    .into(),
+                format!(
+                    "  {term0} {}",
+                    quantity(extra),
+                    term0 = tr("Emergency up to")
+                )
+                .fg(WARN)
+                .into(),
             );
         }
     }
@@ -564,11 +568,11 @@ fn platforms(values: &[Value], runs: &[Value], width: usize, now: u64) -> Vec<Li
             let indent = if level == 0 { "  " } else { "    ↳ " };
             let id = compact(
                 source["id"].as_str().unwrap_or_default(),
-                width.saturating_sub(indent.width() + state.width() + 4),
+                width.saturating_sub(indent.width() + tr(state).width() + 4),
             );
             let mut row = Line::from(vec![
                 format!("{indent}{id}  ").fg(FG),
-                state
+                tr(state)
                     .to_owned()
                     .fg(if state == "healthy" { ACCENT } else { WARN }),
             ]);
@@ -583,13 +587,13 @@ fn platforms(values: &[Value], runs: &[Value], width: usize, now: u64) -> Vec<Li
                 field(&mut lines, &mut row, width, label.fg(ACCENT).bold());
             }
             let extra = if source["trial"] == true {
-                "checking".into()
+                tr("checking").into()
             } else if let Some(next) = source["next"].as_u64() {
                 let seconds = next.saturating_sub(now).div_ceil(1000);
                 if seconds < 60 {
                     format!("{loc0} {seconds}s", loc0 = tr("retry in"))
                 } else {
-                    format!("retry in {}", reset(seconds))
+                    format!("{term0} {}", reset(seconds), term0 = tr("retry in"))
                 }
             } else if state != "healthy" && p["mode"] == "task" {
                 tr("awaiting task").into()
@@ -597,7 +601,7 @@ fn platforms(values: &[Value], runs: &[Value], width: usize, now: u64) -> Vec<Li
                 String::new()
             };
             if !extra.is_empty() {
-                if row.width() + 2 + extra.len() > width.saturating_sub(2) {
+                if row.width() + 2 + extra.width() > width.saturating_sub(2) {
                     lines.push(row);
                     row = Line::default();
                 }
@@ -735,9 +739,13 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                 {
                     card.insert(
                         1,
-                        format!("  Last updated {}", age(now.saturating_sub(at) / 1000))
-                            .fg(MUTED)
-                            .into(),
+                        format!(
+                            "  {term0} {}",
+                            age(now.saturating_sub(at) / 1000),
+                            term0 = tr("Last updated")
+                        )
+                        .fg(MUTED)
+                        .into(),
                     );
                 }
                 parts.push(Part::Card(card));

@@ -491,16 +491,24 @@ pub(crate) fn wait_status(r: &Value, now: u64) -> Option<String> {
     let (reason, deadline) = external_wait(r)?;
     let reason = sanitize(reason);
     Some(if now >= deadline {
-        format!("{reason} · {} overdue", span_precise(now - deadline))
+        format!(
+            "{reason} · {} {term0}",
+            span_precise(now - deadline),
+            term0 = tr("overdue")
+        )
     } else {
-        format!("{reason} · {} left", span_precise(deadline - now))
+        format!(
+            "{reason} · {} {term0}",
+            span_precise(deadline - now),
+            term0 = tr("left")
+        )
     })
 }
 
 fn wait_lines(lines: &mut Lines, r: &Value, now: u64) {
     if let Some((reason, deadline)) = external_wait(r) {
         lines.push(Line::from(
-            format!("   Waiting for {}", sanitize(reason)).fg(FG),
+            format!("   {term0} {}", sanitize(reason), term0 = tr("Waiting for")).fg(FG),
         ));
         let time = utc_time(deadline).replace(" UTC", &format!(":{:02} UTC", deadline / 1000 % 60));
         lines.push(Line::from(
@@ -508,16 +516,31 @@ fn wait_lines(lines: &mut Lines, r: &Value, now: u64) {
         ));
         if now >= deadline {
             lines.push(Line::from(
-                format!("   Overdue by {} · Space n", span_precise(now - deadline)).fg(WARN),
+                format!(
+                    "   {term0} {} · Space n",
+                    span_precise(now - deadline),
+                    term0 = tr("Overdue by")
+                )
+                .fg(WARN),
             ));
         } else {
             lines.push(Line::from(
-                format!("   {} remaining", span_precise(deadline - now)).fg(MUTED),
+                format!(
+                    "   {} {term0}",
+                    span_precise(deadline - now),
+                    term0 = tr("remaining")
+                )
+                .fg(MUTED),
             ));
         }
         if let Some(ms) = r["externalWait"]["intervalMs"].as_u64() {
             lines.push(Line::from(
-                format!("   Planned check interval {}", span_precise(ms)).fg(MUTED),
+                format!(
+                    "   {term0} {}",
+                    span_precise(ms),
+                    term0 = tr("Planned check interval")
+                )
+                .fg(MUTED),
             ));
         }
     }
@@ -587,7 +610,12 @@ pub(crate) fn supervision(r: &Value, absolute: bool) -> Option<String> {
         s["checkAt"].as_u64(),
     ) {
         (Some(start), Some(limit), Some(at)) if start.saturating_add(limit) <= at => {
-            format!("Hard limit {} before check · ", span(limit))
+            format!(
+                "{term0} {} {term1} · ",
+                span(limit),
+                term0 = tr("Hard limit"),
+                term1 = tr("before check")
+            )
         }
         _ => String::new(),
     };
@@ -599,19 +627,21 @@ pub(crate) fn supervision(r: &Value, absolute: bool) -> Option<String> {
             String::new()
         };
         return Some(format!(
-            "{warning}Inspection unavailable · {} · next try in {}{suffix}",
+            "{warning}{term0} · {} · {term1} {}{suffix}",
             sanitize(reason),
-            span(retry.saturating_sub(now))
+            span(retry.saturating_sub(now)),
+            term0 = tr("Inspection unavailable"),
+            term1 = tr("next try in")
         ));
     }
     if s["paused"] == true {
-        return Some("Automatic checks paused · review or cancel".into());
+        return Some(tr("Automatic checks paused · review or cancel").into());
     }
     let at = s["checkAt"].as_u64()?;
     let planned = if s["checkReason"] == "planned" {
-        "planned "
+        tr("Next planned check in")
     } else {
-        ""
+        tr("Next check in")
     };
     let suffix = if absolute {
         format!(" ({})", utc_time(at))
@@ -619,7 +649,7 @@ pub(crate) fn supervision(r: &Value, absolute: bool) -> Option<String> {
         String::new()
     };
     Some(format!(
-        "{warning}Next {planned}check in {}{suffix}",
+        "{warning}{planned} {}{suffix}",
         span(at.saturating_sub(now))
     ))
 }
@@ -649,13 +679,18 @@ fn elapsed_ms(r: &Value) -> Option<u64> {
 pub fn elapsed(r: &Value) -> String {
     elapsed_ms(r)
         .map(span_precise)
-        .unwrap_or_else(|| "unknown".into())
+        .unwrap_or_else(|| tr("unknown").into())
 }
 fn architect_name(adapter: &str) -> String {
     let name = truncate(adapter, 48);
     let mut chars = name.chars();
     match chars.next() {
-        Some(c) => format!("Architect-{}{}", c.to_uppercase(), chars.as_str()),
+        Some(c) => format!(
+            "{term0}-{}{}",
+            c.to_uppercase(),
+            chars.as_str(),
+            term0 = tr("Architect")
+        ),
         None => tr("Architect").into(),
     }
 }
@@ -685,15 +720,20 @@ pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
     }
     if let Some(reply) = preview(r) {
         let age = now.saturating_sub(reply["at"].as_u64()?);
-        return Some(format!("Waiting for client exit · {}", span_precise(age)));
+        return Some(format!(
+            "{term0} · {}",
+            span_precise(age),
+            term0 = tr("Waiting for client exit")
+        ));
     }
     let current = &r["activity"]["current"];
     if current.is_null()
         && let Some(start) = r["activity"]["requestStartedAt"].as_u64()
     {
         return Some(format!(
-            "Waiting for model · {}",
-            span_precise(now.saturating_sub(start))
+            "{term0} · {}",
+            span_precise(now.saturating_sub(start)),
+            term0 = tr("Waiting for model")
         ));
     }
     let label = sanitize(current["label"].as_str()?);
@@ -709,12 +749,18 @@ pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
     };
     let age = current["at"]
         .as_u64()
-        .map(|at| format!(" · running {}", span_precise(now.saturating_sub(at))))
+        .map(|at| {
+            format!(
+                " · {term0} {}",
+                span_precise(now.saturating_sub(at)),
+                term0 = tr("running")
+            )
+        })
         .unwrap_or_default();
     let extra = r["activity"]["operations"]
         .as_u64()
         .filter(|&n| n > 1)
-        .map(|n| format!(" (+{} open)", n - 1))
+        .map(|n| format!(" (+{} {term0})", n - 1, term0 = tr("open")))
         .unwrap_or_default();
     let detail = if r["parent"].is_null()
         && (label == "Running command" || label == "Running tool" || label == name)
@@ -731,9 +777,10 @@ pub(crate) fn executor_label(r: &Value) -> String {
     let base = match (r["executor"].as_str(), &r["executorRoute"]) {
         (Some(alias), _) if !alias.is_empty() => sanitize(alias),
         (_, route) if route.is_object() => format!(
-            "Route {} · {}",
+            "{term0} {} · {}",
             sanitize(route["route"].as_str().unwrap_or("?")),
-            sanitize(route["model"].as_str().unwrap_or("?"))
+            sanitize(route["model"].as_str().unwrap_or("?")),
+            term0 = tr("Route")
         ),
         _ => tr("Executor").into(),
     };
@@ -807,10 +854,10 @@ fn ops_summary(completed: u64, failed: u64, open: u64) -> Option<String> {
         ));
     }
     if failed > 0 {
-        parts.push(format!("{failed} failed"));
+        parts.push(format!("{failed} {term0}", term0 = tr("failed")));
     }
     if open > 0 {
-        parts.push(format!("{open} open"));
+        parts.push(format!("{open} {term0}", term0 = tr("open")));
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
@@ -856,7 +903,13 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
         Some("waiting_quota") => {
             let detail = r["quotaWait"]["checkAt"]
                 .as_u64()
-                .map(|at| format!("Next check in {}", span(at.saturating_sub(now))))
+                .map(|at| {
+                    format!(
+                        "{term0} {}",
+                        span(at.saturating_sub(now)),
+                        term0 = tr("Next check in")
+                    )
+                })
                 .unwrap_or_else(|| state(r).to_owned());
             lines.push(Line::from(
                 format!("  {detail} · {loc0}", loc0 = tr("X to cancel")).fg(WARN),
@@ -916,9 +969,10 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
             let t = elapsed_text.map(|t| format!(" · {t}")).unwrap_or_default();
             lines.push(Line::from(
                 format!(
-                    "  {loc0}{t} · Space r to inspect · {loc1}",
+                    "  {loc0}{t} · {term0} · {loc1}",
                     loc0 = tr("Needs review"),
-                    loc1 = tr("Enter for details")
+                    loc1 = tr("Enter for details"),
+                    term0 = tr("Space r to inspect")
                 )
                 .fg(DANGER),
             ));
@@ -959,12 +1013,18 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
     if r["status"] == "running" {
         let mut meta = Vec::new();
         if let Some(ms) = elapsed_ms(r) {
-            meta.push(format!("Elapsed {}", span_precise(ms)));
+            meta.push(format!(
+                "{term0} {}",
+                span_precise(ms),
+                term0 = tr("Elapsed")
+            ));
         }
         if let Some(at) = r["supervision"]["last"]["at"].as_u64() {
             meta.push(format!(
-                "Architect checked {} ago",
-                span_precise(now.saturating_sub(at))
+                "{term0} {} {term1}",
+                span_precise(now.saturating_sub(at)),
+                term0 = tr("Architect checked"),
+                term1 = tr("ago")
             ));
         }
         if let Some(at) = r["activity"]["lastProgressAt"]
@@ -972,15 +1032,21 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
             .or_else(|| r["supervision"]["lastProgressAt"].as_u64())
         {
             meta.push(format!(
-                "Last progress {} ago",
-                span_precise(now.saturating_sub(at))
+                "{term0} {} {term1}",
+                span_precise(now.saturating_sub(at)),
+                term0 = tr("Last progress"),
+                term1 = tr("ago")
             ));
         }
         if let Some(check) = supervision(r, false) {
             meta.push(check);
         }
         if let Some(kind) = r["supervision"]["pending"]["kind"].as_str() {
-            meta.push(format!("Pending {} · Space n", sanitize(kind)));
+            meta.push(format!(
+                "{term0} {} · Space n",
+                sanitize(kind),
+                term0 = tr("Pending")
+            ));
         }
         if !meta.is_empty() {
             let tone = if r["supervision"]["unavailable"].is_object()
@@ -1015,16 +1081,20 @@ pub(crate) fn activity_detail_lines(
         };
         lines.push(Line::from(
             format!(
-                "{indent}Requests {count} · model {}{partial}",
-                duration("modelMs")
+                "{indent}{term0} {count} · {term1} {}{partial}",
+                duration("modelMs"),
+                term0 = tr("Requests"),
+                term1 = tr("model")
             )
             .fg(MUTED),
         ));
         lines.push(Line::from(
             format!(
-                "{indent}Tools {} · between {}",
+                "{indent}{term0} {} · {term1} {}",
                 duration("toolMs"),
-                duration("betweenMs")
+                duration("betweenMs"),
+                term0 = tr("Tools"),
+                term1 = tr("between")
             )
             .fg(MUTED),
         ));
@@ -1034,15 +1104,16 @@ pub(crate) fn activity_detail_lines(
         let peak = metrics["peak"].as_u64().unwrap_or(context);
         lines.push(Line::from(
             format!(
-                "{indent}{loc0} {context} · peak {peak}",
-                loc0 = tr("Context")
+                "{indent}{loc0} {context} · {term0} {peak}",
+                loc0 = tr("Context"),
+                term0 = tr("peak")
             )
             .fg(MUTED),
         ));
         for (key, label) in [("cacheRead", tr("Cache read")), ("output", tr("Output"))] {
             if let Some(tokens) = metrics[key].as_u64() {
                 lines.push(Line::from(
-                    format!("{indent}{label} {tokens} tokens").fg(MUTED),
+                    format!("{indent}{label} {tokens} {term0}", term0 = tr("tokens")).fg(MUTED),
                 ));
             }
         }
@@ -1053,8 +1124,10 @@ pub(crate) fn activity_detail_lines(
     ) {
         lines.push(Line::from(
             format!(
-                "{indent}Tool calls {} · failed {failed}",
-                ok.saturating_add(failed)
+                "{indent}{term0} {} · {term1} {failed}",
+                ok.saturating_add(failed),
+                term0 = tr("Tool calls"),
+                term1 = tr("failed")
             )
             .fg(MUTED),
         ));
@@ -1083,8 +1156,9 @@ pub(crate) fn activity_detail_lines(
             .unwrap_or_default();
         lines.push(Line::from(
             format!(
-                "{indent}Last inspection: {} ({when}){reason}",
-                sanitize(decision)
+                "{indent}{term0}: {} ({when}){reason}",
+                sanitize(decision),
+                term0 = tr("Last inspection")
             )
             .fg(MUTED),
         ));
@@ -1103,8 +1177,9 @@ pub(crate) fn activity_detail_lines(
             .unwrap_or_default();
         lines.push(Line::from(
             format!(
-                "{indent}Stop approved by {} ({when}){reason}",
-                sanitize(actor)
+                "{indent}{term0} {} ({when}){reason}",
+                sanitize(actor),
+                term0 = tr("Stop approved by")
             )
             .fg(WARN),
         ));
@@ -1128,7 +1203,7 @@ pub(crate) fn activity_detail_lines(
         if int.get("unknownEffects").and_then(Value::as_bool) == Some(true) {
             parts.push(tr("unknown effects").into());
         } else if int.get("eligible").and_then(Value::as_bool) == Some(true) {
-            parts.push("continuable".into());
+            parts.push(tr("continuable").into());
         }
         lines.push(Line::from(
             format!("{indent}{}", parts.join(" · ")).fg(DANGER),
@@ -1181,8 +1256,9 @@ pub(crate) fn activity_detail_lines(
                 ),
                 Some("tool.ended") if row["outcome"] == "failed" => (
                     format!(
-                        "✗ {} (failed)",
-                        sanitize(row["label"].as_str().unwrap_or(tr("Running tool")))
+                        "✗ {} ({term0})",
+                        sanitize(row["label"].as_str().unwrap_or(tr("Running tool"))),
+                        term0 = tr("failed")
                     ),
                     DANGER,
                 ),
@@ -1195,8 +1271,9 @@ pub(crate) fn activity_detail_lines(
                 ),
                 Some("request.failed") => (
                     format!(
-                        "Request failed ({})",
-                        sanitize(row["error"].as_str().unwrap_or("other"))
+                        "{term0} ({})",
+                        sanitize(row["error"].as_str().unwrap_or("other")),
+                        term0 = tr("Request failed")
                     ),
                     WARN,
                 ),
@@ -1209,8 +1286,9 @@ pub(crate) fn activity_detail_lines(
     } else if let Some(err) = app.activity_error.get(run_id) {
         lines.push(Line::from(
             format!(
-                "{indent}Activity details unavailable · {}",
-                truncate(err, 80)
+                "{indent}{term0} · {}",
+                truncate(err, 80),
+                term0 = tr("Activity details unavailable")
             )
             .fg(MUTED),
         ));
@@ -1261,8 +1339,14 @@ pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
     let age = r["activity"]["lastProgressAt"]
         .as_u64()
         .filter(|&at| at >= start)
-        .map(|at| format!("{} ago", span_precise(now.saturating_sub(at))))
-        .unwrap_or_else(|| "unknown".into());
+        .map(|at| {
+            format!(
+                "{} {term0}",
+                span_precise(now.saturating_sub(at)),
+                term0 = tr("ago")
+            )
+        })
+        .unwrap_or_else(|| tr("unknown").into());
     lines.push(Line::from(
         format!("   {loc0} {age}", loc0 = tr("Last progress")).fg(MUTED),
     ));
@@ -1273,30 +1357,34 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
         let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
             (Some(alias), _) => format!("{loc0} {alias}", loc0 = tr("Executor")),
             (_, route) if route.is_object() => format!(
-                "Route {} · {}",
+                "{term0} {} · {}",
                 route["route"].as_str().unwrap_or("?"),
-                route["model"].as_str().unwrap_or("?")
+                route["model"].as_str().unwrap_or("?"),
+                term0 = tr("Route")
             ),
             _ => tr("Executor ?").into(),
         };
         format!(
-            "  ↳ {owner} · {} · parent {:.8}",
+            "  ↳ {owner} · {} · {term0} {:.8}",
             r["category"].as_str().unwrap_or("?"),
-            parent
+            parent,
+            term0 = tr("parent")
         )
     } else {
         architect_label(app, r)
     };
     let usage = if r["usage"].is_null() {
-        "unknown".into()
+        tr("unknown").into()
     } else {
         r["usage"].to_string()
     };
     lines.push(Line::from(
         format!(
-            " {role} · {} · Time {} · Usage {usage}",
+            " {role} · {} · {term0} {} · {term1} {usage}",
             state(r),
-            elapsed(r)
+            elapsed(r),
+            term0 = tr("Time"),
+            term1 = tr("Usage")
         )
         .fg(MUTED),
     ));
@@ -1388,11 +1476,12 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
                 .unwrap_or_default();
             lines.push(Line::from(
                 format!(
-                    " Blocked by {} · {} · {} · {:.8}",
+                    " {term0} {} · {} · {} · {:.8}",
                     app.title(subject),
                     state(owner),
                     cwd,
-                    blocker.as_str().unwrap_or_default()
+                    blocker.as_str().unwrap_or_default(),
+                    term0 = tr("Blocked by")
                 )
                 .fg(WARN),
             ));
@@ -1404,8 +1493,10 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
     {
         lines.push(Line::from(
             format!(
-                " Last activity {} ago",
-                span_precise(now_ms().saturating_sub(at))
+                " {term0} {} {term1}",
+                span_precise(now_ms().saturating_sub(at)),
+                term0 = tr("Last activity"),
+                term1 = tr("ago")
             )
             .fg(MUTED),
         ));
@@ -1430,8 +1521,9 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
     let label = command_label(app, r, prior["id"].as_str().unwrap_or_default());
     lines.push(Line::from(
         format!(
-            " ▸ {label} · Interrupted · {}",
-            span_precise(end.saturating_sub(start))
+            " ▸ {label} · {term0} · {}",
+            span_precise(end.saturating_sub(start)),
+            term0 = tr("Interrupted")
         )
         .fg(MUTED),
     ));
@@ -1462,10 +1554,11 @@ fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
         .unwrap_or_else(|| elapsed(r));
     lines.push(Line::from(
         format!(
-            " ▸ {} · {} · {} · Enter to expand",
+            " ▸ {} · {} · {} · {term0}",
             label,
             state(r),
-            duration
+            duration,
+            term0 = tr("Enter to expand")
         )
         .fg(card_phase(r).1),
     ));
@@ -1692,7 +1785,7 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
 fn input_message(lines: &mut Lines, input: &Value) {
     message(
         lines,
-        &format!("You · {}", receipt(input)),
+        &format!("{term0} · {}", receipt(input), term0 = tr("You")),
         input["text"].as_str().unwrap_or(""),
         ACCENT,
     );

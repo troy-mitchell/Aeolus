@@ -22,3 +22,17 @@ fn locale_falls_back_and_preserves_message_text() {
     select(None);
     assert_eq!(tr("Inbox"), "Inbox");
 }
+
+#[test]
+fn active_labels_use_the_locale_but_wait_reasons_remain_verbatim() {
+    select(Some("zh-CN"));
+    let run = serde_json::json!({"status":"running","attempt":"a","externalWait":{"attempt":"a","reason":"Running","deadline":5000}});
+    assert_eq!(crate::transcript::state(&run), "已超时");
+    let wait = crate::transcript::wait_status(&run, 1000).unwrap();
+    assert!(
+        wait.starts_with("Running") && wait.contains("剩余"),
+        "{wait}"
+    );
+    select(None);
+    assert_eq!(crate::transcript::state(&run), "Overdue");
+}
