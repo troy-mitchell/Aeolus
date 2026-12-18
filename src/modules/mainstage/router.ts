@@ -220,6 +220,30 @@ export class Router {
     this.scoped = this.named.length
       ? this.named
       : this.topics.filter((t) => locate(this.evidence, t.cwd));
+    // An architect may have replied inside a preview without a console
+    // dispatch. This hint permits reading only, never routing or approval.
+    if (
+      !this.selecting &&
+      !this.adoption &&
+      !x.respondingTo &&
+      this.topics.length
+    ) {
+      const row = db.db
+        .prepare(
+          `SELECT json_extract(e.body,'$.subject') subject
+        FROM entries e LEFT JOIN runs r ON r.id=json_extract(e.body,'$.run')
+        WHERE json_extract(e.body,'$.role')='Architect'
+          AND json_extract(r.body,'$.parent') IS NULL
+          AND e.rowid < (SELECT rowid FROM entries WHERE json_extract(body,'$.subject')='main'
+            AND json_extract(body,'$.run')=? AND json_extract(body,'$.role')='You'
+            ORDER BY rowid DESC LIMIT 1)
+        ORDER BY e.rowid DESC LIMIT 1`,
+        )
+        .get(x.id);
+      this.latestReply = (this.scoped.length ? this.scoped : this.topics).find(
+        (t) => t.id === row?.subject,
+      );
+    }
   }
   async suggest(
     ledger: TopicLedger,
@@ -279,17 +303,21 @@ export class Router {
       else candidates.pop();
     }
   }
+  private readonly latestReply?: Topic;
   private readTarget?: Topic;
   get canRead() {
     return (
       !this.adoption &&
       !this.selecting &&
       !this.x.respondingTo &&
-      this.recipients.length > 0
+      (this.recipients.length > 0 || !!this.latestReply)
     );
   }
   readReport(subject: string, earlier: number, page: number, run?: string) {
-    const target = this.recipients.find((t) => t.id === subject);
+    const target =
+      this.latestReply?.id === subject
+        ? this.latestReply
+        : this.recipients.find((t) => t.id === subject);
     if (
       !this.canRead ||
       !target ||
@@ -304,6 +332,7 @@ export class Router {
     // A local search or compaction can yield to a confirmation on another
     // client. Do not send stale topic hints after the subject disappears.
     for (const t of this.recipients) checkBinding(this.db, t);
+    if (this.latestReply) checkBinding(this.db, this.latestReply);
   }
   private render(
     candidates: Topic[],
@@ -354,6 +383,7 @@ export class Router {
         question: questionHint(current.answer!),
       },
       focus: focus?.id,
+      latestReplySubjectId: this.latestReply?.id,
       recentSubjectIds: recent.length > 1 ? recent.map((t) => t.id) : undefined,
       candidates: candidates.map((t) => ({
         subjectId: t.id,

@@ -134,3 +134,25 @@ for (const mode of ["injection", "detached"]) {
     assert.equal(f.db.all("runs").length, 0);
   });
 }
+
+test("a preview reply offers read-only context after restart without becoming a dispatch target", async (t) => {
+  const f = consoleFixture(t, (req, exchangeId) => {
+    if (!req.tools.length) return { text: "Three ports" };
+    const view = JSON.parse(req.history.split("\n").at(-1)!);
+    assert.equal(view.latestReplySubjectId, s.id);
+    assert.equal(view.focus, undefined);
+    assert(!req.history.includes("ports are open"));
+    return call("read_report", {
+      exchangeId,
+      subjectId: view.latestReplySubjectId,
+    });
+  });
+  const s = seed(f);
+  f.db.db.exec("DELETE FROM exchanges");
+  f.db.entry(s.id, "Architect", "Three ports are open");
+  f.restart();
+  const x = await f.ask("Summarize that");
+  assert.equal(x.answer, "Three ports");
+  assert.equal(x.subject, s.id);
+  assert.equal(f.db.active().length, 0);
+});

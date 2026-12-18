@@ -19,7 +19,7 @@ the project's final result.
 - Check visibility and explicit scope against the snapshot and current state. A semantic match must never offer an unrelated question, release a saved request or override a pending adoption.
 - A lookup may focus an already managed conversation. Recheck the link at commit. Keep the lookup out of project input and require a choice when multiple sessions match.
 - Preserve a pending selection across turns. Keep discovery questions in the console. Resolve client closure and project intent independently. Recheck the client before sending saved work or an exact, unique excerpt of the current request. Never forward the closure report or infer approval from a keyword.
-- Route corrections about project results to the matching subject, including after completion. Keep status queries read-only and omit report bodies.
+- Answer transformations and explanations from existing evidence without consuming decisions. Route corrections about project results to the matching subject, including after completion. Keep status queries read-only and omit report bodies.
 - When dispatch encounters a waiting project, offer an addressed reply preview for visible text questions. Otherwise show a bounded excerpt and its reply address. Never send a directory choice as an answer. Keep the question and mute state intact. Test a result that reaches the dispatcher during routing.
 - Bind approvals to a pending user decision. A model can propose the recipient of a reply but cannot supply the user's message, approve deletion or cancel a run.
 - Bind console follow-ups to their original question even after other turns complete. Keep internal decision payloads out of inference.

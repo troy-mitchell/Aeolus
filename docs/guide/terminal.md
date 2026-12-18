@@ -44,8 +44,11 @@ its directory becomes available.
 
 The console displays the full report for work it routed. For future
 requests Pi keeps the task reference, status and a short conclusion when
-available. You can question a result from the console after the task
-finishes. A status check shows the current state without repeating the
+available. Ask the console to translate the last reply, explain a section
+or outline a plan without starting work. It can retrieve a page of the
+original report on demand. Ask for the next page of a long report or name
+the conversation if several replies fit. To check the current project
+again, ask for fresh verification. A status check shows the current state without repeating the
 report. Open the subject to choose the recipient explicitly. Replies
 sent there stay in that subject. The console can later find their topics
 using [local retrieval](../specs/13-subject-retrieval.md).

@@ -74,7 +74,8 @@ of routing.
 | `read_report` | Retrieve one page of a visible architect reply for a text-only fast answer. |
 | `subject_list`, `subject_status`, `inbox_list` | Read task state or pending [inbox items](12-session-management.md) locally. A single status shows the title, state and any pending action. |
 
-Report reading is scoped to a suggested or recent subject and the entries
+Report reading is scoped to a suggested subject, a recent subject or the
+latest visible architect reply (including direct project chats) and the entries
 before this exchange. It excludes child runs. The default is the latest
 architect reply. Select an earlier reply by its run or by counting back
 up to 99 replies. Pages start at 1 and contain up to 4,096 Unicode code
@@ -82,8 +83,11 @@ points. The second inference receives the page as untrusted history with
 no tools. It cannot send project input, answer a decision or run commands.
 The binding is checked again before the direct reply is saved.
 
-Questions about a project result, including corrections and challenges,
-go to the relevant subject even after its run completes. A missing
+A request to translate, summarize, explain or reformat a report stays
+in the console. A language change alone refers to the preceding answer.
+Planning from the report leaves work and pending decisions untouched.
+New investigations, corrections and actions go to the relevant subject
+even after its run completes. A missing
 conclusion in the console history does not erase the subject's context.
 An explicit status query leaves the current subject in focus and never
 replays its report. The full report remains available in the transcript.
