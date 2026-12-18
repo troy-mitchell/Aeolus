@@ -292,3 +292,7 @@ Use the [Pi loopback probe](../PROBES.md#executor-routing) and both
 separately from CI. Verify the observed model, the number of requests,
 revision identity and cleanup of the temporary profile. Keep automatic
 health checks away from live profiles during testing.
+
+The runtime job discovers `tests/language.test.ts` and
+`tests/project-api.test.ts`. The terminal suite checks narrow Chinese
+panels, unchanged message text and fallback to English after reconnect.

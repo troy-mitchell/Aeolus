@@ -15,6 +15,7 @@ export type { Executor };
 const switches = ["quota", "mainstage", "delegation"] as const;
 export type Priority = "high" | "medium" | "low";
 export type Config = {
+  ui?: { language: "en" | "zh-CN" };
   modules?: Partial<Record<(typeof switches)[number], { enabled: boolean }>>;
   architect: {
     adapter: string;
@@ -73,6 +74,7 @@ export function config(file = configFile()): Config {
     Object.keys(raw).some(
       (k) =>
         ![
+          "ui",
           "architect",
           "modules",
           "executors",
@@ -86,6 +88,13 @@ export function config(file = configFile()): Config {
     throw Error(
       "Unsupported configuration field. See docs/specs/02-capability-hub.md",
     );
+  if (
+    raw.ui !== undefined &&
+    (!raw.ui ||
+      !["en", "zh-CN"].includes(raw.ui.language) ||
+      Object.keys(raw.ui).length !== 1)
+  )
+    throw Error("Invalid UI language");
   const {
     modules,
     architect = { adapter: "claude" },
@@ -168,6 +177,7 @@ export function config(file = configFile()): Config {
       throw Error("Configuration values must be positive integers");
   return {
     dir,
+    ui: raw.ui,
     modules,
     architect,
     executors,

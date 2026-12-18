@@ -70,6 +70,7 @@ export function application(d: Dispatcher, local = false): RequestListener {
               (child) => d.supervisor?.directions.available(child) ?? false,
             ),
             architects: d.architects,
+            language: d.cfg.ui?.language ?? "en",
             profiles: d.profiles(),
             quotaEnabled,
             mainstage: !!d.stage && !!d.cfg.models,

@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 mod drafts;
 mod inbox;
 mod usage;
@@ -110,6 +111,7 @@ pub fn items(v: &Value) -> &[Value] {
 }
 impl App {
     pub fn update_snapshot(&mut self, next: Value) {
+        crate::i18n::select(next["language"].as_str());
         // Other clients can detach or delete a subject. Drop its in-memory
         // editors without saving a stale draft or targeting the next tab.
         let present =
@@ -135,7 +137,7 @@ impl App {
             self.recovery = None;
             self.shortcuts = None;
             self.focus(Focus::Read);
-            self.info = "Conversation removed from the subject list".into();
+            self.info = tr("Conversation removed from the subject list").into();
         }
         // A settled job needs one final fetch, even if a running view was
         // cached. Keep the in-flight slot until its worker returns so a late
@@ -172,6 +174,7 @@ impl App {
                 "runs",
                 "inputs",
                 "exchanges",
+                "language",
                 "mainstage",
             ]
             .iter()
@@ -213,13 +216,13 @@ impl App {
     }
     pub fn title(&self, id: &str) -> &str {
         if id == "main" {
-            return "Console";
+            return tr("Console");
         }
         items(&self.data["subjects"])
             .iter()
             .find(|s| s["id"] == id)
             .and_then(|s| s["title"].as_str())
-            .unwrap_or("Subject")
+            .unwrap_or(tr("Subject"))
     }
     pub fn active(&self, id: &str) -> Option<&Value> {
         items(&self.data["runs"])
@@ -251,13 +254,13 @@ impl App {
     }
     fn resolve(&self, id: &str, issue: &Value, attempt: &Value) -> Result<Value, String> {
         if !self.online {
-            return Err("Offline. Check the run after reconnecting.".into());
+            return Err(tr("Offline. Check the run after reconnecting.").into());
         }
         if !self
             .uncertain()
             .is_some_and(|r| r["id"] == id && &r["issue"] == issue && &r["attempt"] == attempt)
         {
-            return Err("Run changed. Review its current status.".into());
+            return Err(tr("Run changed. Review its current status.").into());
         }
         daemon::call(
             &format!("runs/{id}/resolve"),
@@ -355,7 +358,7 @@ impl App {
             self.focus(Focus::Read);
         }
         if fresh && let Err(e) = self.restore() {
-            self.info = format!("Cannot restore draft · {e}");
+            self.info = format!("{loc0} · {e}", loc0 = tr("Cannot restore draft"));
         }
         if self.preview.is_none() {
             self.feed_target = None
@@ -480,7 +483,7 @@ impl App {
         mode: Option<SendMode>,
     ) -> Result<(String, Value), String> {
         if self.uncertain().is_some() {
-            return Err("Needs review. Draft kept. Press Esc then Space r.".into());
+            return Err(tr("Needs review. Draft kept. Press Esc then Space r.").into());
         }
         if let Some(r) = self
             .send_target()
@@ -496,7 +499,7 @@ impl App {
             && recipient.0.starts_with("subjects/")
             && self.send_target().is_some_and(|r| r["inputClosed"] == true)
         {
-            return Err("Input closed. Draft kept. Ctrl+E queues the next turn.".into());
+            return Err(tr("Input closed. Draft kept. Ctrl+E queues the next turn.").into());
         }
         if let Some(old) = &self.draft().recipient
             && old != &recipient
@@ -504,7 +507,7 @@ impl App {
                 && recipient.0.starts_with("subjects/")
                 && old.1["mode"].is_string())
         {
-            return Err("Pending question changed. Clear the draft and try again.".into());
+            return Err(tr("Pending question changed. Clear the draft and try again.").into());
         }
         // Pin Enter to the same parent attempt as an explicit queue request.
         // A concurrent handback must never silently turn it into a live steer.
@@ -523,7 +526,7 @@ impl App {
                 .running_draft()
                 .filter(|_| self.supports_send(mode) && self.send_keys())
             else {
-                return Err("Send mode unavailable. Draft kept.".into());
+                return Err(tr("Send mode unavailable. Draft kept.").into());
             };
             recipient.1 = json!({"mode":mode.name(),"expectedRun":run["id"],"expectedAttempt":run["attempt"]});
             if mode == SendMode::Interrupt && run["status"] == "delegated" {
@@ -543,9 +546,10 @@ impl App {
                 return Ok((path, body));
             }
             if old["text"] == body["text"] {
-                return Err(
-                    "Previous send unconfirmed. Check the turn before editing this draft.".into(),
-                );
+                return Err(tr(
+                    "Previous send unconfirmed. Check the turn before editing this draft.",
+                )
+                .into());
             }
         }
         // Pin mode and attempt in the recipient too. An older editor then
@@ -560,10 +564,12 @@ impl App {
             return Ok(());
         }
         if !self.online {
-            return Err("Offline. Draft kept.".into());
+            return Err(tr("Offline. Draft kept.").into());
         }
         if self.current() == "main" && self.data["mainstage"] == false {
-            return Err("Console disabled · Configure models.fast and enable the console".into());
+            return Err(
+                tr("Console disabled · Configure models.fast and enable the console").into(),
+            );
         }
         let (path, body) = self.request_mode(mode)?;
         self.save()?;
@@ -580,14 +586,14 @@ impl App {
         draft.recipient = None;
         let cleanup = self.save();
         self.focus(Focus::Input);
-        cleanup.map_err(|e| format!("Accepted, check draft · {e}"))?;
+        cleanup.map_err(|e| format!("{loc0} · {e}", loc0 = tr("Accepted, check draft")))?;
         self.info = match out["delivery"].as_str() {
             _ if out["itemId"].is_string() && mode == Some(SendMode::Interrupt) => {
-                "Architect deciding · executor still running"
+                tr("Architect deciding · executor still running")
             }
             Some("sending") => "",
-            Some("held") => "Waiting for this turn to finish",
-            _ => "Accepted",
+            Some("held") => tr("Waiting for this turn to finish"),
+            _ => tr("Accepted"),
         }
         .into();
         self.draft_mut().reader = Default::default();
@@ -769,7 +775,7 @@ impl App {
             {
                 Ok(data)
             } else {
-                Err("Activity no longer matches this attempt".into())
+                Err(tr("Activity no longer matches this attempt").into())
             }
         }) {
             Ok(data) => {
@@ -811,7 +817,7 @@ impl App {
                         .running_draft()
                         .is_some_and(|r| r["inputClosed"] == true)
                 {
-                    self.info = "Input closed. Draft kept. Ctrl+E queues the next turn.".into();
+                    self.info = tr("Input closed. Draft kept. Ctrl+E queues the next turn.").into();
                 }
             }
             return false;
@@ -830,7 +836,7 @@ impl App {
             if k.code == Char('Y') && !k.modifiers.intersects(M::CONTROL | M::ALT) {
                 self.info = self
                     .resolve(&id, &issue, &attempt)
-                    .map(|_| "Marked stopped. No request was resent.".to_owned())
+                    .map(|_| tr("Marked stopped. No request was resent.").to_owned())
                     .unwrap_or_else(|e| e);
             }
             return false;
@@ -951,14 +957,14 @@ impl App {
                     return false;
                 }
                 Action::Missing => {
-                    self.info = "Nothing to copy".into();
+                    self.info = tr("Nothing to copy").into();
                     return false;
                 }
                 Action::Copy(text) => {
                     if text.len() > 1024 * 1024 {
-                        self.info = "Selection exceeds 1 MiB".into();
+                        self.info = tr("Selection exceeds 1 MiB").into();
                     } else {
-                        self.info = "Sent to clipboard".into();
+                        self.info = tr("Sent to clipboard").into();
                         self.clipboard = Some(text);
                     }
                     return false;
@@ -1043,7 +1049,7 @@ impl App {
                     &path,
                     Some(json!({"requestId":uuid::Uuid::new_v4().to_string()})),
                 )
-                .map(|_| "Accepted".to_string())
+                .map(|_| tr("Accepted").to_string())
                 .unwrap_or_else(|e| e)
             }
             _ => {}

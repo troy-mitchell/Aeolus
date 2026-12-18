@@ -1,4 +1,5 @@
 use super::{App, items};
+use crate::i18n::tr;
 use ratatui::crossterm::event::KeyCode::{self, *};
 use serde_json::{Value, json};
 use std::{
@@ -162,7 +163,7 @@ impl App {
     }
     pub(super) fn tree_action(&mut self, ignore: bool) {
         if self.list.tree_changed {
-            self.info = "Subject changed. Select the item again.".into();
+            self.info = tr("Subject changed. Select the item again.").into();
             self.list.tree_changed = false;
             return;
         }
@@ -196,7 +197,7 @@ impl App {
             .and_then(|n| n["subject"].as_str())
             .or_else(|| self.list.running.as_deref().filter(|id| self.running(id)));
         if !all && selected.is_none() {
-            self.info = "Select a conversation first".into();
+            self.info = tr("Select a conversation first").into();
             return;
         }
         let ids: Vec<_> = self
@@ -217,7 +218,11 @@ impl App {
             return;
         }
         self.list.batch.extend(ids);
-        self.info = format!("Marking {count} replies read");
+        self.info = format!(
+            "{loc0} {count} {loc1}",
+            loc0 = tr("Marking"),
+            loc1 = tr("replies read")
+        );
     }
     pub fn take_batch_read(&mut self) -> Option<(String, Value)> {
         if !self.online || self.blurred {
@@ -299,11 +304,11 @@ impl App {
 
     fn change_notice(&mut self, item: Value, next: Option<Value>) {
         if !self.supports_disposition() {
-            self.info = "Update the daemon to ignore or restore reminders.".into();
+            self.info = tr("Update the daemon to ignore or restore reminders.").into();
             return;
         }
         if !self.online {
-            self.info = "Offline. Try again after reconnecting.".into();
+            self.info = tr("Offline. Try again after reconnecting.").into();
             return;
         }
         if self.list.pending.is_some() {
@@ -361,7 +366,7 @@ impl App {
             other => {
                 self.info = other
                     .err()
-                    .unwrap_or_else(|| "Unexpected inbox receipt".into());
+                    .unwrap_or_else(|| tr("Unexpected inbox receipt").into());
                 self.list.retry = self.list.pending.take();
             }
         }
@@ -383,7 +388,7 @@ impl App {
             if self.inbox().contains(&change.item) {
                 if self.data["throughSeq"].as_u64().is_some_and(|s| s >= seq) {
                     self.list.pending = None;
-                    self.info = "Reminder changed in another terminal".into();
+                    self.info = tr("Reminder changed in another terminal").into();
                 }
                 return;
             }
@@ -392,11 +397,11 @@ impl App {
                 self.list.target = change.next.filter(|i| self.inbox_rows().contains(&i));
             }
             self.info = if change.item["muted"] == true {
-                "Reminder restored"
+                tr("Reminder restored")
             } else if Self::needs(&change.item) {
-                "Reminder ignored"
+                tr("Reminder ignored")
             } else {
-                "Marked read"
+                tr("Marked read")
             }
             .into();
         }
@@ -622,7 +627,7 @@ impl Prompt {
             }
             Char('Y') if self.item["kind"] == "confirmation" => {
                 if !self.seen.get() {
-                    self.error = "Review the full prompt first".into();
+                    self.error = tr("Review the full prompt first").into();
                     return None;
                 }
                 body["decision"] = json!("approve");
@@ -632,18 +637,18 @@ impl Prompt {
             }
             Enter if !self.choices().is_empty() => {
                 if !self.seen.get() {
-                    self.error = "Review the full prompt first · PgDn".into();
+                    self.error = tr("Review the full prompt first · PgDn").into();
                     return None;
                 }
                 if self.multiple() {
                     if self.checked.is_empty() {
-                        self.error = "Select at least one option with Space".into();
+                        self.error = tr("Select at least one option with Space").into();
                         return None;
                     }
                     body["choices"] = json!(self.checked);
                 } else {
                     if !self.chosen {
-                        self.error = "Choose with j/k or Space before sending".into();
+                        self.error = tr("Choose with j/k or Space before sending").into();
                         return None;
                     }
                     body["choices"] = json!([self.selected]);
@@ -681,7 +686,7 @@ impl App {
         }
         if !prompt.current(self) {
             self.overlay.clear();
-            self.info = "Question changed. Open Inbox again.".into();
+            self.info = tr("Question changed. Open Inbox again.").into();
             return;
         }
         prompt.error.clear();
@@ -741,7 +746,7 @@ impl App {
                     .as_ref()
                     .is_some_and(|old| *old != recipient)
                 {
-                    prompt.error = "Finish or clear the existing draft first".into();
+                    prompt.error = tr("Finish or clear the existing draft first").into();
                 } else {
                     self.overlay.clear();
                     self.draft_mut().recipient = Some(recipient);
@@ -754,12 +759,12 @@ impl App {
                     let result = if self.online {
                         crate::daemon::call(&path, Some(body))
                     } else {
-                        Err("Offline. Try again after reconnecting.".into())
+                        Err(tr("Offline. Try again after reconnecting.").into())
                     };
                     match result {
                         Ok(_) => {
                             self.overlay.clear();
-                            self.info = "Response accepted".into();
+                            self.info = tr("Response accepted").into();
                             return;
                         }
                         Err(e) => prompt.error = e,
