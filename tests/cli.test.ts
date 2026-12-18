@@ -13,6 +13,37 @@ test("CLI sends explicit targets and preserves the original message", async (t) 
   const requests: unknown[] = [];
   const ids = new Set<string>();
   const server = createServer(async (req, res) => {
+    if (req.url === "/v1/snapshot") {
+      const job = {
+        parent: "p",
+        subject: "s",
+        executor: "worker",
+        executorTarget: { modelId: "fast" },
+      };
+      res.end(
+        JSON.stringify({
+          runs: [
+            { subject: "s" },
+            job,
+            {
+              ...job,
+              activity: {
+                completed: 3,
+                failed: 1,
+                timing: {
+                  requests: 1,
+                  tokens: { samples: 1, peak: 41, cacheRead: 9, output: 4 },
+                },
+              },
+            },
+            { ...job, subject: "other" },
+            { ...job, executor: "second" },
+            { ...job, executorTarget: undefined },
+          ],
+        }),
+      );
+      return;
+    }
     if (req.url === "/v1/quota") {
       res.end('{"codex":{"state":"available"}}');
       return;
@@ -48,6 +79,25 @@ test("CLI sends explicit targets and preserves the original message", async (t) 
     JSON.parse((await cli("quota")).stdout).codex.state,
     "available",
   );
+  const groups = JSON.parse((await cli("metrics")).stdout);
+  assert.equal(groups.length, 4);
+  assert.deepEqual(groups[0], {
+    subject: "s",
+    executor: "worker",
+    model: "fast",
+    jobs: 2,
+    partialJobs: 1,
+    peakContext: 41,
+    totals: {
+      requests: 1,
+      completed: 3,
+      failed: 1,
+      samples: 1,
+      cacheRead: 9,
+      output: 4,
+    },
+  });
+  assert.deepEqual(groups[3].totals, {});
   await assert.rejects(cli("new", "/project", "work"), /usage/);
   await assert.rejects(cli("ask"), /ask TEXT/);
   await assert.rejects(cli("send", "s"), /send ID TEXT/);

@@ -38,16 +38,29 @@ const chunk = (model: string, delta: object, finish: string | null) =>
     choices: [{ index: 0, delta, finish_reason: finish }],
   }) +
   "\n\n";
+let checkMode = false;
+let receivedCompletion = false;
+let matchedEvidence = false;
 const server = createServer(async (req, res) => {
   let body = "";
   for await (const part of req) body += part;
   const { model, messages } = JSON.parse(body);
+  if (
+    checkMode &&
+    JSON.stringify(messages).includes("Check 1 command succeeded")
+  )
+    receivedCompletion = true;
+  if (
+    checkMode &&
+    JSON.stringify(messages).includes("Matching command exited 0")
+  )
+    matchedEvidence = true;
   requests++;
   const turn = messages.filter((m: any) => m.role === "tool").length;
   // Stall the first request of each run without answering.
-  if (requests % 5 === 1) return;
+  if (!checkMode && requests % 5 === 1) return;
   res.writeHead(200, { "content-type": "text/event-stream" });
-  if (turn < 3)
+  if (turn < (checkMode ? (receivedCompletion ? 2 : 1) : 3))
     res.write(
       chunk(
         model,
@@ -59,14 +72,29 @@ const server = createServer(async (req, res) => {
               id: "call_" + requests,
               type: "function",
               function: {
-                name: turn === 0 ? "bash" : "write",
+                name: checkMode
+                  ? "aeolus_check"
+                  : turn === 0
+                    ? "bash"
+                    : "write",
                 arguments: JSON.stringify(
-                  turn === 0
-                    ? { command: "echo private-output" }
-                    : {
-                        path: "occupied",
-                        content: "private-payload".repeat(600),
-                      },
+                  checkMode
+                    ? {
+                        command: "echo private-output",
+                        background: turn === 0,
+                        compareOnly: turn === 1,
+                        evidence: {
+                          level: "focused",
+                          configuration: "default",
+                          environment: "loopback",
+                        },
+                      }
+                    : turn === 0
+                      ? { command: "echo private-output" }
+                      : {
+                          path: "occupied",
+                          content: "private-payload".repeat(600),
+                        },
                 ),
               },
             },
@@ -114,7 +142,8 @@ try {
   });
   save("auth.json", { stub: { type: "api_key", key: "fixture" } });
   const { stdout: version } = await run("pi", ["--version"]);
-  for (const mode of ["fixed", "routed"]) {
+  for (const mode of ["fixed", "routed", "check"]) {
+    checkMode = mode === "check";
     const file = join(dir, mode + ".activity");
     const job = {
       id: "probe",
@@ -166,6 +195,16 @@ try {
         gap: !!state.gap,
       }),
     );
+    if (checkMode) {
+      assert.equal(stdout.trim(), "Done");
+      assert(receivedCompletion, "missing background completion");
+      assert(!state.gap);
+      assert(matchedEvidence, "no receipt for completed check");
+      assert.equal(state.completed, 3);
+      assert.equal(state.open.length, 0);
+      assert(!raw.includes("private-output"));
+      continue;
+    }
     assert.equal(stdout.trim(), "Done");
     assert.equal(state.session, "probe-" + mode);
     assert.equal(kinds.filter((k) => k === "request.failed").length, 1);

@@ -363,7 +363,9 @@ adapter's fixed and routed command lines against a loopback provider. The
 first request stalls past Pi's HTTP idle timeout, the retry asks for one
 `bash` call and two large writes target a temporary directory before the
 final reply. Check five requests, one retry, two failed writes, one repeat
-of each kind, recovery and the session ID without a gap or private content. It makes no model calls and needs no login.
+of each kind, recovery and the session ID without a gap or private content.
+A third launch runs a background `aeolus_check` and verifies that the
+next model request sees completion and can compare its receipt without rerunning the command. It makes no model calls and needs no login.
 
 ## Console provider evaluation
 

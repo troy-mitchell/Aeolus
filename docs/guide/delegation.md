@@ -189,6 +189,23 @@ work. A successful build or a run selecting zero tests leaves a gap.
 Custom commands receive their assignment on standard input and remain
 responsible for their own checks.
 
+When using `aeolus_check`, Pi can record a verification level
+(`documentation`, `focused`, `integration`, `risk` or `full`),
+configuration and environment identity. Include the target, toolchain
+and remote source digest when relevant. Never include secrets.
+With `compareOnly`, the same command and evidence look up the latest
+matching receipt in the last 2,000 entries of the current session branch.
+Comparison never runs the command. A normal request always executes.
+
+A match needs a zero exit and the same bounded workspace fingerprint
+before, after and at lookup. The fingerprint covers Git revision, index
+status and dirty path metadata. For other workspaces it uses file metadata.
+Ignored files, toolchain state and remote inputs are not observed automatically.
+Check those separately and review the original output and actual test counts.
+A match cannot waive required tests. An interrupted or failed check supersedes
+prior success for that key. Older clients can ignore the optional custom
+entries. Missing entries produce no match.
+
 ## Run long jobs
 
 Aeolus resumes the architect when the executor returns. The architect
@@ -198,6 +215,22 @@ its exit status and a bounded summary. For background work, prefer a job
 handle or completion event. If neither exists, use one bounded script
 that checks a fresh job-specific marker and the actual result. After a
 timeout, check for surviving work before starting another build.
+
+For long commands Pi can use `aeolus_check`. It calls native Bash under
+the existing tool permissions with a timeout in seconds (default 900,
+maximum 7,200). Use a foreground command with an accurate exit status.
+For remote jobs use a blocking remote command or their native wait handle.
+Up to four background checks can overlap independent work. Pi receives
+the outcome, duration and an output handle at a tool boundary. A single
+empty call waits for outstanding work. If a reply finishes first, the
+extension waits and requests one continuation with the results. No model
+polling is required. Background output handles last for this executor
+process, up to the latest 16 results. Keep permanent logs separately.
+
+Cancellation requests native cancellation. After a disconnect, verify remote
+state before retrying. Detached processes started outside this tool do not
+send notifications. A daemon restart leaves the running worker in charge.
+A lost worker does not replay the command.
 
 Avoid estimating completion with fixed sleeps. Keep delays that are part
 of a test, such as a watchdog interval. This guidance does not restrict
@@ -261,3 +294,13 @@ reader, and press Enter for parent IDs, executor aliases, failures, and
 review history. A queued review has not started. A child records
 `reviewStartedAt` when the dispatcher starts the architect's review attempt.
 This marks the start of an attempt, not successful verification.
+
+### Inspect long command results
+
+Pi keeps the original Bash result in its private session. For plain text
+over 6,000 characters within Pi's normal output limits, the model sees the
+start, first diagnostic neighborhood and tail. The error flag is preserved.
+The `aeolus_log` tool retrieves slices of the last 16 such results in
+current context by opaque handle. Compaction can retire a handle. Keep
+the original build log for later checks and for output Pi itself truncated.
+Native reads of code or instructions are unchanged.

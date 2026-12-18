@@ -176,6 +176,9 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
       c.system,
       /focused tests.*integration checks.*full regression.*project rules/,
     );
+    assert.match(c.system, /independently reviewable outcomes.*next ready outcome/);
+    assert.match(c.system, /least costly suitable configured category/);
+    assert.match(c.system, /contextReview.*focused revision.*start fresh/);
     assert.match(c.system, /same revision.*configuration/);
     assert.match(c.system, /Zero selected tests/);
     assert.match(c.system, /completion notifications.*let Aeolus resume/);

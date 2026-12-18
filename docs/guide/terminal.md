@@ -204,8 +204,8 @@ See [recovery](maintenance.md#session-removal) for details.
 
 | Keys | Use |
 | --- | --- |
-| `Space e` | Toggle the subject tree. On wide screens, use Ctrl+H to focus it. |
-| `Space f` | Toggle activity. Use Ctrl+L to focus the right panel. |
+| `Space e` | Toggle the subject tree and focus it on opening. |
+| `Space f` | Toggle activity and focus it on opening. |
 | `Space n` | Open Needs you, Unread and Running. |
 | `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Select a frame with `j/k`, page through long frames with `PageUp/PageDown`, refresh the selection with `r` or all sources with `R`. |
 | `j` / `k`, then Enter | Select an item and open its preview. |

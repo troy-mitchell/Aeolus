@@ -9,13 +9,46 @@ export const activityLimits = {
   open: 16,
 } as const;
 
+// One assistant response. Never use token observations as billing evidence.
+export type TokenSample = {
+  context: number;
+  cacheRead?: number;
+  output?: number;
+};
+
+export function validSample(value: unknown): value is TokenSample {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    "context" in value &&
+    typeof value.context === "number" &&
+    value.context > 0 &&
+    Object.entries(value).every(
+      ([key, n]) =>
+        ["context", "cacheRead", "output"].includes(key) &&
+        typeof n === "number" &&
+        Number.isSafeInteger(n) &&
+        n >= 0 &&
+        n <= 1_000_000_000,
+    )
+  );
+}
+
+// Advisory only. No budget, admission, cancellation or retry semantics.
+export function reviewContext(requests: number, peak = 0) {
+  return requests >= 128 || peak >= 200_000;
+}
+
 export type ActivityRecord = {
+  tokens?: TokenSample;
   v: 1;
   seq: number;
   at: number;
   kind:
     | "session.started"
     | "request.started"
+    | "request.usage"
     | "request.failed"
     | "message.completed"
     | "retry.scheduled"
@@ -47,6 +80,7 @@ export type ActivityTail = {
 
 // Elapsed intervals between observed events, never a billing measure.
 type Timing = {
+  tokens?: TokenSample & { peak: number; samples: number };
   requests: number;
   modelMs: number;
   toolMs: number;
@@ -112,6 +146,7 @@ export type RunActivity = {
 };
 
 const kinds = new Set<string>([
+  "request.usage",
   "session.started",
   "request.started",
   "request.failed",
@@ -123,6 +158,7 @@ const kinds = new Set<string>([
   "overflow",
 ]);
 const fields = new Set([
+  "tokens",
   "v",
   "seq",
   "at",
@@ -146,6 +182,8 @@ const safeLabel = /^[\p{L}\p{N} ._:()-]{1,80}$/u;
 
 const labels: Record<string, string> = {
   bash: "Running command",
+  aeolus_check: "Running verification",
+  aeolus_log: "Inspecting output",
   read: "Reading file",
   edit: "Editing file",
   write: "Writing file",
@@ -189,6 +227,12 @@ export function parseActivity(line: string): ActivityRecord | undefined {
     !Number.isSafeInteger(data.at) ||
     data.at < 1 ||
     !kinds.has(data.kind)
+  )
+    return;
+  if (
+    data.kind === "request.usage"
+      ? !validSample(data.tokens)
+      : data.tokens !== undefined
   )
     return;
   const tool = data.kind.startsWith("tool.");
@@ -265,7 +309,7 @@ export function summary(a: AttemptActivity): RunActivity {
     operations: a.open.length,
     repeatedFailures: a.repeatedFailures,
     repeatedWrites: a.repeatedWrites,
-    timing: a.timing && { ...a.timing },
+    timing: a.timing && structuredClone(a.timing),
     lastActivityAt: a.lastActivityAt,
     lastProgressAt: a.lastProgressAt,
     completed: a.completed,

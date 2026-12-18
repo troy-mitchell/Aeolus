@@ -624,7 +624,7 @@ def send_modes(home):
             expect("NORMAL")
         os.write(master, b" e")
         expect("Project")
-        os.write(master, b"\x08\r")
+        os.write(master, b"\r")
         expect("Preview", "hold step")
 
     def quit_ui():
@@ -813,7 +813,7 @@ def delegation_cards(home):
         expect("●")
         send(" e")
         expect("Device check")
-        send("\x08\r")  # Ctrl+H to tree, Enter to open preview
+        send("\r")  # The newly opened tree already has focus.
         compact = expect("pi · primary/code · verification", "Summary complete.")
         assert b"ASSIGNMENT_MARKER" not in compact
         assert b"REPORT_MARKER" not in compact

@@ -125,7 +125,7 @@ is visible in both launch variants. No descriptor is inherited.
 | `v` | `1` |
 | `seq` | Positive safe integer, strictly increasing per attempt |
 | `at` | Unix milliseconds from the writer clock. Clamped to the attempt start and the daemon observation time. |
-| `kind` | `session.started`, `request.started`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `overflow` |
+| `kind` | `session.started`, `request.started`, `request.usage`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `overflow` |
 | `operation` | Tool call ID or its digest, at most 128 characters, required for tool records |
 | `tool` | Built-in tool name or `tool` for other tools. Accepted input matches `[A-Za-z0-9_.:-]` up to 64 characters |
 | `label` | Optional on starts. The daemon derives fixed labels and accepts only [recognized shell summaries](16-architect-turns.md#activity-and-time) after revalidation. |
@@ -537,3 +537,16 @@ retires the wait. Preserve the original deadline across restart.
 At expiry publish one addressed question. Only a current selection can
 extend the reminder or cancel the task. Custom text queues a future turn.
 No check starts a model, polls the external system or replays a message.
+
+### Executor token observations
+
+A Pi assistant response may emit a version 1 `request.usage` record.
+Its closed `tokens` object has positive `context` (the response's reported
+total token count) and optional `cacheRead` and `output`. Each is an
+integer bounded by one billion. Consume at most one sample per observed
+request. This ends the observed request interval without advancing progress.
+Persist the latest count, peak, sample count and sums on the attempt and
+its run projection. Freeze measurement at a gap. Missing samples remain
+unknown. Old snapshots need no migration. An older daemon can ignore the
+extra summary but treats an unfamiliar in-flight event as a gap. Drain
+workers before downgrading to retain complete telemetry.

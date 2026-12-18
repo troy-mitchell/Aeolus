@@ -860,3 +860,104 @@ test("Pi detects repeated failed inputs and large writes without storing argumen
   ])
     assert(!parseActivity(JSON.stringify({ ...end, ...extra })));
 });
+
+test("Pi usage is numeric, scoped to one request, restart safe and never progress", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-tokens-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "activity");
+  const handlers = new Map<string, (event: any, ctx: any) => unknown>();
+  extension({
+    registerFlag() {},
+    getFlag(name) {
+      return name === "aeolus-activity" ? file : undefined;
+    },
+    on(name, cb) {
+      handlers.set(name, cb);
+    },
+  });
+  function sample(totalTokens: number, cacheRead?: number) {
+    handlers.get("before_provider_request")!({}, {});
+    handlers.get("message_end")!(
+      {
+        message: {
+          role: "assistant",
+          stopReason: "toolUse",
+          usage: { totalTokens, cacheRead, output: 5, raw: "private" },
+        },
+      },
+      {},
+    );
+  }
+  sample(200, 50);
+  const first = ingest(file, undefined, 0, Date.now()).activity;
+  sample(100, 70);
+  sample(-1, 2);
+  handlers.get("session_shutdown")!({}, {});
+  const a = ingest(
+    file,
+    JSON.parse(JSON.stringify(first)),
+    0,
+    Date.now(),
+  ).activity;
+  assert.deepEqual(summary(a).timing?.tokens, {
+    samples: 2,
+    context: 100,
+    peak: 200,
+    cacheRead: 120,
+    output: 10,
+  });
+  assert.equal(a.lastProgressAt, undefined);
+  assert.equal(a.gap, undefined);
+  assert(!readFileSync(file, "utf8").includes("private"));
+  assert.deepEqual(ingest(file, a, 0, Date.now()).activity.timing, a.timing);
+  for (const tokens of [
+    null,
+    {},
+    { context: 1, raw: "x" },
+    { context: 1, output: -1 },
+    { context: 1.5 },
+    { context: { toString: null } },
+  ]) {
+    assert.equal(
+      parseActivity(
+        JSON.stringify(rec({ kind: "request.usage", tokens: tokens as any })),
+      ),
+      undefined,
+    );
+  }
+});
+
+test("long Pi histories get one checkpoint on a tool turn without requesting continuation", () => {
+  const handlers = new Map<string, (event: any, ctx: any) => any>();
+  extension({
+    registerFlag() {},
+    getFlag() {},
+    on(name, cb) {
+      handlers.set(name, cb);
+    },
+  });
+  const turn = (stopReason = "toolUse") =>
+    handlers.get("turn_end")!(
+      { entries: [{ type: "custom" }], message: { stopReason } },
+      {},
+    );
+  const observe = (totalTokens: number) =>
+    handlers.get("message_end")!(
+      {
+        message: {
+          role: "assistant",
+          stopReason: "toolUse",
+          usage: { totalTokens },
+        },
+      },
+      {},
+    );
+  observe(199999);
+  assert.equal(turn(), undefined);
+  observe(200000);
+  assert.equal(turn("stop"), undefined);
+  const result = turn();
+  assert.equal(result.entries.length, 2);
+  assert.equal(result.continue, undefined);
+  assert.equal(turn(), undefined);
+});

@@ -59,6 +59,20 @@ invariant, a concurrency boundary or a public contract. Category names have
 no built-in meaning. The daemon validates the choice against the captured
 policy and never infers complexity from keywords or file counts.
 
+Before staging, estimate the context needed and separate independent
+outcomes with explicit dependencies. Prefer the least costly suitable
+configured scope when costs are known. Keep coupled work together.
+One assignment runs at a time. Guidance applies on resume without changing
+the captured routing policy or invalidating a native session.
+
+After 128 requests or an observed response context of 200,000 tokens,
+Pi adds one checkpoint reminder at a tool boundary per extension instance.
+It requests no extra turn. A completed job meeting either threshold adds
+only `contextReview: true` to its review, without raw telemetry. Consider
+a fresh assignment for independent work or resume the matching session
+for a focused revision. Neither threshold interrupts work or overrides
+continuation safeguards.
+
 | Stage | Owner | Evidence |
 | --- | --- | --- |
 | Define acceptance | Architect | Expected behavior, affected boundaries, failure cases and behavior to preserve |

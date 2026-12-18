@@ -1,0 +1,190 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { checks } from "../src/modules/executors/pi/checks.ts";
+import type { LogHost } from "../src/modules/executors/pi/logs.ts";
+
+function fixture() {
+  let run!: Parameters<NonNullable<LogHost["registerTool"]>>[0]["execute"];
+  const events = new Map<string, (event: any, ctx: any) => unknown>();
+  const calls: { finish: (code: number) => void; signal: AbortSignal }[] = [];
+  const ctx = {
+    cwd: process.cwd(),
+    executeTool(name: string, args: any, { signal }: { signal: AbortSignal }) {
+      assert.equal(name, "bash");
+      assert.equal(args.command, "example");
+      assert.equal(args.timeout, 900);
+      const barrier = Promise.withResolvers<unknown>();
+      calls.push({
+        signal,
+        finish: (code) =>
+          barrier.resolve({
+            isError: code !== 0,
+            result: {
+              content: [{ type: "text", text: "private" }],
+              structuredContent: { exit_code: code },
+            },
+          }),
+      });
+      signal.addEventListener("abort", () => barrier.reject(Error("aborted")));
+      return barrier.promise;
+    },
+  };
+  checks(
+    {
+      on(name, f) {
+        events.set(name, f);
+      },
+      registerTool(t) {
+        run = t.execute;
+      },
+    },
+    () => "opaque",
+  );
+  return {
+    calls,
+    execute: (args: object) => run("id", args, undefined, null, ctx),
+    fire: (name: string, signal?: AbortSignal) =>
+      events.get(name)!(
+        { entries: [], message: { stopReason: "toolUse" } },
+        { signal },
+      ) as any,
+  };
+}
+const background = { command: "example", background: true };
+test("a foreground check awaits native Bash and preserves failure and output", async () => {
+  const f = fixture();
+  const pending = f.execute({ command: "example" });
+  f.calls[0].finish(3);
+  const result = await pending;
+  assert(result.isError);
+  assert.match(result.content[0].text, /exit 3.*\nprivate/);
+});
+test("background checks deliver once out of order and drain before settling", async () => {
+  const f = fixture();
+  await f.execute(background);
+  await f.execute(background);
+  assert.equal(await f.fire("turn_end"), undefined);
+  f.calls[1].finish(0);
+  await new Promise((resolve) => setImmediate(resolve));
+  const note = await f.fire("turn_end");
+  assert.match(
+    note.entries[0].content,
+    /Check 2 command succeeded exit 0.*opaque/,
+  );
+  assert(!JSON.stringify(note).includes("private"));
+  assert.equal(note.continue, undefined);
+  const drain = f.fire("agent_before_settle");
+  f.calls[0].finish(1);
+  const final = await drain;
+  assert.equal(final.continue, true);
+  assert.match(final.entries[0].content, /Check 1 failed/);
+  assert.equal(await f.fire("agent_before_settle"), undefined);
+});
+test("a single wait consumes all notices and abort cannot schedule a late turn", async () => {
+  const f = fixture();
+  await f.execute(background);
+  const wait = f.execute({});
+  f.calls[0].finish(0);
+  assert.match((await wait).content[0].text, /Check 1 command succeeded/);
+  assert.equal(await f.fire("agent_before_settle"), undefined);
+  for (let i = 0; i < 4; i++) await f.execute(background);
+  await assert.rejects(f.execute(background), /pending/);
+  const abort = new AbortController();
+  const drain = f.fire("agent_before_settle", abort.signal);
+  abort.abort();
+  assert.equal(await drain, undefined);
+  assert(f.calls.slice(1).every((c) => c.signal.aborted));
+  f.fire("session_shutdown");
+  await assert.rejects(f.execute(background), /cancelled/);
+});
+
+test("verification lookup binds unchanged inputs, never executes and loses stale success", async (t) => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const dir = mkdtempSync("/tmp/aeolus-evidence-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let entries: unknown[] = [];
+  let run!: Parameters<NonNullable<LogHost["registerTool"]>>[0]["execute"];
+  let count = 0,
+    code = 0,
+    mutate = false;
+  const ctx = {
+    cwd: dir,
+    sessionManager: { getBranch: () => entries },
+    async executeTool() {
+      count++;
+      if (mutate) writeFileSync(dir + "/source", "changed");
+      return {
+        isError: code !== 0,
+        result: {
+          content: [{ type: "text", text: "private-output" }],
+          structuredContent: { exit_code: code },
+        },
+      };
+    },
+  };
+  checks(
+    {
+      on() {},
+      registerTool(t) {
+        run = t.execute;
+      },
+      appendEntry(customType, data) {
+        entries.push({ type: "custom", customType, data });
+      },
+    },
+    () => "log",
+  );
+  const scope = {
+    level: "focused",
+    configuration: "config-v2",
+    environment: "toolchain-1",
+  };
+  const request = async (compareOnly: boolean, extra: object = {}) =>
+    (
+      await run(
+        "id",
+        { command: "private-command", evidence: scope, compareOnly, ...extra },
+        undefined,
+        null,
+        ctx,
+      )
+    ).content[0].text;
+  assert.match(await request(true), /No matching/);
+  await request(false);
+  entries = JSON.parse(JSON.stringify(entries));
+  assert(!JSON.stringify(entries).includes("private"));
+  assert.match(await request(true), /Matching command/);
+  for (const key of ["configuration", "environment", "level"]) {
+    assert.match(
+      await request(true, {
+        evidence: { ...scope, [key]: key === "level" ? "full" : "new" },
+      }),
+      /No matching/,
+    );
+  }
+  assert.match(await request(true, { command: "other" }), /No matching/);
+  assert.equal(count, 1);
+  code = 1;
+  await request(false);
+  assert.match(await request(true), /No matching/);
+  code = 0;
+  await request(false);
+  writeFileSync(dir + "/source", "edit");
+  assert.match(await request(true), /No matching/);
+  mutate = true;
+  await request(false);
+  assert.match(await request(true), /No matching/);
+  assert.equal(count, 4);
+  const { recordCheck } =
+    await import("../src/modules/executors/pi/evidence.ts");
+  const host = {
+    appendEntry(customType: string, data: unknown) {
+      entries.push({ type: "custom", customType, data });
+    },
+  };
+  const first = recordCheck(host, ctx, "private-command", scope)!;
+  const second = recordCheck(host, ctx, "private-command", scope)!;
+  second(60, 1, true);
+  first(120, 0, false);
+  assert.match(await request(true), /No matching/);
+});

@@ -1226,8 +1226,12 @@ fn horizontal_navigation_never_opens_hidden_panels() {
 fn visible_panels_take_focus_before_handing_off_to_tmux() {
     use crate::shell::PaneDirection::{Left, Right};
     let mut a = app(json!({}));
-    keys(&mut a, " e f");
+    keys(&mut a, " e");
+    assert_eq!(a.focus, Focus::Tree);
+    keys(&mut a, " f");
+    assert_eq!(a.focus, Focus::Feed);
     for (key, focus, handoff) in [
+        ('h', Focus::Read, None),
         ('h', Focus::Tree, None),
         ('h', Focus::Tree, Some(Left)),
         ('l', Focus::Read, None),
@@ -4398,6 +4402,12 @@ fn activity_times_distinguish_requests_tools_and_waits() {
     crate::transcript::activity_detail_lines(&mut lines, &a, &r, 6, "");
     assert_eq!(lines[0].to_string(), "Requests 4 · model 1m 2s (partial)");
     assert_eq!(lines[1].to_string(), "Tools 9s · between 4s");
+    let r = json!({"activity":{"completed":5,"failed":2,"timing":{"tokens":{"context":120,"peak":450,"cacheRead":1400}}}});
+    lines.clear();
+    crate::transcript::activity_detail_lines(&mut lines, &a, &r, 6, "");
+    assert_eq!(lines[0].to_string(), "Context 120 · peak 450");
+    assert_eq!(lines[1].to_string(), "Cache read 1400 tokens");
+    assert_eq!(lines[2].to_string(), "Tool calls 7 · failed 2");
 }
 
 #[test]

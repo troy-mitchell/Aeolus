@@ -1007,6 +1007,32 @@ pub(crate) fn activity_detail_lines(
             .fg(MUTED),
         ));
     }
+    let metrics = &timing["tokens"];
+    if let Some(context) = metrics["context"].as_u64() {
+        let peak = metrics["peak"].as_u64().unwrap_or(context);
+        lines.push(Line::from(
+            format!("{indent}Context {context} · peak {peak}").fg(MUTED),
+        ));
+        for (key, label) in [("cacheRead", "Cache read"), ("output", "Output")] {
+            if let Some(tokens) = metrics[key].as_u64() {
+                lines.push(Line::from(
+                    format!("{indent}{label} {tokens} tokens").fg(MUTED),
+                ));
+            }
+        }
+    }
+    if let (Some(ok), Some(failed)) = (
+        r["activity"]["completed"].as_u64(),
+        r["activity"]["failed"].as_u64(),
+    ) {
+        lines.push(Line::from(
+            format!(
+                "{indent}Tool calls {} · failed {failed}",
+                ok.saturating_add(failed)
+            )
+            .fg(MUTED),
+        ));
+    }
     for (key, label) in [
         ("repeatedFailures", "Repeated failures"),
         ("repeatedWrites", "Large rewrites"),

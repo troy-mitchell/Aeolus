@@ -1,16 +1,23 @@
+import { logs, type LogHost } from "./logs.ts";
+import { checks } from "./checks.ts";
 // Explicit Pi extension that reports bounded activity for one attempt. It is
 // the only writer of the file named by --aeolus-activity. Records carry
 // tool names and fixed labels, never arguments, output, prompts or paths.
 import { repetitions } from "./repetitions.ts";
 import { activityWriter } from "../../supervision/writer.ts";
 import { createHash } from "node:crypto";
-import { activityLabel, displayTool } from "../../../contracts/activity.ts";
+import {
+  activityLabel,
+  displayTool,
+  validSample,
+  reviewContext,
+} from "../../../contracts/activity.ts";
 
 type Context = {
   cwd?: string;
   sessionManager?: { getSessionId?(): string | undefined };
 };
-type Extension = {
+type Extension = LogHost & {
   registerFlag(
     name: string,
     options: { type: "string"; description: string },
@@ -33,6 +40,8 @@ export function requestError(message: unknown) {
 }
 
 export default function activity(pi: Extension) {
+  const saveLog = logs(pi);
+  if (saveLog) checks(pi, saveLog);
   pi.registerFlag("aeolus-activity", {
     type: "string",
     description: "Attempt-local activity file owned by this extension",
@@ -53,6 +62,31 @@ export default function activity(pi: Extension) {
           : undefined,
     });
   });
+  let requests = 0;
+  let peak = 0;
+  let reminded = false;
+  pi.on("turn_end", (event) => {
+    if (
+      reminded ||
+      event?.message?.stopReason !== "toolUse" ||
+      !Array.isArray(event.entries) ||
+      !reviewContext(requests, peak)
+    )
+      return;
+    reminded = true;
+    return {
+      entries: [
+        ...event.entries,
+        {
+          type: "custom_message",
+          customType: "aeolus-context",
+          display: false,
+          content:
+            "This assignment has a long history. Stay within scope. Keep a short checkpoint of changes, checks and open issues. Use focused reads, avoid repeated logs and return at the agreed acceptance boundary. Report unfinished work explicitly.",
+        },
+      ],
+    };
+  });
   pi.on("before_provider_request", (_event, ctx) => {
     // Pi can log and ignore thrown extension errors. Reject a substituted
     // session before it can send the first request.
@@ -62,10 +96,21 @@ export default function activity(pi: Extension) {
       expected !== ctx.sessionManager?.getSessionId?.()
     )
       process.exit(78);
+    requests++;
     emit({ kind: "request.started" });
   });
   pi.on("message_end", ({ message }) => {
     if (message?.role !== "assistant") return;
+    const usage = message.usage;
+    const tokens = {
+      context: usage?.totalTokens,
+      ...(usage?.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
+      ...(usage?.output !== undefined ? { output: usage.output } : {}),
+    };
+    if (validSample(tokens)) {
+      peak = Math.max(peak, tokens.context);
+      emit({ kind: "request.usage", tokens });
+    }
     if (message.stopReason === "error")
       emit({
         kind: "request.failed",

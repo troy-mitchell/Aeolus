@@ -45,6 +45,22 @@ function measure(a: AttemptActivity, r: ActivityRecord, at: number) {
     else if (a.request) a.timing.modelMs += delta;
     else a.timing.betweenMs += delta;
   }
+  if (r.kind === "request.usage" && r.tokens && a.timing && a.request) {
+    const previous = a.timing.tokens;
+    const { context } = r.tokens;
+    const sum = (key: "cacheRead" | "output") => {
+      const n = r.tokens?.[key];
+      if (n === undefined || (previous && previous[key] === undefined)) return;
+      return (previous?.[key] ?? 0) + n;
+    };
+    a.timing.tokens = {
+      context,
+      peak: Math.max(previous?.peak ?? 0, context),
+      samples: (previous?.samples ?? 0) + 1,
+      cacheRead: sum("cacheRead"),
+      output: sum("output"),
+    };
+  }
   if (r.kind === "request.started") {
     a.timing ??= { requests: 0, modelMs: 0, toolMs: 0, betweenMs: 0 };
     a.timing.requests++;

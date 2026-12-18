@@ -303,6 +303,12 @@ impl App {
         self.pending_delete = false;
         self.info.clear();
     }
+    fn focus_feed(&mut self) {
+        self.feed_target = crate::feed::rows(&self.data, self.current())
+            .first()
+            .map(|r| r.id.to_owned());
+        self.focus(Focus::Feed)
+    }
     fn horizontal(&mut self, direction: PaneDirection) {
         use PaneDirection::*;
         // A preview owns the whole interaction surface. Never enter a pane behind it.
@@ -312,12 +318,7 @@ impl App {
             (Focus::Read | Focus::Input, Left) if self.tree_open && !self.narrow => {
                 self.focus(Focus::Tree)
             }
-            (Focus::Read | Focus::Input, Right) if self.feed => {
-                self.feed_target = crate::feed::rows(&self.data, self.current())
-                    .first()
-                    .map(|r| r.id.to_owned());
-                self.focus(Focus::Feed)
-            }
+            (Focus::Read | Focus::Input, Right) if self.feed => self.focus_feed(),
             _ => self.pane_move = Some(direction),
         }
     }
@@ -869,16 +870,18 @@ impl App {
                     } else {
                         !self.tree_open
                     };
-                    if !self.tree_open {
-                        self.focus(Focus::Read)
-                    } else if self.narrow {
+                    if self.tree_open {
                         self.focus(Focus::Tree)
+                    } else if self.focus == Focus::Tree {
+                        self.focus(Focus::Read)
                     }
                 }
                 (ShortcutMenu::Root, Char('f')) if self.preview.is_none() => {
                     self.feed = !self.feed;
                     self.feed_target = None;
-                    if !self.feed && self.focus == Focus::Feed {
+                    if self.feed {
+                        self.focus_feed()
+                    } else if self.focus == Focus::Feed {
                         self.focus(Focus::Read)
                     }
                 }

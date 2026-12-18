@@ -30,6 +30,8 @@ waits for a valid action or Esc. Unrelated keys leave it open.
 | `Space b d` | Close the current pinned tab |
 | Ctrl+H / Ctrl+L | Focus an adjacent visible pane or hand navigation to tmux at the edge |
 
+Opening either sidebar focuses it immediately. Closing a focused sidebar returns to the reader. Horizontal movement never opens hidden panels.
+
 Narrow terminals have less space for adjacent panels. Ctrl+H and Ctrl+L
 never open a hidden sidebar. Closing a tab leaves the subject and its
 running work intact. Drafts survive restarts. The client persists their recipient and request ID before sending, and clears them on acceptance.
