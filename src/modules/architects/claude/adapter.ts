@@ -99,7 +99,14 @@ export const claude: ArchitectAdapter = {
         control.dispose();
         dispose?.();
       },
-      files: [rules(spec.instructions, spec.delegation, spec.work)],
+      files: [
+        rules(
+          spec.instructions,
+          spec.delegation,
+          spec.work,
+          spec.tool?.waitAttempt,
+        ),
+      ],
       args,
       cancel: "SIGTERM",
       bind(write, notify) {

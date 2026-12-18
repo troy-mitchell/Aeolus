@@ -15,8 +15,9 @@ export function instructions(
   input?: string,
   delegation?: boolean,
   work?: WorkProfile,
+  waitAttempt?: string,
 ) {
-  const guidance = rules(input, delegation, work);
+  const guidance = rules(input, delegation, work, waitAttempt);
   return work?.skills
     ? guidance +
         "\nWhen a work skill is relevant, read its SKILL.md under " +
@@ -53,7 +54,12 @@ export function sessionParams(spec: Spec) {
     _meta: {
       antigravity: {
         systemPrompt: {
-          append: instructions(spec.instructions, spec.delegation, spec.work),
+          append: instructions(
+            spec.instructions,
+            spec.delegation,
+            spec.work,
+            spec.tool?.waitAttempt,
+          ),
         },
       },
     },

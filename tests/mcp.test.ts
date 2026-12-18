@@ -52,7 +52,10 @@ test("the MCP server advertises only assigned categories and rejects all overrid
     ["delegate"],
   );
   assert.match(list.tools[0].description!, /after .*design.*instructions/i);
-  assert.match(list.tools[0].description!, /define.*acceptance.*verification scope/i);
+  assert.match(
+    list.tools[0].description!,
+    /define.*acceptance.*verification scope/i,
+  );
   assert.match(
     (list.tools[0].inputSchema.properties?.task as any).description,
     /target files.*constraints.*acceptance checks.*expected outcomes.*failures/,
@@ -208,3 +211,48 @@ for (const mode of [
     }
   });
 }
+
+test("wait capability is independent of delegation and cannot renew or expose arguments", async (t) => {
+  const { tool } = fixture(t);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer({
+    ...tool,
+    categories: [],
+    waitAttempt: "current",
+  });
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  assert.deepEqual(
+    (await client.listTools()).tools.map((x) => x.name),
+    ["report_wait"],
+  );
+  const call = (args: Record<string, string>) =>
+    client.callTool({ name: "report_wait", arguments: args });
+  const start = {
+    action: "start",
+    duration: "2h",
+    reason: "CI checks",
+    interval: "60s",
+  };
+  for (const args of [
+    { action: "end" },
+    { ...start, reason: "private text" },
+    { ...start, duration: "8d" },
+    { ...start, interval: "1d" },
+    { ...start, cmd: "secret" },
+  ])
+    assert((await call(args)).isError);
+  const race = await Promise.all([call(start), call(start)]);
+  assert.equal(race.filter((x) => !x.isError).length, 1);
+  assert.equal(
+    JSON.parse(readFileSync(tool.file + ".wait", "utf8")).attempt,
+    "current",
+  );
+  assert(!(await call({ action: "end" })).isError);
+  assert((await call(start)).isError);
+});

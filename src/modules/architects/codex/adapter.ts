@@ -159,7 +159,12 @@ export const codex: ArchitectAdapter = {
     }
     const args = ["app-server", "--listen", "stdio://"];
     const config = threadConfig(spec);
-    const instructions = rules(spec.instructions, spec.delegation, spec.work);
+    const instructions = rules(
+      spec.instructions,
+      spec.delegation,
+      spec.work,
+      spec.tool?.waitAttempt,
+    );
     if (spec.tool && !config) {
       const server = stdio(spec.tool);
       args.push(

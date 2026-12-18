@@ -702,16 +702,16 @@ export class Dispatcher {
         a.resume &&
         (s.firstResume || s.workRevision !== a.workRevision)
       ),
-      tool:
-        evidence || (instructions && r.policy)
-          ? {
-              file: base({ ...r, attempt: a.id }) + ".delegate",
-              evidence,
-              categories:
-                instructions && r.policy ? Object.keys(r.policy.targets) : [],
-              jobId: id(),
-            }
-          : undefined,
+      tool: !r.parent
+        ? {
+            waitAttempt: a.id,
+            file: base({ ...r, attempt: a.id }) + ".delegate",
+            evidence,
+            categories:
+              instructions && r.policy ? Object.keys(r.policy.targets) : [],
+            jobId: id(),
+          }
+        : undefined,
       trackQuota: !!this.quotas,
       delegation,
       previousUsage: s.nativeUsage,
