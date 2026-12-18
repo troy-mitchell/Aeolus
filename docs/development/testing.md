@@ -85,8 +85,11 @@ routing and upgrade suites for unsupported levels, unchanged legacy
 bindings and pinned revisions. The [routed probes](../PROBES.md#native-mcp-delegation)
 inspect the actual requests to a loopback provider.
 
-Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts`
+Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts tests/delegation.test.ts`
 for native evidence, restart, cursor gaps, repeated transfers and quota recovery.
+Interrupt a review after tool results and check that recovery resumes
+the original session or hands off the report without repeating the job.
+Cancel during the wait and verify that a late refresh cannot restart it.
 These fixtures exercise Claude Code, Codex and a real stdio MCP process.
 For [Antigravity](../PROBES.md#antigravity-cli), run the ACP and grouped
 quota fixtures. Exercise a default client and two fallbacks. Count native
