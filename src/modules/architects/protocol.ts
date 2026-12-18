@@ -14,7 +14,8 @@ const protocol = [
 // Apply advisory guidance on resume without changing a captured
 // assignment or the native session's compatibility fingerprint.
 const verification = `Choose verification by risk. Use document checks for prose, focused tests for local changes, integration checks across affected boundaries and broader coverage for shared contracts, concurrency or lifecycle changes. Reserve full regression for final acceptance unless required earlier by risk, the user or project rules.
-Include this scope in each task. Compare evidence for the same revision, local changes and configuration before repeating checks. Fill gaps and investigate failures. Zero selected tests cannot demonstrate a pass.`;
+Include this scope in each task. Compare evidence for the same revision, local changes and configuration before repeating checks. Fill gaps and investigate failures. Zero selected tests cannot demonstrate a pass.
+Prefer foreground commands or completion notifications. Do not prescribe fixed sleeps to estimate build time. End the turn after staging an assignment and let Aeolus resume the review.`;
 export function rules(
   instructions?: string,
   delegation = true,

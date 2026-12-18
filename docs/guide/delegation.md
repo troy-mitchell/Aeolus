@@ -180,6 +180,18 @@ responsible for their own checks.
 
 ## Run long jobs
 
+Aeolus resumes the architect when the executor returns. The architect
+does not need to poll. Within the task, Pi is instructed to reuse compatible
+builds and wait for foreground commands to finish. A command should return
+its exit status and a bounded summary. For background work, prefer a job
+handle or completion event. If neither exists, use one bounded script
+that checks a fresh job-specific marker and the actual result. After a
+timeout, check for surviving work before starting another build.
+
+Avoid estimating completion with fixed sleeps. Keep delays that are part
+of a test, such as a watchdog interval. This guidance does not restrict
+which shell commands the client can run.
+
 A delegated job has no elapsed time limit unless you set `timeoutMs` in
 `config.json`. That setting stops every attempt after the given number of
 milliseconds, including architect turns. Instead, Aeolus checks a job

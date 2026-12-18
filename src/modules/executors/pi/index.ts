@@ -18,7 +18,8 @@ const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const verification = `Stay within the assigned scope. For code or test changes, implement and run tests for the acceptance criteria. For verification only, make no source or test edits.
 For regressions, show the check fail before the fix and pass after it when safe. Never undo other work to reproduce a failure. Never weaken assertions or skip checks to obtain a pass.
 Start with focused checks for affected behavior. Expand for integration risks and all user, assignment and project requirements. Reuse valid evidence for unchanged inputs. Reserve full regression for final acceptance unless required earlier.
-Report the commands run, actual results, failures, skips and evidence gaps. Identify the revision, local edits, configuration and test counts. Distinguish build success from execution, existing failures from regressions and expected negative results from unrelated errors. Zero selected tests cannot demonstrate a pass.`;
+Report the commands run, actual results, failures, skips and evidence gaps. Identify the revision, local edits, configuration and test counts. Distinguish build success from execution, existing failures from regressions and expected negative results from unrelated errors. Zero selected tests cannot demonstrate a pass.
+Reuse compatible incremental builds. Prefer foreground commands that return on completion with an appropriate timeout, bounded logs and the real exit status. For necessary background work, wait on a job handle or completion event. Otherwise use one bounded script to check a fresh job-specific completion marker and exit status. Avoid fixed sleeps and repeated model turns to poll. Preserve timing required by tests. On timeout or disconnect check for surviving work before retrying.`;
 
 function validateModel(id: string, effort?: string) {
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.:/@+-]{0,255}$/.test(id))

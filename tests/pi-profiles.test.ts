@@ -68,6 +68,9 @@ test("Pi gets the executor's testing duties on assignment and revision without a
     assert.match(guidance, /focused checks.*project requirements.*full regression/);
     assert.match(guidance, /revision.*configuration.*test counts/);
     assert.match(guidance, /Zero selected tests/);
+    assert.match(guidance, /incremental builds.*foreground commands.*exit status/);
+    assert.match(guidance, /completion event.*bounded script.*fixed sleeps/);
+    assert.match(guidance, /timing required by tests.*surviving work/);
     assert.doesNotMatch(
       prompts.join(" "),
       /Before calling delegate|Delegation rules/,

@@ -175,6 +175,7 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
     assert.match(c.system, /focused tests.*integration checks.*full regression.*project rules/);
     assert.match(c.system, /same revision.*configuration/);
     assert.match(c.system, /Zero selected tests/);
+    assert.match(c.system, /completion notifications.*let Aeolus resume/);
   }
   assert.doesNotMatch(calls(cwd)[3].system, /Choose verification by risk/);
   assert(

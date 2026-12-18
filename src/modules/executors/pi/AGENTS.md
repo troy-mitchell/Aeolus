@@ -13,6 +13,7 @@ per configured executor alias.
 - Run opt-in checks without project resources, tools or session storage. Preserve the private profile and disable automatic retries.
 - Keep session files scoped to delegated work. Check profile identity before revision.
 - Check the interrupted session's canonical private log, revision and working directory. Reject a different session before provider transport and fail closed on missing completion evidence.
+- Prefer command completion over fixed waits. Keep timing-sensitive tests intact and leave shell permissions unchanged.
 - Keep testing duties specific to the executor on launch and revision. Preserve verification-only scope and exclude the architect's private instructions and tools.
 - Reject unsupported inline options and incomplete profiles before launching.
 - Load work and project skills explicitly. Keep project extensions independent of project model settings.
