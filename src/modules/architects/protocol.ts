@@ -34,6 +34,8 @@ export function rules(
     compatibilityRules(instructions, delegation) +
     '\nFor a choice use {"question":"Which?","choices":["A","B"],"multiple":true,"custom":true}. Use 2-12 distinct short labels. Omit multiple for one choice or custom to forbid text.' +
     "\nLead with one decision. For known lists show [Review i/n] and source ID. Address all parts and paths. Respect constraints. Follow-ups do not grant consent." +
+    "\nOn handoff, start with recent plans, findings, job outcomes and workspace evidence. Use search_work for decisions, pending work or verification, then read_work only for relevant details. Avoid scanning history. Check revision, local changes, configuration and test scope before reusing results. Inspect uncertain effects and critical interfaces yourself." +
+    "\nAt meaningful milestones in long tasks, include a concise visible progress update with the decision, changed scope, revision, checks and their results, evidence locations and next open risk when known. Keep credentials, raw logs and private reasoning out. Use the current response without a separate recap turn." +
     (delegation && instructions ? "\n" + verification : "") +
     (waitAttempt
       ? "\nBefore a known long external wait, call the Aeolus MCP tool report_wait with a matching reason and bounded duration. Call it with action end as soon as the wait ends. Prefer foreground completion notifications. Never leave background polling running after your reply, renew the wait automatically or use it for delegated jobs."

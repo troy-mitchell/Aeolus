@@ -129,6 +129,22 @@ references. Never invent a conclusion to fill a missing report.
    uncertain state and continue directly. Do not request a recap or invoke
    the console model to summarize.
 
+At meaningful milestones the architect is asked to include the decision,
+scope, revision, checks, evidence locations and remaining risk in visible
+progress. The daemon reuses these observations as they arrive, even when
+the architect stops before a final answer. No extra model request runs.
+After ordinary selection, spare space can restore the latest unseen plan,
+finding, assignment, job result, review, report, workspace revision, gap,
+interruption, failed operation and uncertain effect. A long preview keeps
+both ends and its original position. A report is a claim. A Git revision
+does not identify dirty files, nested worktrees or remote builds.
+
+Start with these records. Use `search_work` to locate relevant decisions or
+verification evidence and `read_work` for precise details. Check unresolved
+effects, critical interfaces and the actual checkout. Reuse checks only when
+their source, local edits, configuration and scope still match. If evidence
+is absent or inconsistent, investigate the specific gap.
+
 For example, a stage 4 packet could contain the following observations.
 
 ```text

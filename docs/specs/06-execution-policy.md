@@ -221,7 +221,10 @@ reviewed them. See the [four-stage example](11-task-continuity.md#four-stages-of
 
 History is built locally. The daemon pairs tool starts with their results,
 collapses repeated reads and reserves room for confirmed user instructions.
-It allows about 2,000 estimated tokens for optional evidence. It labels
+It allows about 2,000 estimated tokens for optional evidence. When the
+input budget permits, it reserves up to 1,200 additional estimated tokens
+for [recent milestones](11-task-continuity.md#assemble-the-next-request-locally).
+It labels
 omissions, preserves record positions and checks the entire outgoing input.
 When a review would exceed the optional evidence allowance or crowd out
 required instructions, the reviewer gets positions for the assignment and

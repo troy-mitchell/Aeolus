@@ -145,3 +145,11 @@ and the [terminal script](../../tui/tests/terminal.py).
 | A stale draft answers a new question | Reopen the editor with a different recipient and check the original binding before sending. | [Draft tests](../../tui/src/tests.rs) |
 | Replaying a whole stack duplicates inherited commits or adjacent merges obscure the review order | Check each original range, parent pair, resulting tree, signatures and plain log separately. | [Manual integration rehearsal](git-workflow.md) |
 | Git strips Markdown headings or a moved tag changes the release after testing | Preserve the signed annotation verbatim, check the tested commit and recheck the tag object before publishing. | [Release workflow](../../tests/release.test.ts) |
+
+## Long architect handoffs
+
+A long trail of older requests displaced current progress and led a
+receiver to scan hundreds of tool records. The [continuity suite](../../tests/continuity.test.ts)
+checks recent results, plans, revisions and open writes among 981 records,
+including a resumed cursor, a small budget and an unavailable generation.
+Verify that the receiver can find a report without reading each position.

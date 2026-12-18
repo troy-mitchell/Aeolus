@@ -778,3 +778,85 @@ test("history search pages evidence by intent and literal keyword without granti
   db.put("attempts", { id: attempt, run: r.id, packet, finished: 123 });
   assert.throws(() => searchWork(tool, {}), /unavailable/);
 });
+
+test("long histories retain a recoverable checkpoint without replaying the tool stream", (t) => {
+  const { db, r, s } = fixture(t);
+  const previous = { ...r, id: id() };
+  db.tx(() => {
+    for (let n = 0; n < 960; n++)
+      record(db, previous, {
+        origin: "author",
+        source: "read" + n,
+        kind: "tool",
+        operation: "read" + n,
+        outcome: "succeeded",
+        text: "poll",
+      });
+    for (let n = 0; n < 14; n++)
+      record(db, previous, {
+        origin: "user",
+        source: "old" + n,
+        kind: "request",
+        text: "old constraints " + n + "x".repeat(550),
+        outcome: "completed",
+      });
+    for (const [kind, text, outcome] of [
+      ["workspace", "Git HEAD abc123", "observed"],
+      [
+        "job",
+        "build of abc123 " +
+          "x".repeat(3000) +
+          " 21 passed, log at build/report",
+        "completed",
+      ],
+      ["finding", "Parser checks passed. api_key=private", "reported"],
+      ["plan", "Verify cancellation paths next", "reported"],
+      ["tool", "Write pending", "started"],
+      ["gap", "missing final receipt", "unknown"],
+    ] as const)
+      record(db, previous, {
+        source: kind,
+        kind,
+        text,
+        outcome,
+        origin: "author",
+        operation: kind,
+      });
+    record(db, r, {
+      kind: "correction",
+      origin: "user",
+      source: "correction",
+      text: "Do not publish",
+      outcome: "completed",
+    });
+  });
+  const transfer = { ...r, continuation: true };
+  const { prompt, packet } = prepare(
+    db,
+    { ...s, resume: false },
+    transfer,
+    id(),
+    64000,
+  );
+  assert.equal(packet.through, 981);
+  assert.equal(packet.mode, "checkpoint");
+  assert(projected(prompt) < 4000);
+  assert.match(prompt, /search_work/);
+  assert.match(
+    prompt,
+    /Git HEAD abc123.*build of abc123.*21 passed.*Parser checks passed.*Verify cancellation paths.*unverified.*Write pending.*missing final receipt.*Do not publish/,
+  );
+  assert.doesNotMatch(prompt, /private|poll/);
+  assert.deepEqual(
+    packet.references.slice(-7),
+    [975, 976, 977, 978, 979, 980, 981],
+  );
+  assert.equal(
+    prepare(db, { ...s, resume: false }, transfer, id(), 64000).prompt,
+    prompt,
+  );
+  const resumed = prepare(db, { ...s, through: 977 }, transfer, id(), 5000);
+  assert.doesNotMatch(resumed.prompt, /abc123|Parser checks/);
+  assert.match(resumed.prompt, /Verify cancellation paths/);
+  assert.equal(history(db, s.id).length, 981);
+});
