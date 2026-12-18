@@ -16,6 +16,7 @@ assignment for the worker. The parent architect reviews the outcome.
 - Keep workspace proofs outside model arguments. A worker stamps an
   interrupted continuation at review completion. Verify the proof at
   collection and admission. Keep the failed child and its evidence intact.
+- Derive the resume hint from the current parent and binding. Recheck at collection even if the tool accepted a proposal. Keep older worker receipts readable.
 - Reject stale, cancelled or conflicting work. Keep delegation out of executor launches.
 
 ## Verification

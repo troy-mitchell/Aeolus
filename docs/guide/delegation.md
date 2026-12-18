@@ -63,6 +63,13 @@ configuration and history but does not sandbox file or command access.
 A child remains part of its parent subject. Its private transcript does
 not appear in the normal Pi session picker or console model history.
 
+The delegation tool shows whether the current parent has an eligible
+executor category. Continuing an architect conversation after cancelling a
+parent starts a new run. Inspect existing changes and assign the remaining
+work in a fresh executor session. An ineligible resume request leaves the
+tool available for correction in the same turn. Aeolus never silently
+substitutes a new session.
+
 A fresh task gets a new session. For a revision, the architect can request
 `resume: true` for the most recent completed child in the same parent run
 and category. A [reviewed interruption](#recover-interrupted-work) can also

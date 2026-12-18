@@ -105,6 +105,36 @@ test("the MCP server advertises only assigned categories and rejects all overrid
     jobId: tool.jobId,
   });
 });
+for (const resumeCategory of [null, "code"]) {
+  test("the current attempt limits resume to " + (resumeCategory ?? "none"), async (t) => {
+    const { tool } = fixture(t);
+    const current = { ...tool, resumeCategory };
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const server = delegationServer(current);
+    const client = new Client({ name: "revision", version: "1" });
+    await server.connect(a);
+    await client.connect(b);
+    t.after(async () => {
+      await client.close();
+      await server.close();
+    });
+    const [delegate] = (await client.listTools()).tools;
+    assert.match(
+      (delegate.inputSchema.properties?.resume as any).description,
+      resumeCategory ? /Eligible category: code/ : /No eligible child/,
+    );
+    const task = "Repair the missing assertion and run the focused test";
+    const request = (category: string, resume: boolean) =>
+      client.callTool({ name: "delegate", arguments: { category, task, resume } });
+    const rejected = await request("tests", true);
+    assert(rejected.isError);
+    assert.match(JSON.stringify(rejected.content), /No task staged/);
+    assert(!(await request("code", !!resumeCategory)).isError);
+    assert.equal(staged(current).resume, !!resumeCategory);
+    if (resumeCategory)
+      assert.throws(() => staged({ ...current, resumeCategory: null }), /Invalid/);
+  });
+}
 test("two independent MCP servers cannot stage two jobs for the same attempt", async (t) => {
   const { tool } = fixture(t);
   const submit = async (task: string) => {

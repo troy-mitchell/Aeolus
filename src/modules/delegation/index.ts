@@ -10,7 +10,65 @@ import { finish } from "../sessions/index.ts";
 import { continuable } from "../recovery/index.ts";
 import { fingerprint } from "../recovery/workspace.ts";
 
+// Advertise only the latest compatible session. This is a snapshot, so
+// collection repeats the check and also verifies the worker's workspace.
+function matchingCategory(db: Store, parent: Run, child: Run, cfg: Config) {
+  const { category, executor, executorSession } = child;
+  const targets = parent.policy?.targets;
+  if (
+    !category ||
+    !targets ||
+    !Object.hasOwn(targets, category) ||
+    !executor ||
+    !executorSession ||
+    !Object.hasOwn(cfg.executors, executor) ||
+    parent.child !== child.id ||
+    parent.id !== child.parent ||
+    parent.subject !== child.subject ||
+    parent.cancel ||
+    child.cancel
+  )
+    return null;
+  const target = targets[category];
+  if (typeof target === "string") {
+    if (target !== executor || child.executorRoute) return null;
+  } else if (
+    !child.executorTarget ||
+    child.executorRoute?.revision !== target.revision
+  )
+    return null;
+
+  const options = cfg.executors[executor];
+  const adapter = executors.get(options);
+  if (
+    !adapter.resumable ||
+    executors.binding(executor, options, home, child.executorTarget) !==
+      child.executorBinding
+  )
+    return null;
+  if (child.status === "completed") return category;
+  if (child.status !== "failed") return null;
+  const native = adapter.sessionRevision?.(
+    executor,
+    home,
+    executorSession,
+    db.subject(child.subject).cwd,
+  );
+  return continuable(db, child, native) ? category : null;
+}
+
 export const collaboration = {
+  resumeCategory(db: Store, parent: Run, cfg: Config) {
+    if (!parent.child || parent.reviewPlan === "take_over") return null;
+    try {
+      const child = db.run(parent.child);
+      if (child.status === "failed" && !parent.review) return null;
+      return matchingCategory(db, parent, child, cfg);
+    } catch {
+      // A missing or changed profile must not prevent the architect's review.
+      return null;
+    }
+  },
   prepare: preparePolicy,
   delegate(
     db: Store,
@@ -93,59 +151,22 @@ export const collaboration = {
     }
     const options = executor && cfg.executors[executor];
     const adapter = options ? executors.get(options) : undefined;
-    const binding =
-      executor && options && (!task.resume || adapter?.resumable)
-        ? executors.binding(
-            executor,
-            options,
-            home,
-            route && previous?.executorTarget,
-          )
-        : undefined;
     let resumeFrom: Run["resumeFrom"];
-    if (
-      previous?.status === "failed" &&
-      previous.subject === parent.subject &&
-      previous.parent === parent.id &&
-      previous.executor === executor &&
-      executor &&
-      previous.executorSession &&
-      previous.executorBinding === binding &&
-      adapter?.resumable
-    ) {
-      const s = db.subject(parent.subject);
-      const native = adapter.sessionRevision?.(
-        executor,
-        home,
-        previous.executorSession,
-        s.cwd,
-      );
-      if (continuable(db, previous, native)) {
-        // A worker may have finished while the daemon was down. Never
-        // accept a later checkout as the one the architect reviewed.
+    let eligible = false;
+    if (previous) {
+      try {
+        eligible = matchingCategory(db, parent, previous, cfg) === task.category;
+      } catch {
+        // A session can disappear between staging and collection.
+      }
+      if (eligible && previous.status === "failed") {
         const workspace = task.reviewedWorkspace;
-        if (workspace && workspace === fingerprint(s))
-          resumeFrom = {
-            job: previous.id,
-            attempt: previous.attempt!,
-            workspace,
-          };
+        if (workspace && workspace === fingerprint(db.subject(parent.subject)))
+          resumeFrom = { job: previous.id, attempt: previous.attempt!, workspace };
+        else eligible = false;
       }
     }
-    if (
-      task.resume &&
-      (!adapter?.resumable ||
-        !previous?.executorSession ||
-        (route &&
-          (!previous.executorTarget ||
-            previous.executorRoute?.revision !== route.revision)) ||
-        previous.parent !== parent.id ||
-        previous.subject !== parent.subject ||
-        previous.executor !== executor ||
-        !(previous.status === "completed" || resumeFrom) ||
-        previous.category !== task.category ||
-        previous.executorBinding !== binding)
-    ) {
+    if (task.resume && !eligible) {
       parent.questionId = id();
       parent.question =
         "No matching completed or interrupted executor session to resume. Specify a fresh task or cancel.";
@@ -160,6 +181,11 @@ export const collaboration = {
       );
       return;
     }
+    const binding = previous
+      ? previous.executorBinding
+      : executor && options
+        ? executors.binding(executor, options, home)
+        : undefined;
     parent.consecutiveHandoffs = (parent.consecutiveHandoffs ?? 0) + 1;
     const child: Run = {
       id: task.jobId ?? id(),

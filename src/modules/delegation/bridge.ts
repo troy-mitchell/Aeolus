@@ -27,13 +27,21 @@ export function taskDescription(text: string) {
   return false;
 }
 
+export function resumeAllowed(tool: DelegationTool, category: string) {
+  return tool.resumeCategory === undefined || tool.resumeCategory === category;
+}
+
 // The server can stage work but never runs it. Only a clean architect exit
 // allows the worker to include this request in its final atomic receipt.
 export function staged(tool: DelegationTool): NonNullable<Outcome["delegate"]> {
   const value = JSON.parse(readFileSync(tool.file, "utf8"));
   validateDelegation(value);
   const { category, task, resume, checkAfter } = value;
-  if (!tool.categories.includes(category) || !taskDescription(task))
+  if (
+    !tool.categories.includes(category) ||
+    !taskDescription(task) ||
+    (resume && !resumeAllowed(tool, category))
+  )
     throw Error("Invalid delegation receipt");
   return { category, task, resume, checkAfter, jobId: tool.jobId };
 }

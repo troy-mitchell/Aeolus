@@ -107,6 +107,7 @@ function settlePacket(
 }
 interface Collaboration {
   prepare(r: Run, cfg: Config): string | undefined;
+  resumeCategory?(db: Store, parent: Run, cfg: Config): string | null;
   delegate(
     db: Store,
     parent: Run,
@@ -742,6 +743,9 @@ export class Dispatcher {
             waitAttempt: a.id,
             file: base({ ...r, attempt: a.id }) + ".delegate",
             evidence,
+            resumeCategory: instructions
+              ? this.collaboration?.resumeCategory?.(this.db, r, this.cfg)
+              : undefined,
             categories:
               instructions && r.policy ? Object.keys(r.policy.targets) : [],
             jobId: id(),

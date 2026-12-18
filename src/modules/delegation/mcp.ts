@@ -3,7 +3,7 @@ import { waitReasons, waitDuration } from "../../contracts/wait.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { taskDescription } from "./bridge.ts";
+import { resumeAllowed, taskDescription } from "./bridge.ts";
 import { z } from "zod";
 import { evidence } from "../sessions/reader.ts";
 import type { DelegationTool } from "../../contracts/architect.ts";
@@ -128,7 +128,12 @@ export function delegationServer(tool: DelegationTool) {
             .boolean()
             .optional()
             .describe(
-              "Continue only the last matching job marked resumable in the review. For an interruption, inspect existing work first and request only what remains.",
+              tool.resumeCategory === null
+                ? "No eligible child in this parent run. Omit resume. Inspect earlier effects before assigning remaining work."
+                : "Continue only the last matching job marked resumable in the review. Inspect existing work first." +
+                  (tool.resumeCategory
+                    ? " Eligible category: " + tool.resumeCategory
+                    : ""),
             ),
           checkAfter: z
             .string()
@@ -146,6 +151,16 @@ export function delegationServer(tool: DelegationTool) {
         }),
       },
       async (task) => {
+        if (task.resume && !resumeAllowed(tool, task.category))
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "No task staged. This category has no eligible session in the current parent run. Check prior effects and omit resume for a fresh assignment of remaining work.",
+              },
+            ],
+          };
         if (!taskDescription(task.task))
           return {
             isError: true,
