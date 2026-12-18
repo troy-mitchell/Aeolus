@@ -49,6 +49,18 @@ fn visible_pane() -> bool {
         ["1","1",clients,"0"] if clients.parse::<usize>().is_ok_and(|n|n>0))
 }
 
+// Only adjacent, plain reader motions share a draw. Keep edit, focus and
+// command boundaries in order even when a terminal sends one large burst.
+fn motion(event: &Event, app: &shell::App) -> bool {
+    matches!(event, Event::Key(k)
+        if k.kind != KeyEventKind::Release && k.modifiers.is_empty()
+        && matches!(k.code,event::KeyCode::Char('j'|'k')|event::KeyCode::Down|event::KeyCode::Up))
+        && app.focus == shell::Focus::Read
+        && app.overlay.is_empty()
+        && app.shortcuts.is_none()
+        && !app.insert_mode
+}
+
 fn main() -> std::io::Result<()> {
     let mut terminal = ratatui::init();
     let result = (|| {
@@ -78,6 +90,7 @@ fn main() -> std::io::Result<()> {
             }
         });
         let (change_tx, change_rx) = mpsc::channel();
+        let mut pending = None;
         let mut redraw = true;
         let mut clock = std::time::Instant::now();
         loop {
@@ -161,18 +174,38 @@ fn main() -> std::io::Result<()> {
                 }
                 redraw = false;
             }
-            if event::poll(Duration::from_millis(120))? {
+            if pending.is_none() && !event::poll(Duration::from_millis(120))? {
+                continue;
+            }
+            let mut input = match pending.take() {
+                Some(e) => e,
+                None => event::read()?,
+            };
+            let started = std::time::Instant::now();
+            for count in 1..=64 {
+                let batch = motion(&input, &app);
                 redraw = true;
-                match event::read()? {
-                    Event::Key(k) if k.kind != KeyEventKind::Release && app.key(k) => break,
+                match input {
+                    Event::Key(k) if k.kind != KeyEventKind::Release && app.key(k) => return Ok(()),
                     Event::Paste(s) => app.paste(&s),
                     Event::FocusLost => app.blurred = true,
                     Event::FocusGained => app.blurred = false,
                     _ => {}
                 }
+                if !batch
+                    || count == 64
+                    || started.elapsed() >= Duration::from_millis(3)
+                    || !event::poll(Duration::ZERO)?
+                {
+                    break;
+                }
+                input = event::read()?;
+                if !motion(&input, &app) {
+                    pending = Some(input);
+                    break;
+                }
             }
         }
-        Ok(())
     })();
     let _ = ratatui::crossterm::execute!(
         std::io::stdout(),
@@ -181,4 +214,22 @@ fn main() -> std::io::Result<()> {
     );
     ratatui::restore();
     result
+}
+
+#[test]
+fn batch_only_unmodified_reader_motions() {
+    use event::{KeyCode::Char, KeyEvent, KeyModifiers};
+    let mut app = shell::App::default();
+    app.open("main".into());
+    let key = |c| Event::Key(KeyEvent::new(Char(c), KeyModifiers::NONE));
+    assert!(!motion(&key('j'), &app));
+    app.focus = shell::Focus::Read;
+    assert!(motion(&key('j'), &app) && motion(&key('k'), &app));
+    assert!(!motion(
+        &Event::Key(KeyEvent::new(Char('j'), KeyModifiers::CONTROL)),
+        &app
+    ));
+    assert!(!motion(&Event::FocusLost, &app) && !motion(&key('i'), &app));
+    app.overlay = "Inbox".into();
+    assert!(!motion(&key('k'), &app));
 }

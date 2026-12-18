@@ -305,7 +305,8 @@ see **Verify answer delivery**, check the original session before you retry.
 ## Read and reply
 
 Press Ctrl+K to focus the transcript. Move with `h j k l` or the arrow keys.
-Moving past the last line keeps focus in the reader. Press `v`, move to the
+Consecutive reader motions can share a screen update. Each key still moves
+one visual line. Moving past the last line keeps focus in the reader. Press `v`, move to the
 end of the selection, and press `y` to copy. Use `yy` to copy a line or
 `yi(` to copy the contents of a pair of parentheses.
 
