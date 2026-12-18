@@ -4661,3 +4661,58 @@ fn closed_input_preserves_drafts_and_offers_queue() {
         "queue"
     );
 }
+
+#[test]
+fn external_wait_cards_are_current_and_linked_once() {
+    use crate::transcript::{now_ms, stage, state, transcript};
+    let mut a = running_project();
+    let now = now_ms();
+    a.data["runs"][0]["externalWait"] =
+        json!({"attempt":"worker","reason":"CI checks","deadline":now+750000,"intervalMs":60000});
+    a.data["exchanges"] = json!([{"id":"one","text":"a","run":"current","subject":"s"},{"id":"two","text":"b","run":"current","subject":"s"}]);
+    assert_eq!(state(&a.data["runs"][0]), "Waiting externally");
+    for width in [52, 118] {
+        for lines in [
+            transcript(&a, "s", true, width).0,
+            transcript(&a, "s", false, width).0,
+            stage(&a, width).0,
+        ] {
+            let text = lines
+                .iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert_eq!(text.matches("Waiting for CI checks").count(), 1, "{text}");
+            assert!(
+                text.contains("UTC") && text.contains("remaining") && text.contains("1m 0s"),
+                "{text}"
+            );
+        }
+    }
+    a.data["runs"][0]["externalWait"]["deadline"] = json!(now - 60000);
+    assert_eq!(state(&a.data["runs"][0]), "Overdue");
+    assert!(screen(&a, 118).contains("Overdueby"));
+    a.data["runs"][0]["attempt"] = json!("replacement");
+    assert_eq!(state(&a.data["runs"][0]), "Running");
+    assert!(!screen(&a, 118).contains("CIchecks"));
+}
+
+#[test]
+fn external_wait_custom_reply_targets_the_question_even_during_drain() {
+    let mut a = app(
+        json!({"subjects":[{"id":"s","title":"Service","adapter":"claude"}],
+ "runs":[{"id":"current","subject":"s","status":"running","attempt":"worker","inputClosed":true}],
+ "inbox":[{"id":"item","kind":"question","source":"architect-wait:worker","subject":"s","questionId":"q","text":"Overdue","form":{"choices":["Continue waiting","Stop task"],"custom":true}}]}),
+    );
+    assert_eq!(a.counts(None), (1, 0));
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    assert!(a.prompt.as_ref().unwrap().inbox_answer());
+    press(&mut a, Char('i'));
+    a.paste("check once");
+    let (path, body) = a.request().unwrap();
+    assert_eq!(path, "inbox/item/answer");
+    assert_eq!(body["questionId"], "q");
+    a.data["inbox"] = json!([]);
+    assert!(a.request().is_err());
+}

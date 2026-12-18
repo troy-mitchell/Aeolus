@@ -191,6 +191,11 @@ reviews. Use only `activity.lastProgressAt` from the current turn. Show
 unknown when evidence is absent or predates a confirmed correction.
 Keep delegated work on the executor card.
 
+Match external waits by attempt. Show the reason and UTC deadline in the
+project and Activity, and once per linked console run. Update remaining
+or overdue time locally. Route the overdue form through its inbox address,
+including custom drafts, independently of the native input channel.
+
 Use the matching attempt's interrupt timeline to split the summary at
 each confirmed correction. Show interrupted time above the new input.
 Time the correction separately from client shutdown and retain total

@@ -465,6 +465,17 @@ is still running. Enter and Ctrl+X keep your draft. Ctrl+E queues it for
 the next turn. Cancelling the run discards queued turns. A rejected
 message is never resent automatically.
 
+**Waiting externally** shows a reason, an absolute UTC deadline, the time
+remaining and any planned check interval reported by the architect. The
+interval is not a heartbeat. The project still counts as Running.
+
+When the deadline passes, open **Space n → Needs you**. Choose **Continue
+waiting** to check again in ten minutes, or **Stop task** to cancel and
+discard queued turns. Press **i** to queue instructions for the next turn
+and defer the reminder. A configured hard timeout still applies. For
+immediate input, close the question and use the project's live controls
+while available. No decision resends a previously rejected message.
+
 ## Inspect a delegated task
 
 The subject shows one card per delegated job. It follows the executor,

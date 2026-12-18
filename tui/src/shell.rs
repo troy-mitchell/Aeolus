@@ -489,12 +489,13 @@ impl App {
                 crate::transcript::state(r)
             ));
         }
+        let mut recipient = self.recipient();
         if mode != Some(SendMode::Queue)
+            && recipient.0.starts_with("subjects/")
             && self.send_target().is_some_and(|r| r["inputClosed"] == true)
         {
             return Err("Input closed. Draft kept. Ctrl+E queues the next turn.".into());
         }
-        let mut recipient = self.recipient();
         if let Some(old) = &self.draft().recipient
             && old != &recipient
             && !(old.0 == recipient.0
