@@ -386,6 +386,7 @@ export class MainStage {
         repair ? undefined : profile,
         this.lifetime.signal,
         repair,
+        !repair && router.canRead ? router.readReport.bind(router) : undefined,
       );
     try {
       return router.resolve(await route());

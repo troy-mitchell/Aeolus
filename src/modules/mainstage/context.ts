@@ -16,22 +16,46 @@ type Summary = {
 type Row = { seq: number; line: string; event: boolean; done: boolean };
 
 // Consult only the selected subject's last visible reply as it stood
-// before the user sent this turn. Raw report text stays local.
-export function precedingReply(db: Store, subject: string, exchange: string) {
+// before the user sent this turn. Path verification uses the first page locally.
+export function precedingReply(
+  db: Store,
+  subject: string,
+  exchange: string,
+  earlier = 0,
+  page?: number,
+  run?: string,
+) {
+  const size = page ? 4096 : 32768;
   const row = db.db
     .prepare(
-      `SELECT substr(json_extract(e.body,'$.text'),1,32768) AS reply
+      `SELECT substr(json_extract(e.body,'$.text'),?,?) AS reply
       FROM entries e LEFT JOIN runs r ON r.id=json_extract(e.body,'$.run')
       WHERE json_extract(e.body,'$.subject')=?
         AND json_extract(e.body,'$.role')='Architect'
         AND json_extract(r.body,'$.parent') IS NULL
+        AND (? IS NULL OR json_extract(e.body,'$.run')=?)
+        AND (r.id IS NULL OR json_extract(r.body,'$.subject')=?)
         AND e.rowid < (SELECT rowid FROM entries WHERE json_extract(body,'$.subject')='main'
           AND json_extract(body,'$.run')=? AND json_extract(body,'$.role')='You'
           ORDER BY rowid DESC LIMIT 1)
-      ORDER BY e.rowid DESC LIMIT 1`,
+      ORDER BY e.rowid DESC LIMIT 1 OFFSET ?`,
     )
-    .get(subject, exchange);
-  return String(row?.reply ?? "");
+    .get(
+      1 + ((page ?? 1) - 1) * size,
+      size + 1,
+      subject,
+      run ?? null,
+      run ?? null,
+      subject,
+      exchange,
+      earlier,
+    );
+  const chars = Array.from(String(row?.reply ?? ""));
+  return {
+    text: chars.slice(0, size).join(""),
+    page: page ?? 1,
+    more: chars.length > size,
+  };
 }
 
 export class History {

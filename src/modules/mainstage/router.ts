@@ -182,7 +182,10 @@ export class Router {
         selecting = !recent.size;
         break;
       }
-      if (p.subject && ["dispatch", "answer", "managed"].includes(p.kind!)) {
+      if (
+        p.subject &&
+        ["dispatch", "answer", "managed", "direct"].includes(p.kind!)
+      ) {
         const t = byId.get(p.subject);
         if (t) recent.add(t);
       }
@@ -275,6 +278,27 @@ export class Router {
       else if (!candidates.length) return payload;
       else candidates.pop();
     }
+  }
+  private readTarget?: Topic;
+  get canRead() {
+    return (
+      !this.adoption &&
+      !this.selecting &&
+      !this.x.respondingTo &&
+      this.recipients.length > 0
+    );
+  }
+  readReport(subject: string, earlier: number, page: number, run?: string) {
+    const target = this.recipients.find((t) => t.id === subject);
+    if (
+      !this.canRead ||
+      !target ||
+      (this.matches.length && !this.matches.includes(target))
+    )
+      throw Error("Choose a visible conversation to read its reply.");
+    checkBinding(this.db, target);
+    this.readTarget = target;
+    return precedingReply(this.db, subject, this.x.id, earlier, page, run);
   }
   checkCandidates() {
     // A local search or compaction can yield to a confirmation on another
@@ -486,8 +510,14 @@ export class Router {
         // Preserve it verbatim even when it contains whitespace or quotes.
         const bound = this.topics.find((t) => t.id === p.subject)?.cwd;
         const selected = bound !== undefined && this.text === bound;
-        if (!selected && !/^(?:~?\/[^\s]*|["'`“]~?\/.+["'`”])$/u.test(this.text)) return;
-        const cwd = selected ? bound : this.text.replace(/^["'`“]|["'`”]$/gu, "");
+        if (
+          !selected &&
+          !/^(?:~?\/[^\s]*|["'`“]~?\/.+["'`”])$/u.test(this.text)
+        )
+          return;
+        const cwd = selected
+          ? bound
+          : this.text.replace(/^["'`“]|["'`”]$/gu, "");
         return this.resolve({
           name: "dispatch_to_subject",
           exchangeId: this.x.id,
@@ -565,7 +595,7 @@ export class Router {
     return withoutQuotedPaths(
       x.text,
       current,
-      precedingReply(this.db, target.id, x.id),
+      precedingReply(this.db, target.id, x.id).text,
     );
   }
 
@@ -631,6 +661,15 @@ export class Router {
       return selectionStatus(this.adoption);
     switch (proposal.name) {
       case "direct":
+        if (this.readTarget) {
+          checkBinding(this.db, this.readTarget);
+          return {
+            kind: "direct",
+            answer: proposal.text,
+            subject: this.readTarget.id,
+            bindings: [binding(this.readTarget)],
+          };
+        }
         return { kind: "direct", answer: proposal.text };
       case "subject_list":
         return this.inspect();
