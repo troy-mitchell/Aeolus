@@ -289,9 +289,16 @@ test("read_work is paginated and authorized by active attempt, subject and froze
       { position: 0 },
     ])
       assert((await read(bad)).isError);
+    const { historyTotals } =
+      await import("../src/modules/sessions/metrics.ts");
+    const counts = historyTotals(tool.file)!;
+    assert.equal(counts.searches, 1);
+    assert.equal(counts.reads, 2);
+    assert(counts.estimatedTokens > 600);
     db.put("runs", { ...r, cancel: true });
     assert((await read()).isError);
     assert((await search()).isError);
+    assert.deepEqual(historyTotals(tool.file), counts);
     db.put("runs", { ...r, attempt: "other" });
     assert((await read()).isError);
     assert((await search()).isError);
@@ -859,4 +866,58 @@ test("long histories retain a recoverable checkpoint without replaying the tool 
   assert.doesNotMatch(resumed.prompt, /abc123|Parser checks/);
   assert.match(resumed.prompt, /Verify cancellation paths/);
   assert.equal(history(db, s.id).length, 981);
+});
+
+test("transfer counters survive older record updates and discard malformed or private data", async (t) => {
+  const { db, s, r } = fixture(t);
+  const { historyTotals, handoffMetrics, sampleHistory } =
+    await import("../src/modules/sessions/metrics.ts");
+  const file = root + "/workers/" + r.attempt + ".delegate";
+  assert.equal(historyTotals(file), undefined);
+  sampleHistory(file, "read", "abc");
+  sampleHistory(file, "search", "abc");
+  const history = historyTotals(file);
+  assert.deepEqual(history, { reads: 1, searches: 1, estimatedTokens: 2 });
+  writeFileSync(file + ".history", "read 50\nsearch");
+  assert.equal(historyTotals(file), undefined);
+  writeFileSync(file + ".history", "read 10\n".repeat(9000));
+  assert.equal(historyTotals(file), undefined);
+  const { packet, prompt } = prepare(
+    db,
+    s,
+    { ...r, continuation: true },
+    r.attempt!,
+    5000,
+  );
+  assert.equal(packet.stats?.promptEstimate, projected(prompt));
+  const old = {
+    id: r.attempt!,
+    run: r.id,
+    started: 100,
+    packet: { ...packet, stats: undefined },
+  };
+  db.put("attempts", old);
+  assert.deepEqual(handoffMetrics(db), []);
+  db.put("attempts", {
+    ...old,
+    packet: { ...packet, stats: { ...packet.stats, history } },
+    usage: {
+      input_tokens: 40,
+      cached_input_tokens: 30,
+      output_tokens: -1,
+      private: "hidden",
+    },
+  });
+  const legacy = db.get<typeof old>("attempts", r.attempt!);
+  db.put("attempts", { ...legacy, finished: 120 });
+  const [row] = handoffMetrics(db);
+  assert.equal(row.elapsedMs, 20);
+  assert.deepEqual(row.history, history);
+  assert.deepEqual(row.usage, { input_tokens: 40, cached_input_tokens: 30 });
+  assert(!JSON.stringify(row).includes("hidden"));
+  db.put("attempts", {
+    ...old,
+    packet: { ...packet, stats: { ...packet.stats, promptEstimate: -1 } },
+  });
+  assert.deepEqual(handoffMetrics(db), []);
 });

@@ -139,6 +139,7 @@ test("deleting one local conversation retires its draft and receipts and preserv
     mkdirSync(join(home, d), { recursive: true, mode: 0o700 });
   const cleanup = [
     "workers/target.done",
+    "workers/target.delegate.history",
     "workers/target.work",
     "workers/target.rules",
     "workers/target.activity",

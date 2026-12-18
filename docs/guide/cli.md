@@ -22,6 +22,24 @@ the snapshot does not identify it. Totals cover observed events only.
 size and cache reads where available. Token counts include repeated
 context and cannot establish individual subscription charges.
 
+Use `./bin/aeolus metrics handoff` for the latest 100 recorded checkpoint
+and delta attempts. Match `attempt` and `run` to the project snapshot.
+A provider transfer includes `from` and `to`. Other deliveries, such as
+rotation or review, can have only `to`. Check delivery `status` first.
+
+- `promptEstimate` estimates the prepared request, including the current
+  instruction and any review. It excludes the system prompt and native history.
+- `history.searches` and `history.reads` count observed successful lookups.
+  `history.estimatedTokens` estimates the JSON text returned by both tools.
+  Clients may filter or reformat it before inference.
+- `elapsedMs` and `usage` describe the entire receiving attempt through
+  settlement, including investigation. Cache accounting varies by client.
+  Estimates and reported usage can overlap. Do not add them together.
+
+Missing fields mean unavailable observations. Older attempts without estimates
+are omitted. The counters cannot identify source-reading costs, measure every
+model request or determine subscription charges.
+
 ## Send a project request
 
 Use `ask` to send a project request through the [console](configuration.md#configure-the-main-console).

@@ -44,6 +44,10 @@ test("CLI sends explicit targets and preserves the original message", async (t) 
       );
       return;
     }
+    if (req.url === "/v1/metrics/handoff") {
+      res.end('[{"promptEstimate":321}]');
+      return;
+    }
     if (req.url === "/v1/quota") {
       res.end('{"codex":{"state":"available"}}');
       return;
@@ -79,6 +83,10 @@ test("CLI sends explicit targets and preserves the original message", async (t) 
     JSON.parse((await cli("quota")).stdout).codex.state,
     "available",
   );
+  assert.deepEqual(JSON.parse((await cli("metrics", "handoff")).stdout), [
+    { promptEstimate: 321 },
+  ]);
+  await assert.rejects(cli("metrics", "handoff", "extra"), /usage/);
   const groups = JSON.parse((await cli("metrics")).stdout);
   assert.equal(groups.length, 4);
   assert.deepEqual(groups[0], {

@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resumeAllowed, taskDescription } from "./bridge.ts";
 import { z } from "zod";
+import { sampleHistory } from "../sessions/metrics.ts";
 import { evidence, searchWork, workViews } from "../sessions/reader.ts";
 import type { DelegationTool } from "../../contracts/architect.ts";
 import { duration, minute } from "../../contracts/supervision.ts";
@@ -78,10 +79,12 @@ export function delegationServer(tool: DelegationTool) {
     );
   }
   if (tool.evidence) {
-    function historyReply(read: () => unknown) {
+    function historyReply(kind: "search" | "read", read: () => unknown) {
       try {
+        const text = JSON.stringify(read());
+        sampleHistory(tool.file, kind, text);
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(read()) }],
+          content: [{ type: "text" as const, text }],
         };
       } catch {
         return {
@@ -124,7 +127,7 @@ export function delegationServer(tool: DelegationTool) {
           limit: z.number().int().min(1).max(12).optional(),
         }),
       },
-      async (query) => historyReply(() => searchWork(tool, query)),
+      async (query) => historyReply("search", () => searchWork(tool, query)),
     );
     server.registerTool(
       "read_work",
@@ -137,7 +140,7 @@ export function delegationServer(tool: DelegationTool) {
         }),
       },
       async ({ position, offset }) =>
-        historyReply(() => evidence(tool, position, offset ?? 0)),
+        historyReply("read", () => evidence(tool, position, offset ?? 0)),
     );
   }
   // A rejected proposal must not reserve the outbox. Record only the fact

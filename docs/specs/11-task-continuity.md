@@ -205,3 +205,18 @@ and back off repeated failures. Revalidate cancellation, workspace ownership,
 pending effects and current eligibility before committing a transfer.
 After waiting, verify workspace changes before continuing. If another writer
 may still be acting, keep the run in recovery until that uncertainty clears.
+
+## Handoff measurements
+
+The daemon stores optional estimates on the attempt packet. Successful
+history replies append only a lookup type and an estimated token count to
+an attempt-local file. At settlement the daemon reads up to 64 KiB of
+samples. Missing, malformed or oversized samples do not affect delivery.
+Local subject removal includes this file. GET `/v1/metrics/handoff` returns
+the [recent measurements](../guide/cli.md) without exposing evidence text,
+query terms, native session identities or arbitrary usage fields.
+
+The SQLite layout and packet delivery fields are unchanged. A reader without
+these estimates can ignore them. Existing whole-record updates that retain
+the packet preserve its counters. A missing estimate after recovery on an
+older writer affects only diagnostics.
