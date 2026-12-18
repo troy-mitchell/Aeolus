@@ -177,6 +177,18 @@ it inside arbitrary shell commands.
 
 ## Choose checks
 
+After each return or interruption, the architect checks the current work
+and chooses one independently reviewable outcome. For example, if a broken
+test fixture blocks two pending features, repair the fixture and run its
+focused checks first. Review the result before assigning behavior changes.
+Keep changes that must ship together in one assignment with their tests.
+
+Each assignment identifies where to stop, which evidence to return and what
+to leave for later. Check direct consumers of a shared contract in the same
+assignment. Expanding test coverage does not authorize new consumer features.
+After integrated review, group outstanding release checks in one verification
+assignment when the configured scopes allow it.
+
 Architects plan verification by risk. Documentation changes can use link
 and example checks. A local fix needs focused tests and a change spanning
 components needs integration checks. Shared contracts and lifecycle

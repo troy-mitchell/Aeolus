@@ -177,6 +177,12 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
       /focused tests.*integration checks.*full regression.*project rules/,
     );
     assert.match(c.system, /independently reviewable outcomes.*next ready outcome/);
+    assert.match(c.system, /future evolution.*failure modes/);
+    assert.match(c.system, /requirements conflict.*ask the user/);
+    assert.match(c.system, /high-risk scope.*lifetimes.*even for one line/);
+    assert.match(c.system, /test-only build blocker.*Return before changing/);
+    assert.match(c.system, /direct consumer checks.*wider edits/);
+    assert.match(c.system, /group outstanding final gates/);
     assert.match(c.system, /least costly suitable configured category/);
     assert.match(c.system, /contextReview.*focused revision.*start fresh/);
     assert.match(c.system, /same revision.*configuration/);
