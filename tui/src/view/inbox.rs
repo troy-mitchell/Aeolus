@@ -19,6 +19,13 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
             crate::transcript::sanitize(app.title(subject))
         ));
     }
+    if !app.list.ignored
+        && app.supports_disposition()
+        && rect.width >= 58
+        && app.list.filter.is_none()
+    {
+        label.push_str(" · Mark read: R subject · A all");
+    }
     let hint = if app.list.ignored {
         " i restore · g Inbox · Enter open · Esc close "
     } else if app.supports_disposition() {

@@ -12,6 +12,7 @@ pub(crate) struct Inbox {
     pub filter: Option<String>,
     pub tree_changed: bool,
     target: Option<Value>,
+    batch: std::collections::VecDeque<String>,
     pub running: Option<String>,
     pending: Option<Change>,
     retry: Option<Change>,
@@ -181,7 +182,55 @@ impl App {
             self.open(id);
         }
     }
+    // Capture the exact item IDs on the keypress. Later snapshots may
+    // remove a target but can never extend this batch to new messages.
+    fn queue_reads(&mut self, all: bool) {
+        if !self.supports_disposition() || self.list.ignored || !self.online || self.blurred {
+            return;
+        }
+        let selected = self
+            .list
+            .target
+            .as_ref()
+            .filter(|n| self.inbox().contains(n))
+            .and_then(|n| n["subject"].as_str())
+            .or_else(|| self.list.running.as_deref().filter(|id| self.running(id)));
+        if !all && selected.is_none() {
+            self.info = "Select a conversation first".into();
+            return;
+        }
+        let ids: Vec<_> = self
+            .inbox()
+            .iter()
+            .filter(|n| {
+                n["kind"] == "unread"
+                    && !Self::needs(n)
+                    && n["muted"] != true
+                    && (all || n["subject"].as_str() == selected)
+            })
+            .filter_map(|n| n["id"].as_str())
+            .filter(|id| !self.read_sent.contains(*id))
+            .map(str::to_owned)
+            .collect();
+        let count = ids.len();
+        if !self.list.batch.is_empty() {
+            return;
+        }
+        self.list.batch.extend(ids);
+        self.info = format!("Marking {count} replies read");
+    }
+    pub fn take_batch_read(&mut self) -> Option<(String, Value)> {
+        if !self.online || self.blurred {
+            self.list.batch.clear();
+            return None;
+        }
+        Self::read_command(&mut self.list.batch, &mut self.read_sent)
+    }
     pub(super) fn inbox_key(&mut self, key: KeyCode) {
+        if matches!(key, Char('R' | 'A')) {
+            self.queue_reads(key == Char('A'));
+            return;
+        }
         let rows = self.inbox_rows();
         let index = self.inbox_index(&rows);
         if let Some(id) = self.list.running.clone()
@@ -478,8 +527,14 @@ impl App {
             self.viewed.get_mut().clear();
             return None;
         }
-        while let Some(id) = self.viewed.get_mut().pop_front() {
-            if self.read_sent.insert(id.clone()) {
+        Self::read_command(self.viewed.get_mut(), &mut self.read_sent)
+    }
+    fn read_command(
+        queue: &mut std::collections::VecDeque<String>,
+        sent: &mut std::collections::HashSet<String>,
+    ) -> Option<(String, Value)> {
+        while let Some(id) = queue.pop_front() {
+            if sent.insert(id.clone()) {
                 return Some((
                     format!("inbox/{id}/read"),
                     json!({"requestId":format!("read-{id}")}),
@@ -496,6 +551,7 @@ impl App {
     pub fn disconnected(&mut self) {
         self.online = false;
         self.reading = Reading::default();
+        self.list.batch.clear();
         self.read_sent.clear();
         self.viewed.get_mut().clear();
     }

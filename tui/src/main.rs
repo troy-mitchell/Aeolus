@@ -132,6 +132,13 @@ fn main() -> std::io::Result<()> {
             for path in failed_rx.try_iter() {
                 app.read_failed(&path)
             }
+            // Bound the work handed to the receipt thread per input cycle.
+            for _ in 0..16 {
+                let Some(command) = app.take_batch_read() else {
+                    break;
+                };
+                let _ = read_tx.send(command);
+            }
             if let Ok(result) = change_rx.try_recv() {
                 app.receive_disposition(result);
                 redraw = true;

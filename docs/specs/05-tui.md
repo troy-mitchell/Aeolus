@@ -116,6 +116,9 @@ decision still leaves a waiting or uncertain state visible. In the
 bind `i` to a single displayed revision. Open the filtered list for a
 subject with several items. In the inbox, `g` toggles ignored reminders.
 Preserve selection by identity and require a new selection after removal.
+In the inbox, R captures unread reply IDs for the selected subject and A
+captures all current unread reply IDs. Reuse individual read receipts,
+exclude reviews and decisions and never include later arrivals.
 
 Track successfully drawn foreground rows by reply ID, surface and width.
 A direct answer must match its exchange and source. A console mirror must

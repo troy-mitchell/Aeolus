@@ -232,10 +232,13 @@ Opening the list leaves everything pending. All clients share the same inbox.
 | Context | Key | Effect |
 | --- | --- | --- |
 | Inbox or focused Subjects panel | `i` | Mark one ordinary reply or informational failure read, or mute one reminder. With several items in a subject, choose one in its filtered list. |
+| Inbox | `R` | Mark ordinary replies for the selected subject read. |
+| Inbox | `A` | Mark all current ordinary replies read across subjects. Later replies stay unread. |
 | Inbox | `g` | Switch between pending items and ignored reminders. |
 | Ignored | Enter | Open the original decision without restoring its reminder. |
 | Ignored | `i` | Restore the selected reminder. |
 
+Batch actions skip questions, confirmations, reviews and ignored reminders.
 Muting a decision leaves it unresolved. It cannot grant permission, stop
 a running job or release a workspace. A new decision has its own reminder.
 Waiting and [review](maintenance.md) states remain visible. These shortcuts

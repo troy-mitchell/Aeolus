@@ -887,7 +887,8 @@ impl App {
                 if k.modifiers == M::CONTROL && matches!(k.code, Char('j' | 'k')) {
                     self.jump_group(k.code == Char('j'));
                 } else if (k.modifiers - M::SHIFT).is_empty()
-                    && (!matches!(k.code, Char('i') | Enter) || k.kind == KeyEventKind::Press)
+                    && (!matches!(k.code, Char('i' | 'A' | 'R') | Enter)
+                        || k.kind == KeyEventKind::Press)
                 {
                     self.inbox_key(k.code);
                 }

@@ -4352,3 +4352,43 @@ fn inbox_group_navigation_keeps_running_separate_and_rechecks_identity() {
     assert_eq!(a.current(), "main");
     assert!(a.take_disposition().is_none());
 }
+
+#[test]
+fn batch_reads_capture_only_current_replies_and_exclude_all_decisions() {
+    let mut a = attention_app();
+    keys(&mut a, " nR");
+    let mut next = a.data.clone();
+    next["inbox"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"late","subject":"s","kind":"unread"}));
+    a.update_snapshot(next);
+    assert_eq!(a.take_batch_read().unwrap().0, "inbox/u1/read");
+    assert!(a.take_batch_read().is_none());
+    keys(&mut a, "A");
+    assert_eq!(a.take_batch_read().unwrap().0, "inbox/u3/read");
+    assert_eq!(a.take_batch_read().unwrap().0, "inbox/late/read");
+    assert!(a.take_batch_read().is_none());
+    keys(&mut a, "A");
+    assert!(a.take_batch_read().is_none());
+    assert!(a.take_disposition().is_none());
+    assert_eq!(a.data["runs"][0]["status"], "waiting");
+}
+#[test]
+fn batch_reads_are_disabled_on_stale_selection_offline_and_ignored_lists() {
+    let mut a = attention_app();
+    keys(&mut a, " n");
+    a.data["inbox"][3]["questionId"] = json!("other");
+    keys(&mut a, "R");
+    assert!(a.take_batch_read().is_none());
+    keys(&mut a, "gA");
+    assert!(a.take_batch_read().is_none());
+    keys(&mut a, "g");
+    a.online = false;
+    keys(&mut a, "A");
+    assert!(a.take_batch_read().is_none());
+    a.online = true;
+    a.data["features"] = Value::Null;
+    keys(&mut a, "A");
+    assert!(a.take_batch_read().is_none());
+}
