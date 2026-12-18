@@ -100,12 +100,12 @@ pub(crate) fn utc_time(ms: u64) -> String {
 
 pub(crate) fn span_precise(ms: u64) -> String {
     let s = ms / 1000;
+    let (days, hours, minutes, seconds) = (s / 86400, s / 3600 % 24, s / 60 % 60, s % 60);
     match s {
-        0..60 => format!("{s}s"),
-        60..3600 if s.is_multiple_of(60) => format!("{}m", s / 60),
-        60..3600 => format!("{}m {}s", s / 60, s % 60),
-        _ if (s % 3600) / 60 == 0 => format!("{}h", s / 3600),
-        _ => format!("{}h {}m", s / 3600, (s % 3600) / 60),
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{minutes}m {seconds}s"),
+        3600..86400 => format!("{hours}h {minutes}m {seconds}s"),
+        _ => format!("{days}d {hours}h {minutes}m {seconds}s"),
     }
 }
 
@@ -567,7 +567,7 @@ fn elapsed_ms(r: &Value) -> Option<u64> {
 }
 pub fn elapsed(r: &Value) -> String {
     elapsed_ms(r)
-        .map(|ms| format!("{}s", ms / 1000))
+        .map(span_precise)
         .unwrap_or_else(|| "unknown".into())
 }
 fn architect_name(adapter: &str) -> String {
@@ -1238,7 +1238,11 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
         && r["ended"].is_null()
     {
         lines.push(Line::from(
-            format!(" Last activity {}s ago", now_ms().saturating_sub(at) / 1000).fg(MUTED),
+            format!(
+                " Last activity {} ago",
+                span_precise(now_ms().saturating_sub(at))
+            )
+            .fg(MUTED),
         ));
     }
     if r["activity"]["current"].is_null()
@@ -1261,8 +1265,8 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
     let label = command_label(app, r, prior["id"].as_str().unwrap_or_default());
     lines.push(Line::from(
         format!(
-            " ▸ {label} · Interrupted · {}s",
-            end.saturating_sub(start) / 1000
+            " ▸ {label} · Interrupted · {}",
+            span_precise(end.saturating_sub(start))
         )
         .fg(MUTED),
     ));
@@ -1288,7 +1292,7 @@ fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
                         .flatten()
                 })
                 .unwrap_or_else(now_ms);
-            format!("{}s", end.saturating_sub(started) / 1000)
+            span_precise(end.saturating_sub(started))
         })
         .unwrap_or_else(|| elapsed(r));
     lines.push(Line::from(

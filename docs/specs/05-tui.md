@@ -181,6 +181,11 @@ handling. Outside these conditions, including addressed inbox replies,
 preserve the text, selection, clipboard and cursor. Ignore repeats and
 releases. Keep End and NORMAL `$` for end-of-line movement.
 
+Display elapsed time on architect and executor cards in whole seconds.
+Add minutes at 60 seconds, hours at 60 minutes and days at 24 hours.
+Keep lower units even when zero, as in `1d 0h 0m 0s`. Scheduled check
+countdowns and quota resets use their own rounding rules.
+
 Use the matching attempt's interrupt timeline to split the summary at
 each confirmed correction. Show interrupted time above the new input.
 Time the correction separately from client shutdown and retain total
