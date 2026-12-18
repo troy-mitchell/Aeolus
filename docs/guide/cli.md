@@ -14,6 +14,14 @@ The second command reports the running daemon's health and startup version.
 Use `./bin/aeolus status` for a snapshot of conversations and tasks. The
 snapshot can include private prompts, directory names, and results.
 
+Run `./bin/aeolus metrics` to group retained executor runs by subject,
+executor alias and routed model ID. Fixed profiles omit the model when
+the snapshot does not identify it. Totals cover observed events only.
+`partialJobs` counts incomplete observations. Expand a card or open
+`Space f` to see request timing, tool outcomes, last and peak response
+size and cache reads where available. Token counts include repeated
+context and cannot establish individual subscription charges.
+
 ## Send a project request
 
 Use `ask` to send a project request through the [console](configuration.md#configure-the-main-console).

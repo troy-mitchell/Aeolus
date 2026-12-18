@@ -4,7 +4,7 @@
 import { repetitions } from "./repetitions.ts";
 import { activityWriter } from "../../supervision/writer.ts";
 import { createHash } from "node:crypto";
-import { activityLabel, displayTool } from "../../../contracts/activity.ts";
+import { activityLabel, displayTool, validSample } from "../../../contracts/activity.ts";
 
 type Context = {
   cwd?: string;
@@ -66,6 +66,13 @@ export default function activity(pi: Extension) {
   });
   pi.on("message_end", ({ message }) => {
     if (message?.role !== "assistant") return;
+    const usage = message.usage;
+    const tokens = {
+      context: usage?.totalTokens,
+      ...(usage?.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
+      ...(usage?.output !== undefined ? { output: usage.output } : {}),
+    };
+    if (validSample(tokens)) emit({ kind: "request.usage", tokens });
     if (message.stopReason === "error")
       emit({
         kind: "request.failed",
