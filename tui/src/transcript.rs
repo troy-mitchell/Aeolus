@@ -266,6 +266,7 @@ pub enum Message {
     Input(usize),
     Run(usize),
     Summary,
+    Preview,
     System,
 }
 pub type Starts = Vec<(usize, Message)>;
@@ -433,6 +434,24 @@ fn receipt(input: &Value) -> String {
         }
     }
 }
+fn segments(r: &Value) -> &[Value] {
+    let timeline = &r["interruptTimeline"];
+    if r["attempt"].is_string() && timeline["attempt"] == r["attempt"] {
+        items(&timeline["segments"])
+    } else {
+        &[]
+    }
+}
+fn preview(r: &Value) -> Option<&Value> {
+    let reply = &r["interruptTimeline"]["preview"];
+    (r["status"] == "running"
+        && r["cancel"] != true
+        && reply["text"].is_string()
+        && segments(r)
+            .last()
+            .is_some_and(|s| s["id"].is_string() && s["id"] == reply["id"]))
+    .then_some(reply)
+}
 pub fn state(r: &Value) -> &'static str {
     if r["status"] == "uncertain" {
         return "Needs review";
@@ -443,6 +462,7 @@ pub fn state(r: &Value) -> &'static str {
     match r["status"].as_str() {
         Some("queued") if !items(&r["blockedBy"]).is_empty() => "Waiting for workspace",
         Some("queued") if r["review"].is_string() => "Review queued",
+        Some("running") if preview(r).is_some() => "Reply ready · finishing",
         Some("running") if r["review"].is_string() => "Reviewing",
         Some("queued") => "Queued",
         Some("running") => "Running",
@@ -560,6 +580,10 @@ fn architect_name(adapter: &str) -> String {
 }
 
 pub(crate) fn architect_label(app: &App, r: &Value) -> String {
+    command_label(app, r, r["id"].as_str().unwrap_or_default())
+}
+
+fn command_label(app: &App, r: &Value, id: &str) -> String {
     let adapter = r["architect"]
         .as_str()
         .or_else(|| {
@@ -569,11 +593,7 @@ pub(crate) fn architect_label(app: &App, r: &Value) -> String {
                 .and_then(|s| s["adapter"].as_str())
         })
         .unwrap_or_default();
-    format!(
-        "{} {:.8}",
-        architect_name(adapter),
-        r["id"].as_str().unwrap_or_default()
-    )
+    format!("{} {:.8}", architect_name(adapter), id)
 }
 
 // Advance from the individual operation start, independently of progress
@@ -581,6 +601,10 @@ pub(crate) fn architect_label(app: &App, r: &Value) -> String {
 pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
     if r["status"] != "running" {
         return None;
+    }
+    if let Some(reply) = preview(r) {
+        let age = now.saturating_sub(reply["at"].as_u64()?);
+        return Some(format!("Waiting for client exit · {}", span_precise(age)));
     }
     let current = &r["activity"]["current"];
     if current.is_null()
@@ -1224,13 +1248,55 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
     }
 }
 
+fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
+    let parts = segments(r);
+    let Some(index) = parts.iter().position(|s| s["id"] == input["id"]) else {
+        return;
+    };
+    let prior = if index == 0 { r } else { &parts[index - 1] };
+    let (Some(start), Some(end)) = (prior["started"].as_u64(), parts[index]["started"].as_u64())
+    else {
+        return;
+    };
+    let label = command_label(app, r, prior["id"].as_str().unwrap_or_default());
+    lines.push(Line::from(
+        format!(
+            " ▸ {label} · Interrupted · {}s",
+            end.saturating_sub(start) / 1000
+        )
+        .fg(MUTED),
+    ));
+    lines.push(Line::default());
+}
+
 fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
+    let correction = segments(r).last();
+    let label = correction
+        .and_then(|s| s["id"].as_str())
+        .map(|id| command_label(app, r, id))
+        .unwrap_or_else(|| architect_label(app, r));
+    let duration = correction
+        .and_then(|s| s["started"].as_u64())
+        .map(|started| {
+            let end = preview(r)
+                .and_then(|p| p["at"].as_u64())
+                .or_else(|| r["interruptTimeline"]["answeredAt"].as_u64())
+                .or_else(|| r["ended"].as_u64())
+                .or_else(|| {
+                    (r["status"] == "uncertain")
+                        .then(|| r["activityAt"].as_u64())
+                        .flatten()
+                })
+                .unwrap_or_else(now_ms);
+            format!("{}s", end.saturating_sub(started) / 1000)
+        })
+        .unwrap_or_else(|| elapsed(r));
     lines.push(Line::from(
         format!(
             " ▸ {} · {} · {} · Enter to expand",
-            architect_label(app, r),
+            label,
             state(r),
-            elapsed(r)
+            duration
         )
         .fg(card_phase(r).1),
     ));
@@ -1375,6 +1441,9 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                 lines.push(Line::default());
                 continue;
             }
+            if let (Some(parent), Some(i)) = (turn.parent, receipt) {
+                interrupted_card(&mut lines, app, &runs[parent], inputs[i]);
+            }
             starts.push((lines.len(), Message::Entry(index)));
             if let Some(i) = receipt {
                 input_message(&mut lines, inputs[i]);
@@ -1383,8 +1452,23 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
             }
         }
         for &index in &turn.inputs {
+            if let Some(parent) = turn.parent {
+                interrupted_card(&mut lines, app, &runs[parent], inputs[index]);
+            }
             starts.push((lines.len(), Message::Input(index)));
             input_message(&mut lines, inputs[index]);
+        }
+        if let Some(reply) = turn.parent.and_then(|index| preview(&runs[index])) {
+            starts.push((lines.len(), Message::Preview));
+            let role = if reply["truncated"] == true {
+                "Reply preview · truncated"
+            } else {
+                "Reply preview"
+            };
+            let temporary = serde_json::json!({
+              "role":role, "id":format!("preview:{}",reply["id"]), "text":reply["text"]
+            });
+            entry(&mut lines, app, &temporary, width);
         }
         if details {
             for index in turn.parent.into_iter().chain(turn.children.iter().copied()) {

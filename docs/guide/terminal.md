@@ -344,6 +344,12 @@ hold your message for the next architect turn. A console dispatch to the
 same project also waits and returns its result to the console. The executor
 does not receive these messages. After a change of attempt, review the draft before sending.
 
+After a confirmed interruption, the previous command shows **Interrupted**
+above the correction. The correction uses its own ID and timer. A **Reply
+preview** can appear while the client finishes background work. The workspace
+remains occupied. Use Ctrl+E to queue your next request. The final reply
+replaces the preview. Expanded details retain the total run time.
+
 When the draft shows **Ctrl+X ask architect (may stop job)**, use Ctrl+X
 to ask for an immediate decision during delegation. The executor keeps
 running while the project's Claude Code or Codex architect considers the

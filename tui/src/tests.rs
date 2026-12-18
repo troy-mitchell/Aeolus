@@ -4524,3 +4524,44 @@ fn usage_focus_moves_the_active_panel_border_and_title_with_selection() {
         }
     }
 }
+
+#[test]
+fn interrupt_cards_split_confirmed_commands_and_replace_the_preview() {
+    use crate::transcript::transcript;
+    let mut a = running_project();
+    a.data["entries"] = json!([
+        {"id":"m1","subject":"s","run":"current","role":"You","text":"old task"},
+        {"id":"m2","subject":"s","run":"current","inputId":"fix","role":"You","text":"new task"}
+    ]);
+    a.data["inputs"] = json!([{"id":"fix","subject":"s","run":"current","mode":"interrupt","text":"new task","status":"completed"}]);
+    a.data["runs"][0]["started"] = json!(1000);
+    a.data["runs"][0]["interruptTimeline"] = json!({"attempt":"worker","segments":[{"id":"fix","started":1327000}],"preview":{"id":"fix","at":1330000,"text":"Use the mirror"}});
+    let render = |a: &App, width| {
+        transcript(a, "s", false, width)
+            .0
+            .into_iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for width in [42, 120] {
+        let text = render(&a, width);
+        assert!(text.contains("current · Interrupted · 1326s"), "{text}");
+        assert!(text.find("Interrupted") < text.find("new task"));
+        assert!(text.contains("fix · Reply ready · finishing · 3s"));
+        assert!(text.contains("Waiting for client exit"));
+        assert_eq!(text.matches("Use the mirror").count(), 1);
+    }
+    a.data["runs"][0]["interruptTimeline"]["attempt"] = json!("obsolete");
+    let stale = render(&a, 80);
+    assert!(!stale.contains("Interrupted") && !stale.contains("Use the mirror"));
+    a.data["runs"][0]["interruptTimeline"]["attempt"] = json!("worker");
+    a.data["runs"][0]["interruptTimeline"]["answeredAt"] = json!(1330000);
+    a.data["runs"][0]["ended"] = json!(1332000);
+    a.data["runs"][0]["status"] = json!("completed");
+    a.data["entries"].as_array_mut().unwrap().push(json!({"id":"answer","subject":"s","run":"current","role":"Architect","text":"Use the mirror"}));
+    let text = render(&a, 80);
+    assert_eq!(text.matches("Use the mirror").count(), 1);
+    assert!(!text.contains("Reply preview"));
+    assert!(text.contains("fix · Completed · 3s"));
+}

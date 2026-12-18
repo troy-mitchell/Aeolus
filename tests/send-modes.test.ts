@@ -859,6 +859,7 @@ test("a completed correction is readable while the client drains, without releas
   const end = await until((s) => s.runs[1]?.status === "completed");
   assert.equal(end.runs[0].status, "completed");
   assert.equal(end.runs[0].interruptTimeline.preview, undefined);
+  assert.equal(end.runs[0].interruptTimeline.answeredAt, timeline.preview.at);
   assert.equal(
     end.entries.filter((e: Entry) => e.run === run.id && e.text === "received")
       .length,

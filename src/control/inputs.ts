@@ -328,10 +328,20 @@ export function syncTimeline(db: Store, r: Run, terminal: boolean) {
     }
     return;
   }
-  if (terminal || r.cancel) delete data.preview;
+  if (terminal || r.cancel) {
+    if (
+      terminal &&
+      !r.cancel &&
+      data.preview &&
+      Number.isSafeInteger(data.preview.at)
+    )
+      data.answeredAt = data.preview.at;
+    delete data.preview;
+  }
   if (
     prior?.attempt === r.attempt &&
     prior.segments.length === data.segments.length &&
+    prior.answeredAt === data.answeredAt &&
     !prior.preview &&
     !data.preview
   )

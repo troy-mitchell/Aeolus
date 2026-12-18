@@ -116,6 +116,7 @@ export type NativeInput = {
 export type InterruptTimeline = {
   attempt: string;
   segments: { id: string; started: number }[];
+  answeredAt?: number;
   preview?: { id: string; at: number; text: string; truncated: boolean };
 };
 export type Run = {
