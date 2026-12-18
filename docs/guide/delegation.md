@@ -164,6 +164,17 @@ under `$AEOLUS_HOME/instructions/<run-id>/` and leaves project instruction
 files unchanged. See [execution policy](../specs/06-execution-policy.md)
 for the fixed instructions and assignment validation rules.
 
+## Check project instructions
+
+Pi receives the project instructions through its working directory at startup.
+Before composing changes it can call `aeolus_instructions` with up to 32 planned
+file paths, including new files. This lists outstanding nested instructions.
+Pi can batch independent native `read` calls and must wait for their results
+before writing. Discovery and shell commands do not register reads. Native
+`write` and `edit` recheck revisions, including after context compaction.
+The same guidance applies to shell changes, but the extension cannot enforce
+it inside arbitrary shell commands.
+
 ## Choose checks
 
 Architects plan verification by risk. Documentation changes can use link

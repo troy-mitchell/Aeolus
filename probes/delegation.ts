@@ -49,7 +49,15 @@ const write = {
   name: "write",
   args: { path: "src/new.txt", content: "Checked." },
 };
-const tools = [write, { name: "read", args: { path: "src/AGENTS.md" } }, write];
+const tools = [
+  {
+    name: "aeolus_instructions",
+    args: { paths: ["src/new.txt", "src/new2.txt"] },
+  },
+  write,
+  { name: "read", args: { path: "src/AGENTS.md" } },
+  write,
+];
 function architectReply(res: ServerResponse, b: any, raw: string) {
   const index = turns++;
   const call = index === 0 || index === 2;
@@ -436,7 +444,7 @@ supports_websockets=false
           assert(!readFileSync(cwd + "/" + f, "utf8").includes(nonce));
         assert(readFileSync(cwd + "/tests.mjs", "utf8").includes("throws"));
       } else {
-        assert.equal(piCalls, 5);
+        assert.equal(piCalls, 6);
         assert(acceptance, "Missing initial acceptance instructions");
         assert.deepEqual(reviews, [true, true]);
         assert(existsSync(join(dir, "pi-hook")));
@@ -445,8 +453,9 @@ supports_websockets=false
           readFileSync(join(cwd, "src/new.txt"), "utf8"),
           "Checked.",
         );
-        assert.match(piRequests[1], /Read the applicable project instructions/);
-        assert.match(piRequests[2], /Nested rules for new files/);
+        assert.match(piRequests[1], /src\/AGENTS.md/);
+        assert.match(piRequests[2], /native read tool.*Bash/);
+        assert.match(piRequests[3], /Nested rules for new files/);
         for (const req of piRequests) {
           for (const marker of [
             "implement and run tests for the acceptance criteria",

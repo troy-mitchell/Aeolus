@@ -39,7 +39,11 @@ function extensions(dir: string) {
 }
 export function projectArgs(work: WorkProfile) {
   const chain = pathChain(work);
-  const args = ["--append-system-prompt", projectGuidance];
+  const args = [
+    "--append-system-prompt",
+    projectGuidance +
+      "\nBefore generating edits or file contents, call aeolus_instructions with the planned file paths (up to 32). Use the native read tool for each listed instruction file. Bash cat or head does not register a read. Wait for results before composing changes, including shell writes. Repeat discovery for new targets and after compaction.",
+  ];
   if (work.instructionsFile)
     args.push("--append-system-prompt", work.instructionsFile);
   const loaded = new Set<string>();

@@ -60,15 +60,26 @@ test("Pi gets the executor's testing duties on assignment and revision without a
     const checks = prompts.filter((p) => p.includes("For verification only"));
     assert.equal(checks.length, 1);
     const guidance = checks[0];
+    assert.match(guidance, /Batch independent read-only/);
+    assert.match(
+      prompts.join(" "),
+      /aeolus_instructions.*native read.*Bash.*compaction/,
+    );
     assert.match(guidance, /implement and run.*tests/i);
     assert.match(guidance, /verification only.*no source or test edits/);
     assert.match(guidance, /fail before.*pass after.*safe/i);
     assert.match(guidance, /never weaken.*skip/i);
     assert.match(guidance, /commands.*failures.*skips.*gaps/i);
-    assert.match(guidance, /focused checks.*project requirements.*full regression/);
+    assert.match(
+      guidance,
+      /focused checks.*project requirements.*full regression/,
+    );
     assert.match(guidance, /revision.*configuration.*test counts/);
     assert.match(guidance, /Zero selected tests/);
-    assert.match(guidance, /incremental builds.*foreground commands.*exit status/);
+    assert.match(
+      guidance,
+      /incremental builds.*foreground commands.*exit status/,
+    );
     assert.match(guidance, /completion event.*bounded script.*fixed sleeps/);
     assert.match(guidance, /timing required by tests.*surviving work/);
     assert.doesNotMatch(
@@ -140,13 +151,19 @@ test("Pi reads the selected project chain and work directory without ambient dis
   assert.deepEqual(exec.launch(command, run, home, work()), command);
 });
 
-test("Pi requires successful reads of applicable nested instructions before edits", (t) => {
+test("Pi requires successful reads of applicable nested instructions before edits", async (t) => {
   const { root, cwd, put } = fixture(t);
   const handlers = new Map<
     string,
     Parameters<Parameters<typeof instructions>[0]["on"]>[1]
   >();
+  let discover!: Parameters<
+    Parameters<typeof instructions>[0]["registerTool"]
+  >[0];
   instructions({
+    registerTool(tool) {
+      discover = tool;
+    },
     registerFlag(name) {
       assert.equal(name, "aeolus-root");
     },
@@ -174,6 +191,25 @@ test("Pi requires successful reads of applicable nested instructions before edit
   put(join(cwd, "lib/AGENTS.md"), "Module");
   put(join(cwd, "lib/sub/CLAUDE.md"), "Details");
   put(join(cwd, "unrelated/AGENTS.md"), "Separate");
+  assert.equal(discover.name, "aeolus_instructions");
+  const check = async () =>
+    JSON.parse(
+      (
+        await discover.execute(
+          "id",
+          { paths: [target, "lib/new/a.ts", target] },
+          undefined,
+          undefined,
+          { cwd },
+        )
+      ).content[0].text,
+    );
+  assert.deepEqual(await check(), [
+    join(cwd, "lib/AGENTS.md"),
+    join(cwd, "lib/sub/CLAUDE.md"),
+  ]);
+  event("tool_result", "bash", "lib/AGENTS.md");
+  assert.match(write()!.reason, /native read.*Bash/);
   assert(write()!.block);
   assert.match(write()!.reason, /lib\/AGENTS.md/);
   assert.doesNotMatch(write()!.reason, /unrelated/);
@@ -183,6 +219,7 @@ test("Pi requires successful reads of applicable nested instructions before edit
   assert.doesNotMatch(write()!.reason, /lib\/AGENTS.md/);
   event("tool_result", "read", join(cwd, "lib/sub/CLAUDE.md"));
   assert.equal(write(), undefined);
+  assert.deepEqual(await check(), []);
   put(join(cwd, "lib/AGENTS.md"), "New version");
   assert.match(event("tool_call", "edit", target)!.reason, /lib\/AGENTS.md/);
   put(join(cwd, "lib/AGENTS.override.md"), "Override");
@@ -192,6 +229,10 @@ test("Pi requires successful reads of applicable nested instructions before edit
   assert.equal(write(), undefined);
   event("session_compact", "compact");
   assert.match(write()!.reason, /sub\/CLAUDE.md/);
+  assert.deepEqual(await check(), [
+    join(cwd, "lib/AGENTS.override.md"),
+    join(cwd, "lib/sub/CLAUDE.md"),
+  ]);
   assert.equal(event("tool_call", "bash", target), undefined);
   assert.equal(event("tool_call", "write"), undefined);
   assert.equal(event("tool_result", "edit", target), undefined);
