@@ -4235,3 +4235,22 @@ fn delegated_interrupt_pins_the_child_and_never_retargets_a_retry() {
     assert!(!a.supports_send(Interrupt));
     assert_eq!(a.editor().lines(), &["new goal"]);
 }
+
+#[test]
+fn cached_reader_keeps_motion_local_and_invalidates_for_content_and_resize() {
+    let mut a = app(json!({}));
+    let mut snapshot =
+        json!({"entries":[{"id":"e","role":"Architect","subject":"main","text":"**Before**"}]});
+    a.update_snapshot(snapshot.clone());
+    assert!(screen(&a, 120).contains("Before"));
+    let revision = a.revision;
+    a.update_snapshot(snapshot.clone());
+    assert_eq!(a.revision, revision);
+    ctrl(&mut a, 'k');
+    keys(&mut a, "kj");
+    assert!(screen(&a, 120).contains("Before"));
+    snapshot["entries"][0]["text"] = json!("**After**");
+    a.update_snapshot(snapshot);
+    assert!(screen(&a, 120).contains("After"));
+    assert!(screen(&a, 75).contains("After"));
+}

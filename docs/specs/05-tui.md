@@ -187,3 +187,11 @@ for the selected task.
 Esc dismisses a preview. Use Ctrl+C to quit the client. See
 [recovery](01-runtime-and-control.md#recovery) if the daemon disconnects
 during submission.
+
+## Reader redraws
+
+Keep the foreground and background layouts separate. Reuse them during
+cursor movement and selection. Rebuild on width, detail, connectivity or
+content changes and refresh live times locally. An inbox count change alone
+does not invalidate history. Cache Markdown only for matching message ID,
+source and width, within a bounded in-memory budget.

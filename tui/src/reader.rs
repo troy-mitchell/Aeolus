@@ -48,6 +48,7 @@ enum Viewport {
 
 #[derive(Default)]
 pub struct Reader {
+    pub(crate) layout: Option<crate::view::LayoutKey>,
     rows: Vec<Row>,
     cursor: Pos,
     anchor: Option<Pos>,
