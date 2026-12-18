@@ -482,8 +482,12 @@ export class Router {
         });
       }
       if (p.clarify === "project") {
-        if (!/^(?:~?\/[^\s]*|["'`“]~?\/.+["'`”])$/u.test(this.text)) return;
-        const cwd = this.text.replace(/^["'`“]|["'`”]$/gu, "");
+        // Inbox choices carry the exact bound path without shell quoting.
+        // Preserve it verbatim even when it contains whitespace or quotes.
+        const bound = this.topics.find((t) => t.id === p.subject)?.cwd;
+        const selected = bound !== undefined && this.text === bound;
+        if (!selected && !/^(?:~?\/[^\s]*|["'`“]~?\/.+["'`”])$/u.test(this.text)) return;
+        const cwd = selected ? bound : this.text.replace(/^["'`“]|["'`”]$/gu, "");
         return this.resolve({
           name: "dispatch_to_subject",
           exchangeId: this.x.id,
