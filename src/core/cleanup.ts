@@ -79,6 +79,7 @@ function files({ subject, runs, attempts }: Cleanup, remove: boolean) {
       for (const ext of [
         "activity",
         "cancel",
+        "closed",
         "delegate",
         "done",
         "inputs",

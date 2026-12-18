@@ -143,6 +143,7 @@ export type Run = {
   // One owner across delegation, questions, quota waits and daemon restart.
   queuedTurns?: string[];
   // Bound to the worker launched for this attempt. Absent on older workers.
+  inputClosed?: string;
   interruptAttempt?: string;
   interruptTimeline?: InterruptTimeline;
   watchInterrupt?: boolean;
@@ -717,6 +718,7 @@ export class Store {
           policy,
           queuedTurns,
           answerReceipt,
+          inputClosed,
           interruptAttempt,
           watchInterrupt,
           direction,
@@ -755,7 +757,14 @@ export class Store {
                 ? true
                 : undefined,
             queueAfterReview: queueAfterReview(fields) || undefined,
+            inputClosed:
+              inputClosed &&
+              inputClosed === fields.attempt &&
+              fields.status === "running"
+                ? true
+                : undefined,
             canInterrupt:
+              inputClosed !== fields.attempt &&
               interruptAttempt &&
               fields.attempt === interruptAttempt &&
               !fields.interruptTimeline?.preview &&

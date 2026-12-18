@@ -460,6 +460,11 @@ means the current turn has no recorded progress. Background work may
 continue without sending events. A quiet architect warning does not
 cancel the run.
 
+**Finishing** means the native input channel has closed while the client
+is still running. Enter and Ctrl+X keep your draft. Ctrl+E queues it for
+the next turn. Cancelling the run discards queued turns. A rejected
+message is never resent automatically.
+
 ## Inspect a delegated task
 
 The subject shows one card per delegated job. It follows the executor,

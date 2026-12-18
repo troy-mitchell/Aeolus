@@ -463,6 +463,7 @@ pub fn state(r: &Value) -> &'static str {
         Some("queued") if !items(&r["blockedBy"]).is_empty() => "Waiting for workspace",
         Some("queued") if r["review"].is_string() => "Review queued",
         Some("running") if preview(r).is_some() => "Reply ready · finishing",
+        Some("running") if r["inputClosed"] == true => "Finishing",
         Some("running") if r["review"].is_string() => "Reviewing",
         Some("queued") => "Queued",
         Some("running") => "Running",
@@ -1111,6 +1112,11 @@ pub(crate) fn history_label(lines: &mut Lines, r: &Value, panel_width: Option<u1
 fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
     if r["parent"].is_string() || r["status"] != "running" || !r["ended"].is_null() {
         return;
+    }
+    if r["inputClosed"] == true {
+        lines.push(Line::from(
+            "   Input closed · Ctrl+E queues the next turn".fg(WARN),
+        ));
     }
     let start = segments(r)
         .last()

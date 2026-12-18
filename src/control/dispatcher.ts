@@ -734,6 +734,7 @@ export class Dispatcher {
       r.attempt = a.id;
       r.session = s.session;
       r.interruptTimeline = undefined;
+      r.inputClosed = undefined;
       r.watchInterrupt = undefined;
       r.progress = undefined;
       r.activity = undefined;

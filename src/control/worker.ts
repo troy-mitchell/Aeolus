@@ -201,6 +201,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   function closeInput() {
     if (closing) return;
     closing = true;
+    if (invocation.live && !spec.executor) {
+      try {
+        publish(".closed", spec.commandId);
+      } catch {
+        // Losing a display hint must not prevent closing the native channel.
+      }
+    }
     if (server.listening)
       drained = new Promise((resolve) => server.close(() => resolve()));
     child.stdin.end();

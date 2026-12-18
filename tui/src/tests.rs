@@ -4643,3 +4643,21 @@ fn architect_progress_distinguishes_activity_and_current_turn() {
         assert!(!render(&a, false, 120).contains("Last progress"));
     }
 }
+
+#[test]
+fn closed_input_preserves_drafts_and_offers_queue() {
+    let mut a = running_project();
+    a.data["runs"][0]["inputClosed"] = json!(true);
+    a.data["runs"][0]["canInterrupt"] = Value::Null;
+    a.paste("recheck");
+    ctrl(&mut a, 'x');
+    assert!(a.info.contains("Input closed"));
+    assert!(a.request().unwrap_err().contains("Draft kept"));
+    assert_eq!(a.editor().lines()[0], "recheck");
+    assert_eq!(
+        a.request_mode(Some(crate::shell::SendMode::Queue))
+            .unwrap()
+            .1["mode"],
+        "queue"
+    );
+}

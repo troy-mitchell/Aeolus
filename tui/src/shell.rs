@@ -489,6 +489,11 @@ impl App {
                 crate::transcript::state(r)
             ));
         }
+        if mode != Some(SendMode::Queue)
+            && self.send_target().is_some_and(|r| r["inputClosed"] == true)
+        {
+            return Err("Input closed. Draft kept. Ctrl+E queues the next turn.".into());
+        }
         let mut recipient = self.recipient();
         if let Some(old) = &self.draft().recipient
             && old != &recipient
@@ -871,6 +876,12 @@ impl App {
                 };
                 if self.supports_send(mode) {
                     self.submit(Some(mode));
+                } else if mode == SendMode::Interrupt
+                    && self
+                        .running_draft()
+                        .is_some_and(|r| r["inputClosed"] == true)
+                {
+                    self.info = "Input closed. Draft kept. Ctrl+E queues the next turn.".into();
                 }
             }
             return false;
