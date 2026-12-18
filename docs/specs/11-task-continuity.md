@@ -129,6 +129,25 @@ references. Never invent a conclusion to fill a missing report.
    uncertain state and continue directly. Do not request a recap or invoke
    the console model to summarize.
 
+At meaningful milestones the architect is asked to include the decision,
+revision, checks, results, evidence and remaining risk in visible
+progress. The daemon reuses these observations as they arrive, even when
+the architect stops before a final answer. No extra model request runs.
+After ordinary selection, spare space can restore the latest unseen plan,
+finding, assignment, job result, review, report, workspace revision, gap,
+interruption, failed operation and uncertain effect. Remaining space can
+include up to seven preceding findings so that a new investigation does
+not hide recent checks. The extra allowance skips superseded assignments.
+A long preview keeps
+both ends and its original position. A report is a claim. A Git revision
+does not identify dirty files, nested worktrees or remote builds.
+
+Start with these records. Use `search_work` to locate relevant decisions or
+verification evidence and `read_work` for precise details. Check unresolved
+effects, critical interfaces and the actual checkout. Reuse checks only when
+their source, local edits, configuration and scope still match. If evidence
+is absent or inconsistent, investigate the specific gap.
+
 For example, a stage 4 packet could contain the following observations.
 
 ```text
@@ -189,3 +208,18 @@ and back off repeated failures. Revalidate cancellation, workspace ownership,
 pending effects and current eligibility before committing a transfer.
 After waiting, verify workspace changes before continuing. If another writer
 may still be acting, keep the run in recovery until that uncertainty clears.
+
+## Handoff measurements
+
+The daemon stores optional estimates on the attempt packet. Successful
+history replies append only a lookup type and an estimated token count to
+an attempt-local file. At settlement the daemon reads up to 64 KiB of
+samples. Missing, malformed or oversized samples do not affect delivery.
+Local subject removal includes this file. GET `/v1/metrics/handoff` returns
+the [recent measurements](../guide/cli.md) without exposing evidence text,
+query terms, native session identities or arbitrary usage fields.
+
+The SQLite layout and packet delivery fields are unchanged. A reader without
+these estimates can ignore them. Existing whole-record updates that retain
+the packet preserve its counters. A missing estimate after recovery on an
+older writer affects only diagnostics.

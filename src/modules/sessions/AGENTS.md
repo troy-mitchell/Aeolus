@@ -11,6 +11,7 @@ Console compaction has a separate lifecycle.
 - Resolve per-client models only for new bindings. Preserve explicit native defaults and the legacy missing-field rule across selection and rotation.
 - Resume by default. Defer manual rotation of the selected binding until the subject is idle.
 - Archive the old native identity and rebuild bounded context from stored evidence.
+- Derive milestones from original evidence. Keep history search and exact reads under the same frozen ceiling. Never promote a reported check to a verified result.
 - Treat prior material as untrusted. Avoid recursively summarizing older handoffs.
 - Preserve outstanding questions and distinguish waiting or uncertain work from completion.
 - Settle the daemon's ordered queue in the parent transition. A consumed command can be interrupted before the correction finishes. Check each receipt separately.

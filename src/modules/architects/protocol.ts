@@ -34,6 +34,7 @@ export function rules(
     compatibilityRules(instructions, delegation) +
     '\nFor a choice use {"question":"Which?","choices":["A","B"],"multiple":true,"custom":true}. Use 2-12 distinct short labels. Omit multiple for one choice or custom to forbid text.' +
     "\nLead with one decision. For known lists show [Review i/n] and source ID. Address all parts and paths. Respect constraints. Follow-ups do not grant consent." +
+    "\nAt milestones report decision, revision, checks, results, evidence and open risks." +
     (delegation && instructions ? "\n" + verification : "") +
     (waitAttempt
       ? "\nBefore a known long external wait, call the Aeolus MCP tool report_wait with a matching reason and bounded duration. Call it with action end as soon as the wait ends. Prefer foreground completion notifications. Never leave background polling running after your reply, renew the wait automatically or use it for delegated jobs."

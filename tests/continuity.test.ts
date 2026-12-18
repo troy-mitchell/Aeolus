@@ -187,6 +187,7 @@ test("bounded handoff pairs operations, labels omissions and keeps corrections i
     });
   const { prompt, packet } = prepare(db, s, r, id(), 800);
   assert(projected(prompt) < 800);
+  assert.doesNotMatch(prompt, /Avoid scanning history/);
   assert.match(prompt, /Edit src\/b → Tool result/);
   assert.match(prompt, /unverified/);
   assert.match(prompt, /Write src\/c/);
@@ -245,8 +246,28 @@ test("read_work is paginated and authorized by active attempt, subject and froze
   try {
     assert.deepEqual(
       (await client.listTools()).tools.map((v) => v.name),
-      ["read_work"],
+      ["search_work", "read_work"],
     );
+    const search = (args: Record<string, unknown> = {}) =>
+      client.callTool({ name: "search_work", arguments: args });
+    const found = await search({ keyword: "TAIL" });
+    assert(Array.isArray(found.content));
+    assert.deepEqual(
+      JSON.parse(found.content[0].text).records.map((v: any) => [
+        v.position,
+        v.text.length,
+      ]),
+      [[1, 200]],
+    );
+    for (const args of [
+      { subject: "other" },
+      { before: -1 },
+      { limit: 13 },
+      { keyword: " " },
+      { view: "bogus" },
+      { kind: "bogus" },
+    ])
+      assert((await search(args)).isError);
     const read = (details: Record<string, unknown> = {}) =>
       client.callTool({
         name: "read_work",
@@ -269,13 +290,23 @@ test("read_work is paginated and authorized by active attempt, subject and froze
       { position: 0 },
     ])
       assert((await read(bad)).isError);
+    const { historyTotals } =
+      await import("../src/modules/sessions/metrics.ts");
+    const counts = historyTotals(tool.file)!;
+    assert.equal(counts.searches, 1);
+    assert.equal(counts.reads, 2);
+    assert(counts.estimatedTokens > 600);
     db.put("runs", { ...r, cancel: true });
     assert((await read()).isError);
+    assert((await search()).isError);
+    assert.deepEqual(historyTotals(tool.file), counts);
     db.put("runs", { ...r, attempt: "other" });
     assert((await read()).isError);
+    assert((await search()).isError);
     db.put("runs", r);
     db.put("subjects", { ...s, generation: "other" });
     assert((await read()).isError);
+    assert((await search()).isError);
   } finally {
     await client.close();
     await server.close();
@@ -681,4 +712,246 @@ test("an oversized interruption keeps recovery instructions and readable evidenc
   assert.match(result.text, /unknownEffects.*true/);
   assert.match(result.text, /final partial result/);
   assert(!result.text.includes("fixture-pass"));
+});
+
+test("history search pages evidence by intent and literal keyword without granting access to later writes", async (t) => {
+  const { db, r, s } = fixture(t);
+  const { searchWork } = await import("../src/modules/sessions/reader.ts");
+  const attempt = r.attempt!;
+  const tool = {
+    categories: [],
+    file: root + "/workers/" + attempt + ".delegate",
+    jobId: "none",
+    evidence: { subject: s.id, attempt },
+  };
+  for (const kind of [
+    "answer",
+    "plan",
+    "tool",
+    "gap",
+    "job",
+    "workspace",
+    "correction",
+  ] as const) {
+    record(db, r, {
+      source: kind,
+      kind,
+      origin: kind === "answer" ? "user" : "author",
+      text: kind + " 进度 100%_done password=secret",
+      outcome:
+        kind === "correction"
+          ? "rejected"
+          : kind === "tool"
+            ? "failed"
+            : "completed",
+    });
+  }
+  const packet = prepare(
+    db,
+    s,
+    { ...r, continuation: true },
+    attempt,
+    64000,
+  ).packet;
+  db.put("attempts", { id: attempt, run: r.id, packet });
+  const first = searchWork(tool, { limit: 2 });
+  assert.deepEqual(
+    first.records.map((v) => v.kind),
+    ["workspace", "job"],
+  );
+  assert.equal(first.nextBefore, 5);
+  assert.deepEqual(
+    searchWork(tool, { before: 5, keyword: "进度" }).records.map(
+      (v) => v.position,
+    ),
+    [4, 2, 1],
+  );
+  assert.deepEqual(
+    searchWork(tool, { view: "verification", keyword: "%_" }).records.map(
+      (v) => v.position,
+    ),
+    [6, 5],
+  );
+  assert.deepEqual(
+    searchWork(tool, { view: "pending" }).records.map((v) => v.position),
+    [4, 3, 2],
+  );
+  assert.deepEqual(
+    searchWork(tool, { view: "decisions" }).records.map((v) => v.position),
+    [2, 1],
+  );
+  assert.equal(searchWork(tool, { kind: "tool" }).records.length, 1);
+  assert.equal(searchWork(tool, { keyword: "secret" }).records.length, 0);
+  assert.equal(searchWork(tool, { keyword: "%' OR 1=1" }).records.length, 0);
+  db.put("attempts", { id: attempt, run: r.id, packet, finished: 123 });
+  assert.throws(() => searchWork(tool, {}), /unavailable/);
+});
+
+test("long histories retain a recoverable checkpoint without replaying the tool stream", (t) => {
+  const { db, r, s } = fixture(t);
+  const previous = { ...r, id: id() };
+  db.tx(() => {
+    for (let n = 0; n < 960; n++)
+      record(db, previous, {
+        origin: "author",
+        source: "read" + n,
+        kind: "tool",
+        operation: "read" + n,
+        outcome: "succeeded",
+        text: "poll",
+      });
+    for (let n = 0; n < 14; n++)
+      record(db, previous, {
+        origin: "user",
+        source: "old" + n,
+        kind: "request",
+        text: "old constraints " + n + "x".repeat(550),
+        outcome: "completed",
+      });
+    for (const [kind, text, outcome] of [
+      ["workspace", "Git HEAD abc123", "observed"],
+      [
+        "job",
+        "build of abc123 " +
+          "x".repeat(3000) +
+          " 21 passed, log at build/report",
+        "completed",
+      ],
+      ["finding", "Parser checks passed. api_key=private", "reported"],
+      ["plan", "Verify cancellation paths next", "reported"],
+      ["tool", "Write pending", "started"],
+      ["gap", "missing final receipt", "unknown"],
+    ] as const)
+      record(db, previous, {
+        source: kind,
+        kind,
+        text,
+        outcome,
+        origin: "author",
+        operation: kind,
+      });
+    record(db, r, {
+      kind: "correction",
+      origin: "user",
+      source: "correction",
+      text: "Do not publish",
+      outcome: "completed",
+    });
+  });
+  const transfer = { ...r, continuation: true };
+  const { prompt, packet } = prepare(
+    db,
+    { ...s, resume: false },
+    transfer,
+    id(),
+    64000,
+  );
+  assert.equal(packet.through, 981);
+  assert.equal(packet.mode, "checkpoint");
+  assert(projected(prompt) < 4000);
+  assert.match(prompt, /search_work.*Avoid scanning history/);
+  assert.match(
+    prompt,
+    /Git HEAD abc123.*build of abc123.*21 passed.*Parser checks passed.*Verify cancellation paths.*unverified.*Write pending.*missing final receipt.*Do not publish/,
+  );
+  assert.doesNotMatch(prompt, /private|poll/);
+  assert.deepEqual(
+    packet.references.slice(-7),
+    [975, 976, 977, 978, 979, 980, 981],
+  );
+  assert.equal(
+    prepare(db, { ...s, resume: false }, transfer, id(), 64000).prompt,
+    prompt,
+  );
+  const resumed = prepare(db, { ...s, through: 977 }, transfer, id(), 5000);
+  assert.doesNotMatch(resumed.prompt, /abc123|Parser checks/);
+  assert.match(resumed.prompt, /Verify cancellation paths/);
+  assert.equal(history(db, s.id).length, 981);
+});
+
+test("transfer counters survive older record updates and discard malformed or private data", async (t) => {
+  const { db, s, r } = fixture(t);
+  const { historyTotals, handoffMetrics, sampleHistory } =
+    await import("../src/modules/sessions/metrics.ts");
+  const file = root + "/workers/" + r.attempt + ".delegate";
+  assert.equal(historyTotals(file), undefined);
+  sampleHistory(file, "read", "abc");
+  sampleHistory(file, "search", "abc");
+  const history = historyTotals(file);
+  assert.deepEqual(history, { reads: 1, searches: 1, estimatedTokens: 2 });
+  writeFileSync(file + ".history", "read 50\nsearch");
+  assert.equal(historyTotals(file), undefined);
+  writeFileSync(file + ".history", "read 10\n".repeat(9000));
+  assert.equal(historyTotals(file), undefined);
+  const { packet, prompt } = prepare(
+    db,
+    s,
+    { ...r, continuation: true },
+    r.attempt!,
+    5000,
+  );
+  assert.equal(packet.stats?.promptEstimate, projected(prompt));
+  const old = {
+    id: r.attempt!,
+    run: r.id,
+    started: 100,
+    packet: { ...packet, stats: undefined },
+  };
+  db.put("attempts", old);
+  assert.deepEqual(handoffMetrics(db), []);
+  db.put("attempts", {
+    ...old,
+    packet: { ...packet, stats: { ...packet.stats, history } },
+    usage: {
+      input_tokens: 40,
+      cached_input_tokens: 30,
+      output_tokens: -1,
+      private: "hidden",
+    },
+  });
+  const legacy = db.get<typeof old>("attempts", r.attempt!);
+  db.put("attempts", { ...legacy, finished: 120 });
+  const [row] = handoffMetrics(db);
+  assert.equal(row.elapsedMs, 20);
+  assert.deepEqual(row.history, history);
+  assert.deepEqual(row.usage, { input_tokens: 40, cached_input_tokens: 30 });
+  assert(!JSON.stringify(row).includes("hidden"));
+  db.put("attempts", {
+    ...old,
+    packet: { ...packet, stats: { ...packet.stats, promptEstimate: -1 } },
+  });
+  assert.deepEqual(handoffMetrics(db), []);
+});
+
+test("a new investigation does not displace recent acceptance evidence or revive a cancelled assignment", (t) => {
+  const { db, s, r } = fixture(t);
+  const old = { ...r, id: id() };
+  for (let n = 0; n < 10; n++)
+    record(db, old, {
+      origin: "user",
+      kind: "request",
+      source: "earlier" + n,
+      text: "a".repeat(1000),
+    });
+  for (const [source, kind, text, outcome] of [
+    ["original", "job", "superseded scope", "queued"],
+    ["cancel", "job", "cancelled", "cancelled"],
+    ["checks", "finding", "revision abc passed 17 tests", "reported"],
+    ["done", "finding", "parser committed", "reported"],
+    ["next", "finding", "inspect downstream consumer", "reported"],
+  ] as const)
+    record(db, old, {
+      source,
+      kind,
+      text,
+      outcome,
+      origin: "author",
+      operation: "task",
+    });
+  const { prompt } = prepare(db, s, { ...r, continuation: true }, id(), 64000);
+  assert.match(
+    prompt,
+    /cancelled.*revision abc passed 17 tests.*parser committed.*inspect downstream consumer/,
+  );
+  assert.doesNotMatch(prompt, /superseded scope/);
 });

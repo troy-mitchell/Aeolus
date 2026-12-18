@@ -1,3 +1,4 @@
+import { handoffMetrics } from "../modules/sessions/metrics.ts";
 import { identity } from "../core/config.ts";
 import { versionInfo } from "../core/version.ts";
 import { createServer } from "node:http";
@@ -57,6 +58,7 @@ export function api(d: Dispatcher) {
               : undefined,
           });
         }
+        if (url === "/v1/metrics/handoff") return json(handoffMetrics(db));
         if (url === "/v1/snapshot")
           return json({
             ...db.snapshot(

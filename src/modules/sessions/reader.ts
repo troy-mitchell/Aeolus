@@ -3,30 +3,47 @@ import { dirname, join } from "node:path";
 import type { DelegationTool } from "../../contracts/architect.ts";
 import type { Work } from "../../contracts/work.ts";
 
-// The client supplies only a position and offset. Scope comes from the daemon,
-// and is checked again in one read snapshot, including the attempt lifetime.
-export function evidence(
+// Keep authorization and the data query in the same read-only snapshot.
+function scoped<T>(
   tool: DelegationTool,
-  position: number,
-  offset: number,
+  read: (db: DatabaseSync, subject: string, through: number) => T,
 ) {
   const { subject, attempt } = tool.evidence!;
   const db = new DatabaseSync(join(dirname(tool.file), "..", "state.sqlite"), {
     readOnly: true,
   });
   try {
+    db.exec("BEGIN");
     const row = db
       .prepare(
-        `SELECT w.body FROM attempts a
+        `SELECT json_extract(a.body,'$.packet.through') AS ceiling FROM attempts a
       JOIN runs r ON r.id=json_extract(a.body,'$.run')
       JOIN subjects s ON s.id=json_extract(r.body,'$.subject')
-      JOIN work w ON w.subject=s.id
-      WHERE s.id=? AND a.id=? AND w.position=? AND w.position<=json_extract(a.body,'$.packet.through')
+      WHERE s.id=? AND a.id=?
       AND json_extract(a.body,'$.packet.generation')=json_extract(s.body,'$.generation')
       AND json_extract(r.body,'$.status')='running' AND json_extract(r.body,'$.attempt')=a.id
       AND json_extract(r.body,'$.cancel') IS NOT 1 AND json_extract(a.body,'$.finished') IS NULL`,
       )
-      .get(subject, attempt, position);
+      .get(subject, attempt);
+    if (typeof row?.ceiling !== "number" || !Number.isSafeInteger(row.ceiling))
+      throw Error("Evidence unavailable");
+    return read(db, subject, row.ceiling);
+  } finally {
+    db.close();
+  }
+}
+
+export function evidence(
+  tool: DelegationTool,
+  position: number,
+  offset: number,
+) {
+  return scoped(tool, (db, subject, through) => {
+    const row = db
+      .prepare(
+        "SELECT body FROM work WHERE subject=? AND position=? AND position<=?",
+      )
+      .get(subject, position, through);
     if (!row) throw Error("Evidence unavailable");
     const entry: Work = JSON.parse(String(row.body));
     const { origin, kind, outcome, operation, text } = entry;
@@ -42,7 +59,62 @@ export function evidence(
       next:
         offset + page.length < text.length ? offset + page.length : undefined,
     };
-  } finally {
-    db.close();
-  }
+  });
+}
+
+const views = {
+  decisions: "kind IN ('request','answer','correction','question','plan')",
+  pending:
+    "kind IN ('question','interruption','gap','plan') OR (kind <> 'tool' AND outcome='started') OR outcome IN ('pending','failed','unknown','unverified','uncertain')",
+  verification: "kind IN ('job','report','workspace','review','finding')",
+  progress: "kind <> 'tool'",
+  all: "1",
+};
+export const workViews = [
+  "progress",
+  "decisions",
+  "pending",
+  "verification",
+  "all",
+] as const;
+
+type Query = {
+  view?: (typeof workViews)[number];
+  kind?: string;
+  keyword?: string;
+  before?: number;
+  limit?: number;
+};
+export function searchWork(tool: DelegationTool, query: Query) {
+  return scoped(tool, (db, subject, through) => {
+    const limit = query.limit ?? 8;
+    const view = query.view ?? (query.kind ? "all" : "progress");
+    // Literal matches only. Return short previews and stable positions, never
+    // an entire tool transcript. Pending and verification are leads, not proofs.
+    const rows = db
+      .prepare(
+        `WITH items AS (
+ SELECT position,json_extract(body,'$.kind') AS kind,json_extract(body,'$.outcome') AS outcome,
+ json_extract(body,'$.origin') AS origin,json_extract(body,'$.text') AS detail
+ FROM work WHERE subject=? AND position<=? AND position<?)
+ SELECT position,kind,outcome,origin,substr(detail,1,200) AS text,length(detail)>200 AS truncated
+ FROM items WHERE (${views[view]}) AND (outcome IS NULL OR outcome <> 'rejected')
+ AND (? IS NULL OR kind=?) AND instr(lower(detail),lower(?))>0
+ ORDER BY position DESC LIMIT ?`,
+      )
+      .all(
+        subject,
+        through,
+        query.before ?? Number.MAX_SAFE_INTEGER,
+        query.kind ?? null,
+        query.kind ?? null,
+        query.keyword ?? "",
+        limit + 1,
+      );
+    const records = rows.slice(0, limit);
+    return {
+      records,
+      nextBefore: rows.length > limit ? records.at(-1)?.position : undefined,
+    };
+  });
 }

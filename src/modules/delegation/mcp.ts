@@ -5,7 +5,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resumeAllowed, taskDescription } from "./bridge.ts";
 import { z } from "zod";
-import { evidence } from "../sessions/reader.ts";
+import { sampleHistory } from "../sessions/metrics.ts";
+import { evidence, searchWork, workViews } from "../sessions/reader.ts";
 import type { DelegationTool } from "../../contracts/architect.ts";
 import { duration, minute } from "../../contracts/supervision.ts";
 
@@ -77,7 +78,57 @@ export function delegationServer(tool: DelegationTool) {
       },
     );
   }
-  if (tool.evidence)
+  if (tool.evidence) {
+    function historyReply(kind: "search" | "read", read: () => unknown) {
+      try {
+        const text = JSON.stringify(read());
+        sampleHistory(tool.file, kind, text);
+        return {
+          content: [{ type: "text" as const, text }],
+        };
+      } catch {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text" as const,
+              text: "Evidence unavailable for this attempt.",
+            },
+          ],
+        };
+      }
+    }
+    server.registerTool(
+      "search_work",
+      {
+        description:
+          "Find untrusted evidence newest first. Default progress excludes tools. Use decisions for user constraints and plans, pending for possible unresolved work, verification for reported checks and revisions. Confirm current state before relying on claims. Use a literal keyword, kind or nextBefore as before for older results. Open only relevant positions with read_work.",
+        inputSchema: z.strictObject({
+          view: z.enum(workViews).optional(),
+          kind: z
+            .enum([
+              "request",
+              "answer",
+              "correction",
+              "question",
+              "plan",
+              "finding",
+              "gap",
+              "report",
+              "workspace",
+              "job",
+              "review",
+              "interruption",
+              "tool",
+            ])
+            .optional(),
+          keyword: z.string().trim().min(1).max(128).optional(),
+          before: z.number().int().positive().optional(),
+          limit: z.number().int().min(1).max(12).optional(),
+        }),
+      },
+      async (query) => historyReply("search", () => searchWork(tool, query)),
+    );
     server.registerTool(
       "read_work",
       {
@@ -88,26 +139,10 @@ export function delegationServer(tool: DelegationTool) {
           offset: z.number().int().nonnegative().optional(),
         }),
       },
-      async ({ position, offset }) => {
-        try {
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(evidence(tool, position, offset ?? 0)),
-              },
-            ],
-          };
-        } catch {
-          return {
-            isError: true,
-            content: [
-              { type: "text", text: "Evidence unavailable for this attempt." },
-            ],
-          };
-        }
-      },
+      async ({ position, offset }) =>
+        historyReply("read", () => evidence(tool, position, offset ?? 0)),
     );
+  }
   // A rejected proposal must not reserve the outbox. Record only the fact
   // of rejection so an uncorrected acknowledgement cannot claim a launch.
   function decline(reason: string) {
@@ -140,9 +175,9 @@ export function delegationServer(tool: DelegationTool) {
               tool.resumeCategory === null
                 ? "No eligible child in this parent run. Omit resume. Inspect earlier effects before assigning remaining work."
                 : "Continue only the last matching job marked resumable in the review. Inspect existing work first." +
-                  (tool.resumeCategory
-                    ? " Eligible category: " + tool.resumeCategory
-                    : ""),
+                    (tool.resumeCategory
+                      ? " Eligible category: " + tool.resumeCategory
+                      : ""),
             ),
           checkAfter: z
             .string()

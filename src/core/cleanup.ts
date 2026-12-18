@@ -81,6 +81,7 @@ function files({ subject, runs, attempts }: Cleanup, remove: boolean) {
         "cancel",
         "closed",
         "delegate",
+        "delegate.history",
         "delegate.wait",
         "delegate.wait-end",
         "done",

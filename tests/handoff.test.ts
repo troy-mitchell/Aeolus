@@ -48,6 +48,13 @@ test("confirmed exhaustion keeps the subject and run, then resumes the new archi
     snapshot.entries.filter((e: any) => e.role === "Architect handoff").length,
     1,
   );
+  const metrics = await api("metrics/handoff");
+  const row = metrics.find((v: any) => v.attempt === snapshot.runs[1].attempt);
+  assert.equal(row.from, "claude");
+  assert.equal(row.to, "codex");
+  assert.equal(row.status, "confirmed");
+  assert(row.promptEstimate > 0 && row.elapsedMs >= 0);
+  assert(!JSON.stringify(metrics).includes("prior instruction"));
   const prompt = readFileSync(cwd + "/codex-inputs", "utf8");
   assert.match(prompt, /prior instruction/);
   assert.match(prompt, /limited/);
@@ -59,6 +66,7 @@ test("confirmed exhaustion keeps the subject and run, then resumes the new archi
   next.architect.efforts.codex = "medium";
   writeFileSync(config, JSON.stringify(next));
   await restart();
+  assert.deepEqual(await api("metrics/handoff"), metrics);
   assert.deepEqual(await api(path, body), run);
   await done((await api(path, { text: "continue" })).runId);
   assert.match(readFileSync(cwd + "/codex-calls", "utf8"), /thread\/resume/);

@@ -8,6 +8,7 @@ import {
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
+import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
@@ -1008,6 +1009,8 @@ export class Dispatcher {
       a.finished = Date.now();
       r.activityAt = a.finished;
       a.usage = out.usage;
+      if (a.packet?.stats)
+        a.packet.stats.history = historyTotals(path + ".delegate");
       a.commandIds = out.commandIds;
       const confirmed = received && !out.unconfirmed && !unresolved;
       if (a.packet) {

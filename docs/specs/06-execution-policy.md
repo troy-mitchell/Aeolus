@@ -221,7 +221,10 @@ reviewed them. See the [four-stage example](11-task-continuity.md#four-stages-of
 
 History is built locally. The daemon pairs tool starts with their results,
 collapses repeated reads and reserves room for confirmed user instructions.
-It allows about 2,000 estimated tokens for optional evidence. It labels
+It allows about 2,000 estimated tokens for optional evidence. When the
+input budget permits, it reserves up to 1,200 additional estimated tokens
+for [recent milestones](11-task-continuity.md#assemble-the-next-request-locally).
+It labels
 omissions, preserves record positions and checks the entire outgoing input.
 When a review would exceed the optional evidence allowance or crowd out
 required instructions, the reviewer gets positions for the assignment and
@@ -241,3 +244,14 @@ character offset. Each response contains at most 2,048 UTF-16 code units
 of excerpt text. Aeolus checks the subject, live attempt, native generation
 and frozen upper bound on each read. This tool grants no executor access.
 It cannot recover omitted private reasoning or unobserved effects.
+
+The same authorization applies to `search_work`. It lists up to 12 records
+(default 8) newest first, with a 200-character preview, position and outcome.
+Pass `nextBefore` as `before` for older matches. A literal `keyword` matches
+the stored excerpt with ASCII case folding. Use `kind` to request a record
+type. The default `progress` view skips tools unless a kind is requested
+without a view. The `all` view includes tools. Search excludes rejected
+records. The `decisions`, `pending` and `verification` views locate user
+constraints and plans, possible unfinished work and reports respectively.
+A later record can supersede any match. Check the original and current
+workspace before treating a claim as a decision or a passing test.
