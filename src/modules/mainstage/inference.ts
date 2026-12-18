@@ -197,7 +197,7 @@ export async function infer(
   adoption = false,
   profile?: ConsoleProfile,
   signal?: AbortSignal,
-  repair = false,
+  repair: boolean | string = false,
   readReport?: (
     subject: string,
     earlier: number,
@@ -207,9 +207,13 @@ export async function infer(
 ): Promise<Proposal> {
   const input = {
     system:
-      (repair
-        ? "Correct the invalid directory proposal once. Use the current exchangeId and the offered replyTo. Only dispatch if the user answers the directory question. Otherwise ask for clarification.\n"
-        : "") + system(exchangeId, adoption),
+      (typeof repair === "string"
+        ? "The workspace check failed. Paths occur inside an earlier quoted report. Reconsider only whether this is a continuation of subjectId=" +
+          repair +
+          ". If so omit cwd and use that same subjectId. Otherwise clarify. Do not supply replyTo or change workspaces.\n"
+        : repair
+          ? "Correct the invalid directory proposal once. Use the current exchangeId and the offered replyTo. Only dispatch if the user answers the directory question. Otherwise ask for clarification.\n"
+          : "") + system(exchangeId, adoption),
     text,
     history,
   };

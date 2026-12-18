@@ -375,7 +375,7 @@ export class MainStage {
     );
     this.lifetime.signal.throwIfAborted();
     router.checkCandidates();
-    const route = (repair = false) =>
+    const route = (repair: boolean | string = false) =>
       infer(
         this.models,
         fast,
@@ -389,7 +389,38 @@ export class MainStage {
         !repair && router.canRead ? router.readReport.bind(router) : undefined,
       );
     try {
-      return router.resolve(await route());
+      const first = await route();
+      const plan = router.resolve(first);
+      const target = router.quotedContinuation(first, plan);
+      if (!target) return plan;
+      this.lifetime.signal.throwIfAborted();
+      router.checkCandidates();
+      try {
+        const fixed = await route(target);
+        if (
+          fixed.name === "dispatch_to_subject" &&
+          fixed.exchangeId === x.id &&
+          fixed.subjectId === target &&
+          !fixed.cwd &&
+          !fixed.newTopic &&
+          !fixed.replyTo &&
+          !fixed.includePriorAnswer &&
+          !fixed.directoryAnswer
+        ) {
+          // Recompute evidence from the verified quote. A second proposal
+          // cannot introduce extra references or change the source text.
+          const corrected = router.resolve({
+            name: "dispatch_to_subject",
+            exchangeId: x.id,
+            subjectId: target,
+          });
+          if (corrected.kind === "dispatch") return corrected;
+        }
+      } catch (error) {
+        if (this.lifetime.signal.aborted) throw error;
+        // The original clarification remains safe on a provider failure.
+      }
+      return plan;
     } catch (error) {
       if (!(error instanceof InvalidDispatch)) throw error;
       const source = router.correctionSource();

@@ -632,6 +632,34 @@ export class Router {
   resolve(proposal: Proposal): Plan {
     return this.bind(this.route(proposal));
   }
+  // A misplaced cwd or invalid reference can block an otherwise verifiable
+  // excerpt. Only retry the interpretation, never relax workspace checks.
+  quotedContinuation(proposal: Proposal, plan: Plan) {
+    if (
+      proposal.name !== "dispatch_to_subject" ||
+      plan.clarify !== "project" ||
+      !plan.subject ||
+      proposal.subjectId !== plan.subject ||
+      !this.canRead ||
+      proposal.replyTo ||
+      proposal.newTopic ||
+      proposal.includePriorAnswer ||
+      proposal.directoryAnswer ||
+      this.scoped.length ||
+      this.correctionSource() ||
+      !this.x.text.includes("\n") ||
+      pathEvidence(this.x.text) ||
+      (!proposal.cwd && !proposal.pathReferences?.length)
+    )
+      return;
+    const original = this.x.text;
+    const remainder = withoutQuotedPaths(
+      original,
+      original,
+      precedingReply(this.db, plan.subject, this.x.id).text,
+    );
+    if (pathEvidence(remainder)) return plan.subject;
+  }
   correctionSource() {
     const source = this.directorySource();
     if (!source || this.adoption || this.selecting) return;

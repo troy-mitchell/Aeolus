@@ -134,7 +134,10 @@ A new path in that suffix still requires validation. Neither a
 single repeated path nor a reply arriving during inference is sufficient.
 This fallback cannot change recipients, override a named workspace or
 release earlier work. The comparison adds no model call or report text
-to the model input.
+to the model input. If invalid path metadata blocks an independently
+verified excerpt, Pi can correct the interpretation once. Only a continuation
+in the same subject is eligible. The daemon checks the quote again without
+model-supplied references and keeps the initial clarification on failure.
 
 [Local retrieval](13-subject-retrieval.md) ranks topics from all visible
 subjects before limiting suggestions. A named directory narrows the search

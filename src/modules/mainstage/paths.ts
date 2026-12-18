@@ -185,7 +185,7 @@ export function withoutQuotedPaths(
       if (earlier[j - 1] !== rows[i - 1] || !end || !rows[i].startsWith(end))
         continue;
       const tail = rows[i].slice(end.length);
-      if (!/^\s/u.test(tail) && !/[.!?。！？]$/u.test(end)) continue;
+      if (!/^\s/u.test(tail) && !/[!?。！？]$/u.test(end)) continue;
       if (!pathEvidence(tail) || !/^[\s\p{P}]*[\p{L}\p{N}]/u.test(tail))
         continue;
       rest[i - 1] = "";
