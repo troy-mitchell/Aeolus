@@ -91,3 +91,28 @@ test("independent counts, elapsed time and usage retain presentation semantics",
   assert.equal(web.remaining({ ...amount, type: "balance" }), 0.001);
   assert.equal(web.remaining({}), undefined);
 });
+test("a creation receipt waits for the post-command snapshot even during a background read", async () => {
+  const old = Promise.withResolvers<string>(),
+    fresh = Promise.withResolvers<string>();
+  let reads = 0,
+    opened = false;
+  const update = web.coalesce(async () =>
+    ++reads === 1 ? old.promise : fresh.promise,
+  );
+  const background = update();
+  const afterCreate = update();
+  const socket = update();
+  assert.equal(reads, 1);
+  assert.equal(afterCreate, socket);
+  const opening = afterCreate.then((name: string) => {
+    assert.equal(name, "project");
+    opened = true;
+  });
+  old.resolve("console");
+  await background;
+  assert.equal(reads, 2);
+  assert.equal(opened, false);
+  fresh.resolve("project");
+  await opening;
+  assert.ok(opened);
+});

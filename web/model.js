@@ -10,12 +10,30 @@ export function merge(previous, response) {
   return { revision: response.revision, state };
 }
 
+// An update requested during a read must wait for a later read. In particular,
+// a POST receipt can arrive while a pre-command snapshot is in flight.
+export function coalesce(read) {
+  let current, next;
+  function update() {
+    if (current) {
+      next ??= current.then(() => {
+        next = undefined;
+        return update();
+      });
+      return next;
+    }
+    current = read().finally(() => {
+      current = undefined;
+    });
+    return current;
+  }
+  return update;
+}
+
 export function connection(token, render, offline, logout) {
   let snapshot,
     socket,
     retry,
-    busy = false,
-    again = false,
     closed = false,
     delay = 500,
     watch;
@@ -47,13 +65,8 @@ export function connection(token, render, offline, logout) {
     }
     return res.json();
   }
-  async function update() {
+  const update = coalesce(async () => {
     if (closed) return;
-    if (busy) {
-      again = true;
-      return;
-    }
-    busy = true;
     try {
       const response = await api(
         "snapshot" + (snapshot ? "?since=" + snapshot.revision : ""),
@@ -67,14 +80,8 @@ export function connection(token, render, offline, logout) {
         clearTimeout(retry);
         retry = setTimeout(update, 2000);
       }
-    } finally {
-      busy = false;
-      if (again) {
-        again = false;
-        void update();
-      }
     }
-  }
+  });
   function connect() {
     if (closed) return;
     socket = new WebSocket("ws://" + location.host + "/events");
@@ -85,11 +92,14 @@ export function connection(token, render, offline, logout) {
     };
     arm();
     current.onopen = () => current.send(token);
+    let initial = true;
     current.onmessage = (e) => {
       arm();
       delay = 500;
-      if (Number(e.data) !== snapshot?.state.throughSeq) void update();
+      if (initial || Number(e.data) !== snapshot?.state.throughSeq)
+        void update();
       else if (snapshot) render(snapshot.state);
+      initial = false;
     };
     current.onclose = () => {
       clearTimeout(watch);
