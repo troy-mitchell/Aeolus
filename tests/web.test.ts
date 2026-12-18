@@ -80,6 +80,26 @@ test(
       assert.equal((await get(file)).status, 200, file);
     assert.equal((await get("/web.token")).status, 404);
     assert.equal((await get("/v1/runs/private")).status, 404);
+    const denied = await fetch(origin + "/v1/mainstage/send", {
+      method: "POST",
+      headers: {
+        authorization: headers.authorization,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+    assert.equal(denied.status, 403);
+    for (const invalid of ["wrong", "0".repeat(64)]) {
+      const rejected = new WebSocket("ws://" + listen + "/events", { origin });
+      await once(rejected, "open");
+      let received = false;
+      rejected.on("message", () => {
+        received = true;
+      });
+      rejected.send(invalid);
+      await once(rejected, "close");
+      assert.equal(received, false);
+    }
     const initial = (await (await get("/v1/snapshot")).json()) as any;
     assert.equal(initial.state.language, "zh-CN");
     const sock = new WebSocket("ws://" + listen + "/events", { origin });

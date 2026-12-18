@@ -448,5 +448,6 @@
   "Hard limit": "硬性限制",
   "continuable": "可续接",
   "question": "问题",
-  "confirmation": "确认"
+  "confirmation": "确认",
+  "Confirming marks the run failed and releases the workspace.": "确认会将任务标为失败并释放工作区。"
 }

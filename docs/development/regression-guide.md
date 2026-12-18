@@ -166,3 +166,9 @@ A project receipt can race an older snapshot. The receipt and any concurrent
 socket events must wait for the next read before navigation. The browser
 model suite holds both reads behind explicit barriers and verifies that
 the old console state cannot satisfy a creation request.
+
+When a question is answered while a draft is open, the old draft must
+stay local. The browser test also submits a distinct project through the
+Unix socket after restart and checks that its appearance leaves the draft
+intact. An uncertain child needs resolution even while its parent remains
+delegated. It must not inflate the running count.

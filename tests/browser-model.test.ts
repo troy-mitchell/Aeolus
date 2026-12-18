@@ -72,7 +72,7 @@ test("independent counts, elapsed time and usage retain presentation semantics",
     runs: [
       { status: "running" },
       { status: "running", parent: "r" },
-      { status: "waiting" },
+      { status: "waiting", subject: "another" },
     ],
     inbox: [{ needs: true }, { needs: true, muted: true }, { needs: false }],
   };
@@ -115,4 +115,17 @@ test("a creation receipt waits for the post-command snapshot even during a backg
   fresh.resolve("project");
   await opening;
   assert.ok(opened);
+});
+test("an unresolved child keeps its decision visible without counting the parent as running", () => {
+  const state = {
+    runs: [
+      { subject: "p", id: "r", status: "delegated" },
+      { subject: "p", id: "j", parent: "r", status: "uncertain" },
+    ],
+    inbox: [{ needs: true, subject: "p" }],
+  };
+  assert.deepEqual(
+    web.attention(state).map((g: unknown[]) => g.length),
+    [1, 0, 0],
+  );
 });

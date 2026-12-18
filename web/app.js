@@ -409,7 +409,7 @@ function item(e) {
         : "";
   const head = row(
     el("b", "", who),
-    small(date(e.at)),
+    small(date(e.at, true)),
     small(receipt),
     btn(tr("Copy"), () => copy(e.text), "copy", "round copy"),
   );
@@ -504,7 +504,7 @@ function feed(force) {
     const child = state.runs.find(
       (c) => c.id === r.child && c.parent === r.id && c.subject === r.subject,
     );
-    if (child && r.status === "delegated")
+    if (child && (r.status === "delegated" || child.status === "uncertain"))
       nodes.push(activity(child, context()));
   }
   for (let i = 0; i < nodes.length; i++)
@@ -659,6 +659,10 @@ async function send(mode) {
     return;
   }
   const run = active(state, id);
+  if (!mode && run?.status === "uncertain") {
+    flash(tr("Needs review"));
+    return;
+  }
   const question = state.inbox.find(
     (i) => i.subject === id && i.questionId && !i.muted,
   );

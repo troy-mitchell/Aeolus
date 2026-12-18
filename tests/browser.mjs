@@ -63,12 +63,24 @@ try {
     await page.getByLabel("First message").fill("select");
     await click("Create and send");
     await page.waitForSelector(".message .primary");
+    // Keep a draft bound to the question another client may resolve.
+    await page.fill(".composer textarea", "answer draft");
     await click("Answer");
     await page.getByText("Library", { exact: true }).last().click();
     await page.getByText("Terminal", { exact: true }).last().click();
     await page.locator("dialog .primary").click();
     await page.waitForSelector("dialog", { state: "detached" });
     await f.until((s) => s.runs.at(-1)?.status === "completed");
+    await page.waitForSelector(".message .primary", { state: "detached" });
+    await page.locator(".composer .primary").click();
+    await page
+      .getByText("Pending question changed. Clear the draft and try again.", {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(await page.inputValue(".composer textarea"), "answer draft");
+    await page.fill(".composer textarea", "");
+
     await page.fill(
       ".composer textarea",
       '**Review**\n\n<img src="x" onerror="throw 1">\n\n|A|B|\n|---|---|\n|1|2|',
@@ -84,6 +96,22 @@ try {
     await f.restart();
     await page.waitForFunction(() => !document.querySelector("header .error"));
     assert.equal(await page.inputValue(".composer textarea"), "local draft");
+    const other = await f.api("projects/create", {
+      cwd: f.cwd,
+      title: "Peer " + width,
+      text: "check",
+    });
+    await page.waitForFunction(
+      (name) =>
+        document.querySelector("aside .projects").textContent.includes(name),
+      "Peer " + width,
+    );
+    assert.equal(await page.inputValue(".composer textarea"), "local draft");
+    await f.until((s) =>
+      s.runs.some(
+        (r) => r.subject === other.subjectId && r.status === "completed",
+      ),
+    );
     await click("Inbox");
     await check("inbox");
     await click("Usage");

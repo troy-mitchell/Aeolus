@@ -140,14 +140,27 @@ export function active(state, id) {
       ].includes(r.status),
   );
 }
+export function working(state) {
+  const blocked = new Set(
+    state.runs
+      .filter((r) =>
+        ["waiting", "uncertain", "waiting_quota"].includes(r.status),
+      )
+      .map((r) => r.subject),
+  );
+  return state.runs.filter(
+    (r) =>
+      !r.parent &&
+      ["running", "delegated"].includes(r.status) &&
+      !blocked.has(r.subject),
+  );
+}
 export function attention(state) {
   const items = state.inbox.filter((i) => !i.muted);
   return [
     items.filter((i) => i.needs),
     items.filter((i) => !i.needs),
-    state.runs.filter(
-      (r) => !r.parent && ["running", "delegated"].includes(r.status),
-    ),
+    working(state),
   ];
 }
 export function modes(state, run) {

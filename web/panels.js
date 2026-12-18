@@ -223,7 +223,9 @@ export function decision(item, ctx) {
         return;
       }
       answer(
-        selected.length ? { choices: selected } : { text: custom.value, mode },
+        selected.length
+          ? { choices: selected, mode }
+          : { text: custom.value, mode },
       );
     }
     if (item.replyOptions)
@@ -339,6 +341,24 @@ export function activity(run, ctx) {
   }
   const section = el("article", "job", head);
   if (a.current) section.append(row(a.current.tool, small(a.current.label)));
+  if (run.status === "running" && !a.current && a.requestStartedAt) {
+    const elapsed = small(duration(Date.now() - a.requestStartedAt));
+    elapsed.dataset.since = a.requestStartedAt;
+    section.append(row(tr("Waiting for model"), elapsed));
+  }
+  if (a.completed || a.failed)
+    section.append(
+      row(
+        tr("Tool calls"),
+        small(
+          number(a.completed + a.failed) +
+            " · " +
+            tr("Failed") +
+            " " +
+            number(a.failed),
+        ),
+      ),
+    );
   if (a.lastProgressAt)
     section.append(
       row(tr("Last progress"), small(date(a.lastProgressAt, true))),
@@ -409,7 +429,7 @@ export function activity(run, ctx) {
       d.append(small(tr("Activity details unavailable")));
     }
   }
-  if (!run.parent && run.status === "uncertain")
+  if (run.status === "uncertain")
     section.append(
       btn(tr("Review interrupted run"), () => {
         if (
@@ -417,9 +437,7 @@ export function activity(run, ctx) {
             [
               run.result,
               tr("Confirm only after all related processes have stopped."),
-              tr(
-                "Y marks this run failed and releases the workspace. Esc cancels.",
-              ),
+              tr("Confirming marks the run failed and releases the workspace."),
             ].join("\n"),
           )
         )
@@ -454,7 +472,10 @@ export function activity(run, ctx) {
 export function usage(ctx, quota, pending, refresh) {
   const panels = [];
   function card(title, target, q) {
-    const busy = pending === "all" || pending === target;
+    const busy =
+      pending === "all" ||
+      pending === target ||
+      (pending === "poll=1" && target.startsWith("architect="));
     const b = btn(
       busy
         ? tr("Refreshing")
@@ -582,6 +603,10 @@ export function usage(ctx, quota, pending, refresh) {
         );
       if (item.used != null || item.spent != null)
         node.append(row(tr("used"), number(item.used ?? item.spent)));
+      if (item.emergencyRemaining > 0)
+        node.append(
+          row(tr("Emergency up to"), number(item.emergencyRemaining)),
+        );
       if (item.reserved) node.append(row(tr("held"), number(item.reserved)));
       if (item.resetsAt)
         node.append(row(tr("Reset"), date(item.resetsAt * 1000, true)));
@@ -591,10 +616,24 @@ export function usage(ctx, quota, pending, refresh) {
   }
   if (quota.executorPlatforms?.length) {
     const node = card(tr("Executor platforms"), "platforms=1", {});
-    for (const p of quota.executorPlatforms)
+    for (const p of quota.executorPlatforms) {
+      const count = ctx.state.runs.filter(
+        (r) =>
+          r.parent &&
+          r.status === "running" &&
+          r.executorTarget?.platform === p.id,
+      ).length;
       node.append(
-        row(p.id, small(p.state || p.health?.state || tr("unknown"))),
+        row(
+          p.id,
+          small(tr(p.blocked || p.phase || "unknown")),
+          count ? small(tr("Running") + " " + count) : "",
+        ),
       );
+      for (const m of p.models || [])
+        if (m.blocked || m.phase !== "healthy")
+          node.append(row(m.id, small(tr(m.blocked || m.phase || "unknown"))));
+    }
   }
   return panels;
 }
