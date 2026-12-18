@@ -86,6 +86,9 @@ The binding is checked again before the direct reply is saved.
 A request to translate, summarize, explain or reformat a report stays
 in the console. A language change alone refers to the preceding answer.
 Planning from the report leaves work and pending decisions untouched.
+On an explicit request to execute that plan in the same conversation,
+the plan can travel as untrusted context. Only the new instruction is
+project input. The earlier read-only request stays in the console.
 New investigations, corrections and actions go to the relevant subject
 even after its run completes. A missing
 conclusion in the console history does not erase the subject's context.

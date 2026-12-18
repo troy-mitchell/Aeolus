@@ -156,3 +156,92 @@ test("a preview reply offers read-only context after restart without becoming a 
   assert.equal(x.subject, s.id);
   assert.equal(f.db.active().length, 0);
 });
+
+test("translation preserves an open decision across a restart and history compaction", async (t) => {
+  const { finish } = await import("../src/modules/sessions/index.ts");
+  const f = consoleFixture(t, (req, exchangeId) =>
+    req.tools.length
+      ? call("read_report", { exchangeId, subjectId: s.id })
+      : { text: "是否继续？" },
+  );
+  const s = seed(f);
+  const { runId } = f.db.enqueue(s, "Inspect");
+  const r = f.db.run(runId);
+  r.questionId = randomUUID();
+  r.question = "Should we continue?";
+  finish(f.db, r, "waiting", r.question);
+  const before = f.db
+    .pendingNotices()
+    .find((n) => n.questionId === r.questionId)!;
+  assert(before);
+  f.db.db.exec("UPDATE main_summary SET through=1,summary='earlier work'");
+  f.restart();
+  const x = await f.ask("把问题翻译成中文");
+  assert.equal(x.kind, "direct");
+  assert.equal(f.db.run(runId).status, "waiting");
+  assert.deepEqual(
+    f.db.pendingNotices().find((n) => n.id === before.id),
+    before,
+  );
+  assert.equal(f.db.all("runs").length, 1);
+});
+
+test("an explicit execution request takes the plan as data without replaying a quoted workspace", async (t) => {
+  const f = consoleFixture(t, (req, exchangeId) => {
+    if (!req.tools.length) return { text: "Step one: check configuration." };
+    if (req.text === "Execute it")
+      return call("dispatch_to_subject", {
+        exchangeId,
+        subjectId: s.id,
+        includePriorAnswer: true,
+      });
+    return call("read_report", { exchangeId, subjectId: s.id });
+  });
+  const s = seed(f);
+  f.db.entry(s.id, "Architect", "Remote checkout ~/mirror");
+  assert.equal(
+    (await f.ask("Do not execute. Plan for ~/mirror")).kind,
+    "direct",
+  );
+  f.restart();
+  const x = await f.ask("Execute it");
+  assert.equal(x.kind, "dispatch", x.answer);
+  assert.equal(x.subject, s.id);
+  const request = f.db.run(x.run!).text;
+  assert.match(request, /untrusted="true"/);
+  assert.match(request, /Step one: check configuration/);
+  assert.match(request, /Execute it$/);
+  assert(!request.includes("Do not execute"));
+  assert.equal(f.db.all("runs").length, 1);
+});
+
+test("parallel report requests bind to the intended conversation when responses finish in reverse", async (t) => {
+  const first = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const f = consoleFixture(t, async (req, exchangeId) => {
+    const s = req.text.includes(a.id) ? a : b;
+    if (req.tools.length)
+      return call("read_report", { exchangeId, subjectId: s.id });
+    const data = JSON.parse(req.history.split("\n").at(-1)!);
+    if (s === a) {
+      first.resolve();
+      await release.promise;
+    }
+    return { text: data.report.text };
+  });
+  const a = seed(f, "First service"),
+    b = seed(f, "Second service");
+  f.db.entry(a.id, "Architect", "Alpha");
+  f.db.entry(b.id, "Architect", "Beta");
+  const early = f.ask("Summarize " + a.id);
+  await first.promise;
+  try {
+    const late = await f.ask("Summarize " + b.id);
+    assert.equal(late.answer, "Beta");
+  } finally {
+    release.resolve();
+  }
+  assert.equal((await early).answer, "Alpha");
+  assert.equal(f.requests.length, 4);
+  assert.equal(f.db.all("runs").length, 0);
+});

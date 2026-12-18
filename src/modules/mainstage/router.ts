@@ -606,6 +606,7 @@ export class Router {
       newTopic?.cwd ?? cwd ?? (target && workspaceHint(x.text, target.cwd)),
     );
     if (current === undefined) return;
+    if (prior?.kind === "direct" && prior.subject) return current;
     if (prior && !directory) return prior.text + "\n" + current;
     if (x.respondingTo && !directory)
       return [...this.linked.map((p) => p.text), current].join("\n");
@@ -912,8 +913,13 @@ export class Router {
         if (includePriorAnswer && last?.kind !== "direct")
           return this.ask("dependency");
         const prior = replyTo || includePriorAnswer ? last : undefined;
+        // A report transformation is data for a later execution request.
+        // Never replay the earlier read-only instruction as project work.
         const previous =
-          prior?.sources ?? (prior ? [prior.id] : this.linked.map((p) => p.id));
+          prior?.kind === "direct" && prior.subject
+            ? []
+            : (prior?.sources ??
+              (prior ? [prior.id] : this.linked.map((p) => p.id)));
         const reply = includePriorAnswer ? prior!.id : prior?.prior;
         const resolvingProject =
           prior?.clarify === "project" || prior?.kind === "ask";
