@@ -95,6 +95,7 @@ test("the MCP server advertises only assigned categories and rejects all overrid
   const result = await send({ resume: true, checkAfter: "8h" });
   assert(!result.isError);
   assert(JSON.stringify(result.content).includes(tool.jobId));
+  assert.match(JSON.stringify(result.content), /Execution is unconfirmed/);
   assert.equal(statSync(tool.file).mode & 0o777, 0o600);
   assert((await send({ task: "second assignment" })).isError);
   assert.deepEqual(staged(tool), {
@@ -129,6 +130,7 @@ for (const resumeCategory of [null, "code"]) {
     const rejected = await request("tests", true);
     assert(rejected.isError);
     assert.match(JSON.stringify(rejected.content), /No task staged/);
+    assert.equal(statSync(tool.file + ".declined").size, 0);
     assert(!(await request("code", !!resumeCategory)).isError);
     assert.equal(staged(current).resume, !!resumeCategory);
     if (resumeCategory)
@@ -199,6 +201,9 @@ test("the worker validates the staged request independently of the tool process"
 });
 for (const mode of [
   "completed",
+  "declined",
+  "clarified",
+  "corrected",
   "malformed",
   "question",
   "failed",
@@ -208,7 +213,10 @@ for (const mode of [
   test("staged work after " + mode, async (t) => {
     const { base, tool, spec } = fixture(t);
     const task = { category: "code", task: "modify tests" };
-    writeFileSync(tool.file, mode === "malformed" ? "{" : JSON.stringify(task));
+    if (["declined", "clarified", "corrected"].includes(mode))
+      writeFileSync(tool.file + ".declined", "");
+    if (mode !== "declined" && mode !== "clarified")
+      writeFileSync(tool.file, mode === "malformed" ? "{" : JSON.stringify(task));
     let probes = 0;
     if (mode === "delayed exit") {
       const kill = process.kill.bind(process);
@@ -221,7 +229,10 @@ for (const mode of [
       const cli = architect(s);
       const result = {
         type: "result",
-        result: mode === "question" ? '{"question":"Which?"}' : "staged",
+        result:
+          mode === "question" || mode === "clarified"
+            ? '{"question":"Which?"}'
+            : "Executor started",
         is_error: mode === "failed",
         user_message_uuids: [s.commandId],
       };
@@ -245,9 +256,19 @@ for (const mode of [
       };
     });
     const done = JSON.parse(readFileSync(base + ".done", "utf8"));
-    if (mode === "completed" || mode === "delayed exit")
+    assert.notEqual(done.error, "Executor started");
+    assert.notEqual(done.result, "Executor started");
+    assert(!done.replies?.some((r: { text: string }) => r.text === "Executor started"));
+    if (mode === "declined") {
+      assert.match(done.question, /No assignment was staged/);
+      assert(!done.delegate);
+    } else if (mode === "clarified") {
+      assert.equal(done.question, "Which?");
+      assert(!done.delegate);
+    } else if (["completed", "corrected", "delayed exit"].includes(mode)) {
       assert.deepEqual(done.delegate, { ...task, jobId: tool.jobId });
-    else {
+      assert.equal(done.result, "");
+    } else {
       assert(!done.delegate);
       assert(done.error);
     }

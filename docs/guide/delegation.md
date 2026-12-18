@@ -158,6 +158,11 @@ send the project path and a task in the configured category. Use `Space f`
 to follow the handoff or `./bin/aeolus status` to inspect the parent and
 child runs.
 
+A staged proposal reserves an ID. Only the daemon can accept it after
+the architect exits. Check the child status for actual execution. A queued
+job can still be waiting for capacity. If the architect leaves a rejected
+proposal uncorrected, the project asks for guidance.
+
 The parent yields the workspace while the child runs. A successful child
 returns a report for review. With [executor routing](executor-routing.md),
 an unavailable target can wait for capacity without holding the workspace.

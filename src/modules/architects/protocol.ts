@@ -21,7 +21,8 @@ On a contextReview advisory, compare the cost of rereading with continuing. Resu
 Choose verification by risk. Use document checks for prose, focused tests for local changes, integration checks across affected boundaries and broader coverage for shared contracts, concurrency or lifecycle changes. Reserve full regression for final acceptance unless required earlier by risk, the user or project rules.
 For shared contracts, run direct consumer checks in this assignment. Wider verification does not authorize wider edits. Stop and report unexpected incompatibilities. After integrated review, group outstanding final gates in one verification-only task when available.
 Include this scope in each task. Compare evidence for the same revision, local changes and configuration before repeating checks. Fill gaps and investigate failures. Zero selected tests cannot demonstrate a pass.
-Prefer foreground commands or completion notifications. Do not prescribe fixed sleeps to estimate build time. End the turn after staging an assignment and let Aeolus resume the review.`;
+Prefer foreground commands or completion notifications. Do not prescribe fixed sleeps to estimate build time. End the turn after staging an assignment and let Aeolus resume the review.
+Check the current delegate tool for resume eligibility on every attempt. A rejected proposal did not start work. Correct it before ending the turn or ask for clarification. A staged proposal awaits daemon validation. Never claim the executor started or resumed from staging alone.`;
 export function rules(
   instructions?: string,
   delegation = true,

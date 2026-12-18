@@ -85,6 +85,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     settledTool = false;
   let outcome: Outcome | undefined;
   let conflict = false;
+  let proposalReply = false;
   let limitRejected = false;
   let creditDenied = false,
     terminalRefusal = false;
@@ -98,6 +99,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   const corrections = new Set<string>();
   const started = new Map<string, number>();
   const timeline: InterruptTimeline = { attempt: spec.commandId, segments: [] };
+  const proposed = () =>
+    !!spec.tool?.categories.length &&
+    (existsSync(spec.tool.file) || existsSync(spec.tool.file + ".declined"));
   function updateTimeline() {
     if (!corrections.size) return;
     let changed = false;
@@ -123,6 +127,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       !outcome.error &&
       !outcome.unconfirmed &&
       !outcome.delegate &&
+      !proposed() &&
       !outcome.question &&
       !conflict &&
       !stopped
@@ -367,10 +372,12 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
         );
       if (ids.some((id) => !sent.has(id))) return;
       if (outcome) {
-        replies.push({ commandIds: last, text: outcome.result });
+        if (proposalReply) conflict = true;
+        else replies.push({ commandIds: last, text: outcome.result });
         if (outcome.delegate || outcome.question || outcome.error)
           conflict = true;
       }
+      proposalReply = proposed();
       outcome = event.outcome;
       last = ids;
       for (const id of ids) answered.add(id);
@@ -447,6 +454,24 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (!["completed", "rejected", "interrupted"].includes(receipts[id]))
         receipts[id] = "unknown";
     publish(".inputs", receipts);
+  }
+  // Never promote a native acknowledgement to a launch receipt. Only the
+  // daemon can accept the request after this process group has drained.
+  if (outcome && spec.tool && (proposalReply || proposed())) {
+    if (outcome.error && outcome.error === outcome.result)
+      outcome.error = "Architect failed before delegation was confirmed.";
+    outcome.result = outcome.question ?? "";
+    outcome.summary = undefined;
+    if (
+      !existsSync(spec.tool.file) &&
+      !outcome.question &&
+      !outcome.error &&
+      !stopped
+    ) {
+      outcome.question =
+        "No assignment was staged. How should the architect proceed?";
+      outcome.result = outcome.question;
+    }
   }
   if (
     spec.tool?.categories.length &&

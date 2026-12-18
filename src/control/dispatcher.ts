@@ -1229,7 +1229,11 @@ export class Dispatcher {
       // An already published result wins over a late cancellation request.
       // Cancellation still suppresses every subsequent handoff.
       if (r.cancel && (out.error || out.question || out.delegate))
-        return this.end(r, "cancelled", out.result || "Cancelled");
+        return this.end(
+          r,
+          "cancelled",
+          out.delegate ? "Delegation cancelled" : out.result || "Cancelled",
+        );
       if (out.error) {
         if (r.parent)
           r.interruption = this.recovery.interruption(r, {

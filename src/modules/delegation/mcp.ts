@@ -108,12 +108,21 @@ export function delegationServer(tool: DelegationTool) {
         }
       },
     );
+  // A rejected proposal must not reserve the outbox. Record only the fact
+  // of rejection so an uncorrected acknowledgement cannot claim a launch.
+  function decline(reason: string) {
+    writeFileSync(tool.file + ".declined", "", { mode: 0o600, flag: "a" });
+    return {
+      isError: true,
+      content: [{ type: "text" as const, text: "No task staged. " + reason }],
+    };
+  }
   if (tool.categories.length)
     server.registerTool(
       "delegate",
       {
         description:
-          "Stage one bounded task after checking the design, applicable project instructions and owning subsystem. Decide the architecture and invariants, split independent outcomes at review points and select by current technical risk. Define acceptance criteria and risk-based verification scope yourself. End this turn immediately after acceptance. Aeolus resumes you for review. Never poll.",
+          "Stage one bounded task after checking the design, applicable project instructions and owning subsystem. Decide the architecture and invariants, split independent outcomes at review points and select by current technical risk. Define acceptance criteria and risk-based verification scope yourself. A staged proposal awaits daemon validation. End this turn after staging. Never announce execution from a tool reply. Never poll.",
         inputSchema: z.strictObject({
           category: z.enum(tool.categories),
           task: z
@@ -152,25 +161,13 @@ export function delegationServer(tool: DelegationTool) {
       },
       async (task) => {
         if (task.resume && !resumeAllowed(tool, task.category))
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: "No task staged. This category has no eligible session in the current parent run. Check prior effects and omit resume for a fresh assignment of remaining work.",
-              },
-            ],
-          };
+          return decline(
+            "This category has no eligible session in the current parent run. Check prior effects and omit resume for a fresh assignment of remaining work.",
+          );
         if (!taskDescription(task.task))
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: "No task staged. Describe the action and target, acceptance checks and stop point. If requirements conflict, ask the user instead.",
-              },
-            ],
-          };
+          return decline(
+            "Describe the action and target, acceptance checks and stop point. If requirements conflict, ask the user instead.",
+          );
         try {
           writeFileSync(tool.file, JSON.stringify(task), {
             flag: "wx",
@@ -195,7 +192,7 @@ export function delegationServer(tool: DelegationTool) {
               text: JSON.stringify({
                 jobId: tool.jobId,
                 status: "staged",
-                next: "End this turn now. The executor starts after you exit. Do not poll or execute this task yourself.",
+                next: "End this turn now. Report only that the proposal awaits daemon validation. The job ID is reserved. Execution is unconfirmed. Do not poll or execute this task yourself.",
               }),
             },
           ],

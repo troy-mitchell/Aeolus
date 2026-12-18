@@ -303,8 +303,12 @@ receipts and queued assignments keep their original format. The tool
 cannot select an executable, workspace, session ID, provider, model or
 reasoning effort. It returns
 a reserved job ID and `staged` immediately after recording the request.
-The architect should end its turn. The daemon schedules the child once
-the worker confirms a clean exit. See [serial handoff](08-orchestration.md#serial-handoff).
+This receipt confirms storage only. The architect ends the turn and the
+daemon validates the proposal after clean exit. A rejected task description
+or ineligible resume leaves an empty attempt-local marker. A corrected
+proposal takes precedence. Without a correction or a clarifying question,
+the worker asks for guidance instead of publishing an unverified launch
+claim. See [serial handoff](08-orchestration.md#serial-handoff).
 
 ## Executor modules
 
