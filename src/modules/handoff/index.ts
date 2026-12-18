@@ -67,7 +67,10 @@ export class Handoffs {
     return true;
   }
   private group(db: Store, cfg: Config, s: Subject, name: string) {
-    return this.catalog.get(name).quotaGroup?.(targetModel(db, cfg, s, name));
+    const client = this.catalog.get(name);
+    return (client.quotaGroup ?? client.creditKey)?.(
+      targetModel(db, cfg, s, name),
+    );
   }
   ready(db: Store, cfg: Config, quotas: Quotas, enabled: string[], r: Run) {
     const s = db.subject(r.subject);
@@ -106,11 +109,13 @@ export class Handoffs {
         quotas.record(from, {
           state: "exhausted",
           checkedAt: r.exhaustedAt!,
+          creditLimit: r.exhaustedCredit,
           windows: [],
         });
     }
     const enabled = this.catalog.enabled(cfg).map((a) => a.id);
     const group = (name: string) => this.group(db, cfg, s, name);
+    const credit = quotas.credit(from, group(from));
     const blocked = quotas.blocked(from, group(from));
     const candidates = order(cfg, enabled, from);
     // A confirmed receiver can proceed without waiting for an unknown
@@ -183,7 +188,9 @@ export class Handoffs {
           to +
           " · " +
           (reason === "quota"
-            ? "quota exhausted"
+            ? credit
+              ? credit.model + " requires usage credits"
+              : "quota exhausted"
             : "higher priority available");
         db.entry(
           s.id,
@@ -201,6 +208,7 @@ export class Handoffs {
     if (
       (!r.attempt && !r.handoffPending) ||
       r.quotaWait ||
+      credit ||
       enabled.every((name) => quotas.blocked(name, group(name)))
     ) {
       pause(db, s, r, quotas, enabled, group);

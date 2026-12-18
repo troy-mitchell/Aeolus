@@ -512,3 +512,92 @@ for (const fresh of [true, false])
       await until((s) => s.runs[0].status === "cancelled");
     },
   );
+
+test("model credit denials survive subscription queries without poisoning other models", async () => {
+  const { creditKey } = await import("../src/contracts/quota.ts");
+  const q = new Quotas(),
+    now = Date.now(),
+    reset = Math.floor(now / 1000) + 3600;
+  const account = {
+    state: "available" as const,
+    checkedAt: now - 10,
+    windows: [
+      { minutes: 300, usedPercent: 14 },
+      { minutes: 10080, usedPercent: 41 },
+    ],
+  };
+  q.record("claude", account);
+  const denied = claudeQuota(
+    { status: "rejected", errorCode: "credits_required", resetsAt: reset },
+    "premium",
+  );
+  q.observe("claude", denied);
+  q.observe("claude", denied);
+  const group = creditKey("premium");
+  assert.deepEqual(q.current("claude"), account);
+  assert.ok(q.blocked("claude", group));
+  assert.ok(!q.blocked("claude", creditKey("other")));
+  assert.equal(q.current("claude", creditKey("other")).state, "available");
+  assert.equal(q.current("claude", group).state, "exhausted");
+  assert.equal(q.retryAt("claude", group), q.retryAt("claude"));
+  assert.equal(q.due("claude", group, true), false);
+  q.record("claude", { ...account, checkedAt: now + 10 });
+  assert.ok(q.blocked("claude", group));
+  q.record("claude", { ...account, checkedAt: reset * 1000 + 1 });
+  assert.ok(q.blocked("claude", group));
+  q.record("claude", {
+    ...account,
+    checkedAt: reset * 1000 + 2,
+    usageCredits: { state: "available", checkedAt: reset * 1000 + 2 },
+  });
+  assert.ok(!q.blocked("claude", group));
+  q.observe("claude", denied);
+  assert.ok(!q.blocked("claude", group));
+  const both = claudeQuota(
+    {
+      status: "rejected",
+      errorCode: "credits_required",
+      unifiedWindows: { five_hour: { status: "rejected", utilization: 1 } },
+    },
+    "premium",
+  );
+  assert.equal(both.creditLimit, undefined);
+  assert.equal(both.state, "exhausted");
+});
+
+test("only positive credit evidence clears a denial, independent of subscription health", async () => {
+  const { creditKey } = await import("../src/contracts/quota.ts");
+  const q = new Quotas(),
+    key = creditKey("premium");
+  const denied = claudeQuota(
+    { status: "rejected", errorCode: "credits_required" },
+    "premium",
+  );
+  q.observe("claude", denied);
+  let tick = denied.checkedAt;
+  for (const [extra, state] of [
+    [{ is_enabled: false, credits_can_pay: "no" }, "disabled"],
+    [{ is_enabled: true, credits_can_pay: "no" }, "unavailable"],
+    [
+      { is_enabled: true, spend_limit_reached: true, credits_can_pay: "yes" },
+      "limit_reached",
+    ],
+    [{ is_enabled: true, credits_can_pay: "unknown" }, undefined],
+    [{ is_enabled: true, credits_can_pay: "yes" }, "available"],
+  ] as const) {
+    const sample = claudeUsage({
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: 14 },
+        seven_day: { utilization: 41 },
+        extra_usage: extra,
+      },
+    });
+    assert.equal(sample.usageCredits?.state, state);
+    sample.checkedAt = ++tick;
+    if (sample.usageCredits) sample.usageCredits.checkedAt = tick;
+    q.record("claude", sample);
+    assert.equal(q.current("claude").state, "available");
+    assert.equal(q.blocked("claude", key), state !== "available");
+  }
+});

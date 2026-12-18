@@ -24,6 +24,7 @@ export type Proposal =
       subjectId?: string;
       cwd?: string;
       replyTo?: string;
+      directoryAnswer?: boolean;
       newTopic?: { title: string; cwd?: string; sameProjectAs?: string };
       includePriorAnswer?: boolean;
       refs?: string[];
@@ -37,7 +38,7 @@ export type Proposal =
   | {
       name: "clarify_target";
       exchangeId: string;
-      field: "subject" | "dependency";
+      field: "subject" | "dependency" | "project";
     }
   | ({ name: "ask_user"; exchangeId: string } & Question)
   | { name: "cancel_run"; exchangeId: string; subjectId: string }

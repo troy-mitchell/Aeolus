@@ -32,8 +32,10 @@ If a path might refer to a different project, open the question with
 `Space n` and Enter. Review the suggested directory. Press Space then Enter to send
 the original request there, or `N` to decline and start a separate request.
 
-When asked for a missing project, reply with just the directory to continue
-the original request. Quote a path containing spaces. A separate question
+When the console asks where to work, reply with one directory, such as
+`~/demo` or `Use ~/demo for this task`. Quote a path containing spaces.
+If another conversation has taken focus, answer the original question in
+`Space n`. A separate question
 about a directory does not confirm the earlier request. You can also
 resend the full request with the directory at the beginning or end.
 When that starts a new task, the matching reminder closes if it is

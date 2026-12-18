@@ -212,12 +212,10 @@ export function packet(
           })),
         }
       : { reported: false },
-    recent: recent
-      ?.slice(-4)
-      .map(({ origin, text }) => ({
-        origin: evidence(origin, 50),
-        text: evidence(text, 400),
-      })),
+    recent: recent?.slice(-4).map(({ origin, text }) => ({
+      origin: evidence(origin, 50),
+      text: evidence(text, 400),
+    })),
     parent: { cancelling: !!parent.cancel },
     processes: req.processes,
     effects:
@@ -243,7 +241,7 @@ export function inspector(
   architects: Architects,
   models: Pick<ModelService<NativeSettings>, "infer">,
   clock = Date.now,
-  blocked: (adapter: string) => boolean = () => false,
+  blocked: (adapter: string, group?: string) => boolean = () => false,
 ): Inspector {
   return async (req) => {
     const subject = db.subject(req.child.subject);
@@ -254,8 +252,11 @@ export function inspector(
     if (!provider) throw Error("The architect client cannot inspect jobs");
     if (subject.profile && subject.profile !== client.sessions?.profile())
       throw Error("Architect profile changed");
-    if (blocked(subject.adapter)) throw Error("Architect quota exhausted");
     const model = boundModel(subject, cfg);
+    if (
+      blocked(subject.adapter, (client.quotaGroup ?? client.creditKey)?.(model))
+    )
+      throw Error("Architect quota exhausted");
     if (model !== undefined) resolveModel(cfg.dir, { provider, model });
     const settings = { provider, model, maxTokens: 1024 };
     const output = await models.infer(

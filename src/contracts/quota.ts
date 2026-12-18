@@ -21,7 +21,22 @@ type Capacity = {
 // Some clients report separate model families in a single account query.
 // A window belongs only to its own group, even for equal durations.
 export type QuotaGroup = Capacity & { id: string; name: string };
+// A credit refusal applies to the selected model, not to subscription periods.
+export type CreditLimit = {
+  model: string;
+  checkedAt: number;
+  resetsAt?: number;
+};
+export const creditKey = (model?: string) =>
+  "credits:" + (model || "native default");
 export type Quota = Capacity & {
+  // Worker evidence and the separately projected list for account display.
+  creditLimit?: CreditLimit;
+  creditLimits?: CreditLimit[];
+  usageCredits?: {
+    state: "disabled" | "unavailable" | "limit_reached" | "available";
+    checkedAt: number;
+  };
   groups?: QuotaGroup[];
   accountScope?: string;
   setupRequired?: true;

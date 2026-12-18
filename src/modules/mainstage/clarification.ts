@@ -3,7 +3,7 @@ import type { Notice } from "../../core/inbox.ts";
 import { workspace } from "../../core/config.ts";
 import { directoryReply, pathEvidence } from "./paths.ts";
 
-// A full request is independent of the directory-only answer flow. Never
+// A full request is independent of the linked directory answer flow. Never
 // compile the old request into this job. Only its reminder may be obsolete.
 export function replacement(
   exchanges: Exchange[],

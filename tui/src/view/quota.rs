@@ -72,6 +72,42 @@ fn section(lines: &mut Vec<Line<'static>>, name: &str, q: &Value, width: usize, 
         !windows.is_empty() || matches!(q["state"].as_str(), Some("available" | "exhausted"))
     });
     lines.push(heading(name, state, width, elapsed));
+    let credits = &q["usageCredits"];
+    let status = match credits["state"].as_str() {
+        Some("disabled") => Some("disabled"),
+        Some("limit_reached") => Some("spending limit reached"),
+        Some("unavailable") => Some("unavailable"),
+        Some("available") => Some("available"),
+        _ => None,
+    };
+    if let Some(status) = status {
+        let cached = if credits["checkedAt"]
+            .as_u64()
+            .is_none_or(|at| now.saturating_sub(at) > 60000)
+        {
+            " (cached)"
+        } else {
+            ""
+        };
+        lines.push(Line::from(
+            format!("  Usage credits · {status}{cached}").fg(MUTED),
+        ));
+    }
+    for denial in items(&q["creditLimits"]) {
+        let model = crate::transcript::sanitize(denial["model"].as_str().unwrap_or("Model"));
+        lines.push(Line::from(
+            format!("  {model} · usage credits required").fg(WARN),
+        ));
+        if let Some(t) = denial["resetsAt"].as_u64() {
+            let remaining = t.saturating_sub(now / 1000);
+            let when = if remaining == 0 {
+                "refresh to check".to_owned()
+            } else {
+                reset(remaining)
+            };
+            lines.push(Line::from(format!("  Credit reset · {when}").fg(MUTED)));
+        }
+    }
     if reset_due {
         return;
     }
@@ -723,6 +759,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn usage_credits_do_not_label_a_subscription_exhausted() {
+        let q = json!({"checkedAt":1000,"state":"available","usageCredits":{"state":"disabled","checkedAt":1000}});
+        let mut lines = Vec::new();
+        section(&mut lines, "Claude", &q, 66, 1000);
+        assert!(lines[0].to_string().contains("available"));
+        assert_eq!(lines[1].to_string(), "  Usage credits · disabled");
+    }
+    #[test]
+    fn credit_refusal_keeps_subscription_windows_separate() {
+        let q = json!({"checkedAt":1000,"state":"available","windows":[{"minutes":300,"usedPercent":14},{"minutes":10080,"usedPercent":41}],"creditLimits":[{"model":"pro","resetsAt":86401}]});
+        let mut lines = Vec::new();
+        section(&mut lines, "Claude", &q, 66, 1000);
+        assert!(lines[0].to_string().contains("available"));
+        assert!(
+            lines[1]
+                .to_string()
+                .contains("pro · usage credits required")
+        );
+        assert!(lines[2].to_string().contains("Credit reset"));
+        assert!(lines[3].to_string().contains("86% left"));
+        assert!(lines[4].to_string().contains("59% left"));
+    }
     #[test]
     fn usage_age_tracks_each_observation_and_fits_the_header() {
         let now = 200_000_000;

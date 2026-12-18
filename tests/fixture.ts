@@ -54,10 +54,19 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const system=fs.readFileSync(args[args.indexOf("--append-system-prompt-file")+1],"utf8");
  fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args,system})+"\n")
  state("started")
+ if(["credit-denied","credit-reverse","credit-ambiguous","credit-only"].includes(input)){
+  const denied=()=>log({type:"rate_limit_event",session_id,rate_limit_info:{status:"rejected",errorCode:"credits_required",resetsAt:Math.floor(Date.now()/1000)+3600}})
+  const synthetic=()=>log({type:"assistant",session_id,error:"rate_limit",message:{model:"<synthetic>",content:[{type:"text",text:"Private API failure"}]}})
+  if(input==="credit-ambiguous")log({type:"assistant",message:{content:[{type:"tool_use",name:"Write",id:"prior"}]}})
+  if(input==="credit-reverse")synthetic()
+  denied()
+  if(input!=="credit-reverse"&&input!=="credit-only")synthetic()
+  return
+ }
  log({type:"assistant",message:{content:[{type:"tool_use",name:"read",id:"read-"+uuid}],usage:{input_tokens:20}}})
  log({type:"user",message:{content:[{type:"tool_result",tool_use_id:"read-"+uuid}]}})
  if(input==="limited"||input==="network"||input.includes("double-limit")||input==="denied"||input.endsWith("\nquota-discussion")){
- if(input!=="network")log({type:"rate_limit_event",rate_limit_info:{status:"rejected",errorCode:"credits_required"}})
+ if(input!=="network")log({type:"rate_limit_event",rate_limit_info:{status:"rejected",rateLimitType:"five_hour"}})
  log({type:"result",is_error:true,uuid,result:"usage limit reached",user_message_uuids:[uuid]})
  state("completed")
  return

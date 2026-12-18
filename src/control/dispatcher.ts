@@ -1106,10 +1106,13 @@ export class Dispatcher {
             source: a.id + ":quota",
             kind: "interruption",
             origin: s.adapter,
-            text: "Quota exhausted. Verify prior effects.",
+            text: quota.creditLimit
+              ? "Model requires usage credits. Verify prior effects."
+              : "Quota exhausted. Verify prior effects.",
             outcome: "exhausted",
           });
           r.exhaustedAt = quota.checkedAt;
+          r.exhaustedCredit = quota.creditLimit;
           r.continuation ||= receipt !== "rejected";
           r.handoffPending = true;
           r.status = "queued";

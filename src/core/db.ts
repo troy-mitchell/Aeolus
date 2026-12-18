@@ -118,6 +118,8 @@ export type Run = {
   generation?: string;
   handoffPending?: boolean;
   exhaustedAt?: number;
+  // Preserve the scope if the worker receipt is missing after restart.
+  exhaustedCredit?: import("../contracts/quota.ts").CreditLimit;
   quotaWait?: {
     since: number;
     checkAt?: number;

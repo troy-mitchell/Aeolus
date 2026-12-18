@@ -190,3 +190,89 @@ test("a consumed clarification survives handoff without deciding or replaying th
   await done(runId);
   assert.equal(calls(cwd).length, 2);
 });
+
+test("a model credit refusal without a result hands off the unanswered question once", async (t) => {
+  const { create, done, api, cwd, restart } = await start(t);
+  const run = await create("ask");
+  const waiting = await done(run.runId, "waiting");
+  await api("runs/" + run.runId + "/answer", {
+    text: "credit-denied",
+    questionId: waiting.runs[0].questionId,
+  });
+  const s = await done(run.runId);
+  assert.equal(s.subjects[0].adapter, "codex");
+  const input = readFileSync(cwd + "/codex-inputs", "utf8");
+  assert.match(input, /which\?/);
+  assert.equal(input.split("credit-denied").length, 2);
+  assert.doesNotMatch(input, /Private API failure/);
+  assert.equal(
+    s.entries.filter(
+      (e: any) =>
+        e.subject === run.subjectId &&
+        e.text.includes("requires usage credits"),
+    ).length,
+    1,
+  );
+  assert.ok(
+    s.entries.some(
+      (x: any) =>
+        x.role === "Architect handoff" &&
+        x.text.includes("original requires usage credits"),
+    ),
+  );
+  assert.equal(calls(cwd).length, 2);
+  await restart();
+  const q = (await api("quota")).claude;
+  assert.equal(q.state, "available");
+  assert.equal(q.creditLimits[0].model, "original");
+  assert.deepEqual(
+    q.windows.map((w: any) => w.minutes),
+    [300, 10080],
+  );
+  const next = await create("fresh");
+  await done(next.runId);
+  assert.equal(calls(cwd).length, 2);
+});
+test("a credit refusal before the usage event retains the question with handoff disabled", async (t) => {
+  const { create, done, api, cwd } = await start(t, false);
+  const run = await create("ask");
+  const s = await done(run.runId, "waiting");
+  await api("runs/" + run.runId + "/answer", {
+    text: "credit-reverse",
+    questionId: s.runs[0].questionId,
+  });
+  const end = await done(run.runId, "waiting");
+  assert.match(end.runs[0].question, /which/);
+  assert.ok(
+    end.entries.some((x: any) => x.text.includes("requires usage credits")),
+  );
+  assert.equal(calls(cwd).length, 2);
+});
+for (const input of ["credit-ambiguous", "credit-only"])
+  test(
+    "a model limit cannot replay unconfirmed delivery: " + input,
+    async (t) => {
+      const { create, done, cwd } = await start(t);
+      const r = await create(input);
+      const s = await done(r.runId, "uncertain");
+      assert.equal(s.subjects[0].adapter, "claude");
+      assert.equal(calls(cwd).length, 1);
+      assert.ok(!existsSync(cwd + "/codex-inputs"));
+    },
+  );
+
+test("model credit waits explain the block once and remain cancellable", async (t) => {
+  const { create, done, api, restart, cwd } = await start(t, true, false);
+  const run = await create("credit-denied");
+  await done(run.runId, "waiting_quota");
+  await restart();
+  const snap = await done(run.runId, "waiting_quota");
+  const entries = snap.entries.filter(
+    (e: any) => e.subject === run.subjectId && e.role === "Quota",
+  );
+  assert.equal(entries.length, 1);
+  assert.match(entries[0].text, /original requires usage credits/);
+  await api("runs/" + run.runId + "/cancel", {});
+  await done(run.runId, "cancelled");
+  assert.equal(calls(cwd).length, 1);
+});

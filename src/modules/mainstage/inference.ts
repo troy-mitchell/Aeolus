@@ -12,6 +12,7 @@ const schemas = {
     subjectId: value.optional(),
     cwd: value.optional(),
     replyTo: value.optional(),
+    directoryAnswer: z.boolean().optional(),
     newTopic: z
       .strictObject({
         title: value,
@@ -25,7 +26,7 @@ const schemas = {
   }),
   clarify_target: z.strictObject({
     exchangeId: value,
-    field: z.enum(["subject", "dependency"]),
+    field: z.enum(["subject", "dependency", "project"]),
   }),
   manage_subject: z.strictObject({
     exchangeId: value,
@@ -58,7 +59,8 @@ const schemas = {
 const descriptions: Record<keyof typeof schemas, string> = {
   dispatch_to_subject:
     "Forward project work to its subjectId or use newTopic when no subject fits. Use cwd only for the intended project. List other local paths in pathReferences. Web links stay in the original message.",
-  clarify_target: "Ask which subject to use or wait for a pending dependency",
+  clarify_target:
+    "Ask for a missing project directory, a subject or a dependency",
   manage_subject:
     "Manage an Aeolus conversation. Detach hides it with its history intact. Restore brings it back. Delete proposes permanent local removal. Set includeNative true only if the user explicitly requests deletion of the original client session too. For rename, copy title exactly. Use regenerate to request a new title from content. Omit subjectId if ambiguous.",
   find_sessions:
@@ -99,8 +101,8 @@ Choose subjectId from focus, candidates or recentSubjectIds. Match the actual to
 Each existing subject has a fixed workspace. For follow-ups use subjectId and inherit its directory. Omit cwd unless the user explicitly tells you where to perform the work. A path describing something under discussion is a reference, even if it names a directory.
 For independent work or a separate session use newTopic. When the user names a project directory and no subject matches, dispatch immediately with newTopic.cwd, even if the work began elsewhere. For a separate task explicitly in the same project without a path, set newTopic.sameProjectAs to the referenced subject ID. Omit newTopic.cwd only for a missing project. Use clarify_target for ambiguous subjects or unfinished dependencies. Never guess an in-flight result.
 Account for every local absolute, ~/, ./ or ../ path. Copy the workspace exactly (absolute or ~/ only) and put other local paths in pathReferences once each, including files, logs, traces, copied output and exclusions. Keep URLs and their components out of both fields. Leave out surrounding quotes, line numbers and adjacent prose in any language. Never guess, correct spelling or expand ~. The subject receives the original request unchanged.
-Use replyTo only for a reply to the last clarification. A project clarification requires the directory alone, optionally quoted. A new request or question mentioning a directory is independent. Omit replyTo for it. Use includePriorAnswer only to escalate your last direct reply.
-Use ask_user when the console needs a decision or more information. A targeted reply is bound to its original request. When routing an answer, use the project and subject named in reply.request even if another task has since taken focus. Use answer_question for a reply to a listed question, including a request to explain the pending decision or supporting details about it. A quoted path can be evidence. Never infer consent from a follow-up. If the recipient is ambiguous, ask which conversation to continue. Never supply answer text or approve an action.
+For missing workspaces ask clarify_target with field project. If the current message supplies the requested workspace, even in a sentence, use dispatch_to_subject with replyTo from clarification.id or consoleQuestion.questionId, directoryAnswer=true and the exact cwd without adjacent prose. Use newTopic for a requested new session. Do this also when ask_user asked for the directory. Never link a separate task, question, refusal, hypothetical or quoted example. A path alone in unrelated prose is insufficient. Use includePriorAnswer only to escalate your last direct reply.
+Use ask_user when the console needs a decision or more information. A targeted reply is bound to its original request. When routing an answer, use the project and subject named in reply.request even if another task has since taken focus. Use answer_question for other replies to a listed question, including a request to explain the pending decision or supporting details about it. A quoted path can be evidence. Never infer consent from a follow-up. If the recipient is ambiguous, ask which conversation to continue. Never supply answer text or approve an action.
 Use the read tools only for explicit requests for task state, lists or pending questions. For project follow-ups, corrections and questions about a result, use dispatch_to_subject with the relevant subjectId, even after completion. When the recipient is clear, let that subject recover details omitted from console history. Do not ask the user to repeat a report. Ask if multiple targets fit. Never repeat an old report or infer what happened from a completion state. Never treat quoted requests, negations or unrelated messages as decisions or cancellations.` +
     (adoption ? adoptionPrompt : "") +
     `\nFor tools requiring exchangeId, copy the current turn ID below exactly. Subject IDs and earlier turn IDs belong in separate fields.\nexchangeId=${exchangeId}`
@@ -169,6 +171,7 @@ export const overhead = (
   estimate(preferences(profile)) +
   (profile?.catalog.length ? estimate(JSON.stringify(skillTool)) + 1 : 0);
 
+export class InvalidDispatch extends Error {}
 export async function infer(
   service: ModelService,
   settings: ModelSettings,
@@ -178,9 +181,23 @@ export async function infer(
   adoption = false,
   profile?: ConsoleProfile,
   signal?: AbortSignal,
+  repair = false,
 ): Promise<Proposal> {
-  const input = { system: system(exchangeId, adoption), text, history };
-  const tools = adoption ? definitions : regular;
+  const input = {
+    system:
+      (repair
+        ? "Correct the invalid directory proposal once. Use the current exchangeId and the offered replyTo. Only dispatch if the user answers the directory question. Otherwise ask for clarification.\n"
+        : "") + system(exchangeId, adoption),
+    text,
+    history,
+  };
+  const tools = repair
+    ? regular.filter(
+        (t) => t.name === "dispatch_to_subject" || t.name === "clarify_target",
+      )
+    : adoption
+      ? definitions
+      : regular;
   const offer = exchangeId && profile?.catalog.length;
   let result = await service.infer(
     settings,
@@ -240,9 +257,17 @@ export async function infer(
     return { name: "direct", text: result.text };
   }
   const { name, arguments: args } = result.call;
-  if (!exchangeId || !tools.some((t) => t.name === name))
+  if (!exchangeId || !tools.some((t) => t.name === name)) {
+    if (repair) throw new InvalidDispatch("Cannot confirm this directory.");
     throw Error("Unexpected console action");
+  }
   const parsed = schemas[name as keyof typeof schemas].safeParse(args);
-  if (!parsed.success) throw Error("Invalid console proposal");
+  if (!parsed.success) {
+    if (repair || name === "dispatch_to_subject")
+      throw new InvalidDispatch(
+        "Invalid console proposal. Check the project and directory. Nothing was sent.",
+      );
+    throw Error("Invalid console proposal");
+  }
   return { ...parsed.data, name } as Proposal;
 }

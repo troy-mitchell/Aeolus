@@ -357,3 +357,25 @@ test("a full project report survives restart while Pi receives only its conclusi
   assert.match(messages, /Two fixes recommended/);
   assert.doesNotMatch(messages, /Full review|xxxxx|end of review/);
 });
+
+test("a console directory answer reaches the architect once after daemon restart", async (t) => {
+  const { router } = await import("./router-fixture.ts");
+  const service = await router();
+  t.after(service.close);
+  const { cwd, api, until, restart, close } = await setup({
+    models: service.models,
+  });
+  t.after(close);
+  const text = "Investigate the demo driver";
+  const { exchangeId } = await api("mainstage/send", { text });
+  await until((s) => s.inbox.some((i: any) => i.questionId === exchangeId));
+  await restart();
+  const reply = "放到~/project里面";
+  await api("mainstage/send", { text: reply });
+  const s = await until((s) => s.runs[0]?.status === "completed");
+  assert.equal(s.subjects.length, 1);
+  assert.equal(s.subjects[0].cwd, cwd);
+  assert(!s.inbox.some((i: any) => i.questionId === exchangeId));
+  assert.equal(calls(cwd).length, 1);
+  assert(calls(cwd)[0].input.includes(text + "\n" + reply));
+});

@@ -132,6 +132,18 @@ unsupported account can yield `unknown`. The separate `claude` entry
 measures Claude Code. An Antigravity Claude model uses the Claude/GPT
 group even when the `claude` adapter is disabled.
 
+Claude Code reports subscription windows separately from usage credits.
+In `Space u`, **Usage credits · disabled** can appear beside an available
+subscription. The five-hour and seven-day percentages still describe
+the subscription. A model listed as requiring credits cannot use those
+remaining percentages. Switch to an eligible model or check the account
+settings. Aeolus never enables extra spending.
+
+The CLI exposes `claude.usageCredits` when the client reports a known
+credit status, and `claude.creditLimits` for models with an outstanding
+refusal. A credit reset belongs to the named model. It does not measure
+the remaining subscription. Unknown credit amounts have no percentage.
+
 Automatic panel polls share a one-minute
 cache per adapter across terminals, subject to reset and retry times. Manual refresh and the CLI bypass the
 interval for idle adapters. A [run waiting for quota](configuration.md#when-all-architects-are-exhausted)
