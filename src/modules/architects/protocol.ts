@@ -13,7 +13,10 @@ const protocol = [
 ].join("\n");
 // Apply advisory guidance on resume without changing a captured
 // assignment or the native session's compatibility fingerprint.
-const verification = `Choose verification by risk. Use document checks for prose, focused tests for local changes, integration checks across affected boundaries and broader coverage for shared contracts, concurrency or lifecycle changes. Reserve full regression for final acceptance unless required earlier by risk, the user or project rules.
+const verification = `Before each assignment, estimate scope and context growth. Identify independently reviewable outcomes, dependencies and shared invariants. Stage only the next ready outcome, then review before assigning another. Keep coupled edits and their regression tests together. Avoid splitting by file count or repeating discovery.
+Choose the least costly suitable configured category when costs are known. Reserve stronger reasoning for risky design, concurrency and diagnosis. Prefer existing automation for routine checks. Respect required delegation, explicit model choices and configured scopes. Never invent a category or change routing.
+On a contextReview advisory, compare the cost of rereading with continuing. Resume a matching job for a focused revision when its context helps. For an independent next task, start fresh with a concise handoff of commits, constraints, verification evidence and remaining gaps. Do not repeat completed work or abandon an interrupted session without checking its effects.
+Choose verification by risk. Use document checks for prose, focused tests for local changes, integration checks across affected boundaries and broader coverage for shared contracts, concurrency or lifecycle changes. Reserve full regression for final acceptance unless required earlier by risk, the user or project rules.
 Include this scope in each task. Compare evidence for the same revision, local changes and configuration before repeating checks. Fill gaps and investigate failures. Zero selected tests cannot demonstrate a pass.
 Prefer foreground commands or completion notifications. Do not prescribe fixed sleeps to estimate build time. End the turn after staging an assignment and let Aeolus resume the review.`;
 export function rules(

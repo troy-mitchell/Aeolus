@@ -926,3 +926,38 @@ test("Pi usage is numeric, scoped to one request, restart safe and never progres
     );
   }
 });
+
+test("long Pi histories get one checkpoint on a tool turn without requesting continuation", () => {
+  const handlers = new Map<string, (event: any, ctx: any) => any>();
+  extension({
+    registerFlag() {},
+    getFlag() {},
+    on(name, cb) {
+      handlers.set(name, cb);
+    },
+  });
+  const turn = (stopReason = "toolUse") =>
+    handlers.get("turn_end")!(
+      { entries: [{ type: "custom" }], message: { stopReason } },
+      {},
+    );
+  const observe = (totalTokens: number) =>
+    handlers.get("message_end")!(
+      {
+        message: {
+          role: "assistant",
+          stopReason: "toolUse",
+          usage: { totalTokens },
+        },
+      },
+      {},
+    );
+  observe(199999);
+  assert.equal(turn(), undefined);
+  observe(200000);
+  assert.equal(turn("stop"), undefined);
+  const result = turn();
+  assert.equal(result.entries.length, 2);
+  assert.equal(result.continue, undefined);
+  assert.equal(turn(), undefined);
+});

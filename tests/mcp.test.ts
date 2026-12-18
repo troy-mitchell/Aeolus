@@ -52,6 +52,7 @@ test("the MCP server advertises only assigned categories and rejects all overrid
     list.tools.map((x) => x.name),
     ["delegate"],
   );
+  assert.match(list.tools[0].description!, /split independent outcomes/);
   assert.match(list.tools[0].description!, /after .*design.*instructions/i);
   assert.match(
     list.tools[0].description!,

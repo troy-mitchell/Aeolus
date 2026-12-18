@@ -26,7 +26,8 @@ const cfg: Config = {
 };
 const { pi } = await import("../src/modules/executors/pi/index.ts");
 const { fingerprint } = await import("../src/modules/recovery/workspace.ts");
-const { interruption } = await import("../src/modules/recovery/index.ts");
+const { interruption, collect } =
+  await import("../src/modules/recovery/index.ts");
 const { testDispatcher } = await import("./runtime.ts");
 const project = join(root, "workspace");
 mkdirSync(project);
@@ -344,5 +345,35 @@ test("open operations, gaps and unbound activity cannot qualify a stop for conti
     assert(!stop.eligible);
     assert(stop.unknownEffects);
     assert.notEqual(stop.session, "another");
+  }
+});
+
+test("a long job adds only advisory context metadata to its normal review", () => {
+  for (const requests of [127, 128]) {
+    const parent = {
+      id: "review-" + requests,
+      status: "delegated",
+      child: "worker-" + requests,
+    } as Run;
+    db.put("runs", parent);
+    const child = {
+      id: parent.child,
+      parent: parent.id,
+      status: "completed",
+      text: "task",
+      result: "done",
+      executorSession: "bound",
+      activity: {
+        completed: 0,
+        failed: 0,
+        operations: 0,
+        timing: { requests, modelMs: 4567, toolMs: 0, betweenMs: 0 },
+      },
+    } as Run;
+    collect(db, child);
+    const review = JSON.parse(db.run(parent.id).review!);
+    assert.equal(review.contextReview, requests === 128 ? true : undefined);
+    assert.equal(review.resumable, true);
+    assert(!JSON.stringify(review).includes("4567"));
   }
 });

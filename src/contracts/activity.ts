@@ -35,6 +35,11 @@ export function validSample(value: unknown): value is TokenSample {
   );
 }
 
+// Advisory only. No budget, admission, cancellation or retry semantics.
+export function reviewContext(requests: number, peak = 0) {
+  return requests >= 128 || peak >= 200_000;
+}
+
 export type ActivityRecord = {
   tokens?: TokenSample;
   v: 1;
