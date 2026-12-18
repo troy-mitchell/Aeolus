@@ -16,3 +16,8 @@ Check invalid cursors, reconnect, repeated commands and disconnect cleanup.
 Run terminal transport tests for wire changes.
 
 See the [related guide](../../docs/specs/07-event-delivery.md) and [repository rules](../../AGENTS.md).
+
+Keep the [browser](../../web/AGENTS.md) allowlist separate from local
+process administration. Authenticate before snapshots, commands and socket
+notifications. Serve the root license verbatim. Test origin denial, cursor
+replacement, reconnects and cleanup in tests/web.test.ts.

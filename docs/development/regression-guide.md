@@ -153,3 +153,11 @@ receiver to scan hundreds of tool records. The [continuity suite](../../tests/co
 checks recent results, plans, revisions and open writes among 981 records,
 including a resumed cursor, a small budget and an unavailable generation.
 Verify that the receiver can find a report without reading each position.
+
+## Browser rendering and reconnect
+
+Use `tests/browser.mjs` for the mobile project picker, literal HTML in
+Markdown, table layout, a multi-choice response and a restart with an unsent
+draft. The mobile picker is a modal, so target its own creation control.
+Run `tests/browser-model.test.ts` when changing response ordering, deltas
+or the distinction between a delegated correction and a queued turn.

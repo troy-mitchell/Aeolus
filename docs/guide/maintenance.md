@@ -230,3 +230,13 @@ daemon retries only cleanup for the recorded local IDs. An interrupted
 native request may already have succeeded. The daemon preserves the
 local subject in that case and never resends the deletion. Check the
 client and the exact session ID before requesting further action.
+
+## Browser and language options
+
+The new client requires no SQLite migration. With no new settings, the
+daemon keeps English labels and the Unix-only listener. Older strict
+configuration readers reject the optional `ui` and `web` sections. Remove
+both before downgrading, leaving project and provider settings in place.
+Keep the token private even while the listener is disabled. A previous
+daemon can ignore a per-subject reasoning preference. Check the configured
+effort before resuming work on an older release.

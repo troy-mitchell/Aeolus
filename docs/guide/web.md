@@ -1,0 +1,88 @@
+# Browser workspace
+
+The desktop and phone views share the terminal's daemon. Closing a browser
+leaves work running. Open **Projects** on a phone to find a conversation,
+or pick one from the sidebar on a desktop.
+
+## Start on loopback
+
+Install the locked dependencies from the source checkout. Add these
+optional keys to the existing configuration object, keeping the architect,
+model and executor settings intact.
+
+```json
+{
+  "web": { "enabled": true, "listen": "127.0.0.1:8769" },
+  "ui": { "language": "en" }
+}
+```
+
+Web access is off by default. The default listen value when enabled is
+`127.0.0.1:8769`. Check `./bin/aeolus status` for active work, pending inputs,
+unresolved runs and queued exchanges. Wait for idle and pause new submissions
+before restarting.
+
+```sh
+pnpm install --frozen-lockfile
+./bin/aeolus daemon restart
+./bin/aeolus daemon status
+cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"
+```
+
+Open <http://127.0.0.1:8769/> on that machine. Enter the token in the
+login form. Keep it out of URLs, terminal recordings, screenshots and logs.
+A token holder can read conversations and submit work with the daemon user's
+permissions. Treat this as private single-user access.
+
+The server accepts IPv4 loopback and an explicit address in 100.64.0.0/10.
+For remote use, select only a local interface on a trusted, encrypted
+private network. Restrict incoming traffic to your own devices. The address
+range alone supplies no authentication or encryption. The server uses
+HTTP and WebSocket without TLS. Use the configured IP and port directly.
+Wildcard addresses, foreign origins and other Host values are rejected.
+An unavailable address or port prevents startup. Disable Web access or
+correct the address before restarting.
+
+The daemon generates a random token in the private state directory. It
+survives restarts. To revoke access, stop at idle, move `web.token` to a
+private backup outside the state directory and start again. Connect with
+the new token. Do not reuse the previous credential. The browser stores
+the token and pending drafts in tab session storage. Sign out before
+handing a device to anyone else.
+
+## Work with conversations
+
+- **Console** sends requests to the configured fast model. The project
+  button below a dispatch opens its conversation. Existing console
+  management operations, such as renaming or detaching a conversation,
+  still follow the daemon's confirmation rules.
+- **New project** requires a directory on the daemon host and an initial
+  message. Choose a configured architect and its bound model. Choose a
+  supported reasoning level or keep the configured default. Later sends
+  cannot override the model. The actions menu can request session rotation.
+- **Send** uses the normal project input path. On a desktop, Enter sends
+  and Shift+Enter inserts a newline. Queue and Interrupt appear only for
+  eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
+  focused draft and no selection. A delegated interruption asks the
+  architect to decide whether to stop the child.
+- **Activity** shows runs, delegated jobs, observed progress and declared
+  waits. Open a card for the assignment, result and bounded tool history.
+  The interface displays snapshots and published previews. It cannot
+  manufacture token-by-token output from a client that only returns a
+  final answer.
+- **Inbox** separates decisions, ordinary unread replies and running
+  projects. Open a decision to review its prompt before approving or
+  answering. Use Mark read for long replies. Short fully visible replies
+  can be acknowledged while the tab is focused. Ignoring a decision
+  leaves its underlying work intact.
+- **Usage** displays enabled architects, model groups, executor accounts
+  and platforms. Refresh a card or use Refresh all. A provider refresh
+  can update several groups at once. Missing observations are unavailable.
+- **Settings** stores [browser preferences](configuration.md#browser-preferences).
+  About shows daemon version and commit, links to the repository and
+  opens the root LICENSE read during daemon startup.
+
+After a lost connection, review the latest state before sending again.
+Reconnecting fetches state without replaying writes. Keep an uncertain
+draft unchanged to reuse its request identity. A different question
+requires an explicit new answer. Signing out clears unsent tab drafts.
