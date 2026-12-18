@@ -123,6 +123,10 @@ UUIDs. A matching aborted tool or stream result can also retire the
 command if the cancellation event is missing. It contributes usage and
 leaves the correction open. Preserve other errors.
 
+A started command can also end with an API error result and a matching
+`cancelled` receipt. Retire only the named command. An HTTP status alone
+cannot establish quota exhaustion.
+
 The built-in `claude` adapter uses print mode, verbose stream JSON input and
 output, and replayed user messages. A new session uses `--session-id` and a
 follow-up uses `--resume`. The adapter can supply a model and append system

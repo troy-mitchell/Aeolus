@@ -293,3 +293,13 @@ for (const input of ["window-day", "window-week", "window-open"])
       if (input === "window-day") assert.match(prompt, /Write/);
     }
   });
+
+test("a cancelled API error settles without transferring on HTTP 429 alone", async (t) => {
+  const { create, done, cwd } = await start(t);
+  const { runId } = await create("api-throttle");
+  const end = await done(runId, "failed");
+  assert.match(end.runs[0].result, /429/);
+  assert.equal(end.runs[0].handoff, undefined);
+  assert.equal(calls(cwd).length, 1);
+  assert(!existsSync(cwd + "/codex-inputs"));
+});

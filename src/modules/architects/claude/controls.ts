@@ -6,6 +6,7 @@ export function controls(session: string, abandon: () => void) {
   const sent = new Set<string>();
   const running = new Set<string>();
   const cancelled = new Set<string>();
+  const apiFailures = new Set<string>();
   const expired = new Set<string>();
   let write: (frame: string) => void, emit: (event: Update) => void;
   let pending:
@@ -51,6 +52,7 @@ export function controls(session: string, abandon: () => void) {
   function retire(id: string) {
     if (cancelled.has(id)) return;
     cancelled.add(id);
+    apiFailures.delete(id);
     running.delete(id);
     abandon();
     emit({ type: "receipt", id, state: "interrupted" });
@@ -125,6 +127,18 @@ export function controls(session: string, abandon: () => void) {
         }
         return true;
       }
+      // An API failure can end a command with cancelled instead of
+      // completed. Neither frame by itself establishes consumption.
+      if (
+        event.type === "result" &&
+        event.is_error === true &&
+        event.terminal_reason === "api_error" &&
+        Array.isArray(event.user_message_uuids)
+      ) {
+        for (const id of event.user_message_uuids) {
+          if (running.has(id)) apiFailures.add(id);
+        }
+      }
       if (event.type !== "command_lifecycle" || !sent.has(event.command_uuid))
         return false;
       const id = event.command_uuid;
@@ -132,13 +146,14 @@ export function controls(session: string, abandon: () => void) {
       if (event.state === "started") running.add(id);
       if (
         event.state === "cancelled" &&
-        (pending?.previous.has(id) || expired.has(id))
+        (pending?.previous.has(id) || expired.has(id) || apiFailures.has(id))
       ) {
         retire(id);
         return true;
       }
       if (["completed", "rejected"].includes(event.state)) {
         running.delete(id);
+        apiFailures.delete(id);
         expired.delete(id);
         if (
           pending?.previous.has(id) &&
