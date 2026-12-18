@@ -31,7 +31,8 @@ import json, sys
 msg = json.loads(sys.stdin.readline())
 if "request" in msg:
     for _ in range(2):
-        limits = dict(five_hour=dict(utilization=58), seven_day=dict(utilization=46))
+        limits = dict(five_hour=dict(utilization=58), seven_day=dict(utilization=46),
+                      extra_usage=dict(is_enabled=False, credits_can_pay="no"))
         print(json.dumps(dict(type="control_response", response=dict(
             request_id=msg["request_id"], subtype="success",
             response=dict(rate_limits_available=True, rate_limits=limits)))), flush=True)
@@ -343,7 +344,7 @@ dest.write_bytes(sys.stdin.buffer.read())
         expect("Directory")
         if grouped:
             send(" u")
-            expect("Claude", "Codex", "84%", "Gemini", "87.5%", "77%", "GPT", "exhausted", "65%", "42%", "54%")
+            expect("Claude", "Usage credits", "disabled", "Codex", "84%", "Gemini", "87.5%", "77%", "GPT", "exhausted", "65%", "42%", "54%")
             send("\x1b")
             expect("Enter to expand")
         if codex:
