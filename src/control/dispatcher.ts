@@ -1092,19 +1092,6 @@ export class Dispatcher {
         ) {
           if (out.nativeSession) s.session = out.nativeSession;
           this.db.put("subjects", s);
-          if (quota.creditLimit) {
-            const text =
-              quota.creditLimit.model +
-              " requires usage credits. The subscription balance is separate. Checking other architects.";
-            this.db.entry(s.id, { role: "Quota", kind: "status" }, text, r.id);
-            if (r.notify)
-              this.db.entry(
-                "main",
-                { role: s.title, kind: "status" },
-                text,
-                r.id,
-              );
-          }
           if (r.answer && receipt !== "rejected") {
             this.db.answerEntry(r, "You", a.id);
             if (!r.discussion) {

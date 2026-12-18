@@ -147,6 +147,8 @@ binding when unpinned. A new subscription observation can update the
 account while that model stays blocked. Require a later positive credit
 observation or a confirmed account change to retire the block. Keep
 credit reset times separate from the subscription renewal clock.
+State the model restriction once in the handoff or waiting notice so
+intermediate status messages do not shift the reader selection.
 
 A synthetic rate-limit error and a structured credit denial can arrive in
 either order. Close input and drain the process. When the sole started

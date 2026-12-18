@@ -47,12 +47,19 @@ export function pause(
   r.quotaWait = { since, checkAt, availability, workspace: fingerprint(s) };
   r.progress = undefined;
   db.put("runs", r);
-  const message =
+  const waiting =
     availability === "setup"
       ? "Waiting for architect availability. Check client installation, sign-in and configuration."
       : availability
         ? "Waiting for architect availability. Aeolus will check again automatically."
         : "Waiting for architect quota. Work has stopped. You can cancel this run.";
+  const credit = quotas.credit(s.adapter, group?.(s.adapter));
+  const message = credit
+    ? waiting +
+      " " +
+      credit.model +
+      " requires usage credits. The subscription balance is separate."
+    : waiting;
   db.entry(s.id, { role: "Quota", kind: "status" }, message, r.id);
   if (r.notify)
     db.entry(

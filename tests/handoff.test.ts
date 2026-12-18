@@ -205,6 +205,14 @@ test("a model credit refusal without a result hands off the unanswered question 
   assert.match(input, /which\?/);
   assert.equal(input.split("credit-denied").length, 2);
   assert.doesNotMatch(input, /Private API failure/);
+  assert.equal(
+    s.entries.filter(
+      (e: any) =>
+        e.subject === run.subjectId &&
+        e.text.includes("requires usage credits"),
+    ).length,
+    1,
+  );
   assert.ok(
     s.entries.some(
       (x: any) =>
@@ -252,3 +260,19 @@ for (const input of ["credit-ambiguous", "credit-only"])
       assert.ok(!existsSync(cwd + "/codex-inputs"));
     },
   );
+
+test("model credit waits explain the block once and remain cancellable", async (t) => {
+  const { create, done, api, restart, cwd } = await start(t, true, false);
+  const run = await create("credit-denied");
+  await done(run.runId, "waiting_quota");
+  await restart();
+  const snap = await done(run.runId, "waiting_quota");
+  const entries = snap.entries.filter(
+    (e: any) => e.subject === run.subjectId && e.role === "Quota",
+  );
+  assert.equal(entries.length, 1);
+  assert.match(entries[0].text, /original requires usage credits/);
+  await api("runs/" + run.runId + "/cancel", {});
+  await done(run.runId, "cancelled");
+  assert.equal(calls(cwd).length, 1);
+});
