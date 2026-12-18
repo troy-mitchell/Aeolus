@@ -456,9 +456,9 @@ The tool timer measures time since that operation started. A quiet tool
 may still be working.
 
 After [ten minutes by default](configuration.md#configure-the-architect)
-without new activity in an open architect step, `Space n` shows a review
-with its tool, quiet interval and any safe command summary. Open the
+without new activity during an architect turn, `Space n` shows a review
+with the quiet interval, any open tool and its safe command summary. Open the
 subject to inspect the step. Marking the review read keeps the project
 running and suppresses repeats for this step. New activity, cancellation
-or the end of the turn clears the review. A model thinking between tools
-does not trigger this warning.
+or the end of the turn clears the review. A review without an open tool can also
+mean the model is still thinking. It does not stop or retry the turn.

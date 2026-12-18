@@ -68,7 +68,7 @@ restarts. Check [structured evidence](../../tests/architect-turns.test.ts),
 [reader selection](../../tui/src/tests.rs) and the
 [built terminal](../../tui/tests/terminal.py).
 
-A tool result can be past the ordinary read budget at the exact warning
+Check silence at startup and after all tools finish. A tool result can be past the ordinary read budget at the exact warning
 deadline. Drain bounded evidence before notifying. Verify the absence of
 a stale notice and repeated claims with the
 [quiet-step tests](../../tests/architect-stall.test.ts).

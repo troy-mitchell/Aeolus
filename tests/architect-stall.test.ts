@@ -224,7 +224,11 @@ for (const reason of [
         attempt: "replacement",
         activity: undefined,
       });
-      f.db.put("attempts", { ...attempt, id: "replacement" });
+      f.db.put("attempts", {
+        ...attempt,
+        id: "replacement",
+        started: start + 10000,
+      });
       f.restart();
       assert.deepEqual(notices(), []);
     } else {
@@ -241,7 +245,11 @@ for (const reason of [
     );
     f.restart();
     tick(40000);
-    assert.deepEqual(notices(), []);
+    if (reason === "replaced") {
+      assert.equal(notices().length, 1);
+      assert.equal(notices()[0].source, "architect-step:replacement");
+      assert.notEqual(notices()[0].id, item.id);
+    } else assert.deepEqual(notices(), []);
     assert.equal(f.requests.length, 0);
     const r = f.db.run(run.id);
     if (reason === "completed") assert.equal(r.status, "completed");
@@ -298,10 +306,44 @@ test("a result beyond one read batch at the deadline prevents a false alarm", (t
   assert.equal(f.db.snapshot().runs[0].activity?.completed, 1);
 });
 
-test("a foreign attempt, a silent model and incomplete overflow evidence cannot trigger a tool warning", (t) => {
+for (const completed of [false, true])
+  test(
+    "silence without an open tool is informational and survives restart, prior tool " +
+      completed,
+    (t) => {
+      const { f, run, tick, emit, notices, writes } = watch(t, 10000);
+      if (completed) {
+        emit("tool.started");
+        emit("tool.ended");
+      }
+      tick(0);
+      const before = writes();
+      tick(9999);
+      assert.equal(writes(), before);
+      tick(10000);
+      const [review] = notices();
+      assert.match(
+        review.text,
+        /No observable architect activity or open tool/,
+      );
+      f.restart();
+      tick(20000);
+      assert.deepEqual(notices(), [review]);
+      f.dispatcher.action("/v1/inbox/" + review.id + "/read", {});
+      f.restart();
+      tick(30000);
+      assert.deepEqual(notices(), []);
+      assert.equal(f.db.run(run.id).status, "running");
+      assert.equal(f.requests.length, 0);
+      emit("tool.started", "next");
+      tick(31000);
+      tick(40000);
+      assert.match(notices()[0].text, /Bash/);
+    },
+  );
+
+test("a foreign attempt and incomplete overflow evidence cannot trigger a warning", (t) => {
   const { f, attempt, tick, emit, file, notices } = watch(t, 10000);
-  tick(12000);
-  assert.deepEqual(notices(), []);
   f.db.put("attempts", { ...attempt, run: "other" });
   emit("tool.started");
   tick(22000);

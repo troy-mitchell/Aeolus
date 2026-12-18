@@ -74,6 +74,8 @@ schema 7 writer can retain these fields across unrelated edits but cannot
 track a new worker's activity. Finish active turns before changing versions.
 
 Quiet-step reviews use the existing inbox and optional attempt fields.
+An older daemon can dismiss a step-zero review between tools. This
+affects only the notice and never changes ownership or delivery.
 Older daemons reject `architect.idleTimeout` in settings and cannot
 maintain the warning. Preserve the matching configuration and finish or
 cancel active work before a downgrade.

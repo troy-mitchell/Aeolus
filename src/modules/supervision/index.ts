@@ -5,6 +5,7 @@
 import {
   activityLabel,
   displayTool,
+  emptyActivity,
   type AttemptActivity,
 } from "../../contracts/activity.ts";
 import { Directions } from "./direction.ts";
@@ -40,6 +41,7 @@ import {
 } from "./schedule.ts";
 
 type ArchitectAttempt = {
+  started: number;
   id: string;
   generation?: string;
   run: string;
@@ -91,21 +93,15 @@ export class Supervisor {
     terminal: boolean,
     now = this.clock(),
   ) {
-    const activity = a.activity;
-    if (
-      this.disposed ||
-      !activity ||
-      r.parent ||
-      a.run !== r.id ||
-      r.attempt !== a.id
-    )
+    const activity = a.activity ?? emptyActivity();
+    if (this.disposed || r.parent || a.run !== r.id || r.attempt !== a.id)
       return;
     const source = architectNotice(a.id);
     const quiet =
       !terminal && !r.cancel && r.status === "running"
         ? quietStep(
             activity,
-            r.activityAt,
+            Math.max(a.started, r.activityAt ?? 0),
             a.architectIdleMs ?? architectIdle(),
             now,
           )
@@ -120,21 +116,27 @@ export class Supervisor {
       withdraw(this.db, source);
       delete activity.review;
     }
-    if (quiet && !quiet.step.warned) {
+    if (quiet && !activity.review && !quiet.step?.warned) {
       const { step, since } = quiet;
-      const tool = displayTool(step.tool);
+      const tool = displayTool(step?.tool);
       const name = tool.charAt(0).toUpperCase() + tool.slice(1);
-      const label = activityLabel(tool, step.label);
+      const label = activityLabel(tool, step?.label);
       const detail =
         tool === "bash" && label !== name && label !== activityLabel(tool)
           ? " · " + label
           : "";
       const text =
-        name + " has produced no activity for " + quietDuration(now - since);
+        (step
+          ? name + " has produced no activity for "
+          : "No observable architect activity or open tool for ") +
+        quietDuration(now - since);
       const key = this.db.entry(
         r.subject,
         { role: "Supervision", kind: "status" },
-        text + ". Review the running step.",
+        text +
+          (step
+            ? ". Review the running step."
+            : ". The model may still be thinking."),
         r.id,
       );
       publish(this.db, {
@@ -144,7 +146,8 @@ export class Supervisor {
         kind: "review",
         text: text + detail,
       });
-      step.warned = true;
+      if (step) step.warned = true;
+      a.activity = activity;
       activity.review = { step: quiet.seq, through: activity.seq, since };
     }
     if (activity.review !== prior) this.db.put("attempts", a);
@@ -234,7 +237,7 @@ export class Supervisor {
               (!a.generation ||
                 a.generation === this.db.subject(r.subject).generation) &&
               a.activity?.review &&
-              a.activity.review.step === a.activity.open.at(-1)?.seq &&
+              a.activity.review.step === (a.activity.open.at(-1)?.seq ?? 0) &&
               a.activity.review.through === a.activity.seq
             )
               pending.delete(item.source);

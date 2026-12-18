@@ -22,7 +22,7 @@ Sign in to the selected CLI and restart the daemon if it is running.
 The optional `architect.model` sets the model for the default architect.
 Use [per-architect models](#per-architect-models) to pin other clients.
 
-An open architect tool with no activity for ten minutes raises one
+An architect turn with no observed activity for ten minutes raises one
 [inbox review](terminal.md#diagnose-a-delay). Set `architect.idleTimeout`
 in `config.json` to change the interval for new attempts.
 
