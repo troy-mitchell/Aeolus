@@ -128,17 +128,22 @@ test("terminal launch forwards the socket, preserves exit status and rejects mal
       ["--import", redirect, resolve("bin/aeolus"), ...args],
       { cwd: dir, env: { HOME: dir, AEOLUS_HOME: dir, PATH: dir } },
     );
-  const fake = '#!/bin/sh\nprintf "%s %s" "$AEOLUS_SOCKET" "$1"\n';
+  const fake = '#!/bin/sh\nprintf "%s %s" "$AEOLUS_SOCKET" "$*"\n';
   await assert.rejects(cli("tui"), /ENOENT/);
   writeFileSync(join(dir, "cargo"), fake, { mode: 0o700 });
-  assert.equal((await cli("tui")).stdout, dir + "/aeolusd.sock run");
+  const locked = " --locked --quiet --manifest-path " + dir + "/tui/Cargo.toml";
+  assert.equal((await cli("tui")).stdout, dir + "/aeolusd.sock run --release" + locked);
+  await assert.rejects(cli("tui", "--wrong"), /usage/);
   writeFileSync(join(dir, "tui/target/debug/aeolus-tui"), fake, {
     mode: 0o700,
   });
-  assert.equal((await cli()).stdout, dir + "/aeolusd.sock ");
+  mkdirSync(join(dir, "tui/target/release"), { recursive: true });
+  writeFileSync(join(dir, "tui/target/release/aeolus-tui"), fake, { mode: 0o700 });
+  assert.equal((await cli()).stdout, dir + "/aeolusd.sock run --release" + locked);
+  assert.equal((await cli("tui", "--debug")).stdout, dir + "/aeolusd.sock run" + locked);
   await assert.rejects(cli("status"), /SyntaxError/);
   writeFileSync(
-    join(dir, "tui/target/debug/aeolus-tui"),
+    join(dir, "cargo"),
     "#!/bin/sh\nkill -TERM $$\n",
   );
   await assert.rejects(cli(), { code: 1 });

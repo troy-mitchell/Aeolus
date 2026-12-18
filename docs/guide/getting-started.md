@@ -25,7 +25,7 @@ Aeolus defaults to `claude`. To use `codex` or `agy` by default,
 
 ```sh
 pnpm install --frozen-lockfile
-cargo build --locked --manifest-path tui/Cargo.toml
+cargo build --release --locked --manifest-path tui/Cargo.toml
 ./bin/aeolus --version
 ./bin/aeolus
 ```

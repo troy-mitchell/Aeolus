@@ -30,12 +30,12 @@ conversations. No separate migration command is needed.
    entire [state directory](configuration.md#storage-and-privacy) and
    the directory containing `config.json`. Keep the backup private.
    Include any custom locations selected by `AEOLUS_HOME` and `AEOLUS_CONFIG`.
-3. Update the source, then run the following commands. The launcher reuses
-   an existing debug binary, so rebuild it explicitly.
+3. Update the source, then run the following commands. The launcher checks
+   the release build with Cargo on startup. Prebuild to avoid waiting.
 
 ```sh
 pnpm install --frozen-lockfile
-cargo build --locked --manifest-path tui/Cargo.toml
+cargo build --release --locked --manifest-path tui/Cargo.toml
 ./bin/aeolus daemon start
 ./bin/aeolus daemon status
 ./bin/aeolus
