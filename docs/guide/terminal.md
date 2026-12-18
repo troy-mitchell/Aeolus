@@ -203,7 +203,7 @@ See [recovery](maintenance.md#session-removal) for details.
 | --- | --- |
 | `Space e` | Toggle the subject tree. On wide screens, use Ctrl+H to focus it. |
 | `Space f` | Toggle activity. Use Ctrl+L to focus the right panel. |
-| `Space n` | List decisions first, then ordinary unread replies and reviews. |
+| `Space n` | Open Needs you, Unread and Running. |
 | `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Scroll with `j/k` and refresh with `r`. |
 | `j` / `k`, then Enter | Select an item and open its preview. |
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
@@ -222,9 +222,12 @@ windows `?` and `▶` stand for the decision and running counts. `Space e`
 groups subjects by attention, activity and idle state. Each section counts
 subjects. A subject can have both a decision and several unread messages.
 
-Open `Space n` to see decisions first and unread replies below them. Move
-with `j` or `k` and press Enter to open a specific message. Opening the list
-leaves everything pending. All clients share the same inbox.
+Open `Space n` for three panels. **Needs you** lists decisions, **Unread**
+lists ordinary replies and informational reviews, and **Running** lists
+active subjects once each. Use `Ctrl+J` and `Ctrl+K` to cycle through
+nonempty groups, and `j` or `k` within a group. Enter opens the selected
+message or running conversation. Short windows show the active group.
+Opening the list leaves everything pending. All clients share the same inbox.
 
 | Context | Key | Effect |
 | --- | --- | --- |

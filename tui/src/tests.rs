@@ -4254,3 +4254,36 @@ fn cached_reader_keeps_motion_local_and_invalidates_for_content_and_resize() {
     assert!(screen(&a, 120).contains("After"));
     assert!(screen(&a, 75).contains("After"));
 }
+
+#[test]
+fn inbox_group_navigation_keeps_running_separate_and_rechecks_identity() {
+    let mut a = attention_app();
+    keys(&mut a, " nj");
+    assert_eq!(a.inbox_group(), 0);
+    let rendered = screen(&a, 115);
+    for label in ["Needsyou1", "Unread3", "Running1", "Ctrl+J/K", "Worker"] {
+        assert!(rendered.contains(label), "{rendered}");
+    }
+    ctrl(&mut a, 'j');
+    assert_eq!(a.inbox_group(), 1);
+    keys(&mut a, "jjjj");
+    assert_eq!(a.inbox_group(), 1);
+    ctrl(&mut a, 'j');
+    assert_eq!(a.inbox_group(), 2);
+    keys(&mut a, "i");
+    assert!(a.take_disposition().is_none());
+    ctrl(&mut a, 'j');
+    assert_eq!(a.inbox_group(), 0);
+    ctrl(&mut a, 'k');
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "r");
+    assert!(a.take_read().is_none());
+    press(&mut a, Esc);
+    keys(&mut a, " n");
+    ctrl(&mut a, 'k');
+    a.data["runs"][1]["status"] = json!("completed");
+    press(&mut a, Enter);
+    assert_eq!(a.overlay, "Inbox");
+    assert_eq!(a.current(), "main");
+    assert!(a.take_disposition().is_none());
+}

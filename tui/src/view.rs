@@ -422,6 +422,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 }
                 .into(),
                 "Space e Subjects   Space f Activity   Space n Inbox".into(),
+                "Inbox   Ctrl+J/K switch groups   j/k select   Enter open".into(),
                 if app.supports_disposition() {
                     "In Inbox or Subjects   i ignore one   g ignored in Inbox   i restore"
                 } else {

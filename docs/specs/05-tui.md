@@ -107,7 +107,9 @@ Show the mode in the editor or confirmation heading. On a preview
 require a separate `Y` after mode selection. Revalidate the address
 on send and keep a stale draft for review.
 
-Show separate decision and unread counts. Group subjects by `Needs you`,
+Show separate decision, unread and running counts in the header and inbox.
+Cycle nonempty inbox groups with Ctrl+J/K. Running rows open subjects and
+cannot acknowledge notifications. Group subjects by `Needs you`,
 `Running` and `Idle`. Count distinct subjects in each group. A muted
 decision still leaves a waiting or uncertain state visible. In the
 [inbox and subject lists](../guide/terminal.md#work-through-the-inbox),

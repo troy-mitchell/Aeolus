@@ -8,6 +8,7 @@ pub(crate) struct Inbox {
     pub filter: Option<String>,
     pub tree_changed: bool,
     target: Option<Value>,
+    pub running: Option<String>,
     pending: Option<Change>,
     retry: Option<Change>,
 }
@@ -62,6 +63,47 @@ impl App {
         rows.sort_by_key(|i| !Self::needs(i));
         rows
     }
+    pub(crate) fn running_rows(&self) -> Vec<&str> {
+        if self.list.ignored {
+            return vec![];
+        }
+        items(&self.data["subjects"])
+            .iter()
+            .rev()
+            .filter_map(|s| s["id"].as_str())
+            .filter(|id| self.list.filter.as_deref().is_none_or(|f| f == *id) && self.running(id))
+            .collect()
+    }
+    pub(crate) fn inbox_group(&self) -> usize {
+        if self.list.running.is_some() {
+            2
+        } else if !self.list.ignored && self.list.target.as_ref().is_some_and(|i| !Self::needs(i)) {
+            1
+        } else {
+            0
+        }
+    }
+    pub(super) fn jump_group(&mut self, forward: bool) {
+        if self.list.ignored {
+            return;
+        }
+        let current = self.inbox_group();
+        let rows = self.inbox_rows();
+        for step in 1..=3 {
+            let group = (current + if forward { step } else { 3 - step }) % 3;
+            if group == 2 {
+                if let Some(id) = self.running_rows().first().map(|s| s.to_string()) {
+                    self.list.running = Some(id);
+                    self.list.target = None;
+                    return;
+                }
+            } else if let Some(row) = rows.iter().find(|i| Self::needs(i) == (group == 0)) {
+                self.list.target = Some((*row).clone());
+                self.list.running = None;
+                return;
+            }
+        }
+    }
     pub(crate) fn inbox_index(&self, rows: &[&Value]) -> Option<usize> {
         let item = self.list.target.as_ref()?;
         rows.iter().position(|row| *row == item)
@@ -82,6 +124,11 @@ impl App {
         self.list.ignored = ignored;
         self.list.filter = subject;
         self.list.target = self.inbox_rows().first().copied().cloned();
+        self.list.running = if self.list.target.is_none() {
+            self.running_rows().first().map(|id| id.to_string())
+        } else {
+            None
+        };
         self.info.clear();
     }
     pub(super) fn tree_notices(&self, id: &str) -> Vec<&Value> {
@@ -118,6 +165,27 @@ impl App {
     pub(super) fn inbox_key(&mut self, key: KeyCode) {
         let rows = self.inbox_rows();
         let index = self.inbox_index(&rows);
+        if let Some(id) = self.list.running.clone()
+            && !matches!(key, Esc | Char('q' | 'g'))
+        {
+            let ids = self.running_rows();
+            let Some(i) = ids.iter().position(|s| *s == id) else {
+                self.open_list(self.list.filter.clone(), false);
+                return;
+            };
+            match key {
+                Down | Char('j') => {
+                    self.list.running = Some(ids[(i + 1).min(ids.len() - 1)].to_string())
+                }
+                Up | Char('k') => self.list.running = Some(ids[i.saturating_sub(1)].to_string()),
+                Enter => {
+                    self.overlay.clear();
+                    self.open(id);
+                }
+                _ => {}
+            }
+            return;
+        }
         match key {
             Down | Char('j') | Up | Char('k') => {
                 let n = if matches!(key, Up | Char('k')) {
@@ -127,7 +195,11 @@ impl App {
                         .map(|i| (i + 1).min(rows.len() - 1))
                         .unwrap_or_default()
                 };
-                self.list.target = rows.get(n).copied().cloned();
+                if self.list.ignored
+                    || index.is_none_or(|i| Self::needs(rows[i]) == Self::needs(rows[n]))
+                {
+                    self.list.target = rows.get(n).copied().cloned();
+                }
             }
             Char('g') if self.supports_disposition() => {
                 self.open_list(self.list.filter.clone(), !self.list.ignored)
