@@ -245,8 +245,28 @@ test("read_work is paginated and authorized by active attempt, subject and froze
   try {
     assert.deepEqual(
       (await client.listTools()).tools.map((v) => v.name),
-      ["read_work"],
+      ["search_work", "read_work"],
     );
+    const search = (args: Record<string, unknown> = {}) =>
+      client.callTool({ name: "search_work", arguments: args });
+    const found = await search({ keyword: "TAIL" });
+    assert(Array.isArray(found.content));
+    assert.deepEqual(
+      JSON.parse(found.content[0].text).records.map((v: any) => [
+        v.position,
+        v.text.length,
+      ]),
+      [[1, 200]],
+    );
+    for (const args of [
+      { subject: "other" },
+      { before: -1 },
+      { limit: 13 },
+      { keyword: " " },
+      { view: "bogus" },
+      { kind: "bogus" },
+    ])
+      assert((await search(args)).isError);
     const read = (details: Record<string, unknown> = {}) =>
       client.callTool({
         name: "read_work",
@@ -271,11 +291,14 @@ test("read_work is paginated and authorized by active attempt, subject and froze
       assert((await read(bad)).isError);
     db.put("runs", { ...r, cancel: true });
     assert((await read()).isError);
+    assert((await search()).isError);
     db.put("runs", { ...r, attempt: "other" });
     assert((await read()).isError);
+    assert((await search()).isError);
     db.put("runs", r);
     db.put("subjects", { ...s, generation: "other" });
     assert((await read()).isError);
+    assert((await search()).isError);
   } finally {
     await client.close();
     await server.close();
@@ -681,4 +704,77 @@ test("an oversized interruption keeps recovery instructions and readable evidenc
   assert.match(result.text, /unknownEffects.*true/);
   assert.match(result.text, /final partial result/);
   assert(!result.text.includes("fixture-pass"));
+});
+
+test("history search pages evidence by intent and literal keyword without granting access to later writes", async (t) => {
+  const { db, r, s } = fixture(t);
+  const { searchWork } = await import("../src/modules/sessions/reader.ts");
+  const attempt = r.attempt!;
+  const tool = {
+    categories: [],
+    file: root + "/workers/" + attempt + ".delegate",
+    jobId: "none",
+    evidence: { subject: s.id, attempt },
+  };
+  for (const kind of [
+    "answer",
+    "plan",
+    "tool",
+    "gap",
+    "job",
+    "workspace",
+    "correction",
+  ] as const) {
+    record(db, r, {
+      source: kind,
+      kind,
+      origin: kind === "answer" ? "user" : "author",
+      text: kind + " 进度 100%_done password=secret",
+      outcome:
+        kind === "correction"
+          ? "rejected"
+          : kind === "tool"
+            ? "failed"
+            : "completed",
+    });
+  }
+  const packet = prepare(
+    db,
+    s,
+    { ...r, continuation: true },
+    attempt,
+    64000,
+  ).packet;
+  db.put("attempts", { id: attempt, run: r.id, packet });
+  const first = searchWork(tool, { limit: 2 });
+  assert.deepEqual(
+    first.records.map((v) => v.kind),
+    ["workspace", "job"],
+  );
+  assert.equal(first.nextBefore, 5);
+  assert.deepEqual(
+    searchWork(tool, { before: 5, keyword: "进度" }).records.map(
+      (v) => v.position,
+    ),
+    [4, 2, 1],
+  );
+  assert.deepEqual(
+    searchWork(tool, { view: "verification", keyword: "%_" }).records.map(
+      (v) => v.position,
+    ),
+    [6, 5],
+  );
+  assert.deepEqual(
+    searchWork(tool, { view: "pending" }).records.map((v) => v.position),
+    [4, 3, 2],
+  );
+  assert.deepEqual(
+    searchWork(tool, { view: "decisions" }).records.map((v) => v.position),
+    [2, 1],
+  );
+  assert.equal(searchWork(tool, { kind: "tool" }).records.length, 1);
+  assert.equal(searchWork(tool, { keyword: "secret" }).records.length, 0);
+  assert.equal(searchWork(tool, { keyword: "%' OR 1=1" }).records.length, 0);
+  db.put("attempts", { id: attempt, run: r.id, packet, finished: 123 });
+  assert.throws(() => searchWork(tool, {}), /unavailable/);
 });

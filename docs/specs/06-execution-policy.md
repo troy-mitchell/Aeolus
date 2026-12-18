@@ -241,3 +241,14 @@ character offset. Each response contains at most 2,048 UTF-16 code units
 of excerpt text. Aeolus checks the subject, live attempt, native generation
 and frozen upper bound on each read. This tool grants no executor access.
 It cannot recover omitted private reasoning or unobserved effects.
+
+The same authorization applies to `search_work`. It lists up to 12 records
+(default 8) newest first, with a 200-character preview, position and outcome.
+Pass `nextBefore` as `before` for older matches. A literal `keyword` matches
+the stored excerpt with ASCII case folding. Use `kind` to request a record
+type. The default `progress` view skips tools unless a kind is requested
+without a view. The `all` view includes tools. Search excludes rejected
+records. The `decisions`, `pending` and `verification` views locate user
+constraints and plans, possible unfinished work and reports respectively.
+A later record can supersede any match. Check the original and current
+workspace before treating a claim as a decision or a passing test.
