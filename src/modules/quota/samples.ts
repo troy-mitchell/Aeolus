@@ -93,6 +93,20 @@ function update(
   during?: number,
 ) {
   const partial = report && next.state === "unknown";
+  // Keep the observation clock separate from the failed lookup's
+  // backoff. Cached windows never authorize a launch.
+  if (
+    !report &&
+    next.state === "unknown" &&
+    !next.windows.length &&
+    old &&
+    !next.setupRequired
+  ) {
+    return {
+      sample: { ...old, state: "unknown" as const },
+      gate: track(next, gate),
+    };
+  }
   const sample = partial && old ? { ...old } : { ...next };
   if (report || during !== undefined)
     sample.windows = windows(next, old, during);
@@ -148,7 +162,11 @@ export function combine(
         during,
       );
       entries.push([id, change.gate]);
-      const source = incoming ?? (report ? previousGroup : undefined);
+      const source =
+        incoming ??
+        (report || (q.state === "unknown" && !q.setupRequired)
+          ? previousGroup
+          : undefined);
       if (source) groups.push({ ...change.sample, id, name: source.name });
     }
     evidence.groups = Object.fromEntries(entries);

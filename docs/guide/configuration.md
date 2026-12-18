@@ -403,6 +403,6 @@ check quota. Disabling automatic handoff or the quota module leaves existing
 waits paused until you enable them again or cancel the run.
 
 The status is `waiting_quota`. You can use `./bin/aeolus quota` to refresh
-idle clients or `./bin/aeolus cancel "$RUN_ID"` to stop waiting. If the
+eligible clients, including busy clients with independent queries, or `./bin/aeolus cancel "$RUN_ID"` to stop waiting. If the
 [workspace check](../specs/09-workspaces.md#resuming-after-a-quota-wait)
 fails, review the project and answer the new question before work continues.

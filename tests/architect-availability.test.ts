@@ -76,10 +76,14 @@ test("active queries require a safe reader, share the deadline and back off only
   const unsafe = new Quotas(() => true, clients(read, false));
   await demand(unsafe);
   const q = new Quotas(() => true, clients(read));
-  await q.refresh(cfg);
-  await q.refresh(cfg, undefined, true);
+  await unsafe.refresh(cfg);
+  await unsafe.refresh(cfg, undefined, true);
   assert.equal(reads.length, 0);
-  const pending = Promise.all([demand(q), demand(q)]);
+  const pending = Promise.all([
+    demand(q),
+    q.refresh(cfg, "codex"),
+    q.refresh(cfg, "codex", true),
+  ]);
   assert.equal(reads.length, 1);
   now += 16000;
   t.mock.timers.tick(16000);
@@ -381,4 +385,36 @@ test("a partial group report cannot renew another pool or clear its block", (t) 
   now += 30000;
   assert.equal(q.current("agy", "gemini").state, "unknown");
   assert(q.blocked("agy", "3p"));
+});
+
+test("busy panel reads recheck reset, back off on failure and require positive recovery", async (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  let reads = 0;
+  const q = new Quotas(
+    () => true,
+    clients(async () => {
+      if (++reads === 1) throw Error("offline");
+      return sample("available", 0);
+    }),
+  );
+  const blocked = sample("exhausted", 100);
+  blocked.windows[0].resetsAt = now / 1000 + 60;
+  q.observe("codex", blocked);
+  const poll = () => q.refresh(cfg, "codex", true);
+  now += 59999;
+  await poll();
+  assert.equal(reads, 0);
+  now++;
+  const { codex } = await poll();
+  assert.equal(codex.state, "unknown");
+  assert.equal(codex.checkedAt, blocked.checkedAt);
+  assert(q.blocked("codex"));
+  now++;
+  await poll();
+  assert.equal(reads, 1);
+  await q.refresh(cfg, "codex");
+  assert.equal(reads, 2);
+  assert(!q.blocked("codex"));
+  assert.equal(q.current("codex").state, "available");
 });

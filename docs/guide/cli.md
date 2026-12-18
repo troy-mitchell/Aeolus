@@ -117,7 +117,7 @@ Each adapter reports `available`, `exhausted` or `unknown`.
 The response includes observation time in milliseconds, usage percentages,
 window lengths in minutes and reset times in Unix seconds when provided.
 
-The daemon queries idle adapters in parallel using Claude Code `get_usage`,
+The daemon queries eligible adapters in parallel using Claude Code `get_usage`,
 Codex `account/rateLimits/read` and Antigravity
 [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/).
 One Antigravity query returns `agy.groups` with separate Gemini and
@@ -148,15 +148,15 @@ the remaining subscription. Unknown credit amounts have no percentage.
 
 Automatic panel polls share a one-minute
 cache per adapter across terminals, subject to reset and retry times. Manual refresh and the CLI bypass the
-interval for idle adapters. A [run waiting for quota](configuration.md#when-all-architects-are-exhausted)
+interval for eligible adapters. A [run waiting for quota](configuration.md#when-all-architects-are-exhausted)
 can schedule its own checks even with no terminal connected.
 
 Claude Code and Codex can supply updates through `rate_limit_event` or
 `account/rateLimits/updated`. Antigravity's live token counters measure
-context and usage separately from its account limits. Even manual refresh
-skips the active adapter. A handoff can independently check a busy
-candidate when it needs evidence and the client supports a separate
-read-only query. These updates can be partial or absent. The panel
+context and usage separately from its account limits. The panel, CLI and
+handoff share independent read-only queries, including during a turn.
+Clients without an independent query rely on live reports while busy.
+A failed refresh can leave earlier windows visible at their original age. These updates can be partial or absent. The panel
 can show reported percentages without proof of availability. Observations
 expire for scheduling after one minute or at reset. A waiting subject and
 an executor running on its own do not keep an architect active.

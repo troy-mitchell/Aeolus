@@ -121,8 +121,10 @@ adapter. Expiration changes availability to unknown. Only strictly newer,
 confirmed availability clears a block. Repeated unavailable lookups back
 off from one minute to fifteen minutes. Explicit refresh remains available.
 
-Only handoff can request a read from a busy adapter with an independent
-quota channel. Share one lookup per adapter with a 16-second outer limit.
+Manual refresh, scheduled polls and handoff can query a busy adapter only
+through a declared independent channel. Polls honor reset and retry times.
+On failure keep same-account windows at their original age for display.
+Availability becomes unknown and an existing block remains in force. Share one lookup per adapter with a 16-second outer limit.
 Keep partial usage by account and group on its own observation clock.
 It cannot renew availability, count as a failed read or remove a block.
 Reject superseded results. Ignore legacy partial-report failure counts

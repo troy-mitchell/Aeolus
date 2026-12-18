@@ -4,7 +4,7 @@ Own per-adapter quota evidence and refresh coordination. Handoff owns
 the decision to transfer a run.
 
 - Query enabled adapters only. Prefer native observations while the adapter is active.
-- Separate window timestamps from availability. A partial update cannot reset a block, extend a decision or count as a failed query. Only a handoff may request an independent read from a busy adapter that declares support.
+- Separate window timestamps from availability. A partial update cannot reset a block, extend a decision or count as a failed query. Share manual refreshes, due polls and handoff reads on busy adapters only when they declare an independent channel. Keep failed reads separate from the display clock.
 - Reuse pending lookups and fresh automatic results. Keep manual refresh semantics explicit.
 - Preserve per-window observation times. Compare reset seconds and checked milliseconds in consistent units.
 - Discard stale evidence and prevent late lookups from replacing newer observations.
