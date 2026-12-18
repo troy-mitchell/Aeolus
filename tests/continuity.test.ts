@@ -921,3 +921,36 @@ test("transfer counters survive older record updates and discard malformed or pr
   });
   assert.deepEqual(handoffMetrics(db), []);
 });
+
+test("a new investigation does not displace recent acceptance evidence or revive a cancelled assignment", (t) => {
+  const { db, s, r } = fixture(t);
+  const old = { ...r, id: id() };
+  for (let n = 0; n < 10; n++)
+    record(db, old, {
+      origin: "user",
+      kind: "request",
+      source: "earlier" + n,
+      text: "a".repeat(1000),
+    });
+  for (const [source, kind, text, outcome] of [
+    ["original", "job", "superseded scope", "queued"],
+    ["cancel", "job", "cancelled", "cancelled"],
+    ["checks", "finding", "revision abc passed 17 tests", "reported"],
+    ["done", "finding", "parser committed", "reported"],
+    ["next", "finding", "inspect downstream consumer", "reported"],
+  ] as const)
+    record(db, old, {
+      source,
+      kind,
+      text,
+      outcome,
+      origin: "author",
+      operation: "task",
+    });
+  const { prompt } = prepare(db, s, { ...r, continuation: true }, id(), 64000);
+  assert.match(
+    prompt,
+    /cancelled.*revision abc passed 17 tests.*parser committed.*inspect downstream consumer/,
+  );
+  assert.doesNotMatch(prompt, /superseded scope/);
+});

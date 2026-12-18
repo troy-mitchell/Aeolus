@@ -109,7 +109,9 @@ function milestone(w: Work) {
 
 function checkpoint(optional: Work[], selected: Work[], room: number) {
   const slots = new Map<string, Work>();
+  const findings: Work[] = [];
   for (const item of optional) {
+    if (item.kind === "finding" && item.origin !== "user") findings.push(item);
     const slot = milestone(item);
     if (slot) slots.set(slot, item);
   }
@@ -119,7 +121,7 @@ function checkpoint(optional: Work[], selected: Work[], room: number) {
       .filter((v) => v.kind === "finding" || v.kind === "report")
       .map((v) => v.text),
   );
-  for (const slot of [
+  const priorities = [
     "uncertain",
     "gap",
     "workspace",
@@ -130,9 +132,22 @@ function checkpoint(optional: Work[], selected: Work[], room: number) {
     "interruption",
     "report",
     "review",
-    "assignment",
-  ]) {
-    const item = slots.get(slot);
+  ].map((key) => slots.get(key));
+  const assignment = slots.get("assignment");
+  // A cancelled job must not bring back its original scope as the next task.
+  if (
+    assignment &&
+    !optional.some(
+      (w) =>
+        w.kind === "job" &&
+        w.operation === assignment.operation &&
+        w.position > assignment.position,
+    )
+  )
+    priorities.push(assignment);
+  // The most recent update may describe the next investigation, while
+  // the preceding updates contain the revision and focused test result.
+  for (const item of [...priorities, ...findings.slice(-8, -1).reverse()]) {
     if (!item) continue;
     const at = byPosition.get(item.position);
     if (at !== undefined && selected[at].text === item.text) continue;
@@ -306,11 +321,24 @@ export function prepare(
   // Reserve structural overhead while choosing optional records. Validate
   // the actual serialized request once after all substitutions.
   let left = Math.min(2000, limit - base - 8);
+  const cancelled = new Set(
+    optional
+      .filter(
+        (w) => w.kind === "job" && w.outcome === "cancelled" && w.operation,
+      )
+      .map((w) => w.operation),
+  );
   const seen = new Set<string>();
   for (const item of [...optional].sort(
     (a, b) => rank(b) - rank(a) || b.position - a.position,
   )) {
     if (left <= 0) break;
+    if (
+      item.kind === "job" &&
+      item.outcome === "queued" &&
+      cancelled.has(item.operation)
+    )
+      continue;
     // Clients often publish the same final text as an item and a result.
     const statement = item.kind === "report" || item.kind === "finding";
     const key = JSON.stringify([

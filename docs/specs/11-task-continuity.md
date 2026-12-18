@@ -135,7 +135,10 @@ progress. The daemon reuses these observations as they arrive, even when
 the architect stops before a final answer. No extra model request runs.
 After ordinary selection, spare space can restore the latest unseen plan,
 finding, assignment, job result, review, report, workspace revision, gap,
-interruption, failed operation and uncertain effect. A long preview keeps
+interruption, failed operation and uncertain effect. Remaining space can
+include up to seven preceding findings so that a new investigation does
+not hide recent checks. The extra allowance skips superseded assignments.
+A long preview keeps
 both ends and its original position. A report is a claim. A Git revision
 does not identify dirty files, nested worktrees or remote builds.
 
