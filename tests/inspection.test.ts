@@ -3,14 +3,13 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { nativeSandboxSkip } from "./native-sandbox.ts";
 import type { Config } from "../src/core/config.ts";
 import type { Run } from "../src/core/db.ts";
 
@@ -252,21 +251,10 @@ test("unsupported clients and invalid overrides cannot trigger a different model
   );
 });
 
-const available =
-  existsSync("/usr/bin/bwrap") &&
-  existsSync("/usr/bin/node") &&
-  spawnSync("/usr/bin/bwrap", [
-    "--unshare-all",
-    "--share-net",
-    "--ro-bind",
-    "/",
-    "/",
-    "--",
-    "/bin/true",
-  ]).status === 0;
+const skip = nativeSandboxSkip();
 test(
   "the native client answers without tools, project files or a session",
-  { skip: available ? false : "bubblewrap and /usr/bin/node required" },
+  { skip },
   async () => {
     mkdirSync(join(root, ".claude"), { recursive: true });
     mkdirSync(join(root, "private-checkout"), { recursive: true });

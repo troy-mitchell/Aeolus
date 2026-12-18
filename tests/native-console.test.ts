@@ -12,7 +12,7 @@ import {
   existsSync,
 } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { nativeSandboxSkip } from "./native-sandbox.ts";
 import { loadModels } from "../src/core/models.ts";
 import { createInspectionService, createModelService } from "../src/modules/models/index.ts";
 import { infer, overhead } from "../src/modules/mainstage/inference.ts";
@@ -34,22 +34,7 @@ const settings = (provider: keyof typeof ids) =>
   loadModels(root, { fast: { provider, model: ids[provider] } }).fast;
 const command = (name: string, code: string) =>
   writeFileSync(join(root, name), "#!/usr/bin/node\n" + code, { mode: 0o700 });
-const available =
-  existsSync("/usr/bin/bwrap") &&
-  existsSync("/usr/bin/node") &&
-  spawnSync("/usr/bin/bwrap", [
-    "--unshare-all",
-    "--share-net",
-    "--ro-bind",
-    "/",
-    "/",
-    "--",
-    "/bin/true",
-  ]).status === 0;
-const skip = available
-  ? false
-  : "Linux user namespaces, bubblewrap and /usr/bin/node required";
-
+const skip = nativeSandboxSkip();
 test("native roles accept full IDs only, never inherit API endpoints or fall back", () => {
   for (const [provider, model] of Object.entries(ids)) {
     for (const name of [
@@ -362,3 +347,15 @@ test(
     await assert.rejects(task);
   },
 );
+
+test("native fixture requires private device, proc and overlay mounts", () => {
+  const reason = nativeSandboxSkip((args) => {
+    for (const option of ["--dev", "--proc", "--tmp-overlay"])
+      assert(args.includes(option));
+    return {pid:1,output:[],stdout:"",status:1,signal:null,stderr:"bwrap: Can't mount devpts: Permission denied"};
+  }, () => true);
+  assert.match(String(reason), /devpts/);
+  assert.throws(() => nativeSandboxSkip(() => {
+    throw Error("unexpected client error");
+  }, () => true), /unexpected client error/);
+});

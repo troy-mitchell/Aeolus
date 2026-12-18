@@ -239,8 +239,10 @@ act push -W .github/workflows/ci.yml --container-daemon-socket - \
 
 For an image built locally, add `--pull=false`. Append `--matrix suite:Runtime`
 or `--matrix suite:Terminal` to isolate a failure. Check the test summary for
-skipped cases. When a container disallows user namespaces, run
-`node --test tests/native-console.test.ts tests/codex-profiles.test.ts tests/pi-profiles.test.ts`
+skipped cases. A simple read-only bind can succeed even when the container
+denies the private devpts, proc or temporary overlay mounts needed by the
+native client. When these checks skip, run
+`node --test tests/native-console.test.ts tests/inspection.test.ts tests/execution-reliability.test.ts tests/agy-quota.test.ts tests/codex-profiles.test.ts tests/pi-profiles.test.ts`
 separately on a Linux host with Bubblewrap, user namespaces, temporary overlay
 support and /usr/bin/node. Verify the sandbox cases ran.
 Keep live inference outside CI.

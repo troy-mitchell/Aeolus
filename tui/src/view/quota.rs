@@ -23,7 +23,54 @@ fn age(seconds: u64) -> String {
     }
 }
 
-fn heading(name: &str, state: Span<'static>, width: usize, elapsed: Option<u64>) -> Line<'static> {
+#[derive(Clone, Copy)]
+enum Refresh {
+    Idle,
+    Busy,
+    Failed,
+}
+
+fn refresh_status(app: &App, target: &UsageTarget) -> Refresh {
+    if !app.online {
+        return Refresh::Idle;
+    }
+    if let Some(path) = target.path() {
+        if app.quota_pending.contains(&path) || app.quota_queue.contains(&path) {
+            return Refresh::Busy;
+        }
+        if app.quota_failed.contains(&path) {
+            return Refresh::Failed;
+        }
+    }
+    Refresh::Idle
+}
+
+fn heading(
+    name: &str,
+    state: Span<'static>,
+    width: usize,
+    elapsed: Option<u64>,
+    refresh: Refresh,
+) -> Line<'static> {
+    let label = match refresh {
+        Refresh::Idle => None,
+        Refresh::Busy => Some("Refreshing".fg(ACCENT)),
+        Refresh::Failed => Some("Refresh failed".fg(WARN)),
+    };
+    if let Some(label) = label {
+        let end = width.saturating_sub(label.width() + 4);
+        let mut header = Line::from(vec![
+            "  ".into(),
+            compact(name, end.saturating_sub(3)).bold(),
+        ]);
+        if state.width() > 0 && header.width() + state.width() + 4 <= end {
+            header.push_span("   ");
+            header.push_span(state);
+        }
+        header.push_span(" ".repeat(end.saturating_sub(header.width()).max(1)));
+        header.push_span(label);
+        return header;
+    }
     let mut header = Line::from(vec!["  ".into(), name.to_owned().bold()]);
     if state.width() > 0 {
         header.push_span("   ");
@@ -53,7 +100,14 @@ fn heading(name: &str, state: Span<'static>, width: usize, elapsed: Option<u64>)
     header
 }
 
-fn section(lines: &mut Vec<Line<'static>>, name: &str, q: &Value, width: usize, now: u64) {
+fn section(
+    lines: &mut Vec<Line<'static>>,
+    name: &str,
+    q: &Value,
+    width: usize,
+    now: u64,
+    refresh: Refresh,
+) {
     let windows = items(&q["windows"]);
     let elapsed = q["checkedAt"].as_u64().map(|t| now.saturating_sub(t));
     let stale = elapsed.is_none_or(|ms| ms > 60000);
@@ -73,7 +127,7 @@ fn section(lines: &mut Vec<Line<'static>>, name: &str, q: &Value, width: usize, 
     let elapsed = elapsed.filter(|_| {
         !windows.is_empty() || matches!(q["state"].as_str(), Some("available" | "exhausted"))
     });
-    lines.push(heading(name, state, width, elapsed));
+    lines.push(heading(name, state, width, elapsed, refresh));
     let credits = &q["usageCredits"];
     let status = match credits["state"].as_str() {
         Some("disabled") => Some("disabled"),
@@ -349,7 +403,7 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
     lines.push(row);
 }
 
-fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
+fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'static>> {
     let elapsed = q["checkedAt"].as_u64().map(|at| now.saturating_sub(at));
     let state = if q["checking"] == true {
         "checking".fg(CURSOR)
@@ -378,7 +432,7 @@ fn account(q: &Value, width: usize, now: u64) -> Vec<Line<'static>> {
         q["id"].as_str().unwrap_or_default(),
         width.saturating_sub(reserved),
     );
-    let mut lines = vec![heading(&name, state, width, elapsed)];
+    let mut lines = vec![heading(&name, state, width, elapsed, refresh)];
     if let Some(billing) = q["billing"].as_str() {
         lines.push(format!("  {billing}").fg(MUTED).into());
     }
@@ -581,10 +635,6 @@ impl Part {
                 if start == 0 || start + 1 < end.min(lines.len()) {
                     borders |= Borders::TOP;
                     let mut title = lines[0].clone();
-                    if selected {
-                        title = title.fg(ACCENT).bg(SELECT).bold();
-                        title.spans.insert(0, "▸".fg(ACCENT).bold());
-                    }
                     title.push_span(" ");
                     frame = frame.title(title);
                     start += 1;
@@ -630,6 +680,7 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
             let mut accounts = false;
             for (target, value) in cards {
                 let mut card = Vec::new();
+                let refresh = refresh_status(app, &target);
                 match &target {
                     UsageTarget::Architect(id, group) => {
                         if !architects {
@@ -645,14 +696,14 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                                 crate::transcript::sanitize(value["name"].as_str().unwrap_or("—"));
                             name.push_str(&format!(" · {family}"));
                         }
-                        section(&mut card, &name, value, content, now);
+                        section(&mut card, &name, value, content, now, refresh);
                     }
                     UsageTarget::Account(_) => {
                         if !accounts {
                             parts.push(Part::group("Executor accounts", content));
                             accounts = true;
                         }
-                        card = account(value, content, now);
+                        card = account(value, content, now, refresh);
                     }
                     UsageTarget::Platforms => {
                         let runs = if app.online {
@@ -660,9 +711,25 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                         } else {
                             &[]
                         };
-                        card.push(Line::from("  Executor platforms".fg(CURSOR).bold()));
+                        card.push(heading(
+                            "Executor platforms",
+                            Span::default(),
+                            content,
+                            None,
+                            refresh,
+                        ));
                         card.extend(platforms(items(value), runs, content, now));
                     }
+                }
+                if matches!(refresh, Refresh::Failed)
+                    && let Some(at) = value["checkedAt"].as_u64()
+                {
+                    card.insert(
+                        1,
+                        format!("  Last updated {}", age(now.saturating_sub(at) / 1000))
+                            .fg(MUTED)
+                            .into(),
+                    );
                 }
                 parts.push(Part::Card(card));
             }
@@ -677,23 +744,12 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
         height,
     );
     f.render_widget(Clear, r);
-    let title = match app.quota_pending.as_deref() {
-        _ if !app.online && app.quota.is_some() => "Usage · Offline · last snapshot".to_owned(),
-        _ if app.quota_error.is_some() && app.quota.is_some() => {
-            "Usage · Refresh failed · last snapshot".to_owned()
-        }
-        Some("quota") => "Usage · refreshing all".to_owned(),
-        Some("quota?poll=1") | None => "Usage".to_owned(),
-        Some(path) => format!(
-            "Usage · refreshing {}",
-            if path == "quota?platforms=1" {
-                "platforms"
-            } else {
-                path.split_once('=').map_or("", |(_, id)| id)
-            }
-        ),
+    let title = if !app.online && app.quota.is_some() {
+        "Usage · Offline · last snapshot"
+    } else {
+        "Usage"
     };
-    let outer = panel(&title, cards_empty);
+    let outer = panel(title, cards_empty);
     let inner = outer.inner(r);
     f.render_widget(outer, r);
     let footer = inner.bottom().saturating_sub(1);
@@ -756,7 +812,9 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
     }
     if inner.height > 0 {
         f.render_widget(
-            Line::from(if inner.width < 31 {
+            Line::from(if app.quota_busy() || !app.online {
+                "j/k select  Esc close "
+            } else if inner.width < 31 {
                 "j/k  r  R all  Esc "
             } else if inner.width < 51 {
                 "j/k select  r  R all  Esc close"
@@ -799,7 +857,7 @@ mod tests {
     fn usage_credits_do_not_label_a_subscription_exhausted() {
         let q = json!({"checkedAt":1000,"state":"available","usageCredits":{"state":"disabled","checkedAt":1000}});
         let mut lines = Vec::new();
-        section(&mut lines, "Claude", &q, 66, 1000);
+        section(&mut lines, "Claude", &q, 66, 1000, Refresh::Idle);
         assert!(lines[0].to_string().contains("available"));
         assert_eq!(lines[1].to_string(), "  Usage credits · disabled");
     }
@@ -807,7 +865,7 @@ mod tests {
     fn credit_refusal_keeps_subscription_windows_separate() {
         let q = json!({"checkedAt":1000,"state":"available","windows":[{"minutes":300,"usedPercent":14},{"minutes":10080,"usedPercent":41}],"creditLimits":[{"model":"pro","resetsAt":86401}]});
         let mut lines = Vec::new();
-        section(&mut lines, "Claude", &q, 66, 1000);
+        section(&mut lines, "Claude", &q, 66, 1000, Refresh::Idle);
         assert!(lines[0].to_string().contains("available"));
         assert!(
             lines[1]
@@ -830,7 +888,7 @@ mod tests {
         ] {
             let q = json!({"checkedAt":now-seconds*1000,"windows":[{"usedPercent":25}]});
             let mut lines = Vec::new();
-            section(&mut lines, "Claude", &q, 66, now);
+            section(&mut lines, "Claude", &q, 66, now, Refresh::Idle);
             assert!(
                 lines[0]
                     .to_string()
@@ -840,15 +898,15 @@ mod tests {
         }
         for (ms, expected) in [(0, "now"), (18000, "18s"), (240000, "4m")] {
             let q = json!({"id":"very-long-account-name","checkedAt":now-ms});
-            let card = account(&q, 29, now);
+            let card = account(&q, 29, now, Refresh::Idle);
             assert!(card[0].to_string().ends_with(expected));
             assert!(card[0].width() <= 27);
         }
         let mut lines = Vec::new();
         let q = json!({"checkedAt":now+1000,"state":"available"});
-        section(&mut lines, "Codex", &q, 33, now);
+        section(&mut lines, "Codex", &q, 33, now, Refresh::Idle);
         assert!(lines[0].to_string().ends_with("just now"));
-        section(&mut lines, "Codex", &q, 24, now);
+        section(&mut lines, "Codex", &q, 24, now, Refresh::Idle);
         assert_eq!(lines[1].to_string(), "  Codex   available");
         section(
             &mut lines,
@@ -856,6 +914,7 @@ mod tests {
             &json!({"checkedAt":now,"state":"unknown"}),
             66,
             now,
+            Refresh::Idle,
         );
         assert_eq!(lines[2].to_string(), "  Claude   no current data");
     }
@@ -865,13 +924,13 @@ mod tests {
         let mut lines = Vec::new();
         let q = json!({"checkedAt":1000,"state":"unknown","pendingConfirmation":true,
             "windows":[{"minutes":300,"usedPercent":14,"resetsAt":3721}]});
-        section(&mut lines, "Client", &q, 66, 121000);
+        section(&mut lines, "Client", &q, 66, 121000, Refresh::Idle);
         assert!(lines[0].to_string().contains("confirming"));
         assert!(lines[0].to_string().contains("Updated 2m ago"));
         assert!(lines[1].to_string().contains("86% left"));
         assert!(lines[1].to_string().contains("resets in 1h 0m"));
         lines.clear();
-        section(&mut lines, "Client", &q, 32, 3721000);
+        section(&mut lines, "Client", &q, 32, 3721000, Refresh::Idle);
         assert!(lines[0].to_string().contains("reset · refresh"));
         assert_eq!(lines.len(), 1);
     }

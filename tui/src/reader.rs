@@ -52,6 +52,7 @@ pub struct Reader {
     rows: Vec<Row>,
     // Cumulative visual heights, with a sentinel after the last row.
     starts: Vec<usize>,
+    messages: Vec<usize>,
     bodies: Vec<(usize, usize, usize)>,
     painted_top: usize,
     cursor: Pos,
@@ -198,9 +199,11 @@ impl Reader {
             y += row.wraps.len();
             self.starts.push(y);
         }
+        self.messages.clear();
         self.bodies.clear();
         let mut row = 0;
         for group in rows.chunk_by(|a, b| a.message == b.message) {
+            self.messages.push(row);
             if let Message::Entry(index) = group[0].message
                 && let Some(last) = group.iter().rposition(|r| !r.text.trim().is_empty())
                 && last > 0
@@ -377,6 +380,24 @@ impl Reader {
         }
         next
     }
+    // Use the same visible groups as selection and copy. A wrapped row
+    // never creates another jump target, even in a very long reply.
+    fn jump_message(&mut self, forward: bool) -> Action {
+        if self.anchor.is_some() {
+            return Action::Handled;
+        }
+        let next = self.messages.partition_point(|&row| row <= self.cursor.0);
+        let target = if forward {
+            Some(next)
+        } else {
+            next.checked_sub(2)
+        };
+        if let Some(&row) = target.and_then(|index| self.messages.get(index)) {
+            self.cursor = (row, 0);
+            self.viewport = Viewport::Scrolled(self.starts[row]);
+        }
+        Action::Handled
+    }
     fn down(&mut self, forward: bool) -> Action {
         let (r, c) = self.cursor;
         let row = &self.rows[r];
@@ -449,6 +470,7 @@ impl Reader {
             return Action::Handled;
         }
         match key {
+            Char('J' | 'K') => return self.jump_message(key == Char('J')),
             Char('j') | Down => return self.down(true),
             Char('k') | Up => return self.down(false),
             Char('h') | Left => self.cursor.1 = c.saturating_sub(1),
@@ -640,4 +662,38 @@ fn indexed_view_starts_inside_a_styled_wide_row() {
     assert_eq!(b[(1, 0)].symbol(), "表");
     assert_eq!(b[(1, 1)].symbol(), "t");
     assert_eq!(b[(1, 1)].fg, Color::Red);
+}
+
+#[test]
+fn jump_between_visible_messages_skips_wraps_and_preserves_selection() {
+    let mut reader = Reader::default();
+    let mut lines = vec![Line::from("first"), Line::from("表".repeat(3000))];
+    lines.extend((0..500).map(|_| Line::from("long message")));
+    lines.push(Line::from("card"));
+    let marks = vec![
+        (0, Message::Prompt(0)),
+        (2, Message::Entry(2)),
+        (502, Message::Card(1)),
+    ];
+    reader.sync(&lines, &marks, 12);
+    reader.key(Char('K'));
+    assert_eq!(reader.cursor, (2, 0));
+    assert_eq!(reader.viewport_top(5, true), reader.starts[2]);
+    reader.key(Char('j'));
+    assert_eq!(reader.cursor, (3, 0));
+    reader.key(Char('v'));
+    reader.key(Char('J'));
+    assert_eq!(reader.cursor, (3, 0));
+    assert_eq!(reader.mode(), "VISUAL");
+    reader.key(Esc);
+    reader.key(Char('K'));
+    reader.key(Char('K'));
+    assert_eq!(reader.cursor, (0, 0));
+    reader.key(Char('j'));
+    reader.key(Char('J'));
+    assert_eq!(reader.cursor, (2, 0));
+    reader.sync(&lines, &marks, 24);
+    reader.key(Char('J'));
+    reader.key(Char('J'));
+    assert_eq!(reader.cursor, (502, 0));
 }

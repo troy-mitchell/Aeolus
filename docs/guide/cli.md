@@ -111,7 +111,11 @@ The terminal fetches a snapshot when it connects, then refreshes
 every 15 seconds while the panel is open and every minute while closed.
 Use `j/k` or the arrows to select a frame. The view follows the highlight.
 Use `PageUp/PageDown` for a long frame and `g/G` for the first or last frame.
-Press `r` to refresh the selected source or `R` for all sources. Both
+Press `r` to refresh the selected source or `R` for all sources. Each
+affected card shows **Refreshing** in place of its update time until its
+result arrives. A failed request leaves the last snapshot visible.
+You can navigate and close the panel during refresh. Further refresh keys
+are ignored until the current refresh finishes. Both
 Antigravity groups share one native query. The platforms frame reads cached
 health without starting a model probe. Press `Esc` to close. Cached values
 are for display only. Expired windows are hidden after their reset.

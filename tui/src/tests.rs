@@ -1956,10 +1956,7 @@ fn usage_distinguishes_both_agy_pools_from_the_claude_subscription() {
         press(&mut a, Char('j'));
     }
     for label in [
-        "▸  Agy · Gemini",
-        "▸  Agy · Claude / GPT",
-        "▸  Claude",
-        "▸  Codex",
+        "Agy · Gemini",
         "Agy · Claude / GPT",
         "Claude ",
         "Codex",
@@ -4416,8 +4413,29 @@ fn activity_repetitions_are_counts_only() {
     assert!(lines.is_empty());
 }
 
+fn selected_usage_title(a: &App) -> String {
+    let mut t = Terminal::new(TestBackend::new(80, 40)).unwrap();
+    t.draw(|f| view::render(f, a)).unwrap();
+    let row = t
+        .backend()
+        .buffer()
+        .content
+        .chunks(80)
+        .find(|cells| cells[7].symbol() == "╭" && cells[7].fg == crate::theme::ACCENT)
+        .unwrap();
+    assert!(
+        row[8..72]
+            .iter()
+            .all(|c| c.symbol() != "▸" && c.bg != crate::theme::SELECT)
+    );
+    row.iter()
+        .map(|c| c.symbol())
+        .collect::<String>()
+        .replace(' ', "")
+}
+
 #[test]
-fn usage_selects_stable_cards_and_serializes_manual_targets() {
+fn usage_locks_refresh_without_locking_navigation() {
     use std::time::Instant;
     let mut a = app(json!({"architects":["claude","agy"]}));
     let now = Instant::now();
@@ -4427,35 +4445,43 @@ fn usage_selects_stable_cards_and_serializes_manual_targets() {
         "executorPlatforms":[{"id":"worker","phase":"healthy"}]});
     a.receive_quota(Ok(data.clone()), now);
     keys(&mut a, " u");
-    assert!(screen(&a, 80).contains("▸Claude"));
+    assert!(selected_usage_title(&a).contains("Claude"));
     keys(&mut a, "jjr");
-    assert!(screen(&a, 80).contains("▸Agy·Claude/GPT"));
+    assert!(selected_usage_title(&a).contains("Agy·Claude/GPT"));
     assert!(a.poll_quota(now));
     assert_eq!(a.quota_path(), "quota?architect=agy");
     keys(&mut a, "rjrr");
     assert!(!a.poll_quota(now));
-    data["executorAccounts"].as_array_mut().unwrap().reverse();
+    assert_eq!(screen(&a, 80).matches("Refreshing").count(), 2);
     a.receive_quota(Ok(data.clone()), now);
-    assert!(screen(&a, 80).contains("▸team"));
+    assert!(selected_usage_title(&a).contains("team"));
+    assert!(!a.poll_quota(now));
+    keys(&mut a, "rrR");
     assert!(a.poll_quota(now));
     assert_eq!(a.quota_path(), "quota?account=team");
+    assert!(selected_usage_title(&a).contains("Refreshing"));
     keys(&mut a, "krrR");
     a.receive_quota(Err("timeout".into()), now);
-    assert!(screen(&a, 80).contains("▸other"));
-    assert!(a.poll_quota(now));
-    assert_eq!(a.quota_path(), "quota");
-    a.receive_quota(Ok(data.clone()), now);
     assert!(!a.poll_quota(now));
+    keys(&mut a, "j");
+    assert!(selected_usage_title(&a).contains("Refreshfailed"));
+    keys(&mut a, "r");
+    assert!(a.poll_quota(now));
+    a.receive_quota(Ok(data.clone()), now);
+    assert!(!screen(&a, 80).contains("Refreshfailed"));
+    data["executorAccounts"].as_array_mut().unwrap().reverse();
+    a.receive_quota(Ok(data.clone()), now);
+    assert!(selected_usage_title(&a).contains("team"));
     keys(&mut a, "Gr");
     assert!(a.poll_quota(now));
     assert_eq!(a.quota_path(), "quota?platforms=1");
     data["executorPlatforms"] = json!([]);
     a.receive_quota(Ok(data), now);
-    assert!(screen(&a, 80).contains("▸Claude"));
+    assert!(selected_usage_title(&a).contains("Claude"));
 }
 
 #[test]
-fn usage_keeps_manual_target_during_poll_and_reveals_next_card() {
+fn usage_ignores_refresh_during_poll_and_reveals_next_card() {
     use std::time::Instant;
     let mut a = app(json!({"architects":["one","two","three","four"]}));
     let data = json!({"one":{"windows":[{}]},"two":{"windows":[{}]},"three":{"windows":[{}]},"four":{"windows":[{}]}});
@@ -4472,30 +4498,98 @@ fn usage_keeps_manual_target_during_poll_and_reveals_next_card() {
         .iter()
         .map(|c| c.symbol())
         .collect::<String>();
-    assert!(text.contains("▸  Three") && text.contains("Four"), "{text}");
-    assert_eq!(
-        buffer.content.iter().filter(|c| c.symbol() == "▸").count(),
-        1
+    assert!(
+        text.contains("Three") && text.contains("Four") && !text.contains("▸"),
+        "{text}"
     );
+    let row = buffer
+        .content
+        .chunks(48)
+        .find(|row| {
+            row.iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+                .contains("Three")
+        })
+        .unwrap();
     assert_eq!(
-        buffer
-            .content
-            .iter()
-            .find(|c| c.symbol() == "▸")
-            .unwrap()
-            .fg,
+        row.iter().find(|c| c.symbol() == "╭").unwrap().fg,
         crate::theme::ACCENT
     );
     a.receive_quota(Ok(data.clone()), now);
-    assert!(a.poll_quota(now));
-    assert_eq!(a.quota_path(), "quota?architect=two");
-    a.receive_quota(Ok(data), now);
+
     assert!(!a.poll_quota(now));
-    assert!(screen(&a, 80).contains("▸Three"));
+    assert!(selected_usage_title(&a).contains("Three"));
 }
 
 #[test]
-fn usage_focus_moves_the_active_panel_border_and_title_with_selection() {
+fn usage_all_is_bounded_progressive_and_merges_only_the_requested_source() {
+    let mut a = app(json!({"architects":["one","agy","three"]}));
+    let now = std::time::Instant::now();
+    let data = json!({"one":{"checkedAt":12,"windows":[{}]},"agy":{"groups":[{"id":"g","name":"Gemini"},{"id":"c","name":"Claude"}]},"three":{},"executorAccounts":[{"id":"x"},{"id":"y"}],"executorPlatforms":[{"id":"worker"}]});
+    a.receive_quota(Ok(data.clone()), now);
+    keys(&mut a, " uRrrR");
+    assert_eq!(a.quota_queue.len(), 6);
+    while a.poll_quota(now) {}
+    assert_eq!(a.quota_pending.len(), 4);
+    assert_eq!(a.quota_queue.len(), 2);
+    assert_eq!(screen(&a, 90).matches("Refreshing").count(), 7);
+    press(&mut a, Esc);
+    let mut reply = data.clone();
+    reply["executorAccounts"] = json!([{"id":"y","billing":"old"},{"id":"x","billing":"new"}]);
+    a.receive_quota_for("quota?account=x", Ok(reply), now);
+    assert!(a.poll_quota(now));
+    keys(&mut a, " uR");
+    assert_eq!(a.quota_queue.len(), 1);
+    a.receive_quota_for("quota?architect=one", Err("timeout".into()), now);
+    assert!(a.poll_quota(now));
+    let v = screen(&a, 90);
+    assert!(v.contains("Refreshfailed") && v.contains("Lastupdated"));
+    assert_eq!(v.matches("Refreshing").count(), 5);
+    for path in a.quota_pending.clone() {
+        a.receive_quota_for(&path, Ok(data.clone()), now);
+    }
+    assert!(!a.poll_quota(now));
+    assert!(!screen(&a, 90).contains("Refreshing"));
+    let q = a.quota.as_ref().unwrap();
+    assert_eq!(q["one"]["checkedAt"], 12);
+    assert_eq!(q["executorAccounts"][0]["billing"], "new");
+    assert_eq!(a.quota_failed.len(), 1);
+    keys(&mut a, "r");
+    assert!(a.poll_quota(now));
+    a.receive_quota(Ok(data), now);
+    assert!(a.quota_failed.is_empty());
+    assert!(a.poll_quota(now + std::time::Duration::from_secs(15)));
+    assert_eq!(a.quota_path(), "quota?poll=1");
+}
+
+#[test]
+fn usage_refresh_survives_narrow_frames_and_rejects_offline_keys() {
+    let mut a = app(json!({"architects":["longsource","second"]}));
+    let now = std::time::Instant::now();
+    let data = json!({"longsource":{"windows":[{}]},"second":{}});
+    a.receive_quota(Ok(data.clone()), now);
+    keys(&mut a, " u");
+    a.online = false;
+    keys(&mut a, "Rr");
+    assert!(!a.quota_busy());
+    a.online = true;
+    a.receive_quota(Err("timeout".into()), now);
+    keys(&mut a, "r");
+    assert!(a.poll_quota(now));
+    assert!(screen(&a, 33).contains("Refreshing"));
+    a.receive_quota(Ok(data), now);
+    assert_eq!(screen(&a, 80).matches("Refreshfailed").count(), 1);
+    keys(&mut a, "R");
+    assert!(a.poll_quota(now));
+    a.data["quotaEnabled"] = json!(false);
+    assert!(!a.poll_quota(now));
+    a.receive_quota(Ok(json!({"old":{}})), now);
+    assert!(a.quota.is_none() && !a.quota_busy());
+}
+
+#[test]
+fn usage_focus_changes_only_the_panel_border() {
     use crate::theme::{ACCENT, MUTED, SELECT};
     let mut a = app(json!({"architects":["one","two"]}));
     a.quota = Some(json!({"one":{"windows":[{}]},"two":{"windows":[{}]}}));
@@ -4522,7 +4616,7 @@ fn usage_focus_moves_the_active_panel_border_and_title_with_selection() {
                 let color = if active { ACCENT } else { MUTED };
                 assert_eq!(corner.fg, color);
                 assert_eq!(buffer.content[pos + width as usize].fg, color);
-                assert_eq!(buffer.content[pos + 4].bg == SELECT, active);
+                assert_ne!(buffer.content[pos + 4].bg, SELECT);
             }
         }
     }
@@ -4726,4 +4820,37 @@ fn external_wait_custom_reply_targets_the_question_even_during_drain() {
     assert_eq!(body["questionId"], "q");
     a.data["inbox"] = json!([]);
     assert!(a.request().is_err());
+}
+
+#[test]
+fn reader_jumps_in_console_preview_and_pin_without_changing_editor_keys() {
+    use crate::transcript::Message;
+    let mut a = app(json!({"subjects":[{"id":"s","title":"Project"}],
+ "exchanges":[{"id":"x","text":"query","status":"done","subject":"s"}],
+ "entries":[{"subject":"main","role":"Console","run":"x","text":"long reply ".repeat(500)},
+ {"subject":"s","role":"You","text":"inspect"},
+ {"subject":"s","role":"Architect","text":"answer ".repeat(500)}]}));
+    ctrl(&mut a, 'k');
+    screen(&a, 50);
+    keys(&mut a, "ggJ");
+    assert!(a.draft().reader.borrow().message() == Some(Message::Entry(0)));
+    keys(&mut a, "K");
+    assert!(a.draft().reader.borrow().message() == Some(Message::Prompt(0)));
+    press(&mut a, Enter);
+    assert!(a.preview.is_some());
+    for pinned in [false, true] {
+        if pinned {
+            press(&mut a, Char('p'));
+            assert!(a.preview.is_none());
+        }
+        screen(&a, 64);
+        keys(&mut a, "ggJ");
+        assert!(a.draft().reader.borrow().message() == Some(Message::Entry(2)));
+        keys(&mut a, "K");
+        assert!(a.draft().reader.borrow().message() == Some(Message::Entry(1)));
+    }
+    ctrl(&mut a, 'j');
+    press(&mut a, Char('i'));
+    keys(&mut a, "JK");
+    assert_eq!(a.editor().lines()[0], "JK");
 }
