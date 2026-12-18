@@ -143,6 +143,7 @@ export type Run = {
   // One owner across delegation, questions, quota waits and daemon restart.
   queuedTurns?: string[];
   // Bound to the worker launched for this attempt. Absent on older workers.
+  externalWait?: import("../contracts/wait.ts").ArchitectWait;
   inputClosed?: string;
   interruptAttempt?: string;
   interruptTimeline?: InterruptTimeline;
@@ -683,6 +684,7 @@ export class Store {
           (i) =>
             i.kind === "question" &&
             i.subject !== "main" &&
+            !i.source.startsWith("architect-wait:") &&
             !i.source.startsWith("inspection:") &&
             !i.source.startsWith("direction:") &&
             (!i.form || i.form.custom),

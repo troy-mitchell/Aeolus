@@ -43,3 +43,8 @@ former 15-minute limit in real time. For the native extension run
 loopback provider and checks fixed and routed launches.
 
 See the [repository rules](../../../AGENTS.md).
+
+For declared architect waits, validate the bounded attempt-local evidence
+in wait.ts. Keep overdue decisions bound to their notice and worker.
+Never infer waiting from a command, a prompt or silence. Exercise expiry,
+restart and stale replies in tests/architect-stall.test.ts.
