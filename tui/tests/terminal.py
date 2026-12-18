@@ -219,15 +219,19 @@ dest.write_bytes(sys.stdin.buffer.read())
     ui = subprocess.Popen([BIN], env=env, stdin=slave, stdout=slave, stderr=slave)
     os.close(slave)
 
-    def expect(text, *also):
+    def expect(text, *also, after=None):
         deadline = time.monotonic() + 10
         output = b""
-        while not all(marker.encode() in ANSI.sub(b"", output) for marker in (text, *also)):
+        while True:
+            frame = ANSI.sub(b"", output)
+            if after:
+                frame = frame.partition(after.encode())[2]
+            if all(marker.encode() in frame for marker in (text, *also)):
+                return frame
             if time.monotonic() > deadline:
                 raise AssertionError((text, ANSI.sub(b"", output).decode(errors="replace")[-500:]))
             if select.select([master], [], [], 0.1)[0]:
                 output += os.read(master, 65536)
-        return ANSI.sub(b"", output)
 
     def send(keys):
         os.write(master, keys.encode())
@@ -368,9 +372,11 @@ dest.write_bytes(sys.stdin.buffer.read())
             send("\x1b")
             time.sleep(0.2)
             send(" u")
-            expect("84%")
+            expect("84%", "51.25 USD", "Esc close")
             send("jr")  # Select Codex. The executor account stays cached.
-            expect("37")
+            # A number alone can match the preceding redraw. Wait for the
+            # manual refresh and the return of the enabled footer as well.
+            expect("37", "selected", after="Refreshing")
             send("R")
             expect("7.25")
             termios.tcsetwinsize(master, (28, 80))

@@ -93,8 +93,12 @@ Give only the selected frame the console and input panel focus border.
 Keep titles unchanged without an arrow or selection background. Dim the outer border while cards are present.
 Reveal the selected frame and the next title when space permits. Page through
 oversized frames without skipping rows. Capture manual refresh targets at
-keypress, coalesce duplicate requests and let a full refresh replace queued
-targets. Allow 20 seconds for polls and architect queries and 65 seconds
+keypress. During a refresh ignore further refresh keys while allowing
+navigation and closure. For a manual batch, query each source once with
+at most four requests in flight. Show Refreshing in the affected headers
+in place of the age. Merge only the requested source from each response
+so a late reply cannot revert another card. Preserve failed snapshots
+and show the error on the affected cards. Allow 20 seconds for polls and architect queries and 65 seconds
 for full and account queries. Keep the snapshot visible on failure.
 
 In the NORMAL reader, use `J/K` to move by visible message or card and

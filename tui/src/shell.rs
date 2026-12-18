@@ -90,7 +90,8 @@ pub struct App {
     pub(crate) quota: Option<Value>,
     pub(crate) quota_error: Option<String>,
     pub(crate) quota_checked: Option<Instant>,
-    pub(crate) quota_pending: Option<String>,
+    pub(crate) quota_pending: Vec<String>,
+    pub(crate) quota_failed: std::collections::HashSet<String>,
     pub(crate) quota_queue: std::collections::VecDeque<String>,
     pub(crate) quota_choice: Option<UsageTarget>,
     pub(crate) quota_inside: std::cell::Cell<usize>,
@@ -670,79 +671,6 @@ impl App {
     }
     pub(crate) fn quota_enabled(&self) -> bool {
         self.data["quotaEnabled"] != false
-    }
-
-    // Opening Usage only exposes the snapshot. Poll independently of key events.
-    pub fn poll_quota(&mut self, now: Instant) -> bool {
-        if !self.quota_enabled() {
-            self.quota = None;
-            self.quota_checked = None;
-            self.quota_error = None;
-            self.quota_queue.clear();
-            self.quota_choice = None;
-            if self.overlay == "Architect quota" {
-                self.overlay.clear();
-            }
-            return false;
-        }
-        if !self.online || self.quota_pending.is_some() {
-            return false;
-        }
-        if let Some(path) = self.quota_queue.pop_front() {
-            self.quota_pending = Some(path);
-            return true;
-        }
-        let seconds = if self.quota_error.is_some() {
-            5
-        } else if self.quota.as_ref().is_some_and(|q| {
-            items(&q["executorAccounts"])
-                .iter()
-                .any(|a| a["checking"] == true)
-        }) {
-            1
-        } else if self.overlay == "Architect quota" {
-            15
-        } else {
-            60
-        };
-        if self
-            .quota_checked
-            .is_some_and(|at| now.duration_since(at) < Duration::from_secs(seconds))
-        {
-            return false;
-        }
-        self.quota_pending = Some("quota?poll=1".into());
-        true
-    }
-
-    pub fn quota_path(&self) -> &str {
-        self.quota_pending.as_deref().unwrap_or("quota?poll=1")
-    }
-
-    pub fn receive_quota(&mut self, result: Result<Value, String>, now: Instant) {
-        let request = self.quota_pending.take();
-        if !self.quota_enabled() {
-            return;
-        }
-        if result.is_err() || matches!(request.as_deref(), None | Some("quota" | "quota?poll=1")) {
-            self.quota_checked = Some(now);
-        }
-        match result {
-            Ok(data) => {
-                self.quota = Some(data);
-                let cards = self.usage_cards();
-                let choice = cards
-                    .get(self.usage_index(&cards))
-                    .map(|(id, _)| id.clone());
-                if self.quota_choice != choice {
-                    self.quota_choice = choice;
-                    self.quota_inside.set(0);
-                    self.quota_scroll.set(0);
-                }
-                self.quota_error = None;
-            }
-            Err(e) => self.quota_error = Some(e),
-        }
     }
 
     // Fetch bounded tool timelines on demand for visible details or Space f.

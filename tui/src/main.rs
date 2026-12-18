@@ -150,16 +150,17 @@ fn main() -> std::io::Result<()> {
                     let _ = sender.send(daemon::call(&path, Some(body)));
                 });
             }
-            if app.poll_quota(std::time::Instant::now()) {
+            while app.poll_quota(std::time::Instant::now()) {
                 let path = app.quota_path().to_owned();
                 redraw |= app.overlay == "Architect quota";
                 let sender = quota_tx.clone();
                 std::thread::spawn(move || {
-                    let _ = sender.send(daemon::call(&path, None));
+                    let result = daemon::call(&path, None);
+                    let _ = sender.send((path, result));
                 });
             }
-            if let Ok(result) = quota_rx.try_recv() {
-                app.receive_quota(result, std::time::Instant::now());
+            while let Ok((path, result)) = quota_rx.try_recv() {
+                app.receive_quota_for(&path, result, std::time::Instant::now());
                 redraw |= app.overlay == "Architect quota";
             }
             for (run_id, seq) in app.poll_activity() {
