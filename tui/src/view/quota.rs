@@ -1,6 +1,6 @@
 use super::*;
 use crate::shell::UsageTarget;
-use ratatui::widgets::{BorderType, Borders};
+use ratatui::widgets::Borders;
 use serde_json::Value;
 use unicode_width::UnicodeWidthStr;
 
@@ -575,16 +575,14 @@ impl Part {
                 if end > lines.len() {
                     borders |= Borders::BOTTOM;
                 }
-                let mut frame = Block::default()
-                    .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(if selected { ACCENT } else { MUTED }));
+                let mut frame = panel_frame(selected);
                 // Repeat the title after scrolling, provided a body row still fits.
                 let mut start = offset;
                 if start == 0 || start + 1 < end.min(lines.len()) {
                     borders |= Borders::TOP;
                     let mut title = lines[0].clone();
                     if selected {
-                        title = title.bg(SELECT).bold();
+                        title = title.fg(ACCENT).bg(SELECT).bold();
                         title.spans.insert(0, "▸".fg(ACCENT).bold());
                     }
                     title.push_span(" ");
@@ -608,6 +606,7 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
     let mut parts = Vec::new();
     let cards = app.usage_cards();
     let selected = app.usage_index(&cards);
+    let cards_empty = cards.is_empty();
     let mut lines = Vec::new();
     match (&app.quota, &app.quota_error) {
         (None, _) if !app.online => lines.push("  Daemon offline".fg(WARN).into()),
@@ -694,7 +693,7 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
             }
         ),
     };
-    let outer = panel(&title, true);
+    let outer = panel(&title, cards_empty);
     let inner = outer.inner(r);
     f.render_widget(outer, r);
     let footer = inner.bottom().saturating_sub(1);

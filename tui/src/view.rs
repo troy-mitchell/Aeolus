@@ -11,9 +11,12 @@ use ratatui::{
     widgets::{Block, Clear, Paragraph, Wrap},
 };
 fn panel(label: &str, active: bool) -> Block<'static> {
+    panel_frame(active).title(format!(" {label} "))
+}
+
+fn panel_frame(active: bool) -> Block<'static> {
     Block::bordered()
         .border_type(ratatui::widgets::BorderType::Rounded)
-        .title(format!(" {label} "))
         .border_style(Style::default().fg(if active { ACCENT } else { MUTED }))
 }
 

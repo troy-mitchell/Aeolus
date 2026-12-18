@@ -89,6 +89,8 @@ status label and hide unlimited counters without recorded use. Round
 amounts only for display and distinguish small positive balances from zero.
 
 Keep selection by adapter and group or by account ID across refreshes.
+Give only the selected frame the console and input panel focus border.
+Highlight its title and dim the outer border while cards are present.
 Reveal the selected frame and the next title when space permits. Page through
 oversized frames without skipping rows. Capture manual refresh targets at
 keypress, coalesce duplicate requests and let a full refresh replace queued

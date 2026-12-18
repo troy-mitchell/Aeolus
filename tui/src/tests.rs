@@ -4490,3 +4490,37 @@ fn usage_keeps_manual_target_during_poll_and_reveals_next_card() {
     assert!(!a.poll_quota(now));
     assert!(screen(&a, 80).contains("▸Three"));
 }
+
+#[test]
+fn usage_focus_moves_the_active_panel_border_and_title_with_selection() {
+    use crate::theme::{ACCENT, MUTED, SELECT};
+    let mut a = app(json!({"architects":["one","two"]}));
+    a.quota = Some(json!({"one":{"windows":[{}]},"two":{"windows":[{}]}}));
+    keys(&mut a, " u");
+    for width in [42, 96] {
+        let mut terminal = Terminal::new(TestBackend::new(width, 20)).unwrap();
+        for (motion, selected) in [("", 0), ("j", 1), ("k", 0)] {
+            keys(&mut a, motion);
+            terminal.draw(|f| view::render(f, &a)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let left = ((width - (width - 2).min(70)) / 2) as usize;
+            let frames: Vec<_> = buffer
+                .content
+                .iter()
+                .enumerate()
+                .filter(|(pos, c)| {
+                    c.symbol() == "╭" && [left, left + 2].contains(&(pos % width as usize))
+                })
+                .collect();
+            assert_eq!(frames.len(), 3);
+            assert_eq!(frames[0].1.fg, MUTED);
+            for (i, &(pos, corner)) in frames[1..].iter().enumerate() {
+                let active = i == selected;
+                let color = if active { ACCENT } else { MUTED };
+                assert_eq!(corner.fg, color);
+                assert_eq!(buffer.content[pos + width as usize].fg, color);
+                assert_eq!(buffer.content[pos + 4].bg == SELECT, active);
+            }
+        }
+    }
+}
