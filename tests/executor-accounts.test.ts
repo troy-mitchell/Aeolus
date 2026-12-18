@@ -247,7 +247,10 @@ test("the daemon polls executor accounts independently and never runs them when 
   const cache = await f.api("quota?poll=1");
   assert.equal(cache.executorAccounts[0].items.length, 2);
   assert.equal(count(), 1);
-  const refreshed = await f.api("quota");
+  await assert.rejects(f.api("quota?architect=codex"), /Invalid usage target/);
+  await assert.rejects(f.api("quota?account=missing"), /Invalid usage target/);
+  assert.equal(count(), 1);
+  const refreshed = await f.api("quota?account=external");
   assert.equal(refreshed.executorAccounts[0].items[1].remaining, 2.75);
   assert.equal(count(), 2);
   await f.restart();

@@ -276,6 +276,16 @@ test("independent reads refresh busy clients and automatic polls reuse the cache
   assert.equal(first.claude.windows[1].usedPercent, 52);
   await api("quota?poll=1");
   assert.equal(count(), 1);
+  const only = await api("quota?architect=claude");
+  assert.deepEqual(only.codex, first.codex);
+  for (const query of [
+    "architect=missing",
+    "architect=codex&account=missing",
+    "account=absent",
+    "poll=1&architect=codex",
+  ])
+    await assert.rejects(api("quota?" + query), /Invalid usage target/);
+  assert.equal(count(), 1);
   const run = await follow("slow", "codex");
   await until((s) => s.runs[0]?.progress === "commandExecution");
   assert.equal((await api("quota?poll=1")).codex.windows[0].usedPercent, 39);

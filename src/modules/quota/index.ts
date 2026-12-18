@@ -297,8 +297,11 @@ export class Quotas {
         return lookup.task;
       }),
     );
+    return this.snapshot(cfg);
+  }
+  snapshot(cfg: Config) {
     return Object.fromEntries(
-      adapters.map(({ id, quotaGroup }) => [
+      this.catalog.enabled(cfg).map(({ id, quotaGroup }) => [
         id,
         {
           ...this.current(id, quotaGroup?.(architectModel(cfg, id))),

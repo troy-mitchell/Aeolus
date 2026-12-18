@@ -11,6 +11,9 @@ project work. Keep the directory and socket private.
 | --- | --- |
 | `/v1/health` | Daemon availability and startup version |
 | `/v1/quota?poll=1` | Shared automatic usage snapshot with per-adapter reset and retry times |
+| `/v1/quota?architect=ID` | Refresh one enabled architect, including all its model groups |
+| `/v1/quota?account=ID` | Refresh one configured executor account |
+| `/v1/quota?platforms=1` | Read current platform health without running probes |
 | `/v1/quota` | Refresh architect usage and [configured executor accounts](../guide/executor-routing.md) |
 | `/v1/snapshot` | Current state and its event cursor |
 | `/v1/runs/:id` | A single run |
@@ -27,10 +30,12 @@ availability flag. The `architects` array lists enabled adapter IDs. Snapshot
 runs omit the assignment policy. Treat all responses as private because
 they can include project text.
 
-Both quota responses can include `executorAccounts` with observations and
+All quota responses can include `executorAccounts` with observations and
 allowances and `executorPlatforms` with platform and model health. Each
 section appears only when configured. Polling reads the daemon's executor
-cache. A manual refresh queries accounts and never forces a health probe.
+cache. A targeted refresh returns the full snapshot with other sources
+read from cache. Unknown or combined targets are rejected before any lookup.
+Manual refresh never forces a health probe.
 
 A `waiting_quota` run includes `quotaWait.since` and an optional
 `quotaWait.checkAt` in Unix milliseconds. A scheduled check cannot establish
