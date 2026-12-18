@@ -13,7 +13,7 @@ const control = (id: string, subtype: string) =>
     request: { subtype },
   }) + "\n";
 
-export function readClaude(cfg: Config, timeout = 8000, signal?: AbortSignal) {
+export function readClaude(cfg: Config, timeout = 15000, signal?: AbortSignal) {
   let ready = false;
   return probe(
     cfg,

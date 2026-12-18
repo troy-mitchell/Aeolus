@@ -7,7 +7,7 @@ import {
   type Quota,
 } from "../../../contracts/quota.ts";
 import { initialize, initialized } from "./protocol.ts";
-export function readCodex(cfg: Config, timeout = 3000, signal?: AbortSignal) {
+export function readCodex(cfg: Config, timeout = 15000, signal?: AbortSignal) {
   let ready = false;
   return probe(
     cfg,

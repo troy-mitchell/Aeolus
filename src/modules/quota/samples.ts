@@ -134,8 +134,18 @@ export function combine(
   report = false,
   during?: number,
 ): Evidence {
+  // A failed probe has no account identity. Keep the last display only,
+  // without treating a new observation or a login error as the same account.
+  const emptyFailure =
+    !report &&
+    q.state === "unknown" &&
+    !q.accountScope &&
+    !q.setupRequired &&
+    !q.windows.length &&
+    !q.groups &&
+    !q.usageCredits;
   const old =
-    previous?.sample.accountScope === q.accountScope
+    emptyFailure || previous?.sample.accountScope === q.accountScope
       ? previous?.sample
       : undefined;
   const { sample, gate } = update(q, old, previous, report, during);

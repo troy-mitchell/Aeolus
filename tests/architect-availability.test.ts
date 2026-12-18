@@ -418,3 +418,33 @@ test("busy panel reads recheck reset, back off on failure and require positive r
   assert(!q.blocked("codex"));
   assert.equal(q.current("codex").state, "available");
 });
+
+test("an empty probe cannot erase scoped windows or authorize a launch", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas();
+  const original = { ...sample("available", 42), accountScope: "first" };
+  q.record("codex", original);
+  for (const elapsed of [1, 61000, 900000]) {
+    now += elapsed;
+    q.record("codex", sample("unknown"));
+    assert.deepEqual(q.current("codex"), {
+      state: "unknown",
+      checkedAt: original.checkedAt,
+      windows: original.windows,
+    });
+  }
+  now++;
+  q.record("codex", { ...sample("unknown"), accountScope: "second" });
+  assert.deepEqual(q.current("codex").windows, []);
+  now++;
+  q.record("codex", { ...sample("exhausted", 100), accountScope: "second" });
+  now++;
+  q.record("codex", sample("unknown"));
+  assert(q.blocked("codex"));
+  assert.equal(q.current("codex").windows[0].usedPercent, 100);
+  now++;
+  q.record("codex", { ...sample("unknown"), setupRequired: true });
+  assert.deepEqual(q.current("codex").windows, []);
+  assert(q.needsSetup("codex"));
+});
