@@ -118,6 +118,8 @@ for (const adapter of ["claude", "codex"]) {
       assert.equal(next.inputs[0].id, step.inputId);
       assert.equal(next.inputs[1].run, next.runs[1].id);
       const interrupt = next.inputs[3];
+      assert.equal(next.runs[0].interruptTimeline.segments[0].id, interrupt.id);
+      assert(!next.runs[0].interruptTimeline.preview);
       assert.equal(interrupt.actor, "user");
       assert.equal(interrupt.mode, "interrupt");
       assert(
@@ -827,4 +829,40 @@ test("cancelling during delegation rejects both new messages without replay", (t
     f.db.snapshot().entries.filter((e) => e.role === "Not delivered").length,
     2,
   );
+});
+
+test("a completed correction is readable while the client drains, without releasing the workspace", async (t) => {
+  const { until, send, run, restart, cwd } = await daemon(t, "claude");
+  const correction = await send({
+    ...target(run),
+    mode: "interrupt",
+    text: "reply then drain",
+  });
+  const live = await until((s) => s.runs[0].interruptTimeline?.preview);
+  const timeline = live.runs[0].interruptTimeline;
+  assert.equal(timeline.attempt, run.attempt);
+  assert.equal(timeline.segments.length, 1);
+  assert.equal(timeline.segments[0].id, correction.inputId);
+  assert(timeline.segments[0].started >= run.started!);
+  assert.equal(timeline.preview.id, correction.inputId);
+  assert.equal(timeline.preview.text, "received");
+  assert.equal(live.runs[0].status, "running");
+  assert(!live.runs[0].canInterrupt);
+  assert(!live.entries.some((e: Entry) => e.text === "received"));
+  await assert.rejects(send({ text: "late input" }), /finishing/);
+  await send({ ...target(run), mode: "queue", text: "after drain" });
+  await restart();
+  const resumed = await until((s) => s.runs[0].interruptTimeline?.preview);
+  assert.deepEqual(resumed.runs[0].interruptTimeline, timeline);
+  assert.equal(resumed.runs.length, 1);
+  writeFileSync(join(cwd, "allow-exit"), "");
+  const end = await until((s) => s.runs[1]?.status === "completed");
+  assert.equal(end.runs[0].status, "completed");
+  assert.equal(end.runs[0].interruptTimeline.preview, undefined);
+  assert.equal(
+    end.entries.filter((e: Entry) => e.run === run.id && e.text === "received")
+      .length,
+    1,
+  );
+  assert.equal(end.runs[1].text, "after drain");
 });

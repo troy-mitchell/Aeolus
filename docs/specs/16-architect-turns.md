@@ -96,6 +96,17 @@ a missing control acknowledgement after 15 seconds and leave an unsent
 correction rejected. Preserve ambiguity if the command stopped without a
 matching response. The worker never resends a native write.
 
+After an interrupted command and a confirmed correction start, the worker
+records the command ID and start time in an attempt-local `.timeline`.
+A matching successful reply and completed receipt permit a temporary
+preview while the client exits. Limit the preview to 32,768 UTF-16 units.
+Do not preview errors, decisions, delegation requests or unconfirmed
+delivery. The preview grants no permission and never enters the transcript
+ledger, project context or inbox. Reconcile it after restart. Remove it on
+settlement, cancellation or loss of the worker. While draining, hold new
+turns in the queue and refuse additional native writes. Only the normal
+terminal receipt can release work. Older workers omit timeline data.
+
 A held turn survives a terminal close and daemon restart. Release one at a
 time when the previous turn finishes, including any delegated work and
 questions. Cancelling the run visibly rejects outstanding held turns.

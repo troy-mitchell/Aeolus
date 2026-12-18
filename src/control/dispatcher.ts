@@ -28,7 +28,14 @@ import {
   type Outcome,
   type Spec,
 } from "../modules/architects/index.ts";
-import { append, base, read, reconcile, settleQueue } from "./inputs.ts";
+import {
+  append,
+  base,
+  read,
+  reconcile,
+  settleQueue,
+  syncTimeline,
+} from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
 import { boundModel } from "../modules/sessions/bindings.ts";
 import type * as Sessions from "../modules/sessions/index.ts";
@@ -726,6 +733,8 @@ export class Dispatcher {
       if (!r.parent && r.attempt) this.supervisor.settle(r);
       r.attempt = a.id;
       r.session = s.session;
+      r.interruptTimeline = undefined;
+      r.watchInterrupt = undefined;
       r.progress = undefined;
       r.activity = undefined;
       if (!r.parent) {
@@ -839,6 +848,7 @@ export class Dispatcher {
         }
       }
       const unresolved = reconcile(this.db, r, !!out, lost);
+      syncTimeline(this.db, r, !!out || lost);
       const receipt =
         (out || r.answer) &&
         read<Record<string, string>>(path + ".inputs")?.[a.id];
