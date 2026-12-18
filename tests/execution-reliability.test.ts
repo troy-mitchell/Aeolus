@@ -235,7 +235,7 @@ test("a delegated assignment and its report carry typed display provenance", asy
     ["assignment", "job_result"],
   );
   // The complete text stays available for details.
-  assert.equal(linked[0].text, "stall");
+  assert.equal(linked[0].text, "stall fixture");
 });
 
 const restricted = {

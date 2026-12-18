@@ -69,11 +69,14 @@ test("the MCP server advertises only assigned categories and rejects all overrid
   const send = (body: Record<string, unknown>) =>
     client.callTool({
       name: "delegate",
-      arguments: { category: "code", task: "inspect", ...body },
+      arguments: { category: "code", task: "inspect changes", ...body },
     });
   for (const body of [
     { category: "missing" },
     { task: "  " },
+    { task: "placeholder" },
+    { task: "Later, later!" },
+    { task: "123 !!!" },
     { task: "x".repeat(32001) },
     { resume: "yes" },
     { cwd: "/tmp" },
@@ -93,10 +96,10 @@ test("the MCP server advertises only assigned categories and rejects all overrid
   assert(!result.isError);
   assert(JSON.stringify(result.content).includes(tool.jobId));
   assert.equal(statSync(tool.file).mode & 0o777, 0o600);
-  assert((await send({ task: "second" })).isError);
+  assert((await send({ task: "second assignment" })).isError);
   assert.deepEqual(staged(tool), {
     category: "code",
-    task: "inspect",
+    task: "inspect changes",
     resume: true,
     checkAfter: "8h",
     jobId: tool.jobId,
@@ -116,9 +119,9 @@ test("two independent MCP servers cannot stage two jobs for the same attempt", a
       await client.close();
     }
   };
-  const replies = await Promise.all([submit("first"), submit("second")]);
+  const replies = await Promise.all([submit("first task"), submit("second task")]);
   assert.equal(replies.filter((r) => r.isError).length, 1);
-  assert.equal(staged(tool).task, replies[0].isError ? "second" : "first");
+  assert.equal(staged(tool).task, replies[0].isError ? "second task" : "first task");
 });
 test("only an assigned architect receives an attempt-scoped MCP registration", (t) => {
   const { spec, tool } = fixture(t);
@@ -138,11 +141,18 @@ test("only an assigned architect receives an attempt-scoped MCP registration", (
     assert(!launch.includes("To delegate"));
   }
 });
+test("the worker accepts a task in a language without word spaces", (t) => {
+  const { tool } = fixture(t);
+  const task = "检查构建结果";
+  writeFileSync(tool.file, JSON.stringify({ category: "tests", task }));
+  assert.equal(staged(tool).task, task);
+});
 test("the worker validates the staged request independently of the tool process", (t) => {
   const { tool } = fixture(t);
   for (const invalid of [
     { category: "other" },
     { task: null },
+    { task: "unknown" },
     { task: " " },
     { task: "x".repeat(32001) },
     { resume: 1 },
@@ -152,7 +162,7 @@ test("the worker validates the staged request independently of the tool process"
   ]) {
     writeFileSync(
       tool.file,
-      JSON.stringify({ category: "code", task: "go", ...invalid }),
+      JSON.stringify({ category: "code", task: "inspect changes", ...invalid }),
     );
     assert.throws(() => staged(tool), /Invalid/);
   }
@@ -167,7 +177,7 @@ for (const mode of [
 ]) {
   test("staged work after " + mode, async (t) => {
     const { base, tool, spec } = fixture(t);
-    const task = { category: "code", task: "modify" };
+    const task = { category: "code", task: "modify tests" };
     writeFileSync(tool.file, mode === "malformed" ? "{" : JSON.stringify(task));
     let probes = 0;
     if (mode === "delayed exit") {

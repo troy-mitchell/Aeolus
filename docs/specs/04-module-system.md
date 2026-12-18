@@ -289,12 +289,17 @@ enables `delegate`. Claude Code uses `--mcp-config`, Antigravity uses its
 private ACP stream and Codex receives process-local `mcp_servers.aeolus` overrides. Global CLI settings stay
 unchanged. A final text response containing a delegation object is invalid.
 
-The `delegate` tool accepts an assigned `category`, a nonempty `task` of
-at most 32,000 characters, an optional boolean `resume` and an optional
+The `delegate` tool accepts an assigned `category`, a `task` of at most
+32,000 characters describing an action and target, an optional boolean `resume` and an optional
 `checkAfter` duration from `1m` to `7d` for a known long wait. See
 [execution supervision](15-execution-supervision.md#proposals). The task
 description asks for [acceptance checks](06-execution-policy.md#assignment-responsibilities),
-expected outcomes, failures to catch and evidence to return. The tool
+expected outcomes, failures to catch and evidence to return. The MCP server
+and worker use Unicode word segmentation to require two distinct words
+containing letters. A bare label or
+repeated word fails before staging, leaving the tool available for correction.
+This structural check cannot judge the design or test quality. Existing
+receipts and queued assignments keep their original format. The tool
 cannot select an executable, workspace, session ID, provider, model or
 reasoning effort. It returns
 a reserved job ID and `staged` immediately after recording the request.

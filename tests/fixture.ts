@@ -94,14 +94,14 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask
- if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement"}
- if(["windowReview","develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input}
- if(input==="wait8h")requestTask={category:"code",task:input,checkAfter:"8h"}
+ if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement work"}
+ if(["windowReview","develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input+" fixture"}
+ if(input==="wait8h")requestTask={category:"code",task:input+" fixture",checkAfter:"8h"}
  if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-resume"')&&input.includes('"resumable":true'))requestTask={category:"code",task:"finish the remaining work",resume:true}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-loop'))requestTask={category:"code",task:JSON.parse(input.slice(input.indexOf("\n")+1)).task+"+"}
- if(input.startsWith("Review ") && input.includes("repeat"))requestTask={category:"code",task:"repeat"}
- if(input.startsWith("Review ") && input.includes("develop"))requestTask={category:"tests",task:"verify"}
+ if(input.startsWith("Review ") && input.includes("repeat"))requestTask={category:"code",task:"repeat fixture"}
+ if(input.startsWith("Review ") && input.includes("develop"))requestTask={category:"tests",task:"verify fixture"}
  if(requestTask){
   const index=process.argv.indexOf("--mcp-config");
   const server=index===-1?undefined:JSON.parse(process.argv[index+1]).mcpServers.aeolus;

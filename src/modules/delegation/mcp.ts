@@ -3,6 +3,7 @@ import { waitReasons, waitDuration } from "../../contracts/wait.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { taskDescription } from "./bridge.ts";
 import { z } from "zod";
 import { evidence } from "../sessions/reader.ts";
 import type { DelegationTool } from "../../contracts/architect.ts";
@@ -121,7 +122,7 @@ export function delegationServer(tool: DelegationTool) {
             .min(1)
             .max(32000)
             .describe(
-              "Goal, owning subsystem, target files or symbols, design decision, constraints, scope limits and acceptance checks with expected outcomes, failures to catch, focused checks, evidence to return, stop point and deferred work",
+              "Goal with a concrete action and target, owning subsystem, target files or symbols, design decision, constraints, scope limits and acceptance checks with expected outcomes, failures to catch, focused checks, evidence to return, stop point and deferred work",
             ),
           resume: z
             .boolean()
@@ -145,6 +146,16 @@ export function delegationServer(tool: DelegationTool) {
         }),
       },
       async (task) => {
+        if (!taskDescription(task.task))
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "No task staged. Describe the action and target, acceptance checks and stop point. If requirements conflict, ask the user instead.",
+              },
+            ],
+          };
         try {
           writeFileSync(tool.file, JSON.stringify(task), {
             flag: "wx",

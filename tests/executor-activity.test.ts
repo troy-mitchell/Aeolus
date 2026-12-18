@@ -142,7 +142,7 @@ for (const mode of ["fixed", "routed"] as const)
       [...new Set<number>(seqs)].sort((x, y) => x - y),
     );
     assert.equal(finished.activity.current, undefined);
-    assert.equal(finished.result.trim(), "checked stall");
+    assert.equal(finished.result.trim(), "checked stall fixture");
     const jobs = (await import("node:fs"))
       .readFileSync(f.cwd + "/jobs", "utf8")
       .trim()
