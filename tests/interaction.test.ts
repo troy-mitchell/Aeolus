@@ -59,7 +59,7 @@ test("question options are bounded, unambiguous and backward compatible", () => 
   assert.throws(() => answerText(undefined, { choices: [0] }));
   assert.throws(() => answerText(multi, { choices: [1, 1] }));
   assert.throws(() => answerText(multi, { text: "One\nOne" }));
-  assert.match(rules(), /milestones.*revision.*checks.*next open risk/);
+  assert.match(rules(), /milestones.*revision.*checks.*open risk/);
   assert.match(rules(), /multiple/);
   assert.match(rules(), /Review i\/n.*source ID/);
   assert.match(rules(), /do not grant consent/);

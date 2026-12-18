@@ -187,6 +187,7 @@ test("bounded handoff pairs operations, labels omissions and keeps corrections i
     });
   const { prompt, packet } = prepare(db, s, r, id(), 800);
   assert(projected(prompt) < 800);
+  assert.doesNotMatch(prompt, /Avoid scanning history/);
   assert.match(prompt, /Edit src\/b → Tool result/);
   assert.match(prompt, /unverified/);
   assert.match(prompt, /Write src\/c/);
@@ -848,7 +849,7 @@ test("long histories retain a recoverable checkpoint without replaying the tool 
   assert.equal(packet.through, 981);
   assert.equal(packet.mode, "checkpoint");
   assert(projected(prompt) < 4000);
-  assert.match(prompt, /search_work/);
+  assert.match(prompt, /search_work.*Avoid scanning history/);
   assert.match(
     prompt,
     /Git HEAD abc123.*build of abc123.*21 passed.*Parser checks passed.*Verify cancellation paths.*unverified.*Write pending.*missing final receipt.*Do not publish/,

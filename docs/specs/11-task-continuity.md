@@ -130,7 +130,7 @@ references. Never invent a conclusion to fill a missing report.
    the console model to summarize.
 
 At meaningful milestones the architect is asked to include the decision,
-scope, revision, checks, evidence locations and remaining risk in visible
+revision, checks, results, evidence and remaining risk in visible
 progress. The daemon reuses these observations as they arrive, even when
 the architect stops before a final answer. No extra model request runs.
 After ordinary selection, spare space can restore the latest unseen plan,
