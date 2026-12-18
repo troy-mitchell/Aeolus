@@ -534,7 +534,7 @@ test("daemon dispatches exact per-task Pi models through the native delegation p
   await f.until((s) => s.runs[1]?.status === "completed");
   await f.until((s) => s.runs[2]?.status === "completed");
   const snap = await f.until((s) => s.runs[0].status === "completed");
-  assert.equal(f.jobs(), "fixture/one develop\nfixture/two-more verify\n");
+  assert.equal(f.jobs(), "fixture/one develop fixture\nfixture/two-more verify fixture\n");
   const [, code, tests] = snap.runs;
   assert.equal(code.executor, "first");
   assert.equal(code.executorDecision.reservation, 1);
@@ -657,5 +657,5 @@ test("an empty account waits through restart, wakes on a manual refresh, and can
   await f.until((s) => s.runs[3]?.status === "completed");
   await f.until((s) => s.runs[4]?.status === "completed");
   await f.until((s) => s.runs[2].status === "completed");
-  assert.equal(f.jobs(), "fixture/one develop\nfixture/two-more verify\n");
+  assert.equal(f.jobs(), "fixture/one develop fixture\nfixture/two-more verify fixture\n");
 });

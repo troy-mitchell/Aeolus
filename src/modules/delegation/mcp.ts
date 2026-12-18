@@ -3,6 +3,7 @@ import { waitReasons, waitDuration } from "../../contracts/wait.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { resumeAllowed, taskDescription } from "./bridge.ts";
 import { z } from "zod";
 import { evidence } from "../sessions/reader.ts";
 import type { DelegationTool } from "../../contracts/architect.ts";
@@ -107,12 +108,21 @@ export function delegationServer(tool: DelegationTool) {
         }
       },
     );
+  // A rejected proposal must not reserve the outbox. Record only the fact
+  // of rejection so an uncorrected acknowledgement cannot claim a launch.
+  function decline(reason: string) {
+    writeFileSync(tool.file + ".declined", "", { mode: 0o600, flag: "a" });
+    return {
+      isError: true,
+      content: [{ type: "text" as const, text: "No task staged. " + reason }],
+    };
+  }
   if (tool.categories.length)
     server.registerTool(
       "delegate",
       {
         description:
-          "Stage one bounded task after checking the design, applicable project instructions and owning subsystem. Check dependencies, split independent outcomes and choose a suitable configured scope. Define acceptance criteria and risk-based verification scope yourself. End this turn immediately after acceptance. Aeolus resumes you for review. Never poll.",
+          "Stage one bounded task after checking the design, applicable project instructions and owning subsystem. Decide the architecture and invariants, split independent outcomes at review points and select by current technical risk. Define acceptance criteria and risk-based verification scope yourself. A staged proposal awaits daemon validation. End this turn after staging. Never announce execution from a tool reply. Never poll.",
         inputSchema: z.strictObject({
           category: z.enum(tool.categories),
           task: z
@@ -121,13 +131,18 @@ export function delegationServer(tool: DelegationTool) {
             .min(1)
             .max(32000)
             .describe(
-              "Goal, owning subsystem, target files or symbols, design decision, constraints, scope limits and acceptance checks with expected outcomes, failures to catch and evidence to return",
+              "Goal with a concrete action and target, owning subsystem, target files or symbols, design decision, constraints, scope limits and acceptance checks with expected outcomes, failures to catch, focused checks, evidence to return, stop point and deferred work",
             ),
           resume: z
             .boolean()
             .optional()
             .describe(
-              "Continue only the last matching job marked resumable in the review. For an interruption, inspect existing work first and request only what remains.",
+              tool.resumeCategory === null
+                ? "No eligible child in this parent run. Omit resume. Inspect earlier effects before assigning remaining work."
+                : "Continue only the last matching job marked resumable in the review. Inspect existing work first." +
+                  (tool.resumeCategory
+                    ? " Eligible category: " + tool.resumeCategory
+                    : ""),
             ),
           checkAfter: z
             .string()
@@ -145,6 +160,14 @@ export function delegationServer(tool: DelegationTool) {
         }),
       },
       async (task) => {
+        if (task.resume && !resumeAllowed(tool, task.category))
+          return decline(
+            "This category has no eligible session in the current parent run. Check prior effects and omit resume for a fresh assignment of remaining work.",
+          );
+        if (!taskDescription(task.task))
+          return decline(
+            "Describe the action and target, acceptance checks and stop point. If requirements conflict, ask the user instead.",
+          );
         try {
           writeFileSync(tool.file, JSON.stringify(task), {
             flag: "wx",
@@ -169,7 +192,7 @@ export function delegationServer(tool: DelegationTool) {
               text: JSON.stringify({
                 jobId: tool.jobId,
                 status: "staged",
-                next: "End this turn now. The executor starts after you exit. Do not poll or execute this task yourself.",
+                next: "End this turn now. Report only that the proposal awaits daemon validation. The job ID is reserved. Execution is unconfirmed. Do not poll or execute this task yourself.",
               }),
             },
           ],

@@ -155,7 +155,7 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
     assert(child.reviewStartedAt <= done.runs[0].ended);
   }
   assert.equal(done.runs[0].usage.output_tokens, 15);
-  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:develop\nb:verify\n");
+  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:develop fixture\nb:verify fixture\n");
   const data = calls(cwd).slice(0, 3);
   assert(data.every((c) => !c.input.includes("while away")));
   assert.equal(calls(cwd).length, 4);
@@ -177,6 +177,12 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
       /focused tests.*integration checks.*full regression.*project rules/,
     );
     assert.match(c.system, /independently reviewable outcomes.*next ready outcome/);
+    assert.match(c.system, /future evolution.*failure modes/);
+    assert.match(c.system, /requirements conflict.*ask the user/);
+    assert.match(c.system, /high-risk scope.*lifetimes.*even for one line/);
+    assert.match(c.system, /test-only build blocker.*Return before changing/);
+    assert.match(c.system, /direct consumer checks.*wider edits/);
+    assert.match(c.system, /group outstanding final gates/);
     assert.match(c.system, /least costly suitable configured category/);
     assert.match(c.system, /contextReview.*focused revision.*start fresh/);
     assert.match(c.system, /same revision.*configuration/);
@@ -205,7 +211,7 @@ test("repeat and missing target wait for a decision", async (t) => {
     );
     await api("runs/" + a.runId + "/cancel", {});
   }
-  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:repeat\n");
+  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:repeat fixture\n");
 });
 test("a failed executor returns its evidence to one architect review without a question", async (t) => {
   const { follow, until, dir, cwd, close } = await setup({ executors });
@@ -230,8 +236,8 @@ test("a failed executor returns its evidence to one architect review without a q
   assert.equal(review.length, 1);
   assert.match(review[0].input, /interrupted before it reported/);
   assert.match(review[0].input, /"cause":"exit"/);
-  assert.match(review[0].input, /"task":"bad"/);
-  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:bad\n");
+  assert.match(review[0].input, /"task":"bad fixture"/);
+  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:bad fixture\n");
 });
 test("cancel parent stops the running child without review", async (t) => {
   const { follow, api, until, dir, cwd, close } = await setup({ executors });
@@ -276,7 +282,7 @@ test("turning off delegation still collects a running child and blocks further a
   const final = await until((s) => s.runs[0].status === "failed");
   assert.equal(final.runs.length, 2);
   assert.equal(final.runs[1].status, "completed");
-  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:develop\n");
+  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:develop fixture\n");
   const launches = calls(cwd);
   assert.equal(launches.length, 2);
   const args = launches[1].args;
@@ -342,7 +348,7 @@ test("a subscription interruption during review hands off the report once across
   assert.equal(end.runs[1].status, "completed");
   await f.restart();
   assert.equal((await f.api()).runs.length, 2);
-  assert.equal(readFileSync(f.cwd + "/jobs", "utf8"), "a:windowReview\n");
+  assert.equal(readFileSync(f.cwd + "/jobs", "utf8"), "a:windowReview fixture\n");
   const prompt = readFileSync(f.cwd + "/codex-inputs", "utf8");
   assert.match(prompt, /evidence windowReview/);
   assert.match(prompt, /Verify prior effects/);
@@ -390,6 +396,6 @@ for (const cancel of [false, true])
         assert.match(native[2].input, /Continue the interrupted request/);
         assert.match(native[2].input, /Verify prior effects/);
       }
-      assert.equal(readFileSync(f.cwd + "/jobs", "utf8"), "a:windowReview\n");
+      assert.equal(readFileSync(f.cwd + "/jobs", "utf8"), "a:windowReview fixture\n");
     },
   );

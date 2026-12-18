@@ -123,7 +123,13 @@ test("an interrupted child can be continued only when every binding still matche
       ...change,
     } as Run);
   };
+  const candidate = () =>
+    collaboration.resumeCategory(db, { ...parent, review: "review" }, cfg);
+  stopped();
+  assert.equal(candidate(), "code");
+  assert.equal(collaboration.resumeCategory(db, parent, cfg), null);
   const rejected = (why: string) => {
+    assert.equal(candidate(), null, why);
     send("code", "remaining " + why, true);
     assert.equal(parent.status, "waiting", why);
     assert.match(parent.question!, /completed or interrupted/, why);

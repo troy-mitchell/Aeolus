@@ -59,6 +59,13 @@ invariant, a concurrency boundary or a public contract. Category names have
 no built-in meaning. The daemon validates the choice against the captured
 policy and never infers complexity from keywords or file counts.
 
+The architect owns the design across stages. Resolve conflicting requirements
+before delegating. Account for future constraints in the design while limiting
+edits to the current outcome. Core logic, lifetime and contract changes can
+need the highest applicable scope even for a one-line patch. Restoring a
+documented behavior locally may be routine. A prior category or a later
+milestone alone cannot determine the required scope.
+
 Before staging, estimate the context needed and separate independent
 outcomes with explicit dependencies. Prefer the least costly suitable
 configured scope when costs are known. Keep coupled work together.

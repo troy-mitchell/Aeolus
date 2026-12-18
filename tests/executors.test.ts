@@ -155,6 +155,7 @@ test("a revision can reuse only the last completed matching child of its own par
   };
   const send = (category: string, task: string, resume = false) =>
     collaboration.delegate(db, parent, { category, task, resume }, cfg);
+  assert.equal(collaboration.resumeCategory(db, parent, cfg), null);
   send("code", "first", true);
   assert.equal(parent.status, "waiting");
   send("code", "first");
@@ -163,6 +164,15 @@ test("a revision can reuse only the last completed matching child of its own par
   send("code", "not ready", true);
   assert.equal(parent.status, "waiting");
   db.put("runs", { ...child, status: "completed" } as Run);
+  assert.equal(collaboration.resumeCategory(db, parent, cfg), "code");
+  assert.equal(
+    collaboration.resumeCategory(db, { ...parent, id: "new-parent" }, cfg),
+    null,
+  );
+  assert.equal(
+    collaboration.resumeCategory(db, { ...parent, cancel: true }, cfg),
+    null,
+  );
   send("test", "wrong category", true);
   assert.equal(parent.status, "waiting");
   Object.defineProperty(cfg, "models", {

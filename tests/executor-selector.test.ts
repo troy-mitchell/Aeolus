@@ -284,7 +284,7 @@ test("a real daemon invokes a local selector then verifies the chosen model thro
   await f.until((s) => s.runs[1]?.status === "completed");
   await f.until((s) => s.runs[2]?.status === "completed");
   const snap = await f.until((s) => s.runs[0].status === "completed");
-  assert.equal(f.jobs(), "fixture/two develop\nfixture/two-more verify\n");
+  assert.equal(f.jobs(), "fixture/two develop fixture\nfixture/two-more verify fixture\n");
   assert(snap.runs[1].executorDecision.selected);
   assert.equal(snap.runs[1].executorDecision.explanation, "Least busy");
 });

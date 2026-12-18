@@ -276,7 +276,7 @@ test("a definite first refusal reroutes once before work starts and survives dae
   await f.until((s) => s.runs[3].status === "completed");
   assert.equal(
     readFileSync(f.dir + "/attempts", "utf8"),
-    "fixture/one develop\nfixture/two develop\nfixture/two-more verify\nfixture/two develop\nfixture/two-more verify\n",
+    "fixture/one develop fixture\nfixture/two develop fixture\nfixture/two-more verify fixture\nfixture/two develop fixture\nfixture/two-more verify fixture\n",
   );
 });
 test("unknown delivery or changed work prevents automatic replay even with another eligible platform", async (t) => {
@@ -302,6 +302,6 @@ test("unknown delivery or changed work prevents automatic replay even with anoth
   assert.match(reviews[0].input, /interrupted before it reported/);
   assert.equal(
     readFileSync(f.dir + "/attempts", "utf8"),
-    "fixture/one develop\n",
+    "fixture/one develop fixture\n",
   );
 });

@@ -63,6 +63,13 @@ configuration and history but does not sandbox file or command access.
 A child remains part of its parent subject. Its private transcript does
 not appear in the normal Pi session picker or console model history.
 
+The delegation tool shows whether the current parent has an eligible
+executor category. Continuing an architect conversation after cancelling a
+parent starts a new run. Inspect existing changes and assign the remaining
+work in a fresh executor session. An ineligible resume request leaves the
+tool available for correction in the same turn. Aeolus never silently
+substitutes a new session.
+
 A fresh task gets a new session. For a revision, the architect can request
 `resume: true` for the most recent completed child in the same parent run
 and category. A [reviewed interruption](#recover-interrupted-work) can also
@@ -151,6 +158,11 @@ send the project path and a task in the configured category. Use `Space f`
 to follow the handoff or `./bin/aeolus status` to inspect the parent and
 child runs.
 
+A staged proposal reserves an ID. Only the daemon can accept it after
+the architect exits. Check the child status for actual execution. A queued
+job can still be waiting for capacity. If the architect leaves a rejected
+proposal uncorrected, the project asks for guidance.
+
 The parent yields the workspace while the child runs. A successful child
 returns a report for review. With [executor routing](executor-routing.md),
 an unavailable target can wait for capacity without holding the workspace.
@@ -176,6 +188,18 @@ The same guidance applies to shell changes, but the extension cannot enforce
 it inside arbitrary shell commands.
 
 ## Choose checks
+
+After each return or interruption, the architect checks the current work
+and chooses one independently reviewable outcome. For example, if a broken
+test fixture blocks two pending features, repair the fixture and run its
+focused checks first. Review the result before assigning behavior changes.
+Keep changes that must ship together in one assignment with their tests.
+
+Each assignment identifies where to stop, which evidence to return and what
+to leave for later. Check direct consumers of a shared contract in the same
+assignment. Expanding test coverage does not authorize new consumer features.
+After integrated review, group outstanding release checks in one verification
+assignment when the configured scopes allow it.
 
 Architects plan verification by risk. Documentation changes can use link
 and example checks. A local fix needs focused tests and a change spanning

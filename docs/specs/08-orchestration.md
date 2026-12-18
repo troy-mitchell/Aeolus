@@ -29,6 +29,10 @@ cannot settle a newer question.
 ## Serial handoff
 
 1. The architect calls [`delegate`](04-module-system.md#delegation-tool).
+   The current tool advertises at most one eligible resume category.
+   The server rejects an ineligible resume before staging. The worker
+   checks that attempt-local restriction again. Older launches lack this
+   hint and still pass through the daemon's authoritative checks.
    A private, exclusive file holds one request per attempt. The MCP server
    returns without waiting for execution. The worker checks the request
    after the architect exits and its process group drains. A conflicting

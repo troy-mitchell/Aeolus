@@ -107,6 +107,7 @@ function settlePacket(
 }
 interface Collaboration {
   prepare(r: Run, cfg: Config): string | undefined;
+  resumeCategory?(db: Store, parent: Run, cfg: Config): string | null;
   delegate(
     db: Store,
     parent: Run,
@@ -742,6 +743,9 @@ export class Dispatcher {
             waitAttempt: a.id,
             file: base({ ...r, attempt: a.id }) + ".delegate",
             evidence,
+            resumeCategory: instructions
+              ? this.collaboration?.resumeCategory?.(this.db, r, this.cfg)
+              : undefined,
             categories:
               instructions && r.policy ? Object.keys(r.policy.targets) : [],
             jobId: id(),
@@ -1225,7 +1229,11 @@ export class Dispatcher {
       // An already published result wins over a late cancellation request.
       // Cancellation still suppresses every subsequent handoff.
       if (r.cancel && (out.error || out.question || out.delegate))
-        return this.end(r, "cancelled", out.result || "Cancelled");
+        return this.end(
+          r,
+          "cancelled",
+          out.delegate ? "Delegation cancelled" : out.result || "Cancelled",
+        );
       if (out.error) {
         if (r.parent)
           r.interruption = this.recovery.interruption(r, {

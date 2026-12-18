@@ -14,6 +14,8 @@ export type DelegationTool = {
   evidence?: { subject: string; attempt: string };
   file: string;
   categories: string[];
+  // Missing on legacy launches. Null explicitly requires a fresh job.
+  resumeCategory?: string | null;
   jobId: string;
 };
 export type Spec = {
