@@ -67,6 +67,17 @@ test(
       await (await get("/v1/health")).json(),
       await f.api("health"),
     );
+    for (const file of [
+      "/",
+      "/app.js",
+      "/model.js",
+      "/render.js",
+      "/panels.js",
+      "/style.css",
+      "/marked.js",
+      "/zh-CN.json",
+    ])
+      assert.equal((await get(file)).status, 200, file);
     assert.equal((await get("/web.token")).status, 404);
     assert.equal((await get("/v1/runs/private")).status, 404);
     const initial = (await (await get("/v1/snapshot")).json()) as any;

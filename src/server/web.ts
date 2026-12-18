@@ -48,7 +48,14 @@ export async function startWeb(d: Dispatcher, listen: string) {
     "text/javascript; charset=utf-8",
     readFileSync(new URL(import.meta.resolve("marked"))),
   ]);
-  for (const file of ["index.html", "style.css", "app.js", "model.js"]) {
+  for (const file of [
+    "index.html",
+    "style.css",
+    "app.js",
+    "model.js",
+    "render.js",
+    "panels.js",
+  ]) {
     asset(
       file === "index.html" ? "/" : "/" + file,
       file.endsWith(".html")

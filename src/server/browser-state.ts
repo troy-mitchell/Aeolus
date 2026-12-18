@@ -78,7 +78,7 @@ function project(d: Dispatcher) {
   };
 }
 const fields = new Set(
-  "id subject parent child status text result attempt started ended activityAt activity question questionId issue cancel review reviewStartedAt executor executorTarget category quotaWait externalWait blockedBy supervision directing directionTarget canInterrupt queueAfterReview inputClosed earlierVersion".split(
+  "id subject architect parent child status text result attempt started ended activityAt activity question questionId issue cancel review reviewStartedAt executor executorTarget category interruptTimeline quotaWait externalWait blockedBy supervision directing directionTarget canInterrupt queueAfterReview inputClosed earlierVersion".split(
     " ",
   ),
 );
