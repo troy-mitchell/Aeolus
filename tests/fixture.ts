@@ -104,9 +104,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input.startsWith("Review ") && input.includes("develop"))requestTask={category:"tests",task:"verify"}
  if(requestTask){
   const index=process.argv.indexOf("--mcp-config");
-  if(index===-1)result=JSON.stringify({delegate:requestTask})
+  const server=index===-1?undefined:JSON.parse(process.argv[index+1]).mcpServers.aeolus;
+  // Wait and history tools can exist without permission to delegate.
+  // Still exercise the forbidden inline proposal when no assignment is offered.
+  if(!server || !JSON.parse(server.args.at(-1)).categories.length)result=JSON.stringify({delegate:requestTask})
   else{
-   const server=JSON.parse(process.argv[index+1]).mcpServers.aeolus;
    const response=JSON.parse(require("node:child_process").execFileSync(process.execPath,[${JSON.stringify(fileURLToPath(new URL("./fixtures/submit.ts", import.meta.url)))},JSON.stringify(server),JSON.stringify(requestTask)],{encoding:"utf8"}));
    result=response.isError?JSON.stringify({question:"Assignment unavailable"}):"Staged"
   }

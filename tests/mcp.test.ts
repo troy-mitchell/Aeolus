@@ -1,3 +1,4 @@
+import type { Run } from "../src/core/db.ts";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -255,4 +256,79 @@ test("wait capability is independent of delegation and cannot renew or expose ar
   );
   assert(!(await call({ action: "end" })).isError);
   assert((await call(start)).isError);
+});
+
+test("concurrent project waits survive restart and retire independently without delegation", async (t) => {
+  const { setup, calls } = await import("./fixture.ts");
+  const { mkdirSync } = await import("node:fs");
+  const f = await setup({
+    architect: { adapter: "claude" },
+    modules: {
+      delegation: { enabled: false },
+      quota: { enabled: false },
+      mainstage: { enabled: false },
+    },
+  });
+  const clients: Client[] = [];
+  const ids: string[] = [];
+  t.after(async () => {
+    for (const client of clients) await client.close();
+    for (const id of ids) {
+      if (
+        (await f.api()).runs.find((r: Run) => r.id === id)?.status === "running"
+      )
+        await f.api("runs/" + id + "/cancel", {});
+    }
+    await f.until((s) => s.runs.every((r: Run) => r.status !== "running"));
+    await f.close();
+  });
+  const other = f.dir + "/other";
+  mkdirSync(other);
+  for (const cwd of [f.cwd, other]) {
+    const { runId } = await f.follow("block", "claude", cwd);
+    ids.push(runId);
+    await f.until((s) =>
+      s.runs.some((r: Run) => r.id === runId && r.activity?.completed),
+    );
+    const { args, system } = calls(cwd)[0];
+    assert.match(system, /report_wait/);
+    const server = JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers
+      .aeolus;
+    const client = new Client({ name: "fixture", version: "1" });
+    clients.push(client);
+    await client.connect(new StdioClientTransport(server));
+    const reason = cwd === f.cwd ? "Build" : "CI checks";
+    assert(
+      !(
+        await client.callTool({
+          name: "report_wait",
+          arguments: { action: "start", duration: "5m", reason },
+        })
+      ).isError,
+    );
+  }
+  const both = await f.until(
+    (s) => s.runs.filter((r: Run) => r.externalWait).length === 2,
+  );
+  await f.restart();
+  const snapshot = await f.api();
+  assert.deepEqual(
+    snapshot.runs.map((r: Run) => r.externalWait),
+    both.runs.map((r: Run) => r.externalWait),
+  );
+  assert(
+    !(
+      await clients[0].callTool({
+        name: "report_wait",
+        arguments: { action: "end" },
+      })
+    ).isError,
+  );
+  const next = await f.until(
+    (s) => !s.runs.find((r: Run) => r.id === ids[0]).externalWait,
+  );
+  assert.equal(
+    next.runs.find((r: Run) => r.id === ids[1]).externalWait.reason,
+    "CI checks",
+  );
 });

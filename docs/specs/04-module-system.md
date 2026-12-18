@@ -282,9 +282,11 @@ and resumes the waiting run with the selected labels or custom text.
 
 ## Delegation tool
 
-An architect with assignments receives an Aeolus stdio MCP server for
-that attempt. Claude Code loads it through `--mcp-config`. Codex receives
-process-local `mcp_servers.aeolus` overrides. Global CLI settings stay
+Each project architect receives an attempt-local Aeolus stdio MCP server.
+It offers [external wait reporting](16-architect-turns.md#declared-external-waits)
+independently of delegation. Only an assignment policy with categories
+enables `delegate`. Claude Code uses `--mcp-config`, Antigravity uses its
+private ACP stream and Codex receives process-local `mcp_servers.aeolus` overrides. Global CLI settings stay
 unchanged. A final text response containing a delegation object is invalid.
 
 The `delegate` tool accepts an assigned `category`, a nonempty `task` of

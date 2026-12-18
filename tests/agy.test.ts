@@ -77,7 +77,12 @@ test("Agy configures a private ACP session, selects the model and accepts only i
       mcp,
       instructions: "Private preference",
     },
-    tool: { file: join(root, "delegate"), jobId: "task", categories: ["test"] },
+    tool: {
+      file: join(root, "delegate"),
+      jobId: "task",
+      categories: ["test"],
+      waitAttempt: "worker",
+    },
   });
   const { sent, events, cli, result, read, chunk, update } = c;
   assert.equal(cli.bin, "agy");
@@ -110,6 +115,7 @@ test("Agy configures a private ACP session, selects the model and accepts only i
   assert(mcpServers.some((v: any) => v.name === "aeolus"));
   assert.match(_meta.antigravity.systemPrompt.append, /Private preference/);
   assert.match(_meta.antigravity.systemPrompt.append, /skills/);
+  assert.match(_meta.antigravity.systemPrompt.append, /report_wait/);
   result(opened);
   assert.equal(sent[2].method, "session/set_model");
   assert.deepEqual(sent[2].params, { sessionId, modelId: model });

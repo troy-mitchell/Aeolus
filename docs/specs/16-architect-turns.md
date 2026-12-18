@@ -59,6 +59,12 @@ native client and evidence of consumption. Never replay an uncertain write.
 | Ctrl+X | Interrupting… | Interrupt the step, then deliver one correction |
 | Ctrl+E | Waiting for this turn to finish | Hold for the next turn, in submission order |
 
+A live worker publishes an attempt-bound `.closed` marker when it
+closes native input. Older interrupt-capable workers may have a completed
+receipt and no remaining socket. Advertise `inputClosed` in either case.
+Withhold `canInterrupt` and keep late live input in the editor. Only
+the terminal receipt can settle the run and release queued turns.
+
 When the parent advertises `queueAfterReview` during delegation or
 queued review, bind Enter and Ctrl+E to the parent's queue. The console
 and ordinary subject sends use the same queue. Preserve console notification

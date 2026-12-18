@@ -9,6 +9,7 @@ assignment for the worker. The parent architect reviews the outcome.
 - The architect specifies observable acceptance criteria and reviews whether tests catch faults. The executor implements and runs the checks. Verify the assignment, executor input and review packet separately.
 - Keep prompt policy distinct from native tool permissions. Do not edit global client files.
 - Offer only assigned categories. Reject client overrides of executor, directory or identity.
+- Keep report_wait independent of assignment and history access. Its only output is bounded wait evidence for supervision.
 - Keep read_work independent of delegate. A history-only attempt exposes no assignment tool.
 - Stage one job per attempt exclusively and return promptly. Never wait inside MCP for a child that needs the parent's workspace.
 - Revalidate the request in the worker. Wait for parent exit and process group drain before transferring the writer claim.

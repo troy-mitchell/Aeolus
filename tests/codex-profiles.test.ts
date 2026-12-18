@@ -97,9 +97,15 @@ assignments:
     },
   );
   for (const resume of [false, true]) {
-    const { send, sent } = rpc({ ...spec, instructions, resume });
+    const { send, sent } = rpc({
+      ...spec,
+      instructions,
+      resume,
+      tool: { ...spec.tool!, waitAttempt: spec.commandId },
+    });
     send("skills", {});
     const message = sent.at(-1).params.developerInstructions;
+    assert.match(message, /report_wait/);
     assert.match(message, /Before calling delegate.*yourself/);
     assert.match(message, /Define.*expected behavior/);
     assert.match(message, /assertions.*faulty implementation/);

@@ -274,7 +274,15 @@ test("turning off delegation still collects a running child and blocks further a
   assert.equal(final.runs.length, 2);
   assert.equal(final.runs[1].status, "completed");
   assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:develop\n");
-  assert.equal(calls(cwd).length, 2);
+  const launches = calls(cwd);
+  assert.equal(launches.length, 2);
+  const args = launches[1].args;
+  const server = JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers
+    .aeolus;
+  const tool = JSON.parse(server.args.at(-1));
+  assert.deepEqual(tool.categories, []);
+  assert(tool.waitAttempt);
+  assert.match(launches[1].system, /report_wait/);
 });
 test("the third consecutive failed child asks the user once instead of another review", async (t) => {
   const { follow, until, dir, cwd, close } = await setup({ executors });
