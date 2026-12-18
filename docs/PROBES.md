@@ -114,11 +114,17 @@ cargo test --locked --manifest-path tui/Cargo.toml
 cargo build --locked --manifest-path tui/Cargo.toml
 python3 tui/tests/terminal.py
 python3 tui/tests/tmux.py
+python3 tui/tests/scroll.py tui/target/debug/aeolus-tui
 ```
 
-The Python tests require Linux and Python 3.11 or later. The last test also
+The Python tests require Linux and Python 3.11 or later. The pane test also
 requires tmux. Rebuild the debug binary before running them.
 
+- The scroll probe uses an isolated snapshot and a 183 by 42 PTY. It
+  measures key-to-first-output latency and time to the last output after a
+  60 Hz navigation burst in the console, preview and pinned reader. Compare
+  builds on the same host. CI checks progress without a machine-specific
+  timing threshold. Pass a release executable for production numbers.
 - Rust tests inspect rendered cells, selection boundaries, task ordering,
   inactive controls, timeouts, and transport errors.
 - The terminal test drives the binary through a pseudoterminal. It checks
