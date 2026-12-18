@@ -186,6 +186,11 @@ Add minutes at 60 seconds, hours at 60 minutes and days at 24 hours.
 Keep lower units even when zero, as in `1d 0h 0m 0s`. Scheduled check
 countdowns and quota resets use their own rounding rules.
 
+Show Last progress in running architect summaries and details, including
+reviews. Use only `activity.lastProgressAt` from the current turn. Show
+unknown when evidence is absent or predates a confirmed correction.
+Keep delegated work on the executor card.
+
 Use the matching attempt's interrupt timeline to split the summary at
 each confirmed correction. Show interrupted time above the new input.
 Time the correction separately from client shutdown and retain total

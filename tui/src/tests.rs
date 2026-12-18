@@ -4604,3 +4604,42 @@ fn elapsed_cards_keep_seconds_across_minutes_hours_and_days() {
         );
     }
 }
+
+#[test]
+fn architect_progress_distinguishes_activity_and_current_turn() {
+    use crate::transcript::{now_ms, transcript};
+    let now = now_ms();
+    let mut a = app(
+        json!({"subjects":[{"id":"s","title":"Demo","adapter":"claude"}],
+        "runs":[{"id":"parent","subject":"s","status":"running","started":now-900000,
+            "attempt":"a","activityAt":now,"activity":{"lastActivityAt":now,"lastProgressAt":now-750000}}]}),
+    );
+    let render = |a: &App, details, width| {
+        transcript(a, "s", details, width)
+            .0
+            .into_iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for details in [false, true] {
+        for width in [52, 120] {
+            let text = render(&a, details, width);
+            assert_eq!(text.matches("Last progress 12m").count(), 1, "{text}");
+            if details {
+                assert!(text.contains("Last activity"));
+            }
+        }
+    }
+    a.data["runs"][0]["review"] = json!("child");
+    assert!(render(&a, false, 120).contains("Last progress 12m"));
+    a.data["runs"][0]["interruptTimeline"] =
+        json!({"attempt":"a","segments":[{"id":"fix","started":now-1000}]});
+    assert!(render(&a, false, 120).contains("Last progress unknown"));
+    a.data["runs"][0]["activity"] = json!(null);
+    assert!(render(&a, true, 120).contains("Last progress unknown"));
+    for status in ["delegated", "completed", "queued", "waiting"] {
+        a.data["runs"][0]["status"] = json!(status);
+        assert!(!render(&a, false, 120).contains("Last progress"));
+    }
+}

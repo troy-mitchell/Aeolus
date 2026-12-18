@@ -453,6 +453,13 @@ activity or supervision. A historical timeout with no recorded limit
 also explains that the 15-minute limit no longer applies. An explicit
 `timeoutMs` still stops a new attempt at the configured limit.
 
+**Last progress** on a running architect card shows how long ago Aeolus
+observed effective progress, such as a tool completing. A new request
+can update **Last activity** without advancing this clock. **Unknown**
+means the current turn has no recorded progress. Background work may
+continue without sending events. A quiet architect warning does not
+cancel the run.
+
 ## Inspect a delegated task
 
 The subject shows one card per delegated job. It follows the executor,

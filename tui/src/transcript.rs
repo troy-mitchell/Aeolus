@@ -1108,6 +1108,23 @@ pub(crate) fn history_label(lines: &mut Lines, r: &Value, panel_width: Option<u1
     }
 }
 
+fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
+    if r["parent"].is_string() || r["status"] != "running" || !r["ended"].is_null() {
+        return;
+    }
+    let start = segments(r)
+        .last()
+        .and_then(|s| s["started"].as_u64())
+        .or_else(|| r["started"].as_u64())
+        .unwrap_or_default();
+    let age = r["activity"]["lastProgressAt"]
+        .as_u64()
+        .filter(|&at| at >= start)
+        .map(|at| format!("{} ago", span_precise(now.saturating_sub(at))))
+        .unwrap_or_else(|| "unknown".into());
+    lines.push(Line::from(format!("   Last progress {age}").fg(MUTED)));
+}
+
 fn run_details(lines: &mut Lines, app: &App, r: &Value) {
     let role = if let Some(parent) = r["parent"].as_str() {
         let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
@@ -1234,6 +1251,7 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
             ));
         }
     }
+    architect_progress(lines, r, now_ms());
     if let Some(at) = r["activityAt"].as_u64()
         && r["ended"].is_null()
     {
@@ -1305,7 +1323,9 @@ fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
         .fg(card_phase(r).1),
     ));
     history_label(lines, r, None);
-    if let Some(step) = current_step(r, now_ms()) {
+    let now = now_ms();
+    architect_progress(lines, r, now);
+    if let Some(step) = current_step(r, now) {
         lines.push(Line::from(format!("   {step}").fg(FG)));
     }
     if r["activity"]["gap"] == true {
