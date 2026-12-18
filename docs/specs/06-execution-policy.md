@@ -72,6 +72,12 @@ fix and a passing one afterward when safe and feasible. If the earlier
 failure cannot be reproduced, explain what evidence is missing. Preserve
 assertions and expected behavior unless a reviewed requirement changes.
 
+Scope checks to the risk of the change. Include the tested revision,
+uncommitted edits, configuration, counts and gaps in the evidence. Treat
+zero selected tests as a gap. On review, reuse matching evidence and
+investigate missing coverage or conflicting results. This guidance is
+added at launch and resume outside the native compatibility fingerprint.
+
 These are instructions to the participants. The daemon can validate
 the [handoff](08-orchestration.md#serial-handoff) and record results,
 but it cannot judge test quality or authorize a change in requirements.

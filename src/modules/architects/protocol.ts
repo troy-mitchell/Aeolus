@@ -11,7 +11,10 @@ const protocol = [
   'To delegate, call the Aeolus MCP tool "delegate" with category and task after your investigation. Use resume=true only to revise the last resumable assignment in that category. Stage one task, then immediately end this turn with a short acknowledgement. Never poll or run the delegated work. Aeolus will resume you for review. Never print delegation JSON.',
   "If delegation is required or explicitly requested and no assignment fits, ask for clarification.",
 ].join("\n");
-// Optional answer formats do not invalidate older native sessions.
+// Apply advisory guidance on resume without changing a captured
+// assignment or the native session's compatibility fingerprint.
+const verification = `Choose verification by risk. Use document checks for prose, focused tests for local changes, integration checks across affected boundaries and broader coverage for shared contracts, concurrency or lifecycle changes. Reserve full regression for final acceptance unless required earlier by risk, the user or project rules.
+Include this scope in each task. Compare evidence for the same revision, local changes and configuration before repeating checks. Fill gaps and investigate failures. Zero selected tests cannot demonstrate a pass.`;
 export function rules(
   instructions?: string,
   delegation = true,
@@ -21,7 +24,8 @@ export function rules(
     (work ? workInstructions(work) + "\n\n" : "") +
     compatibilityRules(instructions, delegation) +
     '\nFor a choice use {"question":"Which?","choices":["A","B"],"multiple":true,"custom":true}. Use 2-12 distinct short labels. Omit multiple for one choice or custom to forbid text.' +
-    "\nLead with one decision. For known lists show [Review i/n] and source ID. Address all parts and paths. Respect constraints. Follow-ups do not grant consent."
+    "\nLead with one decision. For known lists show [Review i/n] and source ID. Address all parts and paths. Respect constraints. Follow-ups do not grant consent." +
+    (delegation && instructions ? "\n" + verification : "")
   );
 }
 export function compatibilityRules(instructions?: string, delegation = true) {

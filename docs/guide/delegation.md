@@ -164,6 +164,20 @@ under `$AEOLUS_HOME/instructions/<run-id>/` and leaves project instruction
 files unchanged. See [execution policy](../specs/06-execution-policy.md)
 for the fixed instructions and assignment validation rules.
 
+## Choose checks
+
+Architects plan verification by risk. Documentation changes can use link
+and example checks. A local fix needs focused tests and a change spanning
+components needs integration checks. Shared contracts and lifecycle
+changes may require wider coverage. Reserve full regression for final
+acceptance unless risk, project instructions or the user require it earlier.
+
+Pi receives verification guidance on assignment and revision. Review the
+tested changes, build configuration, counts and failures before repeating
+work. A successful build or a run selecting zero tests leaves a gap.
+Custom commands receive their assignment on standard input and remain
+responsible for their own checks.
+
 ## Run long jobs
 
 A delegated job has no elapsed time limit unless you set `timeoutMs` in

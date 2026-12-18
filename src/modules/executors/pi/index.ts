@@ -17,7 +17,8 @@ function directory(home: string, alias: string) {
 const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const verification = `Stay within the assigned scope. For code or test changes, implement and run tests for the acceptance criteria. For verification only, make no source or test edits.
 For regressions, show the check fail before the fix and pass after it when safe. Never undo other work to reproduce a failure. Never weaken assertions or skip checks to obtain a pass.
-Report the commands run, actual results, failures, skips and evidence gaps.`;
+Start with focused checks for affected behavior. Expand for integration risks and all user, assignment and project requirements. Reuse valid evidence for unchanged inputs. Reserve full regression for final acceptance unless required earlier.
+Report the commands run, actual results, failures, skips and evidence gaps. Identify the revision, local edits, configuration and test counts. Distinguish build success from execution, existing failures from regressions and expected negative results from unrelated errors. Zero selected tests cannot demonstrate a pass.`;
 
 function validateModel(id: string, effort?: string) {
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.:/@+-]{0,255}$/.test(id))
