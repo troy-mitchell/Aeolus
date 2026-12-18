@@ -4652,6 +4652,17 @@ fn closed_input_preserves_drafts_and_offers_queue() {
     a.paste("recheck");
     ctrl(&mut a, 'x');
     assert!(a.info.contains("Input closed"));
+    for width in [58, 120] {
+        let text = screen(&a, width);
+        assert!(!text.contains("lacksnativeinterrupt"));
+        assert!(
+            text.contains("Inputclosed") && text.contains("Ctrl+E"),
+            "{text}"
+        );
+    }
+    a.overlay = "Help".into();
+    assert!(screen(&a, 120).contains("afterthisclientexits"));
+    a.overlay.clear();
     assert!(a.request().unwrap_err().contains("Draft kept"));
     assert_eq!(a.editor().lines()[0], "recheck");
     assert_eq!(
