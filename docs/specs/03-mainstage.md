@@ -114,8 +114,10 @@ original text once, including paths and line numbers.
 If a follow-up still has unexplained paths, the daemon can verify a
 pasted passage locally. It compares adjacent nonempty lines with the
 selected subject's last architect reply before the user sent the request.
-It reads at most 32,768 characters, ignores Markdown code spans and table
-padding for comparison, and requires a separate instruction. Neither a
+It reads at most 32,768 characters, normalizes list markers, emphasis, code
+spans and table padding, and requires an instruction outside the quote.
+The instruction can follow the last copied sentence on the same line.
+A new path in that suffix still requires validation. Neither a
 single repeated path nor a reply arriving during inference is sufficient.
 This fallback cannot change recipients, override a named workspace or
 release earlier work. The comparison adds no model call or report text

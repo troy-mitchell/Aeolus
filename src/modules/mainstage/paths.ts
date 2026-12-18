@@ -156,24 +156,43 @@ export function withoutQuotedPaths(
   const lines = (value: string) =>
     value.split("\n").map((line) =>
       line
-        .replace(/(?<!\S)`([^`]+)`/gu, "$1")
+        .replace(/^\s*[-*+•]\s+/u, "• ")
+        .replace(/\*\*([^*]+)\*\*/gu, "$1")
+        .replace(/`([^`]+)`/gu, "$1")
         .replace(/(?<!\S)[|│](?!\S)/gu, " ")
         .replace(/\s+/gu, " ")
         .trim(),
     );
-  const pairs = (rows: string[]) =>
-    rows.slice(1).map((row, i) => (row && rows[i] ? rows[i] + "\n" + row : ""));
-  const earlier = new Set(pairs(lines(report)));
-  const quoted = new Set<number>();
-  for (const [i, pair] of pairs(lines(text)).entries()) {
-    if (pair && earlier.has(pair)) {
-      quoted.add(i);
-      quoted.add(i + 1);
+  const earlier = lines(report);
+  const rows = lines(text);
+  const rest = checked.split("\n");
+  const pairs = new Set<string>();
+  for (let i = 1; i < earlier.length; i++) {
+    if (earlier[i - 1] && earlier[i])
+      pairs.add(earlier[i - 1] + "\n" + earlier[i]);
+  }
+  for (let i = 1; i < rows.length; i++) {
+    if (!rows[i - 1] || !rows[i]) continue;
+    if (pairs.has(rows[i - 1] + "\n" + rows[i])) {
+      rest[i - 1] = rest[i] = "";
+      continue;
+    }
+    // A pasted last bullet may share a line with the new instruction.
+    // Match a complete sentence and leave the suffix for path validation.
+    if (i !== rows.length - 1) continue;
+    for (let j = 1; j < earlier.length; j++) {
+      const end = earlier[j];
+      if (earlier[j - 1] !== rows[i - 1] || !end || !rows[i].startsWith(end))
+        continue;
+      const tail = rows[i].slice(end.length);
+      if (!/^\s/u.test(tail) && !/[.!?。！？]$/u.test(end)) continue;
+      if (!pathEvidence(tail) || !/^[\s\p{P}]*[\p{L}\p{N}]/u.test(tail))
+        continue;
+      rest[i - 1] = "";
+      rest[i] = tail;
+      break;
     }
   }
-  const rest = checked
-    .split("\n")
-    .filter((_, i) => !quoted.has(i))
-    .join("\n");
-  return /[\p{L}\p{N}]/u.test(rest) ? rest : checked;
+  const remaining = rest.join("\n");
+  return /[\p{L}\p{N}]/u.test(remaining) ? remaining : checked;
 }

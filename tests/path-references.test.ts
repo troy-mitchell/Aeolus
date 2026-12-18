@@ -669,3 +669,25 @@ test("an unquoted bound workspace with spaces stays local after restart", async 
   assert.equal(f.db.active().length, 1);
   assert.throws(() => f.answer(item, { choices: [0] }));
 });
+
+test("rendered list excerpts can end with a request but cannot conceal a new workspace", async (t) => {
+  const f = consoleFixture(t, (_req, exchangeId) =>
+    call("dispatch_to_subject", { exchangeId, subjectId: s.id }),
+  );
+  const s = focus(f);
+  f.db.entry(
+    s.id,
+    "Architect",
+    "- **Remote checkout.** Use `~/mirror` for `alpha`.\n- **Impact.** All branches are included。",
+  );
+  const excerpt =
+    "• Remote checkout. Use ~/mirror for alpha.\n• Impact. All branches are included。";
+  for (const suffix of ["", "Switch to /elsewhere", "改到~/other 做"]) {
+    assert.equal((await f.ask(excerpt + suffix)).kind, "clarify");
+  }
+  const text = excerpt + "只列计划，不要执行。";
+  const x = await f.ask(text);
+  assert.equal(x.kind, "dispatch", x.answer);
+  assert.equal(x.subject, s.id);
+  assert.equal(f.db.run(x.run!).text, text);
+});
