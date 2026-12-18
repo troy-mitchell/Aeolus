@@ -156,7 +156,9 @@ export class Quotas {
         previous.sample.accountScope !== q.accountScope
       )
     ) {
-      const keep = previous.credits?.filter((c) => !recovered(q, c));
+      const keep = previous.credits?.filter(
+        (c) => evidence.sample.pendingConfirmation || !recovered(q, c),
+      );
       if (keep?.length) evidence.credits = keep;
       if (report && previous.sample.usageCredits && !q.usageCredits)
         evidence.sample.usageCredits = previous.sample.usageCredits;
@@ -165,7 +167,7 @@ export class Quotas {
     const lookup = this.pending.get(adapter);
     if (
       lookup &&
-      (!partial ||
+      ((!partial && !evidence.sample.pendingConfirmation) ||
         (previous && previous.sample.accountScope !== q.accountScope))
     )
       lookup.superseded = true;

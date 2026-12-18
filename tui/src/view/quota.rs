@@ -63,6 +63,7 @@ fn section(lines: &mut Vec<Line<'static>>, name: &str, q: &Value, width: usize, 
         Some("available") if !stale && !reset_due => "available".fg(ACCENT),
         Some("exhausted") if !stale && !reset_due => "exhausted".fg(DANGER),
         _ if reset_due => "reset · refresh".fg(WARN),
+        _ if q["pendingConfirmation"] == true => "confirming".fg(WARN),
         _ if stale && !windows.is_empty() => "cached".fg(MUTED),
         _ if !windows.is_empty() => "reported".fg(CURSOR),
         _ => "no current data".fg(MUTED),
@@ -822,5 +823,21 @@ mod tests {
             now,
         );
         assert_eq!(lines[2].to_string(), "  Claude   no current data");
+    }
+
+    #[test]
+    fn confirming_quota_keeps_the_previous_age_and_reset() {
+        let mut lines = Vec::new();
+        let q = json!({"checkedAt":1000,"state":"unknown","pendingConfirmation":true,
+            "windows":[{"minutes":300,"usedPercent":14,"resetsAt":3721}]});
+        section(&mut lines, "Client", &q, 66, 121000);
+        assert!(lines[0].to_string().contains("confirming"));
+        assert!(lines[0].to_string().contains("Updated 2m ago"));
+        assert!(lines[1].to_string().contains("86% left"));
+        assert!(lines[1].to_string().contains("resets in 1h 0m"));
+        lines.clear();
+        section(&mut lines, "Client", &q, 32, 3721000);
+        assert!(lines[0].to_string().contains("reset · refresh"));
+        assert_eq!(lines.len(), 1);
     }
 }

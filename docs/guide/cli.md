@@ -151,6 +151,12 @@ cache per adapter across terminals, subject to reset and retry times. Manual ref
 interval for eligible adapters. A [run waiting for quota](configuration.md#when-all-architects-are-exhausted)
 can schedule its own checks even with no terminal connected.
 
+If a period unexpectedly reports zero usage without a reset time before
+its previous reset, the panel shows `confirming`. The percentages and
+timestamps belong to the previous reading for that group. A new check
+is eligible within 15 seconds. Press `r` to check sooner. First use and
+a new period can legitimately show 100% left without a countdown.
+
 Claude Code and Codex can supply updates through `rate_limit_event` or
 `account/rateLimits/updated`. Antigravity's live token counters measure
 context and usage separately from its account limits. The panel, CLI and

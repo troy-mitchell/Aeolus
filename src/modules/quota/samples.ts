@@ -85,6 +85,22 @@ function windows(next: Quota, old?: Quota, during?: number) {
   return rows.sort((a, b) => (a.minutes ?? 0) - (b.minutes ?? 0));
 }
 
+// A period with no usage can legitimately lack a reset on first use.
+// Once usage has started, an unexplained zero before that boundary
+// makes the whole reading suspect, including its other periods.
+function prematureZero(next: Quota, old: Quota) {
+  return old.windows.find(
+    (w) =>
+      w.minutes &&
+      (w.usedPercent ?? 0) > 0 &&
+      w.resetsAt &&
+      w.resetsAt * 1000 > next.checkedAt &&
+      next.windows.some(
+        (v) => v.minutes === w.minutes && v.usedPercent === 0 && !v.resetsAt,
+      ),
+  );
+}
+
 function update(
   next: Quota,
   old: Quota | undefined,
@@ -92,6 +108,42 @@ function update(
   report: boolean,
   during?: number,
 ) {
+  const boundary =
+    old && !next.setupRequired && prematureZero(next, old)?.resetsAt;
+  if (old && boundary && next.state !== "exhausted") {
+    const retryAt = Math.min(next.checkedAt + 15000, boundary * 1000);
+    return {
+      sample: {
+        ...old,
+        state: "unknown" as const,
+        pendingConfirmation: true as const,
+      },
+      gate: {
+        blockedAt: gate?.blockedAt,
+        failures: 0,
+        retryAt: report ? Math.min(gate?.retryAt ?? retryAt, retryAt) : retryAt,
+      },
+    };
+  }
+  // A sparse stream event cannot confirm a quarantined snapshot or
+  // discard the period needed to recognize another premature zero.
+  if (
+    old?.pendingConfirmation &&
+    gate &&
+    report &&
+    next.state !== "exhausted" &&
+    !next.setupRequired &&
+    (next.state === "unknown" ||
+      old.windows.some(
+        (w) =>
+          w.resetsAt &&
+          w.resetsAt * 1000 > next.checkedAt &&
+          !next.windows.some(
+            (v) => v.minutes === w.minutes && v.usedPercent !== undefined,
+          ),
+      ))
+  )
+    return { sample: { ...old }, gate };
   const partial = report && next.state === "unknown";
   // Keep the observation clock separate from the failed lookup's
   // backoff. Cached windows never authorize a launch.
@@ -178,6 +230,14 @@ export function combine(
           ? previousGroup
           : undefined);
       if (source) groups.push({ ...change.sample, id, name: source.name });
+    }
+    if (
+      groups.some((g) => g.pendingConfirmation) &&
+      sample.state === "available"
+    ) {
+      sample.state = "unknown";
+      sample.pendingConfirmation = true;
+      evidence.blockedAt = previous?.blockedAt;
     }
     evidence.groups = Object.fromEntries(entries);
     sample.groups = groups.length ? groups : undefined;

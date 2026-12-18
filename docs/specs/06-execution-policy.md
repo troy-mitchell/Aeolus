@@ -141,6 +141,16 @@ takes precedence over waiting. Without one, unresolved preflight can
 enter a durable wait before the first attempt. This does not authorize
 replay after ambiguous delivery.
 
+Within one account and group, compare periods of the same duration.
+If nonzero usage drops to zero without a reset time before the last
+known reset, retain the previous snapshot and its age. Mark availability
+unknown and preserve blocks. Explicit denials still take precedence.
+Schedule the next eligible check in 15 seconds or at reset, whichever
+comes first. A complete consistent reading can restore availability.
+The optional `pendingConfirmation` hint shares the existing quota row.
+Older readers see unknown availability. Older writers can drop the hint
+and do not validate subsequent readings.
+
 An adapter can report independent model groups in one account sample.
 Store their blocks and retry times together in the existing quota row.
 At creation, confirmed adoption and first transfer, resolve the receiving

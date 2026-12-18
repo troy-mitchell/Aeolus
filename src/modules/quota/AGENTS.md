@@ -12,8 +12,8 @@ the decision to transfer a run.
 
 ## Verification
 
-Run `node --test tests/quota.test.ts tests/handoff.test.ts tests/features.test.ts`.
-Check partial windows, expiry, a new worker during lookup, duplicate
+Run `node --test tests/architect-availability.test.ts tests/quota.test.ts tests/handoff.test.ts tests/features.test.ts`.
+Check premature zeros before and at reset, group isolation, partial windows, expiry, a new worker during lookup, duplicate
 refreshes and disabled adapters. Check displayed age in terminal tests.
 
 See the [related guide](../../../docs/specs/06-execution-policy.md) and [repository rules](../../../AGENTS.md).
