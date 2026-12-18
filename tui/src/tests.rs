@@ -1956,10 +1956,7 @@ fn usage_distinguishes_both_agy_pools_from_the_claude_subscription() {
         press(&mut a, Char('j'));
     }
     for label in [
-        "▸  Agy · Gemini",
-        "▸  Agy · Claude / GPT",
-        "▸  Claude",
-        "▸  Codex",
+        "Agy · Gemini",
         "Agy · Claude / GPT",
         "Claude ",
         "Codex",
@@ -4416,6 +4413,27 @@ fn activity_repetitions_are_counts_only() {
     assert!(lines.is_empty());
 }
 
+fn selected_usage_title(a: &App) -> String {
+    let mut t = Terminal::new(TestBackend::new(80, 40)).unwrap();
+    t.draw(|f| view::render(f, a)).unwrap();
+    let row = t
+        .backend()
+        .buffer()
+        .content
+        .chunks(80)
+        .find(|cells| cells[7].symbol() == "╭" && cells[7].fg == crate::theme::ACCENT)
+        .unwrap();
+    assert!(
+        row[8..72]
+            .iter()
+            .all(|c| c.symbol() != "▸" && c.bg != crate::theme::SELECT)
+    );
+    row.iter()
+        .map(|c| c.symbol())
+        .collect::<String>()
+        .replace(' ', "")
+}
+
 #[test]
 fn usage_selects_stable_cards_and_serializes_manual_targets() {
     use std::time::Instant;
@@ -4427,21 +4445,21 @@ fn usage_selects_stable_cards_and_serializes_manual_targets() {
         "executorPlatforms":[{"id":"worker","phase":"healthy"}]});
     a.receive_quota(Ok(data.clone()), now);
     keys(&mut a, " u");
-    assert!(screen(&a, 80).contains("▸Claude"));
+    assert!(selected_usage_title(&a).contains("Claude"));
     keys(&mut a, "jjr");
-    assert!(screen(&a, 80).contains("▸Agy·Claude/GPT"));
+    assert!(selected_usage_title(&a).contains("Agy·Claude/GPT"));
     assert!(a.poll_quota(now));
     assert_eq!(a.quota_path(), "quota?architect=agy");
     keys(&mut a, "rjrr");
     assert!(!a.poll_quota(now));
     data["executorAccounts"].as_array_mut().unwrap().reverse();
     a.receive_quota(Ok(data.clone()), now);
-    assert!(screen(&a, 80).contains("▸team"));
+    assert!(selected_usage_title(&a).contains("team"));
     assert!(a.poll_quota(now));
     assert_eq!(a.quota_path(), "quota?account=team");
     keys(&mut a, "krrR");
     a.receive_quota(Err("timeout".into()), now);
-    assert!(screen(&a, 80).contains("▸other"));
+    assert!(selected_usage_title(&a).contains("other"));
     assert!(a.poll_quota(now));
     assert_eq!(a.quota_path(), "quota");
     a.receive_quota(Ok(data.clone()), now);
@@ -4451,7 +4469,7 @@ fn usage_selects_stable_cards_and_serializes_manual_targets() {
     assert_eq!(a.quota_path(), "quota?platforms=1");
     data["executorPlatforms"] = json!([]);
     a.receive_quota(Ok(data), now);
-    assert!(screen(&a, 80).contains("▸Claude"));
+    assert!(selected_usage_title(&a).contains("Claude"));
 }
 
 #[test]
@@ -4472,18 +4490,22 @@ fn usage_keeps_manual_target_during_poll_and_reveals_next_card() {
         .iter()
         .map(|c| c.symbol())
         .collect::<String>();
-    assert!(text.contains("▸  Three") && text.contains("Four"), "{text}");
-    assert_eq!(
-        buffer.content.iter().filter(|c| c.symbol() == "▸").count(),
-        1
+    assert!(
+        text.contains("Three") && text.contains("Four") && !text.contains("▸"),
+        "{text}"
     );
+    let row = buffer
+        .content
+        .chunks(48)
+        .find(|row| {
+            row.iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+                .contains("Three")
+        })
+        .unwrap();
     assert_eq!(
-        buffer
-            .content
-            .iter()
-            .find(|c| c.symbol() == "▸")
-            .unwrap()
-            .fg,
+        row.iter().find(|c| c.symbol() == "╭").unwrap().fg,
         crate::theme::ACCENT
     );
     a.receive_quota(Ok(data.clone()), now);
@@ -4491,11 +4513,11 @@ fn usage_keeps_manual_target_during_poll_and_reveals_next_card() {
     assert_eq!(a.quota_path(), "quota?architect=two");
     a.receive_quota(Ok(data), now);
     assert!(!a.poll_quota(now));
-    assert!(screen(&a, 80).contains("▸Three"));
+    assert!(selected_usage_title(&a).contains("Three"));
 }
 
 #[test]
-fn usage_focus_moves_the_active_panel_border_and_title_with_selection() {
+fn usage_focus_changes_only_the_panel_border() {
     use crate::theme::{ACCENT, MUTED, SELECT};
     let mut a = app(json!({"architects":["one","two"]}));
     a.quota = Some(json!({"one":{"windows":[{}]},"two":{"windows":[{}]}}));
@@ -4522,7 +4544,7 @@ fn usage_focus_moves_the_active_panel_border_and_title_with_selection() {
                 let color = if active { ACCENT } else { MUTED };
                 assert_eq!(corner.fg, color);
                 assert_eq!(buffer.content[pos + width as usize].fg, color);
-                assert_eq!(buffer.content[pos + 4].bg == SELECT, active);
+                assert_ne!(buffer.content[pos + 4].bg, SELECT);
             }
         }
     }

@@ -581,10 +581,6 @@ impl Part {
                 if start == 0 || start + 1 < end.min(lines.len()) {
                     borders |= Borders::TOP;
                     let mut title = lines[0].clone();
-                    if selected {
-                        title = title.fg(ACCENT).bg(SELECT).bold();
-                        title.spans.insert(0, "▸".fg(ACCENT).bold());
-                    }
                     title.push_span(" ");
                     frame = frame.title(title);
                     start += 1;
