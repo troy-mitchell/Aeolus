@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::UsageTarget;
 use ratatui::widgets::{BorderType, Borders};
 use serde_json::Value;
 use unicode_width::UnicodeWidthStr;
@@ -565,7 +566,7 @@ impl Part {
         }
     }
 
-    fn draw(self, f: &mut Frame, area: Rect, offset: usize) {
+    fn draw(self, f: &mut Frame, area: Rect, offset: usize, selected: bool) {
         match self {
             Self::Row(line) => f.render_widget(line, area),
             Self::Card(lines) => {
@@ -576,12 +577,16 @@ impl Part {
                 }
                 let mut frame = Block::default()
                     .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(MUTED));
+                    .border_style(Style::default().fg(if selected { ACCENT } else { MUTED }));
                 // Repeat the title after scrolling, provided a body row still fits.
                 let mut start = offset;
                 if start == 0 || start + 1 < end.min(lines.len()) {
                     borders |= Borders::TOP;
                     let mut title = lines[0].clone();
+                    if selected {
+                        title = title.bg(SELECT).bold();
+                        title.spans.insert(0, "▸".fg(ACCENT).bold());
+                    }
                     title.push_span(" ");
                     frame = frame.title(title);
                     start += 1;
@@ -601,6 +606,8 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
     let width = area.width.saturating_sub(2).min(70);
     let content = width.saturating_sub(4) as usize;
     let mut parts = Vec::new();
+    let cards = app.usage_cards();
+    let selected = app.usage_index(&cards);
     let mut lines = Vec::new();
     match (&app.quota, &app.quota_error) {
         (None, _) if !app.online => lines.push("  Daemon offline".fg(WARN).into()),
@@ -618,72 +625,47 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                 lines.push(format!("  {e}").fg(CURSOR).into());
             }
         }
-        (Some(data), error) => {
-            if !app.online {
-                lines.push("  Offline · last snapshot".fg(WARN).into());
-            } else if error.is_some() {
-                lines.push("  Refresh failed · last snapshot".fg(WARN).into());
-            }
+        (Some(_), _) => {
             let now = crate::transcript::now_ms();
-            if let Some(values) = data.as_object() {
-                let order = items(&app.data["architects"]);
-                let mut entries: Vec<_> = values
-                    .iter()
-                    .filter(|(id, _)| {
-                        !matches!(id.as_str(), "executorAccounts" | "executorPlatforms")
-                    })
-                    .collect();
-                entries.sort_by_key(|(id, _)| {
-                    order
-                        .iter()
-                        .position(|v| v == id.as_str())
-                        .unwrap_or(usize::MAX)
-                });
-                if !entries.is_empty() {
-                    parts.push(Part::group("Architects", content));
-                }
-                for (id, quota) in entries {
-                    let mut name = id.clone();
-                    if let Some(first) = name.get_mut(..1) {
-                        first.make_ascii_uppercase();
-                    }
-                    let mut add = |label: &str, sample: &Value| {
-                        let mut card = Vec::new();
-                        section(&mut card, label, sample, content, now);
-                        parts.push(Part::Card(card));
-                    };
-                    let groups = items(&quota["groups"]);
-                    if groups.is_empty() {
-                        add(&name, quota);
-                    } else {
-                        for group in groups {
-                            let family =
-                                crate::transcript::sanitize(group["name"].as_str().unwrap_or("—"));
-                            add(&format!("{name} · {family}"), group);
+            let mut architects = false;
+            let mut accounts = false;
+            for (target, value) in cards {
+                let mut card = Vec::new();
+                match &target {
+                    UsageTarget::Architect(id, group) => {
+                        if !architects {
+                            parts.push(Part::group("Architects", content));
+                            architects = true;
                         }
+                        let mut name = id.clone();
+                        if let Some(first) = name.get_mut(..1) {
+                            first.make_ascii_uppercase();
+                        }
+                        if group.is_some() {
+                            let family =
+                                crate::transcript::sanitize(value["name"].as_str().unwrap_or("—"));
+                            name.push_str(&format!(" · {family}"));
+                        }
+                        section(&mut card, &name, value, content, now);
+                    }
+                    UsageTarget::Account(_) => {
+                        if !accounts {
+                            parts.push(Part::group("Executor accounts", content));
+                            accounts = true;
+                        }
+                        card = account(value, content, now);
+                    }
+                    UsageTarget::Platforms => {
+                        let runs = if app.online {
+                            items(&app.data["runs"])
+                        } else {
+                            &[]
+                        };
+                        card.push(Line::from("  Executor platforms".fg(CURSOR).bold()));
+                        card.extend(platforms(items(value), runs, content, now));
                     }
                 }
-                let accounts = items(&data["executorAccounts"]);
-                if !accounts.is_empty() {
-                    parts.push(Part::group("Executor accounts", content));
-                    for q in accounts {
-                        parts.push(Part::Card(account(q, content, now)));
-                    }
-                }
-                let sources = items(&data["executorPlatforms"]);
-                if !sources.is_empty() {
-                    parts.push(Part::group("Executor platforms", content));
-                    let runs = if app.online {
-                        items(&app.data["runs"])
-                    } else {
-                        &[]
-                    };
-                    parts.extend(
-                        platforms(sources, runs, content, now)
-                            .into_iter()
-                            .map(Part::Row),
-                    );
-                }
+                parts.push(Part::Card(card));
             }
         }
     }
@@ -696,18 +678,67 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
         height,
     );
     f.render_widget(Clear, r);
-    let outer = panel("Usage", true);
+    let title = match app.quota_pending.as_deref() {
+        _ if !app.online && app.quota.is_some() => "Usage · Offline · last snapshot".to_owned(),
+        _ if app.quota_error.is_some() && app.quota.is_some() => {
+            "Usage · Refresh failed · last snapshot".to_owned()
+        }
+        Some("quota") => "Usage · refreshing all".to_owned(),
+        Some("quota?poll=1") | None => "Usage".to_owned(),
+        Some(path) => format!(
+            "Usage · refreshing {}",
+            if path == "quota?platforms=1" {
+                "platforms"
+            } else {
+                path.split_once('=').map_or("", |(_, id)| id)
+            }
+        ),
+    };
+    let outer = panel(&title, true);
     let inner = outer.inner(r);
     f.render_widget(outer, r);
     let footer = inner.bottom().saturating_sub(1);
     let available = inner.height.saturating_sub(1) as usize;
     let max_scroll = rows.saturating_sub(available);
+    let mut positions = Vec::new();
+    let mut top = lines.len();
+    for part in &parts {
+        if matches!(part, Part::Card(_)) {
+            positions.push((top, part.height()));
+        }
+        top += part.height();
+    }
     let mut offset = app.quota_scroll.get().min(max_scroll);
+    if let Some(&(top, height)) = positions.get(selected) {
+        let limit = height.saturating_sub(available);
+        app.quota_limit.set(limit);
+        app.quota_page.set(available.saturating_sub(2).max(1));
+        let inside = app.quota_inside.get().min(limit);
+        app.quota_inside.set(inside);
+        if limit > 0 {
+            offset = top + inside;
+        } else if selected == 0 {
+            offset = (top + height).saturating_sub(available);
+        } else if selected + 1 == positions.len() {
+            offset = max_scroll;
+        } else {
+            // Reveal the next title (including a possible group heading)
+            // when there is room, without clipping the selected frame.
+            let reveal = (positions[selected + 1].0 + 1).min(top + available);
+            offset = offset.clamp(reveal.saturating_sub(available), top);
+        }
+    }
+    offset = offset.min(max_scroll);
     app.quota_scroll.set(offset);
+    let mut card_index = 0;
     let mut y = inner.y;
     for part in lines.into_iter().map(Part::Row).chain(parts) {
         if y >= footer {
             break;
+        }
+        let highlight = matches!(part, Part::Card(_)) && card_index == selected;
+        if matches!(part, Part::Card(_)) {
+            card_index += 1;
         }
         let height = part.height();
         if offset >= height {
@@ -715,20 +746,25 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
             continue;
         }
         let visible = (height - offset).min((footer - y) as usize) as u16;
-        part.draw(f, Rect::new(inner.x, y, inner.width, visible), offset);
+        part.draw(
+            f,
+            Rect::new(inner.x, y, inner.width, visible),
+            offset,
+            highlight,
+        );
         offset = 0;
         y += visible;
     }
     if inner.height > 0 {
         f.render_widget(
-            Line::from(if max_scroll > 0 && inner.width < 30 {
-                "j/k  r  Esc "
-            } else if max_scroll > 0 && inner.width < 36 {
-                "j/k scroll r refresh Esc close"
-            } else if max_scroll > 0 {
-                "j/k scroll   r refresh   Esc close  "
+            Line::from(if inner.width < 31 {
+                "j/k  r  R all  Esc "
+            } else if inner.width < 51 {
+                "j/k select  r  R all  Esc close"
+            } else if app.quota_limit.get() > 0 {
+                "j/k select  PgUp/Dn  r selected  R all  Esc close "
             } else {
-                "r refresh   Esc close  "
+                "j/k select   r selected   R all   Esc close  "
             })
             .right_aligned()
             .fg(CURSOR),

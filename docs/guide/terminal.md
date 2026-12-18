@@ -204,7 +204,7 @@ See [recovery](maintenance.md#session-removal) for details.
 | `Space e` | Toggle the subject tree. On wide screens, use Ctrl+H to focus it. |
 | `Space f` | Toggle activity. Use Ctrl+L to focus the right panel. |
 | `Space n` | Open Needs you, Unread and Running. |
-| `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Scroll with `j/k` and refresh with `r`. |
+| `Space u` (usage available) | Check [architect usage](cli.md#inspect-architect-quota) and [executor accounts](executor-routing.md#inspect-usage). Select a frame with `j/k`, page through long frames with `PageUp/PageDown`, refresh the selection with `r` or all sources with `R`. |
 | `j` / `k`, then Enter | Select an item and open its preview. |
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
 | `H` / `L` | Move between pinned tabs and the main console. |

@@ -166,8 +166,8 @@ Press `Space u` to see architect usage, executor accounts and platform
 health. Each account has its own card with budgets and wallet balances
 above the subscriptions. A timestamp such as `3m` means three minutes
 since the last successful check. Account headers flag checks in progress,
-stale data and failed or unavailable readings. Scroll with `j/k`, use
-`g/G` for the top or bottom, and press Esc to close.
+stale data and failed or unavailable readings. Select a frame with `j/k`, page through long frames
+with `PageUp/PageDown`, use `g/G` for the top or bottom, and press Esc to close.
 
 Items show the remaining amount and, when available, the total,
 percentage left and amount used. Usage rounds amounts to at most two
@@ -195,7 +195,7 @@ such as `● Active × 3`. Several platforms can be active at once. This
 indicator follows task updates independently of account refreshes and
 disappears while the terminal is offline.
 
-Press `r` or run `./bin/aeolus quota` to refresh manually. The daemon shares concurrent
+Press `r` for the selected account. Press `R` or run `./bin/aeolus quota` for all sources. The daemon shares concurrent
 lookups, reuses observations across restarts, and backs off after errors.
 A failed check retains the last successful values and marks them stale.
 An observation also expires after two refresh intervals. The daemon stores

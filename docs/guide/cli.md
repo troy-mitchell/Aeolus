@@ -109,7 +109,11 @@ Each architect's header shows how long ago its quota was last
 queried or reported. Reading cached data leaves that timestamp unchanged.
 The terminal fetches a snapshot when it connects, then refreshes
 every 15 seconds while the panel is open and every minute while closed.
-Press `r` to refresh in the background and `Esc` to close. Cached values
+Use `j/k` or the arrows to select a frame. The view follows the highlight.
+Use `PageUp/PageDown` for a long frame and `g/G` for the first or last frame.
+Press `r` to refresh the selected source or `R` for all sources. Both
+Antigravity groups share one native query. The platforms frame reads cached
+health without starting a model probe. Press `Esc` to close. Cached values
 are for display only. Expired windows are hidden after their reset.
 If the daemon predates the quota endpoint, run `./bin/aeolus daemon restart`.
 

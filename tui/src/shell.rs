@@ -1,11 +1,13 @@
 mod drafts;
 mod inbox;
+mod usage;
 use crate::daemon;
 use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyEventKind, KeyModifiers as M};
 use ratatui_textarea::{CursorMove, TextArea};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+pub(crate) use usage::UsageTarget;
 
 #[derive(Debug, PartialEq, Default, Copy, Clone)]
 pub enum Focus {
@@ -88,8 +90,12 @@ pub struct App {
     pub(crate) quota: Option<Value>,
     pub(crate) quota_error: Option<String>,
     pub(crate) quota_checked: Option<Instant>,
-    pub(crate) quota_pending: bool,
-    pub quota_manual: bool,
+    pub(crate) quota_pending: Option<String>,
+    pub(crate) quota_queue: std::collections::VecDeque<String>,
+    pub(crate) quota_choice: Option<UsageTarget>,
+    pub(crate) quota_inside: std::cell::Cell<usize>,
+    pub(crate) quota_page: std::cell::Cell<usize>,
+    pub(crate) quota_limit: std::cell::Cell<usize>,
     pub(crate) quota_scroll: std::cell::Cell<usize>,
     pub(crate) activity: HashMap<String, Value>,
     pub(crate) activity_error: HashMap<String, String>,
@@ -666,14 +672,19 @@ impl App {
             self.quota = None;
             self.quota_checked = None;
             self.quota_error = None;
-            self.quota_manual = false;
+            self.quota_queue.clear();
+            self.quota_choice = None;
             if self.overlay == "Architect quota" {
                 self.overlay.clear();
             }
             return false;
         }
-        if !self.online || self.quota_pending {
+        if !self.online || self.quota_pending.is_some() {
             return false;
+        }
+        if let Some(path) = self.quota_queue.pop_front() {
+            self.quota_pending = Some(path);
+            return true;
         }
         let seconds = if self.quota_error.is_some() {
             5
@@ -694,16 +705,34 @@ impl App {
         {
             return false;
         }
-        self.quota_pending = true;
+        self.quota_pending = Some("quota?poll=1".into());
         true
     }
 
+    pub fn quota_path(&self) -> &str {
+        self.quota_pending.as_deref().unwrap_or("quota?poll=1")
+    }
+
     pub fn receive_quota(&mut self, result: Result<Value, String>, now: Instant) {
-        self.quota_pending = false;
-        self.quota_checked = Some(now);
+        let request = self.quota_pending.take();
+        if !self.quota_enabled() {
+            return;
+        }
+        if result.is_err() || matches!(request.as_deref(), None | Some("quota" | "quota?poll=1")) {
+            self.quota_checked = Some(now);
+        }
         match result {
             Ok(data) => {
                 self.quota = Some(data);
+                let cards = self.usage_cards();
+                let choice = cards
+                    .get(self.usage_index(&cards))
+                    .map(|(id, _)| id.clone());
+                if self.quota_choice != choice {
+                    self.quota_choice = choice;
+                    self.quota_inside.set(0);
+                    self.quota_scroll.set(0);
+                }
                 self.quota_error = None;
             }
             Err(e) => self.quota_error = Some(e),
@@ -867,20 +896,7 @@ impl App {
         }
         if !self.overlay.is_empty() {
             if self.overlay == "Architect quota" {
-                let at = self.quota_scroll.get();
-                match k.code {
-                    Char('r') => {
-                        self.quota_manual = !self.quota_pending;
-                        self.quota_checked = None;
-                    }
-                    Char('j') | Down => self.quota_scroll.set(at.saturating_add(1)),
-                    Char('k') | Up => self.quota_scroll.set(at.saturating_sub(1)),
-                    PageDown => self.quota_scroll.set(at.saturating_add(10)),
-                    PageUp => self.quota_scroll.set(at.saturating_sub(10)),
-                    Home | Char('g') => self.quota_scroll.set(0),
-                    End | Char('G') => self.quota_scroll.set(usize::MAX),
-                    _ => self.overlay.clear(),
-                }
+                self.usage_key(k.code);
                 return false;
             }
             if self.overlay == "Inbox" {
@@ -937,6 +953,8 @@ impl App {
                 }
                 (ShortcutMenu::Root, Char('u')) if self.quota_enabled() => {
                     self.quota_scroll.set(0);
+                    self.quota_inside.set(0);
+                    self.quota_choice = self.usage_cards().first().map(|(id, _)| id.clone());
                     self.overlay = "Architect quota".into();
                 }
                 (ShortcutMenu::Root, Char('h')) => self.overlay = "Help".into(),

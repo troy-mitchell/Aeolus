@@ -12,16 +12,20 @@ fn connect() -> std::io::Result<UnixStream> {
     s.set_write_timeout(Some(Duration::from_secs(4)))?;
     Ok(s)
 }
+fn quota_timeout(path: &str) -> Duration {
+    // Polls and architect lookups must outlive the daemon's 16-second bound.
+    // Full and account refreshes may include a one-minute user script.
+    Duration::from_secs(if path == "quota" || path.starts_with("quota?account=") {
+        65
+    } else {
+        20
+    })
+}
 pub fn call(path: &str, body: Option<Value>) -> Result<Value, String> {
     let mut s = connect().map_err(|e| e.to_string())?;
     if path.starts_with("quota") {
-        // Manual refresh can include a user-configured one-minute script.
-        s.set_read_timeout(Some(Duration::from_secs(if path == "quota" {
-            65
-        } else {
-            10
-        })))
-        .map_err(|e| e.to_string())?;
+        s.set_read_timeout(Some(quota_timeout(path)))
+            .map_err(|e| e.to_string())?;
     }
     let method = if body.is_some() { "POST" } else { "GET" };
     let raw = body.map(|v| v.to_string()).unwrap_or_default();
@@ -65,5 +69,15 @@ pub fn listen(tx: Sender<Value>) {
             break;
         };
         std::thread::sleep(Duration::from_secs(1))
+    }
+}
+
+#[test]
+fn quota_transport_outlives_the_native_and_account_deadlines() {
+    for path in ["quota?poll=1", "quota?architect=codex"] {
+        assert!(quota_timeout(path) > Duration::from_secs(16));
+    }
+    for path in ["quota", "quota?account=team"] {
+        assert!(quota_timeout(path) > Duration::from_secs(60));
     }
 }

@@ -8,6 +8,7 @@ state from the selected conversation, current layout and daemon snapshot.
 - Keep activity readable at subject level and put delivery details in the matching view.
 - Render pending answers and held turns once. Keep send hints in sync with the current worker and explain unavailable native interrupts in help.
 - Build usage frames from the daemon list. Keep observation age with its adapter or account and reserve a separate shortcut row. Preserve grouping when counters overflow the screen.
+- Highlight the selected usage frame. Keep it visible across jumps and resizes, and keep every row of oversized frames reachable.
 - Format usage amounts only in the view. For finite USD and CNY subscriptions only, use display zero below half a cent for text, color and fill. Preserve small wallet values and the daemon snapshot. Draw budgets from reported remaining and allowance without subtracting holds.
 - Derive platform activity from running children in the live snapshot. Account freshness and health checks cannot indicate active work.
 - Keep daemon-reported emergency use and recovery trials visible alongside any local selector explanation.

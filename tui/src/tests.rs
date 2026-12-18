@@ -1890,7 +1890,7 @@ fn usage_frames_follow_the_daemon_list_and_keep_shortcuts_on_their_own_row() {
         v.split_once("╭Usage")
             .unwrap()
             .1
-            .split_once("rrefreshEscclose")
+            .split_once("RallEscclose")
             .unwrap()
             .0
             .matches('╭')
@@ -1898,7 +1898,7 @@ fn usage_frames_follow_the_daemon_list_and_keep_shortcuts_on_their_own_row() {
         2
     );
     let reset = v.find("resetsin10m").unwrap();
-    let footer = v.find("rrefreshEscclose").unwrap();
+    let footer = v.find("RallEscclose").unwrap();
     assert!(v[reset..footer].contains('╯'));
     a.quota = Some(json!({"codex":{"state":"available","checkedAt":now}}));
     let v = screen(&a, 100);
@@ -1906,7 +1906,7 @@ fn usage_frames_follow_the_daemon_list_and_keep_shortcuts_on_their_own_row() {
         v.split_once("╭Usage")
             .unwrap()
             .1
-            .split_once("rrefreshEscclose")
+            .split_once("RallEscclose")
             .unwrap()
             .0
             .matches('╭')
@@ -1956,7 +1956,10 @@ fn usage_distinguishes_both_agy_pools_from_the_claude_subscription() {
         press(&mut a, Char('j'));
     }
     for label in [
-        "Agy · Gemini",
+        "▸  Agy · Gemini",
+        "▸  Agy · Claude / GPT",
+        "▸  Claude",
+        "▸  Codex",
         "Agy · Claude / GPT",
         "Claude ",
         "Codex",
@@ -2247,7 +2250,7 @@ fn usage_separates_executor_accounts_and_keeps_cached_items_visible() {
             "checkingchecking",
             "backupfailed",
             "Last0calls",
-            "rrefreshEscclose",
+            "RallEscclose",
         ] {
             assert!(text.contains(label), "{label} at {w}: {text}");
         }
@@ -2306,7 +2309,7 @@ fn usage_keeps_subscription_deadlines_and_payer_choices_distinct() {
             "Endedexpired",
             "<0.01USD",
             "displayonly",
-            "rrefreshEscclose",
+            "RallEscclose",
         ] {
             assert!(rendered.contains(text), "{text} at {width}: {rendered}");
         }
@@ -2365,7 +2368,7 @@ fn usage_groups_accounts_and_rounds_amounts_even_when_the_panel_scrolls() {
         position("1 used");
         position("0/200 USD");
         position("0.0%");
-        position("j/k scroll");
+        position("j/k select");
         press(&mut a, End);
         let tail = rows(&a, w, 18);
         let text = tail.join("\n");
@@ -2388,7 +2391,7 @@ fn usage_groups_accounts_and_rounds_amounts_even_when_the_panel_scrolls() {
     let mut seen = String::new();
     for _ in 0..=last {
         seen.push_str(&rows(&a, 47, 7).join("\n"));
-        press(&mut a, Down);
+        press(&mut a, PageDown);
     }
     for i in 0..18 {
         assert!(seen.contains(&format!("Plan #{i} ")), "missing plan {i}");
@@ -2498,23 +2501,17 @@ fn usage_scroll_survives_resize_and_clamps_on_a_shorter_snapshot() {
     a.quota = Some(
         json!({"executorAccounts":[{"id":"a-very-long-account-identifier-that-will-be-clipped","items":items}]}),
     );
-    assert!(screen(&a, 37).contains("j/kscroll"));
-    for (k, n) in [
-        (Char('j'), 1),
-        (Down, 2),
-        (Char('k'), 1),
-        (PageDown, 11),
-        (PageUp, 1),
-        (Up, 0),
-    ] {
-        press(&mut a, k);
-        assert_eq!(a.quota_scroll.get(), n);
-    }
+    assert!(screen(&a, 37).contains("j/kselect"));
+    press(&mut a, Char('j'));
+    assert!(screen(&a, 37).contains("Counter-0"));
+    press(&mut a, PageDown);
+    assert!(!screen(&a, 37).contains("Counter-0"));
+    press(&mut a, PageUp);
+    assert!(screen(&a, 37).contains("Counter-0"));
     press(&mut a, Char('G'));
     assert!(screen(&a, 37).contains("Counter-74"));
-    let tail = a.quota_scroll.get();
     press(&mut a, Char('k'));
-    assert_eq!(a.quota_scroll.get(), tail - 1);
+    assert!(screen(&a, 37).contains("Counter-74"));
     press(&mut a, Home);
     assert!(screen(&a, 80).contains("Counter-0"));
     press(&mut a, End);
@@ -4414,4 +4411,82 @@ fn activity_repetitions_are_counts_only() {
     lines.clear();
     crate::transcript::activity_detail_lines(&mut lines, &a, &json!({"activity":{}}), 6, "");
     assert!(lines.is_empty());
+}
+
+#[test]
+fn usage_selects_stable_cards_and_serializes_manual_targets() {
+    use std::time::Instant;
+    let mut a = app(json!({"architects":["claude","agy"]}));
+    let now = Instant::now();
+    let mut data = json!({"claude":{"windows":[]},"agy":{"groups":[
+        {"id":"gemini","name":"Gemini"},{"id":"3p","name":"Claude / GPT"}]},
+        "executorAccounts":[{"id":"team"},{"id":"other"}],
+        "executorPlatforms":[{"id":"worker","phase":"healthy"}]});
+    a.receive_quota(Ok(data.clone()), now);
+    keys(&mut a, " u");
+    assert!(screen(&a, 80).contains("▸Claude"));
+    keys(&mut a, "jjr");
+    assert!(screen(&a, 80).contains("▸Agy·Claude/GPT"));
+    assert!(a.poll_quota(now));
+    assert_eq!(a.quota_path(), "quota?architect=agy");
+    keys(&mut a, "rjrr");
+    assert!(!a.poll_quota(now));
+    data["executorAccounts"].as_array_mut().unwrap().reverse();
+    a.receive_quota(Ok(data.clone()), now);
+    assert!(screen(&a, 80).contains("▸team"));
+    assert!(a.poll_quota(now));
+    assert_eq!(a.quota_path(), "quota?account=team");
+    keys(&mut a, "krrR");
+    a.receive_quota(Err("timeout".into()), now);
+    assert!(screen(&a, 80).contains("▸other"));
+    assert!(a.poll_quota(now));
+    assert_eq!(a.quota_path(), "quota");
+    a.receive_quota(Ok(data.clone()), now);
+    assert!(!a.poll_quota(now));
+    keys(&mut a, "Gr");
+    assert!(a.poll_quota(now));
+    assert_eq!(a.quota_path(), "quota?platforms=1");
+    data["executorPlatforms"] = json!([]);
+    a.receive_quota(Ok(data), now);
+    assert!(screen(&a, 80).contains("▸Claude"));
+}
+
+#[test]
+fn usage_keeps_manual_target_during_poll_and_reveals_next_card() {
+    use std::time::Instant;
+    let mut a = app(json!({"architects":["one","two","three","four"]}));
+    let data = json!({"one":{"windows":[{}]},"two":{"windows":[{}]},"three":{"windows":[{}]},"four":{"windows":[{}]}});
+    a.quota = Some(data.clone());
+    let now = Instant::now();
+    assert!(a.poll_quota(now));
+    assert_eq!(a.quota_path(), "quota?poll=1");
+    keys(&mut a, " ujrrj");
+    let mut terminal = Terminal::new(TestBackend::new(48, 8)).unwrap();
+    terminal.draw(|f| view::render(f, &a)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let text = buffer
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect::<String>();
+    assert!(text.contains("▸  Three") && text.contains("Four"), "{text}");
+    assert_eq!(
+        buffer.content.iter().filter(|c| c.symbol() == "▸").count(),
+        1
+    );
+    assert_eq!(
+        buffer
+            .content
+            .iter()
+            .find(|c| c.symbol() == "▸")
+            .unwrap()
+            .fg,
+        crate::theme::ACCENT
+    );
+    a.receive_quota(Ok(data.clone()), now);
+    assert!(a.poll_quota(now));
+    assert_eq!(a.quota_path(), "quota?architect=two");
+    a.receive_quota(Ok(data), now);
+    assert!(!a.poll_quota(now));
+    assert!(screen(&a, 80).contains("▸Three"));
 }

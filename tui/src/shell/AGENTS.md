@@ -12,6 +12,7 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - For draft format changes, test restoring an older file and saving it
   again. Preserve unfamiliar fields or refuse an unsafe overwrite.
 - Discard removed subject views without retargeting input. Respect draft retirement markers even while offline.
+- Bind usage selection to source and group identity. Capture the refresh target before queuing it and keep full refresh explicit.
 - Check the selected inbox identity after refresh. Only an explicit user decision can confirm an action. Open single choices unselected and require full prompt review for long selections.
 - Gate Ctrl+X and Ctrl+E on the advertised mode, current project worker, nonempty INSERT draft and absence of selection. Consume both keys before overlay or editor handling. Ineligible presses must leave the draft, selection, clipboard and cursor intact. Pin the mode and attempt on retry.
 - Never send a restored answer to a different question. Preserve unsent text on transport failure.
