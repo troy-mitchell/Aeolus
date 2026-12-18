@@ -79,7 +79,10 @@ function files({ subject, runs, attempts }: Cleanup, remove: boolean) {
       for (const ext of [
         "activity",
         "cancel",
+        "closed",
         "delegate",
+        "delegate.wait",
+        "delegate.wait-end",
         "done",
         "inputs",
         "interrupt",

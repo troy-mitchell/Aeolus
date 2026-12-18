@@ -1,3 +1,4 @@
+import type { Run } from "../src/core/db.ts";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -52,7 +53,10 @@ test("the MCP server advertises only assigned categories and rejects all overrid
     ["delegate"],
   );
   assert.match(list.tools[0].description!, /after .*design.*instructions/i);
-  assert.match(list.tools[0].description!, /define.*acceptance.*verification scope/i);
+  assert.match(
+    list.tools[0].description!,
+    /define.*acceptance.*verification scope/i,
+  );
   assert.match(
     (list.tools[0].inputSchema.properties?.task as any).description,
     /target files.*constraints.*acceptance checks.*expected outcomes.*failures/,
@@ -208,3 +212,123 @@ for (const mode of [
     }
   });
 }
+
+test("wait capability is independent of delegation and cannot renew or expose arguments", async (t) => {
+  const { tool } = fixture(t);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer({
+    ...tool,
+    categories: [],
+    waitAttempt: "current",
+  });
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  assert.deepEqual(
+    (await client.listTools()).tools.map((x) => x.name),
+    ["report_wait"],
+  );
+  const call = (args: Record<string, string>) =>
+    client.callTool({ name: "report_wait", arguments: args });
+  const start = {
+    action: "start",
+    duration: "2h",
+    reason: "CI checks",
+    interval: "60s",
+  };
+  for (const args of [
+    { action: "end" },
+    { ...start, reason: "private text" },
+    { ...start, duration: "8d" },
+    { ...start, interval: "1d" },
+    { ...start, cmd: "secret" },
+  ])
+    assert((await call(args)).isError);
+  const race = await Promise.all([call(start), call(start)]);
+  assert.equal(race.filter((x) => !x.isError).length, 1);
+  assert.equal(
+    JSON.parse(readFileSync(tool.file + ".wait", "utf8")).attempt,
+    "current",
+  );
+  assert(!(await call({ action: "end" })).isError);
+  assert((await call(start)).isError);
+});
+
+test("concurrent project waits survive restart and retire independently without delegation", async (t) => {
+  const { setup, calls } = await import("./fixture.ts");
+  const { mkdirSync } = await import("node:fs");
+  const f = await setup({
+    architect: { adapter: "claude" },
+    modules: {
+      delegation: { enabled: false },
+      quota: { enabled: false },
+      mainstage: { enabled: false },
+    },
+  });
+  const clients: Client[] = [];
+  const ids: string[] = [];
+  t.after(async () => {
+    for (const client of clients) await client.close();
+    for (const id of ids) {
+      if (
+        (await f.api()).runs.find((r: Run) => r.id === id)?.status === "running"
+      )
+        await f.api("runs/" + id + "/cancel", {});
+    }
+    await f.until((s) => s.runs.every((r: Run) => r.status !== "running"));
+    await f.close();
+  });
+  const other = f.dir + "/other";
+  mkdirSync(other);
+  for (const cwd of [f.cwd, other]) {
+    const { runId } = await f.follow("block", "claude", cwd);
+    ids.push(runId);
+    await f.until((s) =>
+      s.runs.some((r: Run) => r.id === runId && r.activity?.completed),
+    );
+    const { args, system } = calls(cwd)[0];
+    assert.match(system, /report_wait/);
+    const server = JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers
+      .aeolus;
+    const client = new Client({ name: "fixture", version: "1" });
+    clients.push(client);
+    await client.connect(new StdioClientTransport(server));
+    const reason = cwd === f.cwd ? "Build" : "CI checks";
+    assert(
+      !(
+        await client.callTool({
+          name: "report_wait",
+          arguments: { action: "start", duration: "5m", reason },
+        })
+      ).isError,
+    );
+  }
+  const both = await f.until(
+    (s) => s.runs.filter((r: Run) => r.externalWait).length === 2,
+  );
+  await f.restart();
+  const snapshot = await f.api();
+  assert.deepEqual(
+    snapshot.runs.map((r: Run) => r.externalWait),
+    both.runs.map((r: Run) => r.externalWait),
+  );
+  assert(
+    !(
+      await clients[0].callTool({
+        name: "report_wait",
+        arguments: { action: "end" },
+      })
+    ).isError,
+  );
+  const next = await f.until(
+    (s) => !s.runs.find((r: Run) => r.id === ids[0]).externalWait,
+  );
+  assert.equal(
+    next.runs.find((r: Run) => r.id === ids[1]).externalWait.reason,
+    "CI checks",
+  );
+});

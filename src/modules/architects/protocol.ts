@@ -20,13 +20,17 @@ export function rules(
   instructions?: string,
   delegation = true,
   work?: WorkProfile,
+  waitAttempt?: string,
 ) {
   return (
     (work ? workInstructions(work) + "\n\n" : "") +
     compatibilityRules(instructions, delegation) +
     '\nFor a choice use {"question":"Which?","choices":["A","B"],"multiple":true,"custom":true}. Use 2-12 distinct short labels. Omit multiple for one choice or custom to forbid text.' +
     "\nLead with one decision. For known lists show [Review i/n] and source ID. Address all parts and paths. Respect constraints. Follow-ups do not grant consent." +
-    (delegation && instructions ? "\n" + verification : "")
+    (delegation && instructions ? "\n" + verification : "") +
+    (waitAttempt
+      ? "\nBefore a known long external wait, call the Aeolus MCP tool report_wait with a matching reason and bounded duration. Call it with action end as soon as the wait ends. Prefer foreground completion notifications. Never leave background polling running after your reply, renew the wait automatically or use it for delegated jobs."
+      : "")
   );
 }
 export function compatibilityRules(instructions?: string, delegation = true) {

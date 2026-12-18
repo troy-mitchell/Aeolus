@@ -208,6 +208,15 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
     if active && app.send_keys() && app.supports_send(SendMode::Queue) {
         let hint = if app
             .running_draft()
+            .is_some_and(|r| r["inputClosed"] == true)
+        {
+            if area.width >= 36 {
+                " Input closed · Ctrl+E queue "
+            } else {
+                " ^E queue "
+            }
+        } else if app
+            .running_draft()
             .is_some_and(|r| r["queueAfterReview"] == true)
         {
             if app.supports_send(SendMode::Interrupt) {
@@ -428,6 +437,12 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
             ]);
             if app.running_draft().is_some() {
                 let modes = if app
+                    .running_draft()
+                    .is_some_and(|r| r["inputClosed"] == true)
+                    && app.supports_send(SendMode::Queue)
+                {
+                    "Input closed   Ctrl+E queues a new turn after this client exits"
+                } else if app
                     .running_draft()
                     .is_some_and(|r| r["queueAfterReview"] == true)
                     && app.supports_send(SendMode::Queue)

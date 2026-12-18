@@ -4604,3 +4604,126 @@ fn elapsed_cards_keep_seconds_across_minutes_hours_and_days() {
         );
     }
 }
+
+#[test]
+fn architect_progress_distinguishes_activity_and_current_turn() {
+    use crate::transcript::{now_ms, transcript};
+    let now = now_ms();
+    let mut a = app(
+        json!({"subjects":[{"id":"s","title":"Demo","adapter":"claude"}],
+        "runs":[{"id":"parent","subject":"s","status":"running","started":now-900000,
+            "attempt":"a","activityAt":now,"activity":{"lastActivityAt":now,"lastProgressAt":now-750000}}]}),
+    );
+    let render = |a: &App, details, width| {
+        transcript(a, "s", details, width)
+            .0
+            .into_iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for details in [false, true] {
+        for width in [52, 120] {
+            let text = render(&a, details, width);
+            assert_eq!(text.matches("Last progress 12m").count(), 1, "{text}");
+            if details {
+                assert!(text.contains("Last activity"));
+            }
+        }
+    }
+    a.data["runs"][0]["review"] = json!("child");
+    assert!(render(&a, false, 120).contains("Last progress 12m"));
+    a.data["runs"][0]["interruptTimeline"] =
+        json!({"attempt":"a","segments":[{"id":"fix","started":now-1000}]});
+    assert!(render(&a, false, 120).contains("Last progress unknown"));
+    a.data["runs"][0]["activity"] = json!(null);
+    assert!(render(&a, true, 120).contains("Last progress unknown"));
+    for status in ["delegated", "completed", "queued", "waiting"] {
+        a.data["runs"][0]["status"] = json!(status);
+        assert!(!render(&a, false, 120).contains("Last progress"));
+    }
+}
+
+#[test]
+fn closed_input_preserves_drafts_and_offers_queue() {
+    let mut a = running_project();
+    a.data["runs"][0]["inputClosed"] = json!(true);
+    a.data["runs"][0]["canInterrupt"] = Value::Null;
+    a.paste("recheck");
+    ctrl(&mut a, 'x');
+    assert!(a.info.contains("Input closed"));
+    for width in [58, 120] {
+        let text = screen(&a, width);
+        assert!(!text.contains("lacksnativeinterrupt"));
+        assert!(
+            text.contains("Inputclosed") && text.contains("Ctrl+E"),
+            "{text}"
+        );
+    }
+    a.overlay = "Help".into();
+    assert!(screen(&a, 120).contains("afterthisclientexits"));
+    a.overlay.clear();
+    assert!(a.request().unwrap_err().contains("Draft kept"));
+    assert_eq!(a.editor().lines()[0], "recheck");
+    assert_eq!(
+        a.request_mode(Some(crate::shell::SendMode::Queue))
+            .unwrap()
+            .1["mode"],
+        "queue"
+    );
+}
+
+#[test]
+fn external_wait_cards_are_current_and_linked_once() {
+    use crate::transcript::{now_ms, stage, state, transcript};
+    let mut a = running_project();
+    let now = now_ms();
+    a.data["runs"][0]["externalWait"] =
+        json!({"attempt":"worker","reason":"CI checks","deadline":now+750000,"intervalMs":60000});
+    a.data["exchanges"] = json!([{"id":"one","text":"a","run":"current","subject":"s"},{"id":"two","text":"b","run":"current","subject":"s"}]);
+    assert_eq!(state(&a.data["runs"][0]), "Waiting externally");
+    for width in [52, 118] {
+        for lines in [
+            transcript(&a, "s", true, width).0,
+            transcript(&a, "s", false, width).0,
+            stage(&a, width).0,
+        ] {
+            let text = lines
+                .iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert_eq!(text.matches("Waiting for CI checks").count(), 1, "{text}");
+            assert!(
+                text.contains("UTC") && text.contains("remaining") && text.contains("1m 0s"),
+                "{text}"
+            );
+        }
+    }
+    a.data["runs"][0]["externalWait"]["deadline"] = json!(now - 60000);
+    assert_eq!(state(&a.data["runs"][0]), "Overdue");
+    assert!(screen(&a, 118).contains("Overdueby"));
+    a.data["runs"][0]["attempt"] = json!("replacement");
+    assert_eq!(state(&a.data["runs"][0]), "Running");
+    assert!(!screen(&a, 118).contains("CIchecks"));
+}
+
+#[test]
+fn external_wait_custom_reply_targets_the_question_even_during_drain() {
+    let mut a = app(
+        json!({"subjects":[{"id":"s","title":"Service","adapter":"claude"}],
+ "runs":[{"id":"current","subject":"s","status":"running","attempt":"worker","inputClosed":true}],
+ "inbox":[{"id":"item","kind":"question","source":"architect-wait:worker","subject":"s","questionId":"q","text":"Overdue","form":{"choices":["Continue waiting","Stop task"],"custom":true}}]}),
+    );
+    assert_eq!(a.counts(None), (1, 0));
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    assert!(a.prompt.as_ref().unwrap().inbox_answer());
+    press(&mut a, Char('i'));
+    a.paste("check once");
+    let (path, body) = a.request().unwrap();
+    assert_eq!(path, "inbox/item/answer");
+    assert_eq!(body["questionId"], "q");
+    a.data["inbox"] = json!([]);
+    assert!(a.request().is_err());
+}

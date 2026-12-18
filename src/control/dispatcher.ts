@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
 import { displayTitle } from "../contracts/work.ts";
+import {
+  observeWait,
+  waitSource,
+  answerWait,
+} from "../modules/supervision/wait.ts";
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
@@ -67,6 +72,7 @@ type Attempt = {
   usage?: unknown;
   commandIds?: string[];
   activity?: AttemptActivity;
+  waitConsumed?: boolean;
   architectIdleMs?: number;
 };
 type Receipt = {
@@ -219,6 +225,35 @@ export class Dispatcher {
               (item.action?.type !== "send" && item.action?.type !== "reply"))))
       )
         throw Error("Discussion unavailable");
+      if (item.source.startsWith(waitSource(""))) {
+        const found = this.db
+          .active()
+          .find(
+            (r) =>
+              r.subject === item.subject &&
+              !r.parent &&
+              r.attempt &&
+              item.source === waitSource(r.attempt),
+          );
+        if (
+          !found ||
+          discussion ||
+          this.supervisor.reconcile?.(found) === false
+        )
+          throw Error("Wait changed");
+        const r = this.db.run(found.id);
+        const attempt = this.db.get<Attempt>("attempts", found.attempt!);
+        if (
+          attempt.generation &&
+          attempt.generation !== this.db.subject(found.subject).generation
+        )
+          throw Error("Wait changed");
+        const choice = answerWait(this.db, r, attempt, item, b, Date.now());
+        if (choice.stop) return this.action("/v1/runs/" + r.id + "/cancel", {});
+        if (choice.text)
+          return append(this.db, r, choice.text, false, this.catalog, "queue");
+        return { runId: r.id, subjectId: r.subject };
+      }
       if (item.source.startsWith("direction:"))
         return this.supervisor.directions.answer(item, b);
       // An inspection request is answered beside the live job, never by
@@ -702,16 +737,16 @@ export class Dispatcher {
         a.resume &&
         (s.firstResume || s.workRevision !== a.workRevision)
       ),
-      tool:
-        evidence || (instructions && r.policy)
-          ? {
-              file: base({ ...r, attempt: a.id }) + ".delegate",
-              evidence,
-              categories:
-                instructions && r.policy ? Object.keys(r.policy.targets) : [],
-              jobId: id(),
-            }
-          : undefined,
+      tool: !r.parent
+        ? {
+            waitAttempt: a.id,
+            file: base({ ...r, attempt: a.id }) + ".delegate",
+            evidence,
+            categories:
+              instructions && r.policy ? Object.keys(r.policy.targets) : [],
+            jobId: id(),
+          }
+        : undefined,
       trackQuota: !!this.quotas,
       delegation,
       previousUsage: s.nativeUsage,
@@ -734,6 +769,7 @@ export class Dispatcher {
       r.attempt = a.id;
       r.session = s.session;
       r.interruptTimeline = undefined;
+      r.inputClosed = undefined;
       r.watchInterrupt = undefined;
       r.progress = undefined;
       r.activity = undefined;
@@ -923,7 +959,10 @@ export class Dispatcher {
         this.db.put("attempts", a);
         this.db.put("runs", r);
       }
-      if (!r.parent) this.supervisor.architect(r, a, !!out || lost);
+      if (!r.parent) {
+        observeWait(this.db, r, a, path, !!out || lost, Date.now());
+        this.supervisor.architect(r, a, !!out || lost);
+      }
       if (r.parent && (lost || out)) this.supervisor.settle(r);
       if (lost) {
         settlePacket(this.db, r, a, "unknown");

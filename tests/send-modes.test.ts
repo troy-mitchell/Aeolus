@@ -867,3 +867,23 @@ test("a completed correction is readable while the client drains, without releas
   );
   assert.equal(end.runs[1].text, "after drain");
 });
+
+test("closed native input keeps the writer and queue without advertising an interrupt", (t) => {
+  const { f, run, send } = running(t);
+  run.interruptAttempt = run.attempt;
+  f.db.put("runs", run);
+  const file = base(run);
+  writeFileSync(file + ".closed", JSON.stringify("old"));
+  f.dispatcher.tick();
+  assert.equal(f.db.snapshot().runs[0].canInterrupt, true);
+  writeFileSync(file + ".closed", JSON.stringify(run.attempt));
+  assert.throws(() => send({ mode: "interrupt", ...target(run) }), /finishing/);
+  f.dispatcher.tick();
+  const current = f.db.snapshot().runs[0];
+  assert.equal(current.status, "running");
+  assert.equal(current.inputClosed, true);
+  assert(!current.canInterrupt);
+  assert.throws(() => send({}), /finishing/);
+  assert.deepEqual(f.db.snapshot().inputs, []);
+  assert.equal(send({ mode: "queue", ...target(run) }).delivery, "held");
+});

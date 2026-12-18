@@ -381,3 +381,175 @@ test("the launch captures the configured interval for the architect attempt", as
     db.close();
   }
 });
+
+function declare(w: ReturnType<typeof watch>, extra: object = {}) {
+  writeFileSync(
+    w.file + ".delegate.wait",
+    JSON.stringify({
+      v: 1,
+      attempt: w.run.attempt,
+      at: start,
+      reason: "CI checks",
+      duration: "20m",
+      interval: "1m",
+      ...extra,
+    }),
+  );
+}
+test("external wait suppresses quiet notices, survives restart and requires a current decision", (t) => {
+  const w = watch(t);
+  const { f, run, tick, writes } = w;
+  declare(w);
+  tick(0);
+  const before = writes();
+  tick(600000);
+  tick(1199999);
+  assert.equal(writes(), before);
+  assert.equal(f.db.run(run.id).externalWait?.deadline, start + 1200000);
+  assert.equal(f.db.pendingNotices(true).length, 0);
+  f.restart();
+  tick(1200000);
+  const [item] = f.db.pendingNotices(true);
+  assert.equal(item.kind, "question");
+  assert.match(item.text, /CI checks/);
+  f.restart();
+  tick(1200001);
+  assert.deepEqual(f.db.pendingNotices(true), [item]);
+  const path = "/v1/inbox/" + item.id + "/answer";
+  assert.throws(() =>
+    f.dispatcher.action(path, { questionId: "stale", choices: [1] }),
+  );
+  f.dispatcher.action(path, { questionId: item.questionId, choices: [0] });
+  assert.equal(f.db.run(run.id).externalWait?.deadline, start + 1800001);
+  assert.throws(() =>
+    f.dispatcher.action(path, { questionId: item.questionId, choices: [1] }),
+  );
+  tick(1800001);
+  const [again] = f.db.pendingNotices(true);
+  assert.notEqual(again.id, item.id);
+  f.dispatcher.action("/v1/inbox/" + again.id + "/answer", {
+    questionId: again.questionId,
+    choices: [1],
+  });
+  assert(f.db.run(run.id).cancel);
+  assert(!f.db.run(run.id).externalWait);
+  assert.equal(f.db.pendingNotices(true).length, 0);
+  assert.equal(f.requests.length, 0);
+});
+test("ending the wait withdraws its decision and cannot renew it", (t) => {
+  const w = watch(t);
+  declare(w);
+  w.tick(1200000);
+  const [item] = w.f.db.pendingNotices(true);
+  const receipt = w.f.dispatcher.action("/v1/inbox/" + item.id + "/answer", {
+    questionId: item.questionId,
+    text: "Stop task",
+  });
+  assert.equal(receipt.delivery, "held");
+  assert(!w.f.db.run(w.run.id).cancel);
+  writeFileSync(w.file + ".delegate.wait-end", "");
+  w.emit("tool.started", "next", start + 1200001);
+  w.tick(1200001);
+  assert(!w.f.db.run(w.run.id).externalWait);
+  assert.deepEqual(w.f.db.pendingNotices(true), []);
+  w.tick(1800001);
+  assert.equal(w.notices().length, 1);
+});
+for (const bad of [
+  { attempt: "wrong" },
+  { reason: "secret" },
+  { duration: "0s" },
+  { at: start - 1 },
+  { interval: "2h" },
+  { unknown: true },
+]) {
+  test(
+    "invalid wait cannot suppress a quiet notice: " + JSON.stringify(bad),
+    (t) => {
+      const w = watch(t);
+      declare(w, bad);
+      w.tick(600000);
+      assert(!w.f.db.run(w.run.id).externalWait);
+      assert.equal(w.notices().length, 1);
+    },
+  );
+}
+test("wait is capped by hard timeout and abandoned after an activity gap", (t) => {
+  const w = watch(t);
+  w.f.db.put("runs", { ...w.run, timeoutMs: 30000 });
+  declare(w);
+  w.tick(0);
+  assert.equal(w.f.db.run(w.run.id).externalWait?.deadline, start + 30000);
+  w.emit("tool.ended", "unknown");
+  w.tick(2000);
+  assert(!w.f.db.run(w.run.id).externalWait);
+});
+
+for (const event of ["interrupted", "rebound", "finished", "failed"]) {
+  test("external wait retires when " + event, (t) => {
+    const w = watch(t);
+    declare(w);
+    w.tick(1200000);
+    const { f, file, run } = w;
+    const [item] = f.db.pendingNotices(true);
+    const current = f.db.run(run.id);
+    if (event === "interrupted") {
+      current.interruptAttempt = run.attempt;
+      current.watchInterrupt = true;
+      f.db.put("runs", current);
+      writeFileSync(
+        file + ".timeline",
+        JSON.stringify({
+          attempt: run.attempt,
+          segments: [{ id: "revision", started: start + 1200000 }],
+        }),
+      );
+      w.tick(1200001);
+      assert(
+        f.db.run(run.id).externalWait,
+        "unacknowledged interruption must not end a wait",
+      );
+      f.db.put("inputs", {
+        id: "revision",
+        attempt: run.attempt,
+        run: run.id,
+        subject: run.subject,
+        mode: "interrupt",
+        status: "started",
+        actor: "user",
+        text: "change",
+        at: start + 1200000,
+      });
+      writeFileSync(file + ".inputs", JSON.stringify({ revision: "started" }));
+    } else if (event === "rebound") {
+      f.db.put("attempts", {
+        ...f.db.get<typeof w.attempt>("attempts", run.attempt!),
+        generation: "another",
+      });
+      f.restart();
+    } else if (event === "failed") {
+      w.emit("tool.started", "probe");
+      appendFileSync(
+        file + ".activity",
+        JSON.stringify({
+          v: 1,
+          seq: 2,
+          at: start + 1200001,
+          kind: "tool.ended",
+          tool: "bash",
+          operation: "probe",
+          outcome: "failed",
+        }) + "\n",
+      );
+    } else writeFileSync(file + ".done", JSON.stringify({ result: "ok" }));
+    w.tick(1200002);
+    assert(!f.db.run(run.id).externalWait);
+    assert(!f.db.pendingNotices(true).some((n) => n.id === item.id));
+    assert.throws(() =>
+      f.dispatcher.action("/v1/inbox/" + item.id + "/answer", {
+        questionId: item.questionId,
+        choices: [1],
+      }),
+    );
+  });
+}

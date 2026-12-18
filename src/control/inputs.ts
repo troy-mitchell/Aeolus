@@ -1,6 +1,6 @@
 import { correction } from "../modules/sessions/work.ts";
 import { Architects } from "../modules/architects/index.ts";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { home, id } from "../core/config.ts";
@@ -143,6 +143,19 @@ function send(
   });
 }
 
+function closed(r: Run) {
+  if (!r.attempt || r.parent || r.status !== "running") return false;
+  if (r.inputClosed === r.attempt) return true;
+  const path = base(r);
+  if (existsSync(path + ".closed")) return read(path + ".closed") === r.attempt;
+  // Pre-marker workers remove their socket after the final receipt.
+  return (
+    r.interruptAttempt === r.attempt &&
+    !existsSync(path + ".sock") &&
+    read<Record<string, string>>(path + ".inputs")?.[r.attempt] === "completed"
+  );
+}
+
 export function append(
   db: Store,
   r: Run,
@@ -166,7 +179,7 @@ export function append(
       throw Error("This client cannot interrupt the current step");
   }
   if (deferred) mode = "queue";
-  if (mode !== "queue" && r.interruptTimeline?.preview)
+  if (mode !== "queue" && (r.interruptTimeline?.preview || closed(r)))
     throw Error("Client is finishing. Queue the message for the next turn.");
   if (mode !== "step") db.protectDelivery();
   if (mode === "interrupt" && !r.watchInterrupt) {
@@ -306,6 +319,17 @@ export function reconcile(db: Store, r: Run, ended: boolean, lost = false) {
 // A worker may finish a correction while its native client drains an
 // earlier background process. Only .done can settle the run or its queue.
 export function syncTimeline(db: Store, r: Run, terminal: boolean) {
+  if (
+    !terminal &&
+    !r.cancel &&
+    r.attempt &&
+    r.inputClosed !== r.attempt &&
+    closed(r)
+  ) {
+    r.inputClosed = r.attempt;
+    db.put("runs", r);
+    db.event("run.input_closed", r.id);
+  }
   if (
     !r.watchInterrupt ||
     !r.attempt ||

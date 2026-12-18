@@ -59,6 +59,12 @@ native client and evidence of consumption. Never replay an uncertain write.
 | Ctrl+X | Interrupting… | Interrupt the step, then deliver one correction |
 | Ctrl+E | Waiting for this turn to finish | Hold for the next turn, in submission order |
 
+A live worker publishes an attempt-bound `.closed` marker when it
+closes native input. Older interrupt-capable workers may have a completed
+receipt and no remaining socket. Advertise `inputClosed` in either case.
+Withhold `canInterrupt` and keep late live input in the editor. Only
+the terminal receipt can settle the run and release queued turns.
+
 When the parent advertises `queueAfterReview` during delegation or
 queued review, bind Enter and Ctrl+E to the parent's queue. The console
 and ordinary subject sends use the same queue. Preserve console notification
@@ -145,3 +151,13 @@ and show review progress. Treat these as authoring instructions. The
 terminal displays the actual text and never fabricates a total from
 message counts. Follow-ups and additional context preserve existing
 constraints unless the user explicitly changes them.
+
+## Declared external waits
+
+An architect can use the attempt-local `report_wait` tool independently
+of assignment permissions. Start once with an enumerated reason and a
+duration from 10 seconds to seven days. An optional check interval
+describes the client's plan. End the wait explicitly. Neither operation
+schedules a command, grants a new permission or changes the session key.
+The worker directory holds a private, exclusive declaration and an end
+marker. Old clients without this tool keep ordinary inactivity checks.

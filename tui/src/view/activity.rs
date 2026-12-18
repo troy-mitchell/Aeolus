@@ -60,6 +60,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
             format!("  {}", architect_label(app, r)).fg(MUTED),
         ));
         history_label(&mut lines, r, Some(inner.width));
+        crate::transcript::architect_progress(&mut lines, r, now);
         if let Some(step) = current_step(r, now) {
             lines.push(Line::from(format!("  {step}").fg(FG)));
         }

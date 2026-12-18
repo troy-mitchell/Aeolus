@@ -10,6 +10,7 @@ import type { Launch } from "./executor.ts";
 
 export const summaryLimit = 320;
 export type DelegationTool = {
+  waitAttempt?: string;
   evidence?: { subject: string; attempt: string };
   file: string;
   categories: string[];

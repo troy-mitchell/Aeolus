@@ -490,6 +490,12 @@ impl App {
             ));
         }
         let mut recipient = self.recipient();
+        if mode != Some(SendMode::Queue)
+            && recipient.0.starts_with("subjects/")
+            && self.send_target().is_some_and(|r| r["inputClosed"] == true)
+        {
+            return Err("Input closed. Draft kept. Ctrl+E queues the next turn.".into());
+        }
         if let Some(old) = &self.draft().recipient
             && old != &recipient
             && !(old.0 == recipient.0
@@ -871,6 +877,12 @@ impl App {
                 };
                 if self.supports_send(mode) {
                     self.submit(Some(mode));
+                } else if mode == SendMode::Interrupt
+                    && self
+                        .running_draft()
+                        .is_some_and(|r| r["inputClosed"] == true)
+                {
+                    self.info = "Input closed. Draft kept. Ctrl+E queues the next turn.".into();
                 }
             }
             return false;

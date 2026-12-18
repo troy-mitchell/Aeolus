@@ -526,3 +526,14 @@ binding digests, native revisions and workspace proofs stay private.
 | Deferral reason | 300 characters |
 | Question to the user | 1,000 characters |
 | Consecutive unsuccessful children before a question | 3 |
+
+## External waits
+
+For a declared architect wait, validate the attempt, clock, fixed reason
+and duration. Persist the absolute deadline, capped by any attempt limit.
+A valid wait replaces only the quiet warning. Tool failure, evidence
+loss, an accepted interruption, explicit end, cancellation or settlement
+retires the wait. Preserve the original deadline across restart.
+At expiry publish one addressed question. Only a current selection can
+extend the reminder or cancel the task. Custom text queues a future turn.
+No check starts a model, polls the external system or replays a message.

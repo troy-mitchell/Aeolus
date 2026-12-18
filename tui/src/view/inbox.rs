@@ -110,12 +110,15 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
                 let first = (at.unwrap_or(0) + 1).saturating_sub(visible);
                 let mut lines = vec![];
                 for (index, id) in running.iter().enumerate().skip(first).take(visible) {
+                    let wait = app.active(id).and_then(|r| {
+                        crate::transcript::wait_status(r, crate::transcript::now_ms())
+                    });
                     let state = app
                         .active(id)
                         .map(crate::transcript::state)
                         .unwrap_or("Running");
                     let line = Line::from(vec![
-                        format!(" {state} · ").fg(WARN),
+                        format!(" {} · ", wait.as_deref().unwrap_or(state)).fg(WARN),
                         crate::transcript::sanitize(app.title(id)).bold(),
                     ]);
                     lines.push(if at == Some(index) {

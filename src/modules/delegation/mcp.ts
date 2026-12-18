@@ -1,5 +1,6 @@
 // A short-lived stdio server shares only an attempt-local outbox with its worker.
-import { writeFileSync } from "node:fs";
+import { waitReasons, waitDuration } from "../../contracts/wait.ts";
+import { existsSync, writeFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -9,6 +10,72 @@ import { duration, minute } from "../../contracts/supervision.ts";
 
 export function delegationServer(tool: DelegationTool) {
   const server = new McpServer({ name: "aeolus", version: "1.0.0" });
+  if (tool.waitAttempt) {
+    const path = tool.file + ".wait";
+    server.registerTool(
+      "report_wait",
+      {
+        description:
+          "Declare one bounded external wait before starting it. Use action start with a safe reason, duration (10s to 7d) and optional check interval. End it with action end. This never schedules work or extends a timeout.",
+        inputSchema: z.strictObject({
+          action: z.enum(["start", "end"]),
+          reason: z.enum(waitReasons).optional(),
+          duration: z.string().max(8).optional(),
+          interval: z.string().max(8).optional(),
+        }),
+      },
+      async ({ action, reason, duration, interval }) => {
+        try {
+          const at = Date.now();
+          if (action === "start") {
+            const timing = waitDuration(duration, interval);
+            if (!reason || existsSync(tool.file)) throw Error();
+            writeFileSync(
+              path,
+              JSON.stringify({
+                v: 1,
+                attempt: tool.waitAttempt,
+                at,
+                reason,
+                duration,
+                interval,
+              }),
+              { flag: "wx", mode: 0o600, flush: true },
+            );
+            return {
+              content: [
+                {
+                  type: "text",
+                  text:
+                    "Wait declared until " +
+                    new Date(at + timing.ms).toISOString(),
+                },
+              ],
+            };
+          }
+          if (
+            reason !== undefined ||
+            duration !== undefined ||
+            interval !== undefined ||
+            !existsSync(path)
+          )
+            throw Error();
+          writeFileSync(path + "-end", "", { flag: "wx", mode: 0o600 });
+          return { content: [{ type: "text", text: "Wait ended" }] };
+        } catch {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: "Invalid or duplicate wait. Do not retry. Only one bounded wait per attempt.",
+              },
+            ],
+          };
+        }
+      },
+    );
+  }
   if (tool.evidence)
     server.registerTool(
       "read_work",

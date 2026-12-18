@@ -8,6 +8,7 @@ import {
   emptyActivity,
   type AttemptActivity,
 } from "../../contracts/activity.ts";
+import { retireWait, waitSource } from "./wait.ts";
 import { Directions } from "./direction.ts";
 import { createHash } from "node:crypto";
 import { id } from "../../core/config.ts";
@@ -98,7 +99,7 @@ export class Supervisor {
       return;
     const source = architectNotice(a.id);
     const quiet =
-      !terminal && !r.cancel && r.status === "running"
+      !terminal && !r.cancel && !r.externalWait && r.status === "running"
         ? quietStep(
             activity,
             Math.max(a.started, r.activityAt ?? 0),
@@ -190,6 +191,7 @@ export class Supervisor {
   // the transaction that settles the attempt.
   settle(child: Run) {
     if (!child.parent) {
+      retireWait(this.db, child);
       if (child.attempt) withdraw(this.db, architectNotice(child.attempt));
       return;
     }
@@ -215,6 +217,7 @@ export class Supervisor {
           .all<Notice>("inbox")
           .filter(
             (item) =>
+              item.source.startsWith(waitSource("")) ||
               item.source.startsWith(architectNotice("")) ||
               item.source.startsWith(request("")) ||
               item.source.startsWith(notice("")),
@@ -224,6 +227,27 @@ export class Supervisor {
       const active = new Map(this.db.active().map((r) => [r.id, r]));
       for (const r of active.values()) {
         if (!r.parent && r.attempt && r.status === "running" && !r.cancel) {
+          const wait = pending.get(waitSource(r.attempt));
+          if (r.externalWait) {
+            const a = this.db.get<ArchitectAttempt>("attempts", r.attempt);
+            if (
+              r.externalWait.attempt !== r.attempt ||
+              a.run !== r.id ||
+              (a.generation &&
+                a.generation !== this.db.subject(r.subject).generation)
+            )
+              retireWait(this.db, r);
+            else if (
+              wait &&
+              wait.subject === r.subject &&
+              r.externalWait.notice === wait.id
+            )
+              pending.delete(wait.source);
+            else if (r.externalWait.notice) {
+              delete r.externalWait.notice;
+              this.db.put("runs", r);
+            }
+          }
           const item = pending.get(architectNotice(r.attempt));
           if (item?.kind === "review" && item.subject === r.subject) {
             const row = this.db.db

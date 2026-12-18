@@ -297,6 +297,19 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         .iter()
         .filter_map(|r| Some((r["id"].as_str()?, r["subject"].as_str()?)))
         .collect();
+    // Show a live wait once, alongside the most recent matching dispatch.
+    let waits: HashMap<_, _> = items(&app.data["runs"])
+        .iter()
+        .filter_map(|r| {
+            external_wait(r)?;
+            Some((r["id"].as_str()?, r))
+        })
+        .collect();
+    let last_dispatch: HashMap<_, _> = xs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, x)| Some((x["run"].as_str()?, i)))
+        .collect();
     let answers: HashMap<_, _> = entries
         .iter()
         .enumerate()
@@ -393,6 +406,13 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         if let Some(subject) = x["subject"].as_str() {
             lines.push(Line::from(format!(" → {}", app.title(subject)).fg(MUTED)));
         }
+        if let Some(id) = x["run"].as_str()
+            && last_dispatch.get(id) == Some(&i)
+            && let Some(r) = waits.get(id)
+            && r["subject"] == x["subject"]
+        {
+            wait_lines(&mut lines, r, now_ms());
+        }
         render_notices(&mut lines, &mut starts, i + 1);
     }
     if app.data["mainstage"] == false {
@@ -452,6 +472,53 @@ fn preview(r: &Value) -> Option<&Value> {
             .is_some_and(|s| s["id"].is_string() && s["id"] == reply["id"]))
     .then_some(reply)
 }
+fn external_wait(r: &Value) -> Option<(&str, u64)> {
+    let wait = &r["externalWait"];
+    if r["status"] != "running"
+        || !r["parent"].is_null()
+        || r["cancel"] == true
+        || !r["attempt"].is_string()
+        || wait["attempt"] != r["attempt"]
+    {
+        return None;
+    }
+    Some((wait["reason"].as_str()?, wait["deadline"].as_u64()?))
+}
+
+pub(crate) fn wait_status(r: &Value, now: u64) -> Option<String> {
+    let (reason, deadline) = external_wait(r)?;
+    let reason = sanitize(reason);
+    Some(if now >= deadline {
+        format!("{reason} · {} overdue", span_precise(now - deadline))
+    } else {
+        format!("{reason} · {} left", span_precise(deadline - now))
+    })
+}
+
+fn wait_lines(lines: &mut Lines, r: &Value, now: u64) {
+    if let Some((reason, deadline)) = external_wait(r) {
+        lines.push(Line::from(
+            format!("   Waiting for {}", sanitize(reason)).fg(FG),
+        ));
+        let time = utc_time(deadline).replace(" UTC", &format!(":{:02} UTC", deadline / 1000 % 60));
+        lines.push(Line::from(format!("   Deadline {time}").fg(MUTED)));
+        if now >= deadline {
+            lines.push(Line::from(
+                format!("   Overdue by {} · Space n", span_precise(now - deadline)).fg(WARN),
+            ));
+        } else {
+            lines.push(Line::from(
+                format!("   {} remaining", span_precise(deadline - now)).fg(MUTED),
+            ));
+        }
+        if let Some(ms) = r["externalWait"]["intervalMs"].as_u64() {
+            lines.push(Line::from(
+                format!("   Planned check interval {}", span_precise(ms)).fg(MUTED),
+            ));
+        }
+    }
+}
+
 pub fn state(r: &Value) -> &'static str {
     if r["status"] == "uncertain" {
         return "Needs review";
@@ -459,10 +526,18 @@ pub fn state(r: &Value) -> &'static str {
     if r["cancel"] == true && r["ended"].is_null() {
         return "Cancelling";
     }
+    if let Some((_, deadline)) = external_wait(r) {
+        return if deadline <= now_ms() {
+            "Overdue"
+        } else {
+            "Waiting externally"
+        };
+    }
     match r["status"].as_str() {
         Some("queued") if !items(&r["blockedBy"]).is_empty() => "Waiting for workspace",
         Some("queued") if r["review"].is_string() => "Review queued",
         Some("running") if preview(r).is_some() => "Reply ready · finishing",
+        Some("running") if r["inputClosed"] == true => "Finishing",
         Some("running") if r["review"].is_string() => "Reviewing",
         Some("queued") => "Queued",
         Some("running") => "Running",
@@ -1108,6 +1183,29 @@ pub(crate) fn history_label(lines: &mut Lines, r: &Value, panel_width: Option<u1
     }
 }
 
+pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
+    if r["parent"].is_string() || r["status"] != "running" || !r["ended"].is_null() {
+        return;
+    }
+    wait_lines(lines, r, now);
+    if r["inputClosed"] == true {
+        lines.push(Line::from(
+            "   Input closed · Ctrl+E queues the next turn".fg(WARN),
+        ));
+    }
+    let start = segments(r)
+        .last()
+        .and_then(|s| s["started"].as_u64())
+        .or_else(|| r["started"].as_u64())
+        .unwrap_or_default();
+    let age = r["activity"]["lastProgressAt"]
+        .as_u64()
+        .filter(|&at| at >= start)
+        .map(|at| format!("{} ago", span_precise(now.saturating_sub(at))))
+        .unwrap_or_else(|| "unknown".into());
+    lines.push(Line::from(format!("   Last progress {age}").fg(MUTED)));
+}
+
 fn run_details(lines: &mut Lines, app: &App, r: &Value) {
     let role = if let Some(parent) = r["parent"].as_str() {
         let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
@@ -1234,6 +1332,7 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
             ));
         }
     }
+    architect_progress(lines, r, now_ms());
     if let Some(at) = r["activityAt"].as_u64()
         && r["ended"].is_null()
     {
@@ -1305,7 +1404,9 @@ fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
         .fg(card_phase(r).1),
     ));
     history_label(lines, r, None);
-    if let Some(step) = current_step(r, now_ms()) {
+    let now = now_ms();
+    architect_progress(lines, r, now);
+    if let Some(step) = current_step(r, now) {
         lines.push(Line::from(format!("   {step}").fg(FG)));
     }
     if r["activity"]["gap"] == true {

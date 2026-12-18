@@ -585,7 +585,9 @@ impl Prompt {
     pub fn inbox_answer(&self) -> bool {
         self.item["subject"] != "main"
             && self.item["source"].as_str().is_some_and(|source| {
-                source.starts_with("inspection:") || source.starts_with("direction:")
+                source.starts_with("inspection:")
+                    || source.starts_with("direction:")
+                    || source.starts_with("architect-wait:")
             })
     }
     pub fn multiple(&self) -> bool {
