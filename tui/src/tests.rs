@@ -1226,8 +1226,12 @@ fn horizontal_navigation_never_opens_hidden_panels() {
 fn visible_panels_take_focus_before_handing_off_to_tmux() {
     use crate::shell::PaneDirection::{Left, Right};
     let mut a = app(json!({}));
-    keys(&mut a, " e f");
+    keys(&mut a, " e");
+    assert_eq!(a.focus, Focus::Tree);
+    keys(&mut a, " f");
+    assert_eq!(a.focus, Focus::Feed);
     for (key, focus, handoff) in [
+        ('h', Focus::Read, None),
         ('h', Focus::Tree, None),
         ('h', Focus::Tree, Some(Left)),
         ('l', Focus::Read, None),
