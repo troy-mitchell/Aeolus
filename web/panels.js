@@ -79,7 +79,7 @@ export function settings({ api, preferences, redraw, logout }) {
     ),
     heading(tr("About")),
     about,
-    btn(tr("Sign out"), logout),
+    ...(logout ? [btn(tr("Sign out"), logout)] : []),
   ];
 }
 export function newProject({ state, submit, open }) {

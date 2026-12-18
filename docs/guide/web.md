@@ -50,6 +50,17 @@ the new token. Do not reuse the previous credential. The browser stores
 the token and pending drafts in tab session storage. Sign out before
 handing a device to anyone else.
 
+## Temporary network access
+
+Only on a trusted Linux tailnet, restrict the port to your devices first.
+For one daemon lifetime, set `AEOLUS_TRUST_TAILSCALE` on the restart command
+to the exact configured IPv4 address and port. The address must belong to
+`tailscale0`. An absent or mismatched value keeps token authentication.
+In this mode every reachable peer in the Tailscale IPv4 range can read and
+control projects without signing in. Host and origin checks still apply.
+Close the tab to discard drafts. Restart normally to require the existing
+token again. Keep the variable out of shell profiles and service settings.
+
 ## Work with conversations
 
 - **Console** sends requests to the configured fast model. The project

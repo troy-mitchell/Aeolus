@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { WebSocket } from "ws";
+import { trustedListener } from "../src/server/web.ts";
 import { setup } from "./fixture.ts";
 import { config } from "../src/core/config.ts";
 test("browser requires a private listener and validated configuration", async (t) => {
@@ -141,3 +142,15 @@ test(
     assert.equal(readFileSync(path, "utf8").trim(), token);
   },
 );
+
+test("temporary network trust requires both an exact listener and a Tailscale interface", () => {
+  const host = "100.64.0.8",
+    listen = host + ":8769";
+  assert.equal(trustedListener(listen, undefined, [host]), false);
+  assert.equal(trustedListener(listen, listen, []), false);
+  assert.equal(trustedListener(listen, host + ":8770", [host]), false);
+  assert.equal(trustedListener(listen, listen, ["100.64.0.9"]), false);
+  assert.equal(trustedListener(listen, listen, [host]), true);
+  const local = "127.0.0.1:8769";
+  assert.equal(trustedListener(local, local, ["127.0.0.1"]), false);
+});

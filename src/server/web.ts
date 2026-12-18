@@ -1,3 +1,5 @@
+import { BlockList } from "node:net";
+import { networkInterfaces } from "node:os";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { timingSafeEqual, randomBytes } from "node:crypto";
@@ -9,6 +11,19 @@ import { sourceRoot } from "../core/version.ts";
 import type { Dispatcher } from "../control/dispatcher.ts";
 import { application } from "./http.ts";
 import { browserState } from "./browser-state.ts";
+
+const tailnet = new BlockList();
+tailnet.addSubnet("100.64.0.0", 10);
+export function trustedListener(
+  listen: string,
+  requested: string | undefined,
+  addresses = networkInterfaces().tailscale0?.map((x) => x.address) ?? [],
+) {
+  const host = listen.split(":")[0];
+  return (
+    requested === listen && tailnet.check(host) && addresses.includes(host)
+  );
+}
 
 function secret() {
   const path = join(home, "web.token");
@@ -32,7 +47,9 @@ function secret() {
 export async function startWeb(d: Dispatcher, listen: string) {
   const [host, port] = listen.split(":"),
     origin = "http://" + listen;
-  const authorized = secret(),
+  const trusted = trustedListener(listen, process.env.AEOLUS_TRUST_TAILSCALE);
+  delete process.env.AEOLUS_TRUST_TAILSCALE;
+  const authorized = trusted ? undefined : secret(),
     dispatch = application(d),
     state = browserState(d);
   const assets = new Map<string, [string, Buffer]>();
@@ -66,6 +83,15 @@ export async function startWeb(d: Dispatcher, listen: string) {
       "web/" + file,
     );
   }
+  if (trusted) {
+    const [type, html] = assets.get("/")!;
+    assets.set("/", [
+      type,
+      Buffer.from(html.toString().replace("<html ", "<html data-tailnet ")),
+    ]);
+  }
+  const allowed = (peer?: string) =>
+    !trusted || (!!peer && tailnet.check(peer));
   const server = createServer((req, res) => {
     const path = req.url ?? "";
     res.setHeader("Cache-Control", "no-store");
@@ -82,6 +108,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
       res.end();
     }
     if (
+      !allowed(req.socket.remoteAddress) ||
       req.headers.host !== listen ||
       (req.headers.origin !== undefined && req.headers.origin !== origin)
     )
@@ -94,7 +121,10 @@ export async function startWeb(d: Dispatcher, listen: string) {
     }
     if (!path.startsWith("/v1/")) return reject(404);
     const bearer = req.headers.authorization ?? "";
-    if (!bearer.startsWith("Bearer ") || !authorized(bearer.slice(7)))
+    if (
+      authorized &&
+      (!bearer.startsWith("Bearer ") || !authorized(bearer.slice(7)))
+    )
       return reject(401);
     if (
       req.method === "POST" &&
@@ -124,6 +154,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
   server.on("upgrade", (req, socket, head) => {
     if (
       req.url !== "/events" ||
+      !allowed(req.socket.remoteAddress) ||
       req.headers.host !== listen ||
       req.headers.origin !== origin ||
       req.method !== "GET"
@@ -138,6 +169,11 @@ export async function startWeb(d: Dispatcher, listen: string) {
         clearTimeout(timer);
         clients.delete(client);
       });
+      if (!authorized) {
+        clearTimeout(timer);
+        clients.set(client, -1);
+        return;
+      }
       client.on("message", (data, binary) => {
         if (binary || clients.has(client) || !authorized(data.toString())) {
           client.terminate();

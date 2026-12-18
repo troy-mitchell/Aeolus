@@ -38,7 +38,7 @@ export function connection(token, render, offline, logout) {
     delay = 500,
     watch;
   async function api(path, body) {
-    const headers = { Authorization: "Bearer " + token };
+    const headers = token ? { Authorization: "Bearer " + token } : {};
     const request = {
       headers,
       signal: AbortSignal.timeout(path.startsWith("quota") ? 70000 : 16000),
@@ -91,7 +91,7 @@ export function connection(token, render, offline, logout) {
       watch = setTimeout(() => current.close(), 36000);
     };
     arm();
-    current.onopen = () => current.send(token);
+    if (token) current.onopen = () => current.send(token);
     let initial = true;
     current.onmessage = (e) => {
       arm();

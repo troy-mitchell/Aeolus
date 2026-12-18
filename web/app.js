@@ -1,4 +1,5 @@
 import { connection } from "./model.js";
+const tailnet = document.documentElement.hasAttribute("data-tailnet");
 const login = document.querySelector("#login"),
   field = document.querySelector("#token"),
   workspace = document.querySelector("#workspace"),
@@ -81,7 +82,7 @@ function context() {
     title,
     open,
     preferences,
-    logout,
+    logout: tailnet ? null : logout,
     redraw: () => draw(true),
     api: client.api,
     current: () => state,
@@ -111,7 +112,7 @@ function start(token) {
   client = connection(
     token,
     (next) => {
-      sessionStorage.setItem("aeolus.token", token);
+      if (token) sessionStorage.setItem("aeolus.token", token);
       const first = !state,
         changed = next !== state || !online;
       if (!online) toast.hidden = true;
@@ -769,5 +770,9 @@ setInterval(() => {
 window.addEventListener("focus", () => {
   if (state && page === "chat") observe();
 });
-if (sessionStorage.getItem("aeolus.token"))
+if (tailnet) {
+  login.hidden = true;
+  sessionStorage.removeItem("aeolus.token");
+  start("");
+} else if (sessionStorage.getItem("aeolus.token"))
   start(sessionStorage.getItem("aeolus.token"));

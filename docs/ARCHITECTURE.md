@@ -178,6 +178,8 @@ Chinese catalog in `ui/`. Only the presentation layer translates them.
 The optional HTTP listener grants a bearer token holder access to project
 history and command submission. Use an encrypted private network and keep
 the token private. The daemon checks the host, origin and credential.
+[Temporary network access](guide/web.md#temporary-network-access) delegates
+authorization to the private network for one daemon lifetime.
 The browser treats conversation content as data and constructs Markdown
 elements without injecting HTML. See [browser transport](specs/07-event-delivery.md#browser-transport).
 
