@@ -150,13 +150,17 @@ credit reset times separate from the subscription renewal clock.
 State the model restriction once in the handoff or waiting notice so
 intermediate status messages do not shift the reader selection.
 
-A synthetic rate-limit error and a structured credit denial can arrive in
-either order. Close input and drain the process. When the sole started
-command lacks a terminal receipt, only this pair with no work evidence
-or staged delegation can establish refusal. Preserve the original question
-and answer for an eligible receiver. Incomplete evidence never authorizes
-a replay. Bound an incomplete credit refusal to five seconds before
-requesting shutdown and checking for uncertain delivery.
+A top-level synthetic rate-limit error and a structured subscription
+or model credit denial can arrive in either order. Close input and drain
+the process on the matched pair. Allow five seconds before requesting
+shutdown. Forced shutdown alone cannot confirm delivery.
+
+For a sole started command missing its terminal receipt, distinguish
+refusal before any work from interruption after matched tool results.
+Keep the latter's effects and review evidence for continuation. Preserve
+the original question and answer on refusal. Outstanding tools, gaps,
+multiple commands, a staged job or surviving processes prevent inference
+of a safe handoff. A warning or an error string alone cannot authorize it.
 
 With handoff enabled, check a due Antigravity pool before an idle launch.
 Gemini and Claude/GPT use separate five-hour and weekly limits. Any zero

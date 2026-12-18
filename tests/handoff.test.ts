@@ -276,3 +276,20 @@ test("model credit waits explain the block once and remain cancellable", async (
   await done(run.runId, "cancelled");
   assert.equal(calls(cwd).length, 1);
 });
+
+for (const input of ["window-day", "window-week", "window-open"])
+  test("subscription refusal without a final result: " + input, async (t) => {
+    const { create, done, cwd } = await start(t);
+    const r = await create(input);
+    const uncertain = input === "window-open";
+    const end = await done(r.runId, uncertain ? "uncertain" : "completed");
+    assert.equal(calls(cwd).length, 1);
+    assert.equal(end.subjects[0].adapter, uncertain ? "claude" : "codex");
+    assert.equal(existsSync(cwd + "/codex-inputs"), !uncertain);
+    if (!uncertain) {
+      const prompt = readFileSync(cwd + "/codex-inputs", "utf8");
+      assert.doesNotMatch(prompt, /Private API failure/);
+      assert.match(prompt, /window-/);
+      if (input === "window-day") assert.match(prompt, /Write/);
+    }
+  });
