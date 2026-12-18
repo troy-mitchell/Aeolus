@@ -158,6 +158,20 @@ a later `message.completed` or `tool.ended`. Pi writes `message.completed`
 only for a turn that ends with a reply. A turn that only requests tools is
 not progress; the tool results are.
 
+### Request and tool time
+
+For attempts with request events, `activity.timing` counts requests including
+retries. From the first request through the last observed event, charge each
+interval once. Open tools take precedence and overlap counts once. Otherwise
+charge the interval after a request start to the model and the remaining
+intervals to time between operations, including retry delays. Model time
+includes transport and client overhead. A wait inside a command counts as tool
+time. These observations cannot establish reasoning time or billable usage.
+
+The optional counters resume from the saved sequence after restart. A gap
+freezes the totals as partial. Old records start counting at the next request.
+No new timer, model call or scheduling decision depends on these counters.
+
 ### Persistence
 
 `Attempt.activity` holds the file offset, the last sequence, counters,

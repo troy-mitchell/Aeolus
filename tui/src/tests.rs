@@ -4392,3 +4392,13 @@ fn batch_reads_are_disabled_on_stale_selection_offline_and_ignored_lists() {
     keys(&mut a, "A");
     assert!(a.take_batch_read().is_none());
 }
+
+#[test]
+fn activity_times_distinguish_requests_tools_and_waits() {
+    let mut lines = Vec::new();
+    let a = App::default();
+    let r = json!({"activity":{"timing":{"requests":4,"modelMs":62000,"toolMs":9000,"betweenMs":4000},"gap":true}});
+    crate::transcript::activity_detail_lines(&mut lines, &a, &r, 6, "");
+    assert_eq!(lines[0].to_string(), "Requests 4 · model 1m 2s (partial)");
+    assert_eq!(lines[1].to_string(), "Tools 9s · between 4s");
+}

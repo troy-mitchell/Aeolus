@@ -35,6 +35,22 @@ function gap(a: AttemptActivity, at: number) {
   a.gap = true;
 }
 
+// Charge each interval once. Parallel calls share a single tool clock.
+// Start at the first observed request. Never reconstruct missing intervals.
+function measure(a: AttemptActivity, r: ActivityRecord, at: number) {
+  if (a.gap) return;
+  if (a.timing && a.lastActivityAt !== undefined) {
+    const delta = Math.max(0, at - a.lastActivityAt);
+    if (a.open.length) a.timing.toolMs += delta;
+    else if (a.request) a.timing.modelMs += delta;
+    else a.timing.betweenMs += delta;
+  }
+  if (r.kind === "request.started") {
+    a.timing ??= { requests: 0, modelMs: 0, toolMs: 0, betweenMs: 0 };
+    a.timing.requests++;
+  }
+}
+
 // `started` and `now` bound the extension clock. A record can never move
 // activity before the attempt or after the daemon observed it.
 export function apply(
@@ -51,6 +67,7 @@ export function apply(
   }
   a.seq = r.seq;
   const at = Math.min(Math.max(r.at, started), now);
+  measure(a, r, at);
   a.lastActivityAt = Math.max(a.lastActivityAt ?? 0, at);
   const advance = () => {
     if ((a.lastProgressAt ?? 0) < at) a.lastProgressAt = at;

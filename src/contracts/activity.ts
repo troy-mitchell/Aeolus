@@ -43,12 +43,21 @@ export type ActivityTail = {
   error?: ActivityRecord["error"];
 };
 
+// Elapsed intervals between observed events, never a billing measure.
+type Timing = {
+  requests: number;
+  modelMs: number;
+  toolMs: number;
+  betweenMs: number;
+};
+
 // Owned by the dispatcher on the attempt record.
 export type AttemptActivity = {
   v: 1;
   offset: number;
   fileId?: string;
   seq: number;
+  timing?: Timing;
   lastActivityAt?: number;
   lastProgressAt?: number;
   open: {
@@ -85,6 +94,7 @@ export type AttemptActivity = {
 export type RunActivity = {
   current?: { tool: string; label: string; at: number };
   operations: number;
+  timing?: Timing;
   lastActivityAt?: number;
   lastProgressAt?: number;
   completed: number;
@@ -234,6 +244,7 @@ export function summary(a: AttemptActivity): RunActivity {
       at: current.at,
     },
     operations: a.open.length,
+    timing: a.timing && { ...a.timing },
     lastActivityAt: a.lastActivityAt,
     lastProgressAt: a.lastProgressAt,
     completed: a.completed,

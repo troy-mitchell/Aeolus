@@ -416,6 +416,13 @@ Use `Space f` to inspect recent tools and their outcomes. Open the subject
 reader and press Enter for longer history. A missing result leaves a gap.
 Each new reply keeps the client that wrote it, including in the console.
 
+For a delegated job with request events, `Requests` includes retries.
+The model clock includes network time. The tool clock counts overlapping
+calls once, including waits inside commands. `between` measures intervals
+outside both, such as retry delays. Totals run from the first observed
+request through the latest event. A live step has its own clock.
+A gap freezes the totals and marks them partial.
+
 ## Read project history
 
 A turn includes your request, follow-ups, replies and any delegated

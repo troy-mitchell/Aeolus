@@ -741,3 +741,41 @@ test("model wait is scoped to one observed request and cannot extend the progres
   send({ kind: "overflow" });
   assert.equal(summary(a).requestStartedAt, undefined);
 });
+
+test("request timing charges parallel tools once, resumes and freezes at a gap", () => {
+  let a = emptyActivity();
+  next = 0;
+  const send = (e: Partial<ActivityRecord> & Pick<ActivityRecord, "kind">) =>
+    apply(a, rec(e), t0, t0 + 30000);
+  send({ kind: "session.started" });
+  assert.equal(summary(a).timing, undefined);
+  send({ kind: "request.started" });
+  send({ kind: "request.failed", error: "timeout" });
+  send({ kind: "retry.scheduled" });
+  send({ kind: "request.started" });
+  send({ kind: "tool.started", operation: "a", tool: "read" });
+  send({ kind: "tool.started", operation: "b", tool: "read" });
+  a = JSON.parse(JSON.stringify(a));
+  send({ kind: "tool.ended", operation: "a", tool: "read", outcome: "failed" });
+  send({
+    kind: "tool.ended",
+    operation: "b",
+    tool: "read",
+    outcome: "succeeded",
+  });
+  send({ kind: "request.started" });
+  send({ kind: "message.completed" });
+  const expected = {
+    requests: 3,
+    modelMs: 3000,
+    toolMs: 3000,
+    betweenMs: 3000,
+  };
+  assert.deepEqual(summary(a).timing, expected);
+  send({ kind: "request.started", at: t0 });
+  assert.deepEqual(summary(a).timing, { ...expected, requests: 4 });
+  next++;
+  send({ kind: "request.started" });
+  assert(a.gap);
+  assert.deepEqual(summary(a).timing, { ...expected, requests: 4 });
+});
