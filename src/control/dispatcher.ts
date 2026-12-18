@@ -174,6 +174,15 @@ export class Dispatcher {
     };
     this.supervisor.recover();
   }
+  profiles() {
+    return this.architects.map((adapter) => ({
+      adapter,
+      model: architectModel(this.cfg, adapter) ?? null,
+      preferred: adapter === this.cfg.architect.adapter,
+      effort: this.cfg.architect.efforts?.[adapter],
+      levels: this.catalog.get(adapter).capabilities.efforts ?? [],
+    }));
+  }
   action(
     path: string,
     b: Record<string, unknown>,
@@ -181,7 +190,12 @@ export class Dispatcher {
   ): Receipt & { exchangeId?: string } {
     if (!this.db.db.isTransaction)
       return this.db.tx(() => this.action(path, b, notify));
-    const [kind, key, action] = path.split("/").slice(2);
+    const create = !notify && path === "/v1/projects/create";
+    const [kind, key, action] = create
+      ? ["subjects", "", "send"]
+      : path.split("/").slice(2);
+    if (!create && ("profile" in b || "level" in b))
+      throw Error("Session settings cannot be overridden");
     const discussion =
       (kind === "runs" || kind === "inbox") &&
       action === "answer" &&
@@ -290,10 +304,27 @@ export class Dispatcher {
       if (!text) throw Error("Enter a message");
       let s: Subject;
       if (!key) {
-        const adapter = this.cfg.architect.adapter;
+        const adapter =
+          create && typeof b.profile === "string"
+            ? b.profile
+            : this.cfg.architect.adapter;
+        if (
+          create &&
+          (!this.architects.includes(adapter) ||
+            (b.profile !== undefined && b.profile !== adapter) ||
+            (b.level !== undefined &&
+              (typeof b.level !== "string" ||
+                !this.catalog
+                  .get(adapter)
+                  .capabilities.efforts?.includes(b.level))))
+        )
+          throw Error("Unknown project profile or effort");
         s = {
           id: id(),
           naming: "awaiting",
+          ...(create && typeof b.level === "string"
+            ? { effortPreference: { adapter, level: b.level } }
+            : {}),
           title:
             displayTitle(
               (typeof b.title === "string" && b.title.trim()) || text,
@@ -756,7 +787,11 @@ export class Dispatcher {
       delegation,
       previousUsage: s.nativeUsage,
       adapter: s.adapter,
-      effort: r.parent ? undefined : this.cfg.architect.efforts?.[s.adapter],
+      effort: r.parent
+        ? undefined
+        : s.effortPreference?.adapter === s.adapter
+          ? s.effortPreference.level
+          : this.cfg.architect.efforts?.[s.adapter],
       model: boundModel(s, this.cfg),
       executor,
       session: s.session,

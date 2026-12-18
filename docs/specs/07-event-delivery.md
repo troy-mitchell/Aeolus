@@ -213,3 +213,13 @@ the architect returned a new question or requested delegation. A prior
 address cannot decide the reissued question. Existing rejection and
 unknown-delivery handling still apply. See the
 [database guard](../guide/maintenance.md#database-versions-and-downgrades).
+
+## Explicit project creation
+
+A direct client can POST to `/v1/projects/create` with a request ID, absolute
+`cwd`, initial `text` and optional `title`, `profile` and `level`. The snapshot
+lists enabled profiles with their configured models and supported levels.
+A level preference applies to this subject on that adapter only. An older
+daemon ignores this optional preference and uses its configured effort.
+The stored model and session identity keep their existing meaning. Existing
+send routes still reject changes to bindings.
