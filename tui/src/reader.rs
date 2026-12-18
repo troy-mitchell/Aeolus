@@ -50,6 +50,8 @@ enum Viewport {
 pub struct Reader {
     pub(crate) layout: Option<crate::view::LayoutKey>,
     rows: Vec<Row>,
+    // Cumulative visual heights, with a sentinel after the last row.
+    starts: Vec<usize>,
     cursor: Pos,
     anchor: Option<Pos>,
     linewise: bool,
@@ -187,6 +189,13 @@ impl Reader {
             }
             _ => None,
         };
+        self.starts.clear();
+        self.starts.push(0);
+        let mut y = 0;
+        for row in &rows {
+            y += row.wraps.len();
+            self.starts.push(y);
+        }
         self.rows = rows;
         if let Some(pos) = cursor {
             self.cursor = pos;
@@ -206,7 +215,7 @@ impl Reader {
         };
         self.cancel();
         self.cursor = (index, 0);
-        let top = self.rows[..index].iter().map(|row| row.wraps.len()).sum();
+        let top = self.starts[index];
         self.viewport = Viewport::Scrolled(top);
         true
     }
@@ -487,18 +496,13 @@ impl Reader {
 
 impl Reader {
     fn viewport_top(&mut self, height: usize, focused: bool) -> usize {
-        let total = self.rows.iter().map(|row| row.wraps.len()).sum::<usize>();
+        let total = *self.starts.last().unwrap_or(&0);
         let tail = total.saturating_sub(height);
         if !focused {
             return tail;
         }
         let (r, c) = self.cursor;
-        let cursor_y = self.rows[..r]
-            .iter()
-            .map(|row| row.wraps.len())
-            .sum::<usize>()
-            + self.rows[r].wraps.partition_point(|&v| v <= c)
-            - 1;
+        let cursor_y = self.starts[r] + self.rows[r].wraps.partition_point(|&v| v <= c) - 1;
         let top = match self.viewport {
             Viewport::Scrolled(row) => row.min(tail),
             _ => tail,
@@ -547,34 +551,38 @@ impl Reader {
         let cursor = focused.then_some(self.cursor);
         let current = cursor.map(|(r, _)| self.rows[r].message);
         let selection = cursor.and_then(|_| self.selection());
-        let mut y = 0;
-        for (i, (line, row)) in lines.iter().zip(&self.rows).enumerate() {
+        let first = self.starts.partition_point(|y| *y <= top).saturating_sub(1);
+        let mut y = top;
+        for (i, (line, row)) in lines.iter().zip(&self.rows).enumerate().skip(first) {
             if y >= top + height {
                 break;
             }
-            if y + row.wraps.len() <= top {
-                y += row.wraps.len();
-                continue;
-            }
             let active = Some(row.message) == current;
-            let mut chars = line.styled_graphemes(Style::default()).peekable();
-            if chars.peek().is_some_and(|g| g.symbol == " ") {
-                chars.next();
-            }
-            for (part, &start) in row.wraps.iter().enumerate() {
+            let skip = top.saturating_sub(self.starts[i]);
+            // Start at the indexed grapheme, including for a single very long
+            // logical line. Spans contain one extra reader margin byte.
+            let margin = usize::from(
+                line.spans
+                    .iter()
+                    .find(|s| !s.content.is_empty())
+                    .is_some_and(|s| s.content.starts_with(' ')),
+            );
+            let mut offset = row.bytes[row.wraps[skip]] + margin;
+            let mut chars = line.spans.iter().flat_map(|span| {
+                let prefix = offset.min(span.content.len());
+                offset -= prefix;
+                span.content[prefix..]
+                    .graphemes(true)
+                    .map(move |g| (g, line.style.patch(span.style)))
+            });
+            for (part, &start) in row.wraps.iter().enumerate().skip(skip) {
                 let end = row.wraps.get(part + 1).copied().unwrap_or(row.len());
-                if y < top {
-                    // Skip exactly the graphemes belonging to this hidden segment.
-                    chars.by_ref().take(end - start).for_each(drop);
-                    y += 1;
-                    continue;
-                }
                 if y >= top + height {
                     return;
                 }
                 let mut spans = vec![Span::raw(if active { "▎" } else { " " }).fg(ACCENT)];
                 for (col, g) in (start..end).zip(chars.by_ref()) {
-                    let mut style = g.style;
+                    let (symbol, mut style) = g;
                     if Some((i, col)) == cursor {
                         style = style.bg(CURSOR).fg(Color::Rgb(0x1a, 0x1b, 0x26));
                     } else if selection.is_some_and(|(a, b)| a <= (i, col) && (i, col) <= b) {
@@ -582,7 +590,7 @@ impl Reader {
                     } else if active {
                         style = style.bg(SELECT);
                     }
-                    spans.push(Span::styled(g.symbol, style));
+                    spans.push(Span::styled(symbol, style));
                 }
                 if row.len() == 0 && cursor == Some((i, 0)) {
                     spans.push(" ".bg(CURSOR));
@@ -603,4 +611,23 @@ fn empty_row_has_no_word_class() {
     let mut reader = Reader::default();
     reader.sync(&[Line::default()], &vec![], 10);
     assert_eq!(reader.rows[0].class(0), 0);
+}
+
+#[test]
+fn indexed_view_starts_inside_a_styled_wide_row() {
+    let mut reader = Reader::default();
+    let lines = vec![Line::from(vec![
+        Span::raw(" "),
+        Span::raw("表".repeat(2000)),
+        Span::raw("tail").red(),
+    ])];
+    reader.sync(&lines, &vec![(0, Message::Entry(0))], 8);
+    assert_eq!(reader.starts, vec![0, 501]);
+    let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(9, 2)).unwrap();
+    t.draw(|f| reader.paint(f, f.area(), &lines, false))
+        .unwrap();
+    let b = t.backend().buffer();
+    assert_eq!(b[(1, 0)].symbol(), "表");
+    assert_eq!(b[(1, 1)].symbol(), "t");
+    assert_eq!(b[(1, 1)].fg, Color::Red);
 }

@@ -194,4 +194,5 @@ Keep the foreground and background layouts separate. Reuse them during
 cursor movement and selection. Rebuild on width, detail, connectivity or
 content changes and refresh live times locally. An inbox count change alone
 does not invalidate history. Cache Markdown only for matching message ID,
-source and width, within a bounded in-memory budget.
+source and width, within a bounded in-memory budget. Locate the first
+visible row by cumulative wrap heights and start at its grapheme offset.
