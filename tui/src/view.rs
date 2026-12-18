@@ -166,18 +166,44 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
             .active(&draft.id)
             .is_some_and(|r| r["status"] == "waiting")
     {
-        format!("Answer · {}", app.title(&draft.id))
+        let label = match draft
+            .recipient
+            .as_ref()
+            .and_then(|(_, v)| v["mode"].as_str())
+        {
+            Some("clarify") => "Clarify",
+            Some("supplement") => "Supplement",
+            _ => "Answer",
+        };
+        format!("{label} · {}", app.title(&draft.id))
     } else {
         format!("To {}", app.title(&draft.id))
     };
     let mut b = panel(&name, active && app.focus == Focus::Input);
     if active && app.send_keys() && app.supports_send(SendMode::Queue) {
-        let hint = match (app.supports_send(SendMode::Interrupt), area.width) {
-            (true, 53..) => " Enter next step · Ctrl+X interrupt · Ctrl+E queue ",
-            (true, 35..) => " Ctrl+X interrupt · Ctrl+E queue ",
-            (true, _) => " ^X interrupt · ^E queue ",
-            (false, 57..) => " Ctrl+E queue · Worker lacks native interrupt support ",
-            (false, _) => " Ctrl+E queue ",
+        let hint = if app
+            .running_draft()
+            .is_some_and(|r| r["queueAfterReview"] == true)
+        {
+            if app.supports_send(SendMode::Interrupt) {
+                if area.width >= 62 {
+                    " Ctrl+X ask architect (may stop job) · Enter / Ctrl+E queue "
+                } else {
+                    " ^X may stop job · ^E queue "
+                }
+            } else if area.width >= 46 {
+                " Enter / Ctrl+E queue after review "
+            } else {
+                " Queue after review "
+            }
+        } else {
+            match (app.supports_send(SendMode::Interrupt), area.width) {
+                (true, 53..) => " Enter next step · Ctrl+X interrupt · Ctrl+E queue ",
+                (true, 35..) => " Ctrl+X interrupt · Ctrl+E queue ",
+                (true, _) => " ^X interrupt · ^E queue ",
+                (false, 57..) => " Ctrl+E queue · Worker lacks native interrupt support ",
+                (false, _) => " Ctrl+E queue ",
+            }
         };
         b = b.title_bottom(Line::from(hint).right_aligned());
     } else if active && app.send_keys() && app.supports_send(SendMode::Interrupt) {
@@ -372,10 +398,20 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                     "Enter in Inbox   Open one result or question"
                 }
                 .into(),
-                "Enter on a question   Y approve   N decline   Esc leave pending".into(),
+                "Question   j/k or Space select   Enter send   Y approve   N decline".into(),
             ]);
             if app.running_draft().is_some() {
-                let modes = if app.supports_send(SendMode::Interrupt)
+                let modes = if app
+                    .running_draft()
+                    .is_some_and(|r| r["queueAfterReview"] == true)
+                    && app.supports_send(SendMode::Queue)
+                {
+                    if app.supports_send(SendMode::Interrupt) {
+                        "Ctrl+X ask architect now (may stop job)   Enter or Ctrl+E queue"
+                    } else {
+                        "Delegated project   Enter or Ctrl+E queues a new turn after review"
+                    }
+                } else if app.supports_send(SendMode::Interrupt)
                     && app.supports_send(SendMode::Queue)
                 {
                     "Running project   Ctrl+X interrupt and send   Ctrl+E queue next turn"

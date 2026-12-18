@@ -102,6 +102,15 @@ export function prepare(
   attempt: string,
   limit: number,
 ) {
+  const intent =
+    r.discussion === "clarify"
+      ? "The user requests clarification."
+      : "The user supplies additional context.";
+  const discussion = r.discussion
+    ? intent +
+      " This is not a decision or approval. Explain or acknowledge only. Do not make changes or delegate. Aeolus will ask the original question again.\n\n" +
+      (r.answer ?? "Continue the interrupted discussion.")
+    : undefined;
   const source = r.answer
     ? "answer:" + (r.answerId ??= id())
     : r.review || r.continuation
@@ -114,7 +123,7 @@ export function prepare(
       kind: r.answer ? "answer" : "request",
       origin: "user",
       outcome: "pending",
-      text: r.answer ?? r.text,
+      text: discussion ?? r.answer ?? r.text,
     });
     // A proven rejection can lead to another attempt with the same input ID.
     delivery(db, s.id, source, "pending");
@@ -132,6 +141,7 @@ export function prepare(
     status: "pending",
   };
   const current =
+    discussion ??
     r.answer ??
     (r.review
       ? ""
@@ -147,7 +157,15 @@ export function prepare(
     (e) => e.source !== source && e.outcome !== "rejected" && !jobs.includes(e),
   );
   const instructions = r.review && stopped(r.review) ? interrupted : review;
-  const report = r.review ? instructions + r.review : "";
+  // A parked session can receive a report without the original child row.
+  const plan = r.reviewPlan;
+  const direction =
+    plan === "reassign"
+      ? "The user redirected this job. Check the latest user correction and partial work first. Delegate only the remaining revised scope using the approved assignment policy. Do not repeat completed work.\n"
+      : plan === "take_over"
+        ? "The user redirected this job. Review the latest correction and partial work yourself. Do not delegate it again without a new user decision. Respect assignment policy and ask if necessary.\n"
+        : "";
+  const report = r.review ? instructions + direction + r.review : "";
   const direct =
     report && current
       ? report + "\nCurrent request:\n" + current
@@ -212,6 +230,7 @@ export function prepare(
     packet.references = jobs.map((e) => e.position);
     prefix =
       instructions +
+      direction +
       "Use read_work for job " +
       r.child +
       " at positions " +

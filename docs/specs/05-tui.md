@@ -95,9 +95,17 @@ only when no platform or model has a block, trial or scheduled retry.
 ## Interaction
 
 Use [the question dialog](../guide/terminal.md#answer-a-question) for
-choices and confirmations. Bind the displayed item by identity across
-refreshes. A dismissed dialog preserves its question. A custom text
-answer uses the ordinary draft, preserving its original recipient.
+choices and confirmations. Enter alone must not select a default. Page
+by the visible body height with one line of overlap and require the last
+page before sending a selection. Bind the displayed item by identity
+across refreshes. A dismissed dialog preserves its question. A custom
+text answer uses the ordinary draft, preserving its original recipient.
+
+Offer `?` and `+` only when the notice advertises `replyOptions`.
+Keep the mode with the draft even while replacing its entire text.
+Show the mode in the editor or confirmation heading. On a preview
+require a separate `Y` after mode selection. Revalidate the address
+on send and keep a stale draft for review.
 
 Show separate decision and unread counts. Group subjects by `Needs you`,
 `Running` and `Idle`. Count distinct subjects in each group. A muted
@@ -158,10 +166,18 @@ handling. Outside these conditions, including addressed inbox replies,
 preserve the text, selection, clipboard and cursor. Ignore repeats and
 releases. Keep End and NORMAL `$` for end-of-line movement.
 
+During delegation or queued review, offer Enter and Ctrl+E for the
+next turn only with `queueAfterReview` and queue support. Keep a draft
+on an older daemon that cannot accept the delegated send.
+During delegation offer Ctrl+X only with interrupt support and a
+`directionTarget`. Warn that the job may stop. Pin the child ID and
+attempt as well as the parent. Show an ongoing decision or question on
+the job card and address clarification replies to the exact inbox item.
+
 Pin the delivery mode, run and attempt with the saved request identity
 before sending. Never change the recipient or mode on a lost response.
 Use the [message states](16-architect-turns.md#delivery-while-running)
-for live and held input. A pending answer displays as `You · queued`.
+for live and held input. Show pending answers by run state. Project answers follow their mirrored question in the console without adding a second inbox item.
 Keep the text on rejection or uncertain delivery.
 
 Send a request with a project path from the console to start work. After

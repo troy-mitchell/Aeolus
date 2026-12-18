@@ -42,13 +42,15 @@ export function api(d: Dispatcher) {
         }
         if (url === "/v1/snapshot")
           return json({
-            ...db.snapshot(),
+            ...db.snapshot(
+              (child) => d.supervisor?.directions.available(child) ?? false,
+            ),
             architects: d.architects,
             quotaEnabled,
             mainstage: !!d.stage && !!d.cfg.models,
           });
         if (/^\/v1\/runs\/[\w-]+$/.test(url))
-          return json(db.run(url.split("/")[3]));
+          return json({ ...db.run(url.split("/")[3]), direction: undefined });
         if (/^\/v1\/runs\/[\w-]+\/activity$/.test(url)) {
           const view = d.activity(url.split("/")[3]);
           return view ? json(view) : json({ error: "not found" }, 404);

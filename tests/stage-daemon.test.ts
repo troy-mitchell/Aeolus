@@ -1062,14 +1062,18 @@ test("busy follow-up receipts distinguish sending and rejection from a new dispa
     text.endsWith("continue") ? resume(key, h.focus!) : create(key),
   );
   const a = await f.ask("do " + project);
-  for (const delivery of ["sending", "rejected"] as const) {
+  for (const delivery of ["sending", "rejected", "held"] as const) {
     const inputId = id();
     f.stage.action = () => ({ delivery, inputId });
     const reply = await f.ask(a.subject + " continue");
     assert.equal(reply.inputId, inputId);
     assert.match(
       reply.answer!,
-      delivery === "sending" ? /Sending/ : /Not delivered/,
+      delivery === "sending"
+        ? /Sending/
+        : delivery === "held"
+          ? /Queued.*review/
+          : /Not delivered/,
     );
   }
 });

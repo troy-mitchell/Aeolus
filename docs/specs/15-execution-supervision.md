@@ -144,6 +144,13 @@ records an explicit gap. A tool result must match an open operation to count as 
 retry. Records for another attempt are never read because each attempt
 has its own file.
 
+Show the elapsed wait from the latest observed `request.started` timestamp
+in milliseconds, clamped to the attempt and observation times. Clear the
+wait on the next different event, a gap or termination. Suppress stale
+request timing if its sequence no longer matches the attempt. Show a
+timeout only from the validated error category. No request start, failure
+or retry advances effective progress.
+
 A `request.failed` followed by a later `request.started` in the same
 attempt is shown as a retry. A failure without a new request, such as an
 aborted request, is not. Aeolus shows the request as recovered only after
@@ -320,6 +327,32 @@ applying a decision. Withdraw an obsolete notice on progress, a terminal
 outcome or a binding change, including at daemon restart. An unanswered
 current request keeps its address across restart.
 
+### User-directed decisions
+
+An explicit Ctrl+X while a child runs authorizes one immediate decision
+for that exact parent, child, attempts and architect binding. Record the
+request and correction atomically before calling the restricted client.
+Keep the native session parked and the executor running. Use the bound
+model with the inspection packet and short excerpts of recent decisions
+and user context. Give it no project tools. A client without this
+capability can still queue messages. Only one decision or clarification
+can be outstanding per child.
+
+A direct answer, `answer` or `continue` leaves the job running. A
+`clarify` question survives restart and accepts only an addressed reply
+or dismissal. Reconcile completion, cancellation, binding and process
+ownership before accepting `reassign` or `take_over`. Record the plan
+and architect actor with the interruption before signalling the worker.
+Drain the writer before normal review. Carry the plan with the parent
+review so a returning architect can prepare its prompt from history alone. Preserve partial changes and
+require the normal assignment policy for a revised job. Block automatic
+delegation after takeover. Never automatically resume the stopped task.
+
+Release an unfinished decision on restart without replay. Invalid output,
+quota failure, timeout and stale replies cannot stop the job. Keep the
+user correction for review. The first accepted request requires
+[schema 10](../guide/maintenance.md).
+
 ### Stop policy
 
 Silence alone never authorizes termination. A diagnostic stop always
@@ -330,7 +363,7 @@ request (`workers/<attempt>.interrupt`). It is distinct from cancellation
 and leads to an architect review. A stop request does not prove exit; the
 writer claim stays until the process group is gone.
 
-An [architect correction](16-architect-turns.md#delivery-while-running)
+A running architect’s [native correction](16-architect-turns.md#delivery-while-running)
 uses the native client's control protocol. It leaves the run and its
 held turns intact, sends no process signal and creates no executor stop
 file. Retire an open tool on its matched end or record a gap when the

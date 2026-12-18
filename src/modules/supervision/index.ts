@@ -7,6 +7,7 @@ import {
   displayTool,
   type AttemptActivity,
 } from "../../contracts/activity.ts";
+import { Directions } from "./direction.ts";
 import { createHash } from "node:crypto";
 import { id } from "../../core/config.ts";
 import type { Run, Store } from "../../core/db.ts";
@@ -68,6 +69,7 @@ export class Supervisor {
   reconcile?: (child: Run) => false | void;
   processes?: (child: Run) => InspectionRequest["processes"];
   inspect?: Inspector;
+  readonly directions: Directions;
   private next: number | undefined;
   private dirty = true;
   private running = new Map<string, AbortController>();
@@ -78,6 +80,7 @@ export class Supervisor {
   constructor(db: Store, clock = Date.now) {
     this.db = db;
     this.clock = clock;
+    this.directions = new Directions(db, this);
   }
 
   // The dispatcher has drained evidence for this exact attempt. Keep the
@@ -187,6 +190,7 @@ export class Supervisor {
       if (child.attempt) withdraw(this.db, architectNotice(child.attempt));
       return;
     }
+    this.directions.settle(child);
     if (child.supervision) {
       child.supervision.pending = undefined;
       child.supervision.inspection = undefined;
@@ -236,6 +240,19 @@ export class Supervisor {
               pending.delete(item.source);
           }
         }
+        if (
+          r.direction &&
+          (!r.direction.question ||
+            r.direction.attempt !== r.attempt ||
+            r.direction.binding !== this.binding(r, true) ||
+            !r.parent ||
+            !active.get(r.parent) ||
+            !bound(active.get(r.parent)!, r) ||
+            !eligible(r) ||
+            r.cancel ||
+            r.interrupt)
+        )
+          this.directions.interrupted(r);
         const s = r.supervision;
         if (!r.parent || !s) continue;
         let changed = abandon(s, this.owner, now);
@@ -301,7 +318,7 @@ export class Supervisor {
 
   // A client change or session rotation invalidates proposals even when
   // nothing about the executor has changed.
-  private binding(r: Run) {
+  binding(r: Run, explicit = false) {
     const subject = this.db.subject(r.subject);
     return createHash("sha256")
       .update(
@@ -311,11 +328,32 @@ export class Supervisor {
           subject.adapter,
           subject.generation,
           subject.session,
+          ...(explicit
+            ? [subject.model, subject.profile, this.db.run(r.parent!).attempt]
+            : []),
         ]),
       )
       .digest("hex");
   }
 
+  // A user decision takes precedence over an unanswered automatic probe.
+  // Invalidate its claim now, but abort the client only after commit.
+  prioritize(child: Run, key: string) {
+    const s = child.supervision!;
+    if (!s.inspection) return;
+    const probe = this.running.get(child.id);
+    s.inspection = undefined;
+    answered(s, this.clock());
+    this.dirty = true;
+    if (probe)
+      queueMicrotask(() => {
+        if (!this.disposed && this.db.run(child.id).direction?.id === key)
+          probe.abort();
+      });
+  }
+  changed() {
+    this.dirty = true;
+  }
   // Cheap when nothing is due: one comparison with a cached deadline.
   tick(now = this.clock()) {
     if (this.disposed) return;
@@ -323,7 +361,13 @@ export class Supervisor {
       this.next = undefined;
       for (const r of this.db.active()) {
         const s = r.supervision;
-        if (!eligible(r) || s!.inspection || s!.checkAt === undefined) continue;
+        if (
+          !eligible(r) ||
+          r.direction ||
+          s!.inspection ||
+          s!.checkAt === undefined
+        )
+          continue;
         this.next = Math.min(this.next ?? Infinity, s!.checkAt);
       }
       this.dirty = false;
@@ -332,7 +376,7 @@ export class Supervisor {
     this.dirty = true;
     for (const r of this.db.active()) {
       if (this.running.size >= concurrency) break;
-      if (eligible(r) && due(r.supervision!, now)) {
+      if (eligible(r) && !r.direction && due(r.supervision!, now)) {
         if (this.reconcile?.(r) !== false) this.begin(r.id, now);
       }
     }
@@ -342,7 +386,14 @@ export class Supervisor {
     const claimed = this.db.tx(() => {
       const r = this.db.run(child);
       const s = r.supervision;
-      if (!eligible(r) || r.cancel || r.interrupt || !due(s!, now)) return;
+      if (
+        !eligible(r) ||
+        r.direction ||
+        r.cancel ||
+        r.interrupt ||
+        !due(s!, now)
+      )
+        return;
       const parent = this.db.run(r.parent!);
       if (!bound(parent, r)) return;
       claim(s!, id(), now, this.owner);
@@ -589,6 +640,7 @@ export class Supervisor {
 
   dispose() {
     this.disposed = true;
+    this.directions.dispose();
     for (const controller of this.running.values()) controller.abort();
     this.running.clear();
   }

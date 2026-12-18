@@ -64,6 +64,8 @@ export type Exchange = {
     | "interrupted";
   answer?: string;
   respondingTo?: string;
+  // Pin a workspace clarification to the question visible when it opened.
+  waitingFor?: string;
   subject?: string;
   run?: string;
   inputId?: string;
@@ -73,6 +75,19 @@ export type Exchange = {
   candidates?: string[];
   clarify?: "project" | "subject" | "question" | "dependency" | "cancel";
 };
+// The previous architect attempt is closed until the delegated report
+// reaches review. A follow-up must never target the executor's socket.
+export function queueAfterReview(
+  r: Pick<Run, "status" | "child" | "review" | "parent" | "cancel" | "attempt">,
+) {
+  return !!(
+    !r.parent &&
+    !r.cancel &&
+    r.attempt &&
+    r.child &&
+    (r.status === "delegated" || (r.status === "queued" && r.review))
+  );
+}
 export type NativeInput = {
   id: string;
   subject: string;
@@ -81,6 +96,8 @@ export type NativeInput = {
   text: string;
   mode?: "step" | "interrupt" | "queue";
   actor?: "user";
+  // Return only this held turn's result to the originating console.
+  notify?: true;
   at?: number;
   // Released means promoted into a normal run, without claiming native delivery.
   status:
@@ -129,6 +146,7 @@ export type Run = {
   parent?: string;
   child?: string;
   review?: string;
+  reviewPlan?: "reassign" | "take_over";
   reviewStartedAt?: number;
   questionId?: string;
   form?: Form;
@@ -153,12 +171,21 @@ export type Run = {
   checkAfterMs?: number;
   // Daemon-owned inactivity checks for the current child attempt.
   supervision?: Supervision;
+  // One explicit user request beside a live child, scoped to that attempt.
+  direction?: {
+    id: string;
+    attempt: string;
+    binding: string;
+    question?: string;
+    instruction: string;
+  };
   // A user-approved recoverable stop, recorded before the worker is asked.
   interrupt?: {
     at: number;
     attempt: string;
     reason: string;
-    actor: "user";
+    actor: "user" | "architect";
+    plan?: "reassign" | "take_over";
     inspection: string;
   };
   // Evidence about a delegated child that stopped without a report.
@@ -203,6 +230,7 @@ export type Run = {
   usage?: unknown;
   cancel?: boolean;
   question?: string;
+  discussion?: "clarify" | "supplement";
   answer?: string;
   session?: string;
 };
@@ -347,15 +375,23 @@ export class Store {
     const version = Number(
       this.db.prepare("PRAGMA user_version").get()?.user_version,
     );
-    if (version > 8) throw Error("Database created by a newer version");
+    if (version > 10) throw Error("Database created by a newer version");
     return version;
   }
-  // Writers through schema 7 cannot drain held turns or interpret an
-  // interrupted receipt. Exclude them only when the feature is first used.
-  protectDelivery() {
+  // Older writers cannot retire a pending decision or enforce a takeover.
+  protectDirection() {
+    if (!this.db.isTransaction)
+      throw Error("Direction must be recorded atomically");
+    if (this.checkVersion() < 10) this.db.exec("PRAGMA user_version=10");
+  }
+  // Writers through schema 7 cannot drain held turns or interpret an interrupted receipt.
+  protectDelivery(discussion = false) {
     if (!this.db.isTransaction)
       throw Error("Delivery must be recorded atomically");
-    if (this.checkVersion() < 8) this.db.exec("PRAGMA user_version=8");
+    // Earlier writers would deliver a discussion as an ordinary answer.
+    if (discussion && this.checkVersion() < 9)
+      this.db.exec("PRAGMA user_version=9");
+    else if (this.checkVersion() < 8) this.db.exec("PRAGMA user_version=8");
   }
   tx<T>(f: () => T): T {
     const nested = this.db.isTransaction;
@@ -561,7 +597,7 @@ export class Store {
         return item;
       });
   }
-  snapshot() {
+  snapshot(canDirect?: (child: Run) => boolean) {
     const allSubjects = this.all<Subject>("subjects");
     const detached = new Set(
       allSubjects.filter((s) => s.detached).map((s) => s.id),
@@ -628,10 +664,31 @@ export class Store {
           });
       }
     }
+    const notices = this.pendingNotices(true);
+    const discussions = new Set(
+      notices
+        .filter(
+          (i) =>
+            i.kind === "question" &&
+            i.subject !== "main" &&
+            !i.source.startsWith("inspection:") &&
+            !i.source.startsWith("direction:") &&
+            (!i.form || i.form.custom),
+        )
+        .map((i) => i.id),
+    );
     return {
       throughSeq: this.seq(),
       features: { inbox: ["ignore", "restore"], send: ["queue", "interrupt"] },
-      inbox: this.pendingNotices(true).map(({ action, ...item }) => item),
+      inbox: notices.map(({ action, ...item }) => {
+        const target =
+          action?.type === "send"
+            ? action.target
+            : action?.type === "reply"
+              ? action.entry
+              : item.id;
+        return discussions.has(target) ? { ...item, replyOptions: true } : item;
+      }),
       exchanges: this.all<Exchange>("exchanges").map(({ job, ...x }) => {
         if (x.subject && detached.has(x.subject)) {
           delete x.subject;
@@ -650,6 +707,7 @@ export class Store {
           queuedTurns,
           answerReceipt,
           interruptAttempt,
+          direction,
           supervision,
           interrupt,
           interruption,
@@ -657,8 +715,23 @@ export class Store {
           ...fields
         }) => {
           // Coordination handles and continuation proofs stay in the store.
+          const child = fields.child ? childRuns.get(fields.child) : undefined;
           const run = {
             ...fields,
+            directing: direction
+              ? direction.question
+                ? "question"
+                : "deciding"
+              : undefined,
+            directionTarget:
+              fields.status === "delegated" &&
+              !fields.cancel &&
+              child &&
+              child.parent === fields.id &&
+              child.subject === fields.subject &&
+              canDirect?.(child)
+                ? { job: child.id, attempt: child.attempt }
+                : undefined,
             earlierVersion:
               fields.started !== undefined &&
               Number.isSafeInteger(fields.started) &&
@@ -669,6 +742,7 @@ export class Store {
               !recorded.get(fields.id)
                 ? true
                 : undefined,
+            queueAfterReview: queueAfterReview(fields) || undefined,
             canInterrupt:
               interruptAttempt &&
               fields.attempt === interruptAttempt &&
@@ -704,6 +778,7 @@ export class Store {
             },
             interrupt: interrupt && {
               actor: interrupt.actor,
+              plan: interrupt.plan,
               attempt: interrupt.attempt,
               at: interrupt.at,
               reason: interrupt.reason,

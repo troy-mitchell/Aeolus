@@ -22,7 +22,7 @@ import {
   workspace,
   type Config,
 } from "../core/config.ts";
-import { Store, type Subject, type Run } from "../core/db.ts";
+import { queueAfterReview, Store, type Subject, type Run } from "../core/db.ts";
 import {
   Architects,
   type Outcome,
@@ -167,6 +167,18 @@ export class Dispatcher {
     if (!this.db.db.isTransaction)
       return this.db.tx(() => this.action(path, b, notify));
     const [kind, key, action] = path.split("/").slice(2);
+    const discussion =
+      (kind === "runs" || kind === "inbox") &&
+      action === "answer" &&
+      (b.mode === "clarify" || b.mode === "supplement")
+        ? b.mode
+        : undefined;
+    const redirect =
+      kind === "subjects" &&
+      key &&
+      action === "send" &&
+      !notify &&
+      b.mode === "redirect";
     const mode =
       kind === "subjects" &&
       key &&
@@ -181,7 +193,7 @@ export class Dispatcher {
       "architectId" in b ||
       "model" in b ||
       "effort" in b ||
-      ("mode" in b && !mode) ||
+      ("mode" in b && !mode && !discussion && !redirect) ||
       ("cwd" in b && (kind !== "subjects" || key))
     )
       throw Error("Session settings cannot be overridden");
@@ -192,6 +204,16 @@ export class Dispatcher {
       const item = this.db.get<Notice>("inbox", key);
       if (!item.questionId || item.questionId !== b.questionId)
         throw Error("Question changed");
+      if (
+        discussion &&
+        (item.source.startsWith(request("")) ||
+          (item.subject === "main" &&
+            (b.decision !== "approve" ||
+              (item.action?.type !== "send" && item.action?.type !== "reply"))))
+      )
+        throw Error("Discussion unavailable");
+      if (item.source.startsWith("direction:"))
+        return this.supervisor.directions.answer(item, b);
       // An inspection request is answered beside the live job, never by
       // turning the delegated parent into a writable turn.
       if (item.source.startsWith(request("")))
@@ -255,10 +277,12 @@ export class Dispatcher {
           active = this.db.active().find((r) => r.subject === key && !r.parent);
           s = this.db.subject(key);
         }
+        if (redirect) return this.supervisor.directions.start(active, text, b);
         if (
           mode &&
           (!active ||
-            active.status !== "running" ||
+            (active.status !== "running" &&
+              !(mode === "queue" && queueAfterReview(active))) ||
             !active.attempt ||
             active.cancel ||
             active.id !== b.expectedRun ||
@@ -303,6 +327,17 @@ export class Dispatcher {
       r.questionId === b.questionId
     ) {
       r.status = "queued";
+      if (
+        discussion &&
+        (!r.question ||
+          r.parent ||
+          !text ||
+          b.decision !== undefined ||
+          (r.form && !r.form.custom))
+      )
+        throw Error("Discussion unavailable");
+      if (discussion) this.db.protectDelivery(true);
+      r.discussion = discussion;
       r.answer = answerText(r.form, b);
       r.answerId = id();
       r.answerAt = Date.now();
@@ -370,6 +405,7 @@ export class Dispatcher {
     if (r.parent) this.recovery.collect(this.db, r);
   }
   rejectAnswer(r: Run, reason: string) {
+    r.discussion = undefined;
     this.db.answerEntry(r, "Not delivered");
     this.sessions.finish(
       this.db,
@@ -758,6 +794,8 @@ export class Dispatcher {
     if (current.cancel) r.cancel = true;
     if (current.notify) r.notify = true;
     r.queuedTurns = current.queuedTurns;
+    r.direction = current.direction;
+    r.interrupt = current.interrupt;
     const path = base(r),
       a = this.db.get<Attempt>("attempts", r.attempt!);
     if (
@@ -1056,12 +1094,14 @@ export class Dispatcher {
           this.db.put("subjects", s);
           if (r.answer && receipt !== "rejected") {
             this.db.answerEntry(r, "You", a.id);
-            r.form = undefined;
-            r.question = r.questionId = undefined;
+            if (!r.discussion) {
+              r.form = undefined;
+              r.question = r.questionId = undefined;
+            }
           }
           // The report is durable evidence. A later receiver may already
           // know it, so let its cursor decide whether it needs the result.
-          if (confirmed && r.child) r.review = undefined;
+          if (confirmed && r.child && !r.reviewPlan) r.review = undefined;
           record(this.db, r, {
             source: a.id + ":quota",
             kind: "interruption",
@@ -1096,9 +1136,16 @@ export class Dispatcher {
               : "Verify answer delivery",
           a.id,
         );
+      const pending =
+        r.discussion && r.question
+          ? { question: r.question, form: r.form }
+          : undefined;
+      r.discussion = undefined;
       r.form = undefined;
       r.question = r.questionId = undefined;
       r.continuation = undefined;
+      const takeOver = r.reviewPlan === "take_over";
+      r.reviewPlan = undefined;
       r.review = undefined;
       if (out.unconfirmed || unresolved) {
         r.issue ??= "delivery_unknown";
@@ -1142,6 +1189,35 @@ export class Dispatcher {
             generation: s.generation,
           });
         return this.end(r, "failed", out.error);
+      }
+      if (pending && !r.cancel) {
+        r.question = pending.question;
+        r.form = pending.form;
+        r.questionId = id();
+        const explanation = out.delegate
+          ? "Delegation withheld during discussion."
+          : out.question || out.result;
+        return this.sessions.finish(
+          this.db,
+          r,
+          "waiting",
+          explanation + "\n\nDecision still pending\n" + r.question,
+          out.commandIds,
+        );
+      }
+      if (takeOver && out.delegate && !r.parent) {
+        r.questionId = id();
+        r.question =
+          "The architect requested delegation after taking over. Allow a new assignment or revise the request?";
+        return this.sessions.finish(
+          this.db,
+          r,
+          "waiting",
+          r.question,
+          undefined,
+          undefined,
+          "daemon",
+        );
       }
       if (!r.parent && out.delegate) {
         if (!this.collaboration)

@@ -56,7 +56,17 @@ native client and evidence of consumption. Never replay an uncertain write.
 | Ctrl+X | Interrupting… | Interrupt the step, then deliver one correction |
 | Ctrl+E | Waiting for this turn to finish | Hold for the next turn, in submission order |
 
-Reserve both control keys for sending. Require a running subject, a
+When the parent advertises `queueAfterReview` during delegation or
+queued review, bind Enter and Ctrl+E to the parent's queue. The console
+and ordinary subject sends use the same queue. Preserve console notification
+per message through promotion. Neither the executor nor the review receives
+held text. During delegated execution Ctrl+X can instead request an
+[immediate decision](15-execution-supervision.md#user-directed-decisions).
+Use `mode: redirect` with `expectedRun`, `expectedAttempt`, `expectedJob`
+and `expectedJobAttempt`. Require a live matching child. Never convert a
+failed redirect to a queue submission or native interrupt.
+
+Reserve both control keys for sending. Require an eligible subject, a
 nonblank INSERT draft, no selection and support for the requested mode.
 Explain missing native interrupt support. Ignore ineligible keys without
 changing the editor or dismissing a panel. An interrupt records the actor and time. It neither
@@ -70,6 +80,13 @@ thread and turn. Check both the response and the interrupted terminal event
 before starting the correction. A successful steering response alone does
 not prove that Codex read the input before the interruption.
 
+Antigravity sends one ACP `session/cancel` notification for a single
+outstanding prompt without steers. Wait for that prompt's matching
+`cancelled` result before sending the correction on the same session.
+Discard partial answer text and retain reported usage. A normal finish
+wins the race. A timeout rejects the correction even if cancellation
+arrives later.
+
 An adapter refuses overlapping controls. Codex also refuses an interrupt
 while awaiting evidence of consumption for an earlier steer. Time out
 a missing control acknowledgement after 15 seconds and leave an unsent
@@ -79,12 +96,13 @@ matching response. The worker never resends a native write.
 A held turn survives a terminal close and daemon restart. Release one at a
 time when the previous turn finishes, including any delegated work and
 questions. Cancelling the run visibly rejects outstanding held turns.
-Show answers immediately as `You · queued`. On receipt update the same
+Show `You · queued` only until execution starts. While running, show work and pending receipt separately. On receipt update the same
 message. Retain the text and show delivery failures.
 
 ## Questions and history
 
-A console dispatch to a project waiting for an answer explains the wait,
+Offer a [reply preview](03-mainstage.md) for an eligible waiting question.
+Otherwise a console dispatch to a waiting project explains the wait,
 quotes up to 160 characters of the redacted question and offers `Space n` and
 `answer <questionId> <text>`. Leave the question open and create no input.
 Preserve any ignored reminder. Reconcile a completed worker before this
@@ -104,3 +122,12 @@ timestamp. An equal or missing start time gets no label.
 For a labeled run with `issue: "timeout"` and no recorded explicit hard
 limit, explain that the 15-minute limit no longer applies. Never infer
 the cause from a message, elapsed time or current settings.
+
+## Sequential decisions
+
+Request one independent decision per question, with the decision first
+and concise context. For a known checklist retain the source item ID
+and show review progress. Treat these as authoring instructions. The
+terminal displays the actual text and never fabricates a total from
+message counts. Follow-ups and additional context preserve existing
+constraints unless the user explicitly changes them.

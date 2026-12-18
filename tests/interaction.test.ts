@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { router } from "./router-fixture.ts";
 import { setup, calls } from "./fixture.ts";
 import { answerText, parseQuestion } from "../src/contracts/question.ts";
 import { decode, rules } from "../src/modules/architects/protocol.ts";
@@ -59,6 +60,8 @@ test("question options are bounded, unambiguous and backward compatible", () => 
   assert.throws(() => answerText(multi, { choices: [1, 1] }));
   assert.throws(() => answerText(multi, { text: "One\nOne" }));
   assert.match(rules(), /multiple/);
+  assert.match(rules(), /Review i\/n.*source ID/);
+  assert.match(rules(), /do not grant consent/);
   const legacy = rules().split("\nFor a choice")[0];
   assert.equal(
     codex.sessionKey!(),
@@ -102,4 +105,79 @@ test("two clients race a choice after restart and only the original question con
     api("inbox/" + done.inbox[0].id + "/answer", { text: "stale" }),
     /changed/,
   );
+});
+
+test("console clarification and project supplement return to one decision through restarts", async (t) => {
+  const service = await router();
+  t.after(() => service.close());
+  const f = await setup({
+    models: service.models,
+    architect: { adapter: "claude" },
+  });
+  t.after(f.close);
+  await f.api("mainstage/send", { text: "Offer a decision in " + f.cwd });
+  const first = await f.until((v) => v.runs[0]?.status === "waiting");
+  const original = first.runs[0];
+  await f.api("mainstage/send", { text: "Continue" });
+  const preview = await f.until((v) =>
+    v.inbox.some((i: any) => i.kind === "confirmation"),
+  );
+  const item = preview.inbox.find((i: any) => i.kind === "confirmation");
+  assert(item.replyOptions);
+  await f.restart();
+  const path = "inbox/" + item.id + "/answer";
+  const request = {
+    requestId: crypto.randomUUID(),
+    questionId: item.questionId,
+    decision: "approve",
+    mode: "clarify",
+  };
+  await f.api(path, request);
+  await f.api(path, request);
+  const next = await f.until(
+    (v) =>
+      v.runs[0].status === "waiting" &&
+      v.runs[0].questionId !== original.questionId,
+  );
+  assert(
+    next.entries.some(
+      (e: any) =>
+        e.subject === "main" && e.text.includes("Decision still pending"),
+    ),
+  );
+  const notice = next.inbox.find((i: any) => i.kind === "question");
+  await f.api("inbox/" + notice.id + "/answer", {
+    questionId: notice.questionId,
+    mode: "supplement",
+    text: "Extra context",
+  });
+  const ready = await f.until(
+    (v) =>
+      v.runs[0].status === "waiting" &&
+      v.runs[0].questionId !== notice.questionId,
+  );
+  assert.deepEqual(ready.runs[0].form, original.form);
+  await f.restart();
+  const answer = "runs/" + original.id + "/answer";
+  await assert.rejects(
+    f.api(answer, { questionId: notice.questionId, choices: [0] }),
+  );
+  await f.api(answer, { questionId: ready.runs[0].questionId, choices: [1] });
+  const done = await f.until((v) => v.runs[0].status === "completed");
+  assert.equal(done.runs.length, 1);
+  assert.equal(
+    done.entries.filter((e: any) => e.role === "You" && e.text === "No").length,
+    1,
+  );
+  assert(
+    done.entries.some(
+      (e: any) => e.subject === "main" && e.text.endsWith("No"),
+    ),
+  );
+  const sent = calls(f.cwd);
+  assert.equal(sent.length, 4);
+  assert(sent[1].input.endsWith("Continue"));
+  assert(sent[2].input.endsWith("Extra context"));
+  assert(sent[3].input.endsWith("No"));
+  assert.equal(new Set(sent.map((e) => e.session_id)).size, 1);
 });

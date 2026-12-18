@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { home, id } from "../core/config.ts";
-import type { Store, Run, NativeInput } from "../core/db.ts";
+import {
+  queueAfterReview,
+  type Store,
+  type Run,
+  type NativeInput,
+} from "../core/db.ts";
 
 export function base(r: Run) {
   if (!r.attempt || !/^[\w-]+$/.test(r.attempt))
@@ -147,8 +152,10 @@ export function append(
 ) {
   const capabilities = catalog.get(db.subject(r.subject).adapter).capabilities;
   const running = r.status === "running" && r.attempt && !r.cancel && !r.parent;
+  const deferred = queueAfterReview(r);
   if (mode !== "step") {
-    if (!running || notify) throw Error("Send mode requires a running project");
+    if ((!running && !(mode === "queue" && deferred)) || notify)
+      throw Error("Send mode requires a running project");
     if (
       mode === "interrupt" &&
       (r.interruptAttempt !== r.attempt ||
@@ -156,8 +163,9 @@ export function append(
         !capabilities.liveAppend)
     )
       throw Error("This client cannot interrupt the current step");
-    db.protectDelivery();
   }
+  if (deferred) mode = "queue";
+  if (mode !== "step") db.protectDelivery();
   const input: NativeInput = {
     id: id(),
     subject: r.subject,
@@ -165,6 +173,7 @@ export function append(
     text,
     mode,
     actor: "user",
+    ...(notify && mode === "queue" ? { notify: true as const } : {}),
     at: Date.now(),
     attempt: mode === "queue" ? undefined : r.attempt,
     status: mode === "queue" ? "held" : "sending",
@@ -228,10 +237,15 @@ export function settleQueue(db: Store, r: Run) {
         input.id,
       );
     } else {
-      const next = db.enqueue(db.managed(r.subject), input.text, false, {
-        messageId: input.id,
-        rest: rest.length ? rest : undefined,
-      });
+      const next = db.enqueue(
+        db.managed(r.subject),
+        input.text,
+        input.notify === true,
+        {
+          messageId: input.id,
+          rest: rest.length ? rest : undefined,
+        },
+      );
       input.status = "released";
       input.run = next.runId;
     }

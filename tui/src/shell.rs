@@ -48,7 +48,7 @@ pub struct Draft {
     pub(crate) seek: std::cell::RefCell<Option<String>>,
     pub text: TextArea<'static>,
     // Pin the recipient while typing, even when another client answers a question.
-    recipient: Option<(String, Value)>,
+    pub(crate) recipient: Option<(String, Value)>,
     pub(crate) save_error: Option<String>,
     saved: Option<Vec<u8>>,
     retry: Option<(String, Value)>,
@@ -379,6 +379,7 @@ impl App {
                 i["subject"] == id
                     && i["kind"] == "question"
                     && i["questionId"] == body["questionId"]
+                    && (!body["mode"].is_string() || i["replyOptions"] == true)
                     && *path == format!("inbox/{}/answer", i["id"].as_str().unwrap_or_default())
             })
         {
@@ -395,6 +396,14 @@ impl App {
             (format!("subjects/{id}/send"), json!({}))
         }
     }
+    // The activity view can focus a child waiting for quota. Only the parent owns the queue.
+    fn send_target(&self) -> Option<&Value> {
+        let id = self.current();
+        items(&self.data["runs"])
+            .iter()
+            .find(|r| r["subject"] == id && r["parent"].is_null() && r["queueAfterReview"] == true)
+            .or_else(|| self.active(id))
+    }
     pub(crate) fn running_draft(&self) -> Option<&Value> {
         let id = self.current();
         if id == "main"
@@ -406,8 +415,10 @@ impl App {
         {
             return None;
         }
-        self.active(id).filter(|r| {
-            r["status"] == "running"
+        self.send_target().filter(|r| {
+            (r["status"] == "running"
+                || r["queueAfterReview"] == true
+                    && matches!(r["status"].as_str(), Some("delegated" | "queued")))
                 && r["parent"].is_null()
                 && r["cancel"] != true
                 && r["id"].is_string()
@@ -416,7 +427,11 @@ impl App {
     }
     pub(crate) fn supports_send(&self, mode: SendMode) -> bool {
         self.running_draft().is_some_and(|r| {
-            (mode != SendMode::Interrupt || r["canInterrupt"] == true)
+            (mode != SendMode::Interrupt
+                || ((r["status"] == "running" && r["canInterrupt"] == true)
+                    || (r["status"] == "delegated"
+                        && r["directionTarget"]["job"].is_string()
+                        && r["directionTarget"]["attempt"].is_string())))
                 && items(&self.data["features"]["send"])
                     .iter()
                     .any(|v| *v == mode.name())
@@ -442,7 +457,7 @@ impl App {
             return Err("Needs review. Draft kept. Press Esc then Space r.".into());
         }
         if let Some(r) = self
-            .active(self.current())
+            .send_target()
             .filter(|r| r["status"] == "waiting_quota")
         {
             return Err(format!(
@@ -459,6 +474,18 @@ impl App {
         {
             return Err("Pending question changed. Clear the draft and try again.".into());
         }
+        // Pin Enter to the same parent attempt as an explicit queue request.
+        // A concurrent handback must never silently turn it into a live steer.
+        let mode = if mode.is_none()
+            && recipient.0.starts_with("subjects/")
+            && self
+                .send_target()
+                .is_some_and(|r| r["status"] == "delegated" || r["queueAfterReview"] == true)
+        {
+            Some(SendMode::Queue)
+        } else {
+            mode
+        };
         if let Some(mode) = mode {
             let Some(run) = self
                 .running_draft()
@@ -467,6 +494,11 @@ impl App {
                 return Err("Send mode unavailable. Draft kept.".into());
             };
             recipient.1 = json!({"mode":mode.name(),"expectedRun":run["id"],"expectedAttempt":run["attempt"]});
+            if mode == SendMode::Interrupt && run["status"] == "delegated" {
+                recipient.1["mode"] = json!("redirect");
+                recipient.1["expectedJob"] = run["directionTarget"]["job"].clone();
+                recipient.1["expectedJobAttempt"] = run["directionTarget"]["attempt"].clone();
+            }
         }
         let (path, mut body) = recipient.clone();
         let draft = self.draft_mut();
@@ -518,6 +550,9 @@ impl App {
         self.focus(Focus::Input);
         cleanup.map_err(|e| format!("Accepted, check draft · {e}"))?;
         self.info = match out["delivery"].as_str() {
+            _ if out["itemId"].is_string() && mode == Some(SendMode::Interrupt) => {
+                "Architect deciding · executor still running"
+            }
             Some("sending") => "",
             Some("held") => "Waiting for this turn to finish",
             _ => "Accepted",
@@ -532,7 +567,14 @@ impl App {
         let draft = self.draft_mut();
         action(&mut draft.text);
         if draft.text.lines().iter().all(String::is_empty) {
-            draft.recipient = None;
+            // Replacing all text must not silently turn a clarification into consent.
+            if !draft
+                .recipient
+                .as_ref()
+                .is_some_and(|(path, body)| path.starts_with("inbox/") && body["mode"].is_string())
+            {
+                draft.recipient = None;
+            }
             draft.retry = None;
         } else {
             draft.recipient.get_or_insert(target);
@@ -785,7 +827,7 @@ impl App {
             return false;
         }
         if self.prompt.is_some() {
-            if matches!(k.code, Char('Y' | 'N'))
+            if matches!(k.code, Char('Y' | 'N' | '?' | '+') | Enter | Char(' '))
                 && (k.kind != KeyEventKind::Press || !(k.modifiers - M::SHIFT).is_empty())
             {
                 return false;

@@ -184,11 +184,35 @@ export class MainStage {
         withdraw(this.db, item.source);
         return this.accept("Adopt selected session", undefined, item.action);
       }
+      if (item.action.type === "reply") {
+        const { entry, questionId, text } = item.action;
+        const target = this.db.get<Notice>("inbox", entry);
+        if (
+          target.kind !== "question" ||
+          target.questionId !== questionId ||
+          target.subject === "main"
+        )
+          throw Error("Question changed");
+        this.db.managed(target.subject);
+        const receipt = this.action("/v1/inbox/" + entry + "/answer", {
+          questionId,
+          ...(body.mode ? { mode: body.mode } : {}),
+          text,
+        });
+        this.db.entry(
+          "main",
+          "Console",
+          "Reply submitted to " + this.db.subject(target.subject).title + ".",
+          item.source,
+        );
+        return receipt;
+      }
       const target = this.db.get<Notice>("inbox", item.action.target);
       const exchange = this.db.get<Exchange>("exchanges", item.source);
       return this.action("/v1/inbox/" + target.id + "/answer", {
         questionId: target.questionId,
         text: exchange.text,
+        ...(body.mode ? { mode: body.mode } : {}),
       });
     }
     if (body.decision !== undefined) throw Error("Enter a reply");
@@ -445,6 +469,18 @@ export class MainStage {
                   questionId: plan.questionId,
                 }
               : {};
+        if (
+          plan.waitingFor &&
+          !db
+            .pendingNotices()
+            .some(
+              (n) =>
+                n.subject === plan.subject &&
+                n.questionId === plan.waitingFor &&
+                n.kind === "question",
+            )
+        )
+          throw Error("Question changed. Original message not sent.");
         // Claim the whole source chain and the action receipt atomically.
         // A duplicate clarification must never create a second subject.
         const result: Result = db.once(
@@ -488,6 +524,43 @@ export class MainStage {
             r.status !== "waiting"
           )
             throw Error("Question changed");
+          const prompt = db
+            .pendingNotices()
+            .find(
+              (n) =>
+                n.source === r.id &&
+                n.questionId === r.questionId &&
+                n.kind === "question",
+            );
+          if (
+            prompt &&
+            r.questionId &&
+            plan.waitingFor === r.questionId &&
+            r.question &&
+            (!r.form || r.form.custom)
+          ) {
+            // Only the original user messages belong here. Local choices,
+            // model references and synthesized compiler context are excluded.
+            const text = compile(db, plan.sources!);
+            return this.save(x, {
+              kind: "confirm",
+              subject: r.subject,
+              run: r.id,
+              action: {
+                type: "reply",
+                entry: prompt.id,
+                questionId: r.questionId,
+                text,
+              },
+              answer:
+                "Send your message to " +
+                db.subject(r.subject).title +
+                "? Open Space n to review.\n\n" +
+                r.question +
+                "\n\nYour reply\n" +
+                text,
+            });
+          }
           const question = excerpt(r.question ?? "", 160)
             .replace(/[\s\p{Cc}\p{Cf}]+/gu, " ")
             .replaceAll("`", "'")
@@ -498,7 +571,7 @@ export class MainStage {
             subject: r.subject,
             run: r.id,
             answer:
-              "This project is waiting for your answer." +
+              "This project is waiting for your answer. Message not sent." +
               (question ? "\n\n`" + question + "`" : "") +
               "\n\nOpen Space n (g for ignored reminders) or type `" +
               command +
@@ -513,13 +586,15 @@ export class MainStage {
             ? "Cancellation requested. Waiting for confirmation."
             : result.delivery === "rejected"
               ? "Not delivered. Check the subject status."
-              : result.delivery === "sending"
-                ? "Sending. Waiting for a native receipt."
-                : plan.kind === "answer"
-                  ? "Answer accepted."
-                  : "Dispatched · " +
-                    db.subject(plan.subject!).title +
-                    " · Press Enter to view";
+              : result.delivery === "held"
+                ? "Queued for the next turn after delegated work and review."
+                : result.delivery === "sending"
+                  ? "Sending. Waiting for a native receipt."
+                  : plan.kind === "answer"
+                    ? "Answer accepted."
+                    : "Dispatched · " +
+                      db.subject(plan.subject!).title +
+                      " · Press Enter to view";
         if (plan.attachment)
           plan.answer += "\n\nRequest · " + excerpt(body.text!, 160);
       }
@@ -535,6 +610,7 @@ export class MainStage {
       subject,
       run,
       clarify,
+      waitingFor,
       sources,
       prior,
       candidates,
@@ -582,6 +658,7 @@ export class MainStage {
       subject: subject ?? x.subject,
       run,
       clarify,
+      waitingFor,
       candidates,
       sources,
       prior,

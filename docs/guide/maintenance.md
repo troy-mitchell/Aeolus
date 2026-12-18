@@ -63,6 +63,11 @@ keep their enabled clients. Older daemons cannot launch `agy` and older
 terminals may show only its top-level state. Keep a matching configuration
 and backup before switching versions. Finish or cancel active work first.
 
+Reply previews and workspace question IDs use optional schema 7 fields.
+Resolve or decline pending previews before downgrading. Older daemons
+cannot approve the new preview or check the additional workspace binding.
+Reopen the original question after upgrading if it has changed.
+
 Architect activity and client labels add optional fields to runs, attempts
 and replies in schema 7. Earlier readers can omit the extra detail. A
 schema 7 writer can retain these fields across unrelated edits but cannot
@@ -91,7 +96,7 @@ Removing the setting changes future bindings only.
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the
-format used by those releases. The development daemon enables schema 8
+format used by those releases. The development daemon enables schemas 8 and 9
 on demand.
 
 | Release | SQLite schema | What changed |
@@ -99,14 +104,31 @@ on demand.
 | v0.1.0 through v0.1.2 | 2 | Shared format for conversations, runs and native bindings |
 | v0.1.3 | 4 | Subject work history and architect quota records |
 | v0.1.4 | 7 | Inbox items, local cleanup journal and executor state |
-| Development version | 7 or 8 | The first accepted interrupt or held turn requires 8 |
+| Development version | 7, 8 or 9 | Interrupts and held turns require 8. Clarifications and supplements require 9. |
 
-Opening schema 7 and sending ordinary messages or answers keeps version
-7. The first accepted [Ctrl+X or Ctrl+E](terminal.md#send-during-a-project-turn)
-request commits version 8 with the input and receipt. Earlier daemons
+Opening schema 7 and sending ordinary messages outside delegation or
+answering questions keeps version 7. The first accepted native [Ctrl+X or Ctrl+E](terminal.md#send-during-a-project-turn)
+request commits version 8 with the input and receipt. This also applies
+to messages automatically held during delegation, including console sends.
+Schema 8 daemons predating automatic queueing still deliver held turns.
+They can omit the console copy of the result. Check the project transcript.
+Daemons through schema 7
 cannot coordinate the ordered queue or interpret an interrupted command.
 They refuse both reading and writing after this change, even when the
 queue has drained. Keep the backup from before first use for a downgrade.
+
+The first accepted [clarification or supplement](terminal.md#answer-a-question)
+commits version 9 with the reply. Daemons through schema 8 could send it
+as a decision and lose the original question. Both reading and writing
+therefore require a schema 9 daemon after first use. Opening the dialog,
+declining and submitting an invalid answer leave the version unchanged.
+Restore a backup for downgrade. Never lower the database marker.
+
+The first accepted Ctrl+X during delegation commits schema 10 with the
+user request. Earlier daemons cannot retire a pending decision or enforce
+the resulting takeover. They refuse the database even after the job ends.
+Back up before use. Opening a project and rejecting a stale request leave
+the marker unchanged.
 
 On a disposable schema 7 database, an earlier writer preserved a pending
 answer during an unrelated edit. After enabling schema 8 the same writer

@@ -2136,6 +2136,7 @@ fn choice_dialog_uses_stable_indices_and_reuses_only_an_identical_retry() {
     screen(&a, 60);
     press(&mut a, Enter);
     keys(&mut a, "ji");
+    screen(&a, 64);
     assert!(!a.inserting());
     assert_eq!(
         a.prompt.as_mut().unwrap().request(Enter).unwrap().1["choices"],
@@ -3778,10 +3779,10 @@ fn send_receipts_and_queued_answers_change_in_place_at_two_widths() {
     for w in [40, 132] {
         a.data["entries"] = json!([{"id":"answer","inputId":"answer","role":"You","subject":"s","run":"current","text":"answer text","pendingAnswer":true}]);
         let waiting = screen(&a, w);
-        assert!(waiting.contains("You·queued"));
+        assert!(waiting.contains("You·working·receiptpending"));
         assert_eq!(waiting.matches("answertext").count(), 1);
         a.data["entries"][0]["pendingAnswer"] = Value::Null;
-        assert!(!screen(&a, w).contains("You·queued"));
+        assert!(!screen(&a, w).contains("receiptpending"));
         a.data["entries"][0]["role"] = json!("Not delivered");
         let refused = screen(&a, w);
         assert!(refused.contains("Notdelivered"));
@@ -4026,4 +4027,211 @@ fn activity_history_wraps_both_notes_inside_the_panel() {
             );
         }
     }
+}
+
+#[test]
+fn answered_project_question_follows_its_mirror_without_duplicate_or_hidden_replies() {
+    let mut a = app(
+        json!({"subjects":[{"id":"s","title":"Library"},{"id":"t","title":"Other"}],
+        "runs":[{"id":"r","subject":"s","status":"queued"}],
+        "entries":[
+        {"id":"q","role":"Architect","subject":"s","run":"r","text":"Trace?"},
+        {"id":"q","role":"Library","subject":"main","run":"r","text":"Trace?"},
+        {"id":"a","role":"You","subject":"s","run":"r","answerTo":"q","text":"Clarify first","pendingAnswer":true},
+        {"id":"b","role":"You","subject":"t","run":"r","answerTo":"q","text":"Foreign"},
+        {"id":"c","role":"You","subject":"s","run":"r","answerTo":"other","text":"Hidden"}
+        ]}),
+    );
+    // Snapshot order puts the project answer before the console question.
+    a.data["entries"].as_array_mut().unwrap().swap(1, 2);
+    let frame = screen(&a, 100);
+    assert!(frame.find("Trace?").unwrap() < frame.find("Clarifyfirst").unwrap());
+    a.data["entries"].as_array_mut().unwrap().swap(1, 2);
+    for (status, label) in [
+        ("queued", "queued"),
+        ("running", "working·receiptpending"),
+        ("waiting_quota", "waitingforquota"),
+        ("uncertain", "receiptpending"),
+    ] {
+        a.data["runs"][0]["status"] = json!(status);
+        let frame = screen(&a, 100);
+        assert!(frame.contains(&format!("You·{label}→Library")), "{frame}");
+        assert_eq!(frame.matches("Clarifyfirst").count(), 1);
+        assert!(!frame.contains("Foreign") && !frame.contains("Hidden"));
+    }
+    a.online = false;
+    assert!(screen(&a, 100).contains("offline·receiptpending"));
+    a.online = true;
+    a.data["entries"][2]["pendingAnswer"] = Value::Null;
+    let done = screen(&a, 100);
+    assert!(done.contains("You→Library") && !done.contains("pending"));
+    a.data["entries"][2]["role"] = json!("Not delivered");
+    assert!(screen(&a, 100).contains("Notdelivered→Library"));
+    a.data["entries"][1]["subject"] = json!("s");
+    assert!(!screen(&a, 100).contains("Clarifyfirst"));
+}
+
+#[test]
+fn single_choice_requires_intent_and_page_review_before_submission() {
+    let mut a = prompt_app(json!({"choices":["Accept","Defer"]}));
+    a.data["entries"][0]["text"] = json!("Long context\n".repeat(68) + "Final decision");
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    let initial = screen(&a, 58);
+    assert!(!initial.contains(">Accept"));
+    press(&mut a, Enter);
+    assert!(screen(&a, 58).contains("fullprompt"));
+    press(&mut a, PageDown);
+    assert!(a.prompt.as_ref().unwrap().scroll > 1);
+    for _ in 0..6 {
+        press(&mut a, PageDown);
+    }
+    assert!(screen(&a, 58).contains("Finaldecision"));
+    press(&mut a, Enter);
+    assert!(screen(&a, 58).contains("Choosewith"));
+    ctrl(&mut a, ' ');
+    assert!(!a.prompt.as_ref().unwrap().chosen);
+    press(&mut a, Char(' '));
+    assert!(screen(&a, 58).contains(">Accept"));
+    press(&mut a, PageUp);
+    screen(&a, 58);
+    assert!(a.prompt.as_mut().unwrap().request(Enter).is_none());
+    for _ in 0..6 {
+        press(&mut a, PageDown);
+    }
+    screen(&a, 58);
+    assert_eq!(
+        a.prompt.as_mut().unwrap().request(Enter).unwrap().1["choices"],
+        json!([0])
+    );
+}
+
+#[test]
+fn discussion_pins_the_project_question_and_intent() {
+    for (key, mode, label) in [
+        ('?', "clarify", "Clarify"),
+        ('+', "supplement", "Supplement"),
+    ] {
+        let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Test"}],
+        "runs":[{"id":"p","subject":"s","status":"waiting","questionId":"q"}],
+        "entries":[{"subject":"s","run":"p","role":"Architect","text":"Proceed?","id":"ask"}],
+        "inbox":[{"id":"ask","subject":"s","kind":"question","questionId":"q","source":"p","replyOptions":true}]
+        }));
+        keys(&mut a, " n");
+        press(&mut a, Enter);
+        assert!(screen(&a, 70).contains("?clarify"));
+        press(&mut a, Char(key));
+        assert!(a.inserting());
+        a.paste("x");
+        press(&mut a, Backspace);
+        a.paste("more");
+        assert!(screen(&a, 70).contains(label));
+        let (path, body) = a.request().unwrap();
+        assert_eq!(path, "inbox/ask/answer");
+        assert_eq!(body["mode"], mode);
+        assert_eq!(body["text"], "more");
+        a.data["inbox"][0]["questionId"] = json!("other");
+        assert!(a.request().is_err());
+    }
+}
+#[test]
+fn discussion_in_a_console_confirmation_requires_explicit_send() {
+    let mut a = prompt_app(Value::Null);
+    a.data["inbox"][0]["kind"] = json!("confirmation");
+    a.data["inbox"][0]["replyOptions"] = json!(true);
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    press(&mut a, Char('?'));
+    assert!(screen(&a, 72).contains("decisionstaysopen"));
+    let p = a.prompt.as_mut().unwrap();
+    assert!(p.request(Enter).is_none());
+    let first = p.request(Char('Y')).unwrap().1;
+    assert_eq!(first["mode"], "clarify");
+    assert!(p.request(Char('N')).unwrap().1["mode"].is_null());
+    press(&mut a, Char('+'));
+    let next = a.prompt.as_mut().unwrap().request(Char('Y')).unwrap().1;
+    assert_eq!(next["mode"], "supplement");
+    assert_ne!(first["requestId"], next["requestId"]);
+    press(&mut a, Char('+'));
+    assert!(a.prompt.as_mut().unwrap().request(Char('Y')).unwrap().1["mode"].is_null());
+}
+
+#[test]
+fn delegated_send_requires_the_parent_and_keeps_one_request_across_keys() {
+    use crate::shell::SendMode::*;
+    let mut a = running_project();
+    a.data["runs"][0]["status"] = json!("delegated");
+    a.paste("later");
+    assert!(a.request().is_err());
+    a.data["runs"][0]["queueAfterReview"] = json!(true);
+    assert!(a.supports_send(Queue));
+    assert!(!a.supports_send(Interrupt));
+    assert!(screen(&a, 110).contains("queueafterreview"));
+    assert!(a.request_mode(Some(Interrupt)).is_err());
+    a.data["runs"].as_array_mut().unwrap().push(json!({"id":"child","subject":"s","status":"waiting_quota","parent":"current","attempt":"executor"}));
+    let first = a.request().unwrap();
+    assert_eq!(first.1["expectedRun"], "current");
+    a.data["runs"].as_array_mut().unwrap().pop();
+    assert_eq!(first.1["expectedAttempt"], "worker");
+    assert_eq!(first.1["mode"], "queue");
+    assert_eq!(first, a.request_mode(Some(Queue)).unwrap());
+    a.data["runs"][0]["status"] = json!("queued");
+    assert_eq!(first, a.request().unwrap());
+    a.data["runs"][0]["status"] = json!("running");
+    a.data["runs"][0]["queueAfterReview"] = Value::Null;
+    a.data["runs"][0]["attempt"] = json!("review");
+    assert!(a.request().is_err());
+    assert!(a.request_mode(Some(Queue)).is_err());
+    assert_eq!(a.editor().lines(), &["later"]);
+}
+
+#[test]
+fn model_wait_distinguishes_timeout_retry_recovery_and_old_snapshots() {
+    use crate::transcript::{current_step, retry_line};
+    let mut r = json!({"status":"running","parent":"p","activity":{"requestStartedAt":1000}});
+    assert_eq!(current_step(&r, 301000).unwrap(), "Waiting for model · 5m");
+    assert_eq!(
+        current_step(&r, 302000).unwrap(),
+        "Waiting for model · 5m 1s"
+    );
+    r["activity"] = json!({"requestTimedOut":true});
+    assert!(current_step(&r, 302000).is_none());
+    assert_eq!(retry_line(&r).unwrap().0, "Request timed out");
+    r["activity"] = json!({"requestTimedOut":true,"retry":"retrying","requestStartedAt":302000});
+    assert_eq!(retry_line(&r).unwrap().0, "Request timed out · Retrying");
+    assert_eq!(current_step(&r, 303000).unwrap(), "Waiting for model · 1s");
+    r["status"] = json!("failed");
+    assert!(current_step(&r, 304000).is_none());
+    assert_eq!(retry_line(&r).unwrap().0, "Request timed out");
+    r["activity"] = json!({"requestTimedOut":true,"retry":"recovered"});
+    assert!(retry_line(&r).unwrap().0.contains("Recovered"));
+    r["activity"] = json!({"retry":"recovered"});
+    assert_eq!(
+        retry_line(&r).unwrap().0,
+        "Earlier request failed · Recovered"
+    );
+}
+
+#[test]
+fn delegated_interrupt_pins_the_child_and_never_retargets_a_retry() {
+    use crate::shell::SendMode::*;
+    let mut a = running_project();
+    a.data["runs"][0]["status"] = json!("delegated");
+    a.data["runs"][0]["queueAfterReview"] = json!(true);
+    a.data["runs"][0]["directionTarget"] = json!({"job":"child","attempt":"one"});
+    a.paste("new goal");
+    assert!(a.supports_send(Interrupt));
+    assert!(screen(&a, 120).contains("maystopjob"));
+    let request = a.request_mode(Some(Interrupt)).unwrap();
+    assert_eq!(request.1["mode"], "redirect");
+    assert_eq!(request.1["expectedJob"], "child");
+    assert_eq!(request.1["expectedJobAttempt"], "one");
+    assert_eq!(a.request_mode(Some(Interrupt)).unwrap(), request);
+    a.data["runs"][0]["directionTarget"]["attempt"] = json!("two");
+    assert!(a.request_mode(Some(Interrupt)).is_err());
+    assert!(a.request().is_err());
+    a.data["runs"][0]["directionTarget"] = Value::Null;
+    assert!(!a.supports_send(Interrupt));
+    assert_eq!(a.editor().lines(), &["new goal"]);
 }

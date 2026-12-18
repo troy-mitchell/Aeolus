@@ -25,6 +25,7 @@ export const agy: ArchitectAdapter = {
   capabilities: {
     resume: true,
     liveAppend: true,
+    interrupt: true,
     efforts: ["none", "low", "medium", "high", "xhigh", "max"],
   },
   instructions,
@@ -45,13 +46,32 @@ export const agy: ArchitectAdapter = {
     const stream = output();
     const pending = new Map<string, string>();
     const inputs = new Map<string, number>();
-    let seq = 0;
+    let seq = 0,
+      primary = spec.commandId;
+    let cancellation:
+      | {
+          key: string;
+          id: string;
+          text: string;
+          timer: NodeJS.Timeout;
+          expired: boolean;
+        }
+      | undefined;
+    function settle(confirmed = false) {
+      const current = cancellation;
+      if (!current) return;
+      cancellation = undefined;
+      clearTimeout(current.timer);
+      if (current.expired) return;
+      if (confirmed) return current;
+      receipt(current.id, "rejected");
+    }
     const receipt = (id: string, state: Receipt) =>
       emit({ type: "receipt", id, state });
 
     function reject(error: string, missing = false): Update {
       phase = "done";
-      receipt(spec.commandId, "rejected");
+      receipt(primary, "rejected");
       return {
         type: "reply",
         commandIds: [],
@@ -182,6 +202,22 @@ export const agy: ArchitectAdapter = {
       const command = pending.get(id);
       if (!command) return;
       pending.delete(id);
+      if (cancellation?.key === id) {
+        const correction = settle(
+          !err &&
+            res?.stopReason === "cancelled" &&
+            (res.sessionId === undefined || res.sessionId === sessionId),
+        );
+        if (correction) {
+          stream.account(res.usage);
+          stream.discard();
+          inputs.clear();
+          receipt(command, "interrupted");
+          primary = correction.id;
+          write(prompt(primary, correction.text));
+          return;
+        }
+      }
       // A protocol rejection proves the request never started. A server
       // failure after dispatch does not, even when it includes a message.
       if (
@@ -189,7 +225,7 @@ export const agy: ArchitectAdapter = {
         res === undefined &&
         [-32601, -32602, -32000, -32002].includes(err.code)
       ) {
-        if (command === spec.commandId)
+        if (command === primary)
           return inputs.size === 1
             ? reject("Agy refused the prompt")
             : uncertain();
@@ -231,6 +267,7 @@ export const agy: ArchitectAdapter = {
       cancel: "SIGTERM",
       privateStderr: true,
       dispose() {
+        settle();
         if (phase !== "active" && phase !== "done")
           emit(
             reject(
@@ -250,11 +287,30 @@ export const agy: ArchitectAdapter = {
             clientCapabilities: {},
             clientInfo: { name: "aeolus", version: "1" },
           });
-        if (phase !== "active") {
+        if (phase !== "active" || cancellation) {
           receipt(id, "rejected");
           return "";
         }
         return prompt(id, text);
+      },
+      interrupt(id, text) {
+        if (
+          phase !== "active" ||
+          cancellation ||
+          pending.size !== 1 ||
+          inputs.size !== 1
+        )
+          return receipt(id, "rejected");
+        const key = [...pending.keys()][0];
+        const timer = setTimeout(() => {
+          if (cancellation?.key !== key) return;
+          cancellation.expired = true;
+          cancellation.text = "";
+          receipt(id, "rejected");
+        }, 15000).unref();
+        cancellation = { key, id, text, timer, expired: false };
+        // ACP cancellation is a notification. Only the prompt response can confirm it.
+        write(frame({ method: "session/cancel", params: { sessionId } }));
       },
       read(line) {
         if (phase === "done") return;

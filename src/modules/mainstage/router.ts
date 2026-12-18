@@ -17,6 +17,7 @@ import {
 import { chooseSubject } from "./management.ts";
 import { validTitle } from "./titles.ts";
 import type { Lookup, Attachment } from "../sessions/external.ts";
+import { excerpt } from "../../contracts/work.ts";
 import { parseQuestion, type Form } from "../../contracts/question.ts";
 import type { Notice, Decision } from "../../core/inbox.ts";
 import {
@@ -55,6 +56,7 @@ export type Plan = Pick<
   | "answer"
   | "subject"
   | "run"
+  | "waitingFor"
   | "sources"
   | "prior"
   | "clarify"
@@ -79,6 +81,13 @@ export type Plan = Pick<
   questionId?: string;
 };
 
+// The decision often follows a long explanation. Redact before slicing.
+function questionHint(text: string) {
+  const clean = excerpt(text, Number.MAX_SAFE_INTEGER);
+  return clean.length <= 240
+    ? clean
+    : clean.slice(0, 80) + " … " + clean.slice(-157);
+}
 function questionKey(r: Run) {
   return r.questionId ?? r.id;
 }
@@ -295,7 +304,7 @@ export class Router {
           : undefined,
       consoleQuestion: current && {
         questionId: current.id,
-        question: current.answer!.slice(0, 240),
+        question: questionHint(current.answer!),
       },
       focus: focus?.id,
       recentSubjectIds: recent.length > 1 ? recent.map((t) => t.id) : undefined,
@@ -327,7 +336,7 @@ export class Router {
       questions: visible.map((r) => ({
         questionId: questionKey(r),
         subject: r.subject,
-        question: r.question?.slice(0, 240),
+        question: questionHint(r.question ?? ""),
       })),
     });
   }
@@ -702,6 +711,18 @@ export class Router {
         const reply = includePriorAnswer ? prior!.id : prior?.prior;
         const resolvingProject = prior?.clarify === "project";
         const target = this.topics.find((t) => t.id === subjectId);
+        const waiting = this.questions.find(
+          (r) => r.subject === subjectId && !r.parent,
+        )?.questionId;
+        if (prior?.waitingFor && prior.waitingFor !== waiting)
+          throw Error("Question changed. Original message not sent.");
+        const waitingFor =
+          waiting &&
+          (this.offered.has(waiting) ||
+            resolvingProject ||
+            prior?.clarify === "subject")
+            ? waiting
+            : undefined;
         // Keep local choices out of the worker request, including retries.
         const choice =
           (prior?.clarify === "subject" && this.text === subjectId) ||
@@ -723,6 +744,7 @@ export class Router {
           if (!target || subject !== target.id) return plan;
           return {
             ...plan,
+            waitingFor: waiting,
             answer: `Continue “${target.title}” in its current project and treat the other paths as references? Select the project in Space n, or dismiss the question and send a separate request.`,
             form: { choices: [target.cwd], custom: true },
             bindings: [binding(target)],
@@ -804,6 +826,7 @@ export class Router {
         }
         return {
           kind: "dispatch",
+          waitingFor,
           replaces:
             newTopic &&
             !recipient &&

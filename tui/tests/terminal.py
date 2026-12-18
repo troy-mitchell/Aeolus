@@ -496,6 +496,11 @@ dest.write_bytes(sys.stdin.buffer.read())
                     expect("Question" if workspace else "Confirm")
                 send("\r")
                 expect("N decline" if workspace else "Y approve")
+                if workspace and key == "\r":
+                    send("\r")
+                    expect("Choose with")
+                    assert notice in status(lambda _: True)["inbox"]
+                    send(" ")
                 send(key)
                 expect("Response accepted")
 

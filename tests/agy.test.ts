@@ -370,6 +370,7 @@ async function daemon() {
     'if(method==="session/new"||method==="session/resume")return result(opened);',
     'if(method==="session/set_model")return result({});',
     'if(method==="session/set_config_option")return result({configOptions:[{id:p.configId,currentValue:p.value}]});',
+    'if(method==="session/cancel"&&pending&&p.sessionId===sessionId){log({id:pending,result:{stopReason:"cancelled"}});pending=null;return}',
     'if(method!=="session/prompt"||p.sessionId!==sessionId)process.exit(3);',
     "const prompt=p.prompt[0].text;",
     'if(prompt==="disconnect"){console.error("sensitive diagnostic");process.exit(4)}',
@@ -591,4 +592,134 @@ test("Carbon High requires an advertised model and confirmed high effort before 
     if (reason !== "accepted")
       assert.deepEqual(c.receipts(), [["first", "rejected"]]);
   }
+});
+
+test("Agy corrects only after correlated cancellation, retaining counters across corrections", () => {
+  const c = client();
+  c.cli.interrupt!("early", "no");
+  c.result(init);
+  c.result(opened);
+  c.chunk("partial");
+  c.cli.interrupt!("next", "new");
+  assert.deepEqual(c.sent.at(-1), {
+    jsonrpc: "2.0",
+    method: "session/cancel",
+    params: { sessionId },
+  });
+  c.cli.interrupt!("again", "no");
+  assert.equal(c.cli.input("steer", "no"), "");
+  const cancelled = { stopReason: "cancelled", usage: { inputTokens: 1 } };
+  c.result(cancelled, "other");
+  c.chunk("late");
+  assert.equal(c.sent.length, 4);
+  c.result(cancelled, "prompt:0");
+  assert.equal(c.sent.at(-1).params.prompt[0].text, "new");
+  c.result(cancelled, "prompt:0");
+  c.cli.interrupt!("last", "final");
+  c.result(cancelled, "prompt:1");
+  c.chunk("clean");
+  const e = c.result(end);
+  assert(e?.type === "reply");
+  assert.deepEqual(e.commandIds, ["last"]);
+  assert.equal(e.outcome.result, "clean");
+  assert.deepEqual(e.outcome.usage, { input_tokens: 2 });
+  assert.deepEqual(c.receipts(), [
+    ["early", "rejected"],
+    ["again", "rejected"],
+    ["steer", "rejected"],
+    ["first", "interrupted"],
+    ["next", "interrupted"],
+    ["last", "completed"],
+  ]);
+});
+for (const scenario of [
+  "end",
+  "disconnect",
+  "error",
+  "wrong",
+  "timeout",
+  "steer",
+  "refused",
+]) {
+  test("Agy interruption race: " + scenario, (t) => {
+    if (scenario === "timeout") t.mock.timers.enable({ apis: ["setTimeout"] });
+    const c = client();
+    c.result(init);
+    c.result(opened);
+    if (scenario === "steer") c.cli.input("extra", "text");
+    c.cli.interrupt!("next", "replace");
+    if (scenario === "disconnect") c.cli.dispose!();
+    if (scenario === "timeout") t.mock.timers.tick(15001);
+    if (scenario === "end") {
+      c.chunk("original");
+      c.result(end, "prompt:0");
+    }
+    if (scenario === "error") c.read({ id: "prompt:0", error: { code: -1 } });
+    if (["timeout", "wrong", "refused"].includes(scenario))
+      c.result(
+        {
+          stopReason: "cancelled",
+          sessionId: scenario === "wrong" ? "bad" : sessionId,
+        },
+        "prompt:0",
+      );
+    if (scenario === "refused")
+      c.read({ id: "prompt:1", error: { code: -32602 } });
+    c.cli.dispose!();
+    assert.deepEqual(
+      c.receipts().filter(([id]) => id === "next"),
+      [["next", "rejected"]],
+    );
+    assert.equal(
+      c.sent.filter((x) => x.method === "session/prompt").length,
+      scenario === "refused" ? 2 : 1,
+    );
+    if (scenario === "end")
+      assert.deepEqual(c.receipts().at(-1), ["first", "completed"]);
+    if (["wrong", "timeout", "error"].includes(scenario))
+      assert.deepEqual(c.receipts().at(-1), ["first", "unknown"]);
+  });
+}
+test("Agy worker delivers only the correction across daemon restart", async (t) => {
+  const f = await daemon();
+  t.after(f.close);
+  const first = await f.follow("hold");
+  const state = await f.until((v) => v.runs[0].progress === "Agy tool started");
+  await f.restart();
+  const { inputId } = await f.api("subjects/" + first.subjectId + "/send", {
+    text: "correct",
+    mode: "interrupt",
+    expectedRun: first.runId,
+    expectedAttempt: state.runs[0].attempt,
+  });
+  const done = await f.until((v) => v.runs[0].status === "completed");
+  assert.equal(done.inputs[0].status, "completed");
+  assert.deepEqual(
+    done.entries.find((e: any) => e.text === "ok correct").commandIds,
+    [inputId],
+  );
+  assert.equal(
+    calls(f.cwd).filter((e) => e.method === "session/cancel").length,
+    1,
+  );
+  assert.deepEqual(
+    calls(f.cwd)
+      .filter((e) => e.input)
+      .map((e) => e.input),
+    ["hold", "correct"],
+  );
+});
+
+test("Agy cannot settle a refused original while an outstanding steer may have run", () => {
+  const c = client();
+  c.result(init);
+  c.result(opened);
+  c.cli.input("extra", "more");
+  c.read({ jsonrpc: "1.0", id: "prompt:0", result: end });
+  assert.deepEqual(c.receipts(), []);
+  c.read({ id: "prompt:0", error: { code: -32602 } });
+  assert.deepEqual(c.receipts(), [
+    ["first", "unknown"],
+    ["extra", "unknown"],
+  ]);
 });

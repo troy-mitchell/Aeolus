@@ -137,6 +137,7 @@ export function interruption(
     generation: evidence.generation,
     native: evidence.native,
     eligible:
+      child.interrupt?.actor !== "architect" &&
       evidence.resumable &&
       !!child.attempt &&
       !!evidence.native &&
@@ -157,6 +158,7 @@ export function collect(db: Store, child: Run) {
   if (child.status === "uncertain") return;
   if (parent.cancel || child.cancel || child.status === "cancelled")
     return finish(db, parent, "cancelled", "Delegation cancelled");
+  parent.reviewPlan = child.interrupt?.plan;
   if (child.status === "completed") {
     parent.recoveries = 0;
     parent.review = JSON.stringify({

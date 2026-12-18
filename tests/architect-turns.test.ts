@@ -84,7 +84,7 @@ test("only clients with a verified native interrupt advertise it", () => {
   const supported = clients
     .ids()
     .filter((id) => clients.get(id).capabilities.interrupt);
-  assert.deepEqual(supported.sort(), ["claude", "codex"]);
+  assert.deepEqual(supported.sort(), ["agy", "claude", "codex"]);
 });
 
 function question(t: TestContext) {

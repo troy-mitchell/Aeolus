@@ -14,7 +14,7 @@ import { setup } from "./fixture.ts";
 import { home, identity } from "../src/core/config.ts";
 import type { NativeInput, Run, Entry } from "../src/core/db.ts";
 import { base } from "../src/control/inputs.ts";
-import { finish } from "../src/modules/sessions/index.ts";
+import { finish, prepare } from "../src/modules/sessions/index.ts";
 import { history } from "../src/modules/sessions/work.ts";
 
 function target(r: Run) {
@@ -248,7 +248,7 @@ function running(t: TestContext) {
   return { f, run, send, version };
 }
 
-test("older workers and unsupported clients cannot receive a disguised interrupt", (t) => {
+test("older workers including Agy cannot receive a disguised interrupt", (t) => {
   const { f, run, send, version } = running(t);
   const body = { mode: "interrupt", ...target(run) };
   assert.throws(() => send(body), /cannot interrupt/);
@@ -272,7 +272,7 @@ test("older workers and unsupported clients cannot receive a disguised interrupt
   assert(!f.db.snapshot().runs[0].canInterrupt);
   assert.throws(() => send(body), /cannot interrupt/);
   f.db.put("subjects", { ...f.db.subject(run.subject), adapter: "agy" });
-  f.db.put("runs", { ...run, interruptAttempt: run.attempt });
+  f.db.put("runs", { ...run, interruptAttempt: undefined });
   assert.throws(() => send(body), /cannot interrupt/);
   assert.deepEqual(f.db.snapshot().inputs, []);
   assert.equal(version(), 7);
@@ -334,7 +334,7 @@ test("a newer database is refused without changing the journal, tables or owner"
   const path = join(home, "state.sqlite");
   const db = new DatabaseSync(path);
   db.exec(
-    "PRAGMA journal_mode=DELETE; CREATE TABLE owner(pid INTEGER,birth TEXT); INSERT INTO owner VALUES(2,'original'); PRAGMA user_version=9",
+    "PRAGMA journal_mode=DELETE; CREATE TABLE owner(pid INTEGER,birth TEXT); INSERT INTO owner VALUES(2,'original'); PRAGMA user_version=11",
   );
   db.close();
   const original = readFileSync(path);
@@ -607,4 +607,224 @@ test("pending and settled answers stay beside the question when a correction arr
   });
   f.restart();
   assert(!check().pendingAnswer);
+});
+
+for (const mode of ["clarify", "supplement"]) {
+  test(
+    mode +
+      " preserves the decision, answer address and evidence across restart",
+    (t) => {
+      const { f, run, version } = running(t);
+      const questionId = crypto.randomUUID(),
+        question = "Enable tracing?",
+        form = { choices: ["Yes", "No"], custom: true };
+      f.db.tx(() =>
+        finish(
+          f.db,
+          { ...run, questionId, question, form },
+          "waiting",
+          question,
+        ),
+      );
+      const path = "/v1/runs/" + run.id + "/answer";
+      const text = "  Consider the logs.\nExample  ";
+      const send = () => f.dispatcher.action(path, { questionId, text, mode });
+      assert.throws(
+        () => f.dispatcher.action(path, { questionId, choices: [0], mode }),
+        /unavailable/,
+      );
+      assert.throws(
+        () =>
+          f.db.tx(() => {
+            send();
+            throw Error("rollback");
+          }),
+        /rollback/,
+      );
+      assert.equal(version(), 7);
+      send();
+      f.restart();
+      assert.equal(version(), 9);
+      const active = f.db.run(run.id);
+      assert.equal(active.discussion, mode);
+      active.attempt = crypto.randomUUID();
+      active.status = "running";
+      const packet = prepare(
+        f.db,
+        f.db.subject(run.subject),
+        active,
+        active.attempt,
+        8000,
+      );
+      assert.match(packet.prompt, /not a decision or approval/);
+      assert(packet.prompt.includes(text));
+      f.db.put("runs", active);
+      f.db.put("attempts", {
+        id: active.attempt,
+        run: run.id,
+        started: Date.now(),
+        pid: process.pid,
+        birth: identity(process.pid),
+      });
+      writeFileSync(
+        base(active) + ".inputs",
+        JSON.stringify({ [active.attempt]: "completed" }),
+      );
+      writeFileSync(
+        base(active) + ".done",
+        JSON.stringify(
+          mode === "clarify"
+            ? { result: "Details" }
+            : { result: "Ignored", delegate: { category: "test", task: "no" } },
+        ),
+      );
+      f.dispatcher.observe(active);
+      f.restart();
+      const again = f.db.run(run.id);
+      assert.equal(again.status, "waiting");
+      assert.equal(again.question, question);
+      assert.deepEqual(again.form, form);
+      assert.notEqual(again.questionId, questionId);
+      assert.equal(again.discussion, undefined);
+      assert.equal(
+        f.db.all<Entry>("entries").filter((e) => e.text === text).length,
+        1,
+      );
+      assert.match(
+        f.db.pendingNotices()[0].text,
+        mode === "clarify" ? /Details/ : /withheld/,
+      );
+      assert.throws(send);
+      f.dispatcher.action(path, { questionId: again.questionId, choices: [1] });
+      assert.equal(f.db.run(run.id).answer, "No");
+    },
+  );
+}
+
+test("delegated console and project sends queue on the parent and never enter a child or its review", (t) => {
+  const { f, run, send, version } = running(t);
+  const child: Run = {
+    id: crypto.randomUUID(),
+    parent: run.id,
+    status: "running",
+    subject: run.subject,
+    text: "job",
+    attempt: crypto.randomUUID(),
+  };
+  const parent: Run = { ...run, status: "delegated", child: child.id };
+  f.db.put("runs", parent);
+  f.db.put("runs", child);
+  assert(
+    f.db.snapshot().runs.find((r) => r.id === parent.id)?.queueAfterReview,
+  );
+  assert.throws(
+    () => send({ ...target(run), mode: "interrupt" }),
+    /turn changed/,
+  );
+  assert.throws(
+    () => send({ ...target(child), mode: "queue" }),
+    /turn changed/,
+  );
+  assert.throws(
+    () => send({ ...target(run), expectedAttempt: "stale", mode: "queue" }),
+    /turn changed/,
+  );
+  assert.equal(version(), 7);
+  const path = "/v1/subjects/" + run.subject + "/send";
+  const consoleSend = () =>
+    f.dispatcher.action(path, { text: "console note" }, true);
+  assert.throws(
+    () =>
+      f.db.tx(() => {
+        consoleSend();
+        throw Error("rollback");
+      }),
+    /rollback/,
+  );
+  assert.equal(version(), 7);
+  const first = send({ text: "direct note" });
+  assert.equal(version(), 8);
+  const second = consoleSend();
+  const third = send({ ...target(run), mode: "queue", text: "queued note" });
+  for (const receipt of [first, second, third]) {
+    assert.equal(receipt.delivery, "held");
+    assert.equal(receipt.runId, run.id);
+  }
+  f.restart();
+  const snapshot = f.db.snapshot();
+  assert.equal(snapshot.inputs.length, 3);
+  assert(
+    snapshot.inputs.every(
+      (i) => i.mode === "queue" && i.status === "held" && !i.attempt,
+    ),
+  );
+  assert.equal(
+    snapshot.entries.filter((e) => e.text.endsWith(" note")).length,
+    3,
+  );
+  assert.deepEqual(f.db.run(child.id), child);
+  assert.equal(f.db.run(run.id).notify, run.notify);
+  assert.equal(history(f.db, run.subject).length, 0);
+  f.db.tx(() => f.dispatcher.end(child, "completed", "report"));
+  const review = f.db.run(run.id);
+  assert.equal(review.status, "queued");
+  assert(!review.review?.includes("note"));
+  assert.equal(
+    send({ ...target(run), mode: "queue", text: "review note" }).delivery,
+    "held",
+  );
+  assert.equal(send({ text: "late note" }).delivery, "held");
+  f.db.put("runs", {
+    ...f.db.run(run.id),
+    status: "running",
+    attempt: crypto.randomUUID(),
+  });
+  assert.throws(() => send({ ...target(run), mode: "queue" }), /turn changed/);
+  for (const text of [
+    "direct note",
+    "console note",
+    "queued note",
+    "review note",
+    "late note",
+  ]) {
+    const active = f.db.active()[0];
+    f.db.tx(() => f.dispatcher.end(active, "completed", "reviewed"));
+    f.restart();
+    const [next] = f.db.active();
+    assert.equal(next.text, text);
+    assert.equal(next.notify, text === "console note");
+    assert.equal(
+      f.db.snapshot().entries.filter((e) => e.text === text).length,
+      1,
+    );
+  }
+});
+test("cancelling during delegation rejects both new messages without replay", (t) => {
+  const { f, run, send } = running(t);
+  const child: Run = {
+    id: crypto.randomUUID(),
+    parent: run.id,
+    status: "running",
+    subject: run.subject,
+    text: "job",
+  };
+  f.db.put("runs", { ...run, status: "delegated", child: child.id });
+  f.db.put("runs", child);
+  send({ text: "first" });
+  f.dispatcher.action(
+    "/v1/subjects/" + run.subject + "/send",
+    { text: "second" },
+    true,
+  );
+  f.dispatcher.action("/v1/runs/" + run.id + "/cancel", {});
+  assert.throws(() => send({ ...target(run), mode: "queue" }));
+  f.restart();
+  assert.deepEqual(
+    f.db.snapshot().inputs.map((i) => i.status),
+    ["rejected", "rejected"],
+  );
+  assert.equal(
+    f.db.snapshot().entries.filter((e) => e.role === "Not delivered").length,
+    2,
+  );
 });

@@ -345,3 +345,48 @@ test("a changed login profile or known quota block stops inspection before infer
     db.put("subjects", original);
   }
 });
+
+test("user decisions honor blocked quota and reject unsafe or unknown proposals", async () => {
+  const { advice, adviser } =
+    await import("../src/modules/supervision/adviser.ts");
+  const cfg = { dir: root, architect: { adapter: "claude" } } as Config;
+  const original = db.subject("s");
+  let calls = 0;
+  const client = adviser(
+    db,
+    cfg,
+    architects,
+    {
+      async infer() {
+        calls++;
+        return { text: "answer" };
+      },
+    },
+    () => true,
+  );
+  try {
+    db.put("subjects", { ...original, resume: true });
+    await assert.rejects(client.decide(request(), "stop"), /Quota/);
+    assert.equal(calls, 0);
+  } finally {
+    db.put("subjects", original);
+  }
+  assert.deepEqual(advice({ text: "answer" }), {
+    action: "answer",
+    text: "answer",
+  });
+  for (const args of [
+    { text: "" },
+    { text: "secret=token" },
+    { text: "a".repeat(2001) },
+    { text: "go", command: "unknown" },
+    { text: "\x1b" },
+  ]) {
+    assert.throws(() =>
+      advice({ call: { name: "take_over", arguments: args } }),
+    );
+  }
+  assert.throws(() =>
+    advice({ call: { name: "constructor", arguments: { text: "go" } } }),
+  );
+});

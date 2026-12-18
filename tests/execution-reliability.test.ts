@@ -246,3 +246,157 @@ test("a delegated assignment and its report carry typed display provenance", asy
   // The complete text stays available for details.
   assert.equal(linked[0].text, "stall");
 });
+
+const restricted = {
+  skip: sandboxed ? false : "bubblewrap and user namespaces required",
+};
+async function directed(t: import("node:test").TestContext) {
+  const f = await stalledJob({});
+  const release = () => writeFileSync(f.dir + "/release", "");
+  t.after(async () => {
+    release();
+    await f.close();
+  });
+  mkdirSync(f.dir + "/.claude", { recursive: true });
+  writeFileSync(
+    f.dir + "/config/config.json",
+    JSON.stringify({
+      architect: { adapter: "claude" },
+      executors: { slow: slow(f.dir) },
+      modules: { mainstage: { enabled: false } },
+    }),
+  );
+  await f.restart();
+  const a = await f.follow("stall");
+  const state = await f.until(
+    (v) => v.runs[0]?.directionTarget && existsSync(f.dir + "/validation-pid"),
+  );
+  const [p, c] = state.runs;
+  const send = (text: string, requestId = text, overrides = {}) =>
+    f.api("subjects/" + a.subjectId + "/send", {
+      requestId,
+      text,
+      mode: "redirect",
+      expectedRun: p.id,
+      expectedAttempt: p.attempt,
+      expectedJob: c.id,
+      expectedJobAttempt: c.attempt,
+      ...overrides,
+    });
+  const pid = Number(readFileSync(f.dir + "/validation-pid", "utf8"));
+  return { ...f, p, c, pid, send, release };
+}
+test(
+  "immediate decisions are pinned, idempotent and leave the live job alone until a clarified stop",
+  restricted,
+  async (t) => {
+    const f = await directed(t);
+    await assert.rejects(
+      f.send("take_over", "stale", { expectedJobAttempt: "old" }),
+    );
+    for (const text of ["continue", "answer", "invalid"]) {
+      const receipt = await f.send(text);
+      assert.deepEqual(await f.send(text), receipt);
+      await f.until((v) => v.runs[0].directionTarget);
+      assert.equal(groupGone(f.pid), false);
+    }
+    await f.send("clarify");
+    const state = await f.until((v) => v.runs[1].directing === "question");
+    const notice = state.inbox.find(
+      (i: any) => i.source === "direction:" + f.c.id,
+    );
+    assert.match(notice.text, /Decision on stall/);
+    assert.equal(state.runs[1].direction, undefined);
+    await assert.rejects(f.send("take_over"));
+    await f.restart();
+    const url = "inbox/" + notice.id + "/answer";
+    await assert.rejects(f.api(url, { questionId: "old", text: "take_over" }));
+    await f.api(url, {
+      questionId: notice.questionId,
+      text: "please take_over",
+      requestId: "clarified",
+    });
+    const end = await f.until((v) => v.runs[0].status === "completed");
+    assert.equal(end.runs[1].interrupt.plan, "take_over");
+    assert.equal(end.runs[1].issue, "interrupted");
+    assert.ok(groupGone(f.pid));
+    assert.equal(calls(f.cwd).length, 2);
+    assert.match(calls(f.cwd)[1].input, /please take_over/);
+    assert.match(calls(f.cwd)[1].input, /Do not delegate it again/);
+    assert.equal(calls(f.cwd)[1].session_id, calls(f.cwd)[0].session_id);
+    assert.deepEqual(f.counters(), ["start", "write", "validation"]);
+  },
+);
+test(
+  "architect reassignment drains the old process and retains the first write",
+  restricted,
+  async (t) => {
+    const f = await directed(t);
+    await f.send("revised scope reassign");
+    await f.until(
+      () => f.counters().filter((x) => x === "validation").length === 2,
+    );
+    assert.ok(groupGone(f.pid));
+    await assert.rejects(f.send("take_over", "late"));
+    f.release();
+    const end = await f.until((v) => v.runs[0].status === "completed");
+    assert.equal(end.runs[1].interrupt.plan, "reassign");
+    assert.match(calls(f.cwd)[1].input, /remaining revised scope/);
+    assert.equal(end.runs[2].status, "completed");
+    assert.equal(f.counters().filter((x) => x === "write").length, 1);
+    assert.equal(
+      readFileSync(f.cwd + "/dirty.txt", "utf8"),
+      "edited before delegation\n",
+    );
+  },
+);
+test(
+  "a returned job withdraws the question and retains the correction",
+  restricted,
+  async (t) => {
+    const f = await directed(t);
+    await f.send("scope clarify");
+    const state = await f.until((v) => v.runs[1].directing === "question");
+    const notice = state.inbox.find(
+      (i: any) => i.source === "direction:" + f.c.id,
+    );
+    f.release();
+    const end = await f.until((v) => v.runs[0].status === "completed");
+    assert.ok(!end.inbox.some((i: any) => i.id === notice.id));
+    assert.equal(end.runs[1].interrupt, undefined);
+    await assert.rejects(
+      f.api("inbox/" + notice.id + "/answer", {
+        questionId: notice.questionId,
+        text: "take_over",
+      }),
+    );
+    assert.match(calls(f.cwd)[1].input, /scope clarify/);
+  },
+);
+
+test(
+  "dismissing a clarification leaves the writer running and a later takeover blocks automatic redelegation",
+  restricted,
+  async (t) => {
+    const f = await directed(t);
+    await f.send("confirm clarify");
+    const snapshot = await f.until((v) => v.runs[1].directing === "question");
+    const notice = snapshot.inbox.find(
+      (i: any) => i.source === "direction:" + f.c.id,
+    );
+    await f.api("inbox/" + notice.id + "/answer", {
+      questionId: notice.questionId,
+      decision: "decline",
+    });
+    const running = await f.api();
+    assert.equal(running.runs[0].directionTarget.job, f.c.id);
+    assert.ok(!groupGone(f.pid));
+    // The fixture tries to delegate again during review.
+    await f.send("revised scope reassign take_over");
+    const end = await f.until((v) => v.runs[0].status === "waiting");
+    assert.match(end.runs[0].question, /taking over/);
+    assert.equal(end.runs.length, 2);
+    assert.ok(groupGone(f.pid));
+    assert.equal(f.counters().filter((x) => x === "start").length, 1);
+  },
+);

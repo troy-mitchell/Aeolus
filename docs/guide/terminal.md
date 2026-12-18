@@ -29,7 +29,7 @@ You can paste a table, log or stack trace into a follow-up. For example,
 ask "Why does the preview still fail? Compare /tmp/preview.log with
 ../logs/server.log." The console can keep working in the same project.
 If a path might refer to a different project, open the question with
-`Space n` and Enter. Review the suggested directory. Press Enter to send
+`Space n` and Enter. Review the suggested directory. Press Space then Enter to send
 the original request there, or `N` to decline and start a separate request.
 
 When asked for a missing project, reply with just the directory to continue
@@ -245,8 +245,27 @@ Activity and delivery receipts stay out of the inbox.
 
 ## Answer a question
 
-If you ask the console to continue a project that needs an answer, it
-shows **This project is waiting for your answer** with a short excerpt
+You can ask for an explanation or add a reference in the console. If a
+project question accepts text, review the suggested reply in `Space n`.
+Check the project, question and original wording. Choosing a directory
+only selects the workspace. Approve the reply with `Y` or decline with `N`.
+A changed question requires a fresh reply.
+
+To keep a project decision open, use `?` for an explanation or `+` to add
+context. In a project question, type the message and press Enter. In a
+console confirmation, check the heading and press `Y` to send the proposed
+text in that mode. Press the same shortcut again to clear the mode before
+sending. After a successful discussion, the explanation appears with the
+original question and choices. Review them and give your decision separately.
+These shortcuts require a question that accepts text. They are unavailable
+for session management and job inspections.
+
+Review the [downgrade notes](maintenance.md#database-versions-and-downgrades)
+before first use. The architect is asked to avoid changes during discussion.
+Aeolus blocks new delegation from that response. Native tools still run
+with the permissions of the configured client.
+
+If the console cannot offer a reply, it shows **This project is waiting for your answer** with a short excerpt
 and a command containing the question ID. The project has received no
 new input. Review the full question in `Space n` and answer it there, or
 replace `<text>` in the displayed command with your reply. For an ignored
@@ -259,21 +278,25 @@ question as its recipient, even after another conversation advances.
 
 | Key | Action |
 | --- | --- |
-| `j` / `k` | Move between choices |
-| Space | Toggle an option in a multiple selection |
+| `j` / `k` | Select a choice or move the cursor in a multiple selection |
+| Space | Select the current choice or toggle a multiple selection |
 | Enter | Send the selected answer |
 | Page Up / Page Down | Scroll a long question or confirmation |
 | `Y` / `N` | Approve or decline the displayed confirmation |
 | `N` on a console question | Dismiss the request |
 | Esc | Leave the question pending |
 
-For a long confirmation, scroll to the end before pressing uppercase
-`Y`. Enter never approves a confirmation. A proposed natural language
+Single choices start unselected. Use Space to choose the first item.
+Page through long prompts before sending a choice or pressing uppercase
+`Y` to confirm. Enter never approves a confirmation. A proposed natural language
 answer shows the recipient, the full question and your original message. Declining the proposal leaves the original question open.
 Cancel a waiting project run with `X` in its subject.
 
-After submission the answer appears as **You · queued**. When the client
-confirms it, the same message loses the queued label. **Not delivered**
+The console also shows answers to mirrored project questions with their
+destination. **You · queued** means waiting for scheduling. **Working ·
+receipt pending** means the project is running, but the client has not yet
+confirmed the answer. Wait for the receipt before considering a retry.
+A receipt clears the pending label in both views. **Not delivered**
 keeps the original wording so you can correct a rejected answer. If you
 see **Verify answer delivery**, check the original session before you retry.
 
@@ -301,9 +324,31 @@ and no selection, choose when the architect should read the message.
 | Ctrl+X | Interrupt the native step and send a correction. **Interrupting…** lasts until the client starts or refuses it. |
 | Ctrl+E | Start a new turn after this one finishes. **Waiting for this turn to finish** includes any delegated work and questions. |
 
-The draft shows the available shortcuts. Claude Code and Codex support
-native interrupts. Antigravity and workers started by older daemons lack
-that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
+During delegation and while the review is queued, Enter and Ctrl+E both
+hold your message for the next architect turn. A console dispatch to the
+same project also waits and returns its result to the console. The executor
+does not receive these messages. After a change of attempt, review the draft before sending.
+
+When the draft shows **Ctrl+X ask architect (may stop job)**, use Ctrl+X
+to ask for an immediate decision during delegation. The executor keeps
+running while the project's Claude Code or Codex architect considers the
+message and a short progress summary in a separate tool-free call. This
+call cannot inspect files or see the entire native conversation. It can
+answer, keep the current assignment or ask a question. Open the question
+in Inbox and press `i` to reply or `N` to dismiss it.
+
+**Ctrl+X authorizes a stop for this job without another confirmation.**
+If your correction conflicts with the assignment, the architect can
+stop the executor and review partial work before taking over or assigning
+the remaining work. Changes already made stay on disk. The project
+session resumes for review after the executor exits. If the decision fails,
+the daemon restarts mid-call or the job finishes first, the message
+remains available for review. No automatic retry occurs. Use Ctrl+E
+when you want to leave the job alone or the shortcut is unavailable.
+
+The draft shows the available shortcuts. Claude Code, Codex and Antigravity support
+native interrupts. Antigravity requires a single outstanding prompt and
+waits for confirmed cancellation. Older workers may lack that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
 for sending. An unavailable key does nothing, including in the console,
 over a selection or in an overlay. Use End or NORMAL `$` to move to the
 end of the line.
@@ -315,7 +360,7 @@ cannot undo effects that already occurred. If a send lost its response,
 check the transcript and use the same key on the unchanged draft to
 retry the original request while the same attempt is active.
 
-Before first use of Ctrl+E or Ctrl+X, review the
+Before sending during delegation or first using Ctrl+E or Ctrl+X, review the
 [database upgrade and downgrade procedure](maintenance.md#database-versions-and-downgrades).
 
 ## Manage a subject
@@ -378,6 +423,11 @@ The subject shows one card per delegated job. It follows the executor,
 current operation, retries and next check through completion. Use
 `Space f` to inspect recent activity. A gap or truncation warning means
 the history is incomplete. Cached activity can be stale while offline.
+
+**Waiting for model** measures time since the executor reported a model
+request. A timeout appears separately. **Retrying** requires a new request
+and **Recovered** requires a completed tool or reply. These indicators do
+not change supervision deadlines or trigger a resend.
 
 Focus the subject reader with Ctrl+K and press Enter to expand the
 recorded assignment, original report, diagnostic decisions and UTC check

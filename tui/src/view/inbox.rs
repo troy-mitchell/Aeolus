@@ -104,7 +104,12 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
     let p = app.prompt.as_ref().unwrap();
     let rect = middle.centered(Constraint::Max(86), Constraint::Max(28));
     let confirm = p.item["kind"] == "confirmation";
-    let title = if confirm { "Confirm" } else { "Question" };
+    let title = match p.discussion {
+        Some("clarify") => "Clarify · decision stays open",
+        Some("supplement") => "Supplement · decision stays open",
+        _ if confirm => "Confirm",
+        _ => "Question",
+    };
     let block = panel(title, true);
     let inner = block.inner(rect);
     f.render_widget(Clear, rect);
@@ -141,7 +146,7 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
             } else {
                 "[ ] "
             }
-        } else if p.selected == i {
+        } else if p.chosen && p.selected == i {
             "> "
         } else {
             "  "
@@ -150,23 +155,36 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
             selected = labels.len()
         }
         for s in wrap(&format!("{mark}{}", choice.as_str().unwrap_or_default())) {
-            labels.push(Line::from(if i == p.selected {
-                s.bg(SELECT).bold()
-            } else {
-                s.fg(FG)
-            }));
+            labels.push(Line::from(
+                if i == p.selected && (p.chosen || p.multiple()) {
+                    s.bg(SELECT).bold()
+                } else {
+                    s.fg(FG)
+                },
+            ));
         }
     }
     let mut hints = vec![];
     if confirm {
-        hints.push("Y approve");
+        hints.push(if p.discussion.is_some() {
+            "Y send"
+        } else {
+            "Y approve"
+        });
     }
     if !labels.is_empty() {
-        hints.push("j/k select");
+        hints.push(if p.multiple() {
+            "j/k select"
+        } else {
+            "j/k select · Space choose"
+        });
         if p.multiple() {
             hints.push("Space toggle");
         }
         hints.push("Enter send");
+    }
+    if p.item["replyOptions"] == true {
+        hints.push("? clarify · + supplement");
     }
     if p.can_type() {
         hints.push("i type");
@@ -175,21 +193,22 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
         hints.push("N decline");
     }
     hints.push("Esc close");
+    let help_text = wrap(&hints.join(" · "));
     let footer = if p.error.is_empty() {
-        hints.join(" · ")
+        help_text.clone()
     } else {
-        p.error.clone()
+        wrap(&p.error)
     };
-    let footer = wrap(&footer);
     let options = (labels.len() as u16).min(inner.height / 2);
     let [body, list, help] = Layout::vertical([
         Constraint::Min(1),
         Constraint::Length(options),
-        Constraint::Length((footer.len() as u16).min(3)),
+        Constraint::Length((help_text.len().max(footer.len()) as u16).min(3)),
     ])
     .areas(inner);
     let end = lines.len().saturating_sub(body.height as usize);
     let top = p.scroll.min(end);
+    p.page.set(body.height.saturating_sub(1).max(1) as usize);
     p.end.set(end);
     p.seen.set(top == end && !body.is_empty());
     let text: Vec<_> = lines
@@ -208,7 +227,13 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
     f.render_widget(Paragraph::new(footer.join("\n")).fg(color), help);
     if end > 0 {
         f.render_widget(
-            Line::from(" PgUp/PgDn scroll ").right_aligned().fg(WARN),
+            Line::from(format!(
+                " PgUp/PgDn {}/{} ",
+                top + body.height as usize,
+                end + body.height as usize
+            ))
+            .right_aligned()
+            .fg(WARN),
             Rect::new(rect.x, rect.bottom().saturating_sub(1), rect.width, 1),
         );
     }
