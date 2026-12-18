@@ -356,9 +356,9 @@ loopback requests and one private session. No subscription is used.
 `node probes/executor-activity.ts` launches the installed `pi` through the
 adapter's fixed and routed command lines against a loopback provider. The
 first request stalls past Pi's HTTP idle timeout, the retry asks for one
-`bash` call and the last request finishes. It checks that the activity file
-records the timeout, the retry, the tool and the recovery with the session
-ID and no gap. It makes no model calls and needs no login.
+`bash` call and two large writes target a temporary directory before the
+final reply. Check five requests, one retry, two failed writes, one repeat
+of each kind, recovery and the session ID without a gap or private content. It makes no model calls and needs no login.
 
 ## Console provider evaluation
 

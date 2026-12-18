@@ -27,6 +27,8 @@ export type ActivityRecord = {
   tool?: string;
   label?: string;
   outcome?: "succeeded" | "failed";
+  repeatedFailure?: true;
+  repeatedWrite?: true;
   error?: "timeout" | "aborted" | "provider" | "other";
   session?: string;
 };
@@ -57,6 +59,8 @@ export type AttemptActivity = {
   offset: number;
   fileId?: string;
   seq: number;
+  repeatedFailures?: number;
+  repeatedWrites?: number;
   timing?: Timing;
   lastActivityAt?: number;
   lastProgressAt?: number;
@@ -94,6 +98,8 @@ export type AttemptActivity = {
 export type RunActivity = {
   current?: { tool: string; label: string; at: number };
   operations: number;
+  repeatedFailures?: number;
+  repeatedWrites?: number;
   timing?: Timing;
   lastActivityAt?: number;
   lastProgressAt?: number;
@@ -125,6 +131,8 @@ const fields = new Set([
   "tool",
   "label",
   "outcome",
+  "repeatedFailure",
+  "repeatedWrite",
   "error",
   "session",
 ]);
@@ -208,6 +216,17 @@ export function parseActivity(line: string): ActivityRecord | undefined {
   )
     return;
   if (
+    (data.repeatedFailure !== undefined &&
+      (data.kind !== "tool.ended" ||
+        data.repeatedFailure !== true ||
+        data.outcome !== "failed")) ||
+    (data.repeatedWrite !== undefined &&
+      (data.kind !== "tool.ended" ||
+        data.repeatedWrite !== true ||
+        data.tool !== "write"))
+  )
+    return;
+  if (
     (data.kind === "request.failed") !== errors.has(data.error) ||
     (data.kind !== "request.failed" && data.error !== undefined)
   )
@@ -244,6 +263,8 @@ export function summary(a: AttemptActivity): RunActivity {
       at: current.at,
     },
     operations: a.open.length,
+    repeatedFailures: a.repeatedFailures,
+    repeatedWrites: a.repeatedWrites,
     timing: a.timing && { ...a.timing },
     lastActivityAt: a.lastActivityAt,
     lastProgressAt: a.lastProgressAt,

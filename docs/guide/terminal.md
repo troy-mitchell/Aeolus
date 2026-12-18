@@ -423,6 +423,14 @@ outside both, such as retry delays. Totals run from the first observed
 request through the latest event. A live step has its own clock.
 A gap freezes the totals and marks them partial.
 
+Pi also reports two counts in job details. **Repeated failures** counts
+another failure with identical tool inputs, even after an intervening read.
+For writes and edits, the same error on the same file also counts if the
+generated content changes. A successful call clears the corresponding match. **Large rewrites** counts
+additional native write attempts of at least 8 KiB to the same target.
+Blocked writes count because the model already generated the content.
+A rewrite can be intentional. Neither signal stops or replays work.
+
 ## Read project history
 
 A turn includes your request, follow-ups, replies and any delegated

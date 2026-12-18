@@ -2,7 +2,7 @@
 // activity extension in fixed and routed launches built by the adapter.
 // No model usage.
 // The first request stalls past Pi's HTTP idle timeout, the retry asks
-// for one bash call and the last request finishes the turn.
+// for one bash call. Two large writes to a directory then fail before the final reply.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -26,6 +26,7 @@ const home = mkdtempSync(join(tmpdir(), "aeolus-pi-activity-"));
 const dir = join(home, "executors/pi/probe");
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const project = mkdtempSync(join(tmpdir(), "aeolus-pi-project-"));
+mkdirSync(join(project, "occupied"));
 let requests = 0;
 const chunk = (model: string, delta: object, finish: string | null) =>
   "data: " +
@@ -44,9 +45,9 @@ const server = createServer(async (req, res) => {
   requests++;
   const turn = messages.filter((m: any) => m.role === "tool").length;
   // Stall the first request of each run without answering.
-  if (requests % 3 === 1) return;
+  if (requests % 5 === 1) return;
   res.writeHead(200, { "content-type": "text/event-stream" });
-  if (turn === 0)
+  if (turn < 3)
     res.write(
       chunk(
         model,
@@ -58,8 +59,15 @@ const server = createServer(async (req, res) => {
               id: "call_" + requests,
               type: "function",
               function: {
-                name: "bash",
-                arguments: JSON.stringify({ command: "echo private-output" }),
+                name: turn === 0 ? "bash" : "write",
+                arguments: JSON.stringify(
+                  turn === 0
+                    ? { command: "echo private-output" }
+                    : {
+                        path: "occupied",
+                        content: "private-payload".repeat(600),
+                      },
+                ),
               },
             },
           ],
@@ -99,7 +107,7 @@ try {
         baseUrl: "http://127.0.0.1:" + address.port + "/v1",
         api: "openai-completions",
         models: [
-          { id: "first", name: "first", contextWindow: 32000, maxTokens: 128 },
+          { id: "first", name: "first", contextWindow: 32000, maxTokens: 8192 },
         ],
       },
     },
@@ -168,6 +176,11 @@ try {
     assert(state.retries >= 1, "retry not observed");
     assert.equal(state.recovered, true);
     assert.equal(state.completed, 1);
+    assert.equal(state.failed, 2);
+    assert.equal(state.repeatedFailures, 1);
+    assert.equal(state.repeatedWrites, 1);
+    assert.equal(state.timing?.requests, 5);
+    assert(!raw.includes("private-payload") && !raw.includes("occupied"));
     assert.deepEqual(state.open, []);
     assert(!state.gap);
     assert(!raw.includes("private-output") && !raw.includes("echo"));

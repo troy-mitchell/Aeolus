@@ -1,11 +1,15 @@
 // Explicit Pi extension that reports bounded activity for one attempt. It is
 // the only writer of the file named by --aeolus-activity. Records carry
 // tool names and fixed labels, never arguments, output, prompts or paths.
+import { repetitions } from "./repetitions.ts";
 import { activityWriter } from "../../supervision/writer.ts";
 import { createHash } from "node:crypto";
 import { activityLabel, displayTool } from "../../../contracts/activity.ts";
 
-type Context = { sessionManager?: { getSessionId?(): string | undefined } };
+type Context = {
+  cwd?: string;
+  sessionManager?: { getSessionId?(): string | undefined };
+};
 type Extension = {
   registerFlag(
     name: string,
@@ -76,19 +80,29 @@ export default function activity(pi: Extension) {
   pi.on("agent_end", (event) => {
     if (event?.willRetry === true) emit({ kind: "retry.scheduled" });
   });
-  pi.on("tool_execution_start", (event) => {
+  const repeats = repetitions();
+  pi.on("tool_execution_start", (event, ctx) => {
+    const operation = operationId(event?.toolCallId);
+    repeats.start(
+      operation,
+      event?.toolName,
+      event?.args,
+      ctx?.cwd ?? process.cwd(),
+    );
     const tool = toolName(event?.toolName);
     emit({
       kind: "tool.started",
-      operation: operationId(event?.toolCallId),
+      operation,
       tool,
       label: activityLabel(tool),
     });
   });
   pi.on("tool_execution_end", (event) => {
+    const operation = operationId(event?.toolCallId);
     emit({
       kind: "tool.ended",
-      operation: operationId(event?.toolCallId),
+      ...repeats.end(operation, !!event?.isError, event?.result?.content),
+      operation,
       tool: toolName(event?.toolName),
       outcome: event?.isError ? "failed" : "succeeded",
     });

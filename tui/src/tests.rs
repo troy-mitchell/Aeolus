@@ -4402,3 +4402,16 @@ fn activity_times_distinguish_requests_tools_and_waits() {
     assert_eq!(lines[0].to_string(), "Requests 4 · model 1m 2s (partial)");
     assert_eq!(lines[1].to_string(), "Tools 9s · between 4s");
 }
+
+#[test]
+fn activity_repetitions_are_counts_only() {
+    let mut lines = Vec::new();
+    let a = App::default();
+    let r = json!({"activity":{"repeatedFailures":2,"repeatedWrites":1}});
+    crate::transcript::activity_detail_lines(&mut lines, &a, &r, 6, "");
+    assert_eq!(lines[0].to_string(), "Repeated failures 2");
+    assert_eq!(lines[1].to_string(), "Large rewrites 1");
+    lines.clear();
+    crate::transcript::activity_detail_lines(&mut lines, &a, &json!({"activity":{}}), 6, "");
+    assert!(lines.is_empty());
+}

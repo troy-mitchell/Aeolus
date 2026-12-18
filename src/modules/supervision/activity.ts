@@ -135,6 +135,8 @@ export function apply(
         out.transition = true;
         break;
       }
+      if (r.repeatedFailure) a.repeatedFailures = (a.repeatedFailures ?? 0) + 1;
+      if (r.repeatedWrite) a.repeatedWrites = (a.repeatedWrites ?? 0) + 1;
       if (r.outcome === "failed") a.failed++;
       else a.completed++;
       if (a.requestFailed) a.recovered = true;

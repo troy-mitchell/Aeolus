@@ -908,6 +908,14 @@ pub(crate) fn activity_detail_lines(
             .fg(MUTED),
         ));
     }
+    for (key, label) in [
+        ("repeatedFailures", "Repeated failures"),
+        ("repeatedWrites", "Large rewrites"),
+    ] {
+        if let Some(count) = r["activity"][key].as_u64().filter(|n| *n > 0) {
+            lines.push(Line::from(format!("{indent}{label} {count}").fg(WARN)));
+        }
+    }
     if let Some(last) = r["supervision"]["last"].as_object()
         && let Some(decision) = last.get("decision").and_then(Value::as_str)
     {

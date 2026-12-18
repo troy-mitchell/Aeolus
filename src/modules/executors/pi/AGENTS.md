@@ -9,7 +9,7 @@ per configured executor alias.
 - Never derive executor credentials, model or context settings from console roles.
 - Leave the user's personal Pi directory and the executor profile unchanged by configuration loading.
 - Read provider evidence from the attempt-local shutdown hook. Never infer a refusal from output text, a lost connection or a partial stream.
-- Load the activity extension for fixed and routed launches. It writes tool names, fixed labels and identifiers only, never arguments, output or prompts. Keep it independent of the routing extension and its model guard.
+- Load the activity extension for fixed and routed launches. It writes tool names, fixed labels, identifiers and validated repetition flags only, never arguments, output or prompts. Keep it independent of the routing extension and its model guard.
 - Run opt-in checks without project resources, tools or session storage. Preserve the private profile and disable automatic retries.
 - Keep session files scoped to delegated work. Check profile identity before revision.
 - Check the interrupted session's canonical private log, revision and working directory. Reject a different session before provider transport and fail closed on missing completion evidence.
@@ -17,6 +17,7 @@ per configured executor alias.
 - Keep testing duties specific to the executor on launch and revision. Preserve verification-only scope and exclude the architect's private instructions and tools.
 - Reject unsupported inline options and incomplete profiles before launching.
 - Load work and project skills explicitly. Keep project extensions independent of project model settings.
+- Keep instruction discovery read-only. Never grant read credit for discovery or shell output. Batch only independent reads.
 - Test nested instruction checks on new files and after compaction. A shared MCP view must preserve private sessions and leave alias configuration intact.
 
 ## Verification
