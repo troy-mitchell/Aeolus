@@ -1,3 +1,4 @@
+import { logs, type LogHost } from "./logs.ts";
 // Explicit Pi extension that reports bounded activity for one attempt. It is
 // the only writer of the file named by --aeolus-activity. Records carry
 // tool names and fixed labels, never arguments, output, prompts or paths.
@@ -15,7 +16,7 @@ type Context = {
   cwd?: string;
   sessionManager?: { getSessionId?(): string | undefined };
 };
-type Extension = {
+type Extension = LogHost & {
   registerFlag(
     name: string,
     options: { type: "string"; description: string },
@@ -38,6 +39,7 @@ export function requestError(message: unknown) {
 }
 
 export default function activity(pi: Extension) {
+  logs(pi);
   pi.registerFlag("aeolus-activity", {
     type: "string",
     description: "Attempt-local activity file owned by this extension",

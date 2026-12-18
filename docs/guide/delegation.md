@@ -261,3 +261,13 @@ reader, and press Enter for parent IDs, executor aliases, failures, and
 review history. A queued review has not started. A child records
 `reviewStartedAt` when the dispatcher starts the architect's review attempt.
 This marks the start of an attempt, not successful verification.
+
+### Inspect long command results
+
+Pi keeps the original Bash result in its private session. For plain text
+over 6,000 characters within Pi's normal output limits, the model sees the
+start, first diagnostic neighborhood and tail. The error flag is preserved.
+The `aeolus_log` tool retrieves slices of the last 16 such results in
+current context by opaque handle. Compaction can retire a handle. Keep
+the original build log for later checks and for output Pi itself truncated.
+Native reads of code or instructions are unchanged.
