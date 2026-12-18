@@ -78,6 +78,15 @@ Older daemons reject `architect.idleTimeout` in settings and cannot
 maintain the warning. Preserve the matching configuration and finish or
 cancel active work before a downgrade.
 
+## Model credit evidence
+
+Per-model credit limits are optional fields on the quota and run records.
+No schema conversion is required. A restart keeps confirmed refusals
+and their model scope. Older writers can drop this distinction or treat
+a model denial as account exhaustion. Finish pending transfers before a
+downgrade and refresh usage after switching versions. A legacy denial
+without a model cannot be attributed retroactively.
+
 ## Revert per-architect models
 
 Save a private copy of your configuration before adding

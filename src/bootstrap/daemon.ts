@@ -149,7 +149,7 @@ export function daemonServices(cfg: Config): Service[] {
             architects,
             models,
             Date.now,
-            (id) => dispatcher.quotas?.blocked(id) ?? false,
+            (id, group) => dispatcher.quotas?.blocked(id, group) ?? false,
           );
           return models;
         },

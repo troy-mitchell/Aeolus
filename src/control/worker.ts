@@ -80,6 +80,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   let outcome: Outcome | undefined;
   let conflict = false;
   let limitRejected = false;
+  let creditDenied = false,
+    terminalRefusal = false;
+  let refusalDeadline: NodeJS.Timeout | undefined;
   let windows: import("../contracts/quota.ts").Quota["windows"] = [];
   const replies: NonNullable<Outcome["replies"]> = [];
   let last: string[] = [];
@@ -218,6 +221,18 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     }
     if (event.type === "quota") {
       limitRejected = event.rejected === true;
+      creditDenied = limitRejected && !!event.quota.creditLimit;
+      terminalRefusal = creditDenied && !!event.terminalRefusal;
+      clearTimeout(refusalDeadline);
+      if (creditDenied && !stopped) {
+        // Bound a missing terminal receipt. A deadline can end a stuck
+        // stream but cannot prove rejection or authorize replay.
+        if (terminalRefusal) closeInput();
+        refusalDeadline = setTimeout(
+          () => stop("Model requires usage credits. Verify delivery."),
+          5000,
+        );
+      }
       if (event.quota.windows.length) windows = event.quota.windows;
       if (spec.trackQuota !== false) publish(".quota", event.quota);
       return;
@@ -292,6 +307,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   } else child.stdin.end(invocation.input(spec.commandId, spec.prompt));
 
   const code = await exit;
+  clearTimeout(refusalDeadline);
   closeInput();
   clearInterval(check);
   process.off("SIGTERM", cancel);
@@ -316,6 +332,25 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   const alive = groupAlive();
   invocation.dispose?.();
   if (spec.executor && output.trim()) outcome = { result: output.trim() };
+  // Only the sole started request with a structured refusal and no
+  // earlier work can be returned undelivered. Never invent completion.
+  if (
+    terminalRefusal &&
+    !stopped &&
+    !alive &&
+    !evidenceBytes &&
+    !existsSync(base + ".delegate") &&
+    sent.size === 1 &&
+    receipts[spec.commandId] === "started" &&
+    (!outcome || (outcome.error && !outcome.unconfirmed))
+  ) {
+    receipts[spec.commandId] = "rejected";
+    outcome = {
+      result: "",
+      error:
+        "Model requires usage credits. Switch models or check the credit balance.",
+    };
+  }
   if (!pid && !spec.executor) {
     receipts[spec.commandId] = "rejected";
     publish(".inputs", receipts);
@@ -386,7 +421,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     outcome?.error &&
     (limitRejected || outcome.exhausted)
   ) {
-    if (outcome.exhausted && spec.trackQuota !== false)
+    if (outcome.exhausted && !creditDenied && spec.trackQuota !== false)
       publish(".quota", {
         state: "exhausted",
         checkedAt: Date.now(),

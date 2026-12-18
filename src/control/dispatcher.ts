@@ -1092,6 +1092,19 @@ export class Dispatcher {
         ) {
           if (out.nativeSession) s.session = out.nativeSession;
           this.db.put("subjects", s);
+          if (quota.creditLimit) {
+            const text =
+              quota.creditLimit.model +
+              " requires usage credits. The subscription balance is separate. Checking other architects.";
+            this.db.entry(s.id, { role: "Quota", kind: "status" }, text, r.id);
+            if (r.notify)
+              this.db.entry(
+                "main",
+                { role: s.title, kind: "status" },
+                text,
+                r.id,
+              );
+          }
           if (r.answer && receipt !== "rejected") {
             this.db.answerEntry(r, "You", a.id);
             if (!r.discussion) {
@@ -1106,10 +1119,13 @@ export class Dispatcher {
             source: a.id + ":quota",
             kind: "interruption",
             origin: s.adapter,
-            text: "Quota exhausted. Verify prior effects.",
+            text: quota.creditLimit
+              ? "Model requires usage credits. Verify prior effects."
+              : "Quota exhausted. Verify prior effects.",
             outcome: "exhausted",
           });
           r.exhaustedAt = quota.checkedAt;
+          r.exhaustedCredit = quota.creditLimit;
           r.continuation ||= receipt !== "rejected";
           r.handoffPending = true;
           r.status = "queued";

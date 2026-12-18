@@ -141,6 +141,21 @@ For active and parked bindings, including inspection and rotation, keep
 the stored choice. A missing field follows only the legacy default-adapter
 rule. Preserve the first confirmed native resume before any transfer.
 
+A Claude Code `credits_required` rejection without a rejected subscription
+window blocks the attempted model, including a distinct native-default
+binding when unpinned. A new subscription observation can update the
+account while that model stays blocked. Require a later positive credit
+observation or a confirmed account change to retire the block. Keep
+credit reset times separate from the subscription renewal clock.
+
+A synthetic rate-limit error and a structured credit denial can arrive in
+either order. Close input and drain the process. When the sole started
+command lacks a terminal receipt, only this pair with no work evidence
+or staged delegation can establish refusal. Preserve the original question
+and answer for an eligible receiver. Incomplete evidence never authorizes
+a replay. Bound an incomplete credit refusal to five seconds before
+requesting shutdown and checking for uncertain delivery.
+
 With handoff enabled, check a due Antigravity pool before an idle launch.
 Gemini and Claude/GPT use separate five-hour and weekly limits. Any zero
 remaining fraction establishes exhaustion for that group. Availability

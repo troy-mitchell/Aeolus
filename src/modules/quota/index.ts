@@ -1,7 +1,13 @@
 import type { Store } from "../../core/db.ts";
 import { architectModel, type Config } from "../../core/config.ts";
 import { Architects } from "../architects/index.ts";
-import { forGroup, unknown, type Quota } from "../../contracts/quota.ts";
+import {
+  creditKey,
+  forGroup,
+  unknown,
+  type CreditLimit,
+  type Quota,
+} from "../../contracts/quota.ts";
 export type { Quota } from "../../contracts/quota.ts";
 
 import { combine, fresh, type Evidence } from "./samples.ts";
@@ -38,6 +44,13 @@ type Lookup = {
   demand: boolean;
 };
 
+// A fresh subscription balance cannot confirm model credits.
+function recovered(q: Quota, c: CreditLimit) {
+  return (
+    q.usageCredits?.state === "available" &&
+    q.usageCredits.checkedAt > c.checkedAt
+  );
+}
 export class Quotas {
   private values = new Map<string, Evidence>();
   private storage?: Store;
@@ -68,6 +81,51 @@ export class Quotas {
   }
   private store(adapter: string, q: Quota, report: boolean, during?: number) {
     const previous = this.values.get(adapter);
+    const denied = q.creditLimit;
+    if (denied) {
+      const old = previous?.credits?.find((c) => c.model === denied.model);
+      if (old && old.checkedAt >= denied.checkedAt) return;
+      if (
+        previous?.sample.accountScope &&
+        q.accountScope &&
+        previous.sample.accountScope !== q.accountScope &&
+        previous.sample.checkedAt >= q.checkedAt
+      )
+        return;
+      if (
+        previous &&
+        recovered(previous.sample, denied) &&
+        (!previous.sample.accountScope ||
+          !q.accountScope ||
+          previous.sample.accountScope === q.accountScope)
+      )
+        return;
+      // Keep the account evidence independent, even on repeated worker reads.
+      const same =
+        !q.accountScope ||
+        !previous?.sample.accountScope ||
+        previous.sample.accountScope === q.accountScope;
+      const base = same ? previous : undefined;
+      const evidence =
+        base && (!q.windows.length || base.sample.checkedAt >= q.checkedAt)
+          ? base
+          : combine(
+              {
+                ...unknown(),
+                checkedAt: q.checkedAt,
+                accountScope: q.accountScope ?? base?.sample.accountScope,
+                windows: q.windows,
+              },
+              base,
+              true,
+            );
+      const credits = [
+        ...(evidence.credits ?? []).filter((c) => c.model !== denied.model),
+        denied,
+      ];
+      this.persist(adapter, { ...evidence, credits });
+      return;
+    }
     const last = previous?.latest ?? previous?.sample.checkedAt;
     const partial =
       report &&
@@ -90,12 +148,20 @@ export class Quotas {
     )
       return;
     const evidence = combine(q, previous, report, during);
-    this.storage?.db
-      .prepare(
-        "INSERT INTO quota_state VALUES(?,?) ON CONFLICT(adapter) DO UPDATE SET body=excluded.body",
+    if (
+      previous &&
+      !(
+        previous.sample.accountScope &&
+        q.accountScope &&
+        previous.sample.accountScope !== q.accountScope
       )
-      .run(adapter, JSON.stringify(evidence));
-    this.values.set(adapter, evidence);
+    ) {
+      const keep = previous.credits?.filter((c) => !recovered(q, c));
+      if (keep?.length) evidence.credits = keep;
+      if (report && previous.sample.usageCredits && !q.usageCredits)
+        evidence.sample.usageCredits = previous.sample.usageCredits;
+    }
+    this.persist(adapter, evidence);
     const lookup = this.pending.get(adapter);
     if (
       lookup &&
@@ -104,11 +170,28 @@ export class Quotas {
     )
       lookup.superseded = true;
   }
+  private persist(adapter: string, evidence: Evidence) {
+    this.storage?.db
+      .prepare(
+        "INSERT INTO quota_state VALUES(?,?) ON CONFLICT(adapter) DO UPDATE SET body=excluded.body",
+      )
+      .run(adapter, JSON.stringify(evidence));
+    this.values.set(adapter, evidence);
+  }
+  credit(adapter: string, group?: string) {
+    return this.values
+      .get(adapter)
+      ?.credits?.find((c) => creditKey(c.model) === group);
+  }
   current(adapter: string, group?: string): Quota {
     const stored = this.values.get(adapter);
     if (!stored) return unknown();
     const { accountScope, ...q } = stored.sample;
     const sample = fresh(q, stored) ? q : { ...q, state: "unknown" as const };
+    if (group?.startsWith("credits:"))
+      return this.credit(adapter, group)
+        ? { ...sample, state: "exhausted" }
+        : sample;
     if (!q.groups) return forGroup(sample, group);
     const groups = q.groups.map((g) =>
       fresh(g, stored.groups?.[g.id]) ? g : { ...g, state: "unknown" as const },
@@ -122,7 +205,10 @@ export class Quotas {
       : (evidence?.groups?.[group] ?? evidence);
   }
   blocked(adapter: string, group?: string) {
-    return this.gate(adapter, group)?.blockedAt !== undefined;
+    return (
+      !!this.credit(adapter, group) ||
+      this.gate(adapter, group)?.blockedAt !== undefined
+    );
   }
   needsSetup(adapter: string, group?: string) {
     return (
@@ -215,7 +301,12 @@ export class Quotas {
     return Object.fromEntries(
       adapters.map(({ id, quotaGroup }) => [
         id,
-        this.current(id, quotaGroup?.(architectModel(cfg, id))),
+        {
+          ...this.current(id, quotaGroup?.(architectModel(cfg, id))),
+          ...(this.values.get(id)?.credits
+            ? { creditLimits: this.values.get(id)?.credits }
+            : {}),
+        },
       ]),
     );
   }

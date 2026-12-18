@@ -69,7 +69,7 @@ export function adviser(
       )
         throw Error("Architect unavailable");
       const model = boundModel(s, cfg);
-      if (blocked(s.adapter, client.quotaGroup?.(model)))
+      if (blocked(s.adapter, (client.quotaGroup ?? client.creditKey)?.(model)))
         throw Error("Quota unavailable");
       if (model !== undefined) resolveModel(cfg.dir, { provider, model });
       const recent = db.db

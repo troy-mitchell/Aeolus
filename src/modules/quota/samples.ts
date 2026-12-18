@@ -1,4 +1,4 @@
-import type { Quota } from "../../contracts/quota.ts";
+import type { Quota, CreditLimit } from "../../contracts/quota.ts";
 
 type Gate = {
   blockedAt?: number;
@@ -11,6 +11,7 @@ type Gate = {
 
 export type Evidence = Gate & {
   sample: Quota;
+  credits?: CreditLimit[];
   groups?: Record<string, Gate>;
   // A report can update windows without moving the decision clock.
   latest?: number;

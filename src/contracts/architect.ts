@@ -72,7 +72,12 @@ export type Receipt =
 export type Update =
   | { type: "activity"; event: Omit<ActivityRecord, "v" | "seq" | "at"> }
   | { type: "observation"; event: Observation }
-  | { type: "quota"; quota: Quota; rejected?: boolean }
+  | {
+      type: "quota";
+      quota: Quota;
+      rejected?: boolean;
+      terminalRefusal?: boolean;
+    }
   | { type: "receipt"; id: string; state: Receipt }
   | { type: "session"; id: string }
   | { type: "progress"; text: string }
@@ -120,6 +125,8 @@ export interface ArchitectModule extends ArchitectAdapter {
   profile?: SessionAccess["profile"];
   // Select one model family from a shared account query for this binding.
   quotaGroup?(model?: string): string | undefined;
+  // Optional overlay on a shared subscription, independent of family probes.
+  creditKey?(model?: string): string;
   // True only for an independent control query safe beside a live turn.
   concurrentQuota?: true;
   readQuota(cfg: Config, signal: AbortSignal): Promise<Quota>;

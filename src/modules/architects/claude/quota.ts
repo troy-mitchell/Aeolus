@@ -54,7 +54,7 @@ export function readClaude(cfg: Config, timeout = 8000, signal?: AbortSignal) {
     signal,
   );
 }
-export function claudeQuota(info: any): Quota {
+export function claudeQuota(info: any, model?: string): Quota {
   const q = unknown();
   if (info?.account_id) q.accountScope = accountScope(info.account_id);
   const mins =
@@ -77,6 +77,19 @@ export function claudeQuota(info: any): Quota {
     q.windows.push(
       ...window(fraction(item?.utilization), reset(item?.resetsAt), minutes),
     );
+  }
+  if (
+    info?.status === "rejected" &&
+    info.errorCode === "credits_required" &&
+    !mins &&
+    !periods.some(([key]) => info.unifiedWindows?.[key]?.status === "rejected")
+  ) {
+    q.creditLimit = {
+      model: model || "native default",
+      checkedAt: q.checkedAt,
+      resetsAt: window(undefined, reset(info.resetsAt), undefined)[0]?.resetsAt,
+    };
+    return q;
   }
   if (!mins && !q.windows.length)
     q.windows = window(
@@ -107,6 +120,18 @@ export function claudeUsage(data: any): Quota {
   const q = unknown();
   if (data?.account_id) q.accountScope = accountScope(data.account_id);
   if (data?.rate_limits_available !== true) return q;
+  const extra = data.rate_limits?.extra_usage;
+  const state =
+    extra?.is_enabled === false || extra?.user_disabled === true
+      ? "disabled"
+      : extra?.spend_limit_reached === true
+        ? "limit_reached"
+        : extra?.credits_can_pay === "no"
+          ? "unavailable"
+          : extra?.is_enabled === true && extra?.credits_can_pay === "yes"
+            ? "available"
+            : undefined;
+  if (state) q.usageCredits = { state, checkedAt: q.checkedAt };
   for (const [key, minutes] of periods) {
     const item = data.rate_limits?.[key];
     q.windows.push(

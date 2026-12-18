@@ -82,6 +82,14 @@ export const claude: ArchitectAdapter = {
     const work = observations();
     const control = controls(spec.session, work.abandon);
     let active = false;
+    let refusal: ReturnType<typeof claudeQuota> | undefined;
+    let syntheticLimit = false;
+    const denied = () => ({
+      type: "quota" as const,
+      quota: refusal!,
+      rejected: true,
+      terminalRefusal: true,
+    });
     const seen = new Set<string>();
     const totals: Record<string, number> = {};
     let context: number | undefined;
@@ -112,7 +120,9 @@ export const claude: ArchitectAdapter = {
         if (!e || (e.session_id && e.session_id !== spec.session)) return;
         if (control.read(e)) return;
         if (e.type === "rate_limit_event") {
-          const quota = claudeQuota(e.rate_limit_info);
+          const quota = claudeQuota(e.rate_limit_info, spec.model);
+          refusal = quota.creditLimit ? quota : undefined;
+          if (refusal && syntheticLimit) return denied();
           return {
             type: "quota",
             quota,
@@ -127,6 +137,18 @@ export const claude: ArchitectAdapter = {
           return { type: "receipt", id: e.command_uuid, state: e.state };
         }
         if (e.type === "assistant" || e.type === "user") active = true;
+        // The client can omit both the result and completed lifecycle event.
+        // Its synthetic API failure is not a finding or a successful reply.
+        if (
+          e.type === "assistant" &&
+          !e.parent_tool_use_id &&
+          e.message?.model === "<synthetic>" &&
+          e.error === "rate_limit"
+        ) {
+          syntheticLimit = true;
+          if (refusal) return denied();
+          return;
+        }
         if (!e.parent_tool_use_id && Array.isArray(e.message?.content)) {
           for (const part of e.message.content) {
             if (e.type === "assistant" && part?.type === "text")
@@ -184,6 +206,8 @@ export const claude: ArchitectAdapter = {
         for (const k of tokens)
           if (Number.isFinite(e.usage?.[k]))
             totals[k] = (totals[k] ?? 0) + e.usage[k];
+        syntheticLimit = false;
+        refusal = undefined;
         if (control.interrupted(e)) return;
         const missing =
           spec.resume &&
