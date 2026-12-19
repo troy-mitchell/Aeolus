@@ -169,7 +169,11 @@ export function jobAction(state, run, action, text) {
     return;
   if (
     action === "redirect" &&
-    parent.status === "delegated" &&
+    (parent.status === "delegated" ||
+      (parent.status === "running" &&
+        parent.group.reviewing &&
+        parent.group.reviewing === parent.child &&
+        parent.group.reviewing !== run.id)) &&
     parent.attempt &&
     run.status === "running" &&
     run.attempt &&
@@ -177,10 +181,7 @@ export function jobAction(state, run, action, text) {
   )
     return [
       "subjects/" + run.subject + "/send",
-      sendBody(text, "interrupt", {
-        ...parent,
-        directionTarget: { job: run.id, attempt: run.attempt },
-      }),
+      redirectBody(text, parent, run.id, run.attempt),
     ];
   const guard = {
     expectedParent: run.parent,
@@ -238,6 +239,16 @@ export function modes(state, run) {
           (run.status === "delegated" && run.directionTarget?.attempt))),
   );
 }
+function redirectBody(text, parent, expectedJob, expectedJobAttempt) {
+  return {
+    text,
+    mode: "redirect",
+    expectedRun: parent.id,
+    expectedAttempt: parent.attempt,
+    expectedJob,
+    expectedJobAttempt,
+  };
+}
 export function sendBody(text, mode, run) {
   if (!mode) return { text };
   const bound = {
@@ -247,12 +258,12 @@ export function sendBody(text, mode, run) {
     expectedAttempt: run.attempt,
   };
   if (mode === "interrupt" && run.status === "delegated")
-    return {
-      ...bound,
-      mode: "redirect",
-      expectedJob: run.directionTarget.job,
-      expectedJobAttempt: run.directionTarget.attempt,
-    };
+    return redirectBody(
+      text,
+      run,
+      run.directionTarget.job,
+      run.directionTarget.attempt,
+    );
   return bound;
 }
 export function messages(state, id) {

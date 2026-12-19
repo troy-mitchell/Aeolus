@@ -358,7 +358,8 @@ opens its project. In the preview or pinned project, Enter toggles full
 details. With the card selected in NORMAL, use `Space j` to address it.
 For a queued job, type the addition and press Enter before launch.
 For a running job that supports direction, type the correction and press
-Ctrl+X. The draft stays bound to that job and attempt. If the job changes,
+Ctrl+X. This also works while the architect reviews another job. The
+draft stays bound to that job and attempt. If the job changes,
 review the draft before clearing it. Use `Space x` to cancel only the
 selected job, or `X` to cancel the whole project turn. These actions are
 available when advertised by the daemon. Ordinary project drafts still

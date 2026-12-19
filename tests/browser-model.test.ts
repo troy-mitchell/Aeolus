@@ -236,6 +236,30 @@ test("batch cards retain sibling order, guarded controls and live attention with
     web.jobs(state, { ...parent, group: undefined, child: "c" }),
     [c],
   );
+  const reviewing = {
+    ...parent,
+    status: "running",
+    child: "a",
+    group: { ...parent.group, reviewing: "a" },
+  };
+  const reviewState = { ...state, runs: [reviewing, a, b, c] };
+  assert.deepEqual(
+    web.jobAction(reviewState, b, "redirect", "Keep ABI"),
+    web.jobAction(state, b, "redirect", "Keep ABI"),
+  );
+  assert.equal(
+    web.sendBody("ordinary", "interrupt", reviewing).mode,
+    "interrupt",
+  );
+  assert.equal(
+    web.jobAction(
+      { ...state, runs: [{ ...reviewing, status: "waiting" }, a, b, c] },
+      b,
+      "redirect",
+      "late",
+    ),
+    undefined,
+  );
   parent.group.jobs = ["c"];
   assert.equal(web.jobAction(state, b, "redirect", "late"), undefined);
   assert.deepEqual(web.working(state), []);

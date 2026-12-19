@@ -365,6 +365,10 @@ current request keeps its address across restart.
 
 ### User-directed decisions
 
+An addressed batch correction remains available while the parent reviews
+a different job. Pin both attempts and check current membership before
+acting. An ordinary interrupt during review still targets the architect.
+
 An explicit Ctrl+X while a child runs authorizes one immediate decision
 for that exact parent, child, attempts and architect binding. Record the
 request and correction atomically before calling the restricted client.

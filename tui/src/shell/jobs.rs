@@ -54,7 +54,11 @@ impl App {
         }
         if job["status"] == "running"
             && job["canDirectJob"] == true
-            && parent["status"] == "delegated"
+            && (parent["status"] == "delegated"
+                || (parent["status"] == "running"
+                    && parent["group"]["reviewing"].is_string()
+                    && parent["group"]["reviewing"] == parent["child"]
+                    && parent["child"] != id))
             && parent["attempt"].is_string()
             && job["attempt"].is_string()
             && self.job_feature("redirect")

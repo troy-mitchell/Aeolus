@@ -39,7 +39,11 @@ export class Directions {
   }
   private bound(p: Run, c: Run) {
     return (
-      p.status === "delegated" &&
+      (p.status === "delegated" ||
+        (p.status === "running" &&
+          p.group?.reviewing &&
+          p.group.reviewing === p.child &&
+          p.group.reviewing !== c.id)) &&
       !p.cancel &&
       (p.group
         ? !!c.member && p.group.jobs.includes(c.id)

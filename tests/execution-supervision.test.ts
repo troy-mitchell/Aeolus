@@ -1045,6 +1045,55 @@ test("a staged routed continuation cannot block startup after the alias becomes 
   }
 });
 
+test("a sibling remains directly addressable during another job's review", async () => {
+  finishAll();
+  const { r, parent, supervisor } = child({ now: t0 });
+  parent.status = "running";
+  parent.attempt = "review-attempt";
+  parent.child = "reported";
+  parent.group = {
+    jobs: ["reported", r.id],
+    pending: [],
+    reviewing: "reported",
+  };
+  r.member = { name: "target", after: [], resources: [] };
+  db.put("runs", parent);
+  db.put("runs", r);
+  db.put("runs", {
+    ...r,
+    id: "reported",
+    status: "completed",
+    member: { ...r.member, review: "reviewing" },
+  });
+  const calls: string[] = [];
+  supervisor.directions.client = {
+    supports: () => true,
+    decide: async ({ child }) => {
+      calls.push(child.id);
+      return { action: "reassign", text: "adjust the target only" };
+    },
+  };
+  supervisor.processes = () => ({ worker: true, group: true });
+  const start = (p: Run) =>
+    db.tx(() =>
+      supervisor.directions.start(p, "revise", {
+        expectedRun: parent.id,
+        expectedAttempt: parent.attempt,
+        expectedJob: r.id,
+        expectedJobAttempt: r.attempt,
+      }),
+    );
+  assert.throws(() => start({ ...parent, status: "waiting" }), /changed/);
+  assert.throws(() => start({ ...parent, group: undefined }), /changed/);
+  start(parent);
+  await settle();
+  await settle();
+  assert.deepEqual(calls, [r.id]);
+  assert.equal(db.run(r.id).interrupt?.plan, "reassign");
+  assert.equal(db.run(parent.id).group?.reviewing, "reported");
+  assert.equal(db.run("reported").interrupt, undefined);
+  supervisor.dispose();
+});
 test("an explicit decision cannot outlive cancellation, rotation, rollback, restart or a missing process", async () => {
   for (const race of [
     "cancel",

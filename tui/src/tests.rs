@@ -4954,6 +4954,26 @@ fn batch_job_selection_stays_bound_in_previews_pins_and_retries() {
     }
 }
 #[test]
+fn batch_direction_while_the_architect_reviews_another_job_stays_targeted() {
+    use crate::shell::SendMode::*;
+    use crate::transcript::Message;
+    let mut a = batch_view();
+    a.data["runs"][0]["status"] = json!("running");
+    a.data["runs"][0]["group"]["reviewing"] = json!("first");
+    a.data["runs"][1]["status"] = json!("completed");
+    a.data["runs"][1]["member"]["review"] = json!("reviewing");
+    screen(&a, 110);
+    assert!(a.draft().reader.borrow_mut().locate(Message::Card(3)));
+    keys(&mut a, " j");
+    a.paste("keep the interface");
+    let (_, req) = a.request_mode(Some(Interrupt)).unwrap();
+    assert_eq!(req["mode"], "redirect");
+    assert_eq!(req["expectedJob"], "third");
+    assert_eq!(req["expectedAttempt"], "review");
+    a.data["runs"][0]["attempt"] = json!("next");
+    assert!(a.request_mode(Some(Interrupt)).is_err());
+}
+#[test]
 fn batch_amendment_never_becomes_an_ordinary_send_after_launch_or_reconnection() {
     use crate::transcript::Message;
     let mut a = batch_view();
