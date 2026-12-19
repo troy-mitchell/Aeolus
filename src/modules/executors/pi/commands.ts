@@ -62,11 +62,39 @@ function* stages(source: string, detached: () => void, masked: () => void) {
   if (words.length) yield words;
 }
 
+// West consumes global options before an extension. Twister can ignore
+// unknown trailing flags and run its default matrix on a version probe.
+function twisterProbe(words: string[], index: number) {
+  const executable = words[index].split("/").at(-1);
+  if (/^python(?:3(?:\.\d+)?)?$/.test(executable ?? "")) {
+    if (words[index + 1] !== "-m" || words[index + 2] !== "west") return false;
+    index += 2;
+  } else if (executable !== "west") return false;
+  for (let j = index + 1; j < words.length; j++) {
+    const arg = words[j];
+    if (arg === "-z" || arg === "--zephyr-base") {
+      j++;
+      continue;
+    }
+    if (arg === "-h" || arg === "--help" || arg === "-V" || arg === "--version")
+      return false;
+    if (arg.startsWith("-")) continue;
+    if (arg !== "twister") return false;
+    for (const value of words.slice(j + 1)) {
+      if (value === "--") break;
+      if (value === "--version" || value === "-V") return true;
+    }
+    return false;
+  }
+  return false;
+}
+
 export function commandPolicy(command: string, cwd?: string) {
   let search = false,
     blocked = false,
     build = false,
     remote = false,
+    unsafeProbe = false,
     maskedExit = false,
     unmanaged = false;
   function inspect(
@@ -119,6 +147,7 @@ export function commandPolicy(command: string, cwd?: string) {
         unmanaged = true;
       for (let i = 0; i < words.length; i++) {
         const cmd = words[i].replace(/^\/(?:usr\/)?bin\//, "");
+        if (twisterProbe(words, i)) unsafeProbe = true;
         if (cmd === "ssh") {
           remote = true;
           // SSH concatenates the arguments following its destination.
@@ -219,7 +248,7 @@ export function commandPolicy(command: string, cwd?: string) {
     if ((loop && sleep && marker) || (background && !waits)) unmanaged = true;
   }
   inspect(command, cwd, false, 0);
-  return { search, blocked, remote, build, unmanaged, maskedExit };
+  return { search, blocked, remote, build, unmanaged, maskedExit, unsafeProbe };
 }
 
 export function guardCommand(
@@ -229,6 +258,12 @@ export function guardCommand(
   const input = event.input;
   if (event.toolName !== "bash" || typeof input?.command !== "string") return;
   const policy = commandPolicy(input.command, cwd);
+  if (policy.unsafeProbe)
+    return {
+      block: true,
+      reason:
+        "Twister may run its full test matrix on a version query. Use west --version for the launcher, inspect the project VERSION file for Zephyr, or use west twister --help for supported flags. Check scope and storage before launching tests.",
+    };
   if (policy.blocked)
     return {
       block: true,

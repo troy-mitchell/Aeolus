@@ -401,6 +401,14 @@ virtual device trees. For example, narrow a recursive search of `..` to
 `../include` or another explicit source directory. This heuristic cannot
 expand arbitrary shell scripts, variables or remote aliases.
 
+Check a launcher's version before selecting a test runner. Some West
+extensions accept unknown flags. In particular, `west twister --version`
+can start the entire test matrix. Pi rejects this probe, including the
+`-V` spelling, in local and SSH commands. Use `west --version` for West,
+read the Zephyr `VERSION` file for the project, or use `west twister --help`
+to check the available filters. Scope builds to the intended tests and
+platforms and check available space on the build host.
+
 Search-only commands have a 120 second limit. Native Bash defaults to 30
 minutes for recognized builds and 15 minutes otherwise. Explicit timeouts
 can shorten these or extend non-search calls up to two hours. Aeolus checks

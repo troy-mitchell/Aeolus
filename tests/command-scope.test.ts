@@ -139,3 +139,39 @@ test("do not detach verification jobs or wait on unowned file markers", () => {
     );
   }
 });
+
+test("a version probe cannot start an unbounded Twister run through west", () => {
+  for (const command of [
+    "west twister --version",
+    "west -v twister -V 2>&1 | tail -1",
+    "west --zephyr-base ./platform twister --version",
+    "env LANG=C /opt/venv/bin/west twister --version",
+    "python3 -m west twister --version",
+    "ssh build 'cd repo; . .venv/bin/activate; west --version; west twister --version 2>&1 | tail -1'",
+    "ssh build \"bash -lc 'west twister --version'\"",
+  ]) {
+    const refusal = guardCommand({ toolName: "bash", input: { command } });
+    assert(refusal?.block, command);
+    assert.match(refusal.reason, /west --version/);
+    assert.match(refusal.reason, /west twister --help/);
+  }
+  for (const command of [
+    "west --version",
+    "west -V",
+    "west help twister",
+    "west twister --help",
+    "west twister -v -T tests/unit -p native_sim",
+    "west twister -T tests/unit && cmake --version",
+    "ssh build 'west twister -p demo -T tests/unit'",
+    "west other --version",
+    "printf '%s' 'west twister --version'",
+    "echo west twister --version",
+    "python3 -c 'print(\"west twister --version\")'",
+    "git grep -e 'west twister --version' docs",
+  ])
+    assert.equal(
+      guardCommand({ toolName: "bash", input: { command } }),
+      undefined,
+      command,
+    );
+});

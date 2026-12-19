@@ -290,3 +290,17 @@ test("native SSH checks distinguish failed setup, confirmed status and lost tran
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("an unsafe tool version probe never reaches local or remote Bash", async () => {
+  const f = fixture();
+  for (const args of [
+    { command: "west twister --version" },
+    { command: "west twister --version", host: "build", background: true },
+  ]) {
+    const result = await f.execute(args);
+    assert(result.isError);
+    assert.match(result.content[0].text, /west twister --help/);
+  }
+  assert.equal(f.calls.length, 0);
+  assert.equal(await f.fire("agent_before_settle"), undefined);
+});
