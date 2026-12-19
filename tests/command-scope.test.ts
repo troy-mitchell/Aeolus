@@ -56,3 +56,22 @@ test("native Bash owns per-call deadlines including nested verification calls", 
     undefined,
   );
 });
+
+test("SSH regex alternatives keep the trailing traversal in the same search", () => {
+  const prefix = String.raw`ssh -F /tmp/config build 'cd /var/tmp/test/src && f=./file; sed -n 1,2p $f; grep -rn "bool init\b\|init(" ./src `;
+  const suffix =
+    " 2>/dev/null | grep -v file | head -3; find . -name source | head'";
+  for (const target of ["../../../../", "/proc", "/sys", "/dev"]) {
+    const command = prefix + target + suffix;
+    assert(
+      guardCommand({ toolName: "bash", input: { command } })?.block,
+      command,
+    );
+  }
+  assert(!commandPolicy(prefix + "./src" + suffix).blocked);
+  assert(commandPolicy("ssh -p 22 host 'bash -lc \"rg x /proc\"'").blocked);
+  assert(commandPolicy("grep -r 'a|b' /").blocked);
+  assert(commandPolicy("rg a\\|b /sys").blocked);
+  assert(!commandPolicy("printf '%s' 'docs; find /'").blocked);
+  assert(!commandPolicy("rg 'foo|bar' ./src 2> /dev/null").blocked);
+});

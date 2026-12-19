@@ -19,72 +19,128 @@ function unsafe(path: string, cwd?: string) {
   }
 }
 
+// Split one layer at a time. A quoted remote script becomes shell input
+// only at the SSH boundary. A regex alternation is not a pipeline.
+function* stages(source: string) {
+  let words: string[] = [],
+    word = "",
+    quote = "";
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (c === "\\" && quote !== "'" && i + 1 < source.length) {
+      const next = source[++i];
+      if (quote === '"' && !/["\\$]/.test(next)) word += "\\";
+      if (next !== "\n") word += next;
+    } else if (quote) {
+      if (c === quote) quote = "";
+      else word += c;
+    } else if (c === "'" || c === '"') quote = c;
+    else if (/[\s|;&]/.test(c)) {
+      if (word) words.push(word);
+      word = "";
+      if (/[|;&\n]/.test(c) && words.length) {
+        yield words;
+        words = [];
+      }
+    } else word += c;
+  }
+  if (word) words.push(word);
+  if (words.length) yield words;
+}
+
 export function commandPolicy(command: string, cwd?: string) {
   let search = false,
     blocked = false,
     build = false,
     remote = false;
-  // Inspect individual pipeline stages, including common quoted ssh and sh -c scripts.
-  for (const part of command.split(/[;&|\n]+/)) {
-    const words = part.replace(/["']/g, "").trim().split(/\s+/);
-    const name = (w: string) => w.replace(/^\/(?:usr\/)?bin\//, "");
-    for (let i = 0; i < words.length; i++) {
-      const cmd = name(words[i]);
-      if (cmd === "ssh") {
-        remote = true;
-        cwd = undefined;
-        continue;
-      }
-      if (cmd === "cd" && words[i + 1]) {
-        const dest = words[i + 1];
-        cwd =
-          remote || dest.includes("$") ? undefined : resolve(cwd ?? "/", dest);
-        if (remote && dest.startsWith("/") && !dest.includes("$"))
-          cwd = posix.resolve(dest);
-        break;
-      }
-      if (
-        /^(?:make|ninja|cmake|ctest|west|cargo|pytest|go|npm|pnpm|yarn|gradle|mvn|twister|meson|bazel|act)$/.test(
-          cmd,
-        )
-      )
-        build = true;
-      if (!/^(?:grep|egrep|fgrep|rg|find|fd|fdfind|ag)$/.test(cmd)) {
-        if (
-          i === 0 &&
-          !remote &&
-          !/^(?:bash|sh|zsh|env|sudo|timeout|command|time|nice|xargs)$/.test(
-            cmd,
-          ) &&
-          !words[i].includes("=")
-        )
-          break;
-        continue;
-      }
-      const args = words.slice(i + 1);
-      if (
-        cmd.endsWith("grep") &&
-        !args.some((x) =>
-          /^-[a-zA-Z]*[rR]|^--(?:dereference-)?recursive$/.test(x),
-        )
-      )
-        break;
-      search = true;
-      if (cwd && /^\/(?:proc|sys|dev)?$/.test(cwd)) blocked = true;
-      for (const arg of args) {
-        if (arg.startsWith("-") || arg.startsWith("$") || /^\d*>/.test(arg))
-          continue;
-        if (
-          unsafe(arg, remote ? undefined : cwd) ||
-          (remote && cwd && unsafe(posix.resolve(cwd, arg)))
-        ) {
-          blocked = true;
+  function inspect(
+    source: string,
+    dir: string | undefined,
+    offHost: boolean,
+    depth: number,
+  ) {
+    if (depth > 5) return;
+    for (const words of stages(source)) {
+      for (let i = 0; i < words.length; i++) {
+        const cmd = words[i].replace(/^\/(?:usr\/)?bin\//, "");
+        if (cmd === "ssh") {
+          remote = true;
+          // SSH concatenates the arguments following its destination.
+          let j = i + 1;
+          while (words[j]?.startsWith("-")) {
+            const opt = words[j++];
+            if (/^-[BbcDEeFIiJLlmOopQRSWw]$/.test(opt)) j++;
+            if (opt === "--") break;
+          }
+          inspect(words.slice(j + 1).join(" "), undefined, true, depth + 1);
           break;
         }
+        if (/^(bash|sh|zsh)$/.test(cmd)) {
+          const flag = words.findIndex(
+            (arg, k) => k > i && /^-[a-zA-Z]*c/.test(arg),
+          );
+          if (flag >= 0 && words[flag + 1])
+            inspect(words[flag + 1], dir, offHost, depth + 1);
+          break;
+        }
+        if (cmd === "cd" && words[i + 1]) {
+          const dest = words[i + 1];
+          dir =
+            dest.includes("$") ||
+            dest.startsWith("~") ||
+            (!dir && !dest.startsWith("/"))
+              ? undefined
+              : posix.resolve(dir ?? "/", dest);
+          break;
+        }
+        if (
+          /^(?:make|ninja|cmake|ctest|west|cargo|pytest|go|npm|pnpm|yarn|gradle|mvn|twister|meson|bazel|act)$/.test(
+            cmd,
+          )
+        )
+          build = true;
+        if (!/^(?:grep|egrep|fgrep|rg|find|fd|fdfind|ag)$/.test(cmd)) {
+          if (
+            i === 0 &&
+            !/^(?:env|sudo|timeout|command|time|nice|xargs|if|then|do)$/.test(
+              cmd,
+            ) &&
+            !words[i].includes("=")
+          )
+            break;
+          continue;
+        }
+        const args = words.slice(i + 1);
+        if (
+          cmd.endsWith("grep") &&
+          !args.some((x) =>
+            /^-[a-zA-Z]*[rR]|^--(?:dereference-)?recursive$/.test(x),
+          )
+        )
+          break;
+        search = true;
+        if (dir && unsafe(dir)) blocked = true;
+        for (const [k, arg] of args.entries()) {
+          if (
+            arg.startsWith("-") ||
+            arg.startsWith("$") ||
+            /^\d*>/.test(arg) ||
+            /^\d*>>?$/.test(args[k - 1] ?? "")
+          )
+            continue;
+          if (
+            unsafe(arg, offHost ? undefined : dir) ||
+            (offHost && dir && unsafe(posix.resolve(dir, arg)))
+          ) {
+            blocked = true;
+            break;
+          }
+        }
+        break;
       }
-      break;
     }
   }
+  inspect(command, cwd, false, 0);
   return { search, blocked, remote, build };
 }
 
