@@ -53,6 +53,50 @@ test(
   },
 );
 test(
+  "final settlement and clean shutdown collect just-finished attempts before the next timer",
+  { skip: process.platform !== "linux" && "Linux mount evidence required" },
+  async () => {
+    const db = new Store();
+    try {
+      const scratch = new Scratch(db);
+      for (const key of ["final", "stopping"]) {
+        const path = scratch.allocate(key, key)!;
+        const r = { id: key, parent: "turn", attempt: key, status: "running" };
+        db.put("runs", r);
+        db.put("attempts", { id: key, run: key, started: 1, finished: 5 });
+        scratch.tick(10);
+        await scratch.drain();
+        assert(existsSync(path));
+        db.put("runs", { ...r, status: "completed" });
+        if (key === "final") {
+          scratch.settled();
+          scratch.tick(11);
+          await scratch.drain();
+        } else await scratch.shutdown();
+        assert(!existsSync(path));
+      }
+      const pending = scratch.allocate("still_busy", "unknown")!;
+      db.put("runs", {
+        id: "unknown",
+        attempt: "still_busy",
+        status: "uncertain",
+      });
+      db.put("attempts", { id: "still_busy", run: "unknown", finished: 10 });
+      await scratch.shutdown();
+      assert(existsSync(pending));
+      db.put("runs", {
+        id: "unknown",
+        attempt: "still_busy",
+        status: "failed",
+      });
+      await scratch.shutdown();
+      assert(!existsSync(pending));
+    } finally {
+      close(db);
+    }
+  },
+);
+test(
   "attempt scratch survives restart until terminal, drains without touching siblings or links",
   { skip: process.platform !== "linux" && "Linux mount evidence required" },
   async () => {

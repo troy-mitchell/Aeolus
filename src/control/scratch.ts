@@ -76,6 +76,18 @@ export class Scratch {
     }
   }
 
+  // Signal from settlement inside a transaction. Never reclaim files
+  // before the commit, even if a later step rolls the transaction back.
+  settled() {
+    this.next = 0;
+  }
+  async shutdown() {
+    await this.drain();
+    if (!this.db.db.isOpen) return;
+    this.settled();
+    this.tick();
+    await this.drain();
+  }
   tick(now = Date.now()) {
     if (this.collecting || now < this.next) return;
     this.next = now + 5000;

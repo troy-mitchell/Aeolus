@@ -415,7 +415,9 @@ On Linux, executors may use `$AEOLUS_SCRATCH` when present. It is private to
 one attempt. Keep required logs, changes and reusable caches elsewhere. The
 daemon reclaims the directory after a terminal result and process drain.
 A private SQLite journal associates the attempt with the directory identity.
-Restart retries collection. Uncertain writers, substituted paths or nested
+Settlement schedules a check after commit. A clean shutdown runs a final
+pass before closing storage. Restart retries collection. Uncertain
+writers, substituted paths or nested
 mounts prevent removal. Older daemons ignore the journal and may leave
 temporary files behind. Remote storage is outside this automatic local
 cleanup mechanism.

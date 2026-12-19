@@ -548,7 +548,10 @@ export class Dispatcher {
       );
     }
     this.sessions.finish(this.db, r, status, msg);
-    if (r.parent) this.recovery.collect(this.db, r);
+    if (r.parent) {
+      this.scratch.settled();
+      this.recovery.collect(this.db, r);
+    }
   }
   rejectAnswer(r: Run, reason: string) {
     r.discussion = undefined;

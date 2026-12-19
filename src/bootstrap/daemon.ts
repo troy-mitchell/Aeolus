@@ -61,7 +61,7 @@ export function daemonServices(cfg: Config): Service[] {
           deps.sessions,
           deps.recovery,
         ),
-      { stop: (dispatcher) => dispatcher.scratch.drain() },
+      { stop: (dispatcher) => dispatcher.scratch.shutdown() },
     ),
   ];
   if (cfg.modules?.quota?.enabled !== false) {
