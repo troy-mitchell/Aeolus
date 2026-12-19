@@ -137,7 +137,9 @@ counters are ignored. A question already pending at upgrade retains its
 identity until answered or cancelled. A duplicate after completed work,
 or similar revisions with an unchanged report and workspace fingerprint,
 can trigger one architect review without launching another executor.
-A repeated proposal after that review pauses for guidance. Similarity
+For a batch, compare the replacement chain of the job being reviewed.
+Progress on another job cannot clear that check. A repeated proposal
+after that review pauses for guidance. Similarity
 is a heuristic, not evidence that external work is safe to replay.
 The full run history remains available. Each
 review is bound to the exact child outcome. The selected reviewer receives

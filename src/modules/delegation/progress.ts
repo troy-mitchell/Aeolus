@@ -8,8 +8,18 @@ import { finish } from "../sessions/index.ts";
 // concrete report and workspace on both sides of a revision. Distinguish
 // numbered cases, paths and milestones even when boilerplate is identical.
 function related(left: string, right: string) {
-  const words = (s: string) =>
-    new Set(s.toLowerCase().match(/[\p{L}\p{N}_./-]+/gu));
+  let segmenter: Intl.Segmenter | undefined;
+  const words = (s: string) => {
+    const text = s.toLowerCase().replace(/\p{Script=Han}+/gu, (phrase) => {
+      segmenter ??= new Intl.Segmenter("zh", { granularity: "word" });
+      return (
+        " " +
+        Array.from(segmenter.segment(phrase), (x) => x.segment).join(" ") +
+        " "
+      );
+    });
+    return new Set(text.match(/[\p{L}\p{N}_./-]+/gu));
+  };
   const a = words(left),
     b = words(right);
   let common = 0;
@@ -19,6 +29,37 @@ function related(left: string, right: string) {
   }
   for (const w of b) if (/[\d./]/.test(w) && !a.has(w)) return false;
   return common >= 4 && common >= Math.max(a.size, b.size) * 0.75;
+}
+
+// Batch revisions carry this evidence on the replacement itself. A sibling
+// finishing in between must neither trigger nor reset another job's guard.
+export function evidenceFor(
+  last: Run,
+  category: string,
+  task: string,
+  workspace: () => string | undefined,
+): Run["delegationEvidence"] {
+  const result = (last.interruption?.report ?? last.result)?.trim();
+  if (!result || last.category !== category || !related(last.text, task))
+    return;
+  const proof = workspace();
+  if (!proof) return;
+  return {
+    report: createHash("sha256")
+      .update(result.replace(/\s+/g, " "))
+      .digest("hex"),
+    workspace: proof,
+  };
+}
+export function unchanged(
+  previous: Run["delegationEvidence"],
+  current: Run["delegationEvidence"],
+) {
+  return (
+    !!current &&
+    previous?.report === current.report &&
+    previous.workspace === current.workspace
+  );
 }
 
 export function repeated(
@@ -36,20 +77,12 @@ export function repeated(
     last &&
     last.parent === parent.id &&
     last.subject === parent.subject &&
-    last.status === "completed" &&
-    last.category === category &&
-    last.result?.trim() &&
-    related(last.text, task)
+    last.status === "completed"
   ) {
-    const report = createHash("sha256")
-      .update(last.result.trim().replace(/\s+/g, " "))
-      .digest("hex");
-    const workspace = fingerprint(db.subject(parent.subject));
-    if (workspace) {
-      parent.delegationEvidence = { report, workspace };
-      suspect ||=
-        previous?.report === report && previous.workspace === workspace;
-    }
+    parent.delegationEvidence = evidenceFor(last, category, task, () =>
+      fingerprint(db.subject(parent.subject)),
+    );
+    suspect ||= unchanged(previous, parent.delegationEvidence);
   }
   if (!suspect) {
     parent.repeatReview = undefined;

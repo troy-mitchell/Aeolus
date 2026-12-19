@@ -10,6 +10,7 @@ import { record } from "../sessions/work.ts";
 import { finish } from "../sessions/index.ts";
 import { advanceGroup, closeReview, groupReport } from "../recovery/group.ts";
 import { proposal } from "./proposal.ts";
+import { evidenceFor, unchanged } from "./progress.ts";
 import { taskDescription } from "./bridge.ts";
 
 class ReviewMismatch extends Error {}
@@ -139,6 +140,19 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
   let accepted: string | undefined;
   if (previous && review?.decision === "accept" && previous.source)
     accepted = integrated(previous);
+  if (revise) {
+    const next = children[0];
+    next.delegationEvidence = evidenceFor(
+      revise,
+      next.category!,
+      next.text,
+      () => receipt.reviewedWorkspace,
+    );
+    if (unchanged(revise.delegationEvidence, next.delegationEvidence))
+      throw new ReviewMismatch(
+        "Revision withheld. No observable progress on this job. Inspect the unchanged report and workspace, then change the approach or report the blocker.",
+      );
+  }
   if (revise?.checkout) {
     if (
       revise.checkout.state !== "ready" ||

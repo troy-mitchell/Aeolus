@@ -252,6 +252,48 @@ test("takeover permits a decision for the interrupted job without any fresh work
   f.decide(b);
 });
 
+test("rewording the same batch revision needs progress on its own chain across restart", () => {
+  for (const goals of [
+    ["Check", "Review", "Investigate", "Verify"].map(
+      (verb) => verb + " the missing parser fixture for tests/a.ts on branch B",
+    ),
+    ["检查", "核实", "修复", "调查"].map(
+      (verb) => verb + "同一解析模块的测试数据缺失问题，并验证返回结果",
+    ),
+  ]) {
+    const f = setup();
+    const revision = (i: number) => ({ ...task("edit" + i), task: goals[i] });
+    const [a, peer] = f.issue([revision(0), task("peer")]);
+    const report = (job: Run) => {
+      f.settle(job);
+      db.put("runs", {
+        ...db.run(job.id),
+        result: "Cannot find the input fixture",
+      });
+    };
+    report(a);
+    const [, b] = f.decide(a, "revise", [revision(1)]);
+    assert.equal(b.member?.replaces, a.id);
+    f.settle(peer);
+    f.decide(peer);
+    report(b);
+    restart();
+    f.decide(b, "revise", [revision(2)]);
+    assert.equal(f.parent().group?.reviewing, b.id);
+    assert.match(f.parent().review!, /progress/i);
+    assert.equal(db.run(peer.id).member?.review, "accepted");
+    writeFileSync(db.subject(a.subject).cwd + "/fixture", "new evidence");
+    const [c] = f.decide(b, "revise", [revision(2)]);
+    assert.equal(c.member?.replaces, b.id);
+    report(c);
+    const [d] = f.decide(c, "revise", [
+      { ...revision(3), task: goals[3] + " case 2" },
+    ]);
+    assert.equal(d.member?.replaces, c.id);
+    f.cancel(f.run);
+  }
+});
+
 test("an old revision receipt without workspace evidence cannot transfer a job", () => {
   const f = setup();
   const [a] = f.issue([task("original")]);
