@@ -1,4 +1,5 @@
 import { logs, type LogHost } from "./logs.ts";
+import { commandPolicy, guardCommand } from "./commands.ts";
 import { checks } from "./checks.ts";
 // Explicit Pi extension that reports bounded activity for one attempt. It is
 // the only writer of the file named by --aeolus-activity. Records carry
@@ -26,6 +27,18 @@ type Extension = LogHost & {
   on(name: string, callback: (event: any, ctx: Context) => unknown): void;
 };
 
+function classify(command: string) {
+  const p = commandPolicy(command);
+  return p.search
+    ? p.remote
+      ? ("remote-search" as const)
+      : ("search" as const)
+    : p.build
+      ? ("build" as const)
+      : p.remote
+        ? ("remote" as const)
+        : ("shell" as const);
+}
 export const toolName = displayTool;
 export function operationId(id: unknown) {
   const raw = String(id ?? "");
@@ -126,6 +139,16 @@ export default function activity(pi: Extension) {
     if (event?.willRetry === true) emit({ kind: "retry.scheduled" });
   });
   const repeats = repetitions();
+  pi.on("tool_call", (event, ctx) => guardCommand(event, ctx?.cwd));
+  const updates = new Map<string, number>();
+  pi.on("tool_execution_update", (event) => {
+    if (event.toolName !== "bash") return;
+    const operation = operationId(event.toolCallId);
+    const now = Date.now();
+    if (now - (updates.get(operation) ?? 0) < 30000) return;
+    updates.set(operation, now);
+    emit({ kind: "tool.update", operation, tool: "bash" });
+  });
   pi.on("tool_execution_start", (event, ctx) => {
     const operation = operationId(event?.toolCallId);
     repeats.start(
@@ -140,9 +163,13 @@ export default function activity(pi: Extension) {
       operation,
       tool,
       label: activityLabel(tool),
+      ...(tool === "bash" && typeof event.args?.command === "string"
+        ? { commandClass: classify(event.args.command) }
+        : {}),
     });
   });
   pi.on("tool_execution_end", (event) => {
+    updates.delete(operationId(event?.toolCallId));
     const operation = operationId(event?.toolCallId);
     emit({
       kind: "tool.ended",

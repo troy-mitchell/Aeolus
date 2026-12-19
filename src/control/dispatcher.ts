@@ -8,6 +8,7 @@ import {
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
+import { searchScope } from "../modules/supervision/search.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
 import { workProfile } from "../modules/profiles/index.ts";
@@ -166,6 +167,10 @@ export class Dispatcher {
       const group = read<{ pid?: number; birth?: string }>(base(r) + ".pid");
       return {
         worker: a.run === r.id && this.recovery.alive(a),
+        searchScope:
+          a.run === r.id && group?.pid && group.birth
+            ? searchScope(group.pid, group.birth)
+            : undefined,
         group:
           !!group?.birth &&
           this.recovery.alive(group) &&

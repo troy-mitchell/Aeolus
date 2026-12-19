@@ -172,3 +172,5 @@ stay local. The browser test also submits a distinct project through the
 Unix socket after restart and checks that its appearance leaves the draft
 intact. An uncertain child needs resolution even while its parent remains
 delegated. It must not inflate the running count.
+
+Test recursive SSH search containment and native command deadlines with [command scope](../../tests/command-scope.test.ts).

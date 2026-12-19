@@ -121,6 +121,14 @@ export function apply(
       a.retrying = undefined;
       advance();
       break;
+    case "tool.update": {
+      const opened = a.open.find(
+        (o) => o.operation === r.operation && o.tool === r.tool,
+      );
+      if (opened) opened.outputAt = at;
+      else gap(a, at);
+      break;
+    }
     case "tool.started": {
       if (a.open.some((o) => o.operation === r.operation)) break;
       if (a.open.length >= activityLimits.open) {
@@ -129,7 +137,14 @@ export function apply(
       }
       const tool = displayTool(r.tool);
       const label = activityLabel(tool, r.label);
-      a.open.push({ operation: r.operation!, tool, label, at, seq: r.seq });
+      a.open.push({
+        operation: r.operation!,
+        tool,
+        label,
+        at,
+        seq: r.seq,
+        ...(r.commandClass ? { commandClass: r.commandClass } : {}),
+      });
       remember(a, { seq: r.seq, at, kind: r.kind, tool, label });
       out.transition = true;
       break;

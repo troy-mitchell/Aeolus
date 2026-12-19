@@ -55,7 +55,11 @@ export type InspectionRequest = {
   parent: Run;
   supervision: Supervision;
   signal: AbortSignal;
-  processes?: { worker: boolean; group: boolean };
+  processes?: {
+    worker: boolean;
+    group: boolean;
+    searchScope?: "virtual-filesystem";
+  };
 };
 // Returns a validated decision, or throws when no inspection was possible.
 export type Inspector = (request: InspectionRequest) => Promise<Decision>;

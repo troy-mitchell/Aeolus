@@ -328,3 +328,17 @@ The `aeolus_log` tool retrieves slices of the last 16 such results in
 current context by opaque handle. Compaction can retire a handle. Keep
 the original build log for later checks and for output Pi itself truncated.
 Native reads of code or instructions are unchanged.
+
+### Search and shell deadlines
+
+The Pi extension checks common recursive searches before shell execution,
+including quoted SSH commands. It rejects broad parent traversals, root and
+virtual device trees. Use explicit source directories. This heuristic cannot
+expand arbitrary shell scripts, variables or remote aliases.
+
+Search-only commands have a 120 second limit. Native Bash defaults to 30
+minutes for recognized builds and 15 minutes otherwise. Explicit timeouts
+can shorten these or extend non-search calls up to two hours. Aeolus checks
+keep their explicit verification budget. Pi times out the individual tool,
+so the executor can inspect partial effects and narrow the next call. Check
+remote jobs before retrying because closing SSH cannot prove remote exit.

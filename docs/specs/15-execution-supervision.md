@@ -550,3 +550,15 @@ its run projection. Freeze measurement at a gap. Missing samples remain
 unknown. Old snapshots need no migration. An older daemon can ignore the
 extra summary but treats an unfamiliar in-flight event as a gap. Drain
 workers before downgrading to retain complete telemetry.
+
+### Command evidence and containment
+
+Pi preflights common shell and SSH searches. A fixed class and a throttled
+Bash update time can enter inspection. Neither carries raw output or counts
+as progress. A bounded Linux process sample may flag a local search with a
+virtual filesystem descriptor. Remote descriptors remain unknown. These
+observations never authorize a supervisor to signal a worker. Older readers
+may mark an unfamiliar activity frame as a gap. Upgrade at idle.
+
+Test with tests/command-scope.test.ts, tests/activity.test.ts and
+tests/inspection.test.ts. The installed Pi probe uses a loopback provider.
