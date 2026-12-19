@@ -477,5 +477,12 @@
   "Add instructions before this job starts.": "给尚未执行的子任务补充要求。",
   "The architect may stop this job.": "架构师可能会停止这个子任务。",
   "Open jobs": "未结子任务",
-  "Review evidence": "审查依据"
+  "Review evidence": "审查依据",
+  "Select an active job card.": "请选择进行中的子任务卡片。",
+  "Finish or clear the current draft first.": "请先完成或清空当前草稿。",
+  "Job adjustment unavailable.": "此任务暂时无法调整。",
+  "Job changed or mode unavailable. Draft kept.": "任务已变化或此发送方式不可用，草稿已保留。",
+  "Redirect job · Ctrl+X": "调整任务 · Ctrl+X",
+  "Amend job · Enter": "补充任务 · Enter",
+  "Job card   Space j adjust   Space x cancel job   X cancel run": "任务卡片   Space j 调整   Space x 取消子任务   X 取消整组"
 }

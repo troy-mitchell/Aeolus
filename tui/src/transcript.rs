@@ -417,6 +417,24 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         }
         render_notices(&mut lines, &mut starts, i + 1);
     }
+    let runs = items(&app.data["runs"]);
+    for parent in runs
+        .iter()
+        .filter(|p| p["group"].is_object() && p["parent"].is_null())
+    {
+        let Some(subject) = parent["subject"].as_str() else {
+            continue;
+        };
+        for (index, job) in runs.iter().enumerate().filter(|(_, j)| {
+            j["parent"] == parent["id"]
+                && j["subject"] == subject
+                && items(&parent["group"]["jobs"]).contains(&j["id"])
+        }) {
+            starts.push((lines.len(), Message::Card(index)));
+            lines.push(Line::from(format!(" → {}", app.title(subject)).fg(MUTED)));
+            card(&mut lines, app, job, width, false);
+        }
+    }
     if app.data["mainstage"] == false {
         starts.push((lines.len(), Message::System));
         lines.push(Line::from(
@@ -784,6 +802,9 @@ pub(crate) fn executor_label(r: &Value) -> String {
         ),
         _ => tr("Executor").into(),
     };
+    if let Some(name) = r["member"]["name"].as_str() {
+        parts.push(sanitize(name));
+    }
     parts.push(base);
     if let Some(platform) = r["executorTarget"]["platform"].as_str() {
         let model = r["executorTarget"]["model"].as_str().unwrap_or("?");
@@ -861,6 +882,100 @@ fn ops_summary(completed: u64, failed: u64, open: u64) -> Option<String> {
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
+fn job_lines(lines: &mut Lines, r: &Value, details: bool) {
+    let member = &r["member"];
+    if !member.is_object() {
+        return;
+    }
+    let mut tags = Vec::new();
+    if let Some(wait) = match member["blocked"].as_str() {
+        Some("dependencies") => Some(tr("Waiting for prerequisites")),
+        Some("resources") => Some(tr("Waiting for shared resource")),
+        Some("capacity") => Some(tr("Waiting for worker slot")),
+        Some("account") => Some(tr("Waiting for account slot")),
+        Some("workspace") => Some(tr("Waiting for workspace")),
+        Some("review") => Some(tr("Waiting for review")),
+        _ => None,
+    } {
+        tags.push(wait);
+    }
+    if let Some(review) = match member["review"].as_str() {
+        Some("pending") => Some(tr("Awaiting review")),
+        Some("reviewing") => Some(tr("Reviewing")),
+        Some("accepted") => Some(tr("Accepted")),
+        Some("revised") => Some(tr("Revision requested")),
+        Some("rejected") => Some(tr("Not accepted")),
+        _ => None,
+    } {
+        tags.push(review);
+    }
+    if let Some(state) = match r["isolation"]["state"].as_str() {
+        Some("creating") => Some(tr("Creating worktree")),
+        Some("ready") => Some(tr("Isolated worktree")),
+        Some("retained") => Some(tr("Worktree retained")),
+        Some("transferred") => Some(tr("Transferred to revision")),
+        Some("releasing") => Some(tr("Removing worktree")),
+        Some("released") => Some(tr("Worktree removed")),
+        _ => None,
+    } {
+        tags.push(state);
+    }
+    if !details && let Some(goal) = r["text"].as_str().and_then(|s| s.lines().next()) {
+        lines.push(Line::from(
+            format!("  {}", truncate(&sanitize(goal), 110)).fg(FG),
+        ));
+    }
+    if !tags.is_empty() {
+        lines.push(Line::from(format!("  {}", tags.join(" · ")).fg(ACCENT)));
+    }
+    let deps = items(&r["dependencies"])
+        .iter()
+        .filter_map(|j| {
+            let name = j["name"].as_str().or_else(|| j["id"].as_str())?;
+            Some(format!(
+                "{}{}",
+                if j["accepted"] == true { "✓ " } else { "" },
+                sanitize(name)
+            ))
+        })
+        .collect::<Vec<_>>();
+    if !deps.is_empty() {
+        lines.push(Line::from(
+            format!("  {} · {}", tr("Depends on"), deps.join(", ")).fg(MUTED),
+        ));
+    }
+    if let Some(prior) = member["replaces"].as_str() {
+        lines.push(Line::from(
+            format!("  {} · {:.8}", tr("Revision of"), sanitize(prior)).fg(MUTED),
+        ));
+    }
+    if details {
+        if let Some(branch) = r["isolation"]["branch"].as_str() {
+            lines.push(Line::from(
+                format!(
+                    "  {} · {:.12}",
+                    sanitize(branch),
+                    sanitize(r["isolation"]["base"].as_str().unwrap_or_default())
+                )
+                .fg(MUTED),
+            ));
+        }
+        let resources = items(&member["resources"])
+            .iter()
+            .filter_map(Value::as_str)
+            .map(sanitize)
+            .collect::<Vec<_>>();
+        if !resources.is_empty() {
+            lines.push(Line::from(
+                format!("  {} · {}", tr("Exclusive resources"), resources.join(", ")).fg(MUTED),
+            ));
+        }
+        if let Some(text) = member["evidence"].as_str() {
+            message(lines, tr("Review evidence"), text, ACCENT);
+        }
+    }
+}
+
 // Compact evolving card for one delegated child in the normal conversation view.
 fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) {
     let now = now_ms();
@@ -883,6 +998,7 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
         return;
     }
 
+    job_lines(lines, r, false);
     let elapsed_text = elapsed_ms(r).map(span_precise);
     match r["status"].as_str() {
         Some("running") => {
@@ -1397,6 +1513,7 @@ pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
 }
 
 fn run_details(lines: &mut Lines, app: &App, r: &Value) {
+    job_lines(lines, r, true);
     let role = if let Some(parent) = r["parent"].as_str() {
         let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
             (Some(alias), _) => format!("{loc0} {alias}", loc0 = tr("Executor")),
@@ -1575,6 +1692,11 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
 }
 
 fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
+    if let Some(jobs) = r["group"]["jobs"].as_array() {
+        lines.push(Line::from(
+            format!("  {} · {}", tr("Open jobs"), jobs.len()).fg(ACCENT),
+        ));
+    }
     let correction = segments(r).last();
     let label = correction
         .and_then(|s| s["id"].as_str())
@@ -1798,7 +1920,9 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                     && (!latest
                         || child["earlierVersion"] == true
                         || turn.parent.is_some_and(|p| {
-                            child["id"].is_string() && runs[p]["child"] == child["id"]
+                            child["id"].is_string()
+                                && (runs[p]["child"] == child["id"]
+                                    || items(&runs[p]["group"]["jobs"]).contains(&child["id"]))
                         }))
                 {
                     starts.push((lines.len(), Message::Card(index)));

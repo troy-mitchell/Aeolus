@@ -1,6 +1,7 @@
 use crate::i18n::tr;
 mod drafts;
 mod inbox;
+mod jobs;
 mod usage;
 use crate::daemon;
 use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyEventKind, KeyModifiers as M};
@@ -270,6 +271,25 @@ impl App {
         )
     }
     pub(crate) fn running(&self, id: &str) -> bool {
+        if let Some(parent) = items(&self.data["runs"])
+            .iter()
+            .find(|p| p["subject"] == id && p["group"].is_object())
+        {
+            let active = items(&self.data["runs"]).iter().filter(|j| {
+                j["parent"] == parent["id"]
+                    && j["subject"] == id
+                    && items(&parent["group"]["jobs"]).contains(&j["id"])
+            });
+            return parent["status"] == "running"
+                || active.clone().any(|j| j["status"] == "running")
+                || (parent["status"] == "delegated"
+                    && !active.clone().any(|j| {
+                        matches!(
+                            j["status"].as_str(),
+                            Some("waiting_quota" | "uncertain" | "waiting")
+                        )
+                    }));
+        }
         self.active(id)
             .is_some_and(|r| matches!(r["status"].as_str(), Some("running" | "delegated")))
     }
@@ -430,7 +450,11 @@ impl App {
         let id = self.current();
         items(&self.data["runs"])
             .iter()
-            .find(|r| r["subject"] == id && r["parent"].is_null() && r["queueAfterReview"] == true)
+            .find(|r| {
+                r["subject"] == id
+                    && r["parent"].is_null()
+                    && (r["queueAfterReview"] == true || r["group"].is_object())
+            })
             .or_else(|| self.active(id))
     }
     pub(crate) fn running_draft(&self) -> Option<&Value> {
@@ -455,6 +479,9 @@ impl App {
         })
     }
     pub(crate) fn supports_send(&self, mode: SendMode) -> bool {
+        if self.job_target().is_some() {
+            return self.job_recipient(Some(mode)).is_some();
+        }
         self.running_draft().is_some_and(|r| {
             (mode != SendMode::Interrupt
                 || ((r["status"] == "running" && r["canInterrupt"] == true)
@@ -482,6 +509,12 @@ impl App {
         &mut self,
         mode: Option<SendMode>,
     ) -> Result<(String, Value), String> {
+        if self.job_target().is_some() {
+            let address = self
+                .job_recipient(mode)
+                .ok_or_else(|| tr("Job changed or mode unavailable. Draft kept.").to_owned())?;
+            return self.bind_request(address);
+        }
         if self.uncertain().is_some() {
             return Err(tr("Needs review. Draft kept. Press Esc then Space r.").into());
         }
@@ -535,6 +568,9 @@ impl App {
                 recipient.1["expectedJobAttempt"] = run["directionTarget"]["attempt"].clone();
             }
         }
+        self.bind_request(recipient)
+    }
+    fn bind_request(&mut self, recipient: (String, Value)) -> Result<(String, Value), String> {
         let (path, mut body) = recipient.clone();
         let draft = self.draft_mut();
         body["text"] = json!(draft.text.lines().join("\n"));
@@ -554,7 +590,13 @@ impl App {
         }
         // Pin mode and attempt in the recipient too. An older editor then
         // refuses to convert a restored correction into an ordinary send.
-        draft.recipient = Some(recipient);
+        if !draft
+            .recipient
+            .as_ref()
+            .is_some_and(|(key, _)| key.starts_with("job/"))
+        {
+            draft.recipient = Some(recipient);
+        }
         body["requestId"] = json!(uuid::Uuid::new_v4().to_string());
         draft.retry = Some((path.clone(), body.clone()));
         Ok((path, body))
@@ -865,6 +907,14 @@ impl App {
                 return false;
             }
             match (menu, k.code) {
+                (ShortcutMenu::Root, Char('j' | 'x'))
+                    if k.kind == KeyEventKind::Press
+                        && self.focus == Focus::Read
+                        && self.current() != "main"
+                        && self.data["features"]["jobs"].is_array() =>
+                {
+                    self.job_key(k.code == Char('x'))
+                }
                 (ShortcutMenu::Root, Char('b')) if self.can_close_tab() => {
                     self.shortcuts = Some(ShortcutMenu::Tabs);
                     return false;
@@ -1028,6 +1078,17 @@ impl App {
             }
             Enter if self.focus == Focus::Tree => self.tree_action(false),
             Enter if self.current() == "main" => {
+                let card = match self.draft().reader.borrow().message() {
+                    Some(crate::transcript::Message::Card(i)) => items(&self.data["runs"])
+                        .get(i)
+                        .and_then(|job| job["subject"].as_str())
+                        .map(str::to_owned),
+                    _ => None,
+                };
+                if let Some(id) = card {
+                    self.open(id);
+                    return false;
+                }
                 if let Some(id) = items(&self.data["exchanges"])
                     .iter()
                     .rev()
@@ -1040,7 +1101,11 @@ impl App {
             Char('R') | Char('X') if self.current() != "main" => {
                 let path = if k.code == Char('R') {
                     format!("subjects/{}/rotate", self.current())
-                } else if let Some(r) = self.active(self.current()) {
+                } else if let Some(r) = items(&self.data["runs"])
+                    .iter()
+                    .find(|r| r["group"].is_object() && r["subject"] == self.current())
+                    .or_else(|| self.active(self.current()))
+                {
                     format!("runs/{}/cancel", r["id"].as_str().unwrap())
                 } else {
                     return false;
