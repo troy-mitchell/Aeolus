@@ -1,0 +1,124 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  existsSync,
+  symlinkSync,
+  renameSync,
+  writeFileSync,
+  readFileSync,
+} from "node:fs";
+import { join } from "node:path";
+const root = mkdtempSync("/tmp/ae-scratch-");
+after(() => rmSync(root, { recursive: true, force: true }));
+process.env.AEOLUS_HOME = root;
+mkdirSync(join(root, "workers"));
+const { Store } = await import("../src/core/db.ts");
+const { Scratch } = await import("../src/control/scratch.ts");
+const { identity } = await import("../src/core/config.ts");
+const close = (db: InstanceType<typeof Store>) => {
+  db.db.exec("DELETE FROM owner");
+  db.db.close();
+};
+test(
+  "attempt scratch survives restart until terminal, drains without touching siblings or links",
+  { skip: process.platform !== "linux" && "Linux mount evidence required" },
+  async () => {
+    let db = new Store();
+    try {
+      const lease = new Scratch(db);
+      const file = join(root, "user-file");
+      writeFileSync(file, "keep");
+      const path = lease.allocate("a", "job")!;
+      assert(path);
+      assert.equal(lease.allocate("a", "job"), undefined);
+      assert.equal(lease.allocate("../a", "job"), undefined);
+      const sibling = lease.allocate("b", "other")!;
+      symlinkSync(file, join(path, "link"));
+      writeFileSync(join(path, "build.log"), "out");
+      const worker = { id: "a", run: "job", started: 1, finished: 2 };
+      db.put("attempts", worker);
+      db.put("runs", {
+        id: "job",
+        parent: "project",
+        attempt: "a",
+        status: "uncertain",
+      });
+      lease.tick(1);
+      await lease.drain();
+      assert(existsSync(path));
+      close(db);
+      db = new Store();
+      const recovered = new Scratch(db);
+      db.put("runs", {
+        id: "job",
+        parent: "project",
+        attempt: "a",
+        status: "cancelled",
+      });
+      db.put("attempts", {
+        ...worker,
+        pid: process.pid,
+        birth: identity(process.pid),
+      });
+      recovered.tick(2);
+      await recovered.drain();
+      assert(existsSync(path));
+      db.put("attempts", worker);
+      recovered.tick(6000);
+      await recovered.drain();
+      assert(!existsSync(path));
+      assert(existsSync(sibling));
+      assert.equal(readFileSync(file, "utf8"), "keep");
+      assert.equal(
+        db.db.prepare("SELECT count(*) n FROM executor_scratch").get()?.n,
+        1,
+      );
+    } finally {
+      close(db);
+    }
+  },
+);
+
+test(
+  "replacement, symlink and missing process evidence cannot authorize scratch cleanup",
+  { skip: process.platform !== "linux" && "Linux mount evidence required" },
+  async () => {
+    const db = new Store();
+    try {
+      const scratch = new Scratch(db);
+      const external = join(root, "user");
+      mkdirSync(external);
+      for (const name of ["swap", "alias", "pending", "broken"]) {
+        const path = scratch.allocate(name, name)!;
+        db.put("runs", {
+          id: name,
+          parent: "p",
+          attempt: name,
+          status: "failed",
+        });
+        db.put("attempts", {
+          id: name,
+          run: name,
+          finished: name === "pending" ? undefined : 4,
+        });
+        if (name === "broken")
+          writeFileSync(join(root, "workers", name + ".pid"), "{");
+        if (name === "alias" || name === "swap") {
+          renameSync(path, path + "-original");
+          if (name === "swap") mkdirSync(path, { mode: 0o700 });
+          else symlinkSync(external, path);
+        }
+        writeFileSync(join(path, "untouched"), "keep");
+      }
+      scratch.tick();
+      await scratch.drain();
+      for (const name of ["swap", "alias", "pending", "broken"])
+        assert(existsSync(join(root, "scratch", name, "untouched")));
+    } finally {
+      close(db);
+    }
+  },
+);

@@ -346,3 +346,20 @@ can shorten these or extend non-search calls up to two hours. Aeolus checks
 keep their explicit verification budget. Pi times out the individual tool,
 so the executor can inspect partial effects and narrow the next call. Check
 remote jobs before retrying because closing SSH cannot prove remote exit.
+
+## Temporary resources
+
+Before each assignment and at review, inventory existing local and remote
+builds, users of shared outputs, retained evidence and reclaimable artifacts.
+Reuse compatible incremental builds. Restore fault injections and clean up
+only explicitly disposable resources that no other job uses. A low disk
+warning never authorizes deleting user files or unrelated builds.
+
+On Linux, executors may use `$AEOLUS_SCRATCH` when present. It is private to
+one attempt. Keep required logs, changes and reusable caches elsewhere. The
+daemon reclaims the directory after a terminal result and process drain.
+A private SQLite journal associates the attempt with the directory identity.
+Restart retries collection. Uncertain writers, substituted paths or nested
+mounts prevent removal. Older daemons ignore the journal and may leave
+temporary files behind. Remote storage is outside this automatic local
+cleanup mechanism.

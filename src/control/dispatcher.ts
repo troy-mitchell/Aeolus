@@ -9,6 +9,7 @@ import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
 import { searchScope } from "../modules/supervision/search.ts";
+import { Scratch } from "./scratch.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
 import { workProfile } from "../modules/profiles/index.ts";
@@ -127,6 +128,7 @@ export class Dispatcher {
   readonly architects: string[];
   // Owns quiet step notices and delegated inactivity checks.
   readonly supervisor: Supervisor;
+  readonly scratch: Scratch;
 
   db: Store;
   cfg: Config;
@@ -156,6 +158,7 @@ export class Dispatcher {
         throw Error("Priority for unknown or disabled architect: " + name);
     this.db = db;
     this.cfg = cfg;
+    this.scratch = new Scratch(db);
     this.supervisor = new Supervisor(db);
     this.supervisor.reconcile = (r) => {
       const a = db.get<Attempt>("attempts", r.attempt!);
@@ -506,6 +509,7 @@ export class Dispatcher {
         this.observe(r);
     // Due checks are claimed only after every attempt was reconciled.
     this.supervisor.tick();
+    this.scratch.tick();
     const active = this.db.active();
     for (const s of this.db.all<Subject>("subjects")) {
       if (s.rotatePending && !active.some((r) => r.subject === s.id)) {
@@ -629,6 +633,11 @@ export class Dispatcher {
     if (!launch) return;
     const { a, spec } = launch;
     const env = { ...process.env };
+    delete env.AEOLUS_SCRATCH;
+    if (r.parent) {
+      const scratch = this.scratch.allocate(a.id, r.id);
+      if (scratch) env.AEOLUS_SCRATCH = scratch;
+    }
     for (const name of this.cfg.models?.secretNames ?? []) delete env[name];
     const worker = spawn(
       process.execPath,

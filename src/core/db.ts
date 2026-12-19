@@ -372,6 +372,8 @@ export class Store {
         // A later attempt can replace the run summary. Index earlier evidence
         // without fetching private attempt bodies on each snapshot.
         this.db.exec(`
+          CREATE TABLE IF NOT EXISTS executor_scratch(
+            attempt TEXT PRIMARY KEY, run TEXT NOT NULL, owner TEXT NOT NULL, identity TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS turn_history(
             id INTEGER PRIMARY KEY CHECK(id=1), first_start INTEGER NOT NULL);
           CREATE INDEX IF NOT EXISTS attempt_activity ON attempts(json_extract(body,'$.run'))
