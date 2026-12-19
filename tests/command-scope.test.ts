@@ -75,3 +75,38 @@ test("SSH regex alternatives keep the trailing traversal in the same search", ()
   assert(!commandPolicy("printf '%s' 'docs; find /'").blocked);
   assert(!commandPolicy("rg 'foo|bar' ./src 2> /dev/null").blocked);
 });
+
+test("do not detach verification jobs or wait on unowned file markers", () => {
+  for (const command of [
+    "ssh build 'cd repo && md5sum src > missing/md5 && (setsid nohup build/test > /tmp/log 2>&1 &); echo launched'",
+    "ssh build 'cd repo && bash build/b1c-wait.sh run 1500 5'",
+    "for i in $(seq 1 240); do [ -f build/task.done ] && break; sleep 5; done",
+    "ssh build 'until test -f ok.rc; do sleep 8; done'",
+    "ssh build 'nohup ./test & echo launched'",
+    "make & echo launched",
+    "ssh build 'cd missing && make; echo finished'",
+    "test -r config && run; touch result.done",
+  ])
+    assert.match(
+      guardCommand({ toolName: "bash", input: { command } })?.reason ?? "",
+      /aeolus_check/,
+      command,
+    );
+  for (const command of [
+    "echo 'nohup example &'",
+    "sleep 5",
+    "make && ctest",
+    "make >output 2>&1",
+    "echo hello &>output",
+    "make & wait $!",
+    "cat task.done",
+    "bash wait-for-server.sh",
+    "grep 'sleep' docs/jobs",
+  ]) {
+    assert.equal(
+      guardCommand({ toolName: "bash", input: { command } }),
+      undefined,
+      command,
+    );
+  }
+});

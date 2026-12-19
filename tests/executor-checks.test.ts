@@ -188,3 +188,105 @@ test("verification lookup binds unchanged inputs, never executes and loses stale
   first(120, 0, false);
   assert.match(await request(true), /No matching/);
 });
+
+test("cancelling one submitted check delivers its outcome once and leaves siblings running", async () => {
+  const f = fixture();
+  assert.match((await f.execute(background)).content[0].text, /submitted/);
+  await f.execute(background);
+  const note = await f.execute({ cancel: 1 });
+  assert(note.isError);
+  assert.match(note.content[0].text, /Completion unknown/);
+  assert(f.calls[0].signal.aborted);
+  assert(!f.calls[1].signal.aborted);
+  await assert.rejects(f.execute({ cancel: 1 }), /delivered/);
+  f.calls[1].finish(0);
+  const rest = await f.execute({});
+  assert.doesNotMatch(rest.content[0].text, /Check 1/);
+  assert.match(rest.content[0].text, /Check 2 command succeeded/);
+  assert.equal(await f.fire("agent_before_settle"), undefined);
+});
+test("native SSH checks distinguish failed setup, confirmed status and lost transport", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const dir = mkdtempSync("/tmp/ae-remote-");
+  let run!: Parameters<NonNullable<LogHost["registerTool"]>>[0]["execute"];
+  checks(
+    {
+      on() {},
+      registerTool(t) {
+        run = t.execute;
+      },
+    },
+    () => "opaque",
+  );
+  let calls = 0;
+  let mode = "run";
+  const ctx = {
+    cwd: dir,
+    async executeTool(name: string, args: { command: string }) {
+      calls++;
+      assert.equal(name, "bash");
+      if (mode === "disconnect") throw Error("lost");
+      if (mode === "status") {
+        assert.match(args.command, /pgrep/);
+        return {
+          isError: false,
+          result: { structuredContent: { exit_code: 0 }, content: [] },
+        };
+      }
+      if (mode === "stale")
+        return {
+          isError: false,
+          result: {
+            structuredContent: { exit_code: 0 },
+            content: [{ text: "launched\nAEOLUS_EXIT_old=0" }],
+          },
+        };
+      // Replace transport only and execute the real remote shell envelope.
+      const script = 'ssh(){ bash -c "${!#}"; }; ' + args.command;
+      const res = spawnSync("bash", ["-c", script], {
+        cwd: dir,
+        encoding: "utf8",
+        timeout: 3000,
+      });
+      return {
+        isError: res.status !== 0,
+        result: {
+          structuredContent: { exit_code: res.status },
+          content: [{ type: "text", text: res.stdout }],
+        },
+      };
+    },
+  };
+  const check = (body: object) => run("id", body, undefined, null, ctx);
+  const command = "printf '%s' 'hello world'";
+  try {
+    for (const host of ["-F", "test;echo", "dev x", "user@-bad"])
+      await assert.rejects(check({ command, host }), /host/);
+    assert(
+      (await check({ host: "build", command: "grep -r foo /proc" })).isError,
+    );
+    assert.equal(calls, 0);
+    const ok = await check({ host: "build", command });
+    assert.match(ok.content[0].text, /succeeded exit 0/);
+    const failed = await check({
+      host: "build",
+      command: "echo setup > missing/file; echo launched",
+    });
+    assert(failed.isError);
+    assert.doesNotMatch(failed.content[0].text, /launched/);
+    mode = "stale";
+    assert((await check({ host: "build", command })).isError);
+    mode = "disconnect";
+    const lost = await check({ host: "build", command });
+    assert(lost.isError);
+    const inspect = lost.content[0].text.match(/[a-f0-9-]{36}/)?.[0];
+    assert(inspect);
+    mode = "status";
+    const state = await check({ host: "build", inspect });
+    assert.match(state.content[0].text, /still active/);
+    assert.equal(calls, 5);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -239,15 +239,23 @@ entries. Missing entries produce no match.
 Aeolus resumes the architect when the executor returns. The architect
 does not need to poll. Within the task, Pi is instructed to reuse compatible
 builds and wait for foreground commands to finish. A command should return
-its exit status and a bounded summary. For background work, prefer a job
-handle or completion event. If neither exists, use one bounded script
-that checks a fresh job-specific marker and the actual result. After a
-timeout, check for surviving work before starting another build.
+its exit status and a bounded summary. Run the real command in the foreground of the native
+tool, even when the check runs in the background of the conversation.
+The Pi extension rejects common detached launches and marker polling
+loops before execution. This heuristic does not inspect arbitrary scripts.
 
 For long commands Pi can use `aeolus_check`. It calls native Bash under
 the existing tool permissions with a timeout in seconds (default 900,
 maximum 7,200). Use a foreground command with an accurate exit status.
-For remote jobs use a blocking remote command or their native wait handle.
+For SSH pass an SSH host alias in `host` and the remote foreground
+command separately. Remote checks use Bash with errexit and pipefail,
+GNU timeout and a unique supervisor tag. The transfer must return a
+matching completion receipt and native exit code. A submission receipt
+does not prove startup. `cancel` takes one pending numeric check ID.
+After a disconnect, pass the original `host` and the remote token as
+`inspect` to check for a surviving supervisor with pgrep. A missing
+supervisor cannot prove success or that all descendants have stopped.
+Never replay uncertain work without verifying the actual effects.
 Up to four background checks can overlap independent work. Pi receives
 the outcome, duration and an output handle at a tool boundary. A single
 empty call waits for outstanding work. If a reply finishes first, the
@@ -261,8 +269,7 @@ send notifications. A daemon restart leaves the running worker in charge.
 A lost worker does not replay the command.
 
 Avoid estimating completion with fixed sleeps. Keep delays that are part
-of a test, such as a watchdog interval. This guidance does not restrict
-which shell commands the client can run.
+of a test, such as a watchdog interval. These checks do not provide a shell sandbox.
 
 A delegated job has no elapsed time limit unless you set `timeoutMs` in
 `config.json`. That setting stops every attempt after the given number of

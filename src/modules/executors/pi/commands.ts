@@ -21,10 +21,11 @@ function unsafe(path: string, cwd?: string) {
 
 // Split one layer at a time. A quoted remote script becomes shell input
 // only at the SSH boundary. A regex alternation is not a pipeline.
-function* stages(source: string) {
+function* stages(source: string, detached: () => void, masked: () => void) {
   let words: string[] = [],
     word = "",
     quote = "";
+  let chain = false;
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
     if (c === "\\" && quote !== "'" && i + 1 < source.length) {
@@ -36,6 +37,19 @@ function* stages(source: string) {
       else word += c;
     } else if (c === "'" || c === '"') quote = c;
     else if (/[\s|;&]/.test(c)) {
+      if (c === "&" && source[i + 1] === "&") chain = true;
+      if ((c === ";" || c === "\n") && chain) {
+        if (/^\s*(?:echo|printf|touch)\b/.test(source.slice(i + 1))) masked();
+        chain = false;
+      }
+      if (
+        c === "&" &&
+        !/[&<>|]/.test(source[i - 1] ?? "") &&
+        !/[&>]/.test(source[i + 1] ?? "") &&
+        !/^\s*(?:wait\b|[\w]+\s*=\$!)/.test(source.slice(i + 1)) &&
+        !source.includes("$((")
+      )
+        detached();
       if (word) words.push(word);
       word = "";
       if (/[|;&\n]/.test(c) && words.length) {
@@ -52,7 +66,9 @@ export function commandPolicy(command: string, cwd?: string) {
   let search = false,
     blocked = false,
     build = false,
-    remote = false;
+    remote = false,
+    maskedExit = false,
+    unmanaged = false;
   function inspect(
     source: string,
     dir: string | undefined,
@@ -60,7 +76,47 @@ export function commandPolicy(command: string, cwd?: string) {
     depth: number,
   ) {
     if (depth > 5) return;
-    for (const words of stages(source)) {
+    let loop = false,
+      sleep = false,
+      marker = false,
+      background = false,
+      waits = false;
+    for (const words of stages(
+      source,
+      () => {
+        background = true;
+      },
+      () => {
+        maskedExit = true;
+      },
+    )) {
+      const first = words[0]
+        .replace(/^[(]+/, "")
+        .replace(/^\/(?:usr\/)?bin\//, "");
+      if (["for", "while", "until"].includes(first)) loop = true;
+      if (first === "wait") waits = true;
+      if (first === "sleep" || (first === "do" && words[1] === "sleep"))
+        sleep = true;
+      if (
+        ["do", "while", "until", "test", "[", "[["].includes(first) &&
+        words.some((w) => /^-([ef])$|\.(done|rc)$/.test(w))
+      )
+        marker = true;
+      if (
+        ["nohup", "disown"].includes(first) ||
+        (first === "setsid" && words.includes("nohup"))
+      )
+        unmanaged = true;
+      // Standalone marker-wait helpers commonly take a job plus a retry and interval count.
+      const script = ["sh", "bash", "zsh"].includes(first) ? words[1] : first;
+      if (
+        script &&
+        /(?:^|[-_./])wait(?:[._-]|$)/i.test(script) &&
+        words.slice(-2).length === 2 &&
+        words.slice(-2).every((w) => /^\d+$/.test(w)) &&
+        Number(words.at(-2)) * Number(words.at(-1)) >= 300
+      )
+        unmanaged = true;
       for (let i = 0; i < words.length; i++) {
         const cmd = words[i].replace(/^\/(?:usr\/)?bin\//, "");
         if (cmd === "ssh") {
@@ -139,9 +195,10 @@ export function commandPolicy(command: string, cwd?: string) {
         break;
       }
     }
+    if ((loop && sleep && marker) || (background && !waits)) unmanaged = true;
   }
   inspect(command, cwd, false, 0);
-  return { search, blocked, remote, build };
+  return { search, blocked, remote, build, unmanaged, maskedExit };
 }
 
 export function guardCommand(
@@ -156,6 +213,18 @@ export function guardCommand(
       block: true,
       reason:
         "Recursive search may traverse the filesystem root or a virtual device tree. Use a named source directory or a tracked file list. Check the remote working directory first.",
+    };
+  if (policy.maskedExit)
+    return {
+      block: true,
+      reason:
+        "An unconditional acknowledgement after an && chain can hide a failure. Use aeolus_check on the foreground command and propagate its exit status.",
+    };
+  if (policy.unmanaged)
+    return {
+      block: true,
+      reason:
+        "Unmanaged detached command or marker polling. Use aeolus_check with the actual foreground command (host for SSH, background for independent work). Completion arrives automatically. Inspect existing work before relaunching.",
     };
   const seconds =
     policy.search && !policy.build ? 120 : policy.build ? 1800 : 900;

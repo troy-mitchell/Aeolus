@@ -82,7 +82,12 @@ test("Pi gets the executor's testing duties on assignment and revision without a
       guidance,
       /incremental builds.*foreground commands.*exit status/,
     );
-    assert.match(guidance, /completion event.*bounded script.*fixed sleeps/);
+    assert.match(
+      guidance,
+      /completion event.*inspect the remote supervisor.*fixed sleeps/,
+    );
+    assert.match(guidance, /host and command separately.*marker polling/);
+    assert.match(guidance, /AEOLUS_SCRATCH.*disposable local files/);
     assert.match(guidance, /timing required by tests.*surviving work/);
     assert.doesNotMatch(
       prompts.join(" "),
