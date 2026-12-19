@@ -92,7 +92,7 @@ export function compare(ctx: Context, command: string, scope: Evidence) {
         d.at +
         " (" +
         d.elapsed +
-        " ms). Review the original output, test count, skipped cases and external inputs. This is not proof of coverage."
+        " ms). Review the original output, test count, skipped cases and external inputs. After fault injection, check that targets using restored inputs were rebuilt. This is not proof of coverage."
       );
     }
   }

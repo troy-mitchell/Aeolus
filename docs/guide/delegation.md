@@ -290,6 +290,12 @@ A match cannot waive required tests. An interrupted or failed check supersedes
 prior success for that key. Older clients can ignore the optional custom
 entries. Missing entries produce no match.
 
+After a fault injection, compare the restored files with their original
+contents. A restored timestamp can be older than an object built from the
+faulty source. Rebuild the affected targets and verify that the restored
+inputs were compiled before trusting the next test. Retain unrelated
+builds and check restoration after an interrupted run.
+
 ## Run long jobs
 
 Aeolus resumes the architect when the executor returns. The architect

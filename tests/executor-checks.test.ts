@@ -154,6 +154,7 @@ test("verification lookup binds unchanged inputs, never executes and loses stale
   entries = JSON.parse(JSON.stringify(entries));
   assert(!JSON.stringify(entries).includes("private"));
   assert.match(await request(true), /Matching command/);
+  assert.match(await request(true), /restored inputs.*rebuilt/);
   for (const key of ["configuration", "environment", "level"]) {
     assert.match(
       await request(true, {

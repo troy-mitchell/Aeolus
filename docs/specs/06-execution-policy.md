@@ -96,7 +96,11 @@ assertions and expected behavior unless a reviewed requirement changes.
 Scope checks to the risk of the change. Include the tested revision,
 uncommitted edits, configuration, counts and gaps in the evidence. Treat
 zero selected tests as a gap. On review, reuse matching evidence and
-investigate missing coverage or conflicting results. This guidance is
+investigate missing coverage or conflicting results. After a compiled
+mutation, the executor verifies restoration and recompilation. The
+architect checks the rebuild evidence before accepting a retest. A
+matching receipt cannot establish the contents of ignored or remote
+build products. This guidance is
 added at launch and resume outside the native compatibility fingerprint.
 
 These are instructions to the participants. The daemon can validate

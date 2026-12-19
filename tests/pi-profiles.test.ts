@@ -109,6 +109,10 @@ test("Pi gets the executor's testing duties on assignment and revision without a
     assert.match(guidance, /revision.*configuration.*test counts/);
     assert.match(guidance, /Stop at the agreed deliverable.*architect review/);
     assert.match(guidance, /Limit fault injection.*Confirm restoration/);
+    assert.match(
+      guidance,
+      /restored contents.*timestamps.*rebuild.*affected targets.*verify.*recompiled/i,
+    );
     assert.match(guidance, /Zero selected tests/);
     assert.match(
       guidance,

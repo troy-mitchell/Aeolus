@@ -566,6 +566,7 @@ test("a large review uses the job records and leaves room for the current answer
   assert.deepEqual(packet.references, [1, 2]);
   assert.match(prompt, /read_work for job .* at positions 1, 2/);
   assert.match(prompt, /assertions would catch.*revision/);
+  assert.match(prompt, /restored sources.*rebuilt.*affected targets/);
   assert.match(prompt, /Keep the public API intact/);
   assert.doesNotMatch(prompt, /xxx|zzz|fixture-pass/);
   assert(projected(prompt) < 480);
@@ -589,6 +590,7 @@ test("an inline review preserves an answer and collapses duplicated assistant te
   const direct = prepare(db, s, review, id(), 5000);
   assert.equal(direct.packet.mode, "direct");
   assert.match(direct.prompt, /assertions would catch.*revision/);
+  assert.match(direct.prompt, /restored sources.*rebuilt.*affected targets/);
   assert.match(direct.prompt, /check this/);
   assert.match(direct.prompt, /Use the latest tree/);
   for (const kind of ["report", "finding"] as const)
