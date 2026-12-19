@@ -393,7 +393,8 @@ Native reads of code or instructions are unchanged.
 
 The Pi extension checks common recursive searches before shell execution,
 including quoted SSH commands. It rejects broad parent traversals, root and
-virtual device trees. Use explicit source directories. This heuristic cannot
+virtual device trees. For example, narrow a recursive search of `..` to
+`../include` or another explicit source directory. This heuristic cannot
 expand arbitrary shell scripts, variables or remote aliases.
 
 Search-only commands have a 120 second limit. Native Bash defaults to 30

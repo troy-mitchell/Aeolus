@@ -4,10 +4,10 @@ import { realpathSync } from "node:fs";
 import { resolve, posix } from "node:path";
 
 function unsafe(path: string, cwd?: string) {
-  const target = path.replace(/\/[*?]+$/, "/");
+  const target = path.replace(/(?:\/[*?]+)+\/?$/, "/");
   const broad = (value: string) =>
     /^\/(?:(?:proc|dev|sys)(?:\/|$)|$)/.test(value);
-  if (/^(?:\.\.\/){2,}(?:\.\.)?$/.test(target)) return true;
+  if (/^\.\.(?:\/\.\.)*\/?$/.test(posix.normalize(target))) return true;
   if (target.startsWith("/") && broad(posix.resolve(target))) return true;
   if (!cwd) return false;
   const full = resolve(cwd, target);
@@ -176,14 +176,35 @@ export function commandPolicy(command: string, cwd?: string) {
           break;
         search = true;
         if (dir && unsafe(dir)) blocked = true;
+        // A pattern like '..' is not a traversal. Explicit patterns and
+        // file-list mode leave no positional pattern before the roots.
+        let needPattern = cmd !== "find";
+        let options = true,
+          optionValue = false;
         for (const [k, arg] of args.entries()) {
-          if (
-            arg.startsWith("-") ||
-            arg.startsWith("$") ||
-            /^\d*>/.test(arg) ||
-            /^\d*>>?$/.test(args[k - 1] ?? "")
-          )
+          if (optionValue) {
+            optionValue = false;
             continue;
+          }
+          if (options && arg === "--") {
+            options = false;
+            continue;
+          }
+          if (options && arg.startsWith("-") && arg !== "-") {
+            if (
+              /^(?:--files$|--(?:regexp|file)(?:=|$)|-[a-zA-Z]*[ef])/.test(arg)
+            )
+              needPattern = false;
+            optionValue =
+              /^(?:-[a-zA-Z]*[efg]|--regexp|--file|--glob|--iglob)$/.test(arg);
+            continue;
+          }
+          if (/^\d*>/.test(arg) || /^\d*>>?$/.test(args[k - 1] ?? "")) continue;
+          if (needPattern) {
+            needPattern = false;
+            continue;
+          }
+          if (arg.startsWith("$")) continue;
           if (
             unsafe(arg, offHost ? undefined : dir) ||
             (offHost && dir && unsafe(posix.resolve(dir, arg)))
@@ -212,7 +233,7 @@ export function guardCommand(
     return {
       block: true,
       reason:
-        "Recursive search may traverse the filesystem root or a virtual device tree. Use a named source directory or a tracked file list. Check the remote working directory first.",
+        "Recursive search may traverse an entire parent, the filesystem root or a virtual device tree. Use a named source directory or a tracked file list. Check the remote working directory first.",
     };
   if (policy.maskedExit)
     return {

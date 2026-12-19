@@ -76,6 +76,35 @@ test("SSH regex alternatives keep the trailing traversal in the same search", ()
   assert(!commandPolicy("rg 'foo|bar' ./src 2> /dev/null").blocked);
 });
 
+test("a parent-only search root stays bounded without a remote cwd or trailing slash", () => {
+  for (const command of [
+    "rg -n token ..",
+    "ssh build 'rg token ../..'",
+    "ssh build 'grep -rE \"report|receipt\" ./lib ../'",
+    "find ./../.. -name result",
+    "rg --files ../*",
+    "rg -- -literal ..",
+    "rg --files ../**/*",
+    "rg -e pattern -- ..",
+    "grep -r --regexp=pattern ../..",
+    "rg 'test' ./sub/../../",
+  ])
+    assert(
+      guardCommand({ toolName: "bash", input: { command } })?.block,
+      command,
+    );
+  for (const command of [
+    "rg '..' ./src",
+    "grep -r -e '..' ./src",
+    "rg token ../lib/src",
+    "rg -g '*.ts' '..' ./src",
+    "rg -n --glob '*.c' '..' ./src",
+    "ssh build 'rg \"pattern|other\" ../include'",
+    "find ../suite -name test",
+  ])
+    assert(!commandPolicy(command).blocked, command);
+});
+
 test("do not detach verification jobs or wait on unowned file markers", () => {
   for (const command of [
     "ssh build 'cd repo && md5sum src > missing/md5 && (setsid nohup build/test > /tmp/log 2>&1 &); echo launched'",
