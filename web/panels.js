@@ -11,7 +11,7 @@ import {
   number,
   markdown,
 } from "./render.js";
-import { duration, remaining } from "./model.js";
+import { duration, remaining, timeRows } from "./model.js";
 
 export function settings({ api, preferences, redraw, logout }) {
   const change = (key) => (value) => {
@@ -345,6 +345,21 @@ export function activity(run, ctx) {
     const elapsed = small(duration(Date.now() - a.requestStartedAt));
     elapsed.dataset.since = a.requestStartedAt;
     section.append(row(tr("Waiting for model"), elapsed));
+  }
+  for (const { label, ms, since, partial } of timeRows(run)) {
+    const clock = small(
+      duration(ms + (since ? Math.max(0, Date.now() - since) : 0)),
+    );
+    if (since) {
+      clock.dataset.since = String(since);
+      clock.dataset.elapsed = String(ms);
+    }
+    const line = row(tr(label) + (partial ? tr(" (partial)") : ""), clock);
+    if (label === "Beyond idle limit" && !ms && since) {
+      line.dataset.after = String(since);
+      line.hidden = since > Date.now();
+    }
+    section.append(line);
   }
   if (a.completed || a.failed)
     section.append(

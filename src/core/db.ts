@@ -7,7 +7,10 @@ import type {
 import type { Form } from "../contracts/question.ts";
 import type { RunActivity } from "../contracts/activity.ts";
 import type { Policy as SupervisionPolicy } from "../contracts/supervision.ts";
-import type { Supervision } from "../modules/supervision/schedule.ts";
+import {
+  quietThreshold,
+  type Supervision,
+} from "../modules/supervision/schedule.ts";
 import type { Interruption } from "../contracts/supervision.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
@@ -128,6 +131,7 @@ export type Run = {
   exhaustedAt?: number;
   // Preserve the scope if the worker receipt is missing after restart.
   exhaustedCredit?: import("../contracts/quota.ts").CreditLimit;
+  quotaWaitMs?: number;
   quotaWait?: {
     since: number;
     checkAt?: number;
@@ -783,6 +787,8 @@ export class Store {
               attempt: supervision.attempt,
               startedAt: supervision.startedAt,
               idleMs: supervision.idleMs,
+              excessMs: supervision.excessMs,
+              quietThreshold: quietThreshold(supervision),
               hardLimitMs: supervision.hardLimitMs,
               lastProgressAt: supervision.lastProgressAt,
               progressSeq: supervision.progressSeq,

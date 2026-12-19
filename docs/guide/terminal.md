@@ -505,6 +505,13 @@ Check their status before starting another task in the same checkout.
 The tool timer measures time since that operation started. A quiet tool
 may still be working.
 
+Expanded details and browser cards separate observed model and tool times
+for this attempt from quota waits for the run. Parallel tools share one
+clock. **Beyond idle limit** measures quiet time past the executor's idle
+threshold, excluding planned waits. It overlaps tool or model time and
+cannot prove a hang. A gap freezes the affected timing estimates. Earlier
+versions lack historical wait counters.
+
 After [ten minutes by default](configuration.md#configure-the-architect)
 without new activity during an architect turn, `Space n` shows a review
 with the quiet interval, any open tool and its safe command summary. Open the

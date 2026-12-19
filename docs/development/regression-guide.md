@@ -178,3 +178,5 @@ Test recursive SSH search containment and native command deadlines with [command
 Cover rejected executor resumes with [one fresh review](../../tests/delegation.test.ts) and keep interruption proofs in [recovery](../../tests/delegation-recovery.test.ts).
 
 Check prior architect attribution and review status in [continuity](../../tests/continuity.test.ts).
+
+Verify quota and quiet intervals across [schedule changes](../../tests/supervision-schedule.test.ts), [browser clocks](../../tests/browser-model.test.ts) and terminal details.

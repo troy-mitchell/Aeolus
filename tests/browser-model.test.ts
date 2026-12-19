@@ -129,3 +129,43 @@ test("an unresolved child keeps its decision visible without counting the parent
     [1, 0, 0],
   );
 });
+
+test("time rows distinguish active tool time, quota holds and overlapping quiet intervals", () => {
+  const run = {
+    status: "running",
+    attempt: "x",
+    activity: {
+      timing: { modelMs: 2000, toolMs: 400 },
+      current: {},
+      lastActivityAt: 100,
+    },
+    supervision: { attempt: "x", quietThreshold: 5000, excessMs: 3000 },
+    quotaWaitMs: 1000,
+  };
+  const rows = web.timeRows(run);
+  assert.deepEqual(
+    rows.map((x: any) => [x.label, x.ms, x.since]),
+    [
+      ["Model time", 2000, undefined],
+      ["Tool time", 400, 100],
+      ["Quota wait", 1000, undefined],
+      ["Beyond idle limit", 3000, 5000],
+    ],
+  );
+  const ended = web.timeRows({ ...run, ended: 6000, status: "completed" });
+  assert.equal(ended.at(-1).ms, 4000);
+  assert(ended.every((x: any) => !x.since));
+  assert.equal(
+    web.timeRows({ status: "waiting_quota", quotaWait: { since: 20 } })[0]
+      .since,
+    20,
+  );
+  assert.deepEqual(
+    web.timeRows({
+      status: "waiting_quota",
+      quotaWait: { since: 20, selector: "pending" },
+    }),
+    [],
+  );
+  assert.deepEqual(web.timeRows({}), []);
+});

@@ -1,3 +1,4 @@
+import { endQuotaWait } from "../../core/wait-time.ts";
 import type { Run, Subject, Store } from "../../core/db.ts";
 import { fingerprint } from "../recovery/workspace.ts";
 
@@ -59,6 +60,6 @@ export function verify(db: Store, s: Subject, r: Run) {
     throw Error(
       "Workspace changed or could not be verified during executor wait. Review the task before continuing.",
     );
-  r.quotaWait = undefined;
+  endQuotaWait(r);
   db.event("run.quota_recovered", r.id);
 }

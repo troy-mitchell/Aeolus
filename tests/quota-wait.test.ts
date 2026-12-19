@@ -620,3 +620,24 @@ test("a transient comparison failure keeps its original proof and retries once a
   assert(!verify(db, unavailable, retry));
   assert.equal(retry.status, "waiting");
 });
+
+test("closing a quota interval accounts once across restart and ignores selector polling", async () => {
+  const { endQuotaWait } = await import("../src/core/wait-time.ts");
+  const r: Run = {
+    id: id(),
+    text: "test",
+    subject: id(),
+    status: "waiting_quota",
+    quotaWait: { since: 1000 },
+  };
+  endQuotaWait(r, 5000);
+  endQuotaWait(r, 7000);
+  assert.equal(r.quotaWaitMs, 4000);
+  const saved = structuredClone(r);
+  saved.quotaWait = { since: 8000, selector: "pending" };
+  endQuotaWait(saved, 9000);
+  assert.equal(saved.quotaWaitMs, 4000);
+  saved.quotaWait = { since: 10000 };
+  endQuotaWait(saved, 12000);
+  assert.equal(saved.quotaWaitMs, 6000);
+});

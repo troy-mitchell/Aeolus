@@ -1,3 +1,4 @@
+import { endQuotaWait } from "../../core/wait-time.ts";
 import { notifyRun } from "../../core/inbox.ts";
 import { id } from "../../core/config.ts";
 import type { Store, Subject, Run } from "../../core/db.ts";
@@ -90,7 +91,7 @@ export function verify(db: Store, s: Subject, r: Run) {
     db.event("run.quota_check_scheduled", r.id);
     return false;
   }
-  r.quotaWait = undefined;
+  endQuotaWait(r);
   if (observed && observed === wait.workspace) {
     db.event("run.quota_recovered", r.id);
     return true;

@@ -258,3 +258,46 @@ export function remaining(item) {
     return 0;
   return item.remaining;
 }
+
+export function timeRows(run) {
+  const rows = [],
+    a = run.activity,
+    t = a?.timing,
+    live = run.status === "running" && !run.ended;
+  if (t) {
+    const since = live && !a.gap ? a.lastActivityAt : undefined;
+    rows.push(
+      {
+        label: "Model time",
+        ms: t.modelMs,
+        partial: a.gap,
+        since: !a.current && a.requestStartedAt ? since : undefined,
+      },
+      {
+        label: "Tool time",
+        ms: t.toolMs,
+        partial: a.gap,
+        since: a.current ? since : undefined,
+      },
+    );
+  }
+  const q =
+    run.status === "waiting_quota" && !run.quotaWait?.selector
+      ? run.quotaWait?.since
+      : undefined;
+  if (q || run.quotaWaitMs)
+    rows.push({ label: "Quota wait", ms: run.quotaWaitMs || 0, since: q });
+  const s = run.supervision;
+  if (s?.attempt && s.attempt === run.attempt && s.quietThreshold) {
+    const ms =
+      (s.excessMs || 0) +
+      (run.ended ? Math.max(0, run.ended - s.quietThreshold) : 0);
+    if (live || ms)
+      rows.push({
+        label: "Beyond idle limit",
+        ms,
+        since: live ? s.quietThreshold : undefined,
+      });
+  }
+  return rows;
+}

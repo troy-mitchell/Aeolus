@@ -4880,3 +4880,13 @@ fn chinese_snapshot_localizes_chrome_without_translating_messages() {
     a.update_snapshot(json!({}));
     assert!(screen(&a, 124).contains("Needsyou"));
 }
+
+#[test]
+fn quota_and_quiet_clocks_are_separate_from_tool_time() {
+    let mut lines = Vec::new();
+    let a = App::default();
+    let r = json!({"status":"completed","ended":100000,"attempt":"a","quotaWaitMs":123000,"supervision":{"attempt":"a","quietThreshold":90000,"excessMs":4000}});
+    crate::transcript::activity_detail_lines(&mut lines, &a, &r, 6, "");
+    assert_eq!(lines[0].to_string(), "Quota wait 2m 3s");
+    assert_eq!(lines[1].to_string(), "Beyond idle limit 14s");
+}

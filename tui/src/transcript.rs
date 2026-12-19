@@ -1073,7 +1073,23 @@ pub(crate) fn activity_detail_lines(
 ) {
     let timing = &r["activity"]["timing"];
     if let Some(count) = timing["requests"].as_u64() {
-        let duration = |key: &str| span_precise(timing[key].as_u64().unwrap_or(0));
+        let duration = |key: &str| {
+            let a = &r["activity"];
+            let active = if !a["current"].is_null() {
+                "toolMs"
+            } else if a["requestStartedAt"].is_u64() {
+                "modelMs"
+            } else {
+                ""
+            };
+            let live = r["status"] == "running" && r["ended"].is_null() && a["gap"] != true;
+            let extra = a["lastActivityAt"]
+                .as_u64()
+                .filter(|_| live && key == active)
+                .map(|at| now_ms().saturating_sub(at))
+                .unwrap_or(0);
+            span_precise(timing[key].as_u64().unwrap_or(0).saturating_add(extra))
+        };
         let partial = if r["activity"]["gap"] == true {
             tr(" (partial)")
         } else {
@@ -1098,6 +1114,34 @@ pub(crate) fn activity_detail_lines(
             )
             .fg(MUTED),
         ));
+    }
+    let mut quota = r["quotaWaitMs"].as_u64().unwrap_or(0);
+    if r["status"] == "waiting_quota"
+        && r["quotaWait"]["selector"].is_null()
+        && let Some(start) = r["quotaWait"]["since"].as_u64()
+    {
+        quota = quota.saturating_add(now_ms().saturating_sub(start));
+    }
+    let s = &r["supervision"];
+    let mut excess = 0;
+    if s["attempt"].is_string()
+        && s["attempt"] == r["attempt"]
+        && let Some(threshold) = s["quietThreshold"].as_u64()
+    {
+        let end = r["ended"]
+            .as_u64()
+            .or_else(|| (r["status"] == "running").then(now_ms));
+        excess = s["excessMs"]
+            .as_u64()
+            .unwrap_or(0)
+            .saturating_add(end.unwrap_or(0).saturating_sub(threshold));
+    }
+    for (label, ms) in [(tr("Quota wait"), quota), (tr("Beyond idle limit"), excess)] {
+        if ms > 0 {
+            lines.push(Line::from(
+                format!("{indent}{label} {}", span_precise(ms)).fg(MUTED),
+            ));
+        }
     }
     let metrics = &timing["tokens"];
     if let Some(context) = metrics["context"].as_u64() {
