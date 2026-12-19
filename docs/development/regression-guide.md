@@ -5,6 +5,17 @@ mechanism to an observable assertion. The mechanism describes what the test
 guards against. For a new incident, record the reproducer, confirmed cause
 or open question, required behavior and verification in the owning suite.
 
+## Concurrent delegation
+
+| Failure mechanism | Required observation | Check |
+| --- | --- | --- |
+| A sibling returns during another review or a quota wait | Preserve the cursor, pending decision and each return exactly once. Reopen the database and review in arrival order. | [Parallel jobs](../../tests/parallel.test.ts) |
+| A prerequisite reports before integration | Inspect the exact commit. Keep dependent workers queued until all accepted tips are reachable. Preserve conflicts, locks and ignored files. | [Git worktrees](../../tests/worktrees.test.ts) |
+| A worker restarts on the wrong checkout | Observe three distinct simultaneous process IDs, worktrees and writes across a daemon restart. Complete the join only after the partial review. | [Runtime](../../tests/batch-runtime.test.ts) |
+| A stale control stops a different worker | Bind the amendment and cancel to the displayed job, attempt and revision. Reconnect in both layouts and retain the draft. | [Browser](../../tests/browser.mjs) and [terminal](../../tui/src/tests.rs) |
+| A shell acknowledgement masks a failed launch | Refuse detached commands and stale markers. Require a genuine completion event and inspect uncertain remote execution. | [Managed checks](../../tests/executor-checks.test.ts) |
+| Repeated quiet checks lose the next deadline | Keep one reminder and a bounded next inspection. Resume an older paused record without duplicating decisions. | [Supervision](../../tests/execution-supervision.test.ts) |
+
 ## Terminal reading
 
 A new decision can arrive while a different group is selected. Keep the
