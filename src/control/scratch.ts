@@ -13,6 +13,7 @@ import { home } from "../core/config.ts";
 import type { Store } from "../core/db.ts";
 import { alive, childGroupAlive } from "../modules/recovery/index.ts";
 import { read } from "./inputs.ts";
+import { references } from "./references.ts";
 
 function directory(path: string) {
   const st = lstatSync(path, { throwIfNoEntry: false, bigint: true });
@@ -103,15 +104,20 @@ export class Scratch {
 
   private async collect() {
     const sql = this.db.db;
-    const rows = sql
-      .prepare(
-        `SELECT e.*,a.body AS worker FROM executor_scratch e
+    const eligible = sql.prepare(
+      `SELECT e.*,a.body AS worker FROM executor_scratch e
    JOIN runs r ON r.id=e.run JOIN attempts a ON a.id=e.attempt
    WHERE json_extract(r.body,'$.status') IN ('completed','failed','cancelled')
    AND json_extract(a.body,'$.run')=e.run AND json_extract(a.body,'$.finished') IS NOT NULL`,
-      )
-      .all();
-    for (const row of rows) {
+    );
+    const paths = new Set(
+      eligible.all().map((row) => join(this.root, String(row.attempt))),
+    );
+    if (!paths.size) return;
+    const busy = await references(paths);
+    if (!sql.isOpen) return;
+    // Revalidate settlement and directory identity after yielding to I/O.
+    for (const row of eligible.all()) {
       if (!sql.isOpen) return;
       try {
         const attempt = String(row.attempt);
@@ -130,6 +136,7 @@ export class Scratch {
         )
           continue;
         const path = join(this.root, attempt);
+        if (!paths.has(path) || busy.has(path)) continue;
         const key = directory(path);
         if (key) {
           if (key !== row.identity || mounted(path)) continue;

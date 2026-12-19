@@ -63,7 +63,10 @@ conflicts for review. Changes to protected main or master cannot satisfy
 the integration check.
 
 Only an accepted, unchanged, unreferenced checkout qualifies for normal
-Git removal. Preserve ignored and untracked files, mount points, locks,
+Git removal. On Linux a visible local process using the checkout as a
+working directory or holding an open file defers removal. Check for
+references outside the transaction and revalidate state and integration
+afterwards. Preserve ignored and untracked files, mount points, locks,
 changed branches, uncertain work and any failed cleanup. Compare the
 exact reviewed commit when removing the temporary ref. Restart reconciles
 pending creation and cleanup against durable identity and process evidence.

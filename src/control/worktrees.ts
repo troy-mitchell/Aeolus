@@ -17,12 +17,13 @@ import {
   identityOf,
 } from "../modules/worktrees/git.ts";
 import { mounted } from "./scratch.ts";
+import { references } from "./references.ts";
 
 // Intent is durable before Git runs. One management operation at a time
 // bounds checkout pressure without serializing the workers themselves.
 export class Worktrees {
   private db: Store;
-  private tracked = new Set<string>();
+  private tracked = new Map<string, number>();
   private working?: string;
   private disposed = false;
   private next = 0;
@@ -33,14 +34,14 @@ export class Worktrees {
         "SELECT id FROM runs WHERE json_extract(body,'$.checkout.state') IN ('ready','creating','releasing')",
       )
       .all())
-      this.tracked.add(String(row.id));
+      this.tracked.set(String(row.id), 0);
   }
   dispose() {
     this.disposed = true;
   }
   ensure(r: Run, s: Subject) {
     if (!r.source) return true;
-    this.tracked.add(r.id);
+    this.tracked.set(r.id, 0);
     if (r.checkout) {
       if (r.checkout.state === "creating") return false;
       if (r.checkout.state !== "ready")
@@ -131,7 +132,8 @@ export class Worktrees {
   tick(now = Date.now()) {
     if (this.disposed || this.working || now < this.next) return;
     this.next = now + 500;
-    for (const id of this.tracked) {
+    for (const [id, after] of this.tracked) {
+      if (now < after) continue;
       const row = this.db.db
         .prepare("SELECT body FROM runs WHERE id=?")
         .get(id);
@@ -155,29 +157,65 @@ export class Worktrees {
       if (!settled(r)) continue;
       if (r.member?.review === "pending" || r.member?.review === "reviewing")
         continue;
-      this.tracked.delete(id);
-      const path = pathOf(c);
-      try {
-        if (
-          !c.accepted ||
-          r.member?.review !== "accepted" ||
-          c.accepted !== integrated(r) ||
-          !clean(path, true) ||
-          mounted(c.directory) ||
-          this.db
-            .all<Subject>("subjects")
-            .some((s) => overlaps(s.key, c.directory)) ||
-          this.db.active().some((j) => j.checkout?.directory === c.directory)
-        )
-          throw Error("Retained worktree");
-        c.state = "releasing";
-        this.run(r, ["worktree", "remove", path]);
-        return;
-      } catch {
-        c.state = "retained";
-        this.db.put("runs", r);
-        this.db.event("delegation.worktree", id);
+      if (c.accepted && r.member?.review === "accepted") {
+        this.working = id;
+        return this.checkRelease(id, c.directory, now);
       }
+      this.tracked.delete(id);
+      this.release(r);
+    }
+  }
+
+  private async checkRelease(id: string, directory: string, now: number) {
+    try {
+      const busy = await references(new Set([directory]));
+      this.working = undefined;
+      if (this.disposed || !this.db.db.isOpen) return;
+      if (busy.has(directory)) {
+        this.tracked.set(id, now + 5000);
+        return;
+      }
+      // A review, cancellation or shutdown could have intervened.
+      const r = this.db.run(id);
+      if (
+        !settled(r) ||
+        r.checkout?.directory !== directory ||
+        r.checkout.state !== "ready" ||
+        r.member?.review !== "accepted"
+      )
+        return;
+      this.tracked.delete(id);
+      this.release(r);
+    } catch {
+      this.working = undefined;
+      this.tracked.set(id, now + 5000);
+    }
+  }
+
+  private release(r: Run) {
+    const id = r.id;
+    const c = r.checkout!;
+    const path = pathOf(c);
+    try {
+      if (
+        !c.accepted ||
+        r.member?.review !== "accepted" ||
+        c.accepted !== integrated(r) ||
+        !clean(path, true) ||
+        mounted(c.directory) ||
+        this.db
+          .all<Subject>("subjects")
+          .some((s) => overlaps(s.key, c.directory)) ||
+        this.db.active().some((j) => j.checkout?.directory === c.directory)
+      )
+        throw Error("Retained worktree");
+      c.state = "releasing";
+      this.run(r, ["worktree", "remove", path]);
+      return;
+    } catch {
+      c.state = "retained";
+      this.db.put("runs", r);
+      this.db.event("delegation.worktree", id);
     }
   }
 }

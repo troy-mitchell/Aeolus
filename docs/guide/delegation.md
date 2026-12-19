@@ -436,7 +436,17 @@ daemon reclaims the directory after a terminal result and process drain.
 A private SQLite journal associates the attempt with the directory identity.
 Settlement schedules a check after commit. A clean shutdown runs a final
 pass before closing storage. Restart retries collection. Uncertain
-writers, substituted paths or nested
-mounts prevent removal. Older daemons ignore the journal and may leave
+writers, substituted paths or nested mounts prevent removal.
+
+Before reclaiming scratch or an accepted worktree, Aeolus also checks for
+visible processes of the same local user that still have a working
+directory, executable or open descriptor inside it. An active reference
+defers collection. The check consults process links without reading file
+contents or arguments. It cannot see processes hidden by permissions,
+other machines or a program that opens the directory after the check.
+Declare shared resources and keep important files outside temporary
+storage.
+
+Older daemons ignore the journal and may leave
 temporary files behind. Remote storage is outside this automatic local
 cleanup mechanism.

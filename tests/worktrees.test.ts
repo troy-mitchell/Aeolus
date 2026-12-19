@@ -2,7 +2,8 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs, { readdirSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -327,3 +328,94 @@ test("restart after checkout or review verifies the existing registration and re
   assert(!existsSync(path));
   assert.equal(git(s.cwd, "branch", "--list", c.branch), "");
 });
+
+test(
+  "cleanup defers an integrated worktree while a separate process uses it as cwd",
+  { skip: process.platform !== "linux" && "Linux local references required" },
+  async () => {
+    const { s, r, path, t } = await fixture();
+    r.status = "completed";
+    r.member!.review = "accepted";
+    r.checkout!.accepted = integrated(r);
+    db.put("runs", r);
+    const visitor = spawn(
+      process.execPath,
+      ["-e", "process.stdin.resume(); process.stdout.write('ready')"],
+      { cwd: path, stdio: ["pipe", "pipe", "ignore"] },
+    );
+    const exited = once(visitor, "exit");
+    try {
+      await once(visitor.stdout, "data");
+      await t.tick(1000);
+      assert.equal(db.run(r.id).checkout?.state, "ready");
+      assert(existsSync(path + "/file"));
+      assert(git(s.cwd, "branch", "--list", r.checkout!.branch).length > 0);
+    } finally {
+      visitor.stdin.end();
+      await exited;
+    }
+    await t.tick(7000);
+    await waitFor(r.id, "released");
+    assert(!existsSync(path));
+  },
+);
+
+test("shutdown and a late edit each take precedence over a pending cleanup", async () => {
+  const { s, r, path, t } = await fixture();
+  r.status = "completed";
+  r.member!.review = "accepted";
+  r.checkout!.accepted = integrated(r);
+  db.put("runs", r);
+  const pending = t.tick();
+  t.dispose();
+  await pending;
+  assert.equal(db.run(r.id).checkout?.state, "ready");
+  const next = new Worktrees(db);
+  const retry = next.tick();
+  writeFileSync(path + "/file", "user edit during the probe");
+  await retry;
+  assert.equal(db.run(r.id).checkout?.state, "retained");
+  assert.equal(
+    fs.readFileSync(path + "/file", "utf8"),
+    "user edit during the probe",
+  );
+  assert(git(s.cwd, "branch", "--list", r.checkout!.branch).length > 0);
+  next.dispose();
+});
+
+test(
+  "an unavailable process table postpones collection and does not discard the lease",
+  { skip: process.platform !== "linux" && "Linux local references required" },
+  async (t) => {
+    const { r, path, t: owner } = await fixture();
+    r.status = "completed";
+    r.member!.review = "accepted";
+    r.checkout!.accepted = integrated(r);
+    db.put("runs", r);
+    const list = fs.readdirSync;
+    const fail = t.mock.method(
+      fs,
+      "readdirSync",
+      (p: string, ...args: unknown[]) => {
+        if (p === "/proc")
+          throw Object.assign(Error("unavailable"), { code: "EIO" });
+        return Reflect.apply(list, fs, [p, ...args]);
+      },
+    );
+    try {
+      syncBuiltinESMExports();
+      await owner.tick(1000);
+      assert.equal(db.run(r.id).checkout?.state, "ready");
+      assert(existsSync(path + "/file"));
+    } finally {
+      fail.mock.restore();
+      syncBuiltinESMExports();
+    }
+    await owner.tick(2000);
+    assert.equal(db.run(r.id).checkout?.state, "ready");
+    await owner.tick(6000);
+    await waitFor(r.id, "released");
+    assert(!existsSync(path));
+    owner.dispose();
+  },
+);

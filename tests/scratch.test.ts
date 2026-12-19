@@ -1,6 +1,8 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import {
+  openSync,
+  closeSync,
   mkdtempSync,
   mkdirSync,
   rmSync,
@@ -191,6 +193,48 @@ test(
       await scratch.drain();
       for (const name of ["swap", "alias", "pending", "broken"])
         assert(existsSync(join(root, "scratch", name, "untouched")));
+    } finally {
+      close(db);
+    }
+  },
+);
+
+test(
+  "a file still held outside the recorded worker group survives collection and restart",
+  { skip: process.platform !== "linux" && "Linux local references required" },
+  async () => {
+    const db = new Store();
+    try {
+      const scratch = new Scratch(db);
+      const path = scratch.allocate("shared", "held")!;
+      const name = join(path, "pending");
+      writeFileSync(name, "still in use");
+      db.put("runs", {
+        id: "held",
+        parent: "p",
+        attempt: "shared",
+        status: "completed",
+      });
+      db.put("attempts", { id: "shared", run: "held", finished: 4 });
+      const file = openSync(name, "r");
+      try {
+        await scratch.shutdown();
+        assert(existsSync(name), "an open file is still in use");
+        await new Scratch(db).shutdown();
+        assert.equal(readFileSync(name, "utf8"), "still in use");
+      } finally {
+        closeSync(file);
+      }
+      const peer = join(root, "scratch", "shared-peer");
+      mkdirSync(peer, { mode: 0o700 });
+      const other = openSync(peer, "r");
+      try {
+        await new Scratch(db).shutdown();
+        assert(!existsSync(path), "a similarly named directory is unrelated");
+        assert(existsSync(peer));
+      } finally {
+        closeSync(other);
+      }
     } finally {
       close(db);
     }
