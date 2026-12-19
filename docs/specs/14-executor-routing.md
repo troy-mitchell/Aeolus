@@ -29,6 +29,14 @@ No account data enters the console or architect prompt.
    running process. Never replay a task on uncertain delivery or after
    possible tool effects. Preserve the evidence for review.
 
+A temporary fingerprint read failure with an existing baseline gets one
+recheck after five seconds. Missing proof, a second failure or a mismatch
+returns the job for review. A stale route cannot launch. If no worker
+started, a new proposal after review can adopt the running configuration
+only with unchanged scope, model order and route name. The old receipt
+stays pinned. A completed session that disappears during collection
+gets one fresh planning turn. A fresh assignment needs its own proposal.
+
 Reasoning effort belongs to a platform's logical model entry. A fallback
 uses its own setting. The selector can choose a candidate but cannot
 supply a different effort. Include an explicit effort in the policy

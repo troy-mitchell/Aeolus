@@ -199,6 +199,31 @@ test("a revision can reuse only the last completed matching child of its own par
     collaboration.resumeCategory(db, { ...parent, child: child.id }, cfg),
     null,
   );
+  const lost: Run = {
+    ...parent,
+    status: "running",
+    attempt: "review",
+    child: archived.id,
+    question: undefined,
+    questionId: undefined,
+  };
+  collaboration.delegate(
+    db,
+    lost,
+    { category: "code", task: "remaining", resume: true },
+    cfg,
+  );
+  assert.equal(lost.status, "queued");
+  assert.equal(lost.child, archived.id);
+  assert.equal(lost.freshReview, "pending");
+  collaboration.delegate(
+    db,
+    lost,
+    { category: "code", task: "remaining" },
+    cfg,
+  );
+  assert.equal(lost.freshReview, undefined);
+  assert.notEqual(db.run(lost.child!).executorSession, child.executorSession);
   send("code", "fresh work");
   assert.notEqual(db.run(parent.child!).executorSession, child.executorSession);
   const legacy: Run = {

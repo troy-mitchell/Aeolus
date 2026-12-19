@@ -440,6 +440,89 @@ test("an unavailable assignment can ask or wait without a claim, revalidate the 
   assert.throws(() => prepare(child), /Workspace changed/);
   service.stop();
 });
+test("a reviewed fresh proposal can adopt a live route only after a proven non-start", (t) => {
+  for (const mode of [
+    "safe",
+    "uncertain",
+    "changed scope",
+    "stale daemon",
+    "started",
+  ]) {
+    const { parent, child, service } = stage();
+    t.after(() => service.stop());
+    const change = {
+      ...standard,
+      routes: {
+        ...routing.routes,
+        normal: { priority: ["secondary", "primary"] },
+      },
+      assignments:
+        mode === "changed scope"
+          ? {
+              ...assignments,
+              code: { ...assignments.code, scope: "Different work" },
+            }
+          : assignments,
+    };
+    const updated = stage(change);
+    t.after(() => updated.service.stop());
+    assert.throws(() => updated.prepare(child), /routing changed/);
+    child.status = "failed";
+    child.attempt = mode === "started" ? "old" : undefined;
+    child.interruption = {
+      cause: "launch_failed",
+      established: "not_started",
+      unknownEffects: mode === "uncertain",
+      error: "old route",
+      workspace: parent.subject,
+      eligible: false,
+    };
+    db.put("runs", child);
+    parent.status = "running";
+    parent.attempt = "reviewed";
+    collaboration.delegate(
+      db,
+      parent,
+      { category: "code", task: child.text },
+      cfg,
+      mode === "stale daemon" ? service.revision : updated.service.revision,
+    );
+    assert.equal(db.run(child.id).executorRoute?.revision, service.revision);
+    assert.equal(parent.history?.length, 1);
+    if (mode !== "safe") {
+      assert.equal(parent.child, child.id, mode);
+      assert.equal(db.run(parent.id).status, "waiting");
+    } else {
+      const next = db.run(parent.child!);
+      assert.notEqual(next.id, child.id);
+      assert.equal(next.executorRoute?.revision, updated.service.revision);
+      assert(!next.executorResume);
+      assert(updated.prepare(next));
+    }
+  }
+});
+test("executor wait preserves its baseline across a transient read failure and retries once", async (t) => {
+  const { wait } = await import("../src/modules/executor-routing/wait.ts");
+  for (const mode of ["restored", "unreadable", "missing baseline"]) {
+    const { child, s, service, prepare } = stage();
+    t.after(() => service.stop());
+    const missing = { ...s, key: s.key + "/missing" };
+    wait(db, mode === "missing baseline" ? missing : s, child);
+    if (mode === "missing baseline") {
+      assert.throws(() => prepare(child), /Workspace changed/);
+      continue;
+    }
+    const baseline = child.quotaWait!.workspace;
+    const blocked = () => service.prepare(missing, child, "blocked");
+    assert(!blocked());
+    assert(db.run(child.id).quotaWait?.workspaceRetryAt);
+    assert.equal(child.quotaWait?.workspace, baseline);
+    assert(!prepare(child));
+    child.quotaWait!.workspaceRetryAt = 1;
+    if (mode === "restored") assert(prepare(child));
+    else assert.throws(blocked, /Workspace changed/);
+  }
+});
 test("active recovery withdraws triple capacity on the next start and leaves the admitted worker alone", async () => {
   db.db.exec("DELETE FROM executor_state");
   const { child, prepare, service, policy } = stage({
@@ -534,7 +617,10 @@ test("daemon dispatches exact per-task Pi models through the native delegation p
   await f.until((s) => s.runs[1]?.status === "completed");
   await f.until((s) => s.runs[2]?.status === "completed");
   const snap = await f.until((s) => s.runs[0].status === "completed");
-  assert.equal(f.jobs(), "fixture/one develop fixture\nfixture/two-more verify fixture\n");
+  assert.equal(
+    f.jobs(),
+    "fixture/one develop fixture\nfixture/two-more verify fixture\n",
+  );
   const [, code, tests] = snap.runs;
   assert.equal(code.executor, "first");
   assert.equal(code.executorDecision.reservation, 1);
@@ -657,5 +743,8 @@ test("an empty account waits through restart, wakes on a manual refresh, and can
   await f.until((s) => s.runs[3]?.status === "completed");
   await f.until((s) => s.runs[4]?.status === "completed");
   await f.until((s) => s.runs[2].status === "completed");
-  assert.equal(f.jobs(), "fixture/one develop fixture\nfixture/two-more verify fixture\n");
+  assert.equal(
+    f.jobs(),
+    "fixture/one develop fixture\nfixture/two-more verify fixture\n",
+  );
 });

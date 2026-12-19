@@ -116,6 +116,7 @@ interface Collaboration {
     parent: Run,
     task: NonNullable<Outcome["delegate"]>,
     cfg: Config,
+    routingRevision?: string,
   ): void;
 }
 export class Dispatcher {
@@ -1343,7 +1344,13 @@ export class Dispatcher {
       if (!r.parent && out.delegate) {
         if (!this.collaboration)
           return this.end(r, "failed", "Executor not configured");
-        return this.collaboration.delegate(this.db, r, out.delegate, this.cfg);
+        return this.collaboration.delegate(
+          this.db,
+          r,
+          out.delegate,
+          this.cfg,
+          this.routing?.revision,
+        );
       }
       if (
         !r.parent &&

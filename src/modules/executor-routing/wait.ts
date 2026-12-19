@@ -22,6 +22,7 @@ export function wait(
     since: previous?.since ?? Date.now(),
     checkAt,
     workspace: previous ? previous.workspace : fingerprint(s),
+    workspaceRetryAt: previous?.workspaceRetryAt,
     selector,
     announced: selector === "pending" ? previous?.announced : true,
   };
@@ -55,11 +56,22 @@ export function wait(
 }
 
 export function verify(db: Store, s: Subject, r: Run) {
-  if (!r.quotaWait) return;
-  if (!r.quotaWait.workspace || fingerprint(s) !== r.quotaWait.workspace)
+  const previous = r.quotaWait;
+  if (!previous) return true;
+  if ((previous.workspaceRetryAt ?? 0) > Date.now()) return false;
+  const observed = previous.workspace && fingerprint(s);
+  if (previous.workspace && !observed && !previous.workspaceRetryAt) {
+    previous.checkAt = previous.workspaceRetryAt = Date.now() + 5000;
+    r.status = "waiting_quota";
+    db.put("runs", r);
+    db.event("run.quota_check_scheduled", r.id);
+    return false;
+  }
+  if (!observed || observed !== previous.workspace)
     throw Error(
       "Workspace changed or could not be verified during executor wait. Review the task before continuing.",
     );
   endQuotaWait(r);
   db.event("run.quota_recovered", r.id);
+  return true;
 }
