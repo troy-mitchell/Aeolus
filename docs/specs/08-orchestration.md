@@ -48,8 +48,11 @@ only the transitive dependents. Every job needs an explicit decision
 with evidence, including the final leaf. A plain answer or a serial
 proposal leaves that job under review. A takeover allows only a decision
 with an empty job list. A staged acknowledgement cannot serve as the
-final synthesis. Only settlement of
-the parent releases a held follow-up.
+final synthesis. Only settlement of the parent releases a held follow-up.
+
+The store retains the parent's duplicate checks and review recovery markers
+across restarts. Client snapshots omit this internal history. They still
+include each job, its visible outcome and its dependency status.
 
 ## Serial handoff
 

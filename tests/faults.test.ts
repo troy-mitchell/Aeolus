@@ -529,7 +529,11 @@ test("a legacy count never blocks distinct work through 500 handoffs", async () 
         });
       }
     });
+    const visible = db.snapshot().runs.find((x) => x.id === r.id)!;
+    assert(!("history" in visible));
+    assert(!("delegationEvidence" in visible));
     assert.equal(db.run(r.id).history?.length, 500);
+
     db.put("runs", {
       ...parent,
       status: "completed",

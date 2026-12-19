@@ -743,6 +743,10 @@ export class Store {
       runs: runs.map(
         ({
           policy,
+          history,
+          delegationEvidence,
+          repeatReview,
+          freshReview,
           queuedTurns,
           answerReceipt,
           inputClosed,
