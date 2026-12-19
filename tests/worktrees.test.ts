@@ -1,5 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import fs, { readdirSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -93,6 +95,66 @@ async function fixture(branch = "dev") {
   launchable(s, r);
   return { s, t, r, path };
 }
+test("low space rejects allocation before making a directory or reserving a branch", (t) => {
+  const s = project();
+  init(s.cwd);
+  const r = job(s);
+  const directories = () =>
+    readdirSync(root)
+      .filter((x) => x.startsWith(".aeolus-work-"))
+      .sort();
+  const before = directories();
+  const mock = t.mock.method(fs, "statfsSync", () => ({
+    bsize: 4096,
+    bavail: 1,
+  }));
+  try {
+    syncBuiltinESMExports();
+    assert.throws(() => reserve(r, s, []), /Insufficient worktree space/);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(directories(), before);
+  assert.equal(git(s.cwd, "branch", "--list", "aeolus/*"), "");
+  assert.equal(db.run(r.id).checkout, undefined);
+  assert.equal(git(s.cwd, "status", "--porcelain"), "");
+});
+test("repeated allocation and release do not retain handles, branches or private directories", async () => {
+  const s = project();
+  init(s.cwd);
+  const owner = new Worktrees(db);
+  const files = () =>
+    readdirSync(root)
+      .filter((x) => x.startsWith(".aeolus-work-"))
+      .sort();
+  const initial = files();
+  const handles = () =>
+    process.platform === "linux" ? readdirSync("/proc/self/fd").length : 0;
+  const before = handles();
+  for (let i = 0; i < 12; i++) {
+    const r = job(s);
+    assert(!owner.ensure(r, s));
+    const done = await waitFor(r.id, "ready");
+    launchable(s, done);
+    done.status = "completed";
+    done.member!.review = "accepted";
+    done.checkout!.accepted = integrated(done);
+    db.put("runs", done);
+    owner.tick((i + 1) * 1000);
+    await waitFor(r.id, "released");
+    assert.deepEqual(files(), initial);
+    assert.equal(git(s.cwd, "branch", "--list", "aeolus/*"), "");
+  }
+  owner.dispose();
+  assert.equal(
+    git(s.cwd, "worktree", "list", "--porcelain").split("worktree ").length - 1,
+    1,
+  );
+  // A completed ChildProcess can still own a closing pipe until the next tick.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert(handles() <= before + 3);
+});
 test("only real Git roots inside the subject qualify, including registered nested worktrees", () => {
   const s = project();
   assert.equal(capture(s), undefined);

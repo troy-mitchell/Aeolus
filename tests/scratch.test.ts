@@ -23,6 +23,36 @@ const close = (db: InstanceType<typeof Store>) => {
   db.db.close();
 };
 test(
+  "a failed journal reservation leaves no unusable scratch directory",
+  { skip: process.platform !== "linux" && "Linux mount evidence required" },
+  async () => {
+    const db = new Store();
+    try {
+      const scratch = new Scratch(db);
+      db.db.exec(
+        "CREATE TEMP TRIGGER no_space BEFORE INSERT ON executor_scratch BEGIN SELECT RAISE(FAIL,'disk full'); END;",
+      );
+      assert.equal(scratch.allocate("limited", "temporary"), undefined);
+      assert(!existsSync(join(root, "scratch", "limited")));
+      db.db.exec("DROP TRIGGER no_space");
+      const path = scratch.allocate("limited", "temporary")!;
+      assert(path);
+      db.put("runs", {
+        id: "temporary",
+        parent: "p",
+        attempt: "limited",
+        status: "completed",
+      });
+      db.put("attempts", { id: "limited", run: "temporary", finished: 2 });
+      scratch.tick();
+      await scratch.drain();
+      assert(!existsSync(path));
+    } finally {
+      close(db);
+    }
+  },
+);
+test(
   "attempt scratch survives restart until terminal, drains without touching siblings or links",
   { skip: process.platform !== "linux" && "Linux mount evidence required" },
   async () => {
