@@ -46,7 +46,29 @@ function matchingCategory(db: Store, parent: Run, child: Run, cfg: Config) {
       child.executorBinding
   )
     return null;
-  if (child.status === "completed") return category;
+  if (child.status === "completed") {
+    // A native receipt identifies a real session. Do not ask Pi to silently
+    // recreate a disappeared, truncated or substituted private transcript.
+    if (child.attempt && adapter.sessionRevision) {
+      const evidence = db.db
+        .prepare(
+          "SELECT json_extract(body,'$.activity.session') AS session FROM attempts WHERE id=? AND json_extract(body,'$.run')=?",
+        )
+        .get(child.attempt, child.id);
+      if (
+        evidence?.session &&
+        (evidence.session !== executorSession ||
+          !adapter.sessionRevision(
+            executor,
+            home,
+            executorSession,
+            db.subject(child.subject).cwd,
+          ))
+      )
+        return null;
+    }
+    return category;
+  }
   if (child.status !== "failed") return null;
   const native = adapter.sessionRevision?.(
     executor,
@@ -155,18 +177,41 @@ export const collaboration = {
     let eligible = false;
     if (previous) {
       try {
-        eligible = matchingCategory(db, parent, previous, cfg) === task.category;
+        eligible =
+          matchingCategory(db, parent, previous, cfg) === task.category;
       } catch {
         // A session can disappear between staging and collection.
       }
       if (eligible && previous.status === "failed") {
         const workspace = task.reviewedWorkspace;
         if (workspace && workspace === fingerprint(db.subject(parent.subject)))
-          resumeFrom = { job: previous.id, attempt: previous.attempt!, workspace };
+          resumeFrom = {
+            job: previous.id,
+            attempt: previous.attempt!,
+            workspace,
+          };
         else eligible = false;
       }
     }
     if (task.resume && !eligible) {
+      // Legacy staged requests may arrive after an upgrade without an MCP
+      // eligibility hint. Ask the architect once, never replay the proposal.
+      if (
+        !previous &&
+        parent.attempt &&
+        parent.status === "running" &&
+        !parent.freshReview &&
+        !parent.cancel &&
+        !parent.reviewPlan &&
+        !parent.parent
+      ) {
+        parent.freshReview = "pending";
+        parent.continuation = true;
+        parent.status = "queued";
+        db.put("runs", parent);
+        db.event("delegation.fresh_review", parent.id);
+        return;
+      }
       parent.questionId = id();
       parent.question =
         "No matching completed or interrupted executor session to resume. Specify a fresh task or cancel.";

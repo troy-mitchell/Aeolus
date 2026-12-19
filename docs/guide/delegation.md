@@ -67,7 +67,11 @@ The delegation tool shows whether the current parent has an eligible
 executor category. Continuing an architect conversation after cancelling a
 parent starts a new run. Inspect existing changes and assign the remaining
 work in a fresh executor session. An ineligible resume request leaves the
-tool available for correction in the same turn. Aeolus never silently
+tool available for correction in the same turn. When the architect ends
+without correcting an unavailable session proposal, one automatic review
+can inspect existing effects and issue a fresh, self-contained assignment.
+The daemon never replays the rejected task. Uncertain work, a real question,
+a second rejection or a cancelled parent cannot trigger this retry. Aeolus never silently
 substitutes a new session.
 
 A fresh task gets a new session. For a revision, the architect can request

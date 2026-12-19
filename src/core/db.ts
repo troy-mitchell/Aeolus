@@ -138,6 +138,7 @@ export type Run = {
     announced?: true;
   };
   continuation?: boolean;
+  freshReview?: "pending" | "used";
   answerId?: string;
   answerAt?: number;
   answerTo?: string;

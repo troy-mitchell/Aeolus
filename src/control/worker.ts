@@ -9,6 +9,7 @@ import { activityWriter } from "../modules/supervision/writer.ts";
 import { excerpt } from "../contracts/work.ts";
 import {
   appendFileSync,
+  readFileSync,
   writeFileSync,
   renameSync,
   existsSync,
@@ -468,6 +469,14 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       !outcome.error &&
       !stopped
     ) {
+      if (spec.tool.allowFreshReview && !replies.length && sent.size === 1) {
+        try {
+          if (readFileSync(spec.tool.file + ".declined", "utf8") === "resume")
+            outcome.resumeDeclined = true;
+        } catch {
+          /* No reliable rejection receipt. Keep the question. */
+        }
+      }
       outcome.question =
         "No assignment was staged. How should the architect proceed?";
       outcome.result = outcome.question;
