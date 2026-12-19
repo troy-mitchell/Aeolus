@@ -9,6 +9,7 @@ or open question, required behavior and verification in the owning suite.
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
+| A single job bypasses a batch limit | Hold the last slot in one project, delegate one task in another and restart. Check the reason, one launch after release and cancellation while queued. | [Worker admission](../../tests/batch-runtime.test.ts) and [browser](../../tests/browser.mjs) |
 | A sibling returns during another review or a quota wait | Preserve the cursor, pending decision and each return exactly once. Reopen the database and review in arrival order. | [Parallel jobs](../../tests/parallel.test.ts) |
 | A full disk or repeated allocation strands private resources | Simulate a low-space filesystem and a rejected journal write. Repeat checkout and release and check descriptors, private directories and branch registrations. | [Scratch](../../tests/scratch.test.ts) and [worktrees](../../tests/worktrees.test.ts) |
 | A revision repeats unchanged work or starts after an unreviewed edit | Repeat a reworded assignment across restart, interleave another job, change a fallback workspace and move an integrated tip between receipt and collection. | [Batch revisions](../../tests/parallel.test.ts) and [worktrees](../../tests/worktrees.test.ts) |

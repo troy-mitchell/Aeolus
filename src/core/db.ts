@@ -632,7 +632,10 @@ export class Store {
         return item;
       });
   }
-  snapshot(canDirect?: (child: Run) => boolean) {
+  snapshot(
+    canDirect?: (child: Run) => boolean,
+    slotWait?: ReadonlyMap<string, "account" | "capacity">,
+  ) {
     const allSubjects = this.all<Subject>("subjects");
     const detached = new Set(
       allSubjects.filter((s) => s.detached).map((s) => s.id),
@@ -777,6 +780,12 @@ export class Store {
               : undefined;
           const run = {
             ...fields,
+            slotWait:
+              fields.parent &&
+              !fields.member &&
+              (fields.status === "queued" || fields.status === "waiting_quota")
+                ? slotWait?.get(fields.id)
+                : undefined,
             dependencies: fields.member?.after.map((job) => ({
               id: job,
               name: childRuns.get(job)?.member?.name,

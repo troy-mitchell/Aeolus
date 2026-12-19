@@ -1,7 +1,7 @@
 // Offline browser exercise with an installed Chromium executable.
 import { chromium } from "playwright-core";
 import { setup } from "./fixture.ts";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -26,7 +26,7 @@ const f = await setup({
 });
 writeFileSync(
   f.dir + "/config/delegation.yaml",
-  "assignments:\n  code: {scope: Execute fixture, executor: worker}\n",
+  "assignments:\n  code: {scope: Execute fixture, executor: worker}\nconcurrency: {account: 1}\n",
 );
 let browser;
 try {
@@ -181,6 +181,51 @@ try {
       .waitFor();
     await page.keyboard.press("Escape");
     await check("batch");
+    const second = f.dir + "/peer-" + width;
+    mkdirSync(second);
+    const solo = await f.follow("develop", "claude", second);
+    const held = await f.until((s) =>
+      s.runs.some((r) => r.parent === solo.runId && r.slotWait === "account"),
+    );
+    assert(!held.runs.find((r) => r.parent === solo.runId).attempt);
+    // The project picker captures its list when opened. Wait for the live
+    // revision before switching away from the project holding the slot.
+    const choose = async (path, label) => {
+      const selector =
+        '.projects button[title="' +
+        path +
+        '"]' +
+        (label ? '[aria-label="' + label + '"]' : "");
+      await page
+        .locator("aside")
+        .locator(selector)
+        .waitFor({ state: "attached" });
+      if (width < 760) await click("Projects");
+      await page
+        .locator(width < 760 ? "dialog" : "aside")
+        .locator(selector)
+        .click();
+    };
+    await choose(second);
+    await page
+      .getByText(/Waiting for account slot/)
+      .first()
+      .waitFor();
+    assert.equal(
+      await page.locator("header .stats span").last().textContent(),
+      "Running 1",
+    );
+    await check("waiting");
+
+    await f.api("runs/" + solo.runId + "/cancel", {});
+    await f.until(
+      (s) => s.runs.find((r) => r.id === solo.runId)?.status === "cancelled",
+    );
+    await page
+      .getByText(/Waiting for account slot/)
+      .first()
+      .waitFor({ state: "detached" });
+    await choose(f.cwd, project.title);
     await f.restart();
     await page.waitForFunction(() => !document.querySelector("header .error"));
     await card.getByText(/Cover <script>/).waitFor();

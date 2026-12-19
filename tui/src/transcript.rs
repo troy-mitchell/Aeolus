@@ -579,6 +579,12 @@ pub fn state(r: &Value) -> &'static str {
         };
     }
     match r["status"].as_str() {
+        Some("queued" | "waiting_quota") if r["slotWait"] == "account" => {
+            tr("Waiting for account slot")
+        }
+        Some("queued" | "waiting_quota") if r["slotWait"] == "capacity" => {
+            tr("Waiting for worker slot")
+        }
         Some("queued") if !items(&r["blockedBy"]).is_empty() => tr("Waiting for workspace"),
         Some("queued") if r["review"].is_string() => tr("Review queued"),
         Some("running") if preview(r).is_some() => tr("Reply ready · finishing"),

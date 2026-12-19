@@ -104,7 +104,9 @@ The console and project view list open jobs under the architect. Tap a
 job header for its full goal, revision, timing, tool history and review
 evidence. Open Activity to revisit earlier jobs. A shared resource,
 dependency, account limit or occupied workspace can delay one job while
-another continues.
+another continues. A serial assignment can also show **Waiting for
+worker slot** or **Waiting for account slot**. A project waiting only
+for admission stays out of **Running** until work starts.
 
 Choose **Amend job** before its first launch. **Redirect job** sends a
 correction to the architect when supported and may stop only the selected

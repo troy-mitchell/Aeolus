@@ -287,11 +287,19 @@ impl App {
                         matches!(
                             j["status"].as_str(),
                             Some("waiting_quota" | "uncertain" | "waiting")
-                        )
+                        ) || (j["status"] == "queued" && j["member"]["blocked"].is_string())
                     }));
         }
-        self.active(id)
-            .is_some_and(|r| matches!(r["status"].as_str(), Some("running" | "delegated")))
+        self.active(id).is_some_and(|r| {
+            r["status"] == "running"
+                || (r["status"] == "delegated"
+                    && !items(&self.data["runs"]).iter().any(|j| {
+                        j["subject"] == id
+                            && j["parent"] == r["id"]
+                            && j["status"] == "queued"
+                            && j["slotWait"].is_string()
+                    }))
+        })
     }
     pub fn group(&self, id: &str) -> usize {
         if self.counts(Some(id)).0 > 0 {

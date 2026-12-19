@@ -1,7 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { calls, setup } from "./fixture.ts";
 import type { Run } from "../src/core/db.ts";
 
@@ -32,7 +32,7 @@ process.stdin.on("end", () => {
   }
   setTimeout(report,300);
 });`;
-async function project(t: TestContext) {
+async function project(t: TestContext, limits = "") {
   const f = await setup({
     executors: {
       worker: {
@@ -50,7 +50,8 @@ async function project(t: TestContext) {
   t.after(f.close);
   writeFileSync(
     f.dir + "/config/delegation.yaml",
-    "assignments:\n  code: {scope: Focused changes, executor: worker}\n",
+    "assignments:\n  code: {scope: Focused changes, executor: worker}\n" +
+      limits,
   );
   const start = (names: string[], after?: string[]) =>
     f.follow(
@@ -114,17 +115,73 @@ test("non-Git batch serializes writers and holds the next message until all revi
   assert.equal(requests.at(-1)?.input, "later");
 });
 
-test("three real workers retain distinct writers through restart and integrate out of order before the join", async (t) => {
-  const f = await project(t);
+function repository(cwd: string) {
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: f.cwd, encoding: "utf8" });
+    execFileSync("git", args, { cwd, encoding: "utf8" });
   git("init", "-q", "-b", "dev");
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.invalid");
   git("config", "commit.gpgSign", "false");
-  writeFileSync(f.cwd + "/.gitignore", "calls\n");
+  writeFileSync(cwd + "/.gitignore", "calls\n");
   git("add", ".gitignore");
   git("commit", "-qm", "Initial");
+  return git;
+}
+
+test("a serial handoff in another project respects an occupied batch slot through restart", async (t) => {
+  const f = await project(t, "concurrency: { global: 1 }\n");
+  repository(f.cwd);
+  const other = f.dir + "/other";
+  mkdirSync(other);
+  const { runId } = await f.start(["alpha"]);
+  await f.until(() => existsSync(f.dir + "/marks") && f.marks().length === 1);
+  const serial = await f.follow(
+    "fixture-graph " +
+      JSON.stringify({
+        category: "code",
+        task: "Implement fixture-approved solo",
+      }),
+    "claude",
+    other,
+  );
+  const observed = async () => {
+    const s = await f.until((s) =>
+      s.runs.some(
+        (r: any) =>
+          r.parent === serial.runId && (r.slotWait || r.attempt || r.ended),
+      ),
+    );
+    return s.runs.find((r: Run) => r.parent === serial.runId);
+  };
+  let before, after;
+  try {
+    before = await observed();
+    await f.restart();
+    after = await observed();
+  } finally {
+    writeFileSync(f.dir + "/alpha.go", "");
+  }
+  const final = await f.until((s) =>
+    [runId, serial.runId].every(
+      (id) => s.runs.find((r: Run) => r.id === id)?.status === "completed",
+    ),
+  );
+  for (const wait of [before, after]) {
+    assert.equal(wait.status, "queued");
+    assert.equal(wait.slotWait, "capacity");
+    assert(!wait.member && !wait.attempt && !wait.quotaWait);
+  }
+  assert.equal(before.id, after.id);
+  assert(final.runs.every((r: any) => !r.slotWait));
+  assert.deepEqual(
+    f.marks().map(({ name, state }) => name + " " + state),
+    ["alpha start", "alpha end", "solo start", "solo end"],
+  );
+});
+
+test("three real workers retain distinct writers through restart and integrate out of order before the join", async (t) => {
+  const f = await project(t);
+  const git = repository(f.cwd);
   const names = ["alpha", "beta", "gamma"];
   const go = (name: string) => writeFileSync(f.dir + "/" + name + ".go", "");
   const { runId } = await f.start([...names, "join"], names);

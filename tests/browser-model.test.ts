@@ -2,6 +2,26 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error Browser modules run directly without a compilation step.
 import * as web from "../web/model.js";
+test("a project waiting only on admission does not count as running", () => {
+  const p = { id: "p", subject: "s", child: "c", status: "delegated" };
+  const c = { id: "c", parent: "p", subject: "s", status: "queued" };
+  const waiting = { ...c, slotWait: "capacity" };
+  assert.deepEqual(web.working({ runs: [p, waiting] }), []);
+  assert.deepEqual(
+    web.working({ runs: [p, { ...waiting, status: "running" }] }),
+    [p],
+  );
+  const batch = { ...p, group: { jobs: ["c", "other"] } };
+  const blocked = { ...c, member: { blocked: "account" } };
+  assert.deepEqual(web.working({ runs: [batch, blocked] }), []);
+  assert.deepEqual(
+    web.working({
+      runs: [batch, blocked, { ...c, id: "other", status: "running" }],
+    }),
+    [batch],
+  );
+});
+
 test("browser reconciles changes and deletions against the exact revision", () => {
   const old = {
     revision: "one",

@@ -200,8 +200,10 @@ export function jobAction(state, run, action, text) {
 export function working(state) {
   const blocked = new Set(
     state.runs
-      .filter((r) =>
-        ["waiting", "uncertain", "waiting_quota"].includes(r.status),
+      .filter(
+        (r) =>
+          ["waiting", "uncertain", "waiting_quota"].includes(r.status) ||
+          (r.status === "queued" && (r.slotWait || r.member?.blocked)),
       )
       .map((r) => r.subject),
   );

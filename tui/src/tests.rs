@@ -4908,6 +4908,37 @@ fn console_lists_all_open_siblings_and_opens_the_selected_subject() {
     press(&mut a, Enter);
     assert_eq!(a.current(), "s");
 }
+#[test]
+fn serial_workers_show_the_live_slot_reason_only_while_queued() {
+    use crate::transcript::state;
+    for status in ["queued", "waiting_quota"] {
+        for (reason, label) in [
+            ("capacity", "Waiting for worker slot"),
+            ("account", "Waiting for account slot"),
+        ] {
+            let mut r = json!({"status":status,"parent":"r","slotWait":reason});
+            assert_eq!(state(&r), label);
+            r["status"] = json!("running");
+            assert_eq!(state(&r), "Running");
+        }
+    }
+    assert_eq!(state(&json!({"status":"queued","parent":"r"})), "Queued");
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Wait"}],
+        "runs":[
+            {"id":"p","subject":"s","status":"delegated","child":"c"},
+            {"id":"c","subject":"s","parent":"p","status":"queued","slotWait":"account"}
+        ]
+    }));
+    assert!(!a.running("s"));
+    a.data["runs"][0]["group"] = json!({"jobs":["c"]});
+    a.data["runs"][1]["member"] = json!({"name":"one","blocked":"capacity"});
+    a.data["runs"][1]["slotWait"] = json!(null);
+    assert!(!a.running("s"));
+    a.data["runs"][1]["status"] = json!("running");
+    assert!(a.running("s"));
+}
+
 fn batch_view() -> App {
     let mut a = app(json!({
       "features":{"send":["queue","interrupt"],"jobs":["cancel","amend","redirect"]},

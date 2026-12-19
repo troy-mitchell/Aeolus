@@ -103,8 +103,8 @@ export function accountReady(
   const used = writers.filter(
     (r) =>
       r.parent &&
-      (account
-        ? r.executorTarget?.account === account
+      (account && r.executorTarget?.account
+        ? r.executorTarget.account === account
         : r.executor === executor),
   ).length;
   return used < limit(parent, "account", loaded);
@@ -116,17 +116,20 @@ export function obstruction(
   writers: Run[],
   loaded?: Limits,
 ): Reason {
-  const member = child.member!;
+  const member = child.member;
   if (
-    parent.cancel ||
-    !parent.group?.jobs.includes(child.id) ||
-    parent.subject !== child.subject ||
-    parent.id !== child.parent ||
-    !["delegated", "queued", "running", "waiting_quota"].includes(parent.status)
+    member &&
+    (parent.cancel ||
+      !parent.group?.jobs.includes(child.id) ||
+      parent.subject !== child.subject ||
+      parent.id !== child.parent ||
+      !["delegated", "queued", "running", "waiting_quota"].includes(
+        parent.status,
+      ))
   )
     return "review";
   if (
-    member.after.some((id) => {
+    member?.after.some((id) => {
       const prior = db.run(id);
       return (
         prior.parent !== parent.id ||
@@ -139,6 +142,7 @@ export function obstruction(
     return "dependencies";
   const workers = writers.filter((r) => r.parent);
   if (
+    member &&
     workers.some((r) =>
       r.member?.resources.some((name) => member.resources.includes(name)),
     )

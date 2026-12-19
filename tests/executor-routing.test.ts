@@ -218,6 +218,42 @@ function stage(doc: object = standard) {
     policy: parsed.routing,
   };
 }
+test("a routed serial child waits behind an uncertain writer before reserving its account", () => {
+  const { dispatcher, service, child, s } = stage({
+    ...standard,
+    concurrency: { account: 1 },
+    assignments: { code: { scope: "Test code", model: "native" } },
+    routes: { normal: { priority: ["secondary"] } },
+  });
+  const writer: Run = {
+    ...child,
+    parent: "peer",
+    id: "busy",
+    status: "uncertain",
+    executor: "second",
+    attempt: "other",
+  };
+  // Do not cross the native launch boundary even if this guard regresses.
+  const original = service.prepare.bind(service);
+  service.prepare = (...args) => {
+    assert(args[3]);
+    assert.equal(original(...args), undefined);
+    return undefined;
+  };
+  try {
+    dispatcher.start(child, s, [writer]);
+    assert.equal(dispatcher.slotWait.get(child.id), "account");
+    const stored = db.run(child.id);
+    assert.equal(stored.status, "queued");
+    assert(
+      !stored.attempt && !stored.executorSession && !stored.executorTarget,
+    );
+    assert(!stored.executorDecision && !stored.quotaWait);
+  } finally {
+    service.stop();
+  }
+});
+
 test("routed effort follows each eligible target and stays pinned for a revision", () => {
   db.db.exec("DELETE FROM executor_state");
   const doc = {

@@ -26,6 +26,15 @@ Aeolus does not automatically replay an unconfirmed input. A reply to an
 outstanding question must match its current question ID. A stale answer
 cannot settle a newer question.
 
+## Worker admission
+
+Serial and batch workers share global, overlapping project and account
+limits. Count a running or uncertain attempt once, including launches
+earlier in the same scheduling pass. Check a routed target before
+reserving its budget or allocating an executor session. A full slot
+does not consume an attempt. Reconstruct occupancy on startup and
+reconsider pending jobs on the next scheduling pass.
+
 ## Batch handoff
 
 The architect can stage a single dependency graph through `delegate_batch`

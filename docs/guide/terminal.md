@@ -227,7 +227,8 @@ subjects. A subject can have both a decision and several unread messages.
 
 Open `Space n` for three panels. **Needs you** lists decisions, **Unread**
 lists ordinary replies and informational reviews, and **Running** lists
-active subjects once each. Use `Ctrl+J` and `Ctrl+K` to cycle through
+active subjects once each. Projects waiting only for a worker or account
+slot stay out of **Running**. The executor card identifies the wait. Use `Ctrl+J` and `Ctrl+K` to cycle through
 nonempty groups, and `j` or `k` within a group. Enter opens the selected
 message or running conversation. Short windows show the active group.
 Opening the list leaves everything pending. All clients share the same inbox.

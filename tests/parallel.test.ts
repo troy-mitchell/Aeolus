@@ -456,6 +456,42 @@ test("single cancellation, lost worker and whole-group cancellation keep uncerta
   assert(!f.parent().group);
 });
 
+test("fixed and routed jobs share the alias when either side has no account mapping", () => {
+  const f = setup();
+  const [a, b] = f.issue([task("First"), task("Second")]);
+  const limits = { global: 4, project: 3, account: 1 };
+  const serial = { ...b, member: undefined };
+  const busy = { ...a, status: "uncertain" as const, executor: "builder" };
+  const mapped = {
+    ...busy,
+    executorTarget: {
+      account: "first",
+      platform: "primary",
+      model: "test",
+      modelId: "raw",
+    },
+  };
+  assert(!accountReady(f.parent(), [busy], "builder", "first", limits));
+  assert(!accountReady(f.parent(), [mapped], "builder", undefined, limits));
+  assert(!accountReady(f.parent(), [mapped], "other", "first", limits));
+  assert(accountReady(f.parent(), [mapped], "builder", "second", limits));
+  const parent = f.parent();
+  assert.equal(obstruction(db, parent, serial, [mapped], limits), "account");
+  assert.equal(
+    obstruction(db, parent, b, [{ ...busy, member: undefined }], limits),
+    "account",
+  );
+  assert.equal(
+    obstruction(db, parent, serial, [busy], { ...limits, project: 1 }),
+    "capacity",
+  );
+  const peers = Array.from({ length: 3 }, () => ({ ...busy, id: uuid() }));
+  assert.equal(obstruction(db, parent, serial, peers.slice(0, 2)), undefined);
+  assert.equal(obstruction(db, parent, serial, peers), "capacity");
+  assert.equal(obstruction(db, parent, serial, [parent], limits), undefined);
+  f.cancel(f.run);
+});
+
 test("seed 7439: capacity, named resources, account pressure and matching reviews at fan-out 2/3/5/10", () => {
   let seed = 7439;
   for (const size of [2, 3, 5, 10]) {

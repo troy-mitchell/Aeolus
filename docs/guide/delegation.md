@@ -196,10 +196,15 @@ concurrency:
   account: 2
 ```
 
-Budget, account health, exclusive resources and workspace checks can
-reduce this further. Without an account mapping, the executor alias is
-the capacity key. A lower ceiling on restart does not kill workers.
-Serial work remains available. The [orchestration contract](../specs/08-orchestration.md#batch-handoff)
+Serial and batch assignments draw from the same limits. A running or
+unresolved worker counts across projects, including during cancellation.
+The project limit covers overlapping project roots. When both tasks
+have an account mapping, compare accounts. Otherwise compare executor
+aliases. Budget, account health, exclusive resources and workspace checks
+can reduce concurrency further. The lower of the captured and current
+limits applies on restart. Existing workers finish normally.
+A waiting task starts automatically once it can be admitted.
+The [orchestration contract](../specs/08-orchestration.md#batch-handoff)
 describes review, revisions and cancellation.
 
 ## Follow a handoff

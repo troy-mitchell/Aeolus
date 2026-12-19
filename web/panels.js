@@ -408,6 +408,10 @@ export function status(run) {
   if (run.cancel && ["running", "delegated"].includes(run.status))
     return tr("Cancelling");
   if (run.directing) return tr("Architect deciding");
+  if (run.status === "queued" || run.status === "waiting_quota") {
+    if (run.slotWait === "account") return tr("Waiting for account slot");
+    if (run.slotWait === "capacity") return tr("Waiting for worker slot");
+  }
   if (run.status === "running" && run.review) return tr("Reviewing");
   if (
     run.status === "running" &&

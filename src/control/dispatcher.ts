@@ -134,6 +134,9 @@ export class Dispatcher {
   quotas?: Quotas;
   routing?: ExecutorRouting;
   limits?: import("../contracts/parallel.ts").Limits;
+  // Rebuilt from active claims each tick. Serial children have no batch
+  // membership and need no new durable state to display an admission wait.
+  slotWait = new Map<string, "account" | "capacity">();
   handoffs?: Handoffs;
   private sessions: typeof Sessions;
   private recovery: typeof Recovery;
@@ -563,6 +566,14 @@ export class Dispatcher {
       "Answer not delivered · " + reason + "\n" + r.question,
     );
   }
+  private holdSlot(
+    r: Run,
+    reason: NonNullable<ReturnType<typeof obstruction>>,
+  ) {
+    if (r.member) blocked(this.db, r, reason);
+    else if (reason === "account" || reason === "capacity")
+      this.slotWait.set(r.id, reason);
+  }
   tick() {
     this.routing?.tick();
     this.stage?.tick();
@@ -598,6 +609,8 @@ export class Dispatcher {
       }
     }
     this.handoffs?.prune(active);
+    const prior = this.slotWait;
+    this.slotWait = new Map();
     const writers = active.filter(
       (r) => r.status === "running" || r.status === "uncertain",
     );
@@ -628,18 +641,19 @@ export class Dispatcher {
         continue;
       if (r.parent) {
         const parent = this.db.run(r.parent);
-        if (r.member) {
-          const reason = obstruction(this.db, parent, r, writers, this.limits);
-          if (reason) {
-            blocked(this.db, r, reason);
-            continue;
-          }
-        } else if (
-          parent.status !== "delegated" ||
-          parent.child !== r.id ||
-          parent.cancel
+        if (
+          !r.member &&
+          (parent.status !== "delegated" ||
+            parent.subject !== r.subject ||
+            parent.child !== r.id ||
+            parent.cancel)
         )
           continue;
+        const reason = obstruction(this.db, parent, r, writers, this.limits);
+        if (reason) {
+          this.holdSlot(r, reason);
+          continue;
+        }
       }
       const origin = this.db.subject(r.subject);
       let s = execution(origin, r);
@@ -705,6 +719,9 @@ export class Dispatcher {
         });
       }
     }
+    for (const job of new Set([...prior.keys(), ...this.slotWait.keys()]))
+      if (prior.get(job) !== this.slotWait.get(job))
+        this.db.event("delegation.capacity", job);
   }
   start(r: Run, s: Subject, writers: Run[] = []) {
     const launch = this.db.tx(() => {
@@ -726,7 +743,7 @@ export class Dispatcher {
           s,
           r,
           attempt,
-          r.member
+          r.parent
             ? (executor, account) => {
                 if (
                   accountReady(
@@ -738,7 +755,7 @@ export class Dispatcher {
                   )
                 )
                   return true;
-                blocked(this.db, r, "account");
+                this.holdSlot(r, "account");
                 return false;
               }
             : undefined,

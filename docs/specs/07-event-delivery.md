@@ -162,6 +162,12 @@ and asks the daemon to exit. It acknowledges shutdown with `stopping`,
 checks this identity before starting a replacement. For older daemons
 it waits for the socket to disappear. Detached work can survive the daemon.
 
+A queued serial child or a child awaiting route admission can carry
+`slotWait`. The value `capacity` means a worker limit is full and
+`account` means the selected account is occupied. The dispatcher
+recomputes this display hint on each pass. Older snapshots omit it.
+Clients should keep using the actual status for actions.
+
 ## Batch job controls
 
 When `features.jobs` is present, use the parent's `group.jobs` order
