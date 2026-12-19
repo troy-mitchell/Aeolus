@@ -186,6 +186,57 @@ test("out of order returns survive review, questions, quota handoff, duplicates 
   collect(db, db.run(c.id));
   assert.equal(f.parent().child, undefined);
 });
+test("a final reply or replacement cannot accept an unverified leaf or release its peers", () => {
+  for (const out of [
+    { result: "The claimed artifact is missing" },
+    {
+      result: "",
+      delegate: {
+        category: "code",
+        task: "Make another change",
+        jobId: uuid(),
+      },
+    },
+  ]) {
+    const f = setup();
+    const [a, b] = f.issue([task("missing"), task("other")]);
+    f.settle(a);
+    f.settle(b);
+    const p = f.start();
+    db.tx(() => collaboration.reviewBatch(db, p, out, cfg));
+    assert.equal(db.run(a.id).member?.review, "reviewing");
+    assert.equal(f.parent().group?.reviewing, a.id);
+    assert.deepEqual(f.parent().group?.pending, [b.id]);
+    assert.match(f.parent().review!, /delegate_batch/);
+    assert.match(f.parent().review!, /Build and check missing/);
+    const jobs = f.decide(a, "revise", [task("onlyMissing")]);
+    assert.equal(jobs.length, 2);
+    assert.equal(f.parent().group?.reviewing, b.id);
+    const revised = jobs[1];
+    assert.equal(revised.member?.replaces, a.id);
+    f.decide(b);
+    f.settle(revised);
+    f.decide(revised);
+    assert.equal(f.parent().group, undefined);
+  }
+});
+
+test("takeover permits a decision for the interrupted job without any fresh work", () => {
+  const f = setup();
+  const [a, b] = f.issue([task("takeover"), task("independent")]);
+  f.settle(a, "failed");
+  db.put("runs", { ...f.parent(), reviewPlan: "take_over" });
+  f.decide(a, "revise", [task("forbidden")]);
+  assert.equal(f.parent().group?.reviewing, a.id);
+  assert.equal(f.parent().reviewPlan, "take_over");
+  assert.deepEqual(f.parent().group?.jobs, [a.id, b.id]);
+  f.decide(a, "reject");
+  assert.equal(f.parent().reviewPlan, undefined);
+  assert.deepEqual(f.parent().group?.jobs, [b.id]);
+  f.settle(b);
+  f.decide(b);
+});
+
 test("job-specific amendments and stops reject stale selections across launch", () => {
   const f = setup();
   const [one, two] = f.issue([task("one"), task("two")]);

@@ -281,7 +281,11 @@ export function prepare(
     ? reviewDetails(db.run(siblings.reviewing)) +
       "\nReview only job " +
       siblings.reviewing +
-      ". Other jobs can still be running. Do not touch their outputs or wait for them. Use delegate_batch with review {job,decision,evidence}. Accept only after verifying the outcome. Reject to skip dependent work, or revise with one focused replacement. Use jobs: [] to return control, or add newly independent jobs. For the last leaf, a final report can finish the request. Jobs still owned by this run: " +
+      ". Other jobs can still be running. Do not touch their outputs or wait for them. Use delegate_batch with review {job,decision,evidence}. Verify the actual diff, required outputs and test evidence. A success message alone is insufficient. Decide every job including the last leaf. Reject to skip dependent work. " +
+      (plan === "take_over"
+        ? "Use jobs: [] and only accept or reject this job. "
+        : "Use jobs: [] for a decision alone, revise with one focused replacement, or add independent work after accepting or rejecting. ") +
+      "Jobs still owned by this run: " +
       JSON.stringify(
         siblings.jobs.map((id) => {
           const j = db.run(id);

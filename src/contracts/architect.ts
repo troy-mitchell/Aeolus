@@ -10,7 +10,7 @@ import type { Launch } from "./executor.ts";
 
 export const summaryLimit = 320;
 export type DelegationTool = {
-  batch?: { review?: string };
+  batch?: { review?: string; decisionOnly?: boolean };
   waitAttempt?: string;
   evidence?: { subject: string; attempt: string };
   file: string;

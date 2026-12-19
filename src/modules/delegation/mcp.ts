@@ -189,7 +189,7 @@ export function delegationServer(tool: DelegationTool) {
     };
   }
   if (tool.categories.length && tool.batch) {
-    const review = tool.batch.review;
+    const { review, decisionOnly } = tool.batch;
     server.registerTool(
       "delegate_batch",
       {
@@ -198,13 +198,15 @@ export function delegationServer(tool: DelegationTool) {
           (review
             ? " Include review for job " +
               review +
-              " with evidence. Accept only after inspection and integration. Use jobs: [] for a decision alone or revise with exactly one focused replacement."
+              (decisionOnly
+                ? " with evidence and jobs: []. Only accept or reject the current job. A takeover cannot assign work."
+                : " with evidence. Check actual outputs and tests before accepting, including the last leaf. Use jobs: [] for a decision alone or revise with exactly one focused replacement.")
             : " Omit review."),
         inputSchema: schema(tool.categories),
       },
       async (value) => {
         try {
-          const batch = proposal(value, tool.categories, review);
+          const batch = proposal(value, tool.categories, review, decisionOnly);
           if (!batch.jobs.every((j) => taskDescription(j.task)))
             return decline("Specify the action and target of each job.");
           return reserve({ batch });
@@ -216,7 +218,7 @@ export function delegationServer(tool: DelegationTool) {
       },
     );
   }
-  if (tool.categories.length)
+  if (tool.categories.length && !tool.batch?.review)
     server.registerTool(
       "delegate",
       {

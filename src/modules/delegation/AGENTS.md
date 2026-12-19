@@ -14,6 +14,7 @@ serial assignment or a validated dependency graph for the worker. The parent arc
 - A staged receipt reserves an ID. The daemon owns acceptance and launch status. Preserve clarification after rejection and suppress premature acknowledgements.
 - Stage one proposal per attempt exclusively and return promptly. Never wait inside MCP for a child that needs the parent's workspace.
 - Validate batch scopes, review identity, bounds, names and acyclic edges in MCP, the worker and the daemon. Leave launch and isolation to control.
+- Require an explicit decision and evidence on every batch return. Restrict takeover reviews to the current job with no new assignments.
 - Revalidate the request in the worker. Wait for parent exit and process group drain before transferring the writer claim.
 - Keep workspace proofs outside model arguments. A worker stamps an
   interrupted continuation at review completion. Verify the proof at

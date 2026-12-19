@@ -39,11 +39,17 @@ export function staged(tool: DelegationTool): NonNullable<Outcome["delegate"]> {
   if (value?.batch !== undefined) {
     if (!tool.batch || Object.keys(value).length !== 1)
       throw Error("Invalid batch receipt");
-    const batch = proposal(value.batch, tool.categories, tool.batch.review);
+    const batch = proposal(
+      value.batch,
+      tool.categories,
+      tool.batch.review,
+      tool.batch.decisionOnly,
+    );
     if (!batch.jobs.every((j) => taskDescription(j.task)))
       throw Error("Invalid task description");
     return { category: "", task: "", batch, jobId: tool.jobId };
   }
+  if (tool.batch?.review) throw Error("A batch review needs a decision");
   validateDelegation(value);
   const { category, task, resume, checkAfter } = value;
   if (

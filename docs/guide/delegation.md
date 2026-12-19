@@ -180,6 +180,12 @@ resource name under `resources` for every job needing exclusive access to
 a physical device or shared build directory. These names are coordination
 claims. They cannot detect unreported access by arbitrary shell commands.
 
+Each return requires an explicit review. Check the actual files, diff and
+test results before accepting. If an output is missing, request a focused
+revision in the existing checkout. An empty report or a process exit
+cannot release dependent jobs. During takeover, finish the review without
+adding assignments.
+
 Optional settings in `delegation.yaml` limit simultaneous executors.
 Each value defaults to three and accepts an integer from 1 to 32.
 

@@ -913,8 +913,13 @@ export class Dispatcher {
         ? {
             waitAttempt: a.id,
             batch:
-              instructions && !r.discussion && r.reviewPlan !== "take_over"
-                ? { review: r.group?.reviewing }
+              instructions &&
+              !r.discussion &&
+              (r.reviewPlan !== "take_over" || r.group?.reviewing)
+                ? {
+                    review: r.group?.reviewing,
+                    decisionOnly: r.reviewPlan === "take_over" || undefined,
+                  }
                 : undefined,
             file: base({ ...r, attempt: a.id }) + ".delegate",
             evidence,
@@ -1392,7 +1397,7 @@ export class Dispatcher {
       r.question = r.questionId = undefined;
       r.continuation = undefined;
       const takeOver = r.reviewPlan === "take_over";
-      r.reviewPlan = undefined;
+      if (!r.group?.reviewing) r.reviewPlan = undefined;
       r.review = undefined;
       if (out.unconfirmed || unresolved) {
         r.issue ??= "delivery_unknown";
@@ -1456,7 +1461,7 @@ export class Dispatcher {
           out.commandIds,
         );
       }
-      if (takeOver && out.delegate && !r.parent) {
+      if (takeOver && out.delegate && !r.parent && !r.group?.reviewing) {
         r.questionId = id();
         r.question =
           "The architect requested delegation after taking over. Allow a new assignment or revise the request?";

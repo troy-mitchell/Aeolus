@@ -44,9 +44,11 @@ returns only that outcome for review.
 
 A review can admit new independent jobs or replace one deliverable.
 Replacement redirects the original dependency edges. A rejection skips
-only the transitive dependents. Require an explicit decision and evidence
-to open a dependency gate. A normal report can close a leaf. A staged
-acknowledgement cannot serve as the final synthesis. Only settlement of
+only the transitive dependents. Every job needs an explicit decision
+with evidence, including the final leaf. A plain answer or a serial
+proposal leaves that job under review. A takeover allows only a decision
+with an empty job list. A staged acknowledgement cannot serve as the
+final synthesis. Only settlement of
 the parent releases a held follow-up.
 
 ## Serial handoff

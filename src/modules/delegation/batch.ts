@@ -8,7 +8,7 @@ import { minute, duration } from "../../contracts/supervision.ts";
 import { executors } from "../executors/index.ts";
 import { record } from "../sessions/work.ts";
 import { finish } from "../sessions/index.ts";
-import { advanceGroup, closeReview } from "../recovery/group.ts";
+import { advanceGroup, closeReview, groupReport } from "../recovery/group.ts";
 import { proposal } from "./proposal.ts";
 import { taskDescription } from "./bridge.ts";
 
@@ -33,7 +33,12 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     (current && current !== parent.child)
   )
     throw Error("Stale batch receipt");
-  const batch = proposal(receipt.batch, Object.keys(policy.targets), current);
+  const batch = proposal(
+    receipt.batch,
+    Object.keys(policy.targets),
+    current,
+    parent.reviewPlan === "take_over",
+  );
   const { jobs, review } = batch;
   const previous = current && db.run(current);
   const revise = (review?.decision === "revise" && previous) || undefined;
@@ -137,6 +142,9 @@ export function correct(db: Store, parent: Run, reason: string) {
     parent.review = JSON.stringify({
       withheld: reason,
       job: parent.group?.reviewing,
+      report: parent.group?.reviewing
+        ? JSON.parse(groupReport(db.run(parent.group.reviewing)))
+        : undefined,
     });
     db.put("runs", parent);
     db.event("delegation.progress_review", parent.id);
@@ -230,77 +238,17 @@ export function acceptBatch(
   db.event("delegation.review_queued", parent.id);
 }
 
-// A plain report can finish a leaf review. Explicit acceptance is required
-// to unlock dependent writers. Redirect a serial follow-up into the group.
+// Only the decision for the current job can advance the cursor. A final
+// answer can describe a failure or a missing artifact, even on a clean tip.
 export function reviewBatch(db: Store, parent: Run, out: Outcome, cfg: Config) {
-  if (out.delegate?.batch !== undefined) {
+  if (!parent.group?.reviewing) return false;
+  if (out.delegate?.batch !== undefined)
     acceptBatch(db, parent, out.delegate, cfg);
-    return true;
-  }
-  const group = parent.group;
-  if (!group?.reviewing) return false;
-  const child = db.run(group.reviewing);
-  if (
-    group.jobs.some((job) => db.run(job).member?.after.includes(child.id)) ||
-    out.delegate?.resume
-  ) {
+  else
     correct(
       db,
       parent,
-      "Use delegate_batch with a decision for the current job. Include one focused job for a revision. Do not resume the original worker.",
+      "Use delegate_batch with review for the current job and evidence. Check required files and tests. A reply alone cannot decide the outcome.",
     );
-    return true;
-  }
-  const accepted = child.status === "completed" && !child.cancel;
-  if (out.delegate) {
-    const { category, task, checkAfter, jobId } = out.delegate;
-    const batch: Batch = {
-      jobs: [{ name: "followup", category, task, checkAfter }],
-      review: {
-        job: child.id,
-        decision: accepted ? "accept" : "reject",
-        evidence: out.result.trim() || "Review followed by a fresh assignment",
-      },
-    };
-    acceptBatch(
-      db,
-      parent,
-      { batch, category: "", task: "", jobId: jobId ?? id() },
-      cfg,
-    );
-    return true;
-  }
-  let tip: string | undefined;
-  try {
-    if (accepted && child.source) tip = integrated(child);
-  } catch {
-    correct(
-      db,
-      parent,
-      "Acceptance withheld. Confirm the reviewed tip is integrated into the authorized development branch, or request a focused revision. Preserve conflicts.",
-    );
-    return true;
-  }
-  closeReview(
-    db,
-    parent,
-    accepted ? "accepted" : "rejected",
-    out.result,
-    undefined,
-    tip,
-  );
-  parent.repeatReview = undefined;
-  if (!group.jobs.length) {
-    parent.group = undefined;
-    return false;
-  }
-  if (out.result.trim())
-    db.entry(
-      parent.subject,
-      { role: "Architect", kind: "status", architect: parent.architect },
-      out.result,
-      parent.id,
-    );
-  advanceGroup(db, parent);
   return true;
 }

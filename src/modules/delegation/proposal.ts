@@ -69,11 +69,14 @@ export function proposal(
   value: unknown,
   categories: string[],
   review?: string,
+  decisionOnly = false,
 ): Batch {
   const parsed = schema(categories).safeParse(value);
   if (!parsed.success || !categories.length)
     throw Error("Invalid batch fields or category");
   const batch = parsed.data;
+  if (decisionOnly && (!review || batch.jobs.length))
+    throw Error("Only a decision is allowed during takeover");
   if (batch.review?.job !== review || (!batch.jobs.length && !review))
     throw Error("Review only the current job and include its decision");
   if (

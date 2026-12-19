@@ -113,6 +113,50 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
   writeFileSync(tool.file, JSON.stringify({ batch: { jobs: [second] } }));
   assert.throws(() => staged(tool));
 });
+test("a takeover review cannot stage a fresh job or a serial bypass", async (t) => {
+  const { tool: legacy } = fixture(t);
+  const tool = { ...legacy, batch: { review: "job1", decisionOnly: true } };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer(tool);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  assert.deepEqual(
+    (await client.listTools()).tools.map((x) => x.name),
+    ["delegate_batch"],
+  );
+  const review = {
+    job: "job1",
+    decision: "reject",
+    evidence: "Missing required output",
+  };
+  const jobs = [{ name: "extra", category: "code", task: "Write new data" }];
+  assert(
+    (
+      await client.callTool({
+        name: "delegate_batch",
+        arguments: { jobs, review },
+      })
+    ).isError,
+  );
+  const batch = { review, jobs: [] };
+  assert(
+    !(await client.callTool({ name: "delegate_batch", arguments: batch }))
+      .isError,
+  );
+  assert.deepEqual(staged(tool).batch, batch);
+  writeFileSync(tool.file, JSON.stringify({ batch: { review, jobs } }));
+  assert.throws(() => staged(tool));
+  writeFileSync(
+    tool.file,
+    JSON.stringify({ category: "code", task: "Write new data" }),
+  );
+  assert.throws(() => staged(tool));
+});
 test("the MCP server advertises only assigned categories and rejects all overrides", async (t) => {
   const { tool } = fixture(t);
   const [a, b] = InMemoryTransport.createLinkedPair();
