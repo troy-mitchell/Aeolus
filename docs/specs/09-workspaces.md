@@ -48,7 +48,12 @@ to its own linked worktree. The original subject and architect directory
 never change. Independent jobs use the captured commit. Dependent jobs
 start at the integrated revision after every accepted tip is reachable.
 Each revision uses a new worker and the reviewed checkout only after
-rechecking its identity and fingerprint.
+rechecking its identity and fingerprint. The review worker stamps the
+checkout at receipt time. Verify that stamp on acceptance or revision,
+and again before launching a replacement. Serial fallback revisions
+also require the reviewed workspace to remain unchanged. Missing evidence
+or unknown effects hold the decision for investigation. A failed checkout
+allocation that provably started no work can receive a fresh checkout.
 
 The architect inspects the changes, integrates authorized commits on the
 development branch and checks the combined behavior. Aeolus never merges

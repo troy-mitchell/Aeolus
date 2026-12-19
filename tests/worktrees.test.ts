@@ -201,6 +201,66 @@ test("acceptance requires the actual worker commit on the original development b
     assert.throws(() => integrated(r), /target/);
   }
 });
+test("an integrated tip changed after the review receipt needs a new review", async () => {
+  const { s, r, path } = await fixture();
+  const { collaboration } = await import("../src/modules/delegation/index.ts");
+  const parent = db.run(db.enqueue(s, "inspect").runId);
+  parent.group = { jobs: [r.id], pending: [], reviewing: r.id };
+  parent.child = r.id;
+  parent.policy = {
+    required: false,
+    instructions: "",
+    targets: { code: "worker" },
+  };
+  r.parent = parent.id;
+  r.status = "completed";
+  r.member!.review = "reviewing";
+  db.put("runs", r);
+  const proof = () => fingerprint(execution(s, r))!;
+  const accept = (reviewedWorkspace: string) => {
+    parent.status = "running";
+    parent.attempt = crypto.randomUUID();
+    db.tx(() =>
+      collaboration.delegate(
+        db,
+        parent,
+        {
+          jobId: crypto.randomUUID(),
+          category: "",
+          task: "",
+          reviewedWorkspace,
+          batch: {
+            jobs: [],
+            review: { job: r.id, decision: "accept", evidence: "checked" },
+          },
+        },
+        { dir: root, architect: { adapter: "claude" }, executors: {} },
+      ),
+    );
+  };
+  const old = proof();
+  writeFileSync(path + "/file", "later");
+  git(path, "commit", "-qam", "later");
+  git(s.cwd, "merge", "--ff-only", r.checkout!.branch);
+  const tip = integrated(r);
+  assert.notEqual(proof(), old);
+  accept(old);
+  assert.equal(db.run(r.id).member?.review, "reviewing");
+  assert(!db.run(r.id).checkout?.accepted);
+  accept(proof());
+  assert.equal(db.run(r.id).member?.review, "accepted");
+  assert.equal(db.run(r.id).checkout?.accepted, tip);
+  new Worktrees(db).tick();
+  await waitFor(r.id, "released");
+});
+
+test("a revision allocated after a proven pre-start failure uses a new clean checkout", async () => {
+  const { s, r, path } = await fixture();
+  r.member!.replaces = "previous";
+  launchable(s, r);
+  writeFileSync(path + "/file", "modified");
+  assert.throws(() => launchable(s, r), /changed before launch/);
+});
 test("a conflict preserves both versions and a revision refuses later changes", async () => {
   const { s, r, path } = await fixture();
   writeFileSync(path + "/file", "worker");
@@ -211,6 +271,8 @@ test("a conflict preserves both versions and a revision refuses later changes", 
   assert.throws(() => integrated(r));
   assert(existsSync(s.cwd + "/.git/MERGE_HEAD"));
   r.member!.replaces = "prior";
+  r.checkout!.job = "prior";
+  assert.throws(() => launchable(s, r), /revision review/);
   r.checkout!.reviewProof = fingerprint(execution(s, r));
   launchable(s, r);
   writeFileSync(path + "/file", "changed after review");

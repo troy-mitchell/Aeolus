@@ -149,6 +149,11 @@ export function execution(s: Subject, r: Run): Subject {
   return { ...s, key, cwd: join(key, r.source.relative) };
 }
 export function launchable(s: Subject, r: Run) {
+  if (!r.source) {
+    if (!r.revisionProof || r.revisionProof !== fingerprint(s))
+      throw Error("Workspace changed after revision review");
+    return;
+  }
   const c = r.checkout!;
   if (c.state !== "ready" || !c.identity || checked(r) !== c.identity)
     throw Error("Worktree is not ready");
@@ -158,8 +163,14 @@ export function launchable(s: Subject, r: Run) {
     workspace(local.cwd).key !== local.key
   )
     throw Error("Invalid worker path");
-  if (r.member?.replaces) {
-    if (!c.reviewProof || c.reviewProof !== fingerprint(local))
+  // Revisions can inherit an existing checkout or receive a clean one
+  // after a proven pre-start failure. Only a transfer permits local edits.
+  if (c.job !== r.id) {
+    if (
+      !r.member?.replaces ||
+      !c.reviewProof ||
+      c.reviewProof !== fingerprint(local)
+    )
       throw Error("Worktree changed after revision review");
   } else if (current(local.key) !== c.base || !clean(local.key))
     throw Error("Worktree changed before launch");

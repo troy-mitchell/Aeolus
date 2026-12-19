@@ -12,6 +12,8 @@ import { advanceGroup, closeReview, groupReport } from "../recovery/group.ts";
 import { proposal } from "./proposal.ts";
 import { taskDescription } from "./bridge.ts";
 
+class ReviewMismatch extends Error {}
+
 type Receipt = NonNullable<Outcome["delegate"]>;
 function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
   const policy = parent.policy!;
@@ -22,7 +24,6 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     receipt.category !== "" ||
     receipt.resume !== undefined ||
     receipt.checkAfter !== undefined ||
-    receipt.reviewedWorkspace !== undefined ||
     !receipt.jobId ||
     !/^[\w-]{1,128}$/.test(receipt.jobId) ||
     !policy ||
@@ -54,6 +55,25 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
   if ((parent.group?.jobs.length ?? 0) + jobs.length > 64)
     throw Error("Too many unsettled jobs");
   const subject = db.subject(parent.subject);
+  if (revise?.interruption?.unknownEffects)
+    throw new ReviewMismatch(
+      "Revision withheld due to unknown effects. Verify the prior operation before planning any new work. Do not replay a write.",
+    );
+  const verify =
+    revise ||
+    (previous && previous.checkout && review?.decision === "accept"
+      ? previous
+      : undefined);
+  if (verify) {
+    if (
+      !receipt.reviewedWorkspace ||
+      receipt.reviewedWorkspace !== fingerprint(execution(subject, verify))
+    )
+      throw new ReviewMismatch(
+        "Review withheld. The workspace changed or could not be verified. Inspect the current state before deciding again.",
+      );
+  } else if (receipt.reviewedWorkspace !== undefined)
+    throw Error("Unexpected workspace proof");
   const source = revise
     ? revise.source
     : jobs.length
@@ -123,13 +143,17 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     if (
       revise.checkout.state !== "ready" ||
       !revise.checkout.identity ||
-      checked(revise) !== revise.checkout.identity ||
-      revise.interruption?.unknownEffects
+      checked(revise) !== revise.checkout.identity
     )
       throw Error("Unsafe revision");
-    const reviewProof = fingerprint(execution(subject, revise));
-    if (!reviewProof) throw Error("Review proof unavailable");
-    children[0].checkout = { ...revise.checkout, reviewProof };
+    children[0].checkout = {
+      ...revise.checkout,
+      reviewProof: receipt.reviewedWorkspace,
+    };
+  } else if (revise) {
+    if (revise.source && revise.interruption?.established !== "not_started")
+      throw Error("Missing checkout");
+    if (!revise.source) children[0].revisionProof = receipt.reviewedWorkspace;
   }
   return { batch, children, keys, accepted };
 }
@@ -172,7 +196,9 @@ export function acceptBatch(
   let plan;
   try {
     plan = prepare(db, parent, receipt, cfg);
-  } catch {
+  } catch (error) {
+    if (error instanceof ReviewMismatch)
+      return correct(db, parent, error.message);
     return correct(
       db,
       parent,

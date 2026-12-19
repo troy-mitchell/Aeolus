@@ -745,7 +745,8 @@ export class Dispatcher {
         );
         if (!admission) return;
       }
-      if (r.checkout) launchable(this.db.subject(r.subject), r);
+      if (r.checkout || r.member?.replaces)
+        launchable(this.db.subject(r.subject), r);
       if (r.member) r.member.blocked = undefined;
       return this.plan(r, s, attempt, admission);
     });
@@ -991,7 +992,10 @@ export class Dispatcher {
         );
       if (r.review && r.child) {
         const child = this.db.run(r.child);
-        if (child.status === "failed" && child.interruption?.eligible)
+        if (r.group?.reviewing === child.id) {
+          const { cwd, key } = execution(s, child);
+          spec.reviewWorkspace = { cwd, key, isolated: !!child.checkout };
+        } else if (child.status === "failed" && child.interruption?.eligible)
           spec.reviewWorkspace = { cwd: s.cwd, key: s.key };
         child.reviewStartedAt ??= a.started;
         record(this.db, r, {

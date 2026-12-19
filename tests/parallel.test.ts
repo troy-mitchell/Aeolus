@@ -1,6 +1,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import type { Run } from "../src/core/db.ts";
 import type { Batch, BatchTask } from "../src/contracts/parallel.ts";
 
@@ -9,7 +9,10 @@ process.env.AEOLUS_HOME = root + "/state";
 mkdirSync(process.env.AEOLUS_HOME);
 const { Store } = await import("../src/core/db.ts");
 const { collaboration } = await import("../src/modules/delegation/index.ts");
-const { collect } = await import("../src/modules/recovery/index.ts");
+const { fingerprint } = await import("../src/modules/recovery/workspace.ts");
+const { launchable } = await import("../src/modules/worktrees/index.ts");
+const { collect, interruption } =
+  await import("../src/modules/recovery/index.ts");
 const { obstruction, accountReady } =
   await import("../src/control/parallel.ts");
 const { testDispatcher } = await import("./runtime.ts");
@@ -72,13 +75,25 @@ function setup() {
     db.put("runs", p);
     return p;
   }
-  function issue(jobs: BatchTask[], review?: Batch["review"]) {
+  function issue(
+    jobs: BatchTask[],
+    review?: Batch["review"],
+    reviewedWorkspace = review?.decision === "revise"
+      ? fingerprint(db.subject(id))
+      : undefined,
+  ) {
     const p = start();
     db.tx(() =>
       collaboration.delegate(
         db,
         p,
-        { category: "", task: "", jobId: uuid(), batch: { jobs, review } },
+        {
+          category: "",
+          task: "",
+          jobId: uuid(),
+          reviewedWorkspace,
+          batch: { jobs, review },
+        },
         cfg,
       ),
     );
@@ -235,6 +250,82 @@ test("takeover permits a decision for the interrupted job without any fresh work
   assert.deepEqual(f.parent().group?.jobs, [b.id]);
   f.settle(b);
   f.decide(b);
+});
+
+test("an old revision receipt without workspace evidence cannot transfer a job", () => {
+  const f = setup();
+  const [a] = f.issue([task("original")]);
+  f.settle(a);
+  const parent = f.start();
+  db.tx(() =>
+    collaboration.delegate(
+      db,
+      parent,
+      {
+        category: "",
+        task: "",
+        jobId: uuid(),
+        batch: {
+          jobs: [task("retry")],
+          review: { job: a.id, decision: "revise", evidence: "legacy" },
+        },
+      },
+      cfg,
+    ),
+  );
+  assert.equal(f.parent().group?.reviewing, a.id);
+  assert(!db.run(a.id).cancel);
+  f.cancel(f.run);
+});
+
+test("a fallback revision needs the reviewed workspace at return and again after a restart", () => {
+  const f = setup();
+  const [a] = f.issue([task("original")]);
+  f.settle(a);
+  const subject = db.subject(a.subject);
+  const stale = fingerprint(subject);
+  assert(stale);
+  writeFileSync(subject.cwd + "/external", "user change");
+  const result = f.issue(
+    [task("bounded")],
+    { job: a.id, decision: "revise", evidence: "checked" },
+    stale,
+  );
+  assert.equal(result[0].id, a.id);
+  assert.equal(f.parent().group?.reviewing, a.id);
+  assert.match(f.parent().review!, /workspace/i);
+  const [revision] = f.decide(a, "revise", [task("bounded")]);
+  assert.notEqual(revision.id, a.id);
+  assert.equal(revision.member?.replaces, a.id);
+  restart();
+  launchable(subject, db.run(revision.id));
+  writeFileSync(subject.cwd + "/new", "new change");
+  assert.throws(
+    () => launchable(subject, db.run(revision.id)),
+    /revision review/,
+  );
+  assert(!db.run(revision.id).attempt);
+  f.cancel(f.run);
+});
+
+test("a fallback revision cannot repeat a write with unknown effects", () => {
+  const f = setup();
+  const [a, b] = f.issue([task("device"), task("sibling")]);
+  f.settle(a, "failed");
+  const failed = db.run(a.id);
+  failed.interruption = interruption(failed, {
+    error: "link dropped",
+    workspace: db.subject(a.subject).key,
+    resumable: false,
+    unconfirmed: true,
+  });
+  db.put("runs", failed);
+  f.decide(a, "revise", [task("writeAgain")]);
+  assert.deepEqual(f.parent().group?.jobs, [a.id, b.id]);
+  assert.match(f.parent().review!, /unknown effects/i);
+  f.decide(a, "reject");
+  assert.deepEqual(f.parent().group?.jobs, [b.id]);
+  f.cancel(f.run);
 });
 
 test("job-specific amendments and stops reject stale selections across launch", () => {

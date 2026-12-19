@@ -169,6 +169,7 @@ export type Run = {
   member?: import("../contracts/parallel.ts").Member;
   source?: import("../contracts/checkout.ts").Source;
   checkout?: import("../contracts/checkout.ts").Checkout;
+  revisionProof?: string;
   review?: string;
   reviewPlan?: "reassign" | "take_over";
   reviewStartedAt?: number;
@@ -759,6 +760,7 @@ export class Store {
           resumeFrom,
           source,
           checkout,
+          revisionProof,
           ...fields
         }) => {
           // Coordination handles and continuation proofs stay in the store.

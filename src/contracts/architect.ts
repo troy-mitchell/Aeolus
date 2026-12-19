@@ -26,8 +26,8 @@ export type Spec = {
   // Attempt-local prefix available to the detached worker only.
   state?: string;
   tool?: DelegationTool;
-  // Only a worker finalizing an interrupted review can attest its workspace.
-  reviewWorkspace?: { cwd: string; key: string };
+  // Private worker input. Never accept workspace evidence from model arguments.
+  reviewWorkspace?: { cwd: string; key: string; isolated?: boolean };
   adapter: string;
   trackQuota?: boolean;
   delegation?: boolean;
