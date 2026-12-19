@@ -169,3 +169,74 @@ test("time rows distinguish active tool time, quota holds and overlapping quiet 
   );
   assert.deepEqual(web.timeRows({}), []);
 });
+
+test("batch cards retain sibling order, guarded controls and live attention with a waiting sibling", () => {
+  const parent = {
+    id: "p",
+    subject: "s",
+    status: "delegated",
+    attempt: "review",
+    group: { jobs: ["b", "a", "c"] },
+  };
+  const a = {
+    id: "a",
+    subject: "s",
+    parent: "p",
+    member: { revision: 2 },
+    status: "queued",
+    canAmend: true,
+  };
+  const b = {
+    ...a,
+    id: "b",
+    status: "running",
+    attempt: "worker",
+    canAmend: false,
+    canDirectJob: true,
+  };
+  const c = { ...a, id: "c", status: "waiting_quota", canAmend: false };
+  const state = {
+    features: { jobs: ["amend", "cancel", "redirect"] },
+    runs: [parent, a, b, c, { ...b, id: "x", subject: "another" }],
+  };
+  assert.deepEqual(web.jobs(state, parent), [b, a, c]);
+  assert.deepEqual(web.working(state), [parent]);
+  assert.deepEqual(web.jobAction(state, b, "redirect", "Keep ABI"), [
+    "subjects/s/send",
+    {
+      expectedRun: "p",
+      expectedAttempt: "review",
+      mode: "redirect",
+      expectedJob: "b",
+      expectedJobAttempt: "worker",
+      text: "Keep ABI",
+    },
+  ]);
+  assert.deepEqual(web.jobAction(state, a, "amend", "Keep ABI"), [
+    "runs/a/amend",
+    {
+      expectedParent: "p",
+      expectedRevision: 2,
+      expectedStatus: "queued",
+      expectedAttempt: null,
+      text: "Keep ABI",
+    },
+  ]);
+  assert.equal(web.jobAction(state, b, "amend", "edit"), undefined);
+  assert.equal(web.jobAction(state, c, "cancel")[0], "runs/c/cancel");
+  assert.equal(
+    web.jobAction({ ...state, features: {} }, a, "cancel"),
+    undefined,
+  );
+  assert.equal(
+    web.jobAction(state, { ...a, member: { review: "pending" } }, "cancel"),
+    undefined,
+  );
+  assert.deepEqual(
+    web.jobs(state, { ...parent, group: undefined, child: "c" }),
+    [c],
+  );
+  parent.group.jobs = ["c"];
+  assert.equal(web.jobAction(state, b, "redirect", "late"), undefined);
+  assert.deepEqual(web.working(state), []);
+});

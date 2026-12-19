@@ -1,8 +1,79 @@
+import { record } from "../modules/sessions/work.ts";
+import { id } from "../core/config.ts";
 import type { Store, Run } from "../core/db.ts";
 import { defaults, type Member, type Limits } from "../contracts/parallel.ts";
 import { overlaps } from "../core/config.ts";
 
 type Reason = Member["blocked"];
+
+// Client actions target an immutable job and optionally its displayed
+// attempt and amendment revision. A stale click cannot stop a new writer.
+export function jobAction(
+  db: Store,
+  child: Run,
+  body: Record<string, unknown>,
+  amend: boolean,
+) {
+  const member = child.member;
+  if (!member || !child.parent) throw Error("Not a batch job");
+  const parent = db.run(child.parent);
+  if (
+    parent.cancel ||
+    child.cancel ||
+    !parent.group?.jobs.includes(child.id) ||
+    parent.subject !== child.subject ||
+    member.review ||
+    (body.expectedParent !== undefined && body.expectedParent !== parent.id) ||
+    (body.expectedAttempt !== undefined &&
+      body.expectedAttempt !== (child.attempt ?? null)) ||
+    (body.expectedStatus !== undefined &&
+      body.expectedStatus !== child.status) ||
+    (body.expectedRevision !== undefined &&
+      body.expectedRevision !== (member.revision ?? 0))
+  )
+    throw Error("Job changed. Refresh the selected job.");
+  if (!amend) return;
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (
+    body.expectedRevision === undefined ||
+    body.expectedParent !== parent.id ||
+    body.expectedAttempt !== null ||
+    body.expectedStatus !== "queued" ||
+    !text ||
+    text.length > 2000 ||
+    child.status !== "queued" ||
+    child.attempt ||
+    child.executorDeclines?.length ||
+    child.quotaWait ||
+    parent.status === "uncertain"
+  )
+    throw Error("Only a queued job can be amended before its first start");
+  const revised = child.text + "\n\nUser correction for this job:\n" + text;
+  if (revised.length > 32000) throw Error("Updated assignment too long");
+  child.text = revised;
+  member.revision = (member.revision ?? 0) + 1;
+  const message = id();
+  db.put("runs", child);
+  db.entry(
+    child.subject,
+    "You",
+    text,
+    child.id,
+    undefined,
+    undefined,
+    undefined,
+    message,
+  );
+  record(db, parent, {
+    kind: "correction",
+    origin: "user",
+    source: "amend:" + message,
+    operation: child.id,
+    outcome: "completed",
+    text: "Job " + member.name + " (" + child.id + "): " + text,
+  });
+  db.event("delegation.amended", child.id);
+}
 
 export function blocked(db: Store, child: Run, reason: Reason) {
   if (child.member && child.member.blocked !== reason) {

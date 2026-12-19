@@ -37,6 +37,7 @@ export type Member = {
   resources: string[];
   repository?: string;
   replaces?: string;
+  revision?: number;
   review?: "pending" | "reviewing" | "accepted" | "revised" | "rejected";
   evidence?: string;
   blocked?:

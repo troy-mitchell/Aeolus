@@ -714,7 +714,11 @@ export class Store {
     );
     return {
       throughSeq: this.seq(),
-      features: { inbox: ["ignore", "restore"], send: ["queue", "interrupt"] },
+      features: {
+        inbox: ["ignore", "restore"],
+        send: ["queue", "interrupt"],
+        jobs: ["amend", "redirect", "cancel"],
+      },
       inbox: notices.map(({ action, ...item }) => {
         const target =
           action?.type === "send"
@@ -767,6 +771,20 @@ export class Store {
               : undefined;
           const run = {
             ...fields,
+            dependencies: fields.member?.after.map((job) => ({
+              id: job,
+              name: childRuns.get(job)?.member?.name,
+              accepted: childRuns.get(job)?.member?.review === "accepted",
+            })),
+            canAmend:
+              fields.member &&
+              !fields.cancel &&
+              fields.status === "queued" &&
+              !fields.attempt &&
+              !fields.executorDeclines?.length &&
+              !fields.quotaWait
+                ? true
+                : undefined,
             isolation: checkout && {
               branch: checkout.branch,
               base: checkout.base,

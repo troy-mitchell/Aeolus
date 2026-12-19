@@ -14,7 +14,7 @@ import {
   groupReport,
   settled,
 } from "../modules/recovery/group.ts";
-import { blocked, obstruction, accountReady } from "./parallel.ts";
+import { blocked, obstruction, accountReady, jobAction } from "./parallel.ts";
 import { Worktrees } from "./worktrees.ts";
 import { execution, launchable } from "../modules/worktrees/index.ts";
 import { Scratch } from "./scratch.ts";
@@ -398,6 +398,11 @@ export class Dispatcher {
     }
     if (kind !== "runs") throw Error("unknown command");
     let r = this.db.run(key);
+    if (action === "amend") {
+      jobAction(this.db, r, b, true);
+      return { subjectId: r.subject, runId: r.id };
+    }
+    if (action === "cancel" && r.member) jobAction(this.db, r, b, false);
     if (action === "cancel" && r.group) {
       if (r.status === "uncertain")
         throw Error("Verify the architect attempt first");

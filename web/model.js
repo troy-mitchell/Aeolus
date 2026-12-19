@@ -140,6 +140,62 @@ export function active(state, id) {
       ].includes(r.status),
   );
 }
+export function jobs(state, parent) {
+  if (!parent || parent.parent) return [];
+  const selected = parent.group?.jobs;
+  const byId = new Map(
+    state.runs
+      .filter((r) => r.subject === parent.subject && r.parent === parent.id)
+      .map((r) => [r.id, r]),
+  );
+  if (selected) return selected.map((id) => byId.get(id)).filter(Boolean);
+  const job = byId.get(parent.child);
+  return job && (parent.status === "delegated" || job.status === "uncertain")
+    ? [job]
+    : [];
+}
+export function jobAction(state, run, action, text) {
+  const parent = active(state, run.subject);
+  if (
+    !run.member ||
+    run.cancel ||
+    !parent ||
+    parent.cancel ||
+    parent.id !== run.parent ||
+    !parent.group?.jobs.includes(run.id) ||
+    !state.features?.jobs?.includes(action) ||
+    run.member.review
+  )
+    return;
+  if (
+    action === "redirect" &&
+    parent.status === "delegated" &&
+    parent.attempt &&
+    run.status === "running" &&
+    run.attempt &&
+    run.canDirectJob
+  )
+    return [
+      "subjects/" + run.subject + "/send",
+      sendBody(text, "interrupt", {
+        ...parent,
+        directionTarget: { job: run.id, attempt: run.attempt },
+      }),
+    ];
+  const guard = {
+    expectedParent: run.parent,
+    expectedStatus: run.status,
+    expectedAttempt: run.attempt ?? null,
+    expectedRevision: run.member.revision ?? 0,
+  };
+  if (action === "amend" && run.canAmend && run.status === "queued")
+    return ["runs/" + run.id + "/amend", { ...guard, text }];
+  if (
+    action === "cancel" &&
+    ["queued", "running", "waiting_quota"].includes(run.status)
+  )
+    return ["runs/" + run.id + "/cancel", guard];
+}
 export function working(state) {
   const blocked = new Set(
     state.runs
@@ -151,8 +207,12 @@ export function working(state) {
   return state.runs.filter(
     (r) =>
       !r.parent &&
-      ["running", "delegated"].includes(r.status) &&
-      !blocked.has(r.subject),
+      (r.group
+        ? r.status === "running" ||
+          jobs(state, r).some((j) => j.status === "running") ||
+          (r.status === "delegated" && !blocked.has(r.subject))
+        : ["running", "delegated"].includes(r.status) &&
+          !blocked.has(r.subject)),
   );
 }
 export function attention(state) {

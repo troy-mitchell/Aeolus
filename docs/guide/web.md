@@ -97,3 +97,17 @@ After a lost connection, review the latest state before sending again.
 Reconnecting fetches state without replaying writes. Keep an uncertain
 draft unchanged to reuse its request identity. A different question
 requires an explicit new answer. Signing out clears unsent tab drafts.
+
+## Inspect a batch
+
+The console and project view list open jobs under the architect. Tap a
+job header for its full goal, revision, timing, tool history and review
+evidence. Open Activity to revisit earlier jobs. A shared resource,
+dependency, account limit or occupied workspace can delay one job while
+another continues.
+
+Choose **Amend job** before its first launch. **Redirect job** sends a
+correction to the architect when supported and may stop only the selected
+job. **Cancel job** keeps siblings running. **Cancel run** stops the group.
+Check a changed job before submitting again. A queued project follow-up
+waits for the parent turn to finish.

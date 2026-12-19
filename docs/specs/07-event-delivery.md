@@ -162,6 +162,26 @@ and asks the daemon to exit. It acknowledges shutdown with `stopping`,
 checks this identity before starting a replacement. For older daemons
 it waits for the socket to disappear. Detached work can survive the daemon.
 
+## Batch job controls
+
+When `features.jobs` is present, use the parent's `group.jobs` order
+and match both parent and subject. Each child has its own `member`,
+optional isolation summary, dependencies, blocking reason and review
+state. Treat all identifiers as opaque. A returned report can wait behind
+an active review. A group may still be executing while one member waits
+for capacity. No action should infer a target from list position.
+
+For a child cancellation send `POST /v1/runs/:id/cancel` with the displayed
+`expectedParent`, `expectedStatus`, `expectedAttempt` (null before launch)
+and `expectedRevision` (initially zero). To add a correction before the
+first start, require `canAmend` and post these guards and `text` to
+`/v1/runs/:id/amend`. Limit the addition to 2,000 characters. Keep the
+command ID stable for transport retries. A launch or concurrent amendment
+invalidates the old selection. For a running job with `canDirectJob`, use
+the subject redirect with both parent and child attempt IDs. A generic
+redirect target is absent when several workers are running. The normal
+parent cancellation drains the whole group.
+
 ## Run diagnostics
 
 A queued run in a snapshot lists the IDs of current conflicting writers in

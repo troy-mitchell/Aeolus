@@ -186,6 +186,42 @@ test("out of order returns survive review, questions, quota handoff, duplicates 
   collect(db, db.run(c.id));
   assert.equal(f.parent().child, undefined);
 });
+test("job-specific amendments and stops reject stale selections across launch", () => {
+  const f = setup();
+  const [one, two] = f.issue([task("one"), task("two")]);
+  const d = testDispatcher(db, cfg);
+  const expected = {
+    expectedParent: f.run,
+    expectedStatus: "queued",
+    expectedAttempt: null,
+    expectedRevision: 0,
+  };
+  const amend = (job: string, body: object) =>
+    d.action("/v1/runs/" + job + "/amend", {
+      ...expected,
+      text: "Keep the old interface",
+      ...body,
+    });
+  assert.throws(() => amend(one.id, { expectedParent: two.id }));
+  amend(one.id, {});
+  assert.match(db.run(one.id).text, /Keep the old interface/);
+  assert.equal(db.run(one.id).member?.revision, 1);
+  assert.equal(db.run(two.id).text, two.text);
+  assert.throws(() => amend(one.id, {}), /changed/);
+  assert.throws(
+    () => d.action("/v1/runs/" + one.id + "/cancel", expected),
+    /changed/,
+  );
+  db.put("runs", { ...two, status: "running", attempt: "now" });
+  assert.throws(() => amend(two.id, {}), /changed/);
+  assert.throws(
+    () => d.action("/v1/runs/" + two.id + "/cancel", expected),
+    /changed/,
+  );
+  assert(!db.run(two.id).cancel);
+  f.cancel(f.run);
+  f.settle(two, "cancelled");
+});
 test("joins wait for actual review, revisions replace only their edge and failures skip only descendants", () => {
   const f = setup();
   const [join, left, right, tail, sibling] = f.issue([
