@@ -58,7 +58,7 @@ export type Supervision = {
   // Increments whenever checkAt changes meaning. Binds inspection claims.
   revision: number;
   deferrals: number;
-  // Automatic inspection stopped after repeated quiet deferrals.
+  // Earlier versions paused permanently at the limit. Re-arm on recovery.
   paused?: boolean;
   reason?: string;
   // An unanswered diagnostic stays at one address across restarts.
@@ -120,6 +120,15 @@ function recompute(s: Supervision): Supervision {
       s.continuedAt !== undefined && s.continuedAt >= s.lastProgressAt
         ? "continue"
         : "idle";
+  }
+  if (s.checkAt !== undefined && s.deferrals >= s.deferralLimit && s.last) {
+    // Long silent operations retain a deadline. Avoid buying an inspection
+    // on every short idle interval after the first escalation.
+    const floor = s.last.at + Math.max(s.idleMs, 60 * minute);
+    if (s.checkAt < floor) {
+      s.checkAt = floor;
+      s.checkReason = "retry";
+    }
   }
   if (
     s.checkAt !== undefined &&
@@ -202,8 +211,15 @@ export function unavailable(s: Supervision, reason: string, now: number) {
   return recompute(s);
 }
 
-// Apply a validated decision. Returns false when the deferral limit is
-// reached and automatic inspection stops for this attempt.
+export function resumeLegacy(s: Supervision, now: number) {
+  if (!s.paused || s.pending || s.inspection) return false;
+  s.paused = undefined;
+  s.continuedAt ??= s.last?.at ?? now;
+  recompute(s);
+  return true;
+}
+
+// Return false exactly once per quiet stretch, at the reminder threshold.
 export function decide(
   s: Supervision,
   d: Decision,
@@ -236,10 +252,12 @@ export function decide(
     s.continuedAt = now;
     s.reason = d.reason;
   }
-  if (s.deferrals >= s.deferralLimit) s.paused = true;
+  const notify =
+    (d.decision === "continue" || d.decision === "defer") &&
+    s.deferrals === s.deferralLimit;
   recompute(s);
   if (s.pending) s.pending.revision = s.revision;
-  return !s.paused;
+  return !notify;
 }
 
 export function answered(s: Supervision, now: number) {

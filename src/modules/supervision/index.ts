@@ -36,6 +36,7 @@ import {
   decide,
   due,
   quietStep,
+  resumeLegacy,
   progress,
   unavailable,
   type Supervision,
@@ -288,11 +289,20 @@ export class Supervisor {
         if (!r.parent || !s) continue;
         let changed = abandon(s, this.owner, now);
         const parent = active.get(r.parent);
+        if (
+          eligible(r) &&
+          !r.cancel &&
+          !r.interrupt &&
+          parent &&
+          bound(parent, r) &&
+          resumeLegacy(s, now)
+        )
+          changed = true;
         const review = pending.get(notice(s.attempt));
         if (
           review?.kind === "review" &&
           review.subject === r.subject &&
-          s.paused &&
+          s.deferrals >= s.deferralLimit &&
           eligible(r) &&
           !r.cancel &&
           !r.interrupt &&
@@ -510,7 +520,7 @@ export class Supervisor {
       else if (decision.decision === "defer" && decision.at <= now)
         unavailable(s, "Deferred check is already due", now);
       else {
-        if (!decide(s, decision, now, binding)) this.paused(r, s, now);
+        if (!decide(s, decision, now, binding)) this.remind(r, s, now);
         if (decision.decision === "investigate_stop")
           this.ask(r, inspection, {
             kind: "confirmation",
@@ -649,16 +659,15 @@ export class Supervisor {
     return { subjectId: r.subject, runId: parent.id };
   }
 
-  // Automatic checks stop after repeated quiet deferrals. Ask for one
-  // review. The executor keeps running and new progress resumes checks.
-  private paused(r: Run, s: Supervision, now: number) {
+  // Keep one reminder until new progress or settlement.
+  private remind(r: Run, s: Supervision, now: number) {
     const quiet = Math.round((now - s.lastProgressAt) / minute);
     const text =
       "Executor quiet for " +
       quiet +
       " minutes after " +
       s.deferrals +
-      " checks. Automatic checks paused. Review or cancel the job.";
+      " checks. Inspection will continue with backoff. Review or cancel the job.";
     publish(this.db, {
       id: this.db.entry(r.subject, "Supervision", text, r.id),
       source: notice(s.attempt),

@@ -296,8 +296,10 @@ activity summary in an isolated session with no project access. A check
 can use the architect's subscription. It can recommend continuing, give
 a reason to check later, ask a question or propose a stop. For example,
 if a measurement is due seven hours from now, it can request a check in
-seven hours. New progress cancels that deferral. Repeated deferrals pause
-automatic checks at the configured limit.
+seven hours. New progress cancels that deferral. At the configured deferral limit you receive one review reminder.
+While the job remains quiet, further checks are at least one hour or
+one idle interval apart, whichever is longer. A later declared deadline
+remains in effect. A pending decision still waits for your answer.
 
 If inspection is unavailable, checks retry after 5, 10, 20, 40 and then
 every 60 minutes. The job keeps running. Answer a current question in

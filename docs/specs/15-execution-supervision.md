@@ -293,9 +293,11 @@ All values are daemon-owned. `idle` is the captured `idleTimeout`.
    A deadline in the past results in at most one catch-up inspection.
    Stored deadlines are absolute and are never recomputed from boot.
 8. **Repeated quiet.** `continue` and `defer` without new progress
-   increment `deferrals`. At `deferralLimit` the daemon stops automatic
-   inspections for that attempt and publishes one review notice naming the
-   quiet period. The executor keeps running. New progress resets the count.
+   increment `deferrals`. At `deferralLimit` the daemon publishes one review notice.
+   It continues inspecting at intervals of at least `max(idle, 1 hour)`
+   while respecting a later deferral. Recovery restores a missing deadline
+   on old paused records without repeating the notice. An addressed
+   question still suspends checks. New progress clears the reminder and count.
 
 Before claiming a check or acting on its reply, the dispatcher reconciles the receipt and the full bounded activity backlog, even inside the coalescing window. The parent must still own the running child.
 
@@ -466,7 +468,7 @@ reminders and clarification retirement.*
 | Pending confirmation | Needs you | Yes | Mute reminder, never approve |
 | Quiet architect step | One review per attempt and step | No | Mark read |
 | Informational failure | Review | No | Mark read |
-| Uncertain work, paused checks or exhausted recovery | Needs you | Yes | Mute reminder, safety state stays |
+| Uncertain work, prolonged quiet or exhausted recovery | Needs you | Yes | Mute reminder, safety state stays |
 | Superseded request | History only | No | — |
 
 Muting stores `muted` on the exact inbox item. It never answers,
