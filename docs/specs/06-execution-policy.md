@@ -255,3 +255,11 @@ records. The `decisions`, `pending` and `verification` views locate user
 constraints and plans, possible unfinished work and reports respectively.
 A later record can supersede any match. Check the original and current
 workspace before treating a claim as a decision or a passing test.
+
+### Cross-architect review evidence
+
+With spare context the transfer links the previous architect's findings,
+returned jobs, reviews, plans and interruptions by original work position.
+Use exact records to establish acceptance and the next action. A return
+receipt alone cannot prove review. Current user constraints keep priority.
+No extra history copy or new cursor is persisted.

@@ -176,3 +176,5 @@ delegated. It must not inflate the running count.
 Test recursive SSH search containment and native command deadlines with [command scope](../../tests/command-scope.test.ts).
 
 Cover rejected executor resumes with [one fresh review](../../tests/delegation.test.ts) and keep interruption proofs in [recovery](../../tests/delegation-recovery.test.ts).
+
+Check prior architect attribution and review status in [continuity](../../tests/continuity.test.ts).
