@@ -266,7 +266,11 @@ responsible for their own checks.
 
 When using `aeolus_check`, Pi can record a verification level
 (`documentation`, `focused`, `integration`, `risk` or `full`),
-configuration and environment identity. Include the target, toolchain
+configuration and environment identity. Label each command by its coverage.
+A documentation check covers prose, links or examples. A focused check can
+cover one module. Testing a public contract with its consumers is integration,
+even in a single command. Use risk for fault injection or lifecycle checks,
+and full for a complete regression suite. Include the target, toolchain
 and remote source digest when relevant. Never include secrets.
 With `compareOnly`, the same command and evidence look up the latest
 matching receipt in the last 2,000 entries of the current session branch.

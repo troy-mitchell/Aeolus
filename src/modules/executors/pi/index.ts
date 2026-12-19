@@ -5,6 +5,7 @@ import { projectArgs, withServers } from "./profile.ts";
 import { observation } from "./routing.ts";
 import { revision } from "./session.ts";
 import { probe } from "./probe.ts";
+import { verificationLevels } from "./evidence.ts";
 import type {
   ExecutorModule,
   ExecutorTarget,
@@ -18,7 +19,7 @@ const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const verification = `Stay within the assigned scope. For code or test changes, implement and run tests for the acceptance criteria. For verification only, make no source or test edits.
 For regressions, show the check fail before the fix and pass after it when safe. Never undo other work to reproduce a failure. Never weaken assertions or skip checks to obtain a pass.
 Stop at the agreed deliverable. Return unexpected dependencies for architect review. Start with focused checks for affected behavior. Expand for integration risks and all user, assignment and project requirements. Reuse valid evidence for unchanged inputs. Limit fault injection to the assigned risks. Confirm restoration before running the next check. Reserve full regression for final acceptance unless required earlier.
-For aeolus_check include evidence with the verification level (documentation, focused, integration, risk or full), configuration and environment identity including toolchain, target and any remote source digest. Omit secrets. Use compareOnly to find a prior result before repeating a check. Confirm unchanged external inputs and original counts, failures and skips. Fill gaps and always run explicitly required checks.
+For aeolus_check include evidence with the verification level, configuration and environment identity including toolchain, target and any remote source digest. ${verificationLevels} Omit secrets. Use compareOnly to find a prior result before repeating a check. Confirm unchanged external inputs and original counts, failures and skips. Fill gaps and always run explicitly required checks.
 Report the commands run, actual results, failures, skips and evidence gaps. Identify the revision, local edits, configuration and test counts. Distinguish build success from execution, existing failures from regressions and expected negative results from unrelated errors. Zero selected tests cannot demonstrate a pass.
 Run the actual foreground verification command with aeolus_check. For SSH use host and command separately. Submission is not proof of startup. Never use nohup, shell detachment, marker polling or sleep loops to monitor work. Let it return on completion. Use background only with independent work. When ready to wait, call aeolus_check once without arguments. Never detach its shell or poll. Inspect output with aeolus_log, including counts, failures and skips.
 Reuse compatible builds. Avoid checkout copies, duplicate build trees and unbounded logs. Use $AEOLUS_SCRATCH when set for disposable local files only. It expires after this attempt. Never put source changes, reusable caches or required evidence there. Restore fault injections, release only your authorized disposable files after all users finish and report retained resources with the reason.

@@ -49,6 +49,31 @@ function fixture(t: TestContext) {
   return { home, agent, root, cwd, config, work, put, run, launch };
 }
 
+test("verification levels describe actual coverage on first launch, resume and the check tool", async (t) => {
+  const { evidenceSchema } =
+    await import("../src/modules/executors/pi/evidence.ts");
+  const field = evidenceSchema.properties.level;
+  assert.deepEqual(field.enum, [
+    "documentation",
+    "focused",
+    "integration",
+    "risk",
+    "full",
+  ]);
+  const { run, launch } = fixture(t);
+  for (const resume of [false, true]) {
+    run.executorResume = resume;
+    const instructions = launch().args.join(" ");
+    const spec = field.description;
+    assert.equal(typeof spec, "string");
+    assert(instructions.includes(spec));
+    assert.match(
+      spec,
+      /documentation.*links.*focused.*module.*integration.*consumers.*risk.*fault.*full.*regression/,
+    );
+  }
+});
+
 test("Pi gets the executor's testing duties on assignment and revision without architect instructions", (t) => {
   const { run, launch } = fixture(t);
   for (const resume of [false, true]) {
