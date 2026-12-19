@@ -81,8 +81,17 @@ export function pause(
 export function verify(db: Store, s: Subject, r: Run) {
   if (!r.quotaWait) return true;
   const wait = r.quotaWait;
+  if ((wait.workspaceRetryAt ?? 0) > Date.now()) return false;
+  const observed = wait.workspace && fingerprint(s);
+  if (wait.workspace && !observed && !wait.workspaceRetryAt) {
+    // Keep the original proof. A transient read failure cannot replace it.
+    wait.checkAt = wait.workspaceRetryAt = Date.now() + 5000;
+    db.put("runs", r);
+    db.event("run.quota_check_scheduled", r.id);
+    return false;
+  }
   r.quotaWait = undefined;
-  if (wait.workspace && fingerprint(s) === wait.workspace) {
+  if (observed && observed === wait.workspace) {
     db.event("run.quota_recovered", r.id);
     return true;
   }
@@ -100,7 +109,12 @@ export function verify(db: Store, s: Subject, r: Run) {
   r.form = undefined;
   r.questionId = id();
   r.question =
-    "The workspace changed or could not be verified during the quota wait. Check current changes and tell me how to continue, or cancel the run.";
+    (!wait.workspace
+      ? "No original workspace snapshot was available to tell if the workspace changed during the quota wait."
+      : !observed
+        ? "Two read-only checks could not determine whether the workspace changed during the quota wait."
+        : "The workspace changed during the quota wait.") +
+    " Check current changes and tell me how to continue, or cancel the run.";
   record(db, r, {
     origin: "daemon",
     kind: "question",

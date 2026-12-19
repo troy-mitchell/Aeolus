@@ -132,6 +132,7 @@ export type Run = {
     since: number;
     checkAt?: number;
     workspace?: string;
+    workspaceRetryAt?: number;
     availability?: "unknown" | "setup";
     selector?: "pending" | "paused";
     announced?: true;

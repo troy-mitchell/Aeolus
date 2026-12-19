@@ -562,3 +562,61 @@ test("an offline daemon reconciles an expired exhaustion receipt before requesti
   assert(d.quotas.blocked("claude"));
   assert.equal(db.subject(s.id).through, 1);
 });
+
+test("a multi-checkout workspace uses Git proofs, covers siblings and rejects changed linked worktrees", () => {
+  const s = subject();
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=a@example.org",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd: s.cwd, stdio: "ignore" },
+    );
+  git("init", "-q", "repo");
+  git("-C", "repo", "commit", "--allow-empty", "-qm", "initial");
+  git("-C", "repo", "worktree", "add", "--detach", "../trees/second", "HEAD");
+  git("-C", "repo", "init", "-q", "child");
+  git("-C", "repo/child", "commit", "--allow-empty", "-qm", "nested");
+  const initial = fingerprint(s);
+  assert(initial);
+  assert.equal(fingerprint(s), initial);
+  writeFileSync(s.cwd + "/repo/child/new", "1");
+  const nested = fingerprint(s);
+  assert(nested);
+  assert.notEqual(nested, initial);
+  writeFileSync(s.cwd + "/trees/second/new", "2");
+  const second = fingerprint(s);
+  assert(second);
+  assert.notEqual(second, nested);
+  writeFileSync(s.cwd + "/outside", "3");
+  assert.notEqual(fingerprint(s), second);
+  symlinkSync("repo", s.cwd + "/.git");
+  assert.equal(fingerprint(s), undefined);
+});
+test("a transient comparison failure keeps its original proof and retries once across reload", (t) => {
+  const db = new Store();
+  t.after(() => db.db.close());
+  const s = subject();
+  db.create(s);
+  const r = db.run(db.enqueue(s, "resume").runId);
+  r.status = "waiting_quota";
+  r.quotaWait = { since: Date.now(), workspace: fingerprint(s) };
+  const unavailable = { ...s, cwd: s.cwd + "/missing" };
+  assert(!verify(db, unavailable, r));
+  const pending = db.run(r.id);
+  assert(pending.quotaWait?.workspaceRetryAt);
+  assert(!verify(db, s, pending));
+  const now = pending.quotaWait.workspaceRetryAt;
+  t.mock.method(Date, "now", () => now + 1);
+  assert(verify(db, s, pending));
+  const retry = db.run(r.id);
+  assert(!verify(db, unavailable, retry));
+  assert.equal(retry.status, "waiting");
+});
