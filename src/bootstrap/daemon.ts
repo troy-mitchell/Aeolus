@@ -214,6 +214,7 @@ export function daemonServices(cfg: Config): Service[] {
           close() {
             web?.close();
             clearInterval(timer);
+            dispatcher.worktrees.dispose();
             dispatcher.supervisor.dispose();
             server.close();
             server.closeAllConnections();

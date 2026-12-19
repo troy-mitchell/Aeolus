@@ -9,8 +9,14 @@ import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
 import { searchScope } from "../modules/supervision/search.ts";
-import { advanceGroup, settled } from "../modules/recovery/group.ts";
+import {
+  advanceGroup,
+  groupReport,
+  settled,
+} from "../modules/recovery/group.ts";
 import { blocked, obstruction, accountReady } from "./parallel.ts";
+import { Worktrees } from "./worktrees.ts";
+import { execution, launchable } from "../modules/worktrees/index.ts";
 import { Scratch } from "./scratch.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
@@ -123,6 +129,7 @@ interface Collaboration {
   ): void;
 }
 export class Dispatcher {
+  readonly worktrees: Worktrees;
   private catalog: Architects;
   quotas?: Quotas;
   routing?: ExecutorRouting;
@@ -163,6 +170,7 @@ export class Dispatcher {
         throw Error("Priority for unknown or disabled architect: " + name);
     this.db = db;
     this.cfg = cfg;
+    this.worktrees = new Worktrees(db);
     this.scratch = new Scratch(db);
     this.supervisor = new Supervisor(db);
     this.supervisor.reconcile = (r) => {
@@ -500,7 +508,7 @@ export class Dispatcher {
           report: partial,
           activity,
           established: "user",
-          workspace: this.db.subject(r.subject).key,
+          workspace: execution(this.db.subject(r.subject), r).key,
           resumable: false,
         });
       this.end(r, "failed", "Confirmed stopped");
@@ -559,6 +567,7 @@ export class Dispatcher {
     // Due checks are claimed only after every attempt was reconciled.
     this.supervisor.tick();
     this.scratch.tick();
+    this.worktrees.tick();
     const active = this.db.active();
     for (const s of this.db.all<Subject>("subjects")) {
       if (s.rotatePending && !active.some((r) => r.subject === s.id)) {
@@ -584,7 +593,9 @@ export class Dispatcher {
     const writers = active.filter(
       (r) => r.status === "running" || r.status === "uncertain",
     );
-    const held = writers.map((r) => this.db.subject(r.subject).key);
+    const held = writers.map(
+      (r) => execution(this.db.subject(r.subject), r).key,
+    );
     for (const snapshot of active) {
       const r =
         snapshot.member || snapshot.group ? this.db.run(snapshot.id) : snapshot;
@@ -622,13 +633,27 @@ export class Dispatcher {
         )
           continue;
       }
-      const s = this.db.subject(r.subject);
-      if (held.some((key) => overlaps(key, s.key))) {
-        blocked(this.db, r, "workspace");
-        continue;
-      }
+      const origin = this.db.subject(r.subject);
+      let s = execution(origin, r);
       const previous = r.attempt;
       try {
+        if (
+          r.source &&
+          !r.checkout &&
+          held.some((key) => overlaps(key, origin.key))
+        ) {
+          blocked(this.db, r, "workspace");
+          continue;
+        }
+        if (r.source && !this.worktrees.ensure(r, origin)) {
+          blocked(this.db, r, "workspace");
+          continue;
+        }
+        s = execution(origin, r);
+        if (held.some((key) => overlaps(key, s.key))) {
+          blocked(this.db, r, "workspace");
+          continue;
+        }
         this.start(r, s, writers);
         const planned = this.db.run(r.id);
         if (
@@ -712,6 +737,7 @@ export class Dispatcher {
         );
         if (!admission) return;
       }
+      if (r.checkout) launchable(this.db.subject(r.subject), r);
       if (r.member) r.member.blocked = undefined;
       return this.plan(r, s, attempt, admission);
     });
@@ -823,6 +849,12 @@ export class Dispatcher {
       admission,
     };
     let prompt = r.text;
+    if (r.member)
+      prompt +=
+        "\n\nOne isolated assignment. Limit edits and checks to this deliverable. Do not edit sibling worktrees, switch branches, merge or push. Use private outputs and return revision, changes, checks and unresolved risks." +
+        (r.checkout
+          ? " Work only in this managed checkout. Commit this outcome on the current temporary branch if authorized. Otherwise preserve edits for review."
+          : " This task holds the original serial workspace. Preserve existing edits.");
     if (!r.parent) {
       this.sessions.adopt(this.db, s);
       const profile = client.sessions?.profile() ?? client.profile?.();
@@ -854,6 +886,8 @@ export class Dispatcher {
       const budget =
         (this.cfg.contextWindow ?? 64000) * 0.85 -
         this.sessions.projected(guidance);
+      if (r.group?.reviewing && !r.review)
+        r.review = groupReport(this.db.run(r.group.reviewing));
       const prepared = this.sessions.prepare(this.db, s, r, a.id, budget);
       a.packet = prepared.packet;
       a.request = prepared.source;
@@ -946,7 +980,7 @@ export class Dispatcher {
         const child = this.db.run(r.child);
         if (child.status === "failed" && child.interruption?.eligible)
           spec.reviewWorkspace = { cwd: s.cwd, key: s.key };
-        child.reviewStartedAt = a.started;
+        child.reviewStartedAt ??= a.started;
         record(this.db, r, {
           source: a.id + ":review",
           origin: "daemon",
@@ -1019,7 +1053,7 @@ export class Dispatcher {
     const lost =
       !out && !this.recovery.alive(a) && Date.now() - a.started > 2000;
     this.db.tx(() => {
-      const s = this.db.subject(r.subject);
+      const s = execution(this.db.subject(r.subject), r);
       if (!r.parent) {
         const offset = ingest(
           this.db,
@@ -1305,7 +1339,8 @@ export class Dispatcher {
           }
           // The report is durable evidence. A later receiver may already
           // know it, so let its cursor decide whether it needs the result.
-          if (confirmed && r.child && !r.reviewPlan) r.review = undefined;
+          if (confirmed && r.child && !r.reviewPlan && !r.group)
+            r.review = undefined;
           record(this.db, r, {
             source: a.id + ":quota",
             kind: "interruption",

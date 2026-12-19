@@ -1,6 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { calls, setup } from "./fixture.ts";
 import type { Run } from "../src/core/db.ts";
 
@@ -12,10 +13,24 @@ process.stdin.on("end", () => {
   const name = task.match(/fixture-approved (\w+)/)[1];
   const record = state => fs.appendFileSync(process.env.MARKS, JSON.stringify({name, state, pid: process.pid, cwd: process.cwd(), at: Date.now()})+"\n");
   record("start");
-  setTimeout(() => {
+  const stop = Date.now()+60000;
+  function report(){
+    if (fs.existsSync(".git")) {
+      if (!fs.existsSync(process.env.HOME+"/"+name+".go")) {
+        if(Date.now()>stop) process.exit(2);
+        setTimeout(report,100);
+        return;
+      }
+      if(name==="join" && !["alpha","beta","gamma"].every(x=>fs.existsSync(x)))process.exit(3);
+      fs.writeFileSync(name,name);
+      const git = args=>require("node:child_process").execFileSync("git",args);
+      git(["add",name]);
+      git(["commit","-m",name]);
+    }
     record("end");
     console.log("fixture-approved "+name);
-  }, 300);
+  }
+  setTimeout(report,300);
 });`;
 async function project(t: TestContext) {
   const f = await setup({
@@ -97,4 +112,57 @@ test("non-Git batch serializes writers and holds the next message until all revi
     3,
   );
   assert.equal(requests.at(-1)?.input, "later");
+});
+
+test("three real workers retain distinct writers through restart and integrate out of order before the join", async (t) => {
+  const f = await project(t);
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: f.cwd, encoding: "utf8" });
+  git("init", "-q", "-b", "dev");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.invalid");
+  git("config", "commit.gpgSign", "false");
+  writeFileSync(f.cwd + "/.gitignore", "calls\n");
+  git("add", ".gitignore");
+  git("commit", "-qm", "Initial");
+  const names = ["alpha", "beta", "gamma"];
+  const go = (name: string) => writeFileSync(f.dir + "/" + name + ".go", "");
+  const { runId } = await f.start([...names, "join"], names);
+  await f.until(
+    (s) =>
+      s.runs.filter((j: Run) => j.parent === runId && j.status === "running")
+        .length === 3 &&
+      existsSync(f.dir + "/marks") &&
+      f.marks().length === 3,
+  );
+  const starts = f.marks();
+  assert.equal(new Set(starts.map((m) => m.cwd)).size, 3);
+  assert.equal(new Set(starts.map((m) => m.pid)).size, 3);
+  assert(starts.every((m) => m.cwd !== f.cwd));
+  await f.restart();
+  go("gamma");
+  const partial = await f.until((s) => s.runs[3].member.review === "accepted");
+  assert.equal(partial.runs[1].status, "running");
+  assert.equal(partial.runs[2].status, "running");
+  assert.equal(partial.runs[4].member.blocked, "dependencies");
+  assert(!JSON.stringify(partial.runs[1]).includes(starts[0].cwd));
+  go("alpha");
+  go("beta");
+  go("join");
+  const s = await f.until(
+    (s) =>
+      s.runs[0].status === "completed" &&
+      s.runs.slice(1).every((j: any) => j.isolation?.state === "released"),
+  );
+  assert.equal(s.runs.length, 5);
+  const data = f.marks();
+  assert.equal(data.length, 8);
+  assert.equal(data[3].name, "gamma");
+  assert.equal(data[6].name, "join");
+  assert.equal(data[6].state, "start");
+  assert(starts.every((m) => !existsSync(m.cwd)));
+  assert.equal(git("branch", "--list", "aeolus/*"), "");
+  assert.equal(git("status", "--porcelain"), "");
+  for (const name of [...names, "join"])
+    assert.equal(readFileSync(f.cwd + "/" + name, "utf8"), name);
 });

@@ -1,3 +1,4 @@
+import { reviewDetails } from "../worktrees/index.ts";
 import { projected, type TransferStats } from "./metrics.ts";
 export { projected };
 import { id } from "../../core/config.ts";
@@ -255,7 +256,7 @@ export function prepare(
   const current =
     discussion ??
     r.answer ??
-    (r.repeatReview
+    (r.repeatReview && !r.group
       ? "A repeated assignment was withheld. No new executor started. Review prior results, changes and test evidence. Resolve the blocker or choose a materially different remaining goal. Do not replay the work. Ask only for a genuine missing decision."
       : r.freshReview === "pending"
         ? "The requested executor session is unavailable. No task was launched. Review the last assignment, existing worktree, uncommitted changes and verification evidence. For still-authorized remaining work, stage one self-contained fresh assignment with resume omitted. Do not repeat completed or uncertain effects. Ask only for a genuine unresolved decision."
@@ -277,7 +278,8 @@ export function prepare(
   const plan = r.reviewPlan;
   const siblings = r.group;
   const batch = siblings?.reviewing
-    ? "Review only job " +
+    ? reviewDetails(db.run(siblings.reviewing)) +
+      "\nReview only job " +
       siblings.reviewing +
       ". Other jobs can still be running. Do not touch their outputs or wait for them. Use delegate_batch with review {job,decision,evidence}. Accept only after verifying the outcome. Reject to skip dependent work, or revise with one focused replacement. Use jobs: [] to return control, or add newly independent jobs. For the last leaf, a final report can finish the request. Jobs still owned by this run: " +
       JSON.stringify(

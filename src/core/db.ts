@@ -167,6 +167,8 @@ export type Run = {
   child?: string;
   group?: import("../contracts/parallel.ts").Group;
   member?: import("../contracts/parallel.ts").Member;
+  source?: import("../contracts/checkout.ts").Source;
+  checkout?: import("../contracts/checkout.ts").Checkout;
   review?: string;
   reviewPlan?: "reassign" | "take_over";
   reviewStartedAt?: number;
@@ -747,6 +749,8 @@ export class Store {
           interrupt,
           interruption,
           resumeFrom,
+          source,
+          checkout,
           ...fields
         }) => {
           // Coordination handles and continuation proofs stay in the store.
@@ -763,6 +767,12 @@ export class Store {
               : undefined;
           const run = {
             ...fields,
+            isolation: checkout && {
+              branch: checkout.branch,
+              base: checkout.base,
+              accepted: checkout.accepted,
+              state: checkout.state,
+            },
             directing: direction
               ? direction.question
                 ? "question"
@@ -850,9 +860,11 @@ export class Store {
             resumeFrom: resumeFrom && { job: resumeFrom.job },
           };
           if (run.status !== "queued") return run;
-          const key = keys.get(run.subject)!;
+          const key = checkout?.directory ?? keys.get(run.subject)!;
           const blockedBy = writers
-            .filter((w) => overlaps(key, keys.get(w.subject)!))
+            .filter((w) =>
+              overlaps(key, w.checkout?.directory ?? keys.get(w.subject)!),
+            )
             .map((w) => w.id);
           return { ...run, blockedBy };
         },

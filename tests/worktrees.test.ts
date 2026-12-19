@@ -1,0 +1,205 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import type { Run, Subject } from "../src/core/db.ts";
+
+const root = mkdtempSync("/tmp/aeolus-worktree-");
+process.env.AEOLUS_HOME = root + "/state";
+mkdirSync(process.env.AEOLUS_HOME);
+const { Store } = await import("../src/core/db.ts");
+const { Worktrees } = await import("../src/control/worktrees.ts");
+const { capture, checked, execution, integrated, launchable, pathOf, reserve } =
+  await import("../src/modules/worktrees/index.ts");
+const { fingerprint } = await import("../src/modules/recovery/workspace.ts");
+const db = new Store();
+after(() => {
+  db.db.close();
+  rmSync(root, { force: true, recursive: true });
+});
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+function project() {
+  const id = crypto.randomUUID(),
+    cwd = root + "/" + id;
+  mkdirSync(cwd);
+  const s: Subject = {
+    id,
+    cwd,
+    key: cwd,
+    session: id,
+    resume: false,
+    turns: 0,
+    title: "sample",
+    adapter: "claude",
+  };
+  db.create(s);
+  return s;
+}
+function init(cwd: string, branch = "dev") {
+  git(cwd, "init", "-q", "-b", branch);
+  git(cwd, "config", "user.name", "Test");
+  git(cwd, "config", "user.email", "example@example.invalid");
+  git(cwd, "config", "commit.gpgSign", "false");
+  writeFileSync(cwd + "/file", "source");
+  writeFileSync(cwd + "/.gitignore", "ignored\n");
+  git(cwd, "add", "file", ".gitignore");
+  git(cwd, "commit", "-qm", "initial");
+}
+function job(s: Subject) {
+  const r: Run = {
+    id: crypto.randomUUID(),
+    subject: s.id,
+    parent: "parent",
+    category: "code",
+    status: "queued",
+    text: "Do task",
+    member: { name: "work", after: [], resources: [] },
+    source: capture(s),
+  };
+  db.put("runs", r);
+  return r;
+}
+async function waitFor(id: string, state: string) {
+  for (let i = 0; i < 250; i++) {
+    if (db.run(id).checkout?.state === state) return db.run(id);
+    await delay(20);
+  }
+  throw Error(
+    "worktree state " + db.run(id).checkout?.state + " instead of " + state,
+  );
+}
+async function fixture(branch = "dev") {
+  const s = project();
+  init(s.cwd, branch);
+  const t = new Worktrees(db);
+  const j = job(s);
+  assert(!t.ensure(j, s));
+  const r = await waitFor(j.id, "ready");
+  const path = pathOf(r.checkout!);
+  launchable(s, r);
+  return { s, t, r, path };
+}
+test("only real Git roots inside the subject qualify, including registered nested worktrees", () => {
+  const s = project();
+  assert.equal(capture(s), undefined);
+  mkdirSync(s.cwd + "/base");
+  init(s.cwd + "/base");
+  git(s.cwd + "/base", "worktree", "add", "-b", "sample", s.cwd + "/child");
+  assert.equal(capture(s, "child")?.root, s.cwd + "/child");
+  symlinkSync(s.cwd + "/child", s.cwd + "/alias");
+  for (const path of ["/", "../child", "alias", ".git", "base/.git", "unknown"])
+    assert.throws(() => capture(s, path));
+  const foreign = project();
+  init(foreign.cwd);
+  git(foreign.cwd, "worktree", "add", "-b", "outside", s.cwd + "/outside");
+  assert.throws(() => capture(s, "outside"), /outside/);
+  writeFileSync(s.cwd + "/child/local", "keep");
+  assert.equal(capture(s, "child"), undefined);
+  assert(existsSync(s.cwd + "/child/local"));
+});
+test("branch substitution, directory replacement, dirty sources and missing baseline stop launch", async () => {
+  const { s, r, path } = await fixture();
+  git(path, "switch", "-q", "-c", "different");
+  assert.throws(() => launchable(s, r), /identity/);
+  git(path, "switch", "-q", r.checkout!.branch);
+  const original = r.checkout!.directory;
+  renameSync(original, original + "-moved");
+  symlinkSync(original + "-moved", original);
+  assert.throws(() => checked(r));
+  assert(existsSync(path + "/file"));
+  writeFileSync(s.cwd + "/new", "protected");
+  assert.throws(() => reserve(r, s, []), /local changes/);
+  assert.equal(capture(s), undefined);
+});
+test("acceptance requires the actual worker commit on the original development branch", async () => {
+  for (const ref of ["dev", "main"]) {
+    const { s, r, path } = await fixture(ref);
+    writeFileSync(path + "/file", "change");
+    assert.throws(() => integrated(r));
+    git(path, "commit", "-qam", "change");
+    assert.throws(() => integrated(r));
+    if (ref === "main") continue;
+    git(s.cwd, "merge", "--ff-only", r.checkout!.branch);
+    assert.equal(integrated(r), git(path, "rev-parse", "HEAD"));
+    git(s.cwd, "switch", "-q", "-c", "other");
+    assert.throws(() => integrated(r), /target/);
+  }
+});
+test("a conflict preserves both versions and a revision refuses later changes", async () => {
+  const { s, r, path } = await fixture();
+  writeFileSync(path + "/file", "worker");
+  git(path, "commit", "-qam", "worker");
+  writeFileSync(s.cwd + "/file", "source changes");
+  git(s.cwd, "commit", "-qam", "source");
+  assert.throws(() => git(s.cwd, "merge", "--no-edit", r.checkout!.branch));
+  assert.throws(() => integrated(r));
+  assert(existsSync(s.cwd + "/.git/MERGE_HEAD"));
+  r.member!.replaces = "prior";
+  r.checkout!.reviewProof = fingerprint(execution(s, r));
+  launchable(s, r);
+  writeFileSync(path + "/file", "changed after review");
+  assert.throws(() => launchable(s, r), /revision review/);
+});
+test("accepted cleanup protects ignored files, new edits, references and rejected jobs", async () => {
+  for (const reason of [
+    "ignored",
+    "edited",
+    "other subject",
+    "unaccepted",
+    "lock",
+  ]) {
+    const { r, path } = await fixture();
+    r.status = "completed";
+    r.member!.review = reason === "unaccepted" ? "rejected" : "accepted";
+    r.checkout!.accepted = integrated(r);
+    if (reason === "ignored") writeFileSync(path + "/ignored", "keep");
+    if (reason === "edited") writeFileSync(path + "/file", "late edit");
+    if (reason === "other subject") {
+      const other = project();
+      db.put("subjects", { ...other, cwd: path, key: path });
+    }
+    if (reason === "lock") git(r.source!.root, "worktree", "lock", path);
+    db.put("runs", r);
+    const replacement = new Worktrees(db);
+    replacement.tick();
+    await waitFor(r.id, "retained");
+    assert(existsSync(path + "/file"));
+  }
+});
+test("restart after checkout or review verifies the existing registration and reclaims only the integrated tip", async () => {
+  const { s, r, path } = await fixture();
+  const c = r.checkout!;
+  c.state = "creating";
+  c.identity = undefined;
+  c.pid = 2000000000;
+  c.birth = "expired";
+  db.put("runs", r);
+  const replacement = new Worktrees(db);
+  replacement.tick();
+  const restored = await waitFor(r.id, "ready");
+  assert.equal(restored.checkout?.directory, c.directory);
+  launchable(s, restored);
+  restored.checkout!.accepted = integrated(restored);
+  restored.status = "completed";
+  restored.member!.review = "accepted";
+  db.put("runs", restored);
+  const cleaner = new Worktrees(db);
+  cleaner.tick();
+  await waitFor(r.id, "released");
+  assert(!existsSync(path));
+  assert.equal(git(s.cwd, "branch", "--list", c.branch), "");
+});

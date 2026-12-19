@@ -34,16 +34,41 @@ waits for a result while the child waits for the parent's reservation.
 
 ## Parallel development
 
-For independent edits, create separate Git worktrees and send each request
-through the console with its worktree path. Review and integrate changes
-explicitly. Worktrees can
-share Git metadata, services, and external outputs. Workspace checks
-coordinate Aeolus workers only and cannot isolate these shared resources.
+[Batch proposals](08-orchestration.md#batch-handoff) can select a Git root
+by project-relative name. The daemon rejects aliases, traversal and
+unregistered checkouts. An explicitly named nested repository must keep
+its common Git directory inside the subject. Missing Git metadata in the
+ordinary subject, detached HEAD and uncommitted changes use the existing
+serial lock. A changed baseline at admission returns for review.
 
-Automated worktree management is a future option. It would need to record
-the base revision and owner, retain unfinished changes after failure, and
-verify the combined result before cleanup. v0.1 leaves branch creation,
-integration, and removal to the user.
+For a clean checkout, record the directory identity, registered Git
+metadata, source branch and commit. Reserve a private directory beside
+the state directory, create a unique local branch and bind the child
+to its own linked worktree. The original subject and architect directory
+never change. Independent jobs use the captured commit. Dependent jobs
+start at the integrated revision after every accepted tip is reachable.
+Each revision uses a new worker and the reviewed checkout only after
+rechecking its identity and fingerprint.
+
+The architect inspects the changes, integrates authorized commits on the
+development branch and checks the combined behavior. Aeolus never merges
+or pushes. Acceptance requires a clean worker and target with the reviewed
+tip reachable from that target. Use ancestry-preserving integration. Keep
+conflicts for review. Changes to protected main or master cannot satisfy
+the integration check.
+
+Only an accepted, unchanged, unreferenced checkout qualifies for normal
+Git removal. Preserve ignored and untracked files, mount points, locks,
+changed branches, uncertain work and any failed cleanup. Compare the
+exact reviewed commit when removing the temporary ref. Restart reconciles
+pending creation and cleanup against durable identity and process evidence.
+Do not rerun ambiguous operations. Check retained branches with
+`git worktree list` and `git branch --list 'aeolus/*'`.
+
+Worktrees share Git metadata, services, devices and external build paths.
+[Declare exclusive resources](../guide/delegation.md#delegate-independent-work).
+The scheduler coordinates declared usage among Aeolus workers. Git worktrees
+are not a sandbox for untrusted commands.
 
 ## Resuming after a quota wait
 

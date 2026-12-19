@@ -7,7 +7,7 @@ import { record } from "../sessions/work.ts";
 export const settled = (r: Run) =>
   r.status === "completed" || r.status === "failed" || r.status === "cancelled";
 
-function report(child: Run) {
+export function groupReport(child: Run) {
   const a = child.activity;
   const stop = child.interruption;
   return JSON.stringify({
@@ -87,7 +87,7 @@ export function advanceGroup(db: Store, parent: Run) {
     parent.child = child.id;
     child.member!.review = "reviewing";
     parent.status = "queued";
-    parent.review = report(child);
+    parent.review = groupReport(child);
     parent.reviewPlan = child.interrupt?.plan;
     db.put("runs", child);
     db.event("delegation.review_queued", parent.id);
@@ -106,6 +106,7 @@ export function closeReview(
   state: "accepted" | "rejected" | "revised",
   evidence: string,
   replacement?: string,
+  accepted?: string,
 ) {
   const group = parent.group!;
   const child = db.run(group.reviewing!);
@@ -117,6 +118,9 @@ export function closeReview(
     !settled(child)
   )
     throw Error("Job changed during review");
+  if (child.checkout && accepted) child.checkout.accepted = accepted;
+  if (child.checkout && state === "revised")
+    child.checkout.state = "transferred";
   child.member.review = state;
   child.member.evidence = excerpt(evidence, 2000);
   db.put("runs", child);

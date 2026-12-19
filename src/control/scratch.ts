@@ -27,7 +27,7 @@ function directory(path: string) {
   return st.dev + ":" + st.ino + ":" + st.birthtimeNs;
 }
 
-function mounted(path: string) {
+export function mounted(path: string) {
   // rm must never cross a bind mount, even one on the same device.
   if (process.platform !== "linux") return true;
   return readFileSync("/proc/self/mountinfo", "utf8")

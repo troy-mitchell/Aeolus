@@ -15,7 +15,8 @@ from its entry point to the component that owns the decision.
   storage and shared contracts. [Bootstrap](src/bootstrap/AGENTS.md) assembles
   services and owns startup and disposal.
 - [Modules](src/modules/AGENTS.md) own console routing, inference, architect
-  sessions, delegation, execution supervision, quota, handoff and recovery.
+  sessions, delegation, [isolated worktrees](src/modules/worktrees/AGENTS.md),
+  execution supervision, quota, handoff and recovery.
   Keep client protocols inside their adapters.
 - [Terminal](tui/AGENTS.md) owns interaction, rendering and drafts. The daemon
   owns durable work. Closing a view must leave its work intact.

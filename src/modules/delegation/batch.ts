@@ -1,3 +1,5 @@
+import { capture, checked, execution, integrated } from "../worktrees/index.ts";
+import { fingerprint } from "../recovery/workspace.ts";
 import { home, id, type Config } from "../../core/config.ts";
 import type { Run, Store } from "../../core/db.ts";
 import type { Batch } from "../../contracts/parallel.ts";
@@ -46,6 +48,12 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     throw Error("Invalid job decision");
   if ((parent.group?.jobs.length ?? 0) + jobs.length > 64)
     throw Error("Too many unsettled jobs");
+  const subject = db.subject(parent.subject);
+  const source = revise
+    ? revise.source
+    : jobs.length
+      ? capture(subject, batch.repository)
+      : undefined;
   const ids = new Map(
     jobs.map((job, i) => [job.name, i === 0 ? receipt.jobId! : id()]),
   );
@@ -78,6 +86,7 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     ];
     return {
       id: jobId,
+      source,
       parent: parent.id,
       subject: parent.subject,
       status: "queued",
@@ -102,7 +111,22 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
       },
     };
   });
-  return { batch, children, keys };
+  let accepted: string | undefined;
+  if (previous && review?.decision === "accept" && previous.source)
+    accepted = integrated(previous);
+  if (revise?.checkout) {
+    if (
+      revise.checkout.state !== "ready" ||
+      !revise.checkout.identity ||
+      checked(revise) !== revise.checkout.identity ||
+      revise.interruption?.unknownEffects
+    )
+      throw Error("Unsafe revision");
+    const reviewProof = fingerprint(execution(subject, revise));
+    if (!reviewProof) throw Error("Review proof unavailable");
+    children[0].checkout = { ...revise.checkout, reviewProof };
+  }
+  return { batch, children, keys, accepted };
 }
 
 export function correct(db: Store, parent: Run, reason: string) {
@@ -144,7 +168,9 @@ export function acceptBatch(
     return correct(
       db,
       parent,
-      "Batch withheld. Check the review, assignment boundaries, dependencies and existing jobs.",
+      receipt.batch?.review?.decision === "accept"
+        ? "Acceptance withheld. Verify the worker status, clean worktrees and integration of the exact tip on the authorized development branch. Keep conflicts intact. Check the proposed graph or revise only the missing work."
+        : "Batch withheld. Check the review, assignment boundaries, dependencies and existing jobs.",
     );
   }
   const { batch, children, keys } = plan;
@@ -162,6 +188,7 @@ export function acceptBatch(
       state[batch.review.decision],
       batch.review.evidence,
       children[0]?.id,
+      plan.accepted,
     );
   }
   parent.repeatReview = undefined;
@@ -243,7 +270,25 @@ export function reviewBatch(db: Store, parent: Run, out: Outcome, cfg: Config) {
     );
     return true;
   }
-  closeReview(db, parent, accepted ? "accepted" : "rejected", out.result);
+  let tip: string | undefined;
+  try {
+    if (accepted && child.source) tip = integrated(child);
+  } catch {
+    correct(
+      db,
+      parent,
+      "Acceptance withheld. Confirm the reviewed tip is integrated into the authorized development branch, or request a focused revision. Preserve conflicts.",
+    );
+    return true;
+  }
+  closeReview(
+    db,
+    parent,
+    accepted ? "accepted" : "rejected",
+    out.result,
+    undefined,
+    tip,
+  );
   parent.repeatReview = undefined;
   if (!group.jobs.length) {
     parent.group = undefined;
