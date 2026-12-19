@@ -497,7 +497,7 @@ test("reject unknown categories, missing aliases and repeated tasks before sched
   }
 });
 
-test("pause an unbroken chain before another handoff and keep large histories rotatable", async () => {
+test("a legacy count never blocks distinct work through 500 handoffs", async () => {
   const { db, s, d, r, close } = fixture();
   const { collaboration } = await import("../src/modules/delegation/index.ts");
   try {
@@ -507,32 +507,116 @@ test("pause an unbroken chain before another handoff and keep large histories ro
       targets: { code: "worker" },
       instructions: "",
     };
-    r.history = Array.from({ length: 50 }, (_, i) => i + "x".repeat(300));
-    r.consecutiveHandoffs = 10;
-    collaboration.delegate(
-      db,
-      r,
-      { category: "code", task: "one more" },
-      d.cfg,
-    );
-    assert.equal(r.status, "waiting");
-    assert.equal(r.child, undefined);
-    d.action("/v1/runs/" + r.id + "/answer", {
-      text: "finish",
-      questionId: r.questionId,
+    Object.assign(r, { consecutiveHandoffs: 10 });
+    db.put("runs", r);
+    const parent = db.run(r.id);
+    db.tx(() => {
+      for (let i = 1; i <= 500; i++) {
+        parent.status = "running";
+        collaboration.delegate(
+          db,
+          parent,
+          { category: "code", task: "Implement distinct parser case " + i },
+          d.cfg,
+        );
+        assert.equal(String(parent.status), "delegated", String(i));
+        const child = db.run(parent.child!);
+        assert.equal(child.text, "Implement distinct parser case " + i);
+        db.put("runs", {
+          ...child,
+          status: "completed",
+          result: "Passed case " + i,
+        });
+      }
     });
-    assert.equal(db.run(r.id).consecutiveHandoffs, 0);
+    assert.equal(db.run(r.id).history?.length, 500);
     db.put("runs", {
-      ...r,
-      ended: Date.now(),
+      ...parent,
       status: "completed",
+      ended: Date.now(),
       result: "final",
     });
     rotate(db, s);
     assert.equal(
-      workHistory(db, s.id).filter((e) => e.kind === "job").length,
+      workHistory(db, s.id).filter(
+        (e) => e.kind === "job" && e.source.startsWith("legacy:job:"),
+      ).length,
       3,
     );
+  } finally {
+    close();
+  }
+});
+
+test("an old count pause survives tick until its own answer is supplied", () => {
+  const { db, d, r, close } = fixture();
+  try {
+    const questionId = id();
+    db.put("runs", {
+      ...r,
+      consecutiveHandoffs: 10,
+      questionId,
+      status: "waiting",
+      question:
+        "Ten consecutive handoffs. Review the results and specify what remains, or cancel.",
+    });
+    d.tick();
+    assert.equal(db.run(r.id).status, "waiting");
+    assert.throws(() =>
+      d.action("/v1/runs/" + r.id + "/answer", {
+        questionId: id(),
+        text: "continue",
+      }),
+    );
+    d.action("/v1/runs/" + r.id + "/answer", { questionId, text: "continue" });
+    assert.equal(db.run(r.id).answer, "continue");
+  } finally {
+    close();
+  }
+});
+test("unchanged evidence and a rephrased task get one architect review before asking", async () => {
+  const { db, d, r, s, close } = fixture();
+  const { collaboration } = await import("../src/modules/delegation/index.ts");
+  try {
+    d.cfg.executors = { worker: { command: "/bin/false", args: [] } };
+    r.policy = {
+      required: false,
+      targets: { code: "worker" },
+      instructions: "",
+    };
+    const submit = (verb: string) => {
+      r.status = "running";
+      collaboration.delegate(
+        db,
+        r,
+        {
+          category: "code",
+          task:
+            verb +
+            " the same parser regression in tests/parser.ts with a focused test",
+        },
+        d.cfg,
+      );
+      return db.run(r.id).status;
+    };
+    const report = () =>
+      db.put("runs", {
+        ...db.run(r.child!),
+        status: "completed",
+        result: "Blocked because the parser fixture is missing",
+      });
+    assert.equal(submit("Check"), "delegated");
+    report();
+    assert.equal(submit("Investigate"), "delegated");
+    report();
+    writeFileSync(s.cwd + "/new-evidence", "fixed");
+    assert.equal(submit("Revisit"), "delegated");
+    report();
+    assert.equal(submit("Verify"), "queued");
+    assert.match(packetFor(db, s, r, id(), 16000).prompt, /repeated/i);
+    assert.equal(submit("Inspect"), "waiting");
+    assert.match(r.question!, /progress/);
+    assert.equal(db.run(r.id).history?.length, 3);
   } finally {
     close();
   }

@@ -422,7 +422,8 @@ export class Dispatcher {
       r.answerId = id();
       r.answerAt = Date.now();
       r.answerReceipt = undefined;
-      r.consecutiveHandoffs = 0;
+      r.repeatReview = undefined;
+      r.delegationEvidence = undefined;
       // Keep the question recoverable until the native CLI accepts the reply.
       r.notify ||= notify;
       r.answerTo = withdraw(this.db, r.id);

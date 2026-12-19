@@ -213,7 +213,8 @@ export type Run = {
   // Consecutive unsuccessful children of this parent since the last report.
   recoveries?: number;
   history?: string[];
-  consecutiveHandoffs?: number;
+  delegationEvidence?: { report: string; workspace: string };
+  repeatReview?: boolean;
   notify?: boolean;
   checked?: boolean;
   issue?:

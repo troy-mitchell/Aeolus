@@ -206,14 +206,21 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
   assert.equal(calls(cwd)[3].session_id, data[0].session_id);
   assert.equal(calls(cwd)[3].input, "while away");
 });
-test("repeat and missing target wait for a decision", async (t) => {
+test("missing targets pause and a duplicate withheld twice pauses after one progress review", async (t) => {
   const { follow, api, until, dir, cwd, close } = await setup({ executors });
   t.after(close);
   writeFileSync(dir + "/config/delegation.yaml", yaml);
   for (const text of ["missing", "repeat"]) {
     const a = await follow(text);
-    await until(
+    const stopped = await until(
       (s) => s.runs.find((r: any) => r.id === a.runId).status === "waiting",
+    );
+    assert.equal(
+      stopped.events.filter(
+        (e: any) =>
+          e.entity === a.runId && e.topic === "delegation.progress_review",
+      ).length,
+      text === "repeat" ? 1 : 0,
     );
     await api("runs/" + a.runId + "/cancel", {});
   }

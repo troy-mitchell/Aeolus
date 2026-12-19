@@ -1,3 +1,4 @@
+import { repeated } from "./progress.ts";
 import { executors } from "../executors/index.ts";
 import type { Run, Store } from "../../core/db.ts";
 import { home, id, type Config } from "../../core/config.ts";
@@ -136,14 +137,11 @@ export const collaboration = {
     ]);
     if (
       !target ||
-      (executor !== undefined && !Object.hasOwn(cfg.executors, executor)) ||
-      parent.history?.includes(key)
+      (executor !== undefined && !Object.hasOwn(cfg.executors, executor))
     ) {
       parent.questionId = id();
       parent.question =
-        target && parent.history?.includes(key)
-          ? "This task was already delegated. Specify a new goal or cancel the run."
-          : "The assignment is unavailable. Check the category or cancel and update the configuration.";
+        "The assignment is unavailable. Check the category or cancel and update the configuration.";
       finish(
         db,
         parent,
@@ -155,22 +153,16 @@ export const collaboration = {
       );
       return;
     }
-    // Changing task descriptions can evade exact duplicate detection.
-    if ((parent.consecutiveHandoffs ?? 0) >= 10) {
-      parent.questionId = id();
-      parent.question =
-        "Ten consecutive handoffs. Review the results and specify what remains, or cancel.";
-      finish(
+    if (
+      repeated(
         db,
         parent,
-        "waiting",
-        parent.question,
-        undefined,
-        undefined,
-        "daemon",
-      );
+        task.category,
+        task.task,
+        !!parent.history?.includes(key),
+      )
+    )
       return;
-    }
     const options = executor && cfg.executors[executor];
     const adapter = options ? executors.get(options) : undefined;
     let resumeFrom: Run["resumeFrom"];
@@ -231,7 +223,6 @@ export const collaboration = {
       : executor && options
         ? executors.binding(executor, options, home)
         : undefined;
-    parent.consecutiveHandoffs = (parent.consecutiveHandoffs ?? 0) + 1;
     const child: Run = {
       id: task.jobId ?? id(),
       subject: parent.subject,

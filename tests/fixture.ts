@@ -102,7 +102,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-resume"')&&input.includes('"resumable":true'))requestTask={category:"code",task:"finish the remaining work",resume:true}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-loop'))requestTask={category:"code",task:JSON.parse(input.slice(input.indexOf("\n")+1)).task+"+"}
- if(input.startsWith("Review ") && input.includes("repeat"))requestTask={category:"code",task:"repeat fixture"}
+ if(input.includes("A repeated assignment was withheld") || (input.startsWith("Review ") && input.includes("repeat")))requestTask={category:"code",task:"repeat fixture"}
  if(input.startsWith("Review ") && input.includes("develop"))requestTask={category:"tests",task:"verify fixture"}
  if(requestTask){
   const index=process.argv.indexOf("--mcp-config");

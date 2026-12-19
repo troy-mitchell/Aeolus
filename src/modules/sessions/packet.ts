@@ -255,13 +255,15 @@ export function prepare(
   const current =
     discussion ??
     r.answer ??
-    (r.freshReview === "pending"
-      ? "The requested executor session is unavailable. No task was launched. Review the last assignment, existing worktree, uncommitted changes and verification evidence. For still-authorized remaining work, stage one self-contained fresh assignment with resume omitted. Do not repeat completed or uncertain effects. Ask only for a genuine unresolved decision."
-      : r.review
-        ? ""
-        : r.continuation
-          ? "Continue the interrupted request."
-          : r.text);
+    (r.repeatReview
+      ? "A repeated assignment was withheld. No new executor started. Review prior results, changes and test evidence. Resolve the blocker or choose a materially different remaining goal. Do not replay the work. Ask only for a genuine missing decision."
+      : r.freshReview === "pending"
+        ? "The requested executor session is unavailable. No task was launched. Review the last assignment, existing worktree, uncommitted changes and verification evidence. For still-authorized remaining work, stage one self-contained fresh assignment with resume omitted. Do not repeat completed or uncertain effects. Ask only for a genuine unresolved decision."
+        : r.review
+          ? ""
+          : r.continuation
+            ? "Continue the interrupted request."
+            : r.text);
   if (projected(current) >= limit) throw tooLong();
   const jobs =
     r.review && r.child

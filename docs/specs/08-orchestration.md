@@ -57,7 +57,7 @@ cannot settle a newer question.
 
 After a confirmed failure the parent receives one [interruption review](15-execution-supervision.md#recovery)
 including partial work and unknown effects. The third consecutive
-failure, a missing assignment or a repeated task pauses for input. Duplicate detection compares category and task after
+failure or a missing assignment pauses for input. Duplicate detection compares category and task after
 trimming and collapsing whitespace. Cancelling a delegated parent also
 targets its current child. Cancellation cannot roll back external effects.
 
@@ -104,9 +104,14 @@ Keep durable artifacts in the project when a report alone is insufficient.
 See [workspace coordination](09-workspaces.md) and
 [recovery](01-runtime-and-control.md#recovery) for interrupted attempts.
 
-After ten consecutive handoffs in one run, a further delegation pauses for
-a user decision. Replying starts a new sequence. Repeated tasks still
-require a different goal. The full run history remains available. Each
+There is no count limit on successive assignments. Earlier handoff
+counters are ignored. A question already pending at upgrade retains its
+identity until answered or cancelled. A duplicate after completed work,
+or similar revisions with an unchanged report and workspace fingerprint,
+can trigger one architect review without launching another executor.
+A repeated proposal after that review pauses for guidance. Similarity
+is a heuristic, not evidence that external work is safe to replay.
+The full run history remains available. Each
 review is bound to the exact child outcome. The selected reviewer receives
 the report even after an architect change. A later receiver can retrieve
 missing [job evidence](06-execution-policy.md#native-input-and-evidence)
