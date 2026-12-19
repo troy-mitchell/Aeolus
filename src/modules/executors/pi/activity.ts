@@ -78,15 +78,28 @@ export default function activity(pi: Extension) {
   let requests = 0;
   let peak = 0;
   let reminded = false;
+  let correction = false;
+  let corrected = false;
   pi.on("turn_end", (event) => {
     if (
-      reminded ||
       event?.message?.stopReason !== "toolUse" ||
-      !Array.isArray(event.entries) ||
-      !reviewContext(requests, peak)
+      !Array.isArray(event.entries)
     )
       return;
-    reminded = true;
+    const notes: string[] = [];
+    if (correction && !corrected) {
+      corrected = true;
+      notes.push(
+        "A tool failed repeatedly or a large file was regenerated. Inspect the first failure and current effects. Correct the cause or use a narrower edit. Avoid repeating unchanged commands or regenerating an entire file. If still blocked, return the evidence and remaining scope for review.",
+      );
+    }
+    if (!reminded && reviewContext(requests, peak)) {
+      reminded = true;
+      notes.push(
+        "This assignment has a long history. Stay within scope. Keep a short checkpoint of changes, checks and open issues. Use focused reads, avoid repeated logs and return at the agreed acceptance boundary. Report unfinished work explicitly.",
+      );
+    }
+    if (!notes.length) return;
     return {
       entries: [
         ...event.entries,
@@ -94,8 +107,7 @@ export default function activity(pi: Extension) {
           type: "custom_message",
           customType: "aeolus-context",
           display: false,
-          content:
-            "This assignment has a long history. Stay within scope. Keep a short checkpoint of changes, checks and open issues. Use focused reads, avoid repeated logs and return at the agreed acceptance boundary. Report unfinished work explicitly.",
+          content: notes.join(" "),
         },
       ],
     };
@@ -171,9 +183,15 @@ export default function activity(pi: Extension) {
   pi.on("tool_execution_end", (event) => {
     updates.delete(operationId(event?.toolCallId));
     const operation = operationId(event?.toolCallId);
+    const flags = repeats.end(
+      operation,
+      !!event?.isError,
+      event?.result?.content,
+    );
+    correction ||= !!(flags.repeatedFailure || flags.repeatedWrite);
     emit({
       kind: "tool.ended",
-      ...repeats.end(operation, !!event?.isError, event?.result?.content),
+      ...flags,
       operation,
       tool: toolName(event?.toolName),
       outcome: event?.isError ? "failed" : "succeeded",

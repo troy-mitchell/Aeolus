@@ -170,7 +170,7 @@ export function delegationServer(tool: DelegationTool) {
             .min(1)
             .max(32000)
             .describe(
-              "Goal with a concrete action and target, owning subsystem, target files or symbols, design decision, constraints, scope limits and acceptance checks with expected outcomes, failures to catch, focused checks, evidence to return, stop point and deferred work",
+              "Goal with a concrete action and target, owning subsystem, target files or symbols, design decision, constraints, scope limits and acceptance checks with expected outcomes, failures to catch, focused checks, evidence to return, stop point and deferred work, reusable builds and safe cleanup boundaries",
             ),
           resume: z
             .boolean()

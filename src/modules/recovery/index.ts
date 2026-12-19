@@ -3,7 +3,10 @@ import type { Run, Store } from "../../core/db.ts";
 import { finish } from "../sessions/index.ts";
 import { excerpt } from "../../contracts/work.ts";
 import type { Interruption } from "../../contracts/supervision.ts";
-import { reviewContext, type AttemptActivity } from "../../contracts/activity.ts";
+import {
+  reviewContext,
+  type AttemptActivity,
+} from "../../contracts/activity.ts";
 export function alive(process?: { pid?: number; birth?: string }) {
   return (
     !!process?.pid && !!process.birth && identity(process.pid) === process.birth
@@ -164,8 +167,15 @@ export function collect(db: Store, child: Run) {
     parent.review = JSON.stringify({
       category: child.category,
       resumable: !!child.executorSession,
-      contextReview: reviewContext(child.activity?.timing?.requests ?? 0,
-        child.activity?.timing?.tokens?.peak) || undefined,
+      toolReview:
+        child.activity?.repeatedFailures || child.activity?.repeatedWrites
+          ? true
+          : undefined,
+      contextReview:
+        reviewContext(
+          child.activity?.timing?.requests ?? 0,
+          child.activity?.timing?.tokens?.peak,
+        ) || undefined,
       task: excerpt(child.text, 32000),
       report: child.result && excerpt(child.result.slice(-6000), 6000),
     });
@@ -211,6 +221,10 @@ export function collect(db: Store, child: Run) {
   parent.review = JSON.stringify({
     category: child.category,
     resumable: stop.eligible,
+    toolReview:
+      child.activity?.repeatedFailures || child.activity?.repeatedWrites
+        ? true
+        : undefined,
     task: excerpt(child.text, 32000),
     interruption: {
       cause: stop.cause,

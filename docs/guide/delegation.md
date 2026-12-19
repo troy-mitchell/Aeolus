@@ -155,6 +155,21 @@ these outcomes. It can request a revision for missing evidence. The
 executor still follows the project's own instructions. See
 [assignment responsibilities](../specs/06-execution-policy.md#assignment-responsibilities).
 
+## Review one outcome at a time
+
+The architect owns cross-module contracts, failure modes, sequencing and
+acceptance. Keep each implementation with its targeted regression tests.
+Give the executor a stopping point, deferred work and reusable build and
+test evidence. Select the configured high-risk scope for lifecycle or
+concurrency changes, even for small diffs. Check changed consumers. Repeat
+a full suite only at integration or when risk or a binding rule demands it.
+
+Pi adds a private corrective hint on the next tool turn after a repeated
+failure or large rewrite. It never starts another turn for this. The
+architect receives a boolean advisory on review, with no tool arguments.
+Check the first error and actual effects before revising the assignment.
+Narrow fault injection to the risk in question and restore changes first.
+
 ## Follow a handoff
 
 Restart the daemon after changing executor settings. In the console,

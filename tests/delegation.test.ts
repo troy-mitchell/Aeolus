@@ -168,6 +168,12 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
   );
   assert.match(rules, /Before calling delegate/);
   assert.match(rules, /Define.*expected behavior/);
+  for (const call of data) {
+    assert.match(call.system, /interfaces across outcomes.*stop point.*deferred/);
+    assert.match(call.system, /high-risk scope.*concurrency.*one line/);
+    assert.match(call.system, /Reuse successful gates.*revert each injection/);
+    assert.match(call.system, /toolReview.*narrow the next task/);
+  }
   for (const call of data.slice(1)) {
     assert.match(call.input, /assertions would catch/);
     assert.match(call.input, /Reuse valid checks/);

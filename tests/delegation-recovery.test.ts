@@ -373,11 +373,13 @@ test("a long job adds only advisory context metadata to its normal review", () =
         completed: 0,
         failed: 0,
         operations: 0,
+        repeatedFailures: requests === 127 ? 2 : undefined,
         timing: { requests, modelMs: 4567, toolMs: 0, betweenMs: 0 },
       },
     } as Run;
     collect(db, child);
     const review = JSON.parse(db.run(parent.id).review!);
+    assert.equal(review.toolReview, requests === 127 ? true : undefined);
     assert.equal(review.contextReview, requests === 128 ? true : undefined);
     assert.equal(review.resumable, true);
     assert(!JSON.stringify(review).includes("4567"));
