@@ -63,7 +63,12 @@ export class ExecutorRouting {
       profiles: this.profiles,
     });
   }
-  prepare(s: Subject, r: Run, attempt: string) {
+  prepare(
+    s: Subject,
+    r: Run,
+    attempt: string,
+    available?: (executor: string, account?: string) => boolean,
+  ) {
     const assignment = r.executorRoute!;
     if (assignment.revision !== this.revision)
       throw Error(
@@ -115,6 +120,7 @@ export class ExecutorRouting {
       choice = selection.choice;
       explanation = selection.explanation;
     }
+    if (available && !available(choice.executor, choice.account)) return;
     if (!verify(this.db, s, r)) return;
     const { executor, reason, budget, ...target } = choice;
     const options = this.cfg.executors[executor];

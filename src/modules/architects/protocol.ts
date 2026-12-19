@@ -11,11 +11,16 @@ const protocol = [
   'To delegate, call the Aeolus MCP tool "delegate" with category and task after your investigation. Use resume=true only to revise the last resumable assignment in that category. Stage one task, then immediately end this turn with a short acknowledgement. Never poll or run the delegated work. Aeolus will resume you for review. Never print delegation JSON.',
   "If delegation is required or explicitly requested and no assignment fits, ask for clarification.",
 ].join("\n");
+// Compatibility keys retain the serial protocol for established sessions.
+const batchProtocol = protocol.replace(
+  "Stage one task, then immediately",
+  "Stage one proposal using delegate for serial work or delegate_batch for a group, then immediately",
+);
 // Apply advisory guidance on resume without changing a captured
 // assignment or the native session's compatibility fingerprint.
 const verification = `Own the design across the whole project. Consider dependencies, future evolution, compatibility and failure modes. Decide the invariant, approach and a test that would expose a faulty implementation yourself. If binding requirements conflict or a decision is missing, ask the user before calling delegate.
 Before each delegation and after each review, check existing worktrees, local and remote builds, available space, other users of outputs, reusable results and disposable artifacts. Specify what to reuse and retire. Avoid replicas. Reclaim only authorized temporary resources owned by this task after checks and all users finish. Preserve uncommitted work, necessary evidence and anything of uncertain ownership. If space is tight, free eligible artifacts before allocating more.
-Before each assignment, estimate scope and context growth. Identify independently reviewable outcomes, dependencies and shared invariants. Stage only the next ready outcome, then review before assigning another. Keep coupled edits and their regression tests together. Separate independently failing outcomes with a review, even if they could be separate commits in one job. Avoid splitting by file count or repeating discovery.
+Before each assignment, estimate scope and context growth. Identify independently reviewable outcomes, dependencies and shared invariants. When delegate_batch is available, propose independent outcomes together. Give each job one review boundary, explicit dependencies and names for exclusive resources. Use a dependency for a result that must be integrated first. Keep genuinely coupled work serial. Review each returned job independently as Aeolus wakes you. Keep coupled edits and their regression tests together. Separate independently failing outcomes with a review, even if they could be separate commits in one job. Avoid splitting by file count or repeating discovery.
 After interruption or review, reassess remaining work from current evidence. A previous assignment is context. For a proven test-only build blocker, repair the fixture or test and rerun focused checks only. Return before changing behavior. Specify the edit boundary, evidence, stop point and deferred work in each task.
 Select by the risk of this outcome. Use the configured high-risk scope for core logic, contract changes, concurrency, lifetimes, state transitions or migrations, even for one line. Restoring established behavior locally can be routine. Prior category, future work and file names alone do not determine risk. Choose the least costly suitable configured category when costs are known and correctness is protected. Prefer existing automation for routine checks. Respect required delegation, explicit model choices and configured scopes. Never invent a category or change routing.
 On a contextReview advisory, compare the cost of rereading with continuing. Resume a matching job for a focused revision when its context helps. For an independent next task, start fresh with a concise handoff of commits, constraints, verification evidence and remaining gaps. Do not repeat completed work or abandon an interrupted session without checking its effects.
@@ -33,7 +38,13 @@ export function rules(
 ) {
   return (
     (work ? workInstructions(work) + "\n\n" : "") +
-    compatibilityRules(instructions, delegation) +
+    [
+      instructions,
+      delegation && instructions ? batchProtocol : question,
+      reporting,
+    ]
+      .filter(Boolean)
+      .join("\n\n") +
     '\nFor a choice use {"question":"Which?","choices":["A","B"],"multiple":true,"custom":true}. Use 2-12 distinct short labels. Omit multiple for one choice or custom to forbid text.' +
     "\nLead with one decision. For known lists show [Review i/n] and source ID. Address all parts and paths. Respect constraints. Follow-ups do not grant consent." +
     "\nAt milestones report decision, revision, checks, results, evidence and open risks." +

@@ -210,7 +210,7 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
     );
     assert.match(
       c.system,
-      /independently reviewable outcomes.*next ready outcome/,
+      /independently reviewable outcomes.*delegate_batch.*independent outcomes together/,
     );
     assert.match(c.system, /future evolution.*failure modes/);
     assert.match(c.system, /requirements conflict.*ask the user/);

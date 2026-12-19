@@ -8,6 +8,7 @@ ownership with [control](../../control/AGENTS.md) before releasing work.
 - Treat absent or ambiguous delivery as uncertain. Never infer success from process disappearance.
 - Keep evidence needed for diagnosis. Avoid duplicate writers and blind retries.
 - Check child collection and parent state together, including when delegation is disabled.
+- Keep one active batch review and queue each sibling return once. Preserve questions, ownership, graph edges and partial results through restarts.
 - Queue one review of a confirmed interruption. Keep uncertainty,
   cancellation, a user-approved stop and pre-launch failure distinct.
   Require matching session evidence before a remaining-work continuation.

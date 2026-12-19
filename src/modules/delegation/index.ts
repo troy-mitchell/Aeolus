@@ -1,3 +1,4 @@
+import { acceptBatch, reviewBatch } from "./batch.ts";
 import { repeated } from "./progress.ts";
 import { executors } from "../executors/index.ts";
 import type { Run, Store } from "../../core/db.ts";
@@ -139,7 +140,7 @@ function refreshUnstarted(
 
 export const collaboration = {
   resumeCategory(db: Store, parent: Run, cfg: Config) {
-    if (!parent.child || parent.reviewPlan === "take_over") return null;
+    if (parent.group || !parent.child || parent.reviewPlan === "take_over") return null;
     try {
       const child = db.run(parent.child);
       if (child.status === "failed" && !parent.review) return null;
@@ -150,6 +151,7 @@ export const collaboration = {
     }
   },
   prepare: preparePolicy,
+  reviewBatch,
   delegate(
     db: Store,
     parent: Run,
@@ -157,6 +159,7 @@ export const collaboration = {
     cfg: Config,
     routingRevision?: string,
   ) {
+    if (task.batch !== undefined) return acceptBatch(db,parent,task,cfg);
     let checkAfterMs;
     try {
       checkAfterMs = validateDelegation(task);

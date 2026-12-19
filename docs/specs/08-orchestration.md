@@ -26,6 +26,29 @@ Aeolus does not automatically replay an unconfirmed input. A reply to an
 outstanding question must match its current question ID. A stale answer
 cannot settle a newer question.
 
+## Batch handoff
+
+The architect can stage a single dependency graph through `delegate_batch`
+instead of a serial proposal. The outbox, drain and cancellation checks
+are shared. The daemon revalidates every job and commits the entire graph
+with [schema 11](../guide/maintenance.md#database-versions-and-downgrades)
+or launches nothing. Job names are local to the graph. References on disk
+are daemon-assigned run IDs.
+
+The parent keeps a list of unsettled jobs, a FIFO of returned reports and
+one review cursor. A sibling can return while a review, question or quota
+wait is active. Its result cannot overwrite that cursor. Every settled
+worker retains its own evidence. A lost worker keeps its reservation until
+reconciled. Cancelling the parent drains all jobs. Cancelling a child
+returns only that outcome for review.
+
+A review can admit new independent jobs or replace one deliverable.
+Replacement redirects the original dependency edges. A rejection skips
+only the transitive dependents. Require an explicit decision and evidence
+to open a dependency gate. A normal report can close a leaf. A staged
+acknowledgement cannot serve as the final synthesis. Only settlement of
+the parent releases a held follow-up.
+
 ## Serial handoff
 
 1. The architect calls [`delegate`](04-module-system.md#delegation-tool).

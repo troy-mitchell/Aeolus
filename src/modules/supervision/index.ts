@@ -728,9 +728,11 @@ function failureMessage(error: unknown) {
 
 function bound(parent: Run, child: Run) {
   return (
-    parent.status === "delegated" &&
+    (parent.group
+      ? parent.group.jobs.includes(child.id) && !!child.member
+      : parent.status === "delegated" && parent.child === child.id) &&
     !parent.cancel &&
-    parent.child === child.id &&
+    child.parent === parent.id &&
     parent.subject === child.subject
   );
 }

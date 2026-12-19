@@ -9,6 +9,8 @@ import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
 import { searchScope } from "../modules/supervision/search.ts";
+import { advanceGroup, settled } from "../modules/recovery/group.ts";
+import { blocked, obstruction, accountReady } from "./parallel.ts";
 import { Scratch } from "./scratch.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
@@ -109,6 +111,7 @@ function settlePacket(
     );
 }
 interface Collaboration {
+  reviewBatch?(db: Store, parent: Run, out: Outcome, cfg: Config): boolean;
   prepare(r: Run, cfg: Config): string | undefined;
   resumeCategory?(db: Store, parent: Run, cfg: Config): string | null;
   delegate(
@@ -123,6 +126,7 @@ export class Dispatcher {
   private catalog: Architects;
   quotas?: Quotas;
   routing?: ExecutorRouting;
+  limits?: import("../contracts/parallel.ts").Limits;
   handoffs?: Handoffs;
   private sessions: typeof Sessions;
   private recovery: typeof Recovery;
@@ -386,6 +390,33 @@ export class Dispatcher {
     }
     if (kind !== "runs") throw Error("unknown command");
     let r = this.db.run(key);
+    if (action === "cancel" && r.group) {
+      if (r.status === "uncertain")
+        throw Error("Verify the architect attempt first");
+      r.cancel = true;
+      settleQueue(this.db, r);
+      this.db.put("runs", r);
+      for (const job of r.group.jobs) {
+        const child = this.db.run(job);
+        if (
+          child.parent !== r.id ||
+          child.subject !== r.subject ||
+          !child.member
+        )
+          throw Error("Delegation changed");
+        if (settled(child)) continue;
+        child.cancel = true;
+        this.routing?.cancel(child.id);
+        if (child.status === "running" || child.status === "uncertain") {
+          this.supervisor.settle(child);
+          this.db.put("runs", child);
+          this.db.event("run.cancelling", child.id);
+        } else this.sessions.finish(this.db, child, "cancelled", "Cancelled");
+      }
+      if (r.status === "running") this.db.event("run.cancelling", r.id);
+      else advanceGroup(this.db, r);
+      return { subjectId: r.subject, runId: key };
+    }
     if (action === "cancel" && r.status === "delegated" && r.child) {
       r.cancel = true;
       settleQueue(this.db, r);
@@ -486,6 +517,23 @@ export class Dispatcher {
     return { subjectId: r.subject, runId: key };
   }
   end(r: Run, status: "failed" | "completed" | "cancelled", msg: string) {
+    if (r.group) {
+      if (r.cancel) return advanceGroup(this.db, r);
+      // Never orphan running siblings when an architect attempt fails.
+      r.questionId = id();
+      r.question =
+        "Architect review interrupted. Inspect prior effects before continuing. " +
+        msg;
+      return this.sessions.finish(
+        this.db,
+        r,
+        "waiting",
+        r.question,
+        undefined,
+        undefined,
+        "daemon",
+      );
+    }
     this.sessions.finish(this.db, r, status, msg);
     if (r.parent) this.recovery.collect(this.db, r);
   }
@@ -533,10 +581,13 @@ export class Dispatcher {
       }
     }
     this.handoffs?.prune(active);
-    const held = active
-      .filter((r) => r.status === "running" || r.status === "uncertain")
-      .map((r) => this.db.subject(r.subject).key);
-    for (const r of active) {
+    const writers = active.filter(
+      (r) => r.status === "running" || r.status === "uncertain",
+    );
+    const held = writers.map((r) => this.db.subject(r.subject).key);
+    for (const snapshot of active) {
+      const r =
+        snapshot.member || snapshot.group ? this.db.run(snapshot.id) : snapshot;
       if (r.status === "waiting_quota" && !r.parent) {
         if (
           !this.handoffs ||
@@ -558,7 +609,13 @@ export class Dispatcher {
         continue;
       if (r.parent) {
         const parent = this.db.run(r.parent);
-        if (
+        if (r.member) {
+          const reason = obstruction(this.db, parent, r, writers, this.limits);
+          if (reason) {
+            blocked(this.db, r, reason);
+            continue;
+          }
+        } else if (
           parent.status !== "delegated" ||
           parent.child !== r.id ||
           parent.cancel
@@ -566,21 +623,27 @@ export class Dispatcher {
           continue;
       }
       const s = this.db.subject(r.subject);
-      if (held.some((key) => overlaps(key, s.key))) continue;
+      if (held.some((key) => overlaps(key, s.key))) {
+        blocked(this.db, r, "workspace");
+        continue;
+      }
       const previous = r.attempt;
       try {
-        this.start(r, s);
+        this.start(r, s, writers);
         const planned = this.db.run(r.id);
         if (
           planned.status === "running" ||
           (planned.status === "queued" && planned.handoffPending)
-        )
+        ) {
           held.push(s.key);
+          writers.push(planned);
+        }
       } catch (e) {
         this.db.tx(() => {
           const stored = this.db.run(r.id);
           if (stored.attempt !== previous) {
             held.push(s.key);
+            writers.push(stored);
             const pending = this.db.db
               .prepare("SELECT body FROM attempts WHERE id=?")
               .get(stored.attempt!);
@@ -610,7 +673,7 @@ export class Dispatcher {
       }
     }
   }
-  start(r: Run, s: Subject) {
+  start(r: Run, s: Subject, writers: Run[] = []) {
     const launch = this.db.tx(() => {
       if (r.handoffPending && !this.handoffs)
         throw Error("Quota exhausted. Automatic handoff disabled.");
@@ -626,9 +689,30 @@ export class Dispatcher {
       if (r.executorRoute) {
         if (!this.collaboration || !this.routing)
           throw Error("Executor routing unavailable");
-        admission = this.routing.prepare(s, r, attempt);
+        admission = this.routing.prepare(
+          s,
+          r,
+          attempt,
+          r.member
+            ? (executor, account) => {
+                if (
+                  accountReady(
+                    this.db.run(r.parent!),
+                    writers,
+                    executor,
+                    account,
+                    this.limits,
+                  )
+                )
+                  return true;
+                blocked(this.db, r, "account");
+                return false;
+              }
+            : undefined,
+        );
         if (!admission) return;
       }
+      if (r.member) r.member.blocked = undefined;
       return this.plan(r, s, attempt, admission);
     });
     if (!launch) return;
@@ -789,6 +873,10 @@ export class Dispatcher {
       tool: !r.parent
         ? {
             waitAttempt: a.id,
+            batch:
+              instructions && !r.discussion && r.reviewPlan !== "take_over"
+                ? { review: r.group?.reviewing }
+                : undefined,
             file: base({ ...r, attempt: a.id }) + ".delegate",
             evidence,
             allowFreshReview:
@@ -903,6 +991,7 @@ export class Dispatcher {
     if (current.cancel) r.cancel = true;
     if (current.notify) r.notify = true;
     r.queuedTurns = current.queuedTurns;
+    r.group = current.group;
     r.direction = current.direction;
     r.interrupt = current.interrupt;
     const path = base(r),
@@ -1290,7 +1379,7 @@ export class Dispatcher {
       }
       // An already published result wins over a late cancellation request.
       // Cancellation still suppresses every subsequent handoff.
-      if (r.cancel && (out.error || out.question || out.delegate))
+      if (r.cancel && (r.group || out.error || out.question || out.delegate))
         return this.end(
           r,
           "cancelled",
@@ -1340,6 +1429,15 @@ export class Dispatcher {
           undefined,
           "daemon",
         );
+      }
+      if (r.group && !out.question) {
+        if (!this.collaboration?.reviewBatch)
+          return this.end(
+            r,
+            "failed",
+            "Delegation disabled while jobs remain.",
+          );
+        if (this.collaboration.reviewBatch(this.db, r, out, this.cfg)) return;
       }
       if (!r.parent && out.delegate) {
         if (!this.collaboration)

@@ -94,6 +94,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask
+ if (input.startsWith("fixture-graph ")) requestTask=JSON.parse(input.slice(14))
+ if(input.includes("Review only job ") && input.includes("fixture-approved")){
+   const spec=JSON.parse(JSON.parse(process.argv[process.argv.indexOf("--mcp-config")+1]).mcpServers.aeolus.args.at(-1));
+   if(spec.batch?.review)requestTask={review:{job:spec.batch.review,decision:"accept",evidence:"Fixture reviewed"},jobs:[]}
+ }
  if(input==="retry-missing-session")requestTask={category:"code",task:"revise earlier task",resume:true}
  if(input.includes("The requested executor session is unavailable"))requestTask={category:"code",task:"finish remaining change"}
  if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement work"}

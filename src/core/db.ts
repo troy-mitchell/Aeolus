@@ -406,7 +406,8 @@ export class Store {
   }
   // Old writers can strand siblings or release a dependent job early.
   protectBatch() {
-    if (!this.db.isTransaction) throw Error("Batch must be recorded atomically");
+    if (!this.db.isTransaction)
+      throw Error("Batch must be recorded atomically");
     if (this.checkVersion() < 11) this.db.exec("PRAGMA user_version=11");
   }
   // Older writers cannot retire a pending decision or enforce a takeover.
@@ -749,7 +750,17 @@ export class Store {
           ...fields
         }) => {
           // Coordination handles and continuation proofs stay in the store.
-          const child = fields.child ? childRuns.get(fields.child) : undefined;
+          // Generic Ctrl+X is safe only when there is one possible target.
+          const candidates = fields.group?.jobs
+            .map((id) => childRuns.get(id))
+            .filter((j) => j?.status === "running");
+          const child = candidates
+            ? candidates.length === 1
+              ? candidates[0]
+              : undefined
+            : fields.child
+              ? childRuns.get(fields.child)
+              : undefined;
           const run = {
             ...fields,
             directing: direction
@@ -757,6 +768,8 @@ export class Store {
                 ? "question"
                 : "deciding"
               : undefined,
+            canDirectJob:
+              fields.member && canDirect?.(fields) ? true : undefined,
             directionTarget:
               fields.status === "delegated" &&
               !fields.cancel &&

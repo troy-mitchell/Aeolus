@@ -1,3 +1,4 @@
+import { receive } from "./group.ts";
 import { identity, id } from "../../core/config.ts";
 import type { Run, Store } from "../../core/db.ts";
 import { finish } from "../sessions/index.ts";
@@ -157,6 +158,7 @@ export function interruption(
 
 export function collect(db: Store, child: Run) {
   const parent = db.run(child.parent!);
+  if (parent.group) return receive(db,parent,child);
   if (parent.status !== "delegated" || parent.child !== child.id) return;
   if (child.status === "uncertain") return;
   if (parent.cancel || child.cancel || child.status === "cancelled")

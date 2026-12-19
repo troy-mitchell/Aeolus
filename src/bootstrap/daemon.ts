@@ -118,10 +118,12 @@ export function daemonServices(cfg: Config): Service[] {
             await import("../modules/executor-routing/index.ts");
           const { loadPolicy } =
             await import("../modules/delegation/policy.ts");
+          const {policy, routing} = loadPolicy(cfg);
+          dispatcher.limits = policy.concurrency;
           return (dispatcher.routing = new ExecutorRouting(
             storage,
             cfg,
-            loadPolicy(cfg).routing,
+            routing,
           ));
         },
         { optional: true, stop: (routing) => routing.stop() },

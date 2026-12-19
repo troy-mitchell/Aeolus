@@ -170,6 +170,32 @@ architect receives a boolean advisory on review, with no tool arguments.
 Check the first error and actual effects before revising the assignment.
 Narrow fault injection to the risk in question and restore changes first.
 
+## Delegate independent work
+
+The architect may use `delegate_batch` to propose up to 12 jobs at once.
+Each has a short name, category and self-contained task. Use `after` for
+prerequisites in the same proposal. For example, two independent consumer
+changes can both depend on a reviewed interface. List the same logical
+resource name under `resources` for every job needing exclusive access to
+a physical device or shared build directory. These names are coordination
+claims. They cannot detect unreported access by arbitrary shell commands.
+
+Optional settings in `delegation.yaml` limit simultaneous executors.
+Each value defaults to three and accepts an integer from 1 to 32.
+
+```yaml
+concurrency:
+  global: 6
+  project: 3
+  account: 2
+```
+
+Budget, account health, exclusive resources and workspace checks can
+reduce this further. Without an account mapping, the executor alias is
+the capacity key. A lower ceiling on restart does not kill workers.
+Serial work remains available. The [orchestration contract](../specs/08-orchestration.md#batch-handoff)
+describes review, revisions and cancellation.
+
 ## Follow a handoff
 
 Restart the daemon after changing executor settings. In the console,

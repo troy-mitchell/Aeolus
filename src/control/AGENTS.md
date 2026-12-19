@@ -5,6 +5,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 
 - Resolve the work profile for each native launch. Keep scoped resources out of durable records and release per-attempt files after exit.
 - Serialize writers in overlapping workspaces. Allow unrelated workspaces to progress.
+- Admit batch members only after reviewed dependencies and capacity checks. Keep uncertain attempts charged and scoped cancellations bound to the original child.
 - Keep executor selection and quota waits outside the writer claim. Commit the selection, reservation and attempt together before launch.
 - Check run ownership even on executor attempts without an architect generation. Never signal or consume someone else's attempt.
 - Keep approved interruption separate from cancellation. Drain the process group before releasing the writer claim. Fingerprint a reviewed checkout at the worker receipt and verify it again before continuation.

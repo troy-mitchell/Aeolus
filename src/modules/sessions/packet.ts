@@ -275,12 +275,28 @@ export function prepare(
   const instructions = r.review && stopped(r.review) ? interrupted : review;
   // A parked session can receive a report without the original child row.
   const plan = r.reviewPlan;
+  const siblings = r.group;
+  const batch = siblings?.reviewing
+    ? "Review only job " +
+      siblings.reviewing +
+      ". Other jobs can still be running. Do not touch their outputs or wait for them. Use delegate_batch with review {job,decision,evidence}. Accept only after verifying the outcome. Reject to skip dependent work, or revise with one focused replacement. Use jobs: [] to return control, or add newly independent jobs. For the last leaf, a final report can finish the request. Jobs still owned by this run: " +
+      JSON.stringify(
+        siblings.jobs.map((id) => {
+          const j = db.run(id);
+          return [id, j.member?.name, j.status, j.member?.after];
+        }),
+      ) +
+      ". Previously skipped or rejected: " +
+      (siblings.incomplete ?? 0) +
+      ".\n"
+    : "";
   const direction =
-    plan === "reassign"
+    batch +
+    (plan === "reassign"
       ? "The user redirected this job. Check the latest user correction and partial work first. Delegate only the remaining revised scope using the approved assignment policy. Do not repeat completed work.\n"
       : plan === "take_over"
         ? "The user redirected this job. Review the latest correction and partial work yourself. Do not delegate it again without a new user decision. Respect assignment policy and ask if necessary.\n"
-        : "";
+        : "");
   const report = r.review ? instructions + direction + r.review : "";
   const direct =
     report && current
