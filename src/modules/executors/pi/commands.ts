@@ -19,15 +19,53 @@ function unsafe(path: string, cwd?: string) {
   }
 }
 
+// Only a simple cat to a file with a quoted delimiter is literal data.
+// Keep checking shell input, pipelines, expansions and ambiguous headers.
+function literalFileEnd(source: string, start: number, newline: number) {
+  const header = source.slice(start, newline).trim();
+  const match =
+    /^(?:\/(?:usr\/)?bin\/)?cat([^<]*)<<(-?)[ \t]*(['"])([\w.-]+)\3(.*)$/.exec(
+      header,
+    );
+  if (!match) return newline;
+  const [, before, tabs, , delimiter, after] = match;
+  if (before.trim() && after.trim()) return newline;
+  const file = (before + after).trim();
+  if (!/^>>?[ \t]*(?:[\w$./~{}+-]+|"[\w$./~{} +:-]+"|'[^']+')$/.test(file))
+    return newline;
+  // Multiple documents on a line are consumed in redirection order.
+  const line = source.lastIndexOf("\n", newline - 1) + 1;
+  if (source.slice(line, start).includes("<<")) return newline;
+  for (let i = newline + 1; i < source.length;) {
+    const next = source.indexOf("\n", i);
+    const end = next < 0 ? source.length : next;
+    const text = source.slice(i, end);
+    if ((tabs ? text.replace(/^\t+/, "") : text) === delimiter) return end;
+    i = end + 1;
+  }
+  return newline;
+}
+
 // Split one layer at a time. A quoted remote script becomes shell input
 // only at the SSH boundary. A regex alternation is not a pipeline.
 function* stages(source: string, detached: () => void, masked: () => void) {
   let words: string[] = [],
     word = "",
     quote = "";
-  let chain = false;
+  let chain = false,
+    start = 0;
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
+    // A bitwise operator belongs to its arithmetic expansion only. An
+    // example elsewhere in the command cannot excuse a trailing '&'.
+    if (!quote && c === "$" && source.startsWith("$((", i)) {
+      const end = source.indexOf("))", i + 3);
+      if (end >= 0 && !/[\n;'"`]|\$\(/.test(source.slice(i + 3, end))) {
+        word += source.slice(i, end + 2);
+        i = end + 1;
+        continue;
+      }
+    }
     if (c === "\\" && quote !== "'" && i + 1 < source.length) {
       const next = source[++i];
       if (quote === '"' && !/["\\$]/.test(next)) word += "\\";
@@ -37,6 +75,8 @@ function* stages(source: string, detached: () => void, masked: () => void) {
       else word += c;
     } else if (c === "'" || c === '"') quote = c;
     else if (/[\s|;&]/.test(c)) {
+      if (c === "\n") i = literalFileEnd(source, start, i);
+      if (/[|;&\n]/.test(c)) start = i + 1;
       if (c === "&" && source[i + 1] === "&") chain = true;
       if ((c === ";" || c === "\n") && chain) {
         if (/^\s*(?:echo|printf|touch)\b/.test(source.slice(i + 1))) masked();
@@ -46,8 +86,7 @@ function* stages(source: string, detached: () => void, masked: () => void) {
         c === "&" &&
         !/[&<>|]/.test(source[i - 1] ?? "") &&
         !/[&>]/.test(source[i + 1] ?? "") &&
-        !/^\s*(?:wait\b|[\w]+\s*=\$!)/.test(source.slice(i + 1)) &&
-        !source.includes("$((")
+        !/^\s*(?:wait\b|[\w]+\s*=\$!)/.test(source.slice(i + 1))
       )
         detached();
       if (word) words.push(word);

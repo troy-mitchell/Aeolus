@@ -415,6 +415,13 @@ virtual device trees. For example, narrow a recursive search of `..` to
 `../include` or another explicit source directory. This heuristic cannot
 expand arbitrary shell scripts, variables or remote aliases.
 
+When writing a source file from Bash, use a simple file redirection and a
+quoted here-document delimiter, such as `cat > probe.c <<'SOURCE'`. Pi
+treats the body as literal file content. A C address expression such as
+`&value` cannot start a background job there. Checks resume after the exact
+closing delimiter. Shell scripts passed to an interpreter, pipelines and
+unquoted here-documents can execute commands and remain subject to checks.
+
 Check a launcher's version before selecting a test runner. Some West
 extensions accept unknown flags. In particular, `west twister --version`
 can start the entire test matrix. Pi rejects this probe, including the

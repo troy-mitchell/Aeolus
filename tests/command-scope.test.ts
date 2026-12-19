@@ -140,6 +140,49 @@ test("do not detach verification jobs or wait on unowned file markers", () => {
   }
 });
 
+test("literal file input keeps C addresses and command examples out of preflight", () => {
+  const body =
+    "inspect(&source, &target);\n// Don't execute these examples:\nfind /\nmake && run; echo done\nwest twister --version";
+  for (const command of [
+    "cd work; S=$TMPDIR; cat > $S/probe.c <<'END'\n" +
+      body +
+      "\nEND\ncc probe.c",
+    'cat <<-"DATA" >> "$dir/input file"\n' + body + "\n\tDATA",
+    "ssh build 'cat <<\"TEXT\" >note\nexample & other\nTEXT\nwc -l note'",
+  ]) {
+    const input = { command, timeout: undefined as number | undefined };
+    assert.equal(guardCommand({ toolName: "bash", input }), undefined, command);
+    assert.equal(input.timeout, 900);
+    assert.equal(input.command, command);
+  }
+});
+
+test("a literal document does not hide executable shell input", () => {
+  const file = "cat > source <<'END'\n// don't swallow the next command\nEND\n";
+  for (const command of [
+    file + "setsid nohup ./job >log 2>&1 & echo launched",
+    "cat > note <<'END'\nexample $((x & 1))\nEND\nmake & echo launched",
+    "printf '%s' $((x & 1)); make & echo launched",
+    file + "find /",
+    file + "west twister --version",
+    "make & " + file,
+    "bash <<'END'\nmake &\nEND",
+    "ssh build <<'END'\nfind /\nEND",
+    "cat <<'END' | sh\nmake &\nEND",
+    "sh <<'RUN'; cat > log <<'END'\nmake &\nRUN\nexample\nEND",
+    "cat > file <<END\n$(make &)\nEND",
+    "cat > file <<'END'\nmake &\nEND extra",
+    "cat > file <<'END'; make &\nexample\nEND",
+  ])
+    assert(
+      guardCommand({ toolName: "bash", input: { command } })?.block,
+      command,
+    );
+  assert(commandPolicy(file + "rg example ./src").search);
+  assert(commandPolicy(file + "make test").build);
+  assert(!commandPolicy(file + "printf '%s' $((x & 1))").unmanaged);
+});
+
 test("a version probe cannot start an unbounded Twister run through west", () => {
   for (const command of [
     "west twister --version",

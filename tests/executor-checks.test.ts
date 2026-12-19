@@ -323,6 +323,25 @@ test("native SSH checks distinguish failed setup, confirmed status and lost tran
       assert.match(reply.content[0].text, /Remote completion unknown/, command);
     }
     assert.equal(calls, 11);
+    mode = "run";
+    const source =
+      "cat > sample.c <<'CODE'\n// don't detach\ncopy(&src, &dst);\nCODE\n";
+    const refused = await check({
+      host: "build",
+      command: source + "make & echo launched",
+    });
+    assert(refused.isError);
+    assert.match(refused.content[0].text, /detached/);
+    assert.equal(calls, 11);
+    const inspected = await check({
+      host: "build",
+      command: source + "grep -F 'copy(' sample.c",
+    });
+    assert.match(
+      inspected.content[0].text,
+      /succeeded exit 0.*\ncopy\(&src, &dst\);/,
+    );
+    assert.equal(calls, 12);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
