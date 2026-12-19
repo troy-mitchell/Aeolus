@@ -1,3 +1,4 @@
+import { limits } from "./proposal.ts";
 import { parse } from "yaml";
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,6 +43,7 @@ function parsePolicy(text: string, cfg: Config) {
       "routes",
       "defaultRoute",
       "supervision",
+      "concurrency",
     ],
     "delegation.yaml",
   );
@@ -49,6 +51,7 @@ function parsePolicy(text: string, cfg: Config) {
     assignments = {},
     requireDelegation = false,
     supervision,
+    concurrency,
     ...options
   } = doc;
   const routing = configuration(options, cfg.dir, cfg.executors);
@@ -101,6 +104,7 @@ function parsePolicy(text: string, cfg: Config) {
     routing,
     policy: {
       required: requireDelegation,
+      ...(concurrency === undefined ? {} : { concurrency: limits(concurrency) }),
       // Stored only when configured. Older records use the defaults.
       ...(supervision === undefined
         ? {}

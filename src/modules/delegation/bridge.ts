@@ -1,3 +1,4 @@
+import { proposal } from "./proposal.ts";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import type { DelegationTool, Outcome } from "../../contracts/architect.ts";
@@ -35,6 +36,14 @@ export function resumeAllowed(tool: DelegationTool, category: string) {
 // allows the worker to include this request in its final atomic receipt.
 export function staged(tool: DelegationTool): NonNullable<Outcome["delegate"]> {
   const value = JSON.parse(readFileSync(tool.file, "utf8"));
+  if (value?.batch !== undefined) {
+    if (!tool.batch || Object.keys(value).length !== 1)
+      throw Error("Invalid batch receipt");
+    const batch = proposal(value.batch, tool.categories, tool.batch.review);
+    if (!batch.jobs.every((j) => taskDescription(j.task)))
+      throw Error("Invalid task description");
+    return { category: "", task: "", batch, jobId: tool.jobId };
+  }
   validateDelegation(value);
   const { category, task, resume, checkAfter } = value;
   if (

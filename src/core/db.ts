@@ -165,6 +165,8 @@ export type Run = {
   };
   parent?: string;
   child?: string;
+  group?: import("../contracts/parallel.ts").Group;
+  member?: import("../contracts/parallel.ts").Member;
   review?: string;
   reviewPlan?: "reassign" | "take_over";
   reviewStartedAt?: number;
@@ -186,6 +188,7 @@ export type Run = {
     targets: Record<string, string | RoutedAssignment>;
     required: boolean;
     supervision?: SupervisionPolicy;
+    concurrency?: import("../contracts/parallel.ts").Limits;
   };
   // First check proposed at delegation, counted from the child's start.
   checkAfterMs?: number;
@@ -398,8 +401,13 @@ export class Store {
     const version = Number(
       this.db.prepare("PRAGMA user_version").get()?.user_version,
     );
-    if (version > 10) throw Error("Database created by a newer version");
+    if (version > 11) throw Error("Database created by a newer version");
     return version;
+  }
+  // Old writers can strand siblings or release a dependent job early.
+  protectBatch() {
+    if (!this.db.isTransaction) throw Error("Batch must be recorded atomically");
+    if (this.checkVersion() < 11) this.db.exec("PRAGMA user_version=11");
   }
   // Older writers cannot retire a pending decision or enforce a takeover.
   protectDirection() {

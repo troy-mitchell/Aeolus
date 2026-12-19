@@ -38,6 +38,26 @@ test("validate aliases, schemas and fixed + generated instructions", () => {
   );
   assert(!x.instructions.includes(process.execPath));
 });
+test("batch limits are bounded, optional and separate from routing", () => {
+  const cfg = { dir: "", architect: { adapter: "claude" }, executors };
+  assert.equal(compile(yaml, cfg).concurrency, undefined);
+  const limited = compile(yaml + "concurrency: {global: 8, account: 2}", cfg);
+  assert.deepEqual(limited.concurrency, { global: 8, account: 2, project: 3 });
+  assert.equal(limited.instructions, compile(yaml, cfg).instructions);
+  for (const value of [
+    "false",
+    "0",
+    "{global: 0}",
+    "{other: 3}",
+    "{account: 1.25}",
+    "{project: 33}",
+  ]) {
+    assert.throws(
+      () => compile(yaml + "concurrency: " + value, cfg),
+      /concurrency/,
+    );
+  }
+});
 test("the supervision section is optional, strict and captured with the policy", () => {
   const config = {
     dir: "",
@@ -169,7 +189,10 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
   assert.match(rules, /Before calling delegate/);
   assert.match(rules, /Define.*expected behavior/);
   for (const call of data) {
-    assert.match(call.system, /interfaces across outcomes.*stop point.*deferred/);
+    assert.match(
+      call.system,
+      /interfaces across outcomes.*stop point.*deferred/,
+    );
     assert.match(call.system, /high-risk scope.*concurrency.*one line/);
     assert.match(call.system, /Reuse successful gates.*revert each injection/);
     assert.match(call.system, /toolReview.*narrow the next task/);

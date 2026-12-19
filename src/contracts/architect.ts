@@ -10,6 +10,7 @@ import type { Launch } from "./executor.ts";
 
 export const summaryLimit = 320;
 export type DelegationTool = {
+  batch?: { review?: string };
   waitAttempt?: string;
   evidence?: { subject: string; attempt: string };
   file: string;
@@ -60,6 +61,8 @@ export type Outcome = {
   question?: string;
   form?: Form;
   delegate?: {
+    // An empty serial category and task make a batch invalid to old daemons.
+    batch?: import("./parallel.ts").Batch;
     category: string;
     task: string;
     resume?: boolean;

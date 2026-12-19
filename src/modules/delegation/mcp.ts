@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resumeAllowed, taskDescription } from "./bridge.ts";
 import { z } from "zod";
+import { proposal, schema } from "./proposal.ts";
 import { sampleHistory } from "../sessions/metrics.ts";
 import { evidence, searchWork, workViews } from "../sessions/reader.ts";
 import type { DelegationTool } from "../../contracts/architect.ts";
@@ -156,6 +157,65 @@ export function delegationServer(tool: DelegationTool) {
       content: [{ type: "text" as const, text: "No task staged. " + reason }],
     };
   }
+  function reserve(value: unknown) {
+    try {
+      writeFileSync(tool.file, JSON.stringify(value), {
+        flag: "wx",
+        mode: 0o600,
+        flush: true,
+      });
+    } catch {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text" as const,
+            text: "Cannot stage a second task or write the request. End this turn.",
+          },
+        ],
+      };
+    }
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text: JSON.stringify({
+            jobId: tool.jobId,
+            status: "staged",
+            next: "End this turn now. Report only that the proposal awaits daemon validation. The job ID is reserved. Execution is unconfirmed. Do not poll or execute this task yourself.",
+          }),
+        },
+      ],
+    };
+  }
+  if (tool.categories.length && tool.batch) {
+    const review = tool.batch.review;
+    server.registerTool(
+      "delegate_batch",
+      {
+        description:
+          "Stage one graph of up to 12 bounded assignments. Separate independent outcomes. Use after for prerequisites and resources for shared devices or outputs. Only the daemon can start work. End this turn immediately after staging." +
+          (review
+            ? " Include review for job " +
+              review +
+              " with evidence. Accept only after inspection and integration. Use jobs: [] for a decision alone or revise with exactly one focused replacement."
+            : " Omit review."),
+        inputSchema: schema(tool.categories),
+      },
+      async (value) => {
+        try {
+          const batch = proposal(value, tool.categories, review);
+          if (!batch.jobs.every((j) => taskDescription(j.task)))
+            return decline("Specify the action and target of each job.");
+          return reserve({ batch });
+        } catch {
+          return decline(
+            "Check the current review, category, duration and graph. Use unique names, distinct tasks and acyclic dependencies.",
+          );
+        }
+      },
+    );
+  }
   if (tool.categories.length)
     server.registerTool(
       "delegate",
@@ -208,35 +268,7 @@ export function delegationServer(tool: DelegationTool) {
           return decline(
             "Describe the action and target, acceptance checks and stop point. If requirements conflict, ask the user instead.",
           );
-        try {
-          writeFileSync(tool.file, JSON.stringify(task), {
-            flag: "wx",
-            mode: 0o600,
-            flush: true,
-          });
-        } catch {
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: "Cannot stage a second task or write the request. End this turn.",
-              },
-            ],
-          };
-        }
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                jobId: tool.jobId,
-                status: "staged",
-                next: "End this turn now. Report only that the proposal awaits daemon validation. The job ID is reserved. Execution is unconfirmed. Do not poll or execute this task yourself.",
-              }),
-            },
-          ],
-        };
+        return reserve(task);
       },
     );
   return server;
