@@ -299,10 +299,14 @@ For long commands Pi can use `aeolus_check`. It calls native Bash under
 the existing tool permissions with a timeout in seconds (default 900,
 maximum 7,200). Use a foreground command with an accurate exit status.
 For SSH pass an SSH host alias in `host` and the remote foreground
-command separately. Remote checks use Bash with errexit and pipefail,
-GNU timeout and a unique supervisor tag. The transfer must return a
-matching completion receipt and native exit code. A submission receipt
-does not prove startup. `cancel` takes one pending numeric check ID.
+command separately. For example, use `host: "build"` and `command: "make test"`.
+The tool rejects a direct `ssh build ...` wrapper for that same alias before
+opening a connection. A different destination or an explicit routing option
+such as `-p` or `-J` can select another hop. Remote checks use Bash with
+errexit and pipefail, GNU timeout and a unique supervisor tag. Limit output
+at the source when possible. Closing a pipeline early can fail its producer.
+The transfer must return a matching completion receipt and native exit
+code. A submission receipt does not prove startup. `cancel` takes one pending numeric check ID.
 After a disconnect, pass the original `host` and the remote token as
 `inspect` to check for a surviving supervisor with pgrep. A missing
 supervisor cannot prove success or that all descendants have stopped.

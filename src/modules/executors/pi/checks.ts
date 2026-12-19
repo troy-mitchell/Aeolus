@@ -7,7 +7,7 @@ import {
   type EvidenceHost,
 } from "./evidence.ts";
 import type { LogHost } from "./logs.ts";
-import { guardCommand } from "./commands.ts";
+import { guardCommand, repeatsSshHost } from "./commands.ts";
 import { quote, remoteJob, remoteInspect, remoteReceipt } from "./remote.ts";
 import { performance } from "node:perf_hooks";
 
@@ -128,7 +128,7 @@ export function checks(
     name: "aeolus_check",
     label: "Run verification",
     description:
-      "Run one foreground build, test or external wait command through native Bash. Return on completion. For SSH pass host and the foreground shell command separately (remote Bash and GNU timeout required). Set background only for independent work. Use cancel with a pending numeric ID, or inspect with the same host and remote token after a disconnect. Completion arrives automatically. Call without a command to wait for outstanding checks once. Never detach, poll or use this for edits. Include evidence with level, configuration and environment (no secrets). Set compareOnly with the same command and evidence to inspect prior results without execution.",
+      "Run one foreground build, test or external wait command through native Bash. Return on completion. For SSH set host once and pass only the remote foreground command, without its ssh wrapper. Remote Bash uses -e -o pipefail and GNU timeout. Limit output without hiding upstream failures. Set background only for independent work. Use cancel with a pending numeric ID, or inspect with the same host and remote token after a disconnect. Completion arrives automatically. Call without a command to wait for outstanding checks once. Never detach, poll or use this for edits. Include evidence with level, configuration and environment (no secrets). Set compareOnly with the same command and evidence to inspect prior results without execution.",
     reachesTools: () => "all",
     parameters: {
       type: "object",
@@ -203,6 +203,11 @@ export function checks(
       const timeout = input.timeout ?? 900;
       if (!Number.isInteger(timeout) || timeout < 1 || timeout > 7200)
         throw Error("Invalid check timeout");
+      if (input.host && repeatsSshHost(input.host, input.command))
+        return response(
+          "host already opens SSH to this destination. Omit the ssh wrapper and pass only the remote foreground command. No command was launched.",
+          true,
+        );
       const args = {
         command: input.host
           ? "ssh host " + quote(input.command)

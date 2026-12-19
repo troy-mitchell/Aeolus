@@ -205,6 +205,29 @@ test("cancelling one submitted check delivers its outcome once and leaves siblin
   assert.match(rest.content[0].text, /Check 2 command succeeded/);
   assert.equal(await f.fire("agent_before_settle"), undefined);
 });
+test("a managed check rejects a redundant SSH hop before submitting work", async () => {
+  const f = fixture();
+  for (const command of [
+    "ssh build 'make test'",
+    "ssh -o BatchMode=yes -o ConnectTimeout=15 build 'make test'",
+    "  /usr/bin/ssh -T -oBatchMode=yes -- 'build' 'make test'",
+  ]) {
+    for (const background of [false, true]) {
+      const result = await f.execute({ host: "build", command, background });
+      assert(result.isError);
+      assert.match(result.content[0].text, /host already opens SSH/);
+      assert.match(result.content[0].text, /No command was launched/);
+      assert.doesNotMatch(result.content[0].text, /make test|Remote token/);
+    }
+  }
+  assert.equal(f.calls.length, 0);
+  assert.equal(await f.fire("agent_before_settle"), undefined);
+  const ok = await f.execute({ command: "example", background: true });
+  assert.match(ok.content[0].text, /^Check 1 submitted/);
+  f.calls[0].finish(0);
+  assert.match((await f.execute({})).content[0].text, /succeeded exit 0/);
+});
+
 test("native SSH checks distinguish failed setup, confirmed status and lost transport", async () => {
   const { spawnSync } = await import("node:child_process");
   const { mkdtempSync, rmSync } = await import("node:fs");
@@ -286,6 +309,20 @@ test("native SSH checks distinguish failed setup, confirmed status and lost tran
     const state = await check({ host: "build", inspect });
     assert.match(state.content[0].text, /still active/);
     assert.equal(calls, 5);
+    // Fake transport is essential here. Never invoke a real nested client.
+    mode = "disconnect";
+    for (const command of [
+      "ssh other true",
+      "ssh user@build true",
+      "ssh -J jump build true",
+      "ssh -p 2222 build true",
+      "ssh -oHostName=other build true",
+      "printf '%s' 'ssh build true'",
+    ]) {
+      const reply = await check({ host: "build", command });
+      assert.match(reply.content[0].text, /Remote completion unknown/, command);
+    }
+    assert.equal(calls, 11);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

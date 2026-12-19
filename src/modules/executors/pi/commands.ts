@@ -62,6 +62,37 @@ function* stages(source: string, detached: () => void, masked: () => void) {
   if (words.length) yield words;
 }
 
+function sshDestination(words: string[], executable: number) {
+  let j = executable + 1;
+  while (words[j]?.startsWith("-")) {
+    const opt = words[j++];
+    if (/^-[BbcDEeFIiJLlmOopQRSWw]$/.test(opt)) j++;
+    if (opt === "--") break;
+  }
+  return j;
+}
+
+// Only catch a direct wrapper for the very same destination. An explicit
+// port, jump host, SSH config or other routing option can change the target.
+export function repeatsSshHost(host: string, command: string) {
+  const words = stages(
+    command,
+    () => {},
+    () => {},
+  ).next().value;
+  if (!words || !/^(?:\/(?:usr\/)?bin\/)?ssh$/.test(words[0])) return false;
+  const destination = sshDestination(words, 0);
+  if (words[destination] !== host) return false;
+  for (let i = 1; i < destination; i++) {
+    const arg = words[i];
+    if (arg === "--" || /^-[nqTv]+$/.test(arg)) continue;
+    if (!arg.startsWith("-o")) return false;
+    const setting = arg === "-o" ? words[++i] : arg.slice(2);
+    if (!/^(?:BatchMode|ConnectTimeout)(?:=|\s)/i.test(setting)) return false;
+  }
+  return true;
+}
+
 // West consumes global options before an extension. Twister can ignore
 // unknown trailing flags and run its default matrix on a version probe.
 function twisterProbe(words: string[], index: number) {
@@ -151,12 +182,7 @@ export function commandPolicy(command: string, cwd?: string) {
         if (cmd === "ssh") {
           remote = true;
           // SSH concatenates the arguments following its destination.
-          let j = i + 1;
-          while (words[j]?.startsWith("-")) {
-            const opt = words[j++];
-            if (/^-[BbcDEeFIiJLlmOopQRSWw]$/.test(opt)) j++;
-            if (opt === "--") break;
-          }
+          const j = sshDestination(words, i);
           inspect(words.slice(j + 1).join(" "), undefined, true, depth + 1);
           break;
         }
