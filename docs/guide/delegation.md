@@ -364,8 +364,13 @@ review. Cancelling the parent ends the task without a review. An explicit
 When a job fails, the architect receives the assignment, known operations,
 partial report and any gaps once the writer has stopped. It checks the
 workspace before deciding what remains. If the process might still be
-writing, verify it has stopped before releasing the workspace. Three
-consecutive unsuccessful jobs require your decision.
+writing, verify it has stopped before releasing the workspace.
+
+In serial delegation, three consecutive jobs that stop without a report
+require your decision. A completed job resets the failure count. There
+is no cap on successful assignments. In a batch, the architect
+reviews each returned job separately. Cancelling one job leaves its
+siblings active. See [recovery](../specs/15-execution-supervision.md#recovery).
 
 For an eligible Pi job the architect can request only the remaining
 steps in the original session. Aeolus checks the previous attempt,

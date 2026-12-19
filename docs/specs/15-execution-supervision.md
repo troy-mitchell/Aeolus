@@ -411,6 +411,12 @@ interrupted client omits the end.
 
 ## Recovery
 
+The table describes serial delegation. A completed child resets the
+consecutive failure count. For a [batch](08-orchestration.md#batch-handoff),
+each settled job queues its own review, including a failed or individually
+cancelled job. A failure in one job does not count against its siblings.
+Cancelling the parent drains the whole batch.
+
 | Child outcome | Parent disposition |
 | --- | --- |
 | `completed` with a report | Existing review |
@@ -440,8 +446,10 @@ interruption marks it eligible and every one of these holds: the adapter
 is resumable, the private session ID is recorded, the parent, subject,
 category, binding, route revision and workspace match, the process group
 is gone and no effect is uncertain. A continuation is a new child job
-with a new attempt that reuses the native session. Duplicate-task and
-ten-handoff limits still apply. Inspections never count as handoffs.
+with a new attempt that reuses the native session.
+The [progress and duplicate checks](08-orchestration.md#serial-handoff)
+still apply. There is no limit on the number of successful assignments.
+An inspection does not create a child or increment the failure count.
 
 The architect worker fingerprints the checkout when it publishes a
 continuation request. The daemon checks that proof at collection and again
@@ -531,7 +539,7 @@ binding digests, native revisions and workspace proofs stay private.
 | Inspection backoff | 5 minutes, doubling to 1 hour |
 | Deferral reason | 300 characters |
 | Question to the user | 1,000 characters |
-| Consecutive unsuccessful children before a question | 3 |
+| Consecutive unsuccessful serial jobs before a question | 3 |
 
 ## External waits
 
