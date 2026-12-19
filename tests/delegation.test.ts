@@ -220,6 +220,7 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
     assert.match(c.system, /group outstanding final gates/);
     assert.match(c.system, /Before each delegation and after each review/);
     assert.match(c.system, /only authorized temporary resources/);
+    assert.match(c.system, /peak space.*rotated outputs.*concurrent jobs/);
     assert.match(c.system, /least costly suitable configured category/);
     assert.match(c.system, /contextReview.*focused revision.*start fresh/);
     assert.match(c.system, /same revision.*configuration/);

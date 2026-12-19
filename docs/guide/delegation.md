@@ -420,6 +420,12 @@ remote jobs before retrying because closing SSH cannot prove remote exit.
 
 Before each assignment and at review, inventory existing local and remote
 builds, users of shared outputs, retained evidence and reclaimable artifacts.
+Estimate peak demand on each filesystem. A test runner that renames the
+previous output directory on startup needs space for both copies. Include
+other simultaneous builds. After a storage failure, keep the diagnostic
+evidence and verify space again before retrying. A completion marker with
+a missing or empty exit record cannot establish a pass.
+
 Reuse compatible incremental builds. Restore fault injections and clean up
 only explicitly disposable resources that no other job uses. A low disk
 warning never authorizes deleting user files or unrelated builds.

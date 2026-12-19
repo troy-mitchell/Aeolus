@@ -89,6 +89,11 @@ test("Pi gets the executor's testing duties on assignment and revision without a
     assert.match(guidance, /compareOnly.*original counts.*explicitly required/);
     assert.match(guidance, /Batch independent read-only/);
     assert.match(
+      guidance,
+      /Before building or retrying.*output filesystem.*automatic backups.*concurrent/,
+    );
+    assert.match(guidance, /incomplete results.*recheck space before retrying/);
+    assert.match(
       prompts.join(" "),
       /aeolus_instructions.*native read.*Bash.*compaction/,
     );
