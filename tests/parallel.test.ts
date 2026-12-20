@@ -207,6 +207,23 @@ test("serial decisions survive restart and only advise the same parent", () => {
   assert.equal(inspect().recentSerial, 0);
 });
 
+test("a verification revision retains exclusive resources and its source restriction across restart", () => {
+  const f = setup();
+  const [job] = f.issue([
+    { ...task("check", [], ["Rack"]), verificationOnly: true },
+  ]);
+  f.settle(job, "failed");
+  assert.match(f.parent().review!, /"verificationOnly":true/);
+  restart();
+  const [revision] = f.decide(job, "revise", [
+    { ...task("measure"), verificationOnly: false },
+  ]);
+  assert.equal(revision.member?.verificationOnly, true);
+  assert.deepEqual(revision.member?.resources, ["rack"]);
+  f.settle(revision);
+  f.decide(revision);
+});
+
 test("out of order returns survive review, questions, quota handoff, duplicates and restart", () => {
   const f = setup();
   const [a, b, c, d] = f.issue(["a", "b", "c", "d"].map((x) => task(x)));

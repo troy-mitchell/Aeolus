@@ -878,10 +878,19 @@ export class Dispatcher {
     let prompt = r.text;
     if (r.member)
       prompt +=
-        "\n\nOne isolated assignment. Limit edits and checks to this deliverable. Do not edit sibling worktrees, switch branches, merge or push. Use private outputs and return revision, changes, checks and unresolved risks." +
+        "\n\nOne isolated assignment. Do not edit sibling worktrees, switch branches, merge or push. Return revision, changes, checks and unresolved risks." +
+        (r.member.resources.length
+          ? " Only these shared resources are reserved for this job: " +
+            r.member.resources.join(", ") + "."
+          : " Use private outputs. Leave shared builds and device checks to their assigned jobs.") +
         (r.checkout
-          ? " Work only in this managed checkout. Commit this outcome on the current temporary branch if authorized. Otherwise preserve edits for review."
-          : " This task holds the original serial workspace. Preserve existing edits.");
+          ? " Work only in this managed checkout."
+          : " This task holds the original serial workspace. Preserve existing edits.") +
+        (r.member.verificationOnly
+          ? " Verification only. Do not edit or commit source. Report any failure with the tested revision and evidence."
+          : r.checkout
+            ? " Limit edits and checks to this deliverable. Commit this outcome on the current temporary branch if authorized. Otherwise preserve edits for review."
+            : " Limit edits and checks to this deliverable.");
     if (!r.parent) {
       this.sessions.adopt(this.db, s);
       const profile = client.sessions?.profile() ?? client.profile?.();

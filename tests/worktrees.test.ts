@@ -372,6 +372,18 @@ test("an integrated tip changed after the review receipt needs a new review", as
   await waitFor(r.id, "released");
 });
 
+test("an exclusive check cannot be accepted with a modified Git tip even after integration", async () => {
+  const { s, r, path } = await fixture();
+  r.member!.verificationOnly = true;
+  assert.equal(integrated(r), r.checkout!.base);
+  writeFileSync(path + "/file", "changed");
+  assert.throws(() => integrated(r), /Uncommitted/);
+  git(path, "commit", "-qam", "changed");
+  git(s.cwd, "merge", "--ff-only", r.checkout!.branch);
+  assert.throws(() => integrated(r), /Verification changed/);
+  assert.equal(git(path, "show", "HEAD:file"), "changed");
+});
+
 test("a revision allocated after a proven pre-start failure uses a new clean checkout", async () => {
   const { s, r, path } = await fixture();
   r.member!.replaces = "previous";

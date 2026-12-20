@@ -254,7 +254,7 @@ export function delegationServer(tool: DelegationTool) {
       "delegate_batch",
       {
         description:
-          "Stage one graph of up to 12 bounded assignments. Separate independent outcomes. Use after for prerequisites and resources for shared devices or outputs. Only the daemon can start work. End this turn immediately after staging." +
+          "Stage one graph of up to 12 bounded assignments. Separate independent edits. Defer exclusive checks to verificationOnly jobs with after naming prerequisites and resources naming each shared device or output. Only the daemon can start work. End this turn immediately after staging." +
           (review
             ? " Include review for job " +
               review +

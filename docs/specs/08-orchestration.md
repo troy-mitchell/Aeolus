@@ -44,6 +44,13 @@ with [schema 11](../guide/maintenance.md#database-versions-and-downgrades)
 or launches nothing. Job names are local to the graph. References on disk
 are daemon-assigned run IDs.
 
+The optional per-job `verificationOnly` flag separates exclusive checks
+from concurrent implementation. These jobs use the same dependency,
+capacity, cancellation and review rules. A revision preserves the flag
+and resource claims. A managed verification job must have a clean tip at
+its original checkout base for acceptance. A failed check requires a
+review before any dependent work can start.
+
 The parent keeps a list of unsettled jobs, a FIFO of returned reports and
 one review cursor. A sibling can return while a review, question or quota
 wait is active. Its result cannot overwrite that cursor. Every settled

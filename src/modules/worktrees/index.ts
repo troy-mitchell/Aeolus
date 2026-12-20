@@ -208,6 +208,8 @@ export function integrated(r: Run) {
   const path = pathOf(c);
   const tip = current(path);
   if (c.accepted && c.accepted !== tip) throw Error("Reviewed branch changed");
+  if (tip !== c.base && r.member?.verificationOnly)
+    throw Error("Verification changed the checkout");
   if (tip !== c.base && protectedBranch(source.branch))
     throw Error("Protected integration branch");
   if (!clean(path) || !clean(source.root))
@@ -233,6 +235,10 @@ export function reviewDetails(r: Run) {
       source: r.source?.root,
       target: r.source?.branch,
     }) +
-    ". Inspect this job only. Integrate the exact reviewed commits into the authorized development branch only when permitted. Preserve ancestry. Never merge into main or master, push, remove a worktree or discard changes. If integration conflicts, preserve the evidence and request a focused revision or a necessary decision. Unavailable or incomplete work must not be accepted."
+    ". Inspect this job only. " +
+    (r.member?.verificationOnly
+      ? "Verification only. Check the tested revision and evidence. Reject any edits or commits. Do not integrate changes."
+      : "Integrate the exact reviewed commits into the authorized development branch only when permitted. Preserve ancestry. Never merge into main or master, push, remove a worktree or discard changes. If integration conflicts, preserve the evidence and request a focused revision or a necessary decision.") +
+    " Unavailable or incomplete work must not be accepted."
   );
 }

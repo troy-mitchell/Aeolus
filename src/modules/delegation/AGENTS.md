@@ -15,6 +15,7 @@ serial assignment or a validated dependency graph for the worker. The parent arc
 - Keep current planning guidance consistent across prior bindings. Bound serial reasons to the shared enum. Repeated serial dispatch is advisory and must never block an eligible job.
 - Stage one proposal per attempt exclusively and return promptly. Never wait inside MCP for a child that needs the parent's workspace.
 - Validate batch scopes, review identity, bounds, names and acyclic edges in MCP, the worker and the daemon. Leave launch and isolation to control.
+- Separate exclusive verification from independent edits. Keep named claims on the jobs using them and preserve verification-only restrictions on revision.
 - Require an explicit decision and evidence on every batch return. Restrict takeover reviews to the current job with no new assignments.
 - Revalidate the request in the worker. Wait for parent exit and process group drain before transferring the writer claim.
 - Keep workspace proofs outside model arguments. A worker stamps an

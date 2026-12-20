@@ -45,6 +45,12 @@ export function schema(categories: string[]) {
             .describe(
               "One bounded outcome with design, edits, constraints, tests, retained evidence and stop point.",
             ),
+          verificationOnly: z
+            .boolean()
+            .optional()
+            .describe(
+              "Run checks without source changes. Put a shared build or device check in its own job after the implementations. Claim the resource only where it is used.",
+            ),
           after: names.describe(
             "Names of jobs in this proposal that must be reviewed and integrated first.",
           ),

@@ -197,6 +197,18 @@ resource name under `resources` for every job needing exclusive access to
 a physical device or shared build directory. These names are coordination
 claims. They cannot detect unreported access by arbitrary shell commands.
 
+If only an integrated check uses a shared output, keep that claim on the
+check. For example, jobs `parser` and `renderer` can edit and run private
+tests concurrently. A third job can set `verificationOnly: true`,
+`after: [parser, renderer]` and `resources: [test-rig]`. It waits for both
+reviews and tests their integrated revision. Other jobs needing the rig
+wait while the check runs. A private check can run without a claim.
+
+Verification jobs report their revision and results without editing or
+committing source. Aeolus refuses a changed verification tip in a managed
+checkout. In a plain workspace the ordinary writer lock and architect's
+review still apply. The tool does not sandbox arbitrary commands.
+
 Each return requires an explicit review. Check the actual files, diff and
 test results before accepting. If an output is missing, request a focused
 revision in the existing checkout. An empty report or a process exit

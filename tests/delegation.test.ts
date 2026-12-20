@@ -243,6 +243,10 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
       c.system,
       /independently reviewable outcomes.*delegate_batch.*independent outcomes together/,
     );
+    assert.match(
+      c.system,
+      /independent edits.*verificationOnly.*after listing the edits/,
+    );
     assert.match(c.system, /future evolution.*failure modes/);
     assert.match(c.system, /requirements conflict.*ask the user/);
     assert.match(c.system, /high-risk scope.*lifetimes.*even for one line/);

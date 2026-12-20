@@ -131,6 +131,8 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
         : undefined,
       member: {
         name: job.name,
+        verificationOnly:
+          revise?.member?.verificationOnly || job.verificationOnly || undefined,
         after: job.after?.map((n) => ids.get(n)!) ?? [],
         resources,
         repository: revise?.member?.repository ?? batch.repository,

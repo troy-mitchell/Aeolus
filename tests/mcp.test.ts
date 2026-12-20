@@ -107,6 +107,7 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
     name: "ui",
     category: "tests",
     task: "Test interface",
+    verificationOnly: true,
     after: ["api"],
     resources: ["device"],
   };
@@ -122,6 +123,7 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
     [{ ...first, cwd: "other" }],
     [{ ...first, executor: "other" }],
     [{ ...first, resources: ["one", "one"] }],
+    [{ ...first, verificationOnly: "true" }],
     [{ ...first, task: "label" }],
     Array.from({ length: 13 }, (_, i) => ({
       ...first,

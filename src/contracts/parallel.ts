@@ -4,6 +4,7 @@ export type BatchTask = {
   name: string;
   category: string;
   task: string;
+  verificationOnly?: boolean;
   after?: string[];
   resources?: string[];
   checkAfter?: string;
@@ -66,6 +67,7 @@ export type Group = {
 
 export type Member = {
   name: string;
+  verificationOnly?: boolean;
   after: string[];
   resources: string[];
   repository?: string;

@@ -22,10 +22,16 @@ process.stdin.on("end", () => {
         return;
       }
       if(name==="join" && !["alpha","beta","gamma"].every(x=>fs.existsSync(x)))process.exit(3);
-      fs.writeFileSync(name,name);
-      const git = args=>require("node:child_process").execFileSync("git",args);
-      git(["add",name]);
-      git(["commit","-m",name]);
+      if (name.startsWith("check")) {
+        if (!task.includes("Verification only.") || !task.includes("reserved for this job: rig.") ||
+            task.includes("Commit this outcome") || !fs.existsSync("alpha") || !fs.existsSync("beta")) process.exit(4);
+      } else {
+        if (!task.includes("Use private outputs.")) process.exit(5);
+        fs.writeFileSync(name,name);
+        const git = args=>require("node:child_process").execFileSync("git",args);
+        git(["add",name]);
+        git(["commit","-m",name]);
+      }
     }
     record("end");
     console.log("fixture-approved "+name);
@@ -177,6 +183,77 @@ test("a serial handoff in another project respects an occupied batch slot throug
     f.marks().map(({ name, state }) => name + " " + state),
     ["alpha start", "alpha end", "solo start", "solo end"],
   );
+});
+
+test("independent edits overlap while exclusive checks wait for integration and serialize across restart", async (t) => {
+  const f = await project(t);
+  const git = repository(f.cwd);
+  const go = (name: string) => writeFileSync(f.dir + "/" + name + ".go", "");
+  const edits = ["alpha", "beta"];
+  const verifications = ["checkA", "checkB"];
+  const jobs = [
+    ...edits.map((name) => ({
+      name,
+      category: "code",
+      task: "Implement fixture-approved " + name,
+    })),
+    ...verifications.map((name, i) => ({
+      name,
+      category: "code",
+      task: "Verify fixture-approved " + name,
+      after: edits,
+      resources: [i ? "RIG" : "rig"],
+      verificationOnly: true,
+    })),
+  ];
+  await f.follow("fixture-graph " + JSON.stringify({ jobs }));
+  await f.until(() => existsSync(f.dir + "/marks") && f.marks().length === 2);
+  const starts = f.marks();
+  assert.deepEqual(starts.map((m) => m.name).sort(), edits);
+  assert.equal(new Set(starts.map((m) => m.cwd)).size, 2);
+  assert(starts.every((m) => m.state === "start"));
+  go("alpha");
+  const partial = await f.until((s) => s.runs[1].member.review === "accepted");
+  assert(
+    partial.runs
+      .slice(3)
+      .every((r: Run) => r.member?.blocked === "dependencies" && !r.attempt),
+  );
+  assert.equal(f.marks().length, 3);
+  go("beta");
+  const busy = (s: { runs: Run[] }) =>
+    s.runs.slice(3).some((r) => r.status === "running") &&
+    s.runs
+      .slice(3)
+      .some((r) => r.member?.blocked === "resources" && !r.attempt) &&
+    f.marks().length === 5;
+  await f.until(busy);
+  const first = f.marks()[4].name;
+  assert(verifications.includes(first));
+  await f.restart();
+  await f.until(busy);
+  go(first);
+  await f.until(() => f.marks().length === 7);
+  go(verifications.find((n) => n !== first)!);
+  const final = await f.until(
+    (s) =>
+      s.runs[0].status === "completed" &&
+      s.runs.slice(1).every((r: any) => r.isolation?.state === "released"),
+  );
+  assert(
+    final.runs.slice(1).every((r: Run) => r.member?.review === "accepted"),
+  );
+  assert.deepEqual(
+    f
+      .marks()
+      .slice(4)
+      .map((m) => m.state),
+    ["start", "end", "start", "end"],
+  );
+  assert.equal(git("branch", "--list", "aeolus/*"), "");
+  assert.equal(git("status", "--porcelain"), "");
+  for (const name of edits) assert(existsSync(f.cwd + "/" + name));
+  for (const name of verifications) assert(!existsSync(f.cwd + "/" + name));
 });
 
 test("three real workers retain distinct writers through restart and integrate out of order before the join", async (t) => {
