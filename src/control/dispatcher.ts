@@ -865,7 +865,7 @@ export class Dispatcher {
       r,
       home,
       work,
-      r.executorTarget ? base({ ...r, attempt }) + ".service" : undefined,
+      adapter?.observe ? base({ ...r, attempt }) + ".service" : undefined,
       adapter?.activity ? base({ ...r, attempt }) + ".activity" : undefined,
     );
     const instructions = r.parent
@@ -1267,7 +1267,7 @@ export class Dispatcher {
         settlePacket(this.db, r, a, status);
         if (status === "unknown" && !r.cancel) out.unconfirmed = true;
       } else this.db.put("attempts", a);
-      if (r.parent && r.executorTarget && a.admission && this.routing) {
+      if (r.parent) {
         const options = this.cfg.executors[r.executor!];
         if (
           options &&
@@ -1277,12 +1277,29 @@ export class Dispatcher {
           !unresolved
         ) {
           const evidence = executors.get(options).observe?.(path + ".service");
-          if (evidence && (evidence.kind === "success") === !out.error) {
+          // Truncation can exit cleanly with partial stdout, or with only
+          // reasoning and no report at all. Neither permits provider replay.
+          if (evidence?.kind === "output_limit") {
+            out.error =
+              "Executor reached its response output limit. The report is incomplete.";
+            r.issue = out.issue = "output_limit";
+            a.service = evidence;
+            this.db.put("attempts", a);
+          } else if (
+            r.executorTarget &&
+            evidence &&
+            (evidence.kind === "success") === !out.error
+          ) {
             a.service = evidence;
             this.db.put("attempts", a);
           }
         }
-        if (this.routing.complete(s, r, a.admission, out, a.service)) return;
+        if (
+          r.executorTarget &&
+          a.admission &&
+          this.routing?.complete(s, r, a.admission, out, a.service)
+        )
+          return;
       }
       if (out.usage && typeof out.usage === "object") {
         const totals: Record<string, number> = {

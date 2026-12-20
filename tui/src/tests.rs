@@ -2713,6 +2713,13 @@ fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_e
     );
     assert!(!compact.contains("ASSIGNMENT_TAIL_MARKER"), "{compact}");
     // When the child finishes, the same card transitions to terminal state without duplicating.
+    a.data["runs"][1]["status"] = json!("failed");
+    a.data["runs"][1]["interruption"] = json!({"cause":"output_limit",
+        "operations":{"completed":3,"failed":1,"interrupted":2}});
+    let stopped = screen(&a, 120);
+    assert!(stopped.contains("Interrupted(Outputlimit)"), "{stopped}");
+    assert!(stopped.contains("2open"), "{stopped}");
+    a.data["runs"][1]["interruption"] = Value::Null;
     a.data["runs"][0]["status"] = json!("completed");
     a.data["runs"][1]["status"] = json!("completed");
     a.data["runs"][1]["ended"] = json!(now);

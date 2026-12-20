@@ -1,5 +1,5 @@
-// Explicit Pi extension for routed tasks. Never use stdout, stderr or
-// assistant text as evidence for admission or replay.
+// Explicit Pi extension for terminal evidence and routed targets. Never use
+// stdout, stderr or assistant text as evidence for admission or replay.
 import {
   closeSync,
   constants,
@@ -127,6 +127,7 @@ export function observation(file: string): ExecutorObservation | undefined {
       ) ||
       ![
         "success",
+        "output_limit",
         "platform",
         "model",
         "throttled",
@@ -134,7 +135,7 @@ export function observation(file: string): ExecutorObservation | undefined {
         "quota",
       ].includes(data.kind) ||
       typeof data.rejected !== "boolean" ||
-      (data.kind === "success" &&
+      ((data.kind === "success" || data.kind === "output_limit") &&
         (data.rejected || data.retryAt !== undefined)) ||
       (data.retryAt !== undefined &&
         (!Number.isSafeInteger(data.retryAt) ||
@@ -161,6 +162,11 @@ export default function routed(pi: Extension) {
     type: "string",
     description: "Attempt-local service observation",
   });
+  pi.registerFlag("aeolus-fixed-observation", {
+    type: "string",
+    description:
+      "Terminal evidence for a fixed assignment without model routing",
+  });
   let requests = 0,
     responses = 0;
   let status: number | undefined,
@@ -176,10 +182,17 @@ export default function routed(pi: Extension) {
   pi.on("before_provider_request", (event, { model }) => {
     // Pi reports thrown handler errors and can continue to the provider.
     const effort = pi.getFlag("aeolus-effort");
+    const target = pi.getFlag("aeolus-target");
+    const fixed =
+      typeof pi.getFlag("aeolus-fixed-observation") === "string" &&
+      target === undefined &&
+      effort === undefined &&
+      pi.getFlag("aeolus-check") === undefined;
     if (
-      !model ||
-      model.provider + "/" + model.id !== pi.getFlag("aeolus-target") ||
-      (effort !== undefined && effort !== pi.getThinkingLevel?.())
+      !fixed &&
+      (!model ||
+        model.provider + "/" + model.id !== target ||
+        (effort !== undefined && effort !== pi.getThinkingLevel?.()))
     )
       process.exit(78);
     requests++;
@@ -222,7 +235,15 @@ export default function routed(pi: Extension) {
   });
   pi.on("message_end", ({ message }) => {
     if (message?.role !== "assistant") return;
-    if (message.stopReason === "stop" || message.stopReason === "length")
+    result = undefined;
+    // A probe deliberately limits the response and separately verifies
+    // nonempty output. A task needs its final, complete assistant turn.
+    if (
+      message.stopReason === "length" &&
+      pi.getFlag("aeolus-check") !== "once"
+    )
+      result = { kind: "output_limit", rejected: false };
+    else if (message.stopReason === "stop" || message.stopReason === "length")
       result = { kind: "success", rejected: false };
     else if (message.stopReason === "error") {
       const kind = classify(status, message.errorMessage ?? "", code);
@@ -241,7 +262,9 @@ export default function routed(pi: Extension) {
     }
   });
   pi.on("session_shutdown", () => {
-    const file = pi.getFlag("aeolus-observation");
+    const file =
+      pi.getFlag("aeolus-observation") ??
+      pi.getFlag("aeolus-fixed-observation");
     if (typeof file === "string")
       writeFileSync(file, JSON.stringify(result ?? null), { mode: 0o600 });
   });

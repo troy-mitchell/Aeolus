@@ -420,6 +420,7 @@ Cancelling the parent drains the whole batch.
 | Child outcome | Parent disposition |
 | --- | --- |
 | `completed` with a report | Existing review |
+| Final native response hit its output limit | Interruption review even on clean exit with partial text. No provider fallback. |
 | `failed` with the process group gone (exit error, explicit limit, approved stop, confirmed stop after `uncertain`, launch failure) | Interruption review with evidence. No question. |
 | `uncertain` | Unchanged: the user confirms the stop. The review follows. |
 | `cancelled` or parent cancellation | Cancelled. No review. |
@@ -437,6 +438,15 @@ or every returned tool as a passing check. A failure before launch records
 `not_started`. A user-confirmed stop leaves effects unknown and cannot
 authorize a native continuation. Oversized evidence is available to the
 reviewer through the addressed `read_work` record.
+
+The executor adapter reports `output_limit` from the last native response
+at shutdown, for both fixed and routed assignments. A later complete
+response supersedes an earlier truncation. Activity records a failed
+request without treating the truncated message as progress. Preserve
+any report tail as untrusted evidence. Check existing work before
+assigning a smaller checkpoint. Normal continuation checks still apply.
+Cancellation, timeouts and uncertain delivery take precedence. The
+deliberately short recovery probe checks reachability separately.
 
 ### Interrupted continuation
 

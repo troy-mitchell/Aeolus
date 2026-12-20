@@ -845,6 +845,12 @@ pub(crate) fn executor_label(r: &Value) -> String {
     }
     parts.join(" · ")
 }
+fn stop_label(cause: &str) -> String {
+    match cause {
+        "output_limit" => tr("Output limit").into(),
+        _ => sanitize(cause),
+    }
+}
 fn card_phase(r: &Value) -> (&'static str, Color) {
     if r["status"] == "failed" && r["interruption"].is_object() {
         return (tr("Interrupted"), DANGER);
@@ -1063,7 +1069,8 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
         Some("failed") => {
             let mut parts = Vec::new();
             if r["interruption"].is_object() {
-                let cause = sanitize(r["interruption"]["cause"].as_str().unwrap_or("interrupted"));
+                let cause =
+                    stop_label(r["interruption"]["cause"].as_str().unwrap_or("interrupted"));
                 parts.push(format!("{loc0} ({cause})", loc0 = tr("Interrupted")));
                 if let Some(t) = elapsed_text {
                     parts.push(t);
@@ -1072,7 +1079,7 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
                 if let Some(summary) = ops_summary(
                     ops["completed"].as_u64().unwrap_or(0),
                     ops["failed"].as_u64().unwrap_or(0),
-                    ops["open"].as_u64().unwrap_or(0),
+                    ops["interrupted"].as_u64().unwrap_or(0),
                 ) {
                     parts.push(summary);
                 }
@@ -1358,7 +1365,7 @@ pub(crate) fn activity_detail_lines(
         ));
     }
     if let Some(int) = r["interruption"].as_object() {
-        let cause = sanitize(int.get("cause").and_then(Value::as_str).unwrap_or("exit"));
+        let cause = stop_label(int.get("cause").and_then(Value::as_str).unwrap_or("exit"));
         let est = sanitize(
             int.get("established")
                 .and_then(Value::as_str)
@@ -1369,7 +1376,7 @@ pub(crate) fn activity_detail_lines(
         if let Some(summary) = ops_summary(
             ops.and_then(|o| o["completed"].as_u64()).unwrap_or(0),
             ops.and_then(|o| o["failed"].as_u64()).unwrap_or(0),
-            ops.and_then(|o| o["open"].as_u64()).unwrap_or(0),
+            ops.and_then(|o| o["interrupted"].as_u64()).unwrap_or(0),
         ) {
             parts.push(summary);
         }
@@ -1445,7 +1452,7 @@ pub(crate) fn activity_detail_lines(
                 Some("request.failed") => (
                     format!(
                         "{term0} ({})",
-                        sanitize(row["error"].as_str().unwrap_or("other")),
+                        stop_label(row["error"].as_str().unwrap_or("other")),
                         term0 = tr("Request failed")
                     ),
                     WARN,

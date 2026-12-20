@@ -143,6 +143,8 @@ export default function activity(pi: Extension) {
       });
     else if (message.stopReason === "aborted")
       emit({ kind: "request.failed", error: "aborted" });
+    else if (message.stopReason === "length")
+      emit({ kind: "request.failed", error: "output_limit" });
     // A turn that only requests tools is not progress. The tool results are.
     else if (message.stopReason !== "toolUse")
       emit({ kind: "message.completed" });

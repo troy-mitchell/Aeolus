@@ -61,6 +61,7 @@ export function continuable(db: Store, previous: Run, native?: string) {
   if (
     cause !== stop.cause ||
     (cause !== "exit" &&
+      cause !== "output_limit" &&
       cause !== "timeout" &&
       !(
         cause === "interrupted" &&
@@ -105,8 +106,8 @@ export function interruption(
   const cause: Interruption["cause"] =
     evidence.established === "user"
       ? "confirmed_stopped"
-      : child.issue === "timeout"
-        ? "timeout"
+      : child.issue === "timeout" || child.issue === "output_limit"
+        ? child.issue
         : child.issue === "interrupted"
           ? "interrupted"
           : child.issue === "launch_failed"
@@ -148,6 +149,7 @@ export function interruption(
       !child.cancel &&
       !unknownEffects &&
       (child.issue === undefined ||
+        child.issue === "output_limit" ||
         child.issue === "timeout" ||
         (child.issue === "interrupted" &&
           child.interrupt?.attempt === child.attempt)) &&

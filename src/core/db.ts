@@ -230,6 +230,7 @@ export type Run = {
   checked?: boolean;
   issue?:
     | "worker_lost"
+    | "output_limit"
     | "launch_failed"
     | "timeout"
     | "process_alive"
