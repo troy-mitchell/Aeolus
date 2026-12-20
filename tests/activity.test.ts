@@ -927,6 +927,38 @@ test("Pi usage is numeric, scoped to one request, restart safe and never progres
   }
 });
 
+test("duplicate failures prompt one private course correction without extending the turn", () => {
+  const hooks = new Map<string, (event: any, ctx: any) => any>();
+  extension({
+    registerFlag() {},
+    getFlag() {},
+    on(name, cb) {
+      hooks.set(name, cb);
+    },
+  });
+  const turn = (stopReason = "toolUse") =>
+    hooks.get("turn_end")!({ entries: [], message: { stopReason } }, {});
+  function fail(id: string) {
+    const call = {
+      toolCallId: id,
+      toolName: "bash",
+      args: { command: "never-expose" },
+    };
+    hooks.get("tool_execution_start")!(call, {});
+    hooks.get("tool_execution_end")!({ ...call, isError: true }, {});
+  }
+  fail("a");
+  assert.equal(turn(), undefined);
+  fail("b");
+  assert.equal(turn("stop"), undefined);
+  const note = turn();
+  assert.equal(note.entries.length, 1);
+  assert.match(note.entries[0].content, /Inspect the first failure/);
+  assert.doesNotMatch(JSON.stringify(note), /never-expose/);
+  assert.equal(note.continue, undefined);
+  fail("c");
+  assert.equal(turn(), undefined);
+});
 test("long Pi histories get one checkpoint on a tool turn without requesting continuation", () => {
   const handlers = new Map<string, (event: any, ctx: any) => any>();
   extension({

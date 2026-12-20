@@ -18,7 +18,7 @@ expose only pending items in the snapshot.
 | Unread | A final console answer or top-level architect result | The user opens or acknowledges the linked reply, or a foreground reader displays the reply from start to end with a pause at the end |
 | Question | The console or architect needs a response | The intended recipient accepts the answer or the request ends |
 | Confirmation | A proposed change needs permission | The user accepts, declines or the proposal becomes stale |
-| Review | A failure, paused automatic checks or an ambiguous outcome | An informational failure is read, progress resumes checks, the job settles or uncertain delivery is reconciled |
+| Review | A failure, prolonged quiet or an ambiguous outcome | An informational failure is read, progress resumes checks, the job settles or uncertain delivery is reconciled |
 
 Keep one item per reply even when it appears in two transcripts. Preserve
 multiple replies in one subject, including a reply followed by a new run.

@@ -194,7 +194,18 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
     }
 }
 fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
-    let name = if (draft.id == "main" && app.addressing())
+    let name = if let Some((path, body)) = draft
+        .recipient
+        .as_ref()
+        .filter(|(path, _)| path.starts_with("job/"))
+    {
+        let action = if body["mode"] == "redirect" {
+            tr("Redirect job · Ctrl+X")
+        } else {
+            tr("Amend job · Enter")
+        };
+        format!("{action} · {:.8}", &path[4..])
+    } else if (draft.id == "main" && app.addressing())
         || app
             .active(&draft.id)
             .is_some_and(|r| r["status"] == "waiting")
@@ -438,6 +449,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 tr("Enter preview   p pin   H/L switch tabs   Esc close preview").into(),
                 tr("Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses").into(),
                 tr("R rotate   X cancel   q quit").into(),
+                if app.data["features"]["jobs"].is_array() {tr("Job card   Space j adjust   Space x cancel job   X cancel run").into()}else{"".into()},
                 if app.quota_enabled() {
                     tr("Space b d close pinned tab   Space u usage (j/k select, r selected, R all)")
                 } else {

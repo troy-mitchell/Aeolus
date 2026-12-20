@@ -5,12 +5,14 @@ import { fingerprint } from "../../recovery/workspace.ts";
 
 const tag = "aeolus-verification-v1";
 const levels = ["documentation", "focused", "integration", "risk", "full"];
+export const verificationLevels =
+  "Label each check by its actual coverage. Use documentation for prose, links and examples, focused for a local behavior or a single module, integration for a shared API and its consumers, risk for lifecycle or fault injection checks, and full for the complete regression suite.";
 export const evidenceSchema = {
   type: "object",
   additionalProperties: false,
   required: ["level", "configuration", "environment"],
   properties: {
-    level: { type: "string", enum: levels },
+    level: { type: "string", enum: levels, description: verificationLevels },
     configuration: { type: "string", minLength: 1, maxLength: 512 },
     environment: { type: "string", minLength: 1, maxLength: 512 },
   },
@@ -90,7 +92,7 @@ export function compare(ctx: Context, command: string, scope: Evidence) {
         d.at +
         " (" +
         d.elapsed +
-        " ms). Review the original output, test count, skipped cases and external inputs. This is not proof of coverage."
+        " ms). Review the original output, test count, skipped cases and external inputs. After fault injection, check that targets using restored inputs were rebuilt. This is not proof of coverage."
       );
     }
   }

@@ -1,7 +1,7 @@
 # Delegation policy and MCP
 
-Compile delegation.yaml into run-scoped instructions and stage a single
-assignment for the worker. The parent architect reviews the outcome.
+Compile delegation.yaml into run-scoped instructions and stage one
+serial assignment or a validated dependency graph for the worker. The parent architect reviews the outcome.
 
 - Combine fixed guidance with validated categories and configured aliases. Capture routed models and route revision without exposing the platform policy. Preserve the explicit required-delegation override for minor work.
 - The architect must read the design and applicable project instructions and locate the owning subsystem before delegating. Keep optional verification guidance outside the native binding fingerprint. Check both native prompts and the MCP task description when changing these duties.
@@ -12,7 +12,9 @@ assignment for the worker. The parent architect reviews the outcome.
 - Keep report_wait independent of assignment and history access. Its only output is bounded wait evidence for supervision.
 - Keep search_work and read_work independent of delegate. A history-only attempt exposes no assignment tool.
 - A staged receipt reserves an ID. The daemon owns acceptance and launch status. Preserve clarification after rejection and suppress premature acknowledgements.
-- Stage one job per attempt exclusively and return promptly. Never wait inside MCP for a child that needs the parent's workspace.
+- Stage one proposal per attempt exclusively and return promptly. Never wait inside MCP for a child that needs the parent's workspace.
+- Validate batch scopes, review identity, bounds, names and acyclic edges in MCP, the worker and the daemon. Leave launch and isolation to control.
+- Require an explicit decision and evidence on every batch return. Restrict takeover reviews to the current job with no new assignments.
 - Revalidate the request in the worker. Wait for parent exit and process group drain before transferring the writer claim.
 - Keep workspace proofs outside model arguments. A worker stamps an
   interrupted continuation at review completion. Verify the proof at

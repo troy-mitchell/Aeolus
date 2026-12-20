@@ -2,6 +2,26 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error Browser modules run directly without a compilation step.
 import * as web from "../web/model.js";
+test("a project waiting only on admission does not count as running", () => {
+  const p = { id: "p", subject: "s", child: "c", status: "delegated" };
+  const c = { id: "c", parent: "p", subject: "s", status: "queued" };
+  const waiting = { ...c, slotWait: "capacity" };
+  assert.deepEqual(web.working({ runs: [p, waiting] }), []);
+  assert.deepEqual(
+    web.working({ runs: [p, { ...waiting, status: "running" }] }),
+    [p],
+  );
+  const batch = { ...p, group: { jobs: ["c", "other"] } };
+  const blocked = { ...c, member: { blocked: "account" } };
+  assert.deepEqual(web.working({ runs: [batch, blocked] }), []);
+  assert.deepEqual(
+    web.working({
+      runs: [batch, blocked, { ...c, id: "other", status: "running" }],
+    }),
+    [batch],
+  );
+});
+
 test("browser reconciles changes and deletions against the exact revision", () => {
   const old = {
     revision: "one",
@@ -168,4 +188,99 @@ test("time rows distinguish active tool time, quota holds and overlapping quiet 
     [],
   );
   assert.deepEqual(web.timeRows({}), []);
+});
+
+test("batch cards retain sibling order, guarded controls and live attention with a waiting sibling", () => {
+  const parent = {
+    id: "p",
+    subject: "s",
+    status: "delegated",
+    attempt: "review",
+    group: { jobs: ["b", "a", "c"] },
+  };
+  const a = {
+    id: "a",
+    subject: "s",
+    parent: "p",
+    member: { revision: 2 },
+    status: "queued",
+    canAmend: true,
+  };
+  const b = {
+    ...a,
+    id: "b",
+    status: "running",
+    attempt: "worker",
+    canAmend: false,
+    canDirectJob: true,
+  };
+  const c = { ...a, id: "c", status: "waiting_quota", canAmend: false };
+  const state = {
+    features: { jobs: ["amend", "cancel", "redirect"] },
+    runs: [parent, a, b, c, { ...b, id: "x", subject: "another" }],
+  };
+  assert.deepEqual(web.jobs(state, parent), [b, a, c]);
+  assert.deepEqual(web.working(state), [parent]);
+  assert.deepEqual(web.jobAction(state, b, "redirect", "Keep ABI"), [
+    "subjects/s/send",
+    {
+      expectedRun: "p",
+      expectedAttempt: "review",
+      mode: "redirect",
+      expectedJob: "b",
+      expectedJobAttempt: "worker",
+      text: "Keep ABI",
+    },
+  ]);
+  assert.deepEqual(web.jobAction(state, a, "amend", "Keep ABI"), [
+    "runs/a/amend",
+    {
+      expectedParent: "p",
+      expectedRevision: 2,
+      expectedStatus: "queued",
+      expectedAttempt: null,
+      text: "Keep ABI",
+    },
+  ]);
+  assert.equal(web.jobAction(state, b, "amend", "edit"), undefined);
+  assert.equal(web.jobAction(state, c, "cancel")[0], "runs/c/cancel");
+  assert.equal(
+    web.jobAction({ ...state, features: {} }, a, "cancel"),
+    undefined,
+  );
+  assert.equal(
+    web.jobAction(state, { ...a, member: { review: "pending" } }, "cancel"),
+    undefined,
+  );
+  assert.deepEqual(
+    web.jobs(state, { ...parent, group: undefined, child: "c" }),
+    [c],
+  );
+  const reviewing = {
+    ...parent,
+    status: "running",
+    child: "a",
+    group: { ...parent.group, reviewing: "a" },
+  };
+  const reviewState = { ...state, runs: [reviewing, a, b, c] };
+  assert.deepEqual(
+    web.jobAction(reviewState, b, "redirect", "Keep ABI"),
+    web.jobAction(state, b, "redirect", "Keep ABI"),
+  );
+  assert.equal(
+    web.sendBody("ordinary", "interrupt", reviewing).mode,
+    "interrupt",
+  );
+  assert.equal(
+    web.jobAction(
+      { ...state, runs: [{ ...reviewing, status: "waiting" }, a, b, c] },
+      b,
+      "redirect",
+      "late",
+    ),
+    undefined,
+  );
+  parent.group.jobs = ["c"];
+  assert.equal(web.jobAction(state, b, "redirect", "late"), undefined);
+  assert.deepEqual(web.working(state), []);
 });

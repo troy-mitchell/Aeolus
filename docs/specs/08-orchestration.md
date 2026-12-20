@@ -26,6 +26,43 @@ Aeolus does not automatically replay an unconfirmed input. A reply to an
 outstanding question must match its current question ID. A stale answer
 cannot settle a newer question.
 
+## Worker admission
+
+Serial and batch workers share global, overlapping project and account
+limits. Count a running or uncertain attempt once, including launches
+earlier in the same scheduling pass. Check a routed target before
+reserving its budget or allocating an executor session. A full slot
+does not consume an attempt. Reconstruct occupancy on startup and
+reconsider pending jobs on the next scheduling pass.
+
+## Batch handoff
+
+The architect can stage a single dependency graph through `delegate_batch`
+instead of a serial proposal. The outbox, drain and cancellation checks
+are shared. The daemon revalidates every job and commits the entire graph
+with [schema 11](../guide/maintenance.md#database-versions-and-downgrades)
+or launches nothing. Job names are local to the graph. References on disk
+are daemon-assigned run IDs.
+
+The parent keeps a list of unsettled jobs, a FIFO of returned reports and
+one review cursor. A sibling can return while a review, question or quota
+wait is active. Its result cannot overwrite that cursor. Every settled
+worker retains its own evidence. A lost worker keeps its reservation until
+reconciled. Cancelling the parent drains all jobs. Cancelling a child
+returns only that outcome for review.
+
+A review can admit new independent jobs or replace one deliverable.
+Replacement redirects the original dependency edges. A rejection skips
+only the transitive dependents. Every job needs an explicit decision
+with evidence, including the final leaf. A plain answer or a serial
+proposal leaves that job under review. A takeover allows only a decision
+with an empty job list. A staged acknowledgement cannot serve as the
+final synthesis. Only settlement of the parent releases a held follow-up.
+
+The store retains the parent's duplicate checks and review recovery markers
+across restarts. Client snapshots omit this internal history. They still
+include each job, its visible outcome and its dependency status.
+
 ## Serial handoff
 
 1. The architect calls [`delegate`](04-module-system.md#delegation-tool).
@@ -57,7 +94,7 @@ cannot settle a newer question.
 
 After a confirmed failure the parent receives one [interruption review](15-execution-supervision.md#recovery)
 including partial work and unknown effects. The third consecutive
-failure, a missing assignment or a repeated task pauses for input. Duplicate detection compares category and task after
+failure or a missing assignment pauses for input. Duplicate detection compares category and task after
 trimming and collapsing whitespace. Cancelling a delegated parent also
 targets its current child. Cancellation cannot roll back external effects.
 
@@ -104,9 +141,16 @@ Keep durable artifacts in the project when a report alone is insufficient.
 See [workspace coordination](09-workspaces.md) and
 [recovery](01-runtime-and-control.md#recovery) for interrupted attempts.
 
-After ten consecutive handoffs in one run, a further delegation pauses for
-a user decision. Replying starts a new sequence. Repeated tasks still
-require a different goal. The full run history remains available. Each
+There is no count limit on successive assignments. Earlier handoff
+counters are ignored. A question already pending at upgrade retains its
+identity until answered or cancelled. A duplicate after completed work,
+or similar revisions with an unchanged report and workspace fingerprint,
+can trigger one architect review without launching another executor.
+For a batch, compare the replacement chain of the job being reviewed.
+Progress on another job cannot clear that check. A repeated proposal
+after that review pauses for guidance. Similarity
+is a heuristic, not evidence that external work is safe to replay.
+The full run history remains available. Each
 review is bound to the exact child outcome. The selected reviewer receives
 the report even after an architect change. A later receiver can retrieve
 missing [job evidence](06-execution-policy.md#native-input-and-evidence)

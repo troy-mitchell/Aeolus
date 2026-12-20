@@ -155,6 +155,58 @@ these outcomes. It can request a revision for missing evidence. The
 executor still follows the project's own instructions. See
 [assignment responsibilities](../specs/06-execution-policy.md#assignment-responsibilities).
 
+## Review one outcome at a time
+
+The architect owns cross-module contracts, failure modes, sequencing and
+acceptance. Keep each implementation with its targeted regression tests.
+Give the executor a stopping point, deferred work and reusable build and
+test evidence. Select the configured high-risk scope for lifecycle or
+concurrency changes, even for small diffs. Check changed consumers. Repeat
+a full suite only at integration or when risk or a binding rule demands it.
+
+Pi adds a private corrective hint on the next tool turn after a repeated
+failure or large rewrite. It never starts another turn for this. The
+architect receives a boolean advisory on review, with no tool arguments.
+Check the first error and actual effects before revising the assignment.
+Narrow fault injection to the risk in question and restore changes first.
+
+## Delegate independent work
+
+The architect may use `delegate_batch` to propose up to 12 jobs at once.
+Each has a short name, category and self-contained task. Use `after` for
+prerequisites in the same proposal. For example, two independent consumer
+changes can both depend on a reviewed interface. List the same logical
+resource name under `resources` for every job needing exclusive access to
+a physical device or shared build directory. These names are coordination
+claims. They cannot detect unreported access by arbitrary shell commands.
+
+Each return requires an explicit review. Check the actual files, diff and
+test results before accepting. If an output is missing, request a focused
+revision in the existing checkout. An empty report or a process exit
+cannot release dependent jobs. During takeover, finish the review without
+adding assignments.
+
+Optional settings in `delegation.yaml` limit simultaneous executors.
+Each value defaults to three and accepts an integer from 1 to 32.
+
+```yaml
+concurrency:
+  global: 6
+  project: 3
+  account: 2
+```
+
+Serial and batch assignments draw from the same limits. A running or
+unresolved worker counts across projects, including during cancellation.
+The project limit covers overlapping project roots. When both tasks
+have an account mapping, compare accounts. Otherwise compare executor
+aliases. Budget, account health, exclusive resources and workspace checks
+can reduce concurrency further. The lower of the captured and current
+limits applies on restart. Existing workers finish normally.
+A waiting task starts automatically once it can be admitted.
+The [orchestration contract](../specs/08-orchestration.md#batch-handoff)
+describes review, revisions and cancellation.
+
 ## Follow a handoff
 
 Restart the daemon after changing executor settings. In the console,
@@ -219,7 +271,11 @@ responsible for their own checks.
 
 When using `aeolus_check`, Pi can record a verification level
 (`documentation`, `focused`, `integration`, `risk` or `full`),
-configuration and environment identity. Include the target, toolchain
+configuration and environment identity. Label each command by its coverage.
+A documentation check covers prose, links or examples. A focused check can
+cover one module. Testing a public contract with its consumers is integration,
+even in a single command. Use risk for fault injection or lifecycle checks,
+and full for a complete regression suite. Include the target, toolchain
 and remote source digest when relevant. Never include secrets.
 With `compareOnly`, the same command and evidence look up the latest
 matching receipt in the last 2,000 entries of the current session branch.
@@ -234,20 +290,38 @@ A match cannot waive required tests. An interrupted or failed check supersedes
 prior success for that key. Older clients can ignore the optional custom
 entries. Missing entries produce no match.
 
+After a fault injection, compare the restored files with their original
+contents. A restored timestamp can be older than an object built from the
+faulty source. Rebuild the affected targets and verify that the restored
+inputs were compiled before trusting the next test. Retain unrelated
+builds and check restoration after an interrupted run.
+
 ## Run long jobs
 
 Aeolus resumes the architect when the executor returns. The architect
 does not need to poll. Within the task, Pi is instructed to reuse compatible
 builds and wait for foreground commands to finish. A command should return
-its exit status and a bounded summary. For background work, prefer a job
-handle or completion event. If neither exists, use one bounded script
-that checks a fresh job-specific marker and the actual result. After a
-timeout, check for surviving work before starting another build.
+its exit status and a bounded summary. Run the real command in the foreground of the native
+tool, even when the check runs in the background of the conversation.
+The Pi extension rejects common detached launches and marker polling
+loops before execution. This heuristic does not inspect arbitrary scripts.
 
 For long commands Pi can use `aeolus_check`. It calls native Bash under
 the existing tool permissions with a timeout in seconds (default 900,
 maximum 7,200). Use a foreground command with an accurate exit status.
-For remote jobs use a blocking remote command or their native wait handle.
+For SSH pass an SSH host alias in `host` and the remote foreground
+command separately. For example, use `host: "build"` and `command: "make test"`.
+The tool rejects a direct `ssh build ...` wrapper for that same alias before
+opening a connection. A different destination or an explicit routing option
+such as `-p` or `-J` can select another hop. Remote checks use Bash with
+errexit and pipefail, GNU timeout and a unique supervisor tag. Limit output
+at the source when possible. Closing a pipeline early can fail its producer.
+The transfer must return a matching completion receipt and native exit
+code. A submission receipt does not prove startup. `cancel` takes one pending numeric check ID.
+After a disconnect, pass the original `host` and the remote token as
+`inspect` to check for a surviving supervisor with pgrep. A missing
+supervisor cannot prove success or that all descendants have stopped.
+Never replay uncertain work without verifying the actual effects.
 Up to four background checks can overlap independent work. Pi receives
 the outcome, duration and an output handle at a tool boundary. A single
 empty call waits for outstanding work. If a reply finishes first, the
@@ -261,8 +335,7 @@ send notifications. A daemon restart leaves the running worker in charge.
 A lost worker does not replay the command.
 
 Avoid estimating completion with fixed sleeps. Keep delays that are part
-of a test, such as a watchdog interval. This guidance does not restrict
-which shell commands the client can run.
+of a test, such as a watchdog interval. These checks do not provide a shell sandbox.
 
 A delegated job has no elapsed time limit unless you set `timeoutMs` in
 `config.json`. That setting stops every attempt after the given number of
@@ -289,8 +362,10 @@ activity summary in an isolated session with no project access. A check
 can use the architect's subscription. It can recommend continuing, give
 a reason to check later, ask a question or propose a stop. For example,
 if a measurement is due seven hours from now, it can request a check in
-seven hours. New progress cancels that deferral. Repeated deferrals pause
-automatic checks at the configured limit.
+seven hours. New progress cancels that deferral. At the configured deferral limit you receive one review reminder.
+While the job remains quiet, further checks are at least one hour or
+one idle interval apart, whichever is longer. A later declared deadline
+remains in effect. A pending decision still waits for your answer.
 
 If inspection is unavailable, checks retry after 5, 10, 20, 40 and then
 every 60 minutes. The job keeps running. Answer a current question in
@@ -304,8 +379,13 @@ review. Cancelling the parent ends the task without a review. An explicit
 When a job fails, the architect receives the assignment, known operations,
 partial report and any gaps once the writer has stopped. It checks the
 workspace before deciding what remains. If the process might still be
-writing, verify it has stopped before releasing the workspace. Three
-consecutive unsuccessful jobs require your decision.
+writing, verify it has stopped before releasing the workspace.
+
+In serial delegation, three consecutive jobs that stop without a report
+require your decision. A completed job resets the failure count. There
+is no cap on successful assignments. In a batch, the architect
+reviews each returned job separately. Cancelling one job leaves its
+siblings active. See [recovery](../specs/15-execution-supervision.md#recovery).
 
 For an eligible Pi job the architect can request only the remaining
 steps in the original session. Aeolus checks the previous attempt,
@@ -337,8 +417,24 @@ Native reads of code or instructions are unchanged.
 
 The Pi extension checks common recursive searches before shell execution,
 including quoted SSH commands. It rejects broad parent traversals, root and
-virtual device trees. Use explicit source directories. This heuristic cannot
+virtual device trees. For example, narrow a recursive search of `..` to
+`../include` or another explicit source directory. This heuristic cannot
 expand arbitrary shell scripts, variables or remote aliases.
+
+When writing a source file from Bash, use a simple file redirection and a
+quoted here-document delimiter, such as `cat > probe.c <<'SOURCE'`. Pi
+treats the body as literal file content. A C address expression such as
+`&value` cannot start a background job there. Checks resume after the exact
+closing delimiter. Shell scripts passed to an interpreter, pipelines and
+unquoted here-documents can execute commands and remain subject to checks.
+
+Check a launcher's version before selecting a test runner. Some West
+extensions accept unknown flags. In particular, `west twister --version`
+can start the entire test matrix. Pi rejects this probe, including the
+`-V` spelling, in local and SSH commands. Use `west --version` for West,
+read the Zephyr `VERSION` file for the project, or use `west twister --help`
+to check the available filters. Scope builds to the intended tests and
+platforms and check available space on the build host.
 
 Search-only commands have a 120 second limit. Native Bash defaults to 30
 minutes for recognized builds and 15 minutes otherwise. Explicit timeouts
@@ -346,3 +442,38 @@ can shorten these or extend non-search calls up to two hours. Aeolus checks
 keep their explicit verification budget. Pi times out the individual tool,
 so the executor can inspect partial effects and narrow the next call. Check
 remote jobs before retrying because closing SSH cannot prove remote exit.
+
+## Temporary resources
+
+Before each assignment and at review, inventory existing local and remote
+builds, users of shared outputs, retained evidence and reclaimable artifacts.
+Estimate peak demand on each filesystem. A test runner that renames the
+previous output directory on startup needs space for both copies. Include
+other simultaneous builds. After a storage failure, keep the diagnostic
+evidence and verify space again before retrying. A completion marker with
+a missing or empty exit record cannot establish a pass.
+
+Reuse compatible incremental builds. Restore fault injections and clean up
+only explicitly disposable resources that no other job uses. A low disk
+warning never authorizes deleting user files or unrelated builds.
+
+On Linux, executors may use `$AEOLUS_SCRATCH` when present. It is private to
+one attempt. Keep required logs, changes and reusable caches elsewhere. The
+daemon reclaims the directory after a terminal result and process drain.
+A private SQLite journal associates the attempt with the directory identity.
+Settlement schedules a check after commit. A clean shutdown runs a final
+pass before closing storage. Restart retries collection. Uncertain
+writers, substituted paths or nested mounts prevent removal.
+
+Before reclaiming scratch or an accepted worktree, Aeolus also checks for
+visible processes of the same local user that still have a working
+directory, executable or open descriptor inside it. An active reference
+defers collection. The check consults process links without reading file
+contents or arguments. It cannot see processes hidden by permissions,
+other machines or a program that opens the directory after the check.
+Declare shared resources and keep important files outside temporary
+storage.
+
+Older daemons ignore the journal and may leave
+temporary files behind. Remote storage is outside this automatic local
+cleanup mechanism.

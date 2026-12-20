@@ -1,7 +1,7 @@
 // Offline browser exercise with an installed Chromium executable.
 import { chromium } from "playwright-core";
 import { setup } from "./fixture.ts";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -13,8 +13,21 @@ probe.close();
 await once(probe, "close");
 const f = await setup({
   web: { enabled: true, listen },
+  executors: {
+    worker: {
+      command: process.execPath,
+      args: [
+        "-e",
+        "process.stdin.resume(); setTimeout(()=>console.log('done'), 40000)",
+      ],
+    },
+  },
   architect: { adapter: "claude", enabled: ["claude"] },
 });
+writeFileSync(
+  f.dir + "/config/delegation.yaml",
+  "assignments:\n  code: {scope: Execute fixture, executor: worker}\nconcurrency: {account: 1}\n",
+);
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
@@ -111,6 +124,125 @@ try {
       s.runs.some(
         (r) => r.subject === other.subjectId && r.status === "completed",
       ),
+    );
+    const snapshot = await f.api();
+    const project = snapshot.subjects.find(
+      (s) => s.title === "Reader " + width,
+    );
+    assert(project);
+    const assignment = await f.api("subjects/" + project.id + "/send", {
+      text:
+        "fixture-graph " +
+        JSON.stringify({
+          jobs: [
+            {
+              name: "writer",
+              category: "code",
+              task: "Prepare synthetic interface",
+            },
+            {
+              name: "consumer",
+              category: "code",
+              task: "Check synthetic interface",
+              after: ["writer"],
+            },
+          ],
+        }),
+    });
+    const current = await f.until((s) =>
+      s.runs.some(
+        (j) => j.parent === assignment.runId && j.status === "running",
+      ),
+    );
+    const [writer, consumer] = current.runs.filter(
+      (j) => j.parent === assignment.runId,
+    );
+    const card = page.locator('[data-job="' + consumer.id + '"]');
+    await card
+      .getByText("Waiting for prerequisites", { exact: false })
+      .waitFor();
+    await card.getByRole("button", { name: "Amend job" }).click();
+    await page
+      .locator("dialog textarea")
+      .fill("Cover <script> strictly as text");
+    await page
+      .locator("dialog")
+      .getByRole("button", { name: "Send", exact: true })
+      .click();
+    await page.waitForSelector("dialog", { state: "detached" });
+    await f.until(
+      (s) => s.runs.find((j) => j.id === consumer.id)?.member?.revision === 1,
+    );
+    await card.locator(".activity").click();
+    await page
+      .locator("dialog .question")
+      .filter({ hasText: "Cover <script>" })
+      .first()
+      .waitFor();
+    await page.keyboard.press("Escape");
+    await check("batch");
+    const second = f.dir + "/peer-" + width;
+    mkdirSync(second);
+    const solo = await f.follow("develop", "claude", second);
+    const held = await f.until((s) =>
+      s.runs.some((r) => r.parent === solo.runId && r.slotWait === "account"),
+    );
+    assert(!held.runs.find((r) => r.parent === solo.runId).attempt);
+    // The project picker captures its list when opened. Wait for the live
+    // revision before switching away from the project holding the slot.
+    const choose = async (path, label) => {
+      const selector =
+        '.projects button[title="' +
+        path +
+        '"]' +
+        (label ? '[aria-label="' + label + '"]' : "");
+      await page
+        .locator("aside")
+        .locator(selector)
+        .waitFor({ state: "attached" });
+      if (width < 760) await click("Projects");
+      await page
+        .locator(width < 760 ? "dialog" : "aside")
+        .locator(selector)
+        .click();
+    };
+    await choose(second);
+    await page
+      .getByText(/Waiting for account slot/)
+      .first()
+      .waitFor();
+    assert.equal(
+      await page.locator("header .stats span").last().textContent(),
+      "Running 1",
+    );
+    await check("waiting");
+
+    await f.api("runs/" + solo.runId + "/cancel", {});
+    await f.until(
+      (s) => s.runs.find((r) => r.id === solo.runId)?.status === "cancelled",
+    );
+    await page
+      .getByText(/Waiting for account slot/)
+      .first()
+      .waitFor({ state: "detached" });
+    await choose(f.cwd, project.title);
+    await f.restart();
+    await page.waitForFunction(() => !document.querySelector("header .error"));
+    await card.getByText(/Cover <script>/).waitFor();
+    page.once("dialog", (d) => d.accept());
+    await card.getByRole("button", { name: "Cancel job" }).click();
+    const cancelled = await f.until(
+      (s) => s.runs.find((j) => j.id === consumer.id)?.status === "cancelled",
+    );
+    assert.equal(
+      cancelled.runs.find((j) => j.id === writer.id).status,
+      "running",
+    );
+    assert.equal(await page.inputValue(".composer textarea"), "local draft");
+    await f.api("runs/" + assignment.runId + "/cancel", {});
+    await f.until(
+      (s) =>
+        s.runs.find((r) => r.id === assignment.runId)?.status === "cancelled",
     );
     await click("Inbox");
     await check("inbox");

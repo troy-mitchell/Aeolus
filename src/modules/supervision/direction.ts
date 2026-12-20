@@ -39,9 +39,15 @@ export class Directions {
   }
   private bound(p: Run, c: Run) {
     return (
-      p.status === "delegated" &&
+      (p.status === "delegated" ||
+        (p.status === "running" &&
+          p.group?.reviewing &&
+          p.group.reviewing === p.child &&
+          p.group.reviewing !== c.id)) &&
       !p.cancel &&
-      p.child === c.id &&
+      (p.group
+        ? !!c.member && p.group.jobs.includes(c.id)
+        : p.child === c.id) &&
       c.parent === p.id &&
       p.subject === c.subject &&
       c.status === "running" &&
@@ -57,10 +63,13 @@ export class Directions {
       !parent.attempt ||
       parent.id !== body.expectedRun ||
       parent.attempt !== body.expectedAttempt ||
-      parent.child !== body.expectedJob
+      typeof body.expectedJob !== "string" ||
+      !(parent.group
+        ? parent.group.jobs.includes(body.expectedJob)
+        : parent.child === body.expectedJob)
     )
       throw stale();
-    const child = this.db.run(parent.child);
+    const child = this.db.run(body.expectedJob);
     if (
       !this.available(child) ||
       !this.bound(parent, child) ||

@@ -4890,3 +4890,135 @@ fn quota_and_quiet_clocks_are_separate_from_tool_time() {
     assert_eq!(lines[0].to_string(), "Quota wait 2m 3s");
     assert_eq!(lines[1].to_string(), "Beyond idle limit 14s");
 }
+
+#[test]
+fn console_lists_all_open_siblings_and_opens_the_selected_subject() {
+    use crate::transcript::Message;
+    let mut a = batch_view();
+    press(&mut a, Esc);
+    ctrl(&mut a, 'k');
+    let screen = screen(&a, 120);
+    assert!(
+        screen.contains("Preparelibrary")
+            && screen.contains("Buildclient")
+            && screen.contains("Writedocs"),
+        "{screen}"
+    );
+    assert!(a.draft().reader.borrow_mut().locate(Message::Card(2)));
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+}
+#[test]
+fn serial_workers_show_the_live_slot_reason_only_while_queued() {
+    use crate::transcript::state;
+    for status in ["queued", "waiting_quota"] {
+        for (reason, label) in [
+            ("capacity", "Waiting for worker slot"),
+            ("account", "Waiting for account slot"),
+        ] {
+            let mut r = json!({"status":status,"parent":"r","slotWait":reason});
+            assert_eq!(state(&r), label);
+            r["status"] = json!("running");
+            assert_eq!(state(&r), "Running");
+        }
+    }
+    assert_eq!(state(&json!({"status":"queued","parent":"r"})), "Queued");
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Wait"}],
+        "runs":[
+            {"id":"p","subject":"s","status":"delegated","child":"c"},
+            {"id":"c","subject":"s","parent":"p","status":"queued","slotWait":"account"}
+        ]
+    }));
+    assert!(!a.running("s"));
+    a.data["runs"][0]["group"] = json!({"jobs":["c"]});
+    a.data["runs"][1]["member"] = json!({"name":"one","blocked":"capacity"});
+    a.data["runs"][1]["slotWait"] = json!(null);
+    assert!(!a.running("s"));
+    a.data["runs"][1]["status"] = json!("running");
+    assert!(a.running("s"));
+}
+
+fn batch_view() -> App {
+    let mut a = app(json!({
+      "features":{"send":["queue","interrupt"],"jobs":["cancel","amend","redirect"]},
+      "subjects":[{"id":"s","title":"Batch"}],
+      "runs":[
+      {"id":"root","subject":"s","status":"delegated","queueAfterReview":true,"child":"first","attempt":"review","group":{"jobs":["first","second","third"]}},
+      {"id":"first","subject":"s","parent":"root","text":"Prepare library","category":"core","member":{"name":"Lib"},"status":"running","attempt":"one","canDirectJob":true},
+      {"id":"second","subject":"s","parent":"root","text":"Build client","category":"ui","member":{"name":"Client","revision":2,"blocked":"dependencies"},"status":"queued","canAmend":true,"dependencies":[{"name":"Lib"}]},
+      {"id":"third","subject":"s","parent":"root","text":"Write docs","category":"docs","member":{"name":"Manual"},"status":"running","attempt":"three","canDirectJob":true,"isolation":{"state":"ready"}}
+    ],"entries":[]}));
+    a.open("s".into());
+    a
+}
+#[test]
+fn batch_job_selection_stays_bound_in_previews_pins_and_retries() {
+    use crate::shell::SendMode::*;
+    use crate::transcript::Message;
+    for pinned in [false, true] {
+        let mut a = batch_view();
+        if pinned {
+            press(&mut a, Char('p'));
+        }
+        let frame = screen(&a, 110);
+        assert!(
+            frame.contains("Waitingforprerequisites")
+                && frame.contains("Isolatedworktree")
+                && frame.contains("Dependson·Lib"),
+            "{frame}"
+        );
+        assert!(a.draft().reader.borrow_mut().locate(Message::Card(3)));
+        keys(&mut a, " j");
+        a.paste("keep the interface");
+        assert!(a.supports_send(Interrupt));
+        assert!(!a.supports_send(Queue));
+        assert!(a.request().is_err());
+        let request = a.request_mode(Some(Interrupt)).unwrap();
+        assert_eq!(request.1["expectedJob"], "third");
+        assert_eq!(request.1["expectedJobAttempt"], "three");
+        assert_eq!(request.1["expectedRun"], "root");
+        assert_eq!(a.request_mode(Some(Interrupt)).unwrap(), request);
+        a.data["runs"][3]["attempt"] = json!("new");
+        assert!(a.request_mode(Some(Interrupt)).is_err());
+        assert_eq!(a.editor().lines()[0], "keep the interface");
+    }
+}
+#[test]
+fn batch_direction_while_the_architect_reviews_another_job_stays_targeted() {
+    use crate::shell::SendMode::*;
+    use crate::transcript::Message;
+    let mut a = batch_view();
+    a.data["runs"][0]["status"] = json!("running");
+    a.data["runs"][0]["group"]["reviewing"] = json!("first");
+    a.data["runs"][1]["status"] = json!("completed");
+    a.data["runs"][1]["member"]["review"] = json!("reviewing");
+    screen(&a, 110);
+    assert!(a.draft().reader.borrow_mut().locate(Message::Card(3)));
+    keys(&mut a, " j");
+    a.paste("keep the interface");
+    let (_, req) = a.request_mode(Some(Interrupt)).unwrap();
+    assert_eq!(req["mode"], "redirect");
+    assert_eq!(req["expectedJob"], "third");
+    assert_eq!(req["expectedAttempt"], "review");
+    a.data["runs"][0]["attempt"] = json!("next");
+    assert!(a.request_mode(Some(Interrupt)).is_err());
+}
+#[test]
+fn batch_amendment_never_becomes_an_ordinary_send_after_launch_or_reconnection() {
+    use crate::transcript::Message;
+    let mut a = batch_view();
+    screen(&a, 42);
+    assert!(a.draft().reader.borrow_mut().locate(Message::Card(2)));
+    keys(&mut a, " j");
+    a.paste("include tablet");
+    let req = a.request().unwrap();
+    assert_eq!(req.0, "runs/second/amend");
+    assert_eq!(req.1["expectedRevision"], 2);
+    assert_eq!(req.1["expectedParent"], "root");
+    a.data["runs"][2]["member"]["revision"] = json!(3);
+    assert!(a.request().is_err());
+    a.data["features"]["jobs"] = Value::Null;
+    assert!(a.request().is_err());
+    assert_eq!(a.editor().lines()[0], "include tablet");
+}

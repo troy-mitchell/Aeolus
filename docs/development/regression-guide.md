@@ -5,6 +5,25 @@ mechanism to an observable assertion. The mechanism describes what the test
 guards against. For a new incident, record the reproducer, confirmed cause
 or open question, required behavior and verification in the owning suite.
 
+## Concurrent delegation
+
+| Failure mechanism | Required observation | Check |
+| --- | --- | --- |
+| A single job bypasses a batch limit | Hold the last slot in one project, delegate one task in another and restart. Check the reason, one launch after release and cancellation while queued. | [Worker admission](../../tests/batch-runtime.test.ts) and [browser](../../tests/browser.mjs) |
+| A sibling returns during another review or a quota wait | Preserve the cursor, pending decision and each return exactly once. Reopen the database and review in arrival order. | [Parallel jobs](../../tests/parallel.test.ts) |
+| A full disk or repeated allocation strands private resources | Simulate a low-space filesystem and a rejected journal write. Repeat checkout and release and check descriptors, private directories and branch registrations. | [Scratch](../../tests/scratch.test.ts) and [worktrees](../../tests/worktrees.test.ts) |
+| A revision repeats unchanged work or starts after an unreviewed edit | Repeat a reworded assignment across restart, interleave another job, change a fallback workspace and move an integrated tip between receipt and collection. | [Batch revisions](../../tests/parallel.test.ts) and [worktrees](../../tests/worktrees.test.ts) |
+| A quoted search recurses from an unnamed parent | Check remote commands with unknown working directories, escaped alternatives and roots with and without a trailing slash. Retain named sibling paths and patterns containing dots. | [Search scope](../../tests/command-scope.test.ts) |
+| The right check receives the wrong evidence label | Verify that new and resumed executors and the tool schema describe the same coverage levels. Compare actual invocations, outcomes and metadata separately. | [Pi guidance](../../tests/pi-profiles.test.ts) and [verification](../../tests/executor-checks.test.ts) |
+| Restoring an old timestamp leaves a mutated binary in use | Preserve an older source timestamp on restore. Confirm that an incremental build can skip recompilation. Require a targeted rebuild and verify it at review, including after restart. | [Launch and revision](../../tests/pi-profiles.test.ts), [lookup](../../tests/executor-checks.test.ts) and [review](../../tests/delegation.test.ts) |
+| A prerequisite reports before integration | Inspect the exact commit. Keep dependent workers queued until all accepted tips are reachable. Preserve conflicts, locks and ignored files. | [Git worktrees](../../tests/worktrees.test.ts) |
+| A worker restarts on the wrong checkout | Observe three distinct simultaneous process IDs, worktrees and writes across a daemon restart. Complete the join only after the partial review. | [Runtime](../../tests/batch-runtime.test.ts) |
+| A stale control stops a different worker | Bind the amendment and cancel to the displayed job, attempt and revision. Reconnect in both layouts and retain the draft. | [Browser](../../tests/browser.mjs) and [terminal](../../tui/src/tests.rs) |
+| A remote check opens the same SSH connection twice | Reject the redundant wrapper before submission. Keep explicit routing options, other destinations and quoted data usable. | [Managed checks](../../tests/executor-checks.test.ts) |
+| Shell preflight mistakes source text for a detached job | Write C addresses and unmatched quotes inside a literal file here-document. Check the next command locally and over SSH. Arithmetic in the example must not hide a detached launch. | [Command scope](../../tests/command-scope.test.ts) and [SSH checks](../../tests/executor-checks.test.ts) |
+| A shell acknowledgement masks a failed launch | Refuse detached commands and stale markers. Require a genuine completion event and inspect uncertain remote execution. | [Managed checks](../../tests/executor-checks.test.ts) |
+| Repeated quiet checks lose the next deadline | Keep one reminder and a bounded next inspection. Resume an older paused record without duplicating decisions. | [Supervision](../../tests/execution-supervision.test.ts) |
+
 ## Terminal reading
 
 A new decision can arrive while a different group is selected. Keep the

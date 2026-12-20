@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { socket, type Config } from "../core/config.ts";
 import { Store } from "../core/db.ts";
 import { Dispatcher } from "../control/dispatcher.ts";
+import { defaults } from "../contracts/parallel.ts";
 import * as sessions from "../modules/sessions/index.ts";
 import * as recovery from "../modules/recovery/index.ts";
 import { Architects } from "../modules/architects/index.ts";
@@ -61,6 +62,7 @@ export function daemonServices(cfg: Config): Service[] {
           deps.sessions,
           deps.recovery,
         ),
+      { stop: (dispatcher) => dispatcher.scratch.shutdown() },
     ),
   ];
   if (cfg.modules?.quota?.enabled !== false) {
@@ -117,10 +119,12 @@ export function daemonServices(cfg: Config): Service[] {
             await import("../modules/executor-routing/index.ts");
           const { loadPolicy } =
             await import("../modules/delegation/policy.ts");
+          const { policy, routing } = loadPolicy(cfg);
+          dispatcher.limits = policy.concurrency ?? defaults;
           return (dispatcher.routing = new ExecutorRouting(
             storage,
             cfg,
-            loadPolicy(cfg).routing,
+            routing,
           ));
         },
         { optional: true, stop: (routing) => routing.stop() },
@@ -211,6 +215,7 @@ export function daemonServices(cfg: Config): Service[] {
           close() {
             web?.close();
             clearInterval(timer);
+            dispatcher.worktrees.dispose();
             dispatcher.supervisor.dispose();
             server.close();
             server.closeAllConnections();

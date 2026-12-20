@@ -8,7 +8,10 @@ export async function submit(
   const client = new Client({ name: "fixture", version: "1" });
   try {
     await client.connect(new StdioClientTransport(server));
-    return await client.callTool({ name: "delegate", arguments: input });
+    return await client.callTool({
+      name: Array.isArray(input.jobs) ? "delegate_batch" : "delegate",
+      arguments: input,
+    });
   } finally {
     await client.close();
   }

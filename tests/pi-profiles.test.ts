@@ -49,6 +49,31 @@ function fixture(t: TestContext) {
   return { home, agent, root, cwd, config, work, put, run, launch };
 }
 
+test("verification levels describe actual coverage on first launch, resume and the check tool", async (t) => {
+  const { evidenceSchema } =
+    await import("../src/modules/executors/pi/evidence.ts");
+  const field = evidenceSchema.properties.level;
+  assert.deepEqual(field.enum, [
+    "documentation",
+    "focused",
+    "integration",
+    "risk",
+    "full",
+  ]);
+  const { run, launch } = fixture(t);
+  for (const resume of [false, true]) {
+    run.executorResume = resume;
+    const instructions = launch().args.join(" ");
+    const spec = field.description;
+    assert.equal(typeof spec, "string");
+    assert(instructions.includes(spec));
+    assert.match(
+      spec,
+      /documentation.*links.*focused.*module.*integration.*consumers.*risk.*fault.*full.*regression/,
+    );
+  }
+});
+
 test("Pi gets the executor's testing duties on assignment and revision without architect instructions", (t) => {
   const { run, launch } = fixture(t);
   for (const resume of [false, true]) {
@@ -64,6 +89,11 @@ test("Pi gets the executor's testing duties on assignment and revision without a
     assert.match(guidance, /compareOnly.*original counts.*explicitly required/);
     assert.match(guidance, /Batch independent read-only/);
     assert.match(
+      guidance,
+      /Before building or retrying.*output filesystem.*automatic backups.*concurrent/,
+    );
+    assert.match(guidance, /incomplete results.*recheck space before retrying/);
+    assert.match(
       prompts.join(" "),
       /aeolus_instructions.*native read.*Bash.*compaction/,
     );
@@ -77,12 +107,23 @@ test("Pi gets the executor's testing duties on assignment and revision without a
       /focused checks.*project requirements.*full regression/,
     );
     assert.match(guidance, /revision.*configuration.*test counts/);
+    assert.match(guidance, /Stop at the agreed deliverable.*architect review/);
+    assert.match(guidance, /Limit fault injection.*Confirm restoration/);
+    assert.match(
+      guidance,
+      /restored contents.*timestamps.*rebuild.*affected targets.*verify.*recompiled/i,
+    );
     assert.match(guidance, /Zero selected tests/);
     assert.match(
       guidance,
       /incremental builds.*foreground commands.*exit status/,
     );
-    assert.match(guidance, /completion event.*bounded script.*fixed sleeps/);
+    assert.match(
+      guidance,
+      /completion event.*inspect the remote supervisor.*fixed sleeps/,
+    );
+    assert.match(guidance, /host and command separately.*marker polling/);
+    assert.match(guidance, /AEOLUS_SCRATCH.*disposable local files/);
     assert.match(guidance, /timing required by tests.*surviving work/);
     assert.doesNotMatch(
       prompts.join(" "),

@@ -106,7 +106,7 @@ export function application(d: Dispatcher, local = false): RequestListener {
       }
       if (
         req.method !== "POST" ||
-        !/^\/v1\/(projects\/create|mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate)|runs\/[\w-]+\/(answer|cancel|resolve))$/.test(
+        !/^\/v1\/(projects\/create|mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate)|runs\/[\w-]+\/(answer|amend|cancel|resolve))$/.test(
           url,
         )
       )
@@ -138,6 +138,7 @@ export function snapshot(d: Dispatcher) {
   return {
     ...d.db.snapshot(
       (child) => d.supervisor?.directions.available(child) ?? false,
+      d.slotWait,
     ),
     architects: d.architects,
     language: d.cfg.ui?.language ?? "en",

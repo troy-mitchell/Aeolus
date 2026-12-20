@@ -99,7 +99,7 @@ test("story B: a planned eight-hour check counts from the actual start and survi
   assert.equal(s.checkReason, "idle");
 });
 
-test("continue schedules one idle interval after the inspection, then the limit pauses", () => {
+test("continue schedules one idle interval after the inspection, then repeated quiet backs off without losing its deadline", () => {
   const s = arm("a1", { idleMs: hour, deferralLimit: 3 }, at(0));
   for (let n = 1; n <= 3; n++) {
     assert(due(s, at(n)));
@@ -107,9 +107,18 @@ test("continue schedules one idle interval after the inspection, then the limit 
     const more = decide(s, { decision: "continue" }, at(n));
     assert.equal(more, n < 3);
   }
-  assert.equal(s.paused, true);
-  assert.equal(s.checkAt, undefined);
-  assert.equal(due(s, at(100)), false);
+  assert.equal(s.paused, undefined);
+  assert.equal(s.checkAt, at(4));
+  assert.equal(due(s, at(4)), true);
+  claim(s, "again", at(4), "d1");
+  assert(
+    decide(
+      s,
+      { decision: "defer", at: at(8), reason: "waiting for a batch" },
+      at(4),
+    ),
+  );
+  assert.equal(s.checkAt, at(8));
   // Real progress resumes supervision.
   progress(s, at(4));
   assert.equal(s.paused, undefined);

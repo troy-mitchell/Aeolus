@@ -9,6 +9,15 @@ import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
 import { searchScope } from "../modules/supervision/search.ts";
+import {
+  advanceGroup,
+  groupReport,
+  settled,
+} from "../modules/recovery/group.ts";
+import { blocked, obstruction, accountReady, jobAction } from "./parallel.ts";
+import { Worktrees } from "./worktrees.ts";
+import { execution, launchable } from "../modules/worktrees/index.ts";
+import { Scratch } from "./scratch.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
 import { workProfile } from "../modules/profiles/index.ts";
@@ -108,6 +117,7 @@ function settlePacket(
     );
 }
 interface Collaboration {
+  reviewBatch?(db: Store, parent: Run, out: Outcome, cfg: Config): boolean;
   prepare(r: Run, cfg: Config): string | undefined;
   resumeCategory?(db: Store, parent: Run, cfg: Config): string | null;
   delegate(
@@ -115,18 +125,25 @@ interface Collaboration {
     parent: Run,
     task: NonNullable<Outcome["delegate"]>,
     cfg: Config,
+    routingRevision?: string,
   ): void;
 }
 export class Dispatcher {
+  readonly worktrees: Worktrees;
   private catalog: Architects;
   quotas?: Quotas;
   routing?: ExecutorRouting;
+  limits?: import("../contracts/parallel.ts").Limits;
+  // Rebuilt from active claims each tick. Serial children have no batch
+  // membership and need no new durable state to display an admission wait.
+  slotWait = new Map<string, "account" | "capacity">();
   handoffs?: Handoffs;
   private sessions: typeof Sessions;
   private recovery: typeof Recovery;
   readonly architects: string[];
   // Owns quiet step notices and delegated inactivity checks.
   readonly supervisor: Supervisor;
+  readonly scratch: Scratch;
 
   db: Store;
   cfg: Config;
@@ -156,6 +173,8 @@ export class Dispatcher {
         throw Error("Priority for unknown or disabled architect: " + name);
     this.db = db;
     this.cfg = cfg;
+    this.worktrees = new Worktrees(db);
+    this.scratch = new Scratch(db);
     this.supervisor = new Supervisor(db);
     this.supervisor.reconcile = (r) => {
       const a = db.get<Attempt>("attempts", r.attempt!);
@@ -382,6 +401,38 @@ export class Dispatcher {
     }
     if (kind !== "runs") throw Error("unknown command");
     let r = this.db.run(key);
+    if (action === "amend") {
+      jobAction(this.db, r, b, true);
+      return { subjectId: r.subject, runId: r.id };
+    }
+    if (action === "cancel" && r.member) jobAction(this.db, r, b, false);
+    if (action === "cancel" && r.group) {
+      if (r.status === "uncertain")
+        throw Error("Verify the architect attempt first");
+      r.cancel = true;
+      settleQueue(this.db, r);
+      this.db.put("runs", r);
+      for (const job of r.group.jobs) {
+        const child = this.db.run(job);
+        if (
+          child.parent !== r.id ||
+          child.subject !== r.subject ||
+          !child.member
+        )
+          throw Error("Delegation changed");
+        if (settled(child)) continue;
+        child.cancel = true;
+        this.routing?.cancel(child.id);
+        if (child.status === "running" || child.status === "uncertain") {
+          this.supervisor.settle(child);
+          this.db.put("runs", child);
+          this.db.event("run.cancelling", child.id);
+        } else this.sessions.finish(this.db, child, "cancelled", "Cancelled");
+      }
+      if (r.status === "running") this.db.event("run.cancelling", r.id);
+      else advanceGroup(this.db, r);
+      return { subjectId: r.subject, runId: key };
+    }
     if (action === "cancel" && r.status === "delegated" && r.child) {
       r.cancel = true;
       settleQueue(this.db, r);
@@ -422,7 +473,8 @@ export class Dispatcher {
       r.answerId = id();
       r.answerAt = Date.now();
       r.answerReceipt = undefined;
-      r.consecutiveHandoffs = 0;
+      r.repeatReview = undefined;
+      r.delegationEvidence = undefined;
       // Keep the question recoverable until the native CLI accepts the reply.
       r.notify ||= notify;
       r.answerTo = withdraw(this.db, r.id);
@@ -464,7 +516,7 @@ export class Dispatcher {
           report: partial,
           activity,
           established: "user",
-          workspace: this.db.subject(r.subject).key,
+          workspace: execution(this.db.subject(r.subject), r).key,
           resumable: false,
         });
       this.end(r, "failed", "Confirmed stopped");
@@ -481,8 +533,28 @@ export class Dispatcher {
     return { subjectId: r.subject, runId: key };
   }
   end(r: Run, status: "failed" | "completed" | "cancelled", msg: string) {
+    if (r.group) {
+      if (r.cancel) return advanceGroup(this.db, r);
+      // Never orphan running siblings when an architect attempt fails.
+      r.questionId = id();
+      r.question =
+        "Architect review interrupted. Inspect prior effects before continuing. " +
+        msg;
+      return this.sessions.finish(
+        this.db,
+        r,
+        "waiting",
+        r.question,
+        undefined,
+        undefined,
+        "daemon",
+      );
+    }
     this.sessions.finish(this.db, r, status, msg);
-    if (r.parent) this.recovery.collect(this.db, r);
+    if (r.parent) {
+      this.scratch.settled();
+      this.recovery.collect(this.db, r);
+    }
   }
   rejectAnswer(r: Run, reason: string) {
     r.discussion = undefined;
@@ -493,6 +565,14 @@ export class Dispatcher {
       "waiting",
       "Answer not delivered · " + reason + "\n" + r.question,
     );
+  }
+  private holdSlot(
+    r: Run,
+    reason: NonNullable<ReturnType<typeof obstruction>>,
+  ) {
+    if (r.member) blocked(this.db, r, reason);
+    else if (reason === "account" || reason === "capacity")
+      this.slotWait.set(r.id, reason);
   }
   tick() {
     this.routing?.tick();
@@ -505,6 +585,8 @@ export class Dispatcher {
         this.observe(r);
     // Due checks are claimed only after every attempt was reconciled.
     this.supervisor.tick();
+    this.scratch.tick();
+    this.worktrees.tick();
     const active = this.db.active();
     for (const s of this.db.all<Subject>("subjects")) {
       if (s.rotatePending && !active.some((r) => r.subject === s.id)) {
@@ -527,10 +609,17 @@ export class Dispatcher {
       }
     }
     this.handoffs?.prune(active);
-    const held = active
-      .filter((r) => r.status === "running" || r.status === "uncertain")
-      .map((r) => this.db.subject(r.subject).key);
-    for (const r of active) {
+    const prior = this.slotWait;
+    this.slotWait = new Map();
+    const writers = active.filter(
+      (r) => r.status === "running" || r.status === "uncertain",
+    );
+    const held = writers.map(
+      (r) => execution(this.db.subject(r.subject), r).key,
+    );
+    for (const snapshot of active) {
+      const r =
+        snapshot.member || snapshot.group ? this.db.run(snapshot.id) : snapshot;
       if (r.status === "waiting_quota" && !r.parent) {
         if (
           !this.handoffs ||
@@ -553,28 +642,55 @@ export class Dispatcher {
       if (r.parent) {
         const parent = this.db.run(r.parent);
         if (
-          parent.status !== "delegated" ||
-          parent.child !== r.id ||
-          parent.cancel
+          !r.member &&
+          (parent.status !== "delegated" ||
+            parent.subject !== r.subject ||
+            parent.child !== r.id ||
+            parent.cancel)
         )
           continue;
+        const reason = obstruction(this.db, parent, r, writers, this.limits);
+        if (reason) {
+          this.holdSlot(r, reason);
+          continue;
+        }
       }
-      const s = this.db.subject(r.subject);
-      if (held.some((key) => overlaps(key, s.key))) continue;
+      const origin = this.db.subject(r.subject);
+      let s = execution(origin, r);
       const previous = r.attempt;
       try {
-        this.start(r, s);
+        if (
+          r.source &&
+          !r.checkout &&
+          held.some((key) => overlaps(key, origin.key))
+        ) {
+          blocked(this.db, r, "workspace");
+          continue;
+        }
+        if (r.source && !this.worktrees.ensure(r, origin)) {
+          blocked(this.db, r, "workspace");
+          continue;
+        }
+        s = execution(origin, r);
+        if (held.some((key) => overlaps(key, s.key))) {
+          blocked(this.db, r, "workspace");
+          continue;
+        }
+        this.start(r, s, writers);
         const planned = this.db.run(r.id);
         if (
           planned.status === "running" ||
           (planned.status === "queued" && planned.handoffPending)
-        )
+        ) {
           held.push(s.key);
+          writers.push(planned);
+        }
       } catch (e) {
         this.db.tx(() => {
           const stored = this.db.run(r.id);
           if (stored.attempt !== previous) {
             held.push(s.key);
+            writers.push(stored);
             const pending = this.db.db
               .prepare("SELECT body FROM attempts WHERE id=?")
               .get(stored.attempt!);
@@ -603,8 +719,11 @@ export class Dispatcher {
         });
       }
     }
+    for (const job of new Set([...prior.keys(), ...this.slotWait.keys()]))
+      if (prior.get(job) !== this.slotWait.get(job))
+        this.db.event("delegation.capacity", job);
   }
-  start(r: Run, s: Subject) {
+  start(r: Run, s: Subject, writers: Run[] = []) {
     const launch = this.db.tx(() => {
       if (r.handoffPending && !this.handoffs)
         throw Error("Quota exhausted. Automatic handoff disabled.");
@@ -620,14 +739,42 @@ export class Dispatcher {
       if (r.executorRoute) {
         if (!this.collaboration || !this.routing)
           throw Error("Executor routing unavailable");
-        admission = this.routing.prepare(s, r, attempt);
+        admission = this.routing.prepare(
+          s,
+          r,
+          attempt,
+          r.parent
+            ? (executor, account) => {
+                if (
+                  accountReady(
+                    this.db.run(r.parent!),
+                    writers,
+                    executor,
+                    account,
+                    this.limits,
+                  )
+                )
+                  return true;
+                this.holdSlot(r, "account");
+                return false;
+              }
+            : undefined,
+        );
         if (!admission) return;
       }
+      if (r.checkout || r.member?.replaces)
+        launchable(this.db.subject(r.subject), r);
+      if (r.member) r.member.blocked = undefined;
       return this.plan(r, s, attempt, admission);
     });
     if (!launch) return;
     const { a, spec } = launch;
     const env = { ...process.env };
+    delete env.AEOLUS_SCRATCH;
+    if (r.parent) {
+      const scratch = this.scratch.allocate(a.id, r.id);
+      if (scratch) env.AEOLUS_SCRATCH = scratch;
+    }
     for (const name of this.cfg.models?.secretNames ?? []) delete env[name];
     const worker = spawn(
       process.execPath,
@@ -728,6 +875,12 @@ export class Dispatcher {
       admission,
     };
     let prompt = r.text;
+    if (r.member)
+      prompt +=
+        "\n\nOne isolated assignment. Limit edits and checks to this deliverable. Do not edit sibling worktrees, switch branches, merge or push. Use private outputs and return revision, changes, checks and unresolved risks." +
+        (r.checkout
+          ? " Work only in this managed checkout. Commit this outcome on the current temporary branch if authorized. Otherwise preserve edits for review."
+          : " This task holds the original serial workspace. Preserve existing edits.");
     if (!r.parent) {
       this.sessions.adopt(this.db, s);
       const profile = client.sessions?.profile() ?? client.profile?.();
@@ -759,6 +912,8 @@ export class Dispatcher {
       const budget =
         (this.cfg.contextWindow ?? 64000) * 0.85 -
         this.sessions.projected(guidance);
+      if (r.group?.reviewing && !r.review)
+        r.review = groupReport(this.db.run(r.group.reviewing));
       const prepared = this.sessions.prepare(this.db, s, r, a.id, budget);
       a.packet = prepared.packet;
       a.request = prepared.source;
@@ -778,6 +933,15 @@ export class Dispatcher {
       tool: !r.parent
         ? {
             waitAttempt: a.id,
+            batch:
+              instructions &&
+              !r.discussion &&
+              (r.reviewPlan !== "take_over" || r.group?.reviewing)
+                ? {
+                    review: r.group?.reviewing,
+                    decisionOnly: r.reviewPlan === "take_over" || undefined,
+                  }
+                : undefined,
             file: base({ ...r, attempt: a.id }) + ".delegate",
             evidence,
             allowFreshReview:
@@ -845,9 +1009,12 @@ export class Dispatcher {
         );
       if (r.review && r.child) {
         const child = this.db.run(r.child);
-        if (child.status === "failed" && child.interruption?.eligible)
+        if (r.group?.reviewing === child.id) {
+          const { cwd, key } = execution(s, child);
+          spec.reviewWorkspace = { cwd, key, isolated: !!child.checkout };
+        } else if (child.status === "failed" && child.interruption?.eligible)
           spec.reviewWorkspace = { cwd: s.cwd, key: s.key };
-        child.reviewStartedAt = a.started;
+        child.reviewStartedAt ??= a.started;
         record(this.db, r, {
           source: a.id + ":review",
           origin: "daemon",
@@ -892,6 +1059,7 @@ export class Dispatcher {
     if (current.cancel) r.cancel = true;
     if (current.notify) r.notify = true;
     r.queuedTurns = current.queuedTurns;
+    r.group = current.group;
     r.direction = current.direction;
     r.interrupt = current.interrupt;
     const path = base(r),
@@ -919,7 +1087,7 @@ export class Dispatcher {
     const lost =
       !out && !this.recovery.alive(a) && Date.now() - a.started > 2000;
     this.db.tx(() => {
-      const s = this.db.subject(r.subject);
+      const s = execution(this.db.subject(r.subject), r);
       if (!r.parent) {
         const offset = ingest(
           this.db,
@@ -1205,7 +1373,8 @@ export class Dispatcher {
           }
           // The report is durable evidence. A later receiver may already
           // know it, so let its cursor decide whether it needs the result.
-          if (confirmed && r.child && !r.reviewPlan) r.review = undefined;
+          if (confirmed && r.child && !r.reviewPlan && !r.group)
+            r.review = undefined;
           record(this.db, r, {
             source: a.id + ":quota",
             kind: "interruption",
@@ -1252,7 +1421,7 @@ export class Dispatcher {
       r.question = r.questionId = undefined;
       r.continuation = undefined;
       const takeOver = r.reviewPlan === "take_over";
-      r.reviewPlan = undefined;
+      if (!r.group?.reviewing) r.reviewPlan = undefined;
       r.review = undefined;
       if (out.unconfirmed || unresolved) {
         r.issue ??= "delivery_unknown";
@@ -1279,7 +1448,7 @@ export class Dispatcher {
       }
       // An already published result wins over a late cancellation request.
       // Cancellation still suppresses every subsequent handoff.
-      if (r.cancel && (out.error || out.question || out.delegate))
+      if (r.cancel && (r.group || out.error || out.question || out.delegate))
         return this.end(
           r,
           "cancelled",
@@ -1316,7 +1485,7 @@ export class Dispatcher {
           out.commandIds,
         );
       }
-      if (takeOver && out.delegate && !r.parent) {
+      if (takeOver && out.delegate && !r.parent && !r.group?.reviewing) {
         r.questionId = id();
         r.question =
           "The architect requested delegation after taking over. Allow a new assignment or revise the request?";
@@ -1330,10 +1499,25 @@ export class Dispatcher {
           "daemon",
         );
       }
+      if (r.group && !out.question) {
+        if (!this.collaboration?.reviewBatch)
+          return this.end(
+            r,
+            "failed",
+            "Delegation disabled while jobs remain.",
+          );
+        if (this.collaboration.reviewBatch(this.db, r, out, this.cfg)) return;
+      }
       if (!r.parent && out.delegate) {
         if (!this.collaboration)
           return this.end(r, "failed", "Executor not configured");
-        return this.collaboration.delegate(this.db, r, out.delegate, this.cfg);
+        return this.collaboration.delegate(
+          this.db,
+          r,
+          out.delegate,
+          this.cfg,
+          this.routing?.revision,
+        );
       }
       if (
         !r.parent &&

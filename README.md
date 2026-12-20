@@ -133,10 +133,9 @@ See the [supervision contract](docs/specs/15-execution-supervision.md).
 
 ### Parallel delegation
 
-- [ ] Create a separate Git worktree for each delegated task.
-- [ ] Run independent tasks in parallel within the same project.
-- [ ] Preserve unfinished changes when a delegated task fails.
-- [ ] Integrate the results and run checks on the combined changes.
+- [x] Run [independent jobs](docs/guide/delegation.md#delegate-independent-work) on separate Git worktrees when safe.
+- [x] Preserve failed and unfinished changes for review.
+- [x] Gate dependent work on [reviewed integration](docs/specs/09-workspaces.md#parallel-development) and check combined changes.
 
 ### Modules
 

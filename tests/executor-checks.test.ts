@@ -154,6 +154,7 @@ test("verification lookup binds unchanged inputs, never executes and loses stale
   entries = JSON.parse(JSON.stringify(entries));
   assert(!JSON.stringify(entries).includes("private"));
   assert.match(await request(true), /Matching command/);
+  assert.match(await request(true), /restored inputs.*rebuilt/);
   for (const key of ["configuration", "environment", "level"]) {
     assert.match(
       await request(true, {
@@ -187,4 +188,176 @@ test("verification lookup binds unchanged inputs, never executes and loses stale
   second(60, 1, true);
   first(120, 0, false);
   assert.match(await request(true), /No matching/);
+});
+
+test("cancelling one submitted check delivers its outcome once and leaves siblings running", async () => {
+  const f = fixture();
+  assert.match((await f.execute(background)).content[0].text, /submitted/);
+  await f.execute(background);
+  const note = await f.execute({ cancel: 1 });
+  assert(note.isError);
+  assert.match(note.content[0].text, /Completion unknown/);
+  assert(f.calls[0].signal.aborted);
+  assert(!f.calls[1].signal.aborted);
+  await assert.rejects(f.execute({ cancel: 1 }), /delivered/);
+  f.calls[1].finish(0);
+  const rest = await f.execute({});
+  assert.doesNotMatch(rest.content[0].text, /Check 1/);
+  assert.match(rest.content[0].text, /Check 2 command succeeded/);
+  assert.equal(await f.fire("agent_before_settle"), undefined);
+});
+test("a managed check rejects a redundant SSH hop before submitting work", async () => {
+  const f = fixture();
+  for (const command of [
+    "ssh build 'make test'",
+    "ssh -o BatchMode=yes -o ConnectTimeout=15 build 'make test'",
+    "  /usr/bin/ssh -T -oBatchMode=yes -- 'build' 'make test'",
+  ]) {
+    for (const background of [false, true]) {
+      const result = await f.execute({ host: "build", command, background });
+      assert(result.isError);
+      assert.match(result.content[0].text, /host already opens SSH/);
+      assert.match(result.content[0].text, /No command was launched/);
+      assert.doesNotMatch(result.content[0].text, /make test|Remote token/);
+    }
+  }
+  assert.equal(f.calls.length, 0);
+  assert.equal(await f.fire("agent_before_settle"), undefined);
+  const ok = await f.execute({ command: "example", background: true });
+  assert.match(ok.content[0].text, /^Check 1 submitted/);
+  f.calls[0].finish(0);
+  assert.match((await f.execute({})).content[0].text, /succeeded exit 0/);
+});
+
+test("native SSH checks distinguish failed setup, confirmed status and lost transport", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const dir = mkdtempSync("/tmp/ae-remote-");
+  let run!: Parameters<NonNullable<LogHost["registerTool"]>>[0]["execute"];
+  checks(
+    {
+      on() {},
+      registerTool(t) {
+        run = t.execute;
+      },
+    },
+    () => "opaque",
+  );
+  let calls = 0;
+  let mode = "run";
+  const ctx = {
+    cwd: dir,
+    async executeTool(name: string, args: { command: string }) {
+      calls++;
+      assert.equal(name, "bash");
+      if (mode === "disconnect") throw Error("lost");
+      if (mode === "status") {
+        assert.match(args.command, /pgrep/);
+        return {
+          isError: false,
+          result: { structuredContent: { exit_code: 0 }, content: [] },
+        };
+      }
+      if (mode === "stale")
+        return {
+          isError: false,
+          result: {
+            structuredContent: { exit_code: 0 },
+            content: [{ text: "launched\nAEOLUS_EXIT_old=0" }],
+          },
+        };
+      // Replace transport only and execute the real remote shell envelope.
+      const script = 'ssh(){ bash -c "${!#}"; }; ' + args.command;
+      const res = spawnSync("bash", ["-c", script], {
+        cwd: dir,
+        encoding: "utf8",
+        timeout: 3000,
+      });
+      return {
+        isError: res.status !== 0,
+        result: {
+          structuredContent: { exit_code: res.status },
+          content: [{ type: "text", text: res.stdout }],
+        },
+      };
+    },
+  };
+  const check = (body: object) => run("id", body, undefined, null, ctx);
+  const command = "printf '%s' 'hello world'";
+  try {
+    for (const host of ["-F", "test;echo", "dev x", "user@-bad"])
+      await assert.rejects(check({ command, host }), /host/);
+    assert(
+      (await check({ host: "build", command: "grep -r foo /proc" })).isError,
+    );
+    assert.equal(calls, 0);
+    const ok = await check({ host: "build", command });
+    assert.match(ok.content[0].text, /succeeded exit 0/);
+    const failed = await check({
+      host: "build",
+      command: "echo setup > missing/file; echo launched",
+    });
+    assert(failed.isError);
+    assert.doesNotMatch(failed.content[0].text, /launched/);
+    mode = "stale";
+    assert((await check({ host: "build", command })).isError);
+    mode = "disconnect";
+    const lost = await check({ host: "build", command });
+    assert(lost.isError);
+    const inspect = lost.content[0].text.match(/[a-f0-9-]{36}/)?.[0];
+    assert(inspect);
+    mode = "status";
+    const state = await check({ host: "build", inspect });
+    assert.match(state.content[0].text, /still active/);
+    assert.equal(calls, 5);
+    // Fake transport is essential here. Never invoke a real nested client.
+    mode = "disconnect";
+    for (const command of [
+      "ssh other true",
+      "ssh user@build true",
+      "ssh -J jump build true",
+      "ssh -p 2222 build true",
+      "ssh -oHostName=other build true",
+      "printf '%s' 'ssh build true'",
+    ]) {
+      const reply = await check({ host: "build", command });
+      assert.match(reply.content[0].text, /Remote completion unknown/, command);
+    }
+    assert.equal(calls, 11);
+    mode = "run";
+    const source =
+      "cat > sample.c <<'CODE'\n// don't detach\ncopy(&src, &dst);\nCODE\n";
+    const refused = await check({
+      host: "build",
+      command: source + "make & echo launched",
+    });
+    assert(refused.isError);
+    assert.match(refused.content[0].text, /detached/);
+    assert.equal(calls, 11);
+    const inspected = await check({
+      host: "build",
+      command: source + "grep -F 'copy(' sample.c",
+    });
+    assert.match(
+      inspected.content[0].text,
+      /succeeded exit 0.*\ncopy\(&src, &dst\);/,
+    );
+    assert.equal(calls, 12);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an unsafe tool version probe never reaches local or remote Bash", async () => {
+  const f = fixture();
+  for (const args of [
+    { command: "west twister --version" },
+    { command: "west twister --version", host: "build", background: true },
+  ]) {
+    const result = await f.execute(args);
+    assert(result.isError);
+    assert.match(result.content[0].text, /west twister --help/);
+  }
+  assert.equal(f.calls.length, 0);
+  assert.equal(await f.fire("agent_before_settle"), undefined);
 });

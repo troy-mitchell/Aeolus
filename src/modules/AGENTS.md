@@ -8,6 +8,7 @@ through [bootstrap](../bootstrap/AGENTS.md). Keep optional dependencies explicit
 - Keep derived subject memory and local ranking in [topics](topics/AGENTS.md).
 - Use [architects](architects/AGENTS.md) for project clients and [sessions](sessions/AGENTS.md) for durable continuity.
 - Keep assignment in [delegation](delegation/AGENTS.md) and launch details in [executors](executors/AGENTS.md).
+- Keep managed Git identity, integration checks and removal proofs in [worktrees](worktrees/AGENTS.md). Control owns the launch and cleanup journal.
 - Keep architect and executor activity and inactivity checks in [supervision](supervision/AGENTS.md).
 - Keep [executor account readers](executor-accounts/AGENTS.md) and
   [admission](executor-routing/AGENTS.md) independent of architect usage.

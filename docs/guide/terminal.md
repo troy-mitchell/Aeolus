@@ -227,7 +227,8 @@ subjects. A subject can have both a decision and several unread messages.
 
 Open `Space n` for three panels. **Needs you** lists decisions, **Unread**
 lists ordinary replies and informational reviews, and **Running** lists
-active subjects once each. Use `Ctrl+J` and `Ctrl+K` to cycle through
+active subjects once each. Projects waiting only for a worker or account
+slot stay out of **Running**. The executor card identifies the wait. Use `Ctrl+J` and `Ctrl+K` to cycle through
 nonempty groups, and `j` or `k` within a group. Enter opens the selected
 message or running conversation. Short windows show the active group.
 Opening the list leaves everything pending. All clients share the same inbox.
@@ -352,6 +353,18 @@ above the correction. The correction uses its own ID and timer. A **Reply
 preview** can appear while the client finishes background work. The workspace
 remains occupied. Use Ctrl+E to queue your next request. The final reply
 replaces the preview. Expanded details retain the total run time.
+
+For a batch, select a job card with `J` or `K`. Enter on a console card
+opens its project. In the preview or pinned project, Enter toggles full
+details. With the card selected in NORMAL, use `Space j` to address it.
+For a queued job, type the addition and press Enter before launch.
+For a running job that supports direction, type the correction and press
+Ctrl+X. This also works while the architect reviews another job. The
+draft stays bound to that job and attempt. If the job changes,
+review the draft before clearing it. Use `Space x` to cancel only the
+selected job, or `X` to cancel the whole project turn. These actions are
+available when advertised by the daemon. Ordinary project drafts still
+queue after the parent finishes.
 
 When the draft shows **Ctrl+X ask architect (may stop job)**, use Ctrl+X
 to ask for an immediate decision during delegation. The executor keeps

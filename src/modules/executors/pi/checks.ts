@@ -7,12 +7,15 @@ import {
   type EvidenceHost,
 } from "./evidence.ts";
 import type { LogHost } from "./logs.ts";
+import { guardCommand, repeatsSshHost } from "./commands.ts";
+import { quote, remoteJob, remoteInspect, remoteReceipt } from "./remote.ts";
 import { performance } from "node:perf_hooks";
 
 type Result = {
   exit?: number;
   content: { type: string; text?: string }[];
   isError?: boolean;
+  unknown?: string;
 };
 type Context = {
   cwd: string;
@@ -58,7 +61,8 @@ export function checks(
     const { result, elapsed } = completion;
     const text = result.content.map((b) => b.text ?? "").join("\n");
     const state =
-      (result.isError ? "failed or interrupted" : "command succeeded") +
+      (result.unknown ??
+        (result.isError ? "failed or interrupted" : "command succeeded")) +
       (result.exit !== undefined ? " exit " + result.exit : "");
     return (
       "Check " +
@@ -124,7 +128,7 @@ export function checks(
     name: "aeolus_check",
     label: "Run verification",
     description:
-      "Run one foreground build, test or external wait command through native Bash. Return on completion. Set background only for independent work. Completion arrives automatically. Call without a command to wait for outstanding checks once. Never detach, poll or use this for edits. Include evidence with level, configuration and environment (no secrets). Set compareOnly with the same command and evidence to inspect prior results without execution.",
+      "Run one foreground build, test or external wait command through native Bash. Return on completion. For SSH set host once and pass only the remote foreground command, without its ssh wrapper. Remote Bash uses -e -o pipefail and GNU timeout. Limit output without hiding upstream failures. Set background only for independent work. Use cancel with a pending numeric ID, or inspect with the same host and remote token after a disconnect. Completion arrives automatically. Call without a command to wait for outstanding checks once. Never detach, poll or use this for edits. Include evidence with level, configuration and environment (no secrets). Set compareOnly with the same command and evidence to inspect prior results without execution.",
     reachesTools: () => "all",
     parameters: {
       type: "object",
@@ -133,16 +137,51 @@ export function checks(
         command: { type: "string", minLength: 1, maxLength: 8192 },
         timeout: { type: "integer", minimum: 1, maximum: 7200 },
         background: { type: "boolean" },
+        host: { type: "string", minLength: 1, maxLength: 320 },
+        cancel: { type: "integer", minimum: 1 },
+        inspect: { type: "string", pattern: "^[0-9a-f-]{36}$" },
         evidence: evidenceSchema,
         compareOnly: { type: "boolean" },
       },
     },
     async execute(_id, input, signal, _update, ctx: Context) {
       if (closed || signal?.aborted) throw Error("Check cancelled");
+      if (input.cancel !== undefined) {
+        if (
+          Object.keys(input).length !== 1 ||
+          !Number.isSafeInteger(input.cancel)
+        )
+          throw Error("Pass only a pending check ID");
+        const job = jobs.get(input.cancel);
+        if (!job) throw Error("Unknown or delivered check");
+        if (!job.ready) job.controller.abort();
+        const end = await job.done;
+        if (!jobs.delete(input.cancel)) return response("Already delivered");
+        return response(notice(input.cancel, end), !!end.result.isError);
+      }
+      if (input.inspect !== undefined) {
+        if (!input.host || Object.keys(input).length !== 2)
+          throw Error("Pass only host and inspect");
+        const status = await ctx.executeTool(
+          "bash",
+          { command: remoteInspect(input.host, input.inspect), timeout: 25 },
+          { signal: signal ?? new AbortController().signal },
+        );
+        return response(
+          !status.isError && status.result.structuredContent?.exit_code === 0
+            ? "The remote supervisor is still active. Do not relaunch."
+            : "Remote supervisor unconfirmed. Inspect remote processes, outputs and effects before any retry. No work was launched.",
+        );
+      }
+      if (input.host !== undefined && (!input.command || !input.host))
+        throw Error("Expected a command with host");
+      const key = input.host
+        ? JSON.stringify([input.host, input.command])
+        : input.command;
       if (input.compareOnly) {
         if (!input.command || !input.evidence)
           throw Error("Comparison requires command and evidence");
-        return response(compare(ctx, input.command, input.evidence));
+        return response(compare(ctx, key, input.evidence));
       }
       if (!input.command) {
         const notices: string[] = [];
@@ -161,35 +200,71 @@ export function checks(
       if (typeof ctx.executeTool !== "function")
         throw Error("Native nested Bash is unavailable");
       if (jobs.size >= 4) throw Error("Wait for pending checks first");
+      const timeout = input.timeout ?? 900;
+      if (!Number.isInteger(timeout) || timeout < 1 || timeout > 7200)
+        throw Error("Invalid check timeout");
+      if (input.host && repeatsSshHost(input.host, input.command))
+        return response(
+          "host already opens SSH to this destination. Omit the ssh wrapper and pass only the remote foreground command. No command was launched.",
+          true,
+        );
+      const args = {
+        command: input.host
+          ? "ssh host " + quote(input.command)
+          : input.command,
+        timeout,
+      };
+      const blocked = guardCommand({ toolName: "bash", input: args }, ctx.cwd);
+      if (blocked) return response(blocked.reason, true);
+      const remote = input.host
+        ? remoteJob(input.host, input.command, args.timeout)
+        : undefined;
+      if (remote) {
+        args.command = remote.command;
+        args.timeout = Math.min(args.timeout + 20, 7200);
+      }
       const controller = new AbortController();
       const linked = signal
         ? AbortSignal.any([signal, controller.signal])
         : controller.signal;
       const record = input.evidence
-        ? recordCheck(pi, ctx, input.command, input.evidence)
+        ? recordCheck(pi, ctx, key, input.evidence)
         : undefined;
       const start = performance.now();
+      const unknown = (): Result => {
+        const reason = remote
+          ? "Remote completion unknown. Use inspect with host and " +
+            remote.token +
+            ". Check remote effects before retrying."
+          : "Completion unknown. Inspect any surviving job before retrying.";
+        return { ...response(reason, true), unknown: reason };
+      };
       const done: Promise<Completion> = ctx
-        .executeTool(
-          "bash",
-          { command: input.command, timeout: input.timeout ?? 900 },
-          { signal: linked },
-        )
-        .then(({ result, isError }) => {
+        .executeTool("bash", args, { signal: linked })
+        .then(({ result, isError }): Result => {
           const code = result.structuredContent?.exit_code;
-          if (!Array.isArray(result.content)) throw Error("No native result");
+          if (
+            linked.aborted ||
+            !Array.isArray(result.content) ||
+            !Number.isSafeInteger(code)
+          )
+            return unknown();
+          if (
+            remote &&
+            !remoteReceipt(
+              remote.token,
+              result.content.map((x) => x.text ?? "").join("\n"),
+              code,
+            )
+          )
+            return unknown();
           return {
             content: result.content,
-            exit: Number.isSafeInteger(code) ? code : undefined,
-            isError: isError !== false || (code !== undefined && code !== 0),
+            exit: code,
+            isError: isError !== false || code !== 0,
           };
         })
-        .catch(() =>
-          response(
-            "Completion unknown. Inspect any surviving job before retrying.",
-            true,
-          ),
-        )
+        .catch(unknown)
         .then((result) => {
           const elapsed = Math.round(performance.now() - start);
           if (!closed && !linked.aborted && record) {
@@ -230,7 +305,9 @@ export function checks(
       return response(
         "Check " +
           id +
-          " started. Continue independent work or wait once with aeolus_check without arguments.",
+          " submitted. Await completion before assuming success." +
+          (remote ? " Remote token " + remote.token + "." : "") +
+          " Continue independent work or wait once with aeolus_check without arguments.",
       );
     },
   });

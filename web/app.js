@@ -13,6 +13,7 @@ function flash(text) {
 }
 import {
   attention,
+  jobs,
   active,
   modes,
   sendBody,
@@ -502,11 +503,7 @@ function feed(force) {
     if (id === "main")
       nodes.push(btn(title(r.subject), () => open(r.subject), "project"));
     nodes.push(activity(r, context()));
-    const child = state.runs.find(
-      (c) => c.id === r.child && c.parent === r.id && c.subject === r.subject,
-    );
-    if (child && (r.status === "delegated" || child.status === "uncertain"))
-      nodes.push(activity(child, context()));
+    for (const child of jobs(state, r)) nodes.push(activity(child, context()));
   }
   for (let i = 0; i < nodes.length; i++)
     if (thread.children[i] !== nodes[i])

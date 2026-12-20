@@ -13,6 +13,7 @@ checks and version discovery. Keep scheduling in control.
   or owner writes. Commit conversions with their version markers. Never
   lower a marker to let a rejected binary write.
 - Commit the schema 8 guard only with an accepted explicit send mode. Test rollback, version refusal and pending snapshot identity in `tests/send-modes.test.ts`.
+- Commit schema 11 only with the first accepted delegation batch. Keep single-child records readable and test rollback before sibling admission.
 - Keep the first start for turn history in the ownership transaction. Derive the display label from timestamps and stored run and attempt evidence. Never rewrite old runs for display.
 - Preserve existing behavior for missing optional settings. Validate
   malformed input separately. Check for data loss on whole-record updates.

@@ -42,7 +42,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         // Keep the parent row stable while its current child owns execution.
         let latest_child = row.child(&app.data);
         let visible = latest_child
-            .filter(|_| r["status"] == "delegated")
+            .filter(|_| r["status"] == "delegated" && r["group"].is_null())
             .unwrap_or(r);
         let color = match visible["status"].as_str() {
             Some("failed" | "waiting" | "uncertain") => DANGER,
@@ -74,7 +74,21 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         if i == cursor && r["activity"].is_object() {
             activity_detail_lines(&mut lines, app, r, 6, "  ");
         }
-        if let Some(c) = latest_child {
+        if let Some(jobs) = r["group"]["jobs"].as_array() {
+            for job in crate::shell::items(&app.data["runs"]).iter().filter(|j| {
+                j["parent"] == r["id"] && j["subject"] == r["subject"] && jobs.contains(&j["id"])
+            }) {
+                lines.push(Line::from(
+                    format!(
+                        "  ↳ {} · {} · {}",
+                        executor_label(job),
+                        state(job),
+                        elapsed(job)
+                    )
+                    .fg(MUTED),
+                ));
+            }
+        } else if let Some(c) = latest_child {
             lines.push(Line::from(
                 format!("  ↳ {} · {}", executor_label(c), elapsed(c)).fg(MUTED),
             ));

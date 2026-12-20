@@ -299,7 +299,12 @@ panels, unchanged message text and fallback to English after reconnect.
 
 ### Web client
 
-Runtime includes the browser model, catalog and HTTP transport tests. With
+Runtime discovers the parallel scheduling, Git isolation, lifecycle,
+browser model, catalog and HTTP transport tests. Use
+`node --test tests/{parallel,worktrees,batch-runtime}.test.ts` for focused
+graph, actual process overlap, daemon restart and cleanup checks. The
+browser script also amends a dependency, reconnects and cancels only the
+selected job with a sibling still running. With
 the locked development dependencies and Chrome or Chromium installed,
 run `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
 CI uses the runner browser. The script starts a disposable daemon, exercises

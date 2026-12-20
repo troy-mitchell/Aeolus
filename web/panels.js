@@ -11,7 +11,7 @@ import {
   number,
   markdown,
 } from "./render.js";
-import { duration, remaining, timeRows } from "./model.js";
+import { duration, remaining, timeRows, jobAction } from "./model.js";
 
 export function settings({ api, preferences, redraw, logout }) {
   const change = (key) => (value) => {
@@ -301,10 +301,117 @@ export function inbox(ctx, groups) {
     return [section];
   });
 }
+function jobLabels(run) {
+  const wait = {
+    dependencies: tr("Waiting for prerequisites"),
+    resources: tr("Waiting for shared resource"),
+    capacity: tr("Waiting for worker slot"),
+    account: tr("Waiting for account slot"),
+    review: tr("Waiting for review"),
+    workspace: tr("Waiting for workspace"),
+  };
+  const review = {
+    pending: tr("Awaiting review"),
+    reviewing: tr("Reviewing"),
+    accepted: tr("Accepted"),
+    revised: tr("Revision requested"),
+    rejected: tr("Not accepted"),
+  };
+  const isolation = {
+    creating: tr("Creating worktree"),
+    ready: tr("Isolated worktree"),
+    retained: tr("Worktree retained"),
+    transferred: tr("Transferred to revision"),
+    releasing: tr("Removing worktree"),
+    released: tr("Worktree removed"),
+  };
+  return [
+    wait[run.member.blocked],
+    review[run.member.review],
+    isolation[run.isolation?.state],
+  ].filter(Boolean);
+}
+
+function jobInfo(section, run, ctx) {
+  const { state, submit } = ctx;
+  const member = run.member;
+  section.dataset.job = run.id;
+  section.append(
+    row(el("b", "", member.name), small(run.category)),
+    el("p", "job-goal", run.text),
+    small(jobLabels(run).join(" · ")),
+  );
+  if (run.dependencies?.length)
+    section.append(
+      row(
+        tr("Depends on"),
+        small(
+          run.dependencies
+            .map((j) => (j.accepted ? "✓ " : "") + (j.name || j.id.slice(0, 8)))
+            .join(", "),
+        ),
+      ),
+    );
+  if (member.replaces)
+    section.append(row(tr("Revision of"), small(member.replaces.slice(0, 8))));
+  if (member.resources?.length)
+    section.append(
+      row(tr("Exclusive resources"), small(member.resources.join(", "))),
+    );
+  const actions = row();
+  for (const action of ["amend", "redirect", "cancel"]) {
+    const request = jobAction(state, run, action);
+    if (!request) continue;
+    const label =
+      action === "cancel"
+        ? tr("Cancel job")
+        : action === "amend"
+          ? tr("Amend job")
+          : tr("Redirect job");
+    actions.append(
+      btn(
+        label,
+        () => {
+          if (action === "cancel") {
+            if (confirm(label + " · " + member.name + "?"))
+              void submit(...request);
+            return;
+          }
+          const text = el("textarea", "question");
+          text.setAttribute("aria-label", label);
+          text.maxLength = action === "amend" ? 2000 : 8000;
+          const d = dialog(
+            label + " · " + member.name,
+            small(
+              action === "amend"
+                ? tr("Add instructions before this job starts.")
+                : tr("The architect may stop this job."),
+            ),
+            text,
+            btn(tr("Send"), async () => {
+              if (!text.value.trim()) return;
+              const [path, body] = request;
+              if (await submit(path, { ...body, text: text.value.trim() }))
+                d.close();
+            }),
+          );
+          text.focus();
+        },
+        null,
+        action === "cancel" ? "danger" : "",
+      ),
+    );
+  }
+  if (actions.childElementCount) section.append(actions);
+}
 export function status(run) {
   if (run.cancel && ["running", "delegated"].includes(run.status))
     return tr("Cancelling");
   if (run.directing) return tr("Architect deciding");
+  if (run.status === "queued" || run.status === "waiting_quota") {
+    if (run.slotWait === "account") return tr("Waiting for account slot");
+    if (run.slotWait === "capacity") return tr("Waiting for worker slot");
+  }
   if (run.status === "running" && run.review) return tr("Reviewing");
   if (
     run.status === "running" &&
@@ -340,6 +447,9 @@ export function activity(run, ctx) {
     head.append(clock);
   }
   const section = el("article", "job", head);
+  if (run.group)
+    section.append(row(tr("Open jobs"), small(number(run.group.jobs.length))));
+  if (run.member) jobInfo(section, run, ctx);
   if (a.current) section.append(row(a.current.tool, small(a.current.label)));
   if (run.status === "running" && !a.current && a.requestStartedAt) {
     const elapsed = small(duration(Date.now() - a.requestStartedAt));
@@ -387,7 +497,8 @@ export function activity(run, ctx) {
       el("p", "", run.externalWait.reason),
       row(tr("Deadline"), small(date(run.externalWait.deadline, true))),
     );
-  if (run.blockedBy?.length) section.append(small(tr("Waiting for workspace")));
+  if (run.blockedBy?.length && !run.member?.blocked)
+    section.append(small(tr("Waiting for workspace")));
   if (run.quotaWait?.checkAt)
     section.append(
       row(tr("Next quota check"), small(date(run.quotaWait.checkAt, true))),
@@ -414,6 +525,17 @@ export function activity(run, ctx) {
       small(run.category),
       small(run.id),
     );
+    if (run.member) {
+      if (run.isolation)
+        d.append(
+          small(run.isolation.branch + " · " + run.isolation.base.slice(0, 12)),
+        );
+      if (run.member.evidence)
+        d.append(
+          heading(tr("Review evidence")),
+          el("p", "question", run.member.evidence),
+        );
+    }
     if (run.result) d.append(markdown(run.result));
     try {
       const data = await api("runs/" + run.id + "/activity");

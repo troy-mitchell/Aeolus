@@ -79,6 +79,12 @@ route, model and retry time in run details. Once admitted, show the native
 target, emergency use and recovery trials even when a local selector
 supplies its own explanation. See [executor routing](14-executor-routing.md).
 
+Show open batch members on the console and in project history. Resolve
+each card by subject, parent and child. Use the [job controls](07-event-delivery.md#batch-job-controls)
+only when advertised. Keep `Space j` drafts pinned through a reconnect,
+never converting them to a parent send. On a selected project card,
+`Space x` cancels one job. `X` addresses the parent.
+
 ## Usage
 
 Group [Usage](../guide/executor-routing.md#inspect-usage) by architects,

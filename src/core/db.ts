@@ -165,6 +165,11 @@ export type Run = {
   };
   parent?: string;
   child?: string;
+  group?: import("../contracts/parallel.ts").Group;
+  member?: import("../contracts/parallel.ts").Member;
+  source?: import("../contracts/checkout.ts").Source;
+  checkout?: import("../contracts/checkout.ts").Checkout;
+  revisionProof?: string;
   review?: string;
   reviewPlan?: "reassign" | "take_over";
   reviewStartedAt?: number;
@@ -186,6 +191,7 @@ export type Run = {
     targets: Record<string, string | RoutedAssignment>;
     required: boolean;
     supervision?: SupervisionPolicy;
+    concurrency?: import("../contracts/parallel.ts").Limits;
   };
   // First check proposed at delegation, counted from the child's start.
   checkAfterMs?: number;
@@ -213,7 +219,8 @@ export type Run = {
   // Consecutive unsuccessful children of this parent since the last report.
   recoveries?: number;
   history?: string[];
-  consecutiveHandoffs?: number;
+  delegationEvidence?: { report: string; workspace: string };
+  repeatReview?: boolean;
   notify?: boolean;
   checked?: boolean;
   issue?:
@@ -371,6 +378,8 @@ export class Store {
         // A later attempt can replace the run summary. Index earlier evidence
         // without fetching private attempt bodies on each snapshot.
         this.db.exec(`
+          CREATE TABLE IF NOT EXISTS executor_scratch(
+            attempt TEXT PRIMARY KEY, run TEXT NOT NULL, owner TEXT NOT NULL, identity TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS turn_history(
             id INTEGER PRIMARY KEY CHECK(id=1), first_start INTEGER NOT NULL);
           CREATE INDEX IF NOT EXISTS attempt_activity ON attempts(json_extract(body,'$.run'))
@@ -395,8 +404,14 @@ export class Store {
     const version = Number(
       this.db.prepare("PRAGMA user_version").get()?.user_version,
     );
-    if (version > 10) throw Error("Database created by a newer version");
+    if (version > 11) throw Error("Database created by a newer version");
     return version;
+  }
+  // Old writers can strand siblings or release a dependent job early.
+  protectBatch() {
+    if (!this.db.isTransaction)
+      throw Error("Batch must be recorded atomically");
+    if (this.checkVersion() < 11) this.db.exec("PRAGMA user_version=11");
   }
   // Older writers cannot retire a pending decision or enforce a takeover.
   protectDirection() {
@@ -617,7 +632,10 @@ export class Store {
         return item;
       });
   }
-  snapshot(canDirect?: (child: Run) => boolean) {
+  snapshot(
+    canDirect?: (child: Run) => boolean,
+    slotWait?: ReadonlyMap<string, "account" | "capacity">,
+  ) {
     const allSubjects = this.all<Subject>("subjects");
     const detached = new Set(
       allSubjects.filter((s) => s.detached).map((s) => s.id),
@@ -700,7 +718,11 @@ export class Store {
     );
     return {
       throughSeq: this.seq(),
-      features: { inbox: ["ignore", "restore"], send: ["queue", "interrupt"] },
+      features: {
+        inbox: ["ignore", "restore"],
+        send: ["queue", "interrupt"],
+        jobs: ["amend", "redirect", "cancel"],
+      },
       inbox: notices.map(({ action, ...item }) => {
         const target =
           action?.type === "send"
@@ -725,6 +747,10 @@ export class Store {
       runs: runs.map(
         ({
           policy,
+          history,
+          delegationEvidence,
+          repeatReview,
+          freshReview,
           queuedTurns,
           answerReceipt,
           inputClosed,
@@ -735,17 +761,58 @@ export class Store {
           interrupt,
           interruption,
           resumeFrom,
+          source,
+          checkout,
+          revisionProof,
           ...fields
         }) => {
           // Coordination handles and continuation proofs stay in the store.
-          const child = fields.child ? childRuns.get(fields.child) : undefined;
+          // Generic Ctrl+X is safe only when there is one possible target.
+          const candidates = fields.group?.jobs
+            .map((id) => childRuns.get(id))
+            .filter((j) => j?.status === "running");
+          const child = candidates
+            ? candidates.length === 1
+              ? candidates[0]
+              : undefined
+            : fields.child
+              ? childRuns.get(fields.child)
+              : undefined;
           const run = {
             ...fields,
+            slotWait:
+              fields.parent &&
+              !fields.member &&
+              (fields.status === "queued" || fields.status === "waiting_quota")
+                ? slotWait?.get(fields.id)
+                : undefined,
+            dependencies: fields.member?.after.map((job) => ({
+              id: job,
+              name: childRuns.get(job)?.member?.name,
+              accepted: childRuns.get(job)?.member?.review === "accepted",
+            })),
+            canAmend:
+              fields.member &&
+              !fields.cancel &&
+              fields.status === "queued" &&
+              !fields.attempt &&
+              !fields.executorDeclines?.length &&
+              !fields.quotaWait
+                ? true
+                : undefined,
+            isolation: checkout && {
+              branch: checkout.branch,
+              base: checkout.base,
+              accepted: checkout.accepted,
+              state: checkout.state,
+            },
             directing: direction
               ? direction.question
                 ? "question"
                 : "deciding"
               : undefined,
+            canDirectJob:
+              fields.member && canDirect?.(fields) ? true : undefined,
             directionTarget:
               fields.status === "delegated" &&
               !fields.cancel &&
@@ -826,9 +893,11 @@ export class Store {
             resumeFrom: resumeFrom && { job: resumeFrom.job },
           };
           if (run.status !== "queued") return run;
-          const key = keys.get(run.subject)!;
+          const key = checkout?.directory ?? keys.get(run.subject)!;
           const blockedBy = writers
-            .filter((w) => overlaps(key, keys.get(w.subject)!))
+            .filter((w) =>
+              overlaps(key, w.checkout?.directory ?? keys.get(w.subject)!),
+            )
             .map((w) => w.id);
           return { ...run, blockedBy };
         },

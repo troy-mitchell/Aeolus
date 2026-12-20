@@ -94,6 +94,16 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask
+ if (input.startsWith("fixture-graph ")) requestTask=JSON.parse(input.slice(14))
+ if(input.includes("Review only job ") && input.includes("fixture-approved")){
+   const spec=JSON.parse(JSON.parse(process.argv[process.argv.indexOf("--mcp-config")+1]).mcpServers.aeolus.args.at(-1));
+   if(spec.batch?.review && fs.existsSync(".git") && input.includes("Isolated job ")){
+     const details=JSON.parse(input.split("Isolated job ")[1].split(". Inspect this job")[0]);
+     if(!/^aeolus\/job-[a-f0-9-]+$/.test(details.branch))throw Error("Bad branch");
+     require("node:child_process").execFileSync("git",["merge","--no-edit",details.branch]);
+   }
+   if(spec.batch?.review)requestTask={review:{job:spec.batch.review,decision:"accept",evidence:"Fixture reviewed"},jobs:[]}
+ }
  if(input==="retry-missing-session")requestTask={category:"code",task:"revise earlier task",resume:true}
  if(input.includes("The requested executor session is unavailable"))requestTask={category:"code",task:"finish remaining change"}
  if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement work"}
@@ -102,8 +112,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-resume"')&&input.includes('"resumable":true'))requestTask={category:"code",task:"finish the remaining work",resume:true}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-loop'))requestTask={category:"code",task:JSON.parse(input.slice(input.indexOf("\n")+1)).task+"+"}
- if(input.startsWith("Review ") && input.includes("repeat"))requestTask={category:"code",task:"repeat fixture"}
- if(input.startsWith("Review ") && input.includes("develop"))requestTask={category:"tests",task:"verify fixture"}
+ if(input.includes("A repeated assignment was withheld") || (input.startsWith("Review ") && input.includes("repeat")))requestTask={category:"code",task:"repeat fixture"}
+ if(!requestTask && input.startsWith("Review ") && input.includes("develop fixture"))requestTask={category:"tests",task:"verify fixture"}
  if(requestTask){
   const index=process.argv.indexOf("--mcp-config");
   const server=index===-1?undefined:JSON.parse(process.argv[index+1]).mcpServers.aeolus;

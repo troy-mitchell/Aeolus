@@ -36,6 +36,127 @@ function fixture(t: TestContext) {
   };
   return { base, tool, spec };
 }
+test("batch staging shares a single outbox and rejects invalid graphs and overrides", async (t) => {
+  const { tool: legacy } = fixture(t);
+  const tool = { ...legacy, batch: {} };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer(tool);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const tools = (await client.listTools()).tools;
+  assert.deepEqual(tools.map((t) => t.name).sort(), [
+    "delegate",
+    "delegate_batch",
+  ]);
+  const first = { name: "api", category: "code", task: "Define interface" };
+  const second = {
+    name: "ui",
+    category: "tests",
+    task: "Test interface",
+    after: ["api"],
+    resources: ["device"],
+  };
+  const stage = (args: Record<string, unknown>) =>
+    client.callTool({ name: "delegate_batch", arguments: args });
+  for (const jobs of [
+    [],
+    [first, first],
+    [second],
+    [{ ...first, after: ["ui"] }, second],
+    [{ ...first, category: "bad" }],
+    [{ ...first, checkAfter: "35s" }],
+    [{ ...first, cwd: "other" }],
+    [{ ...first, executor: "other" }],
+    [{ ...first, resources: ["one", "one"] }],
+    [{ ...first, task: "label" }],
+    Array.from({ length: 13 }, (_, i) => ({
+      ...first,
+      name: "job" + i,
+      task: "Job number " + i,
+    })),
+  ])
+    assert((await stage({ jobs })).isError);
+  for (const repository of ["/tmp", "..", "p/../q", "./.git", "a//b", "x\\y"])
+    assert((await stage({ jobs: [first], repository })).isError);
+  assert(
+    (
+      await stage({
+        jobs: [first],
+        review: { job: "fake", decision: "accept", evidence: "ok" },
+      })
+    ).isError,
+  );
+  const batch = { jobs: [second, first], repository: "apps/lib" };
+  assert(!(await stage(batch)).isError);
+  assert.equal(statSync(tool.file).mode & 0o777, 0o600);
+  assert(
+    (
+      await client.callTool({
+        name: "delegate",
+        arguments: { category: "code", task: "Another job" },
+      })
+    ).isError,
+  );
+  assert.deepEqual(staged(tool), {
+    category: "",
+    task: "",
+    jobId: tool.jobId,
+    batch,
+  });
+  assert.throws(() => staged(legacy));
+  assert.throws(() => staged({ ...tool, batch: { review: "other" } }));
+  writeFileSync(tool.file, JSON.stringify({ batch: { jobs: [second] } }));
+  assert.throws(() => staged(tool));
+});
+test("a takeover review cannot stage a fresh job or a serial bypass", async (t) => {
+  const { tool: legacy } = fixture(t);
+  const tool = { ...legacy, batch: { review: "job1", decisionOnly: true } };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer(tool);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  assert.deepEqual(
+    (await client.listTools()).tools.map((x) => x.name),
+    ["delegate_batch"],
+  );
+  const review = {
+    job: "job1",
+    decision: "reject",
+    evidence: "Missing required output",
+  };
+  const jobs = [{ name: "extra", category: "code", task: "Write new data" }];
+  assert(
+    (
+      await client.callTool({
+        name: "delegate_batch",
+        arguments: { jobs, review },
+      })
+    ).isError,
+  );
+  const batch = { review, jobs: [] };
+  assert(
+    !(await client.callTool({ name: "delegate_batch", arguments: batch }))
+      .isError,
+  );
+  assert.deepEqual(staged(tool).batch, batch);
+  writeFileSync(tool.file, JSON.stringify({ batch: { review, jobs } }));
+  assert.throws(() => staged(tool));
+  writeFileSync(
+    tool.file,
+    JSON.stringify({ category: "code", task: "Write new data" }),
+  );
+  assert.throws(() => staged(tool));
+});
 test("the MCP server advertises only assigned categories and rejects all overrides", async (t) => {
   const { tool } = fixture(t);
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -107,35 +228,44 @@ test("the MCP server advertises only assigned categories and rejects all overrid
   });
 });
 for (const resumeCategory of [null, "code"]) {
-  test("the current attempt limits resume to " + (resumeCategory ?? "none"), async (t) => {
-    const { tool } = fixture(t);
-    const current = { ...tool, resumeCategory };
-    const [a, b] = InMemoryTransport.createLinkedPair();
-    const server = delegationServer(current);
-    const client = new Client({ name: "revision", version: "1" });
-    await server.connect(a);
-    await client.connect(b);
-    t.after(async () => {
-      await client.close();
-      await server.close();
-    });
-    const [delegate] = (await client.listTools()).tools;
-    assert.match(
-      (delegate.inputSchema.properties?.resume as any).description,
-      resumeCategory ? /Eligible category: code/ : /No eligible child/,
-    );
-    const task = "Repair the missing assertion and run the focused test";
-    const request = (category: string, resume: boolean) =>
-      client.callTool({ name: "delegate", arguments: { category, task, resume } });
-    const rejected = await request("tests", true);
-    assert(rejected.isError);
-    assert.match(JSON.stringify(rejected.content), /No task staged/);
-    assert.equal(statSync(tool.file + ".declined").size, 0);
-    assert(!(await request("code", !!resumeCategory)).isError);
-    assert.equal(staged(current).resume, !!resumeCategory);
-    if (resumeCategory)
-      assert.throws(() => staged({ ...current, resumeCategory: null }), /Invalid/);
-  });
+  test(
+    "the current attempt limits resume to " + (resumeCategory ?? "none"),
+    async (t) => {
+      const { tool } = fixture(t);
+      const current = { ...tool, resumeCategory };
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      const server = delegationServer(current);
+      const client = new Client({ name: "revision", version: "1" });
+      await server.connect(a);
+      await client.connect(b);
+      t.after(async () => {
+        await client.close();
+        await server.close();
+      });
+      const [delegate] = (await client.listTools()).tools;
+      assert.match(
+        (delegate.inputSchema.properties?.resume as any).description,
+        resumeCategory ? /Eligible category: code/ : /No eligible child/,
+      );
+      const task = "Repair the missing assertion and run the focused test";
+      const request = (category: string, resume: boolean) =>
+        client.callTool({
+          name: "delegate",
+          arguments: { category, task, resume },
+        });
+      const rejected = await request("tests", true);
+      assert(rejected.isError);
+      assert.match(JSON.stringify(rejected.content), /No task staged/);
+      assert.equal(statSync(tool.file + ".declined").size, 0);
+      assert(!(await request("code", !!resumeCategory)).isError);
+      assert.equal(staged(current).resume, !!resumeCategory);
+      if (resumeCategory)
+        assert.throws(
+          () => staged({ ...current, resumeCategory: null }),
+          /Invalid/,
+        );
+    },
+  );
 }
 test("two independent MCP servers cannot stage two jobs for the same attempt", async (t) => {
   const { tool } = fixture(t);
@@ -151,9 +281,15 @@ test("two independent MCP servers cannot stage two jobs for the same attempt", a
       await client.close();
     }
   };
-  const replies = await Promise.all([submit("first task"), submit("second task")]);
+  const replies = await Promise.all([
+    submit("first task"),
+    submit("second task"),
+  ]);
   assert.equal(replies.filter((r) => r.isError).length, 1);
-  assert.equal(staged(tool).task, replies[0].isError ? "second task" : "first task");
+  assert.equal(
+    staged(tool).task,
+    replies[0].isError ? "second task" : "first task",
+  );
 });
 test("only an assigned architect receives an attempt-scoped MCP registration", (t) => {
   const { spec, tool } = fixture(t);
@@ -216,7 +352,10 @@ for (const mode of [
     if (["declined", "clarified", "corrected"].includes(mode))
       writeFileSync(tool.file + ".declined", "");
     if (mode !== "declined" && mode !== "clarified")
-      writeFileSync(tool.file, mode === "malformed" ? "{" : JSON.stringify(task));
+      writeFileSync(
+        tool.file,
+        mode === "malformed" ? "{" : JSON.stringify(task),
+      );
     let probes = 0;
     if (mode === "delayed exit") {
       const kill = process.kill.bind(process);
@@ -258,7 +397,11 @@ for (const mode of [
     const done = JSON.parse(readFileSync(base + ".done", "utf8"));
     assert.notEqual(done.error, "Executor started");
     assert.notEqual(done.result, "Executor started");
-    assert(!done.replies?.some((r: { text: string }) => r.text === "Executor started"));
+    assert(
+      !done.replies?.some(
+        (r: { text: string }) => r.text === "Executor started",
+      ),
+    );
     if (mode === "declined") {
       assert.match(done.question, /No assignment was staged/);
       assert(!done.delegate);

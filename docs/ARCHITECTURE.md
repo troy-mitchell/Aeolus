@@ -85,8 +85,11 @@ by ID.
 The dispatcher creates or resumes a subject, checks the workspace, and
 records the attempt before launching a worker. A running architect can
 receive additional input through its native stream. An attempt-scoped
-MCP server can stage a single assignment. The parent releases the workspace
-before the selected executor starts. A fixed assignment names an executor.
+MCP server can stage one serial assignment or a dependency graph. The
+parent releases the workspace before execution. Independent batch jobs
+can run in [separate Git worktrees](specs/09-workspaces.md#parallel-development).
+The dispatcher serializes reviews, holds dependent jobs until acceptance
+and keeps sibling returns durable across questions and restarts. A fixed assignment names an executor.
 For a [routed assignment](specs/14-executor-routing.md), the daemon checks
 account allowances and service health, selects the model and platform and
 reserves capacity with the launch attempt. A successful child returns a

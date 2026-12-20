@@ -1,7 +1,9 @@
+import { acceptBatch, reviewBatch } from "./batch.ts";
+import { repeated } from "./progress.ts";
 import { executors } from "../executors/index.ts";
 import type { Run, Store } from "../../core/db.ts";
 import { home, id, type Config } from "../../core/config.ts";
-import { preparePolicy } from "./policy.ts";
+import { loadPolicy, preparePolicy } from "./policy.ts";
 import type { Outcome } from "../../contracts/architect.ts";
 import { validateDelegation } from "./bridge.ts";
 import { record } from "../sessions/work.ts";
@@ -79,9 +81,66 @@ function matchingCategory(db: Store, parent: Run, child: Run, cfg: Config) {
   return continuable(db, child, native) ? category : null;
 }
 
+// A new proposal after review may adopt a new routing revision. The old
+// proposal, its native identity and every started assignment remain pinned.
+function refreshUnstarted(
+  db: Store,
+  parent: Run,
+  category: string,
+  cfg: Config,
+  revision: string,
+) {
+  const policy = parent.policy;
+  const target = policy?.targets[category];
+  if (
+    !policy ||
+    !target ||
+    typeof target === "string" ||
+    target.revision === revision ||
+    !parent.child ||
+    parent.parent ||
+    parent.cancel ||
+    parent.questionId ||
+    parent.status !== "running" ||
+    !parent.attempt
+  )
+    return false;
+  const prior = db.run(parent.child);
+  if (
+    prior.parent !== parent.id ||
+    prior.subject !== parent.subject ||
+    prior.status !== "failed" ||
+    prior.attempt ||
+    prior.executorResume ||
+    prior.interruption?.established !== "not_started" ||
+    prior.interruption.unknownEffects ||
+    prior.executorRoute?.revision !== target.revision ||
+    prior.category !== category ||
+    prior.cancel
+  )
+    return false;
+  try {
+    const current = loadPolicy(cfg).policy;
+    const next = current.targets[category];
+    if (
+      !next ||
+      typeof next === "string" ||
+      next.revision !== revision ||
+      current.instructions !== policy.instructions ||
+      JSON.stringify({ ...target, revision }) !== JSON.stringify(next)
+    )
+      return false;
+    policy.targets[category] = next;
+    db.event("delegation.route_reviewed", parent.id);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const collaboration = {
   resumeCategory(db: Store, parent: Run, cfg: Config) {
-    if (!parent.child || parent.reviewPlan === "take_over") return null;
+    if (parent.group || !parent.child || parent.reviewPlan === "take_over") return null;
     try {
       const child = db.run(parent.child);
       if (child.status === "failed" && !parent.review) return null;
@@ -92,12 +151,15 @@ export const collaboration = {
     }
   },
   prepare: preparePolicy,
+  reviewBatch,
   delegate(
     db: Store,
     parent: Run,
     task: NonNullable<Outcome["delegate"]>,
     cfg: Config,
+    routingRevision?: string,
   ) {
+    if (task.batch !== undefined) return acceptBatch(db,parent,task,cfg);
     let checkAfterMs;
     try {
       checkAfterMs = validateDelegation(task);
@@ -121,6 +183,10 @@ export const collaboration = {
       );
       return;
     }
+    const replaced =
+      !task.resume &&
+      routingRevision &&
+      refreshUnstarted(db, parent, task.category, cfg, routingRevision);
     const targets = parent.policy?.targets;
     const target =
       targets && Object.hasOwn(targets, task.category)
@@ -136,14 +202,11 @@ export const collaboration = {
     ]);
     if (
       !target ||
-      (executor !== undefined && !Object.hasOwn(cfg.executors, executor)) ||
-      parent.history?.includes(key)
+      (executor !== undefined && !Object.hasOwn(cfg.executors, executor))
     ) {
       parent.questionId = id();
       parent.question =
-        target && parent.history?.includes(key)
-          ? "This task was already delegated. Specify a new goal or cancel the run."
-          : "The assignment is unavailable. Check the category or cancel and update the configuration.";
+        "The assignment is unavailable. Check the category or cancel and update the configuration.";
       finish(
         db,
         parent,
@@ -155,22 +218,21 @@ export const collaboration = {
       );
       return;
     }
-    // Changing task descriptions can evade exact duplicate detection.
-    if ((parent.consecutiveHandoffs ?? 0) >= 10) {
-      parent.questionId = id();
-      parent.question =
-        "Ten consecutive handoffs. Review the results and specify what remains, or cancel.";
-      finish(
+    if (
+      repeated(
         db,
         parent,
-        "waiting",
-        parent.question,
-        undefined,
-        undefined,
-        "daemon",
-      );
+        task.category,
+        task.task,
+        !!parent.history?.includes(key) &&
+          !(
+            replaced &&
+            parent.history?.at(-1) === key &&
+            parent.history.indexOf(key) === parent.history.length - 1
+          ),
+      )
+    )
       return;
-    }
     const options = executor && cfg.executors[executor];
     const adapter = options ? executors.get(options) : undefined;
     let resumeFrom: Run["resumeFrom"];
@@ -197,7 +259,24 @@ export const collaboration = {
       // Legacy staged requests may arrive after an upgrade without an MCP
       // eligibility hint. Ask the architect once, never replay the proposal.
       if (
-        !previous &&
+        (!previous ||
+          (previous.status === "completed" &&
+            previous.parent === parent.id &&
+            previous.subject === parent.subject &&
+            previous.category === task.category &&
+            executor &&
+            options &&
+            adapter?.resumable &&
+            previous.executor === executor &&
+            previous.executorBinding ===
+              executors.binding(
+                executor,
+                options,
+                home,
+                previous.executorTarget,
+              ) &&
+            !previous.cancel)) &&
+        !parent.questionId &&
         parent.attempt &&
         parent.status === "running" &&
         !parent.freshReview &&
@@ -231,7 +310,6 @@ export const collaboration = {
       : executor && options
         ? executors.binding(executor, options, home)
         : undefined;
-    parent.consecutiveHandoffs = (parent.consecutiveHandoffs ?? 0) + 1;
     const child: Run = {
       id: task.jobId ?? id(),
       subject: parent.subject,
@@ -250,7 +328,9 @@ export const collaboration = {
       status: "queued",
       text: task.task,
     };
-    parent.history = [...(parent.history ?? []), key];
+    parent.freshReview = undefined;
+    if (!replaced || parent.history?.at(-1) !== key)
+      parent.history = [...(parent.history ?? []), key];
     parent.status = "delegated";
     parent.child = child.id;
     db.put("runs", parent);

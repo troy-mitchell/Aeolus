@@ -293,9 +293,11 @@ All values are daemon-owned. `idle` is the captured `idleTimeout`.
    A deadline in the past results in at most one catch-up inspection.
    Stored deadlines are absolute and are never recomputed from boot.
 8. **Repeated quiet.** `continue` and `defer` without new progress
-   increment `deferrals`. At `deferralLimit` the daemon stops automatic
-   inspections for that attempt and publishes one review notice naming the
-   quiet period. The executor keeps running. New progress resets the count.
+   increment `deferrals`. At `deferralLimit` the daemon publishes one review notice.
+   It continues inspecting at intervals of at least `max(idle, 1 hour)`
+   while respecting a later deferral. Recovery restores a missing deadline
+   on old paused records without repeating the notice. An addressed
+   question still suspends checks. New progress clears the reminder and count.
 
 Before claiming a check or acting on its reply, the dispatcher reconciles the receipt and the full bounded activity backlog, even inside the coalescing window. The parent must still own the running child.
 
@@ -363,6 +365,10 @@ current request keeps its address across restart.
 
 ### User-directed decisions
 
+An addressed batch correction remains available while the parent reviews
+a different job. Pin both attempts and check current membership before
+acting. An ordinary interrupt during review still targets the architect.
+
 An explicit Ctrl+X while a child runs authorizes one immediate decision
 for that exact parent, child, attempts and architect binding. Record the
 request and correction atomically before calling the restricted client.
@@ -405,6 +411,12 @@ interrupted client omits the end.
 
 ## Recovery
 
+The table describes serial delegation. A completed child resets the
+consecutive failure count. For a [batch](08-orchestration.md#batch-handoff),
+each settled job queues its own review, including a failed or individually
+cancelled job. A failure in one job does not count against its siblings.
+Cancelling the parent drains the whole batch.
+
 | Child outcome | Parent disposition |
 | --- | --- |
 | `completed` with a report | Existing review |
@@ -434,8 +446,10 @@ interruption marks it eligible and every one of these holds: the adapter
 is resumable, the private session ID is recorded, the parent, subject,
 category, binding, route revision and workspace match, the process group
 is gone and no effect is uncertain. A continuation is a new child job
-with a new attempt that reuses the native session. Duplicate-task and
-ten-handoff limits still apply. Inspections never count as handoffs.
+with a new attempt that reuses the native session.
+The [progress and duplicate checks](08-orchestration.md#serial-handoff)
+still apply. There is no limit on the number of successful assignments.
+An inspection does not create a child or increment the failure count.
 
 The architect worker fingerprints the checkout when it publishes a
 continuation request. The daemon checks that proof at collection and again
@@ -466,7 +480,7 @@ reminders and clarification retirement.*
 | Pending confirmation | Needs you | Yes | Mute reminder, never approve |
 | Quiet architect step | One review per attempt and step | No | Mark read |
 | Informational failure | Review | No | Mark read |
-| Uncertain work, paused checks or exhausted recovery | Needs you | Yes | Mute reminder, safety state stays |
+| Uncertain work, prolonged quiet or exhausted recovery | Needs you | Yes | Mute reminder, safety state stays |
 | Superseded request | History only | No | — |
 
 Muting stores `muted` on the exact inbox item. It never answers,
@@ -525,7 +539,7 @@ binding digests, native revisions and workspace proofs stay private.
 | Inspection backoff | 5 minutes, doubling to 1 hour |
 | Deferral reason | 300 characters |
 | Question to the user | 1,000 characters |
-| Consecutive unsuccessful children before a question | 3 |
+| Consecutive unsuccessful serial jobs before a question | 3 |
 
 ## External waits
 

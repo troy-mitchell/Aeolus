@@ -1,0 +1,540 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import type { Run } from "../src/core/db.ts";
+import type { Batch, BatchTask } from "../src/contracts/parallel.ts";
+
+const root = mkdtempSync("/tmp/aeolus-group-");
+process.env.AEOLUS_HOME = root + "/state";
+mkdirSync(process.env.AEOLUS_HOME);
+const { Store } = await import("../src/core/db.ts");
+const { collaboration } = await import("../src/modules/delegation/index.ts");
+const { fingerprint } = await import("../src/modules/recovery/workspace.ts");
+const { launchable } = await import("../src/modules/worktrees/index.ts");
+const { collect, interruption } =
+  await import("../src/modules/recovery/index.ts");
+const { obstruction, accountReady } =
+  await import("../src/control/parallel.ts");
+const { testDispatcher } = await import("./runtime.ts");
+const cfg = {
+  dir: root,
+  architect: { adapter: "claude" },
+  executors: { builder: { command: "/bin/true", args: [] } },
+};
+let db = new Store();
+after(() => {
+  db.db.close();
+  rmSync(root, { recursive: true, force: true });
+});
+const version = () => db.db.prepare("PRAGMA user_version").get()?.user_version;
+const uuid = () => crypto.randomUUID();
+const task = (
+  name: string,
+  after?: string[],
+  resources?: string[],
+): BatchTask => ({
+  name,
+  category: "code",
+  task: "Build and check " + name,
+  after,
+  resources,
+});
+function restart() {
+  db.db.exec("DELETE FROM owner");
+  db.db.close();
+  db = new Store();
+}
+function setup() {
+  const id = uuid(),
+    cwd = root + "/" + id;
+  mkdirSync(cwd);
+  const subject = {
+    id,
+    cwd,
+    key: cwd,
+    title: "parallel",
+    adapter: "claude",
+    session: uuid(),
+    resume: false,
+    turns: 0,
+  };
+  db.create(subject);
+  const run = db.enqueue(subject, "build").runId;
+  function parent() {
+    return db.run(run);
+  }
+  function start() {
+    const p = parent();
+    p.attempt = uuid();
+    p.status = "running";
+    p.policy = {
+      required: true,
+      instructions: "policy",
+      targets: { code: "builder" },
+    };
+    db.put("runs", p);
+    return p;
+  }
+  function issue(
+    jobs: BatchTask[],
+    review?: Batch["review"],
+    reviewedWorkspace = review?.decision === "revise"
+      ? fingerprint(db.subject(id))
+      : undefined,
+  ) {
+    const p = start();
+    db.tx(() =>
+      collaboration.delegate(
+        db,
+        p,
+        {
+          category: "",
+          task: "",
+          jobId: uuid(),
+          reviewedWorkspace,
+          batch: { jobs, review },
+        },
+        cfg,
+      ),
+    );
+    return parent().group?.jobs.map((job) => db.run(job)) ?? [];
+  }
+  function settle(child: Run, status: Run["status"] = "completed") {
+    db.tx(() => {
+      const done = {
+        ...db.run(child.id),
+        status,
+        result: "reported " + child.id,
+        attempt: child.attempt ?? uuid(),
+      };
+      db.put("runs", done);
+      collect(db, done);
+    });
+  }
+  function decide(
+    job: Run,
+    decision: "accept" | "revise" | "reject" = "accept",
+    jobs: BatchTask[] = [],
+  ) {
+    return issue(jobs, { job: job.id, decision, evidence: "checked changes" });
+  }
+  const cancel = (key: string) =>
+    testDispatcher(db, cfg).action("/v1/runs/" + key + "/cancel", {});
+  return { parent, issue, settle, decide, cancel, start, run };
+}
+
+test("version and assignment graph commit or roll back together", () => {
+  const f = setup();
+  const original = version();
+  assert.equal(original, 7);
+  assert.throws(() => db.protectBatch());
+  f.issue([task("a", ["a"])]);
+  assert.equal(f.parent().status, "queued");
+  assert.equal(version(), original);
+  assert.throws(
+    () =>
+      db.tx(() => {
+        f.issue([task("one"), task("two")]);
+        assert.equal(version(), 11);
+        throw Error("injected");
+      }),
+    /injected/,
+  );
+  assert.equal(version(), original);
+  assert(!f.parent().group);
+  assert.equal(db.all<Run>("runs").length, 1);
+  const jobs = f.issue([task("A"), task("B"), task("C")]);
+  assert.equal(version(), 11);
+  restart();
+  assert.equal(version(), 11);
+  assert.deepEqual(
+    f.parent().group?.jobs,
+    jobs.map((j) => j.id),
+  );
+  f.cancel(f.run);
+  assert.equal(f.parent().status, "cancelled");
+  for (const j of jobs) assert.equal(db.run(j.id).status, "cancelled");
+});
+
+test("out of order returns survive review, questions, quota handoff, duplicates and restart", () => {
+  const f = setup();
+  const [a, b, c, d] = f.issue(["a", "b", "c", "d"].map((x) => task(x)));
+  f.settle(b);
+  assert.equal(f.parent().child, b.id);
+  f.start();
+  f.settle(c);
+  collect(db, db.run(c.id));
+  collect(db, { ...db.run(c.id), attempt: "stale" });
+  assert.equal(f.parent().status, "running");
+  assert.deepEqual(f.parent().group?.pending, [c.id]);
+  db.put("runs", {
+    ...f.parent(),
+    status: "waiting",
+    questionId: "open",
+    question: "confirm?",
+  });
+  f.settle(d, "failed");
+  assert.equal(f.parent().questionId, "open");
+  db.put("runs", {
+    ...f.parent(),
+    status: "waiting_quota",
+    questionId: undefined,
+    question: undefined,
+  });
+  f.settle(a);
+  restart();
+  assert.equal(f.parent().status, "waiting_quota");
+  assert.deepEqual(f.parent().group?.pending, [c.id, d.id, a.id]);
+  f.decide(b, "accept", [task("added")]);
+  assert.equal(f.parent().group?.reviewing, c.id);
+  f.decide(c);
+  assert.equal(f.parent().child, d.id);
+  f.decide(d, "reject");
+  assert.equal(f.parent().child, a.id);
+  const [added] = f.decide(a);
+  assert.equal(added.member?.name, "added");
+  assert.equal(f.parent().status, "delegated");
+  f.settle(added);
+  f.decide(added);
+  assert.equal(f.parent().group, undefined);
+  assert.equal(f.parent().status, "queued");
+  collect(db, db.run(c.id));
+  assert.equal(f.parent().child, undefined);
+});
+test("a final reply or replacement cannot accept an unverified leaf or release its peers", () => {
+  for (const out of [
+    { result: "The claimed artifact is missing" },
+    {
+      result: "",
+      delegate: {
+        category: "code",
+        task: "Make another change",
+        jobId: uuid(),
+      },
+    },
+  ]) {
+    const f = setup();
+    const [a, b] = f.issue([task("missing"), task("other")]);
+    f.settle(a);
+    f.settle(b);
+    const p = f.start();
+    db.tx(() => collaboration.reviewBatch(db, p, out, cfg));
+    assert.equal(db.run(a.id).member?.review, "reviewing");
+    assert.equal(f.parent().group?.reviewing, a.id);
+    assert.deepEqual(f.parent().group?.pending, [b.id]);
+    assert.match(f.parent().review!, /delegate_batch/);
+    assert.match(f.parent().review!, /Build and check missing/);
+    const jobs = f.decide(a, "revise", [task("onlyMissing")]);
+    assert.equal(jobs.length, 2);
+    assert.equal(f.parent().group?.reviewing, b.id);
+    const revised = jobs[1];
+    assert.equal(revised.member?.replaces, a.id);
+    f.decide(b);
+    f.settle(revised);
+    f.decide(revised);
+    assert.equal(f.parent().group, undefined);
+  }
+});
+
+test("takeover permits a decision for the interrupted job without any fresh work", () => {
+  const f = setup();
+  const [a, b] = f.issue([task("takeover"), task("independent")]);
+  f.settle(a, "failed");
+  db.put("runs", { ...f.parent(), reviewPlan: "take_over" });
+  f.decide(a, "revise", [task("forbidden")]);
+  assert.equal(f.parent().group?.reviewing, a.id);
+  assert.equal(f.parent().reviewPlan, "take_over");
+  assert.deepEqual(f.parent().group?.jobs, [a.id, b.id]);
+  f.decide(a, "reject");
+  assert.equal(f.parent().reviewPlan, undefined);
+  assert.deepEqual(f.parent().group?.jobs, [b.id]);
+  f.settle(b);
+  f.decide(b);
+});
+
+test("rewording the same batch revision needs progress on its own chain across restart", () => {
+  for (const goals of [
+    ["Check", "Review", "Investigate", "Verify"].map(
+      (verb) => verb + " the missing parser fixture for tests/a.ts on branch B",
+    ),
+    ["检查", "核实", "修复", "调查"].map(
+      (verb) => verb + "同一解析模块的测试数据缺失问题，并验证返回结果",
+    ),
+  ]) {
+    const f = setup();
+    const revision = (i: number) => ({ ...task("edit" + i), task: goals[i] });
+    const [a, peer] = f.issue([revision(0), task("peer")]);
+    const report = (job: Run) => {
+      f.settle(job);
+      db.put("runs", {
+        ...db.run(job.id),
+        result: "Cannot find the input fixture",
+      });
+    };
+    report(a);
+    const [, b] = f.decide(a, "revise", [revision(1)]);
+    assert.equal(b.member?.replaces, a.id);
+    f.settle(peer);
+    f.decide(peer);
+    report(b);
+    restart();
+    f.decide(b, "revise", [revision(2)]);
+    assert.equal(f.parent().group?.reviewing, b.id);
+    assert.match(f.parent().review!, /progress/i);
+    assert.equal(db.run(peer.id).member?.review, "accepted");
+    writeFileSync(db.subject(a.subject).cwd + "/fixture", "new evidence");
+    const [c] = f.decide(b, "revise", [revision(2)]);
+    assert.equal(c.member?.replaces, b.id);
+    report(c);
+    const [d] = f.decide(c, "revise", [
+      { ...revision(3), task: goals[3] + " case 2" },
+    ]);
+    assert.equal(d.member?.replaces, c.id);
+    f.cancel(f.run);
+  }
+});
+
+test("an old revision receipt without workspace evidence cannot transfer a job", () => {
+  const f = setup();
+  const [a] = f.issue([task("original")]);
+  f.settle(a);
+  const parent = f.start();
+  db.tx(() =>
+    collaboration.delegate(
+      db,
+      parent,
+      {
+        category: "",
+        task: "",
+        jobId: uuid(),
+        batch: {
+          jobs: [task("retry")],
+          review: { job: a.id, decision: "revise", evidence: "legacy" },
+        },
+      },
+      cfg,
+    ),
+  );
+  assert.equal(f.parent().group?.reviewing, a.id);
+  assert(!db.run(a.id).cancel);
+  f.cancel(f.run);
+});
+
+test("a fallback revision needs the reviewed workspace at return and again after a restart", () => {
+  const f = setup();
+  const [a] = f.issue([task("original")]);
+  f.settle(a);
+  const subject = db.subject(a.subject);
+  const stale = fingerprint(subject);
+  assert(stale);
+  writeFileSync(subject.cwd + "/external", "user change");
+  const result = f.issue(
+    [task("bounded")],
+    { job: a.id, decision: "revise", evidence: "checked" },
+    stale,
+  );
+  assert.equal(result[0].id, a.id);
+  assert.equal(f.parent().group?.reviewing, a.id);
+  assert.match(f.parent().review!, /workspace/i);
+  const [revision] = f.decide(a, "revise", [task("bounded")]);
+  assert.notEqual(revision.id, a.id);
+  assert.equal(revision.member?.replaces, a.id);
+  restart();
+  launchable(subject, db.run(revision.id));
+  writeFileSync(subject.cwd + "/new", "new change");
+  assert.throws(
+    () => launchable(subject, db.run(revision.id)),
+    /revision review/,
+  );
+  assert(!db.run(revision.id).attempt);
+  f.cancel(f.run);
+});
+
+test("a fallback revision cannot repeat a write with unknown effects", () => {
+  const f = setup();
+  const [a, b] = f.issue([task("device"), task("sibling")]);
+  f.settle(a, "failed");
+  const failed = db.run(a.id);
+  failed.interruption = interruption(failed, {
+    error: "link dropped",
+    workspace: db.subject(a.subject).key,
+    resumable: false,
+    unconfirmed: true,
+  });
+  db.put("runs", failed);
+  f.decide(a, "revise", [task("writeAgain")]);
+  assert.deepEqual(f.parent().group?.jobs, [a.id, b.id]);
+  assert.match(f.parent().review!, /unknown effects/i);
+  f.decide(a, "reject");
+  assert.deepEqual(f.parent().group?.jobs, [b.id]);
+  f.cancel(f.run);
+});
+
+test("job-specific amendments and stops reject stale selections across launch", () => {
+  const f = setup();
+  const [one, two] = f.issue([task("one"), task("two")]);
+  const d = testDispatcher(db, cfg);
+  const expected = {
+    expectedParent: f.run,
+    expectedStatus: "queued",
+    expectedAttempt: null,
+    expectedRevision: 0,
+  };
+  const amend = (job: string, body: object) =>
+    d.action("/v1/runs/" + job + "/amend", {
+      ...expected,
+      text: "Keep the old interface",
+      ...body,
+    });
+  assert.throws(() => amend(one.id, { expectedParent: two.id }));
+  amend(one.id, {});
+  assert.match(db.run(one.id).text, /Keep the old interface/);
+  assert.equal(db.run(one.id).member?.revision, 1);
+  assert.equal(db.run(two.id).text, two.text);
+  assert.throws(() => amend(one.id, {}), /changed/);
+  assert.throws(
+    () => d.action("/v1/runs/" + one.id + "/cancel", expected),
+    /changed/,
+  );
+  db.put("runs", { ...two, status: "running", attempt: "now" });
+  assert.throws(() => amend(two.id, {}), /changed/);
+  assert.throws(
+    () => d.action("/v1/runs/" + two.id + "/cancel", expected),
+    /changed/,
+  );
+  assert(!db.run(two.id).cancel);
+  f.cancel(f.run);
+  f.settle(two, "cancelled");
+});
+test("joins wait for actual review, revisions replace only their edge and failures skip only descendants", () => {
+  const f = setup();
+  const [join, left, right, tail, sibling] = f.issue([
+    task("join", ["l", "r"]),
+    task("l"),
+    task("r"),
+    task("tail", ["join"]),
+    task("other"),
+  ]);
+  const gate = () => obstruction(db, f.parent(), db.run(join.id), []);
+  assert.equal(gate(), "dependencies");
+  f.settle(right);
+  assert.equal(gate(), "dependencies");
+  const jobs = f.decide(right, "revise", [task("retry")]);
+  const next = jobs.at(-1)!;
+  assert.equal(next.member?.replaces, right.id);
+  assert.deepEqual(db.run(join.id).member?.after, [left.id, next.id]);
+  f.settle(left);
+  f.decide(left);
+  assert.equal(gate(), "dependencies");
+  f.settle(next);
+  f.decide(next);
+  assert.equal(gate(), undefined);
+  f.settle(join, "failed");
+  f.decide(join, "reject");
+  assert.equal(db.run(tail.id).status, "cancelled");
+  assert.equal(db.run(sibling.id).status, "queued");
+  assert.deepEqual(f.parent().group?.jobs, [sibling.id]);
+  f.cancel(f.run);
+});
+test("single cancellation, lost worker and whole-group cancellation keep uncertain ownership", () => {
+  const f = setup();
+  const [a, b, c] = f.issue([task("a"), task("b"), task("c")]);
+  f.cancel(b.id);
+  assert.equal(f.parent().group?.reviewing, b.id);
+  assert.equal(db.run(a.id).status, "queued");
+  f.decide(b, "reject");
+  db.put("runs", { ...a, status: "uncertain", attempt: "lost" });
+  db.put("runs", { ...c, status: "running", attempt: "known" });
+  f.cancel(f.run);
+  assert.equal(f.parent().status, "delegated");
+  assert(db.run(c.id).cancel);
+  assert.equal(db.run(a.id).status, "uncertain");
+  f.settle(c, "cancelled");
+  assert.equal(f.parent().status, "delegated");
+  f.settle(a, "failed");
+  assert.equal(f.parent().status, "cancelled");
+  assert(!f.parent().group);
+});
+
+test("fixed and routed jobs share the alias when either side has no account mapping", () => {
+  const f = setup();
+  const [a, b] = f.issue([task("First"), task("Second")]);
+  const limits = { global: 4, project: 3, account: 1 };
+  const serial = { ...b, member: undefined };
+  const busy = { ...a, status: "uncertain" as const, executor: "builder" };
+  const mapped = {
+    ...busy,
+    executorTarget: {
+      account: "first",
+      platform: "primary",
+      model: "test",
+      modelId: "raw",
+    },
+  };
+  assert(!accountReady(f.parent(), [busy], "builder", "first", limits));
+  assert(!accountReady(f.parent(), [mapped], "builder", undefined, limits));
+  assert(!accountReady(f.parent(), [mapped], "other", "first", limits));
+  assert(accountReady(f.parent(), [mapped], "builder", "second", limits));
+  const parent = f.parent();
+  assert.equal(obstruction(db, parent, serial, [mapped], limits), "account");
+  assert.equal(
+    obstruction(db, parent, b, [{ ...busy, member: undefined }], limits),
+    "account",
+  );
+  assert.equal(
+    obstruction(db, parent, serial, [busy], { ...limits, project: 1 }),
+    "capacity",
+  );
+  const peers = Array.from({ length: 3 }, () => ({ ...busy, id: uuid() }));
+  assert.equal(obstruction(db, parent, serial, peers.slice(0, 2)), undefined);
+  assert.equal(obstruction(db, parent, serial, peers), "capacity");
+  assert.equal(obstruction(db, parent, serial, [parent], limits), undefined);
+  f.cancel(f.run);
+});
+
+test("seed 7439: capacity, named resources, account pressure and matching reviews at fan-out 2/3/5/10", () => {
+  let seed = 7439;
+  for (const size of [2, 3, 5, 10]) {
+    const f = setup();
+    const jobs = f.issue(
+      Array.from({ length: size }, (_, i) =>
+        task("worker" + i, [], i < 2 ? ["Board"] : []),
+      ),
+    );
+    const [a, b] = jobs;
+    const running = [
+      {
+        ...a,
+        status: "running" as const,
+        executorTarget: {
+          account: "one",
+          model: "test",
+          modelId: "raw",
+          platform: "primary",
+        },
+      },
+    ];
+    const cap = { account: 1, project: 1, global: 2 };
+    assert.equal(obstruction(db, f.parent(), b, running, cap), "resources");
+    assert.equal(accountReady(f.parent(), running, "other", "one", cap), false);
+    assert.equal(accountReady(f.parent(), running, "other", "two", cap), true);
+    if (size > 2)
+      assert.equal(
+        obstruction(db, f.parent(), jobs[2], running, cap),
+        "capacity",
+      );
+    const remaining = jobs.slice();
+    const order: Run[] = [];
+    while (remaining.length) {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      const [job] = remaining.splice(seed % remaining.length, 1);
+      order.push(job);
+      f.settle(job);
+    }
+    for (const j of order) {
+      assert.equal(f.parent().child, j.id);
+      f.decide(j);
+    }
+    assert(!f.parent().group);
+  }
+});

@@ -223,6 +223,11 @@ test("a restart repairs a legacy paused review once and retires it when the chil
   const notice = db
     .pendingNotices()
     .find((i) => i.source === "supervision:" + r.attempt)!;
+  // Recreate an older paused record with no deadline.
+  const legacy = db.run(r.id);
+  legacy.supervision!.paused = true;
+  legacy.supervision!.checkAt = undefined;
+  db.put("runs", legacy);
   // The first writer recorded a review with no transcript address.
   db.db
     .prepare("DELETE FROM entries WHERE json_extract(body,'$.id')=?")
@@ -235,6 +240,10 @@ test("a restart repairs a legacy paused review once and retires it when the chil
   const reopened = new Supervisor(db, () => clock.now);
   try {
     reopened.recover();
+    assert.equal(stored(r.id).checkAt, t0 + 2 * hour);
+    clock.now += minute;
+    reopened.recover();
+    assert.equal(stored(r.id).checkAt, t0 + 2 * hour);
     const repaired = db.pendingNotices().find((i) => i.id === notice.id);
     assert.deepEqual(repaired, notice);
     db.tx(() => disposition(db, notice.id, "ignore", {}));
@@ -257,7 +266,7 @@ test("a restart repairs a legacy paused review once and retires it when the chil
   }
 });
 
-test("repeated quiet deferrals pause checks with one review and progress resumes them", async () => {
+test("repeated quiet deferrals keep one review and continue checks until progress", async () => {
   finishAll();
   const clock = { now: t0 };
   const { r, supervisor } = child(clock, t0, {
@@ -273,8 +282,8 @@ test("repeated quiet deferrals pause checks with one review and progress resumes
     await settle();
   }
   const s = stored(r.id);
-  assert.equal(s.paused, true);
-  assert.equal(s.checkAt, undefined);
+  assert.equal(s.paused, undefined);
+  assert.equal(s.checkAt, t0 + 3 * hour);
   const notices = db
     .all<any>("inbox")
     .filter((i) => i.source === "supervision:" + r.attempt);
@@ -292,11 +301,24 @@ test("repeated quiet deferrals pause checks with one review and progress resumes
       ),
   );
   db.tx(() => disposition(db, notices[0].id, "ignore", {}));
-  assert.equal(stored(r.id).paused, true);
+  assert.equal(stored(r.id).checkAt, t0 + 3 * hour);
   assert.equal(db.run(r.id).interrupt, undefined);
   clock.now = t0 + 50 * hour;
   supervisor.tick();
-  assert.equal(probe.calls.length, 2, "a paused attempt was inspected");
+  assert.equal(probe.calls.length, 3);
+  probe.answer({ decision: "continue" });
+  await settle();
+  assert.equal(stored(r.id).checkAt, t0 + 51 * hour);
+  assert.equal(
+    db.snapshot().entries.filter((e) => e.id === notices[0].id).length,
+    1,
+  );
+  assert.equal(
+    db
+      .pendingNotices(true)
+      .filter((e) => e.source === "supervision:" + r.attempt && e.muted).length,
+    1,
+  );
   assert.equal(db.run(r.id).status, "running");
   db.tx(() => {
     const current = db.run(r.id);
@@ -1023,6 +1045,55 @@ test("a staged routed continuation cannot block startup after the alias becomes 
   }
 });
 
+test("a sibling remains directly addressable during another job's review", async () => {
+  finishAll();
+  const { r, parent, supervisor } = child({ now: t0 });
+  parent.status = "running";
+  parent.attempt = "review-attempt";
+  parent.child = "reported";
+  parent.group = {
+    jobs: ["reported", r.id],
+    pending: [],
+    reviewing: "reported",
+  };
+  r.member = { name: "target", after: [], resources: [] };
+  db.put("runs", parent);
+  db.put("runs", r);
+  db.put("runs", {
+    ...r,
+    id: "reported",
+    status: "completed",
+    member: { ...r.member, review: "reviewing" },
+  });
+  const calls: string[] = [];
+  supervisor.directions.client = {
+    supports: () => true,
+    decide: async ({ child }) => {
+      calls.push(child.id);
+      return { action: "reassign", text: "adjust the target only" };
+    },
+  };
+  supervisor.processes = () => ({ worker: true, group: true });
+  const start = (p: Run) =>
+    db.tx(() =>
+      supervisor.directions.start(p, "revise", {
+        expectedRun: parent.id,
+        expectedAttempt: parent.attempt,
+        expectedJob: r.id,
+        expectedJobAttempt: r.attempt,
+      }),
+    );
+  assert.throws(() => start({ ...parent, status: "waiting" }), /changed/);
+  assert.throws(() => start({ ...parent, group: undefined }), /changed/);
+  start(parent);
+  await settle();
+  await settle();
+  assert.deepEqual(calls, [r.id]);
+  assert.equal(db.run(r.id).interrupt?.plan, "reassign");
+  assert.equal(db.run(parent.id).group?.reviewing, "reported");
+  assert.equal(db.run("reported").interrupt, undefined);
+  supervisor.dispose();
+});
 test("an explicit decision cannot outlive cancellation, rotation, rollback, restart or a missing process", async () => {
   for (const race of [
     "cancel",

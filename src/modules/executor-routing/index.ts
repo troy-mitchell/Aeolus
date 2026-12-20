@@ -27,7 +27,7 @@ export class ExecutorRouting {
   private db: Store;
   private cfg: Config;
   private policy: RoutingConfig;
-  private revision: string;
+  readonly revision: string;
   private profiles: Record<string, string>;
   constructor(db: Store, cfg: Config, config: RoutingConfig) {
     this.db = db;
@@ -63,12 +63,18 @@ export class ExecutorRouting {
       profiles: this.profiles,
     });
   }
-  prepare(s: Subject, r: Run, attempt: string) {
+  prepare(
+    s: Subject,
+    r: Run,
+    attempt: string,
+    available?: (executor: string, account?: string) => boolean,
+  ) {
     const assignment = r.executorRoute!;
     if (assignment.revision !== this.revision)
       throw Error(
         "Executor routing changed. Restart the daemon and review the assignment.",
       );
+    if ((r.quotaWait?.workspaceRetryAt ?? 0) > Date.now()) return;
     const route = this.policy.routes[assignment.route];
     if (
       r.quotaWait?.selector === "paused" &&
@@ -114,7 +120,8 @@ export class ExecutorRouting {
       choice = selection.choice;
       explanation = selection.explanation;
     }
-    verify(this.db, s, r);
+    if (available && !available(choice.executor, choice.account)) return;
+    if (!verify(this.db, s, r)) return;
     const { executor, reason, budget, ...target } = choice;
     const options = this.cfg.executors[executor];
     const binding = executors.binding(executor, options, home, target);

@@ -494,7 +494,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     else {
       try {
         outcome.delegate = staged(spec.tool);
-        if (outcome.delegate.resume && spec.reviewWorkspace)
+        const decision = outcome.delegate.batch?.review?.decision;
+        if (
+          spec.reviewWorkspace &&
+          (outcome.delegate.resume ||
+            decision === "revise" ||
+            (decision === "accept" && spec.reviewWorkspace.isolated))
+        )
           outcome.delegate.reviewedWorkspace = fingerprint(
             spec.reviewWorkspace,
           );

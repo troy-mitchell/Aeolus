@@ -444,6 +444,29 @@ a {
 .job {
   max-width: 100%;
 }
+.job[data-job] {
+  border-left: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+.job-goal {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 8px 0;
+}
+dialog textarea.question {
+  display: block;
+  width: 100%;
+  min-height: 7em;
+  padding: 12px;
+  margin-block: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font: inherit;
+  background: var(--bg);
+  color: inherit;
+}
 .job .danger {
   margin-top: 10px;
 }
