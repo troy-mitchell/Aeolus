@@ -153,3 +153,22 @@ receiver to scan hundreds of tool records. The [continuity suite](../../tests/co
 checks recent results, plans, revisions and open writes among 981 records,
 including a resumed cursor, a small budget and an unavailable generation.
 Verify that the receiver can find a report without reading each position.
+
+## Browser rendering and reconnect
+
+Use `tests/browser.mjs` for the mobile project picker, literal HTML in
+Markdown, table layout, a multi-choice response and a restart with an unsent
+draft. The mobile picker is a modal, so target its own creation control.
+Run `tests/browser-model.test.ts` when changing response ordering, deltas
+or the distinction between a delegated correction and a queued turn.
+
+A project receipt can race an older snapshot. The receipt and any concurrent
+socket events must wait for the next read before navigation. The browser
+model suite holds both reads behind explicit barriers and verifies that
+the old console state cannot satisfy a creation request.
+
+When a question is answered while a draft is open, the old draft must
+stay local. The browser test also submits a distinct project through the
+Unix socket after restart and checks that its appearance leaves the draft
+intact. An uncertain child needs resolution even while its parent remains
+delegated. It must not inflate the running count.

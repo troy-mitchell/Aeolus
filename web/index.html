@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+  />
+  <title>Aeolus</title>
+  <link rel="stylesheet" href="/style.css" />
+  <body>
+    <form id="login">
+      <h1>Aeolus</h1>
+      <label for="token">Access token</label>
+      <input
+        id="token"
+        type="password"
+        required
+        autocomplete="current-password"
+        autocapitalize="none"
+        spellcheck="false"
+      />
+      <button>Connect</button>
+      <small>Read web.token in the daemon state directory.</small>
+    </form>
+    <div id="workspace" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

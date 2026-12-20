@@ -292,3 +292,19 @@ Use the [Pi loopback probe](../PROBES.md#executor-routing) and both
 separately from CI. Verify the observed model, the number of requests,
 revision identity and cleanup of the temporary profile. Keep automatic
 health checks away from live profiles during testing.
+
+The runtime job discovers `tests/language.test.ts` and
+`tests/project-api.test.ts`. The terminal suite checks narrow Chinese
+panels, unchanged message text and fallback to English after reconnect.
+
+### Web client
+
+Runtime includes the browser model, catalog and HTTP transport tests. With
+the locked development dependencies and Chrome or Chromium installed,
+run `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
+CI uses the runner browser. The script starts a disposable daemon, exercises
+the desktop and phone layouts against a fixture architect, answers a
+multi-select question, checks Markdown isolation, restarts with a draft,
+compares the license to the source file and switches language and theme.
+Set `AEOLUS_SCREENSHOTS` to an existing temporary directory for screenshots.
+No credentials or live inference are required.

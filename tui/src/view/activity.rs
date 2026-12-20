@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::{
     feed::{rows, selection},
     markdown,
@@ -11,17 +12,23 @@ use crate::{
 use ratatui::{prelude::*, widgets::Paragraph};
 pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
     let id = &app.tabs[app.tab].id;
-    let title = if id == "main" { "All" } else { app.title(id) };
-    let b = super::panel(&format!("Activity · {title}"), active);
+    let title = if id == "main" {
+        tr("All")
+    } else {
+        app.title(id)
+    };
+    let b = super::panel(&format!("{loc0} · {title}", loc0 = tr("Activity")), active);
     let inner = b.inner(area);
     f.render_widget(b, area);
     let rows = rows(&app.data, id);
     let mut lines = Vec::new();
     if !app.online {
-        lines.push(Line::from(" Offline · activity may be stale".fg(DANGER)));
+        lines.push(Line::from(
+            tr(" Offline · activity may be stale").fg(DANGER),
+        ));
     }
     if rows.is_empty() {
-        lines.push(Line::from(" No activity".fg(MUTED)))
+        lines.push(Line::from(tr(" No activity").fg(MUTED)))
     }
     let mut selected = 0;
     let cursor = selection(&rows, app.feed_target.as_deref());
@@ -87,7 +94,9 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         if visible["status"] == "uncertain"
             && let Some(progress) = visible["progress"].as_str()
         {
-            lines.push(Line::from(format!("  Last: {progress}").fg(MUTED)));
+            lines.push(Line::from(
+                format!("  {loc0}: {progress}", loc0 = tr("Last")).fg(MUTED),
+            ));
         }
         let detail = ["question", "result", "progress", "text"]
             .iter()
@@ -110,7 +119,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
                 lines.push(line);
             }
             if truncated {
-                lines.push(Line::from("  Truncated · Enter for details".fg(MUTED)));
+                lines.push(Line::from(tr("  Truncated · Enter for details").fg(MUTED)));
             }
         }
         lines.push(Line::default());

@@ -406,3 +406,19 @@ The status is `waiting_quota`. You can use `./bin/aeolus quota` to refresh
 eligible clients, including busy clients with independent queries, or `./bin/aeolus cancel "$RUN_ID"` to stop waiting. If the
 [workspace check](../specs/09-workspaces.md#resuming-after-a-quota-wait)
 fails, review the project and answer the new question before work continues.
+
+## Interface language
+
+Set `"ui": {"language": "zh-CN"}` in config.json for Simplified Chinese or
+use `"en"` (the default). Restart the daemon to publish the new default.
+Interface labels use English when a translation is missing. Message text,
+commands and model output retain their source language. Remove the optional
+`ui` section before starting an older daemon that rejects unknown keys.
+
+## Browser preferences
+
+Browsers start with the daemon language and system appearance. Language
+and appearance overrides in Settings are per browser origin. Choosing
+Daemon default restores the language from the next snapshot. Signing out
+clears the tab's access token, drafts and pending command identities.
+The language and theme preferences survive sign-out.

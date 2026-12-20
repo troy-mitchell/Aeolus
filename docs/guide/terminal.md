@@ -512,3 +512,11 @@ subject to inspect the step. Marking the review read keeps the project
 running and suppresses repeats for this step. New activity, cancellation
 or the end of the turn clears the review. A review without an open tool can also
 mean the model is still thinking. It does not stop or retry the turn.
+
+## Display language
+
+The terminal follows [the daemon language](configuration.md#interface-language)
+when it receives a snapshot. Menus, control hints, activity labels and
+usage status use the selected language. Key sequences, native tool names,
+user and model content, and raw diagnostics retain their original text.
+Elapsed times use compact units and absolute wait deadlines use UTC.

@@ -1,13 +1,15 @@
 # Aeolus
 
-**A Linux terminal workspace for coordinating coding agents across projects.**
+**A Linux terminal and browser workspace for coordinating coding agents across projects.**
 
 [Getting started](docs/guide/getting-started.md) · [Configuration](docs/guide/configuration.md) · [Architecture](docs/ARCHITECTURE.md) · [Release scope](docs/PLAN.md)
 
 Aeolus brings project conversations into one console. Ask an agent to trace
 a failing test in one repository, start a review in another, and return to
 either conversation when it needs your input. A local daemon keeps work
-running when you close the terminal.
+running when you close a client. The optional [browser workspace](docs/guide/web.md)
+works on a desktop or phone. Both interfaces default to English and support
+[Simplified Chinese](docs/guide/configuration.md#interface-language).
 
 ## How it works
 
@@ -56,6 +58,7 @@ with `Space u`, including separate Gemini and Claude/GPT pools for `agy`.
 | [Getting started](docs/guide/getting-started.md) | Build from source and start your first project conversation |
 | [Configuration](docs/guide/configuration.md) | Configure models, credentials, and local storage |
 | [Agent profiles](docs/guide/profiles.md) | Separate console skills from shared project instructions, skills and MCP servers |
+| [Browser](docs/guide/web.md) | Enable private access, connect a phone and manage preferences |
 | [Terminal](docs/guide/terminal.md) | Navigate subjects, pin tabs, and copy text |
 | [Command line](docs/guide/cli.md) | Submit tasks, inspect runs, and manage the daemon |
 | [Delegation](docs/guide/delegation.md) | Configure Pi or a command and assign work categories |

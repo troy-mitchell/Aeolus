@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 mod activity;
 mod inbox;
 mod quota;
@@ -22,15 +23,19 @@ fn panel_frame(active: bool) -> Block<'static> {
 
 fn header(f: &mut Frame, app: &App, area: Rect, counts: [usize; 3]) {
     let mut left = Line::from(vec![
-        format!(" Needs you {}  ", counts[0]).fg(if counts[0] > 0 { DANGER } else { MUTED }),
-        format!("Unread {}  ", counts[1]).fg(ACCENT),
-        format!("Running {} ", counts[2]).fg(WARN),
+        format!(" {loc0} {}  ", counts[0], loc0 = tr("Needs you")).fg(if counts[0] > 0 {
+            DANGER
+        } else {
+            MUTED
+        }),
+        format!("{loc0} {}  ", counts[1], loc0 = tr("Unread")).fg(ACCENT),
+        format!("{loc0} {} ", counts[2], loc0 = tr("Running")).fg(WARN),
     ]);
     if left.width() + 9 > area.width as usize {
         left = Line::from(vec![
             " Aeolus".bold(),
             format!(" ?{} ", counts[0]).fg(if counts[0] > 0 { DANGER } else { MUTED }),
-            format!("{} unread ", counts[1]).fg(ACCENT),
+            format!("{} {loc0} ", counts[1], loc0 = tr("unread")).fg(ACCENT),
             format!("▶{} ", counts[2]).fg(WARN),
         ]);
     }
@@ -99,7 +104,10 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
     ])
     .areas(rect);
     if let Some(cwd) = cwd {
-        f.render_widget(Line::from(format!(" Directory {cwd}").fg(MUTED)), dir)
+        f.render_widget(
+            Line::from(format!(" {loc0} {cwd}", loc0 = tr("Directory")).fg(MUTED)),
+            dir,
+        )
     }
     let label = match items(&app.data["subjects"])
         .iter()
@@ -140,7 +148,7 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
         }
         if lines.is_empty() {
             lines.push(Line::from(
-                " Press i to type or Space for shortcuts.".fg(MUTED),
+                tr(" Press i to type or Space for shortcuts.").fg(MUTED),
             ))
         }
 
@@ -196,13 +204,13 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
             .as_ref()
             .and_then(|(_, v)| v["mode"].as_str())
         {
-            Some("clarify") => "Clarify",
-            Some("supplement") => "Supplement",
-            _ => "Answer",
+            Some("clarify") => tr("Clarify"),
+            Some("supplement") => tr("Supplement"),
+            _ => tr("Answer"),
         };
         format!("{label} · {}", app.title(&draft.id))
     } else {
-        format!("To {}", app.title(&draft.id))
+        format!("{term0} {}", app.title(&draft.id), term0 = tr("To"))
     };
     let mut b = panel(&name, active && app.focus == Focus::Input);
     if active && app.send_keys() && app.supports_send(SendMode::Queue) {
@@ -211,9 +219,9 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
             .is_some_and(|r| r["inputClosed"] == true)
         {
             if area.width >= 36 {
-                " Input closed · Ctrl+E queue "
+                tr(" Input closed · Ctrl+E queue ")
             } else {
-                " ^E queue "
+                tr(" ^E queue ")
             }
         } else if app
             .running_draft()
@@ -221,27 +229,27 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
         {
             if app.supports_send(SendMode::Interrupt) {
                 if area.width >= 62 {
-                    " Ctrl+X ask architect (may stop job) · Enter / Ctrl+E queue "
+                    tr(" Ctrl+X ask architect (may stop job) · Enter / Ctrl+E queue ")
                 } else {
-                    " ^X may stop job · ^E queue "
+                    tr(" ^X may stop job · ^E queue ")
                 }
             } else if area.width >= 46 {
-                " Enter / Ctrl+E queue after review "
+                tr(" Enter / Ctrl+E queue after review ")
             } else {
-                " Queue after review "
+                tr(" Queue after review ")
             }
         } else {
             match (app.supports_send(SendMode::Interrupt), area.width) {
-                (true, 53..) => " Enter next step · Ctrl+X interrupt · Ctrl+E queue ",
-                (true, 35..) => " Ctrl+X interrupt · Ctrl+E queue ",
-                (true, _) => " ^X interrupt · ^E queue ",
-                (false, 57..) => " Ctrl+E queue · Worker lacks native interrupt support ",
-                (false, _) => " Ctrl+E queue ",
+                (true, 53..) => tr(" Enter next step · Ctrl+X interrupt · Ctrl+E queue "),
+                (true, 35..) => tr(" Ctrl+X interrupt · Ctrl+E queue "),
+                (true, _) => tr(" ^X interrupt · ^E queue "),
+                (false, 57..) => tr(" Ctrl+E queue · Worker lacks native interrupt support "),
+                (false, _) => tr(" Ctrl+E queue "),
             }
         };
         b = b.title_bottom(Line::from(hint).right_aligned());
     } else if active && app.send_keys() && app.supports_send(SendMode::Interrupt) {
-        b = b.title_bottom(Line::from(" Ctrl+X interrupt ").right_aligned());
+        b = b.title_bottom(Line::from(tr(" Ctrl+X interrupt ")).right_aligned());
     }
     let inner = b.inner(area);
     f.render_widget(b, area);
@@ -250,7 +258,10 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
 fn tree(f: &mut Frame, app: &App, rect: Rect, ids: &[String], counts: [usize; 3], active: bool) {
     let mut tree = vec![];
     let mut sel = 0;
-    for (n, name) in ["Needs you", "Running", "Idle"].iter().enumerate() {
+    for (n, name) in [tr("Needs you"), tr("Running"), tr("Idle")]
+        .iter()
+        .enumerate()
+    {
         tree.push(Line::from(
             format!(" ▾ {name} {}", counts[n]).fg([DANGER, WARN, MUTED][n]),
         ));
@@ -264,7 +275,7 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, ids: &[String], counts: [usize; 3]
                 " ".into()
             };
             let suffix = if unread > 0 {
-                format!(" · {unread} unread")
+                format!(" · {unread} {loc0}", loc0 = tr("unread"))
             } else {
                 String::new()
             };
@@ -302,9 +313,9 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, ids: &[String], counts: [usize; 3]
     f.render_widget(
         Paragraph::new(tree)
             .block(if active && app.supports_disposition() {
-                panel("Subjects", active).title_bottom(" i ignore · Enter open ")
+                panel(tr("Subjects"), active).title_bottom(tr(" i ignore · Enter open "))
             } else {
-                panel("Subjects", active)
+                panel(tr("Subjects"), active)
             })
             .scroll(((sel as u16 + 3).saturating_sub(rect.height), 0)),
         rect,
@@ -318,8 +329,8 @@ fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) {
         .max(12)
         .min(area.height.saturating_sub(2));
     let rect = area.centered(Constraint::Length(w), Constraint::Length(h));
-    let hint = " p pin · Esc close ";
-    let b = panel("Preview", true).title(Line::from(hint).right_aligned());
+    let hint = tr(" p pin · Esc close ");
+    let b = panel(tr("Preview"), true).title(Line::from(hint).right_aligned());
     let inner = b.inner(rect);
     f.render_widget(Clear, rect);
     f.render_widget(b, rect);
@@ -343,23 +354,26 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
         let title = match menu {
             ShortcutMenu::Root => {
                 if app.preview.is_none() {
-                    lines.extend([" e   Subjects panel".into(), " f   Activity panel".into()]);
+                    lines.extend([
+                        tr(" e   Subjects panel").into(),
+                        tr(" f   Activity panel").into(),
+                    ]);
                 }
                 if app.can_close_tab() {
-                    lines.push(" b   Tabs".into());
+                    lines.push(tr(" b   Tabs").into());
                 }
                 if app.uncertain().is_some() {
-                    lines.push(" r   Review interrupted run".into());
+                    lines.push(tr(" r   Review interrupted run").into());
                 }
-                lines.push(" n   Inbox".into());
+                lines.push(tr(" n   Inbox").into());
                 if app.quota_enabled() {
-                    lines.push(" u   Usage".into());
+                    lines.push(tr(" u   Usage").into());
                 }
-                lines.push(" h   Help".into());
+                lines.push(tr(" h   Help").into());
                 "Space"
             }
             ShortcutMenu::Tabs => {
-                lines.push(" d   Close current tab".into());
+                lines.push(tr(" d   Close current tab").into());
                 "Space b"
             }
         };
@@ -373,14 +387,19 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
     } else {
         if let Some((id, issue, attempt)) = &app.recovery {
             lines.extend([
-                "Confirm only after all related processes have stopped."
+                tr("Confirm only after all related processes have stopped.")
                     .fg(WARN)
                     .into(),
-                "Y marks this run failed and releases the workspace. Esc cancels.".into(),
-                "Queued work may start immediately. No input will be replayed.".into(),
+                tr("Y marks this run failed and releases the workspace. Esc cancels.").into(),
+                tr("Queued work may start immediately. No input will be replayed.").into(),
                 "".into(),
-                format!("Run {id}").into(),
-                format!("Cause: {}", issue.as_str().unwrap_or("unknown")).into(),
+                format!("{loc0} {id}", loc0 = tr("Run")).into(),
+                format!(
+                    "{term0}: {}",
+                    issue.as_str().unwrap_or("unknown"),
+                    term0 = tr("Cause")
+                )
+                .into(),
             ]);
             if let Some(r) = app
                 .uncertain()
@@ -389,7 +408,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 lines.push(r["result"].as_str().unwrap_or_default().into());
             } else {
                 lines.push(
-                    "Run changed. Close this dialog and check again."
+                    tr("Run changed. Close this dialog and check again.")
                         .fg(WARN)
                         .into(),
                 );
@@ -400,40 +419,40 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
             return inbox::draw(f, app, middle);
         } else {
             lines.extend([
-                concat!(
-                    "Aeolus v",
+                format!(
+                    "Aeolus v{}   {} {}{}",
                     env!("CARGO_PKG_VERSION"),
-                    "   Commit ",
+                    tr("Commit"),
                     env!("AEOLUS_REVISION"),
                     env!("AEOLUS_SUFFIX")
                 )
                 .bold()
                 .into(),
-                concat!("License ", env!("CARGO_PKG_LICENSE"))
+                format!("{} {}",tr("License"), env!("CARGO_PKG_LICENSE"))
                     .fg(MUTED)
                     .into(),
                 "".into(),
-                "Ctrl+H/L panes or tmux   Ctrl+K reader   Ctrl+J draft".into(),
-                "i/a or Ctrl+J insert   Enter send   Alt+Enter newline".into(),
-                "Esc normal mode   h/j/k/l move   w/b words   x/dd delete".into(),
-                "Enter preview   p pin   H/L switch tabs   Esc close preview".into(),
-                "Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses".into(),
-                "R rotate   X cancel   q quit".into(),
+                tr("Ctrl+H/L panes or tmux   Ctrl+K reader   Ctrl+J draft").into(),
+                tr("i/a or Ctrl+J insert   Enter send   Alt+Enter newline").into(),
+                tr("Esc normal mode   h/j/k/l move   w/b words   x/dd delete").into(),
+                tr("Enter preview   p pin   H/L switch tabs   Esc close preview").into(),
+                tr("Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses").into(),
+                tr("R rotate   X cancel   q quit").into(),
                 if app.quota_enabled() {
-                    "Space b d close pinned tab   Space u usage (j/k select, r selected, R all)"
+                    tr("Space b d close pinned tab   Space u usage (j/k select, r selected, R all)")
                 } else {
-                    "Space b d close pinned tab"
+                    tr("Space b d close pinned tab")
                 }
                 .into(),
-                "Space e Subjects   Space f Activity   Space n Inbox".into(),
-                "Inbox   Ctrl+J/K switch groups   j/k select   Enter open".into(),
+                tr("Space e Subjects   Space f Activity   Space n Inbox").into(),
+                tr("Inbox   Ctrl+J/K switch groups   j/k select   Enter open").into(),
                 if app.supports_disposition() {
-                    "Inbox   i ignore one   g ignored   i restore   R read subject   A read all"
+                    tr("Inbox   i ignore one   g ignored   i restore   R read subject   A read all")
                 } else {
-                    "Enter in Inbox   Open one result or question"
+                    tr("Enter in Inbox   Open one result or question")
                 }
                 .into(),
-                "Question   j/k or Space select   Enter send   Y approve   N decline".into(),
+                tr("Question   j/k or Space select   Enter send   Y approve   N decline").into(),
             ]);
             if app.running_draft().is_some() {
                 let modes = if app
@@ -441,36 +460,36 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                     .is_some_and(|r| r["inputClosed"] == true)
                     && app.supports_send(SendMode::Queue)
                 {
-                    "Input closed   Ctrl+E queues a new turn after this client exits"
+                    tr("Input closed   Ctrl+E queues a new turn after this client exits")
                 } else if app
                     .running_draft()
                     .is_some_and(|r| r["queueAfterReview"] == true)
                     && app.supports_send(SendMode::Queue)
                 {
                     if app.supports_send(SendMode::Interrupt) {
-                        "Ctrl+X ask architect now (may stop job)   Enter or Ctrl+E queue"
+                        tr("Ctrl+X ask architect now (may stop job)   Enter or Ctrl+E queue")
                     } else {
-                        "Delegated project   Enter or Ctrl+E queues a new turn after review"
+                        tr("Delegated project   Enter or Ctrl+E queues a new turn after review")
                     }
                 } else if app.supports_send(SendMode::Interrupt)
                     && app.supports_send(SendMode::Queue)
                 {
-                    "Running project   Ctrl+X interrupt and send   Ctrl+E queue next turn"
+                    tr("Running project   Ctrl+X interrupt and send   Ctrl+E queue next turn")
                 } else if app.supports_send(SendMode::Interrupt) {
-                    "Running project   Ctrl+X interrupt and send"
+                    tr("Running project   Ctrl+X interrupt and send")
                 } else if app.supports_send(SendMode::Queue) {
-                    "Ctrl+E queue next turn   This worker lacks native interrupt support"
+                    tr("Ctrl+E queue next turn   This worker lacks native interrupt support")
                 } else {
-                    "This daemon does not offer additional send modes"
+                    tr("This daemon does not offer additional send modes")
                 };
                 lines.insert(5, modes.into());
                 lines.insert(
                     6,
-                    "Send only in INSERT with text and no selection. Otherwise ignored.".into(),
+                    tr("Send only in INSERT with text and no selection. Otherwise ignored.").into(),
                 );
             }
         }
-        (app.overlay.as_str(), middle.inner(Margin::new(3, 1)))
+        (tr(app.overlay.as_str()), middle.inner(Margin::new(3, 1)))
     };
     f.render_widget(Clear, r);
     f.render_widget(
@@ -541,18 +560,18 @@ pub fn render(f: &mut Frame, app: &App) {
     let reading = app.focus == Focus::Read;
     let reader = app.draft().reader.borrow();
     let mode = if app.inserting() {
-        "INSERT"
+        tr("INSERT")
     } else if reading {
         reader.mode()
     } else {
-        "NORMAL"
+        tr("NORMAL")
     };
     let pending = if reading { reader.pending() } else { "" };
     let focus = match app.focus {
-        Focus::Read => "Reader",
-        Focus::Input => "Draft",
-        Focus::Tree => "Subjects",
-        Focus::Feed => "Activity",
+        Focus::Read => tr("Reader"),
+        Focus::Input => tr("Draft"),
+        Focus::Tree => tr("Subjects"),
+        Focus::Feed => tr("Activity"),
     };
     f.render_widget(
         Line::from(vec![
@@ -561,7 +580,7 @@ pub fn render(f: &mut Frame, app: &App) {
             if app.online {
                 "● ".fg(OK)
             } else {
-                "Offline ".fg(DANGER)
+                tr("Offline ").fg(DANGER)
             },
             app.draft()
                 .save_error

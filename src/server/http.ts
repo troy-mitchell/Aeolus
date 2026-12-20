@@ -1,13 +1,17 @@
 import { handoffMetrics } from "../modules/sessions/metrics.ts";
 import { identity } from "../core/config.ts";
 import { versionInfo } from "../core/version.ts";
-import { createServer } from "node:http";
+import { createServer, type RequestListener } from "node:http";
 import type { Dispatcher } from "../control/dispatcher.ts";
 import { createHash } from "node:crypto";
 export function api(d: Dispatcher) {
+  return createServer(application(d, true));
+}
+
+export function application(d: Dispatcher, local = false): RequestListener {
   const health = { ok: true, ...versionInfo() };
   const db = d.db;
-  return createServer(async (req, res) => {
+  return async (req, res) => {
     const url = req.url ?? "";
     const json = (v: unknown, code = 200) => {
       const data = JSON.stringify(v);
@@ -58,24 +62,17 @@ export function api(d: Dispatcher) {
               : undefined,
           });
         }
-        if (url === "/v1/metrics/handoff") return json(handoffMetrics(db));
-        if (url === "/v1/snapshot")
-          return json({
-            ...db.snapshot(
-              (child) => d.supervisor?.directions.available(child) ?? false,
-            ),
-            architects: d.architects,
-            quotaEnabled,
-            mainstage: !!d.stage && !!d.cfg.models,
-          });
-        if (/^\/v1\/runs\/[\w-]+$/.test(url))
+        if (local && url === "/v1/metrics/handoff")
+          return json(handoffMetrics(db));
+        if (local && url === "/v1/snapshot") return json(snapshot(d));
+        if (local && /^\/v1\/runs\/[\w-]+$/.test(url))
           return json({ ...db.run(url.split("/")[3]), direction: undefined });
         if (/^\/v1\/runs\/[\w-]+\/activity$/.test(url)) {
           const view = d.activity(url.split("/")[3]);
           return view ? json(view) : json({ error: "not found" }, 404);
         }
         if (url === "/v1/health") return json(health);
-        if (url === "/v1/events/stream") {
+        if (local && url === "/v1/events/stream") {
           let seq = Number(req.headers["last-event-id"] ?? 0);
           if (!Number.isSafeInteger(seq) || seq < 0 || seq > db.seq())
             return json({ error: "invalid cursor" }, 400);
@@ -98,7 +95,7 @@ export function api(d: Dispatcher) {
         }
         return json({ error: "not found" }, 404);
       }
-      if (req.method === "POST" && url === "/v1/daemon/stop") {
+      if (local && req.method === "POST" && url === "/v1/daemon/stop") {
         json({
           stopping: true,
           pid: process.pid,
@@ -109,7 +106,7 @@ export function api(d: Dispatcher) {
       }
       if (
         req.method !== "POST" ||
-        !/^\/v1\/(mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate)|runs\/[\w-]+\/(answer|cancel|resolve))$/.test(
+        !/^\/v1\/(projects\/create|mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate)|runs\/[\w-]+\/(answer|cancel|resolve))$/.test(
           url,
         )
       )
@@ -134,5 +131,19 @@ export function api(d: Dispatcher) {
     } catch (e) {
       json({ error: String(e) }, 409);
     }
-  });
+  };
+}
+
+export function snapshot(d: Dispatcher) {
+  return {
+    ...d.db.snapshot(
+      (child) => d.supervisor?.directions.available(child) ?? false,
+    ),
+    architects: d.architects,
+    language: d.cfg.ui?.language ?? "en",
+    profiles: d.profiles(),
+    quotaEnabled:
+      !!d.quotas || !!d.routing?.accounts?.enabled || !!d.routing?.hasPlatforms,
+    mainstage: !!d.stage && !!d.cfg.models,
+  };
 }

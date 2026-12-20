@@ -25,3 +25,7 @@ reconnect, scrolling, cursor visibility and clipboard delivery. Record
 which terminal paths were actually exercised.
 
 See the [related guide](../docs/specs/05-tui.md) and [repository rules](../AGENTS.md).
+
+Use the shared [language catalog](../ui/AGENTS.md) for interface labels.
+Keep comparison keys, prompt identities and message bodies independent of
+the selected language. Measure the translated text in terminal cells.

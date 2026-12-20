@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use crate::shell::UsageTarget;
 use ratatui::widgets::Borders;
 use serde_json::Value;
@@ -15,11 +16,11 @@ fn reset(seconds: u64) -> String {
 
 fn age(seconds: u64) -> String {
     match seconds {
-        0..5 => "just now".into(),
-        5..60 => format!("{seconds}s ago"),
-        60..3600 => format!("{}m ago", seconds / 60),
-        3600..86400 => format!("{}h ago", seconds / 3600),
-        _ => format!("{}d ago", seconds / 86400),
+        0..5 => tr("just now").into(),
+        5..60 => format!("{seconds}s{}", tr(" ago")),
+        60..3600 => format!("{}m{}", seconds / 60, tr(" ago")),
+        3600..86400 => format!("{}h{}", seconds / 3600, tr(" ago")),
+        _ => format!("{}d{}", seconds / 86400, tr(" ago")),
     }
 }
 
@@ -54,8 +55,8 @@ fn heading(
 ) -> Line<'static> {
     let label = match refresh {
         Refresh::Idle => None,
-        Refresh::Busy => Some("Refreshing".fg(ACCENT)),
-        Refresh::Failed => Some("Refresh failed".fg(WARN)),
+        Refresh::Busy => Some(tr("Refreshing").fg(ACCENT)),
+        Refresh::Failed => Some(tr("Refresh failed").fg(WARN)),
     };
     if let Some(label) = label {
         let end = width.saturating_sub(label.width() + 4);
@@ -79,20 +80,20 @@ fn heading(
     if let Some(ms) = elapsed {
         let age = age(ms / 1000);
         let room = width.saturating_sub(header.width() + 4);
-        if room > age.len() {
-            let label = if room > age.len() + "Updated ".len() {
-                format!("Updated {age}")
+        if room > age.width() {
+            let label = if room > age.width() + tr("Updated ").width() {
+                format!("{loc0} {age}", loc0 = tr("Updated"))
             } else {
                 age
             };
-            let pad = room - label.len();
+            let pad = room - label.width();
             header.push_span(" ".repeat(pad).fg(MUTED));
             header.push_span(label.fg(ACCENT));
         } else {
-            let short = age.strip_suffix(" ago").unwrap_or("now");
+            let short = age.strip_suffix(tr(" ago")).unwrap_or("now");
             let room = width.saturating_sub(header.width() + 2);
-            if room > short.len() {
-                header.push_span(" ".repeat(room - short.len()));
+            if room > short.width() {
+                header.push_span(" ".repeat(room - short.width()));
                 header.push_span(short.to_owned().fg(ACCENT));
             }
         }
@@ -115,13 +116,13 @@ fn section(
         .iter()
         .any(|w| w["resetsAt"].as_u64().is_some_and(|t| t <= now / 1000));
     let state = match q["state"].as_str() {
-        Some("available") if !stale && !reset_due => "available".fg(ACCENT),
-        Some("exhausted") if !stale && !reset_due => "exhausted".fg(DANGER),
-        _ if reset_due => "reset · refresh".fg(WARN),
-        _ if q["pendingConfirmation"] == true => "confirming".fg(WARN),
-        _ if stale && !windows.is_empty() => "cached".fg(MUTED),
-        _ if !windows.is_empty() => "reported".fg(CURSOR),
-        _ => "no current data".fg(MUTED),
+        Some("available") if !stale && !reset_due => tr("available").fg(ACCENT),
+        Some("exhausted") if !stale && !reset_due => tr("exhausted").fg(DANGER),
+        _ if reset_due => tr("reset · refresh").fg(WARN),
+        _ if q["pendingConfirmation"] == true => tr("confirming").fg(WARN),
+        _ if stale && !windows.is_empty() => tr("cached").fg(MUTED),
+        _ if !windows.is_empty() => tr("reported").fg(CURSOR),
+        _ => tr("no current data").fg(MUTED),
     };
     // Unknown windows can have a request timestamp but no observation.
     let elapsed = elapsed.filter(|_| {
@@ -137,31 +138,34 @@ fn section(
         _ => None,
     };
     if let Some(status) = status {
+        let status = tr(status);
         let cached = if credits["checkedAt"]
             .as_u64()
             .is_none_or(|at| now.saturating_sub(at) > 60000)
         {
-            " (cached)"
+            tr(" (cached)")
         } else {
             ""
         };
         lines.push(Line::from(
-            format!("  Usage credits · {status}{cached}").fg(MUTED),
+            format!("  {loc0} · {status}{cached}", loc0 = tr("Usage credits")).fg(MUTED),
         ));
     }
     for denial in items(&q["creditLimits"]) {
-        let model = crate::transcript::sanitize(denial["model"].as_str().unwrap_or("Model"));
+        let model = crate::transcript::sanitize(denial["model"].as_str().unwrap_or(tr("Model")));
         lines.push(Line::from(
-            format!("  {model} · usage credits required").fg(WARN),
+            format!("  {model} · {loc0}", loc0 = tr("usage credits required")).fg(WARN),
         ));
         if let Some(t) = denial["resetsAt"].as_u64() {
             let remaining = t.saturating_sub(now / 1000);
             let when = if remaining == 0 {
-                "refresh to check".to_owned()
+                tr("refresh to check").to_owned()
             } else {
                 reset(remaining)
             };
-            lines.push(Line::from(format!("  Credit reset · {when}").fg(MUTED)));
+            lines.push(Line::from(
+                format!("  {loc0} · {when}", loc0 = tr("Credit reset")).fg(MUTED),
+            ));
         }
     }
     if reset_due {
@@ -191,14 +195,14 @@ fn section(
                 row.push("  ".into());
             }
             let percent = quantity(n);
-            row.push(format!("{percent:>3}% left").fg(FG));
+            row.push(format!("{percent:>3}% {loc0}", loc0 = tr("left")).fg(FG));
         } else {
             row.push("—".fg(MUTED));
         }
         if let Some(t) = until {
             row.push(
                 if width >= 39 {
-                    format!("   resets in {t}")
+                    format!("   {loc0} {t}", loc0 = tr("resets in"))
                 } else {
                     format!("  ↻ {t}")
                 }
@@ -308,7 +312,12 @@ fn progress(
             lines.push(std::mem::take(row));
         } else {
             lines.push(std::mem::take(row));
-            field(lines, row, width, format!("{pct} left").fg(MUTED));
+            field(
+                lines,
+                row,
+                width,
+                format!("{pct} {loc0}", loc0 = tr("left")).fg(MUTED),
+            );
         }
     }
 }
@@ -333,9 +342,9 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
     let mut row = Line::from(vec!["  ".into(), label.fg(FG)]);
     if expiry == Some(0) || renewal == Some(0) {
         let note = if expiry == Some(0) {
-            "expired"
+            tr("expired")
         } else {
-            "reset · refresh"
+            tr("reset · refresh")
         };
         field(lines, &mut row, width, note.fg(WARN));
         lines.push(row);
@@ -343,7 +352,7 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
     }
 
     if unlimited {
-        field(lines, &mut row, width, "Unlimited".fg(ACCENT));
+        field(lines, &mut row, width, tr("Unlimited").fg(ACCENT));
     } else if let Some(left) = item["remaining"].as_f64() {
         let total = item["total"].as_f64();
         let unit = item["unit"].as_str().unwrap_or_default();
@@ -376,14 +385,14 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
             field(lines, &mut row, width, amount);
         }
     } else {
-        field(lines, &mut row, width, "unavailable".fg(WARN));
+        field(lines, &mut row, width, tr("unavailable").fg(WARN));
     }
     if let Some(n) = used {
         field(
             lines,
             &mut row,
             width,
-            format!("{} used", quantity(n)).fg(MUTED),
+            format!("{} {term0}", quantity(n), term0 = tr("used")).fg(MUTED),
         );
     }
     if let Some(t) = renewal {
@@ -394,11 +403,11 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
             lines,
             &mut row,
             width,
-            format!("expires in {}", reset(t)).fg(MUTED),
+            format!("{term0} {}", reset(t), term0 = tr("expires in")).fg(MUTED),
         );
     }
     if item["displayOnly"] == true {
-        field(lines, &mut row, width, "display only".fg(WARN));
+        field(lines, &mut row, width, tr("display only").fg(WARN));
     }
     lines.push(row);
 }
@@ -406,16 +415,16 @@ fn counter(lines: &mut Vec<Line<'static>>, item: &Value, width: usize, now: u64)
 fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'static>> {
     let elapsed = q["checkedAt"].as_u64().map(|at| now.saturating_sub(at));
     let state = if q["checking"] == true {
-        "checking".fg(CURSOR)
+        tr("checking").fg(CURSOR)
     } else if q["failed"] == true {
         if elapsed.is_some() {
-            "failed"
+            tr("failed")
         } else {
-            "unavailable"
+            tr("unavailable")
         }
         .fg(WARN)
     } else if q["stale"] == true {
-        "stale".fg(WARN)
+        tr("stale").fg(WARN)
     } else {
         Span::default()
     };
@@ -441,7 +450,7 @@ fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'sta
             b["id"].as_str().unwrap_or_default(),
             width.saturating_sub(19).min(16),
         );
-        let mut row = Line::from(format!("  Budget {id}").fg(MUTED));
+        let mut row = Line::from(format!("  {loc0} {id}", loc0 = tr("Budget")).fg(MUTED));
         let unit = b["unit"]
             .as_str()
             .map(|s| format!(" {s}"))
@@ -449,10 +458,10 @@ fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'sta
         let color = if b["eligible"] == true { FG } else { WARN };
         match (b["remaining"].as_f64(), b["allowance"].as_f64()) {
             _ if b["reason"] == "unlimited" => {
-                field(&mut lines, &mut row, width, "Unlimited".fg(ACCENT))
+                field(&mut lines, &mut row, width, tr("Unlimited").fg(ACCENT))
             }
             _ if b["reason"] == "unavailable" => {
-                field(&mut lines, &mut row, width, "unavailable".fg(WARN))
+                field(&mut lines, &mut row, width, tr("unavailable").fg(WARN))
             }
             (Some(left), Some(limit)) if limit > 0. => {
                 let amount = format!("{}/{}{unit}", quantity(left), quantity(limit)).fg(color);
@@ -468,16 +477,16 @@ fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'sta
                 &mut lines,
                 &mut row,
                 width,
-                format!("{}{unit} left", quantity(left)).fg(color),
+                format!("{}{unit} {term0}", quantity(left), term0 = tr("left")).fg(color),
             ),
-            _ => field(&mut lines, &mut row, width, "unavailable".fg(WARN)),
+            _ => field(&mut lines, &mut row, width, tr("unavailable").fg(WARN)),
         }
         if let Some(held) = b["reserved"].as_f64().filter(|n| *n > 0.) {
             field(
                 &mut lines,
                 &mut row,
                 width,
-                format!("{} held", quantity(held)).fg(CURSOR),
+                format!("{} {term0}", quantity(held), term0 = tr("held")).fg(CURSOR),
             );
         }
         if let Some(spent) = b["spent"].as_f64() {
@@ -485,7 +494,7 @@ fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'sta
                 &mut lines,
                 &mut row,
                 width,
-                format!("{} used", quantity(spent)).fg(MUTED),
+                format!("{} {term0}", quantity(spent), term0 = tr("used")).fg(MUTED),
             );
         }
         if row.width() > 0 {
@@ -493,9 +502,13 @@ fn account(q: &Value, width: usize, now: u64, refresh: Refresh) -> Vec<Line<'sta
         }
         if let Some(extra) = b["emergencyRemaining"].as_f64() {
             lines.push(
-                format!("  Emergency up to {}", quantity(extra))
-                    .fg(WARN)
-                    .into(),
+                format!(
+                    "  {term0} {}",
+                    quantity(extra),
+                    term0 = tr("Emergency up to")
+                )
+                .fg(WARN)
+                .into(),
             );
         }
     }
@@ -534,7 +547,7 @@ fn platforms(values: &[Value], runs: &[Value], width: usize, now: u64) -> Vec<Li
             .iter()
             .all(|p| healthy(p) && items(&p["models"]).iter().all(healthy))
     {
-        let mut row = Line::from("  Healthy".fg(ACCENT));
+        let mut row = Line::from(tr("  Healthy").fg(ACCENT));
         for p in values {
             let name = compact(
                 p["id"].as_str().unwrap_or_default(),
@@ -555,11 +568,11 @@ fn platforms(values: &[Value], runs: &[Value], width: usize, now: u64) -> Vec<Li
             let indent = if level == 0 { "  " } else { "    ↳ " };
             let id = compact(
                 source["id"].as_str().unwrap_or_default(),
-                width.saturating_sub(indent.width() + state.width() + 4),
+                width.saturating_sub(indent.width() + tr(state).width() + 4),
             );
             let mut row = Line::from(vec![
                 format!("{indent}{id}  ").fg(FG),
-                state
+                tr(state)
                     .to_owned()
                     .fg(if state == "healthy" { ACCENT } else { WARN }),
             ]);
@@ -567,28 +580,28 @@ fn platforms(values: &[Value], runs: &[Value], width: usize, now: u64) -> Vec<Li
                 && let Some(count) = p["id"].as_str().and_then(|id| active.get(id))
             {
                 let label = if *count == 1 {
-                    "● Active".to_owned()
+                    tr("● Active").to_owned()
                 } else {
                     format!("● Active × {count}")
                 };
                 field(&mut lines, &mut row, width, label.fg(ACCENT).bold());
             }
             let extra = if source["trial"] == true {
-                "checking".into()
+                tr("checking").into()
             } else if let Some(next) = source["next"].as_u64() {
                 let seconds = next.saturating_sub(now).div_ceil(1000);
                 if seconds < 60 {
-                    format!("retry in {seconds}s")
+                    format!("{loc0} {seconds}s", loc0 = tr("retry in"))
                 } else {
-                    format!("retry in {}", reset(seconds))
+                    format!("{term0} {}", reset(seconds), term0 = tr("retry in"))
                 }
             } else if state != "healthy" && p["mode"] == "task" {
-                "awaiting task".into()
+                tr("awaiting task").into()
             } else {
                 String::new()
             };
             if !extra.is_empty() {
-                if row.width() + 2 + extra.len() > width.saturating_sub(2) {
+                if row.width() + 2 + extra.width() > width.saturating_sub(2) {
                     lines.push(row);
                     row = Line::default();
                 }
@@ -659,18 +672,18 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
     let cards_empty = cards.is_empty();
     let mut lines = Vec::new();
     match (&app.quota, &app.quota_error) {
-        (None, _) if !app.online => lines.push("  Daemon offline".fg(WARN).into()),
-        (None, None) => lines.push("  Checking quota…".fg(CURSOR).into()),
+        (None, _) if !app.online => lines.push(tr("  Daemon offline").fg(WARN).into()),
+        (None, None) => lines.push(tr("  Checking quota…").fg(CURSOR).into()),
         (None, Some(e)) => {
             if e == "not found" {
                 lines.push(
-                    "  This daemon does not support usage queries."
+                    tr("  This daemon does not support usage queries.")
                         .fg(WARN)
                         .into(),
                 );
-                lines.push("  Restart the daemon when idle.".into());
+                lines.push(tr("  Restart the daemon when idle.").into());
             } else {
-                lines.push("  Cannot query the daemon.".fg(WARN).into());
+                lines.push(tr("  Cannot query the daemon.").fg(WARN).into());
                 lines.push(format!("  {e}").fg(CURSOR).into());
             }
         }
@@ -684,7 +697,7 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                 match &target {
                     UsageTarget::Architect(id, group) => {
                         if !architects {
-                            parts.push(Part::group("Architects", content));
+                            parts.push(Part::group(tr("Architects"), content));
                             architects = true;
                         }
                         let mut name = id.clone();
@@ -700,7 +713,7 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                     }
                     UsageTarget::Account(_) => {
                         if !accounts {
-                            parts.push(Part::group("Executor accounts", content));
+                            parts.push(Part::group(tr("Executor accounts"), content));
                             accounts = true;
                         }
                         card = account(value, content, now, refresh);
@@ -712,7 +725,7 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                             &[]
                         };
                         card.push(heading(
-                            "Executor platforms",
+                            tr("Executor platforms"),
                             Span::default(),
                             content,
                             None,
@@ -726,9 +739,13 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
                 {
                     card.insert(
                         1,
-                        format!("  Last updated {}", age(now.saturating_sub(at) / 1000))
-                            .fg(MUTED)
-                            .into(),
+                        format!(
+                            "  {term0} {}",
+                            age(now.saturating_sub(at) / 1000),
+                            term0 = tr("Last updated")
+                        )
+                        .fg(MUTED)
+                        .into(),
                     );
                 }
                 parts.push(Part::Card(card));
@@ -745,9 +762,9 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
     );
     f.render_widget(Clear, r);
     let title = if !app.online && app.quota.is_some() {
-        "Usage · Offline · last snapshot"
+        tr("Usage · Offline · last snapshot")
     } else {
-        "Usage"
+        tr("Usage")
     };
     let outer = panel(title, cards_empty);
     let inner = outer.inner(r);
@@ -813,15 +830,15 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
     if inner.height > 0 {
         f.render_widget(
             Line::from(if app.quota_busy() || !app.online {
-                "j/k select  Esc close "
+                tr("j/k select  Esc close ")
             } else if inner.width < 31 {
-                "j/k  r  R all  Esc "
+                tr("j/k  r  R all  Esc ")
             } else if inner.width < 51 {
-                "j/k select  r  R all  Esc close"
+                tr("j/k select  r  R all  Esc close")
             } else if app.quota_limit.get() > 0 {
-                "j/k select  PgUp/Dn  r selected  R all  Esc close "
+                tr("j/k select  PgUp/Dn  r selected  R all  Esc close ")
             } else {
-                "j/k select   r selected   R all   Esc close  "
+                tr("j/k select   r selected   R all   Esc close  ")
             })
             .right_aligned()
             .fg(CURSOR),

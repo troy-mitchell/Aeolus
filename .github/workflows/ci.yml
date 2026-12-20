@@ -99,3 +99,10 @@ jobs:
           python3 tui/tests/terminal.py
           python3 tui/tests/tmux.py
           python3 tui/tests/scroll.py tui/target/debug/aeolus-tui
+
+      - name: Exercise desktop and mobile browser sessions
+        if: matrix.suite == 'Runtime'
+        run: |
+          export CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome)}"
+          test -x "$CHROME_BIN"
+          node tests/browser.mjs

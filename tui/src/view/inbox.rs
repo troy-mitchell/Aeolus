@@ -1,4 +1,5 @@
 use super::{App, panel};
+use crate::i18n::tr;
 use crate::shell::items;
 use crate::theme::*;
 use ratatui::{
@@ -9,9 +10,9 @@ use ratatui::{
 pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
     let rect = middle.centered(Constraint::Max(92), Constraint::Max(30));
     let mut label = if app.list.ignored {
-        "Ignored".to_owned()
+        tr("Ignored").to_owned()
     } else {
-        "Inbox".to_owned()
+        tr("Inbox").to_owned()
     };
     if let Some(subject) = &app.list.filter {
         label.push_str(&format!(
@@ -24,14 +25,14 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
         && rect.width >= 58
         && app.list.filter.is_none()
     {
-        label.push_str(" · Mark read: R subject · A all");
+        label.push_str(tr(" · Mark read: R subject · A all"));
     }
     let hint = if app.list.ignored {
-        " i restore · g Inbox · Enter open · Esc close "
+        tr(" i restore · g Inbox · Enter open · Esc close ")
     } else if app.supports_disposition() {
-        " Ctrl+J/K group · j/k select · Enter open · i ignore · g Ignored · Esc close "
+        tr(" Ctrl+J/K group · j/k select · Enter open · i ignore · g Ignored · Esc close ")
     } else {
-        " Ctrl+J/K group · j/k select · Enter open · Esc close "
+        tr(" Ctrl+J/K group · j/k select · Enter open · Esc close ")
     };
     let block = panel(&label, true).title_bottom(Line::from(hint).fg(if app.list.ignored {
         WARN
@@ -47,7 +48,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
     let running = app.running_rows();
     let active = app.inbox_group();
     if app.list.ignored {
-        messages(f, app, inner, &rows, selected, "No ignored reminders");
+        messages(f, app, inner, &rows, selected, tr("No ignored reminders"));
         return;
     }
     // Give empty groups a single line and share spare height among groups
@@ -76,7 +77,10 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
         }
     }
     let mut y = inner.y;
-    for (group, name) in ["Needs you", "Unread", "Running"].iter().enumerate() {
+    for (group, name) in [tr("Needs you"), tr("Unread"), tr("Running")]
+        .iter()
+        .enumerate()
+    {
         let area = Rect::new(inner.x, y, inner.width, heights[group]);
         y += area.height;
         if area.is_empty() {
@@ -92,7 +96,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
                 body,
                 &rows[..split],
                 selected.filter(|n| *n < split),
-                "No pending items",
+                tr("No pending items"),
             ),
             1 => messages(
                 f,
@@ -100,7 +104,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
                 body,
                 &rows[split..],
                 selected.and_then(|n| n.checked_sub(split)),
-                "No unread replies",
+                tr("No unread replies"),
             ),
             _ => {
                 let at = running
@@ -116,7 +120,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
                     let state = app
                         .active(id)
                         .map(crate::transcript::state)
-                        .unwrap_or("Running");
+                        .unwrap_or(tr("Running"));
                     let line = Line::from(vec![
                         format!(" {} · ", wait.as_deref().unwrap_or(state)).fg(WARN),
                         crate::transcript::sanitize(app.title(id)).bold(),
@@ -128,7 +132,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
                     });
                 }
                 if lines.is_empty() {
-                    lines.push(" No active work".fg(MUTED).into());
+                    lines.push(tr(" No active work").fg(MUTED).into());
                 }
                 f.render_widget(Paragraph::new(lines), body);
             }
@@ -151,10 +155,10 @@ fn messages(
     for (i, item) in rows.iter().enumerate().skip(first).take(visible) {
         let needs = App::needs(item);
         let (label, color) = match item["kind"].as_str() {
-            Some("question") => ("Question", WARN),
-            Some("confirmation") => ("Confirm", DANGER),
-            Some("review") => ("Review", if needs { DANGER } else { MUTED }),
-            _ => ("Unread", ACCENT),
+            Some("question") => (tr("Question"), WARN),
+            Some("confirmation") => (tr("Confirm"), DANGER),
+            Some("review") => (tr("Review"), if needs { DANGER } else { MUTED }),
+            _ => (tr("Unread"), ACCENT),
         };
         let seconds = now.saturating_sub(item["at"].as_u64().unwrap_or(now)) / 1000;
         let age = match seconds {
@@ -189,10 +193,10 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
     let rect = middle.centered(Constraint::Max(86), Constraint::Max(28));
     let confirm = p.item["kind"] == "confirmation";
     let title = match p.discussion {
-        Some("clarify") => "Clarify · decision stays open",
-        Some("supplement") => "Supplement · decision stays open",
-        _ if confirm => "Confirm",
-        _ => "Question",
+        Some("clarify") => tr("Clarify · decision stays open"),
+        Some("supplement") => tr("Supplement · decision stays open"),
+        _ if confirm => tr("Confirm"),
+        _ => tr("Question"),
     };
     let block = panel(title, true);
     let inner = block.inner(rect);
@@ -200,7 +204,7 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
     f.render_widget(block, rect);
     p.seen.set(false);
     if !p.current(app) {
-        f.render_widget("Question changed. Esc to close.".fg(WARN), inner);
+        f.render_widget(tr("Question changed. Esc to close.").fg(WARN), inner);
         return;
     }
     let width = usize::from(inner.width.max(1));
@@ -211,7 +215,7 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
         .filter(|text| !text.trim().is_empty());
     if confirm && question.is_none() {
         f.render_widget(
-            "Full confirmation unavailable. Esc to close.".fg(WARN),
+            tr("Full confirmation unavailable. Esc to close.").fg(WARN),
             inner,
         );
         return;
@@ -251,32 +255,32 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
     let mut hints = vec![];
     if confirm {
         hints.push(if p.discussion.is_some() {
-            "Y send"
+            tr("Y send")
         } else {
-            "Y approve"
+            tr("Y approve")
         });
     }
     if !labels.is_empty() {
         hints.push(if p.multiple() {
-            "j/k select"
+            tr("j/k select")
         } else {
-            "j/k select · Space choose"
+            tr("j/k select · Space choose")
         });
         if p.multiple() {
-            hints.push("Space toggle");
+            hints.push(tr("Space toggle"));
         }
-        hints.push("Enter send");
+        hints.push(tr("Enter send"));
     }
     if p.item["replyOptions"] == true {
-        hints.push("? clarify · + supplement");
+        hints.push(tr("? clarify · + supplement"));
     }
     if p.can_type() {
-        hints.push("i type");
+        hints.push(tr("i type"));
     }
     if p.item["subject"] == "main" || p.inbox_answer() {
-        hints.push("N decline");
+        hints.push(tr("N decline"));
     }
-    hints.push("Esc close");
+    hints.push(tr("Esc close"));
     let help_text = wrap(&hints.join(" · "));
     let footer = if p.error.is_empty() {
         help_text.clone()

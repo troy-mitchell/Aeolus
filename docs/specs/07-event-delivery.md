@@ -213,3 +213,34 @@ the architect returned a new question or requested delegation. A prior
 address cannot decide the reissued question. Existing rejection and
 unknown-delivery handling still apply. See the
 [database guard](../guide/maintenance.md#database-versions-and-downgrades).
+
+## Explicit project creation
+
+A direct client can POST to `/v1/projects/create` with a request ID, absolute
+`cwd`, initial `text` and optional `title`, `profile` and `level`. The snapshot
+lists enabled profiles with their configured models and supported levels.
+A level preference applies to this subject on that adapter only. An older
+daemon ignores this optional preference and uses its configured effort.
+The stored model and session identity keep their existing meaning. Existing
+send routes still reject changes to bindings.
+
+## Browser transport
+
+The optional IPv4 HTTP listener accepts the configured Host, a same-origin
+browser and a bearer token. Mutations also require Origin and JSON. The
+listener excludes daemon stop, raw run records, metrics and Unix event
+streams. The public resources are a fixed list of interface files and the
+repository license. Only the Unix socket exposes full snapshots.
+
+An authenticated WebSocket at `/events` accepts the token as its first
+frame and sends the latest sequence number on changes and heartbeats.
+Clients fetch `/v1/snapshot` on connect. With `?since=REVISION` they can
+apply array replacements to that revision only. Expired revisions and
+restarts return full state. Reconnects never resubmit a command.
+
+A browser groups console replies by exchange ID and keeps background
+notifications between prompts. A project view filters by subject ID. An
+interrupt on a delegated run requires the current direction target and both
+attempt IDs. A browser hides unavailable send modes and checks the question
+identity again on submission. A received command is distinct from delivery
+to a native client.

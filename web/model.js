@@ -1,0 +1,260 @@
+export function merge(previous, response) {
+  if (!response.base) return response;
+  if (response.base !== previous?.revision) throw Error("Stale update");
+  const state = { ...previous.state, ...response.state };
+  for (const [key, { length, edits }] of Object.entries(response.patch)) {
+    const next = state[key].slice(0, length);
+    for (const [index, row] of edits) next[index] = row;
+    state[key] = next;
+  }
+  return { revision: response.revision, state };
+}
+
+// An update requested during a read must wait for a later read. In particular,
+// a POST receipt can arrive while a pre-command snapshot is in flight.
+export function coalesce(read) {
+  let current, next;
+  function update() {
+    if (current) {
+      next ??= current.then(() => {
+        next = undefined;
+        return update();
+      });
+      return next;
+    }
+    current = read().finally(() => {
+      current = undefined;
+    });
+    return current;
+  }
+  return update;
+}
+
+export function connection(token, render, offline, logout) {
+  let snapshot,
+    socket,
+    retry,
+    closed = false,
+    delay = 500,
+    watch;
+  async function api(path, body) {
+    const headers = token ? { Authorization: "Bearer " + token } : {};
+    const request = {
+      headers,
+      signal: AbortSignal.timeout(path.startsWith("quota") ? 70000 : 16000),
+    };
+    if (body) {
+      request.method = "POST";
+      headers["Content-Type"] = "application/json";
+      request.body = JSON.stringify(body);
+    }
+    const res = await fetch("/v1/" + path, request);
+    if (res.status === 401) {
+      if (!closed) {
+        close();
+        logout();
+      }
+      throw Error("Invalid access token");
+    }
+    if (!res.ok) {
+      const error = new Error(
+        (await res.json().catch(() => null))?.error || res.statusText,
+      );
+      error.rejected = res.status === 409;
+      throw error;
+    }
+    return res.json();
+  }
+  const update = coalesce(async () => {
+    if (closed) return;
+    try {
+      const response = await api(
+        "snapshot" + (snapshot ? "?since=" + snapshot.revision : ""),
+      );
+      if (closed) return;
+      snapshot = merge(snapshot, response);
+      render(snapshot.state);
+    } catch (e) {
+      if (!closed) {
+        offline(e);
+        clearTimeout(retry);
+        retry = setTimeout(update, 2000);
+      }
+    }
+  });
+  function connect() {
+    if (closed) return;
+    socket = new WebSocket("ws://" + location.host + "/events");
+    const current = socket;
+    const arm = () => {
+      clearTimeout(watch);
+      watch = setTimeout(() => current.close(), 36000);
+    };
+    arm();
+    if (token) current.onopen = () => current.send(token);
+    let initial = true;
+    current.onmessage = (e) => {
+      arm();
+      delay = 500;
+      if (initial || Number(e.data) !== snapshot?.state.throughSeq)
+        void update();
+      else if (snapshot) render(snapshot.state);
+      initial = false;
+    };
+    current.onclose = () => {
+      clearTimeout(watch);
+      if (!closed) {
+        offline();
+        setTimeout(connect, delay);
+        delay = Math.min(10000, delay * 2);
+      }
+    };
+  }
+  function resume() {
+    if (!document.hidden) void update();
+  }
+  function close() {
+    closed = true;
+    clearTimeout(watch);
+    clearTimeout(retry);
+    socket?.close();
+    document.removeEventListener("visibilitychange", resume);
+  }
+  document.addEventListener("visibilitychange", resume);
+  void update();
+  connect();
+  return { api, update, close };
+}
+export function active(state, id) {
+  return state.runs.find(
+    (r) =>
+      r.subject === id &&
+      !r.parent &&
+      [
+        "queued",
+        "running",
+        "delegated",
+        "waiting_quota",
+        "waiting",
+        "uncertain",
+      ].includes(r.status),
+  );
+}
+export function working(state) {
+  const blocked = new Set(
+    state.runs
+      .filter((r) =>
+        ["waiting", "uncertain", "waiting_quota"].includes(r.status),
+      )
+      .map((r) => r.subject),
+  );
+  return state.runs.filter(
+    (r) =>
+      !r.parent &&
+      ["running", "delegated"].includes(r.status) &&
+      !blocked.has(r.subject),
+  );
+}
+export function attention(state) {
+  const items = state.inbox.filter((i) => !i.muted);
+  return [
+    items.filter((i) => i.needs),
+    items.filter((i) => !i.needs),
+    working(state),
+  ];
+}
+export function modes(state, run) {
+  if (
+    !run?.attempt ||
+    run.cancel ||
+    !(run.status === "running" || run.queueAfterReview)
+  )
+    return [];
+  return (state.features?.send ?? []).filter(
+    (m) =>
+      m === "queue" ||
+      (m === "interrupt" &&
+        (run.canInterrupt ||
+          (run.status === "delegated" && run.directionTarget?.attempt))),
+  );
+}
+export function sendBody(text, mode, run) {
+  if (!mode) return { text };
+  const bound = {
+    text,
+    mode,
+    expectedRun: run.id,
+    expectedAttempt: run.attempt,
+  };
+  if (mode === "interrupt" && run.status === "delegated")
+    return {
+      ...bound,
+      mode: "redirect",
+      expectedJob: run.directionTarget.job,
+      expectedJobAttempt: run.directionTarget.attempt,
+    };
+  return bound;
+}
+export function messages(state, id) {
+  const entries = state.entries.filter((e) => e.subject === id);
+  if (id !== "main") return entries;
+  const byId = new Map(
+    state.exchanges.map((x) => [x.id, { x, replies: [], after: [] }]),
+  );
+  const head = [];
+  let after = head;
+  for (const entry of entries) {
+    const group = byId.get(entry.run);
+    if (!group) after.push(entry);
+    else if (entry.role === "You") {
+      group.prompt = entry;
+      after = group.after;
+    } else group.replies.push(entry);
+  }
+  return head.concat(
+    [...byId.values()].flatMap(({ x, prompt, replies, after }) => [
+      {
+        ...prompt,
+        id: prompt?.id ?? x.id,
+        role: "You",
+        text: x.text,
+        inputId: x.inputId,
+        stage: x.status,
+      },
+      ...(replies.length
+        ? replies
+        : x.answer
+          ? [{ role: "Console", text: x.answer }]
+          : []
+      ).map((e) => ({ ...e, link: x.subject })),
+      ...after,
+    ]),
+  );
+}
+export function duration(ms) {
+  let s = Math.max(0, Math.floor(ms / 1000));
+  return [
+    [86400, "d"],
+    [3600, "h"],
+    [60, "m"],
+    [1, "s"],
+  ]
+    .map(([unit, label]) => {
+      const n = Math.floor(s / unit);
+      s %= unit;
+      return n || unit === 1 ? n + label : "";
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+export function remaining(item) {
+  if (
+    item.type === "subscription" &&
+    ["USD", "CNY"].includes(item.unit) &&
+    item.total > 0 &&
+    item.remaining >= 0 &&
+    item.remaining < 0.005
+  )
+    return 0;
+  return item.remaining;
+}

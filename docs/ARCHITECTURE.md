@@ -2,7 +2,7 @@
 
 Aeolus separates the conversation where a user requests work from the
 sessions that can change a project. One local daemon owns coordination and
-persistent state. The CLI and the Rust terminal are clients of that daemon.
+persistent state. The CLI, Rust terminal and optional browser are clients of that daemon.
 
 ```text
 CLI or terminal
@@ -10,6 +10,7 @@ CLI or terminal
       | HTTP over a Unix socket
       v
 Local daemon -------------------------------- SQLite
+      |    `--- Optional private HTTP and WebSocket listener --- Browser
       |
       +-- Main console      -- answer, clarify, or propose an action
       |                                          |
@@ -162,7 +163,26 @@ a run can wait for quota without holding a workspace.
 | `src/modules/delegation/index.ts` | Child scheduling and parent review | [Orchestration](specs/08-orchestration.md) |
 | `src/core/config.ts`, `src/control/dispatcher.ts` | Canonical paths and writer exclusion | [Workspaces](specs/09-workspaces.md) |
 
+## Browser and terminal clients
+
+The [browser](guide/web.md) uses the same application request handler as
+the terminal. The dispatcher owns validation, idempotent effects and
+attempt identity. The browser transport projects visible state and tracks
+revision hashes for incremental updates. The Unix event stream retains
+its independent cursor. The browser ships as static source modules served
+from a fixed allowlist. Both clients use the English keys and Simplified
+Chinese catalog in `ui/`. Only the presentation layer translates them.
+
 ## Trust boundary
+
+The optional HTTP listener grants a bearer token holder access to project
+history and command submission. Use an encrypted private network and keep
+the token private. The daemon checks the host, origin and credential.
+[Temporary network access](guide/web.md#temporary-network-access) delegates
+authorization to the private network for one daemon lifetime.
+The browser treats conversation content as data and constructs Markdown
+elements without injecting HTML. See [browser transport](specs/07-event-delivery.md#browser-transport).
+
 
 The console has proposal tools and no direct project shell or file tools. The daemon
 chooses which actions to commit. The architect and executor processes can

@@ -4864,3 +4864,19 @@ fn reader_jumps_in_console_preview_and_pin_without_changing_editor_keys() {
     keys(&mut a, "JK");
     assert_eq!(a.editor().lines()[0], "JK");
 }
+
+#[test]
+fn chinese_snapshot_localizes_chrome_without_translating_messages() {
+    let mut a = app(json!({}));
+    a.update_snapshot(json!({"language":"zh-CN","exchanges":[{"id":"one","text":"Running","answer":"Console","status":"completed"}]}));
+    let wide = screen(&a, 124);
+    assert!(
+        wide.contains("待处理") && wide.contains("主台") && wide.contains("Running"),
+        "{wide}"
+    );
+    a.overlay = "Inbox".into();
+    assert!(screen(&a, 56).contains("收件箱"));
+    a.overlay.clear();
+    a.update_snapshot(json!({}));
+    assert!(screen(&a, 124).contains("Needsyou"));
+}

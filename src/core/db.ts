@@ -18,6 +18,7 @@ export type Subject = {
   title: string;
   naming?: "awaiting" | "ready" | "running" | "generated" | "manual" | "failed";
   titleRevision?: string;
+  effortPreference?: { adapter: string; level: string };
   detached?: boolean;
   removing?: string;
   cwd: string;
