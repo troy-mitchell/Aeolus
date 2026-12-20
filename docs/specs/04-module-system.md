@@ -222,6 +222,16 @@ thoughts, raw tool data, diagnostics and private server definitions out of
 the work log. Account limits come from an independent
 [usage check](../guide/cli.md#inspect-architect-quota).
 
+ACP completion acknowledges delivery. An output limit or a terminal
+generation error interrupts the answer even when the request returned
+successfully. The adapter compares a bounded, read-only tail of step
+types, indices and statuses in the selected native conversation before
+and after the request. It excludes old steps, linked or replaced files
+and unrelated sessions. No native payload enters the work log. In the
+absence of conclusive steps or reported generation usage, a standalone
+machine error banner can withhold the result. Such a banner alone never
+authorizes retries, session replacement or account changes.
+
 ## Local session discovery
 
 An architect can expose `sessions` with a profile fingerprint and scoped

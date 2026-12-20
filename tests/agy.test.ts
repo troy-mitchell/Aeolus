@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import type { Spec, Update } from "../src/contracts/architect.ts";
 import { setup, calls } from "./fixture.ts";
@@ -420,6 +428,7 @@ async function daemon() {
     'if(method!=="session/prompt"||p.sessionId!==sessionId)process.exit(3);',
     "const prompt=p.prompt[0].text;",
     'if(prompt==="disconnect"){console.error("sensitive diagnostic");process.exit(4)}',
+    'if(prompt==="generation"){update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"⚠ UNAVAILABLE (code 503): sensitive diagnostic"}});return result({stopReason:"end_turn"})}',
     'if(prompt==="hold"||prompt==="cancel"){pending=id;return update({sessionUpdate:"tool_call",kind:"read",toolCallId:"op"})}',
     'if(pending){update({sessionUpdate:"tool_call_update",toolCallId:"op",status:"completed"});log({id:pending,result:{stopReason:"end_turn"}})}',
     'update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"ok "+prompt}});',
@@ -429,6 +438,33 @@ async function daemon() {
   writeFileSync(join(f.dir, "agy"), script, { mode: 0o700 });
   return f;
 }
+
+test("an in-band generation failure fails the run without replacing or replaying its session", async (t) => {
+  const f = await daemon();
+  t.after(f.close);
+  const first = await f.follow("generation");
+  const done = await f.until((s) => s.runs[0].status === "failed");
+  assert.equal(done.runs[0].issue, "generation_failed");
+  assert.equal(done.subjects[0].session, sessionId);
+  assert.match(done.runs[0].result, /generation failed/);
+  assert(!JSON.stringify(done).includes("sensitive diagnostic"));
+  await f.restart();
+  await f.api("subjects/" + first.subjectId + "/send", { text: "continue" });
+  const next = await f.until((s) => s.runs.at(-1).status === "completed");
+  assert.equal(next.subjects[0].session, sessionId);
+  const prompts = calls(f.cwd)
+    .filter((r) => r.input)
+    .map((r) => r.input);
+  assert.equal(prompts.length, 2);
+  assert.equal(prompts[0], "generation");
+  assert.match(prompts[1], /"kind":"interruption".*generation failed/);
+  assert.match(prompts[1], /Current request:\ncontinue$/);
+  assert(!prompts[1].includes("sensitive diagnostic"));
+  assert.equal(
+    calls(f.cwd).filter((r) => r.method === "session/resume").length,
+    1,
+  );
+});
 
 test("Agy resumes after daemon restart and delivers a steer once on the active turn", async (t) => {
   const f = await daemon();
@@ -768,4 +804,146 @@ test("Agy cannot settle a refused original while an outstanding steer may have r
     ["first", "unknown"],
     ["extra", "unknown"],
   ]);
+});
+
+test("Agy treats explicit limits and terminal diagnostics as interruptions without publishing findings", () => {
+  for (const [answer, reason, issue] of [
+    [
+      "⚠ NOT_FOUND (code 404): private details",
+      "end_turn",
+      "generation_failed",
+    ],
+    [
+      "\n⚠️ INTERNAL (code 500): private details\n",
+      "end_turn",
+      "generation_failed",
+    ],
+    ["partial private details", "max_tokens", "output_limit"],
+    ["", "max_tokens", "output_limit"],
+  ]) {
+    const c = client();
+    c.result(init);
+    c.result(opened);
+    c.chunk(answer.slice(0, 4));
+    c.chunk(answer.slice(4));
+    const reply = c.result({ stopReason: reason });
+    assert(reply?.type === "reply");
+    assert.equal(reply.outcome.issue, issue);
+    assert.equal(reply.outcome.result, "");
+    assert.equal(reply.outcome.nativeSession, sessionId);
+    assert(!reply.outcome.exhausted && !reply.outcome.resumeFailure);
+    assert.deepEqual(c.receipts(), [["first", "interrupted"]]);
+    assert(
+      !c.events.some((e) => e.type === "observation" || e.type === "quota"),
+    );
+    assert(!JSON.stringify(c.events).includes("private details"));
+  }
+  const warning = "⚠ BAD_REQUEST (code 400): example";
+  for (const text of [
+    "A 404 is possible.",
+    "Quoted: " + warning,
+    "> " + warning,
+    warning + "\nThis is an example.",
+    warning,
+  ]) {
+    const c = client();
+    c.result(init);
+    c.result(opened);
+    c.chunk(text);
+    const reply = c.result({
+      ...end,
+      usage: text === warning ? { outputTokens: 20 } : undefined,
+    });
+    assert(reply?.type === "reply");
+    assert.equal(reply.outcome.result, text);
+    assert(!reply.outcome.error);
+  }
+});
+
+test("only new terminal evidence from the selected native conversation counts", async (t) => {
+  const { observeTurn } =
+    await import("../src/modules/architects/agy/terminal.ts");
+  const home = mkdtempSync(join(root, "home-"));
+  process.env.HOME = home;
+  t.after(() => {
+    process.env.HOME = root;
+  });
+  const dir = join(home, ".gemini", "antigravity-cli", "conversations");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, sessionId + ".db");
+  const newSession = observeTurn(sessionId, false);
+  const missingResume = observeTurn(sessionId, true);
+  function create() {
+    const db = new DatabaseSync(path);
+    db.exec(
+      "CREATE TABLE trajectory_meta(cascade_id TEXT); CREATE TABLE steps(idx INTEGER PRIMARY KEY,step_type INTEGER,status INTEGER,step_payload BLOB)",
+    );
+    db.prepare("INSERT INTO trajectory_meta VALUES(?)").run(sessionId);
+    return db;
+  }
+  let db = create();
+  t.after(() => db.close());
+  let next = 0;
+  const step = (type: number, status = 3) =>
+    db
+      .prepare("INSERT INTO steps VALUES(?,?,?,?)")
+      .run(next++, type, status, "private payload");
+  step(14);
+  step(101);
+  step(17);
+  assert.equal(newSession(), "before_work");
+  assert.equal(missingResume(), undefined);
+  assert.equal(observeTurn(sessionId, true)(), undefined);
+  const warning = "⚠ NOT_FOUND (code 404): example";
+  const run = (text: string, types: number[]) => {
+    const c = client({ resume: true });
+    c.result(init);
+    c.result(opened);
+    for (const type of types) step(type);
+    c.chunk(text);
+    const reply = c.result(end);
+    assert(reply?.type === "reply");
+    assert(!JSON.stringify(c.events).includes("private payload"));
+    return reply.outcome;
+  };
+  assert.equal(run("a real answer", []).result, "a real answer");
+  assert.equal(run(warning, [14, 101, 15]).result, warning);
+  const changed = run("arbitrary localized diagnostic", [14, 101, 17]);
+  assert.equal(changed.issue, "generation_failed");
+  assert(!JSON.stringify(changed).includes("localized"));
+  assert.equal(run("", [14, 17]).issue, "generation_failed");
+  const withTool = observeTurn(sessionId, true);
+  step(14);
+  step(132);
+  step(17);
+  assert.equal(withTool(), "failed");
+  const gap = observeTurn(sessionId, true);
+  next++;
+  step(14);
+  step(17);
+  assert.equal(gap(), "failed");
+  const pending = observeTurn(sessionId, true);
+  step(14);
+  step(17, 1);
+  assert.equal(pending(), undefined);
+  const other = observeTurn(sessionId, true);
+  db.exec("UPDATE trajectory_meta SET cascade_id='foreign'");
+  step(14);
+  step(17);
+  assert.equal(other(), undefined);
+  db.exec("UPDATE trajectory_meta SET cascade_id='" + sessionId + "'");
+  const replaced = observeTurn(sessionId, true);
+  db.close();
+  renameSync(path, path + ".old");
+  db = create();
+  step(14);
+  step(17);
+  assert.equal(replaced(), undefined);
+  const linked = observeTurn(sessionId, true);
+  step(14);
+  step(17);
+  renameSync(path, path + ".new");
+  symlinkSync(path + ".new", path);
+  assert.equal(linked(), undefined);
+  assert.equal(observeTurn("../other", true)(), undefined);
 });

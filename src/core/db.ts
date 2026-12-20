@@ -231,6 +231,7 @@ export type Run = {
   issue?:
     | "worker_lost"
     | "output_limit"
+    | "generation_failed"
     | "launch_failed"
     | "timeout"
     | "process_alive"

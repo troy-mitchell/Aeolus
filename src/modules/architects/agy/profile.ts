@@ -8,7 +8,7 @@ import { servers } from "../../profiles/index.ts";
 import { digest } from "../history.ts";
 import { rules } from "../protocol.ts";
 
-const nativeRoot = () => join(homedir(), ".gemini", "antigravity-cli");
+export const nativeRoot = () => join(homedir(), ".gemini", "antigravity-cli");
 export const profile = () => digest(nativeRoot());
 
 export function instructions(
