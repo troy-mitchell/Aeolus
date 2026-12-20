@@ -12,6 +12,7 @@ import {
   type Supervision,
 } from "../modules/supervision/schedule.ts";
 import type { Interruption } from "../contracts/supervision.ts";
+import { delegationViews } from "./delegation.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -169,6 +170,8 @@ export type Run = {
   member?: import("../contracts/parallel.ts").Member;
   // A diagnostic only. Earlier receipts omit the decision.
   serialReason?: import("../contracts/parallel.ts").SerialReason;
+  // Largest number of running workers on this parent observed at admission.
+  workerPeak?: number;
   source?: import("../contracts/checkout.ts").Source;
   checkout?: import("../contracts/checkout.ts").Checkout;
   revisionProof?: string;
@@ -637,6 +640,7 @@ export class Store {
   snapshot(
     canDirect?: (child: Run) => boolean,
     slotWait?: ReadonlyMap<string, "account" | "capacity">,
+    limits?: import("../contracts/parallel.ts").Limits,
   ) {
     const allSubjects = this.all<Subject>("subjects");
     const detached = new Set(
@@ -657,6 +661,7 @@ export class Store {
     const childRuns = new Map(
       runs.filter((r) => r.parent).map((r) => [r.id, r]),
     );
+    const { views, resourceHolders } = delegationViews(runs, limits);
     const assigned = new Set<string>();
     const recorded = this.db.prepare(
       "SELECT 1 FROM attempts WHERE json_extract(body,'$.run')=? AND json_type(body,'$.activity')='object' LIMIT 1",
@@ -749,6 +754,7 @@ export class Store {
       runs: runs.map(
         ({
           policy,
+          workerPeak,
           history,
           delegationEvidence,
           repeatReview,
@@ -782,6 +788,8 @@ export class Store {
               : undefined;
           const run = {
             ...fields,
+            parallel: views.get(fields.id),
+            resourceHolders: resourceHolders(fields),
             slotWait:
               fields.parent &&
               !fields.member &&

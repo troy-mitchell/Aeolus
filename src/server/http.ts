@@ -139,6 +139,7 @@ export function snapshot(d: Dispatcher) {
     ...d.db.snapshot(
       (child) => d.supervisor?.directions.available(child) ?? false,
       d.slotWait,
+      d.limits,
     ),
     architects: d.architects,
     language: d.cfg.ui?.language ?? "en",

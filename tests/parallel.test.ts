@@ -202,9 +202,76 @@ test("serial decisions survive restart and only advise the same parent", () => {
     db.snapshot().runs.find((r) => r.id === latest)?.serialReason,
     "dependency",
   );
+  const summary = db
+    .snapshot(undefined, undefined, loaded)
+    .runs.find((r) => r.id === p.id)!.parallel!;
+  assert.equal(summary.consecutiveSerial, 5);
+  assert.equal(summary.serialReason, "dependency");
+  assert.equal(summary.peak, undefined);
+  assert.deepEqual(summary.limits, inspect().limits);
   assert.equal(version(), before);
   f.issue([task("split-a"), task("split-b")]);
   assert.equal(inspect().recentSerial, 0);
+  assert.equal(
+    db.snapshot().runs.find((r) => r.id === p.id)?.parallel?.consecutiveSerial,
+    0,
+  );
+});
+
+test("worker diagnostics separate uncertainty, quota and review and exclude detached jobs", () => {
+  const f = setup(),
+    other = setup();
+  const [running, unknown, quota, queued, returned] = f.issue([
+    task("source", [], ["output"]),
+    task("inspect", [], ["rig"]),
+    task("later"),
+    task("check", [], ["output", "rig", "foreign"]),
+    task("done"),
+  ]);
+  const [foreign] = other.issue([task("private", [], ["foreign"])]);
+  db.put("runs", {
+    ...running,
+    status: "running",
+    cancel: true,
+    workerPeak: 2,
+  });
+  db.put("runs", { ...unknown, status: "uncertain" });
+  db.put("runs", { ...quota, status: "waiting_quota" });
+  db.put("runs", {
+    ...queued,
+    member: { ...queued.member!, blocked: "resources" },
+  });
+  db.put("runs", {
+    ...returned,
+    status: "completed",
+    member: { ...returned.member!, review: "pending" },
+  });
+  db.put("runs", { ...foreign, status: "running" });
+  const view = (id: string) => db.snapshot().runs.find((r) => r.id === id);
+  assert.deepEqual(view(f.run)?.parallel, {
+    limits: { global: 3, project: 3, account: 3 },
+    running: 1,
+    uncertain: 1,
+    quota: 1,
+    queued: 1,
+    reviews: 1,
+    total: 5,
+    peak: 2,
+    consecutiveSerial: 0,
+    serialReason: undefined,
+  });
+  assert.equal(view(queued.id)?.resourceHolders?.at(-1)?.name, undefined);
+  assert.equal(view(queued.id)?.resourceHolders?.at(-1)?.job, foreign.id);
+  db.put("subjects", { ...db.subject(foreign.subject), detached: true });
+  assert.deepEqual(view(queued.id)?.resourceHolders, [
+    { resource: "output", job: running.id, name: "source" },
+    { resource: "rig", job: unknown.id, name: "inspect" },
+  ]);
+  assert.equal(view(foreign.id), undefined);
+  db.put("runs", { ...unknown, status: "failed" });
+  db.put("runs", { ...running, status: "cancelled" });
+  assert.equal(view(queued.id)?.resourceHolders, undefined);
+  assert.equal(view(f.run)?.parallel?.uncertain, 0);
 });
 
 test("a verification revision retains exclusive resources and its source restriction across restart", () => {

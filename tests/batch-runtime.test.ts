@@ -231,7 +231,19 @@ test("independent edits overlap while exclusive checks wait for integration and 
   const first = f.marks()[4].name;
   assert(verifications.includes(first));
   await f.restart();
-  await f.until(busy);
+  const restored = await f.until(busy);
+  const holder = restored.runs
+    .slice(3)
+    .find((r: Run) => r.status === "running");
+  const blocked = restored.runs
+    .slice(3)
+    .find((r: Run) => r.status === "queued");
+  assert.deepEqual(blocked.resourceHolders, [
+    { resource: "rig", job: holder.id, name: first },
+  ]);
+  assert.equal(restored.runs[0].parallel.running, 1);
+  assert.equal(restored.runs[0].parallel.queued, 1);
+  assert.equal(restored.runs[0].parallel.peak, 2);
   go(first);
   await f.until(() => f.marks().length === 7);
   go(verifications.find((n) => n !== first)!);
@@ -289,6 +301,10 @@ test("three real workers retain distinct writers through restart and integrate o
       s.runs.slice(1).every((j: any) => j.isolation?.state === "released"),
   );
   assert.equal(s.runs.length, 5);
+  assert.equal(s.runs[0].parallel.peak, 3);
+  assert.equal(s.runs[0].parallel.running, 0);
+  assert.equal(s.runs[0].parallel.total, 4);
+  assert(s.runs.every((r: any) => !("workerPeak" in r)));
   const data = f.marks();
   assert.equal(data.length, 8);
   assert.equal(data[3].name, "gamma");

@@ -766,6 +766,17 @@ export class Dispatcher {
       if (r.checkout || r.member?.replaces)
         launchable(this.db.subject(r.subject), r);
       if (r.member) r.member.blocked = undefined;
+      if (r.parent)
+        r.workerPeak = Math.max(
+          r.workerPeak ?? 0,
+          1 + writers.filter(
+            (w) =>
+              w.parent === r.parent &&
+              w.subject === r.subject &&
+              w.id !== r.id &&
+              w.status === "running",
+          ).length,
+        );
       return this.plan(r, s, attempt, admission);
     });
     if (!launch) return;
