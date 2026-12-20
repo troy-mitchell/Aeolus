@@ -176,6 +176,15 @@ export type Run = {
   checkout?: import("../contracts/checkout.ts").Checkout;
   revisionProof?: string;
   review?: string;
+  // One delayed review for this settled child, never an executor replay.
+  reviewRetry?: {
+    job: string;
+    attempt: string;
+    // Wall-clock milliseconds. Mark consumed with the next worker launch.
+    after: number;
+    workspace: string;
+    used?: true;
+  };
   reviewPlan?: "reassign" | "take_over";
   reviewStartedAt?: number;
   questionId?: string;
@@ -766,6 +775,7 @@ export class Store {
           delegationEvidence,
           repeatReview,
           freshReview,
+          reviewRetry,
           queuedTurns,
           answerReceipt,
           inputClosed,

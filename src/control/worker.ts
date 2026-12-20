@@ -423,6 +423,39 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     for (let n = 0; n < 40 && groupAlive(); n++) await delay(50);
   }
   const alive = groupAlive();
+  // A failed generation is retryable only for a separately authorized
+  // review. Never infer lack of effects from silence or a clean process exit.
+  let beforeWork = false;
+  if (
+    !spec.executor &&
+    code === 0 &&
+    !alive &&
+    !stopped &&
+    outcome?.issue === "generation_failed" &&
+    outcome.error &&
+    !outcome.result &&
+    !outcome.question &&
+    !outcome.delegate &&
+    !outcome.exhausted &&
+    !limitRejected &&
+    !incomplete &&
+    !evidenceBytes &&
+    !settledTool &&
+    !openTools.size &&
+    !replies.length &&
+    !proposalReply &&
+    !proposed() &&
+    sent.size === 1 &&
+    last.length === 1 &&
+    last[0] === spec.commandId &&
+    receipts[spec.commandId] === "interrupted"
+  ) {
+    try {
+      beforeWork = invocation.failedBeforeWork?.() === true;
+    } catch {
+      // Absent or inaccessible evidence leaves automatic recovery disabled.
+    }
+  }
   invocation.dispose?.();
   if (spec.executor && output.trim()) outcome = { result: output.trim() };
   // A matched terminal denial proves rejection before work, or an
@@ -583,6 +616,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     (outcome.issue === "generation_failed" || outcome.issue === "output_limit")
   )
     done.issue = outcome.issue;
+  if (
+    beforeWork &&
+    done.issue === "generation_failed" &&
+    !unconfirmed &&
+    !done.exhausted
+  )
+    done.beforeWork = true;
   if (error && outcome?.result && outcome.result !== error && !spec.executor)
     replies.push({ commandIds: last, text: outcome.result });
   if (replies.length) done.replies = replies;

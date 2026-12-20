@@ -19,6 +19,8 @@ export function finish(
   source?: "daemon",
 ) {
   r.status = status;
+  if (status === "cancelled" || status === "failed" || status === "completed")
+    r.reviewRetry = undefined;
   if (r.answer && status !== "waiting" && status !== "uncertain")
     db.answerEntry(
       r,

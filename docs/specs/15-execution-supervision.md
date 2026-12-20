@@ -448,6 +448,24 @@ assigning a smaller checkpoint. Normal continuation checks still apply.
 Cancellation, timeouts and uncertain delivery take precedence. The
 deliberately short recovery probe checks reachability separately.
 
+### Interrupted architect review
+
+A generation failure during review keeps the settled child, direction,
+held inputs and batch cursor. Only a confirmed review with native proof
+that no work began may return to the queue automatically. Require a
+drained worker, one correlated input and no tool activity, work records,
+staged decision or competing reply. Recheck the binding and the reviewed
+checkout after a five-second delay. Store the deadline and child identity
+with the run so a restart cannot reset this allowance. Cancellation still
+closes the queue. The retry runs the review once, never the executor or
+the original user turn. Large reports remain addressable after the
+delivery cursor advances.
+
+On a second failure, output limit, changed checkout or insufficient
+evidence, ask for guidance and retain the review. Existing rules for
+uncertain delivery and quota handoff take precedence. Older workers
+omit the proof and cannot authorize an automatic retry.
+
 ### Interrupted continuation
 
 `delegate` with `resume: true` keeps its completed-child path. It also
@@ -517,6 +535,8 @@ terminal never infers provenance from labels or text.
 | Inbox `muted`, entry `kind` | Additive | v0.1.4 shows muted items normally | v0.1.4 |
 | Worker spec without `timeoutMs` | Additive | Same-release worker | Daemon |
 | Worker `reviewWorkspace` and receipt `reviewedWorkspace` | Additive | This release for interrupted continuation | Same-release worker and daemon |
+| Run `reviewRetry` and worker `beforeWork` | Optional, owned by recovery | Older daemons see an ordinary queued review without the delay or extra checkout check | Older workers supply no proof. Drain pending reviews before downgrading. |
+| `output_limit` and `generation_failed` | Additive failure reasons | Older clients can show the raw reason. Earlier daemons ignore unknown service observations. | Earlier workers supply only their existing evidence. |
 | Queued `resumeFrom` and guarded executor binding | Additive with incompatible binding for earlier launchers | This release to launch | This release |
 | `.activity`, `.interrupt` worker files | New | This release | Executor extension, daemon |
 | Local API activity endpoint | Additive | An older daemon returns 404 | — |

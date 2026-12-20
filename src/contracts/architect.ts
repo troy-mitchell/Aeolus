@@ -51,6 +51,9 @@ export type Spec = {
   previousUsage?: Record<string, number>;
 };
 export type Outcome = {
+  // An interrupted generation. Optional native proof, rechecked by the
+  // worker after process drain. Never sufficient to replay a user request.
+  beforeWork?: true;
   // UTF-8 byte length of native observation frames expected at worker exit.
   evidenceBytes?: number;
   resumeDeclined?: true;
@@ -112,6 +115,8 @@ export interface Invocation {
   // correlated evidence. Never substitute run cancellation.
   interrupt?(id: string, prompt: string): void;
   read(line: string): Update | undefined;
+  // Recheck native evidence after exit, before disposing the invocation.
+  failedBeforeWork?(): boolean;
   dispose?(): void;
   cancel: NodeJS.Signals;
 }

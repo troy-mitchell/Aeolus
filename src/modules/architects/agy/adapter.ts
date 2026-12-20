@@ -46,6 +46,7 @@ export const agy: ArchitectAdapter = {
     let sessionId = "";
     const stream = output();
     let terminalStep: ReturnType<typeof observeTurn> | undefined;
+    let checkFailure = false;
     let truncated = false;
     const pending = new Map<string, string>();
     const inputs = new Map<string, number>();
@@ -262,6 +263,15 @@ export const agy: ArchitectAdapter = {
         step === "before_work" ||
         (step !== "answer" && !usage?.output_tokens && !!code);
       if (failed || truncated) {
+        // Only a fresh native error step can establish this. Known access,
+        // payment and rate-limit diagnostics can only suppress the check.
+        checkFailure =
+          failed &&
+          !truncated &&
+          seq === 1 &&
+          !usage?.output_tokens &&
+          !usage?.reasoning_output_tokens &&
+          !["401", "402", "403", "429"].includes(code ?? "");
         phase = "done";
         const commandIds = [...inputs.keys()];
         for (const id of commandIds) receipt(id, "interrupted");
@@ -304,6 +314,9 @@ export const agy: ArchitectAdapter = {
       ]),
       cancel: "SIGTERM",
       privateStderr: true,
+      failedBeforeWork() {
+        return checkFailure && terminalStep?.() === "before_work";
+      },
       dispose() {
         settle();
         if (phase !== "active" && phase !== "done")

@@ -20,6 +20,7 @@ import { execution, launchable } from "../modules/worktrees/index.ts";
 import { Scratch } from "./scratch.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
+import { interruptReview, reviewReady } from "../modules/recovery/review.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
@@ -726,6 +727,7 @@ export class Dispatcher {
   }
   start(r: Run, s: Subject, writers: Run[] = []) {
     const launch = this.db.tx(() => {
+      if (!reviewReady(this.db, r, s)) return;
       if (r.handoffPending && !this.handoffs)
         throw Error("Quota exhausted. Automatic handoff disabled.");
       if (
@@ -1012,6 +1014,7 @@ export class Dispatcher {
       r.issue = undefined;
       r.status = "running";
       if (!r.parent && r.attempt) this.supervisor.settle(r);
+      if (r.reviewRetry) r.reviewRetry.used = true;
       r.attempt = a.id;
       r.session = s.session;
       r.interruptTimeline = undefined;
@@ -1441,6 +1444,43 @@ export class Dispatcher {
         }
       }
       if (
+        !r.parent &&
+        r.review &&
+        r.child &&
+        !r.cancel &&
+        !r.answer &&
+        !a.request &&
+        confirmed &&
+        !out.exhausted &&
+        out.error &&
+        (out.issue === "generation_failed" || out.issue === "output_limit")
+      ) {
+        const safe =
+          out.issue === "generation_failed" &&
+          out.beforeWork === true &&
+          r.status === "running" &&
+          a.packet?.status === "confirmed" &&
+          a.packet.generation === s.generation &&
+          a.generation === s.generation &&
+          a.nativeSession === out.nativeSession &&
+          out.nativeSession === s.session &&
+          receipt === "interrupted" &&
+          out.commandIds?.length === 1 &&
+          out.commandIds[0] === a.id &&
+          !out.result &&
+          !out.question &&
+          !out.delegate &&
+          !out.replies?.length &&
+          !a.offset &&
+          !out.evidenceBytes &&
+          !a.activity?.gap &&
+          !a.activity?.overflow &&
+          !a.activity?.seq &&
+          !a.activity?.open.length &&
+          !this.recovery.childGroupAlive(read(path + ".pid"));
+        return interruptReview(this.db, r, s, safe, out.error);
+      }
+      if (
         r.answer &&
         !r.cancel &&
         !out.unconfirmed &&
@@ -1468,6 +1508,7 @@ export class Dispatcher {
       r.continuation = undefined;
       const takeOver = r.reviewPlan === "take_over";
       if (!r.group?.reviewing) r.reviewPlan = undefined;
+      r.reviewRetry = undefined;
       r.review = undefined;
       if (out.unconfirmed || unresolved) {
         r.issue ??= "delivery_unknown";
