@@ -108,6 +108,14 @@ another continues. A serial assignment can also show **Waiting for
 worker slot** or **Waiting for account slot**. A project waiting only
 for admission stays out of **Running** until work starts.
 
+**Workers** shows the running count against the lower global or project
+ceiling. **Peak** shows the highest observed worker count for that turn.
+Tap the architect header to check the global, project and account limits.
+Waiting jobs and unresolved workers have separate counts. **Serial**
+shows how many single assignments followed the last batch and the latest
+known reason. A job marked **Verification only** runs checks. A busy
+resource lists its holder under **Blocked by**.
+
 Choose **Amend job** before its first launch. **Redirect job** sends a
 correction to the architect when supported and may stop only the selected
 job. **Cancel job** keeps siblings running. **Cancel run** stops the group.

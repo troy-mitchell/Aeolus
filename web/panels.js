@@ -301,6 +301,63 @@ export function inbox(ctx, groups) {
     return [section];
   });
 }
+function serialLabel(reason) {
+  switch (reason) {
+    case "single_outcome":
+      return tr("One outcome");
+    case "dependency":
+      return tr("Prerequisite required");
+    case "shared_state":
+      return tr("Shared writes");
+    case "isolation_unavailable":
+      return tr("Isolation unavailable");
+    case "user_requested":
+      return tr("Requested by user");
+    case "revision":
+      return tr("Focused revision");
+  }
+}
+
+function workerSummary(run) {
+  const p = run.parallel;
+  if (!p?.limits) return;
+  const { global, project } = p.limits;
+  const node = el("div", "worker-counts");
+  node.dataset.workers = run.id;
+  node.append(
+    el(
+      "b",
+      "",
+      tr("Workers") +
+        " " +
+        number(p.running) +
+        "/" +
+        number(Math.min(global, project)),
+    ),
+  );
+  for (const [key, label] of [
+    ["peak", tr("Peak")],
+    ["queued", tr("Queued")],
+    ["quota", tr("Waiting for quota")],
+    ["uncertain", tr("Uncertain")],
+    ["reviews", tr("Awaiting review")],
+  ]) {
+    if (p[key]) node.append(small(label + " " + number(p[key])));
+  }
+  if (p.consecutiveSerial) {
+    const reason = serialLabel(p.serialReason);
+    node.append(
+      small(
+        tr("Serial") +
+          " ×" +
+          number(p.consecutiveSerial) +
+          (reason ? " · " + reason : ""),
+      ),
+    );
+  }
+  return node;
+}
+
 function jobLabels(run) {
   const wait = {
     dependencies: tr("Waiting for prerequisites"),
@@ -326,6 +383,7 @@ function jobLabels(run) {
     released: tr("Worktree removed"),
   };
   return [
+    run.member.verificationOnly && tr("Verification only"),
     wait[run.member.blocked],
     review[run.member.review],
     isolation[run.isolation?.state],
@@ -357,6 +415,13 @@ function jobInfo(section, run, ctx) {
   if (member.resources?.length)
     section.append(
       row(tr("Exclusive resources"), small(member.resources.join(", "))),
+    );
+  for (const { resource, name, job } of run.resourceHolders || [])
+    section.append(
+      row(
+        tr("Blocked by"),
+        small([resource, name, job.slice(0, 8)].filter(Boolean).join(" · ")),
+      ),
     );
   const actions = row();
   for (const action of ["amend", "redirect", "cancel"]) {
@@ -446,7 +511,7 @@ export function activity(run, ctx) {
     if (!run.ended) clock.dataset.since = run.started;
     head.append(clock);
   }
-  const section = el("article", "job", head);
+  const section = el("article", "job", head, workerSummary(run));
   if (run.group)
     section.append(row(tr("Open jobs"), small(number(run.group.jobs.length))));
   if (run.member) jobInfo(section, run, ctx);
@@ -525,6 +590,21 @@ export function activity(run, ctx) {
       small(run.category),
       small(run.id),
     );
+    const limits = run.parallel?.limits;
+    if (limits) {
+      d.append(
+        row(
+          tr("Limits (global/project/account)"),
+          small(
+            [limits.global, limits.project, limits.account]
+              .map(number)
+              .join("/"),
+          ),
+        ),
+      );
+    }
+    const reason = serialLabel(run.serialReason);
+    if (reason) d.append(row(tr("Serial"), small(reason)));
     if (run.member) {
       if (run.isolation)
         d.append(
