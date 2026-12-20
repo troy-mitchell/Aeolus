@@ -94,6 +94,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask
+ if(input==="retry-missing-session")requestTask={category:"code",task:"revise earlier task",resume:true}
+ if(input.includes("The requested executor session is unavailable"))requestTask={category:"code",task:"finish remaining change"}
  if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement work"}
  if(["windowReview","develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input+" fixture"}
  if(input==="wait8h")requestTask={category:"code",task:input+" fixture",checkAfter:"8h"}
@@ -110,7 +112,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
   if(!server || !JSON.parse(server.args.at(-1)).categories.length)result=JSON.stringify({delegate:requestTask})
   else{
    const response=JSON.parse(require("node:child_process").execFileSync(process.execPath,[${JSON.stringify(fileURLToPath(new URL("./fixtures/submit.ts", import.meta.url)))},JSON.stringify(server),JSON.stringify(requestTask)],{encoding:"utf8"}));
-   result=response.isError?JSON.stringify({question:"Assignment unavailable"}):"Staged"
+   result=response.isError&&input!=="retry-missing-session"?JSON.stringify({question:"Assignment unavailable"}):"Staged"
   }
  }
  setTimeout(()=>{

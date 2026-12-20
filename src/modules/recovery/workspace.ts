@@ -45,51 +45,65 @@ export function fingerprint(s: Pick<Subject, "cwd" | "key">) {
     );
     return st;
   };
-  function directory(path: string) {
+  function directory(path: string, nested = false) {
+    const marker = lstatSync(join(path, ".git"), { throwIfNoEntry: false });
+    if (marker) {
+      if (!marker.isDirectory() && !marker.isFile())
+        throw Error("Unsafe Git marker");
+      return checkout(path, nested);
+    }
     for (const name of readdirSync(path).sort()) {
       const file = join(path, name);
       if (metadata(file)?.isDirectory()) directory(file);
+    }
+  }
+  function checkout(rootPath: string, nested: boolean) {
+    if (performance.now() > deadline) throw Error("Workspace too large");
+    const status = execFileSync(
+      "git",
+      [
+        "--no-optional-locks",
+        "-c",
+        "core.fsmonitor=false",
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "--no-ahead-behind",
+        "--no-renames",
+        "--untracked-files=all",
+        "-z",
+      ],
+      {
+        cwd: rootPath,
+        encoding: "utf8",
+        timeout: Math.max(1, Math.ceil(deadline - performance.now())),
+        maxBuffer: 1024 * 1024,
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
+    if (nested && status.startsWith("# branch.oid (initial)"))
+      throw Error("Unborn nested checkout");
+    hash.update(status);
+    for (const line of status.split("\0")) {
+      if (!line || line.startsWith("# ")) continue;
+      const fields = line[0] === "1" ? 8 : line[0] === "u" ? 10 : 1;
+      const path = line.split(" ").slice(fields).join(" ");
+      if (!path || path.includes("\ufffd") || path.split("/").includes(".."))
+        throw Error("Invalid path");
+      const file = join(rootPath, path.replace(/\/$/, ""));
+      if (metadata(file)?.isDirectory()) {
+        if (!line.startsWith("? ") || realpathSync(file) !== file)
+          throw Error("Unknown checkout");
+        directory(file, true);
+      }
     }
   }
   try {
     if (realpathSync(s.cwd) !== s.cwd || realpathSync(s.key) !== s.key) return;
     const root = lstatSync(s.key, { bigint: true });
     hash.update(root.dev + ":" + root.ino);
-    if (!existsSync(join(s.key, ".git"))) directory(s.key);
-    else {
-      const status = execFileSync(
-        "git",
-        [
-          "--no-optional-locks",
-          "-c",
-          "core.fsmonitor=false",
-          "status",
-          "--porcelain=v2",
-          "--branch",
-          "--no-ahead-behind",
-          "--no-renames",
-          "--untracked-files=all",
-          "-z",
-        ],
-        {
-          cwd: s.key,
-          encoding: "utf8",
-          timeout: 1500,
-          maxBuffer: 1024 * 1024,
-          stdio: ["ignore", "pipe", "ignore"],
-        },
-      );
-      hash.update(status);
-      for (const line of status.split("\0")) {
-        if (!line || line.startsWith("# ")) continue;
-        const fields = line[0] === "1" ? 8 : line[0] === "u" ? 10 : 1;
-        const path = line.split(" ").slice(fields).join(" ");
-        if (!path || path.includes("\ufffd") || path.split("/").includes(".."))
-          return;
-        // An untracked nested repository cannot be verified from outer status.
-        if (metadata(join(s.key, path))?.isDirectory()) return;
-      }
-    }
+    directory(s.key);
+    if (performance.now() > deadline) return;
     return hash.digest("hex");
   } catch {
     return;

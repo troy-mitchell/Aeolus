@@ -77,7 +77,7 @@ token again. Keep the variable out of shell profiles and service settings.
   focused draft and no selection. A delegated interruption asks the
   architect to decide whether to stop the child.
 - **Activity** shows runs, delegated jobs, observed progress and declared
-  waits. Open a card for the assignment, result and bounded tool history.
+  waits. Read the [timing breakdown](terminal.md#diagnose-a-delay). Open a card for the assignment, result and bounded tool history.
   The interface displays snapshots and published previews. It cannot
   manufacture token-by-token output from a client that only returns a
   final answer.

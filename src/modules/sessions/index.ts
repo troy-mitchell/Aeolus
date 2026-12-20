@@ -1,3 +1,4 @@
+import { endQuotaWait } from "../../core/wait-time.ts";
 import { settleQueue } from "../../control/inputs.ts";
 import { notifyRun } from "../../core/inbox.ts";
 import { record } from "./work.ts";
@@ -27,7 +28,7 @@ export function finish(
           ? "Verify answer delivery"
           : "Not delivered",
     );
-  r.quotaWait = undefined;
+  endQuotaWait(r);
   record(db, r, {
     kind: r.parent
       ? "job"

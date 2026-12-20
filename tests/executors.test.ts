@@ -184,8 +184,47 @@ test("a revision can reuse only the last completed matching child of its own par
   const revision = db.run(parent.child!);
   assert.equal(revision.executorSession, child.executorSession);
   assert(revision.executorResume);
+  const archived = {
+    ...child,
+    status: "completed",
+    attempt: "lost-session",
+  } as Run;
+  db.put("runs", archived);
+  db.put("attempts", {
+    id: archived.attempt!,
+    run: child.id,
+    activity: { session: child.executorSession },
+  });
+  assert.equal(
+    collaboration.resumeCategory(db, { ...parent, child: child.id }, cfg),
+    null,
+  );
   send("code", "fresh work");
   assert.notEqual(db.run(parent.child!).executorSession, child.executorSession);
+  const legacy: Run = {
+    ...parent,
+    child: undefined,
+    status: "running",
+    attempt: "legacy",
+    questionId: undefined,
+    question: undefined,
+  };
+  collaboration.delegate(
+    db,
+    legacy,
+    { category: "code", task: "revise only the missing check", resume: true },
+    cfg,
+  );
+  assert.equal(legacy.status, "queued");
+  assert.equal(legacy.freshReview, "pending");
+  assert.equal(legacy.child, undefined);
+  collaboration.delegate(
+    db,
+    { ...legacy, status: "running", freshReview: "used" },
+    { category: "code", task: "still missing", resume: true },
+    cfg,
+  );
+  assert.equal(db.run(parent.id).status, "waiting");
   const dispatcher = testDispatcher(db, cfg);
   dispatcher.collaboration = collaboration;
   const profile = join(process.env.AEOLUS_HOME!, "executors/pi/worker");

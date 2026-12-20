@@ -194,3 +194,15 @@ test("clock jumps never yield a negative countdown or a wake storm", () => {
   claim(s, "i1", at(50), "d1");
   assert.equal(due(s, at(50)), false);
 });
+
+test("time beyond idle excludes planned waits and survives progress and restart", () => {
+  const s = arm("job", defaults, at(0), 3 * hour);
+  decide(s, { decision: "continue" }, at(3));
+  const current = structuredClone(s);
+  progress(current, at(3, 15));
+  assert.equal(current.excessMs, 15 * minute);
+  progress(current, at(3, 15));
+  assert.equal(current.excessMs, 15 * minute);
+  progress(current, at(4, 30));
+  assert.equal(current.excessMs, 30 * minute);
+});

@@ -16,6 +16,7 @@ export type DelegationTool = {
   categories: string[];
   // Missing on legacy launches. Null explicitly requires a fresh job.
   resumeCategory?: string | null;
+  allowFreshReview?: boolean;
   jobId: string;
 };
 export type Spec = {
@@ -44,6 +45,7 @@ export type Spec = {
 export type Outcome = {
   // UTF-8 byte length of native observation frames expected at worker exit.
   evidenceBytes?: number;
+  resumeDeclined?: true;
   resumeFailure?: "missing" | "incompatible";
   exhausted?: boolean;
   nativeSession?: string;

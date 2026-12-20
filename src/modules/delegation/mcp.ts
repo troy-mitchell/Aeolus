@@ -145,8 +145,12 @@ export function delegationServer(tool: DelegationTool) {
   }
   // A rejected proposal must not reserve the outbox. Record only the fact
   // of rejection so an uncorrected acknowledgement cannot claim a launch.
-  function decline(reason: string) {
-    writeFileSync(tool.file + ".declined", "", { mode: 0o600, flag: "a" });
+  function decline(reason: string, unavailable = false) {
+    writeFileSync(
+      tool.file + ".declined",
+      unavailable && tool.allowFreshReview ? "resume" : "",
+      { mode: 0o600, flag: "a" },
+    );
     return {
       isError: true,
       content: [{ type: "text" as const, text: "No task staged. " + reason }],
@@ -197,7 +201,8 @@ export function delegationServer(tool: DelegationTool) {
       async (task) => {
         if (task.resume && !resumeAllowed(tool, task.category))
           return decline(
-            "This category has no eligible session in the current parent run. Check prior effects and omit resume for a fresh assignment of remaining work.",
+            "This category has no eligible session in the current parent run. Inspect existing work, then omit resume and submit a self-contained fresh assignment of remaining work now. No new permission is needed solely for a fresh session.",
+            tool.resumeCategory === null,
           );
         if (!taskDescription(task.task))
           return decline(

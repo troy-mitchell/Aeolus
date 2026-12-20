@@ -8,6 +8,7 @@ import {
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
 import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
+import { searchScope } from "../modules/supervision/search.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
 import { workProfile } from "../modules/profiles/index.ts";
@@ -166,6 +167,10 @@ export class Dispatcher {
       const group = read<{ pid?: number; birth?: string }>(base(r) + ".pid");
       return {
         worker: a.run === r.id && this.recovery.alive(a),
+        searchScope:
+          a.run === r.id && group?.pid && group.birth
+            ? searchScope(group.pid, group.birth)
+            : undefined,
         group:
           !!group?.birth &&
           this.recovery.alive(group) &&
@@ -775,6 +780,13 @@ export class Dispatcher {
             waitAttempt: a.id,
             file: base({ ...r, attempt: a.id }) + ".delegate",
             evidence,
+            allowFreshReview:
+              !!instructions &&
+              !r.freshReview &&
+              !r.discussion &&
+              !r.answer &&
+              !r.reviewPlan &&
+              (!r.child || this.db.run(r.child).status === "completed"),
             resumeCategory: instructions
               ? this.collaboration?.resumeCategory?.(this.db, r, this.cfg)
               : undefined,
@@ -801,6 +813,7 @@ export class Dispatcher {
       prompt,
     };
     this.db.tx(() => {
+      if (r.freshReview === "pending") r.freshReview = "used";
       r.started ??= a.started;
       r.activityAt = a.started;
       r.issue = undefined;
@@ -1321,6 +1334,25 @@ export class Dispatcher {
         if (!this.collaboration)
           return this.end(r, "failed", "Executor not configured");
         return this.collaboration.delegate(this.db, r, out.delegate, this.cfg);
+      }
+      if (
+        !r.parent &&
+        !r.cancel &&
+        !takeOver &&
+        !r.freshReview &&
+        confirmed &&
+        out.resumeDeclined &&
+        out.question &&
+        !out.replies?.length &&
+        this.collaboration &&
+        (!r.child || this.db.run(r.child).status === "completed")
+      ) {
+        r.freshReview = "pending";
+        r.continuation = true;
+        r.status = "queued";
+        this.db.put("runs", r);
+        this.db.event("delegation.fresh_review", r.id);
+        return;
       }
       if (!r.parent && out.question) {
         r.questionId = id();

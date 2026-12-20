@@ -961,3 +961,31 @@ test("long Pi histories get one checkpoint on a tool turn without requesting con
   assert.equal(result.continue, undefined);
   assert.equal(turn(), undefined);
 });
+
+test("Bash output timestamps do not advance effective progress or expose command text", () => {
+  const a = emptyActivity();
+  const r = {
+    v: 1,
+    seq: 1,
+    at: t0,
+    kind: "tool.started",
+    operation: "id",
+    tool: "bash",
+    commandClass: "search",
+  } as const;
+  apply(a, r, t0, t0);
+  const update = {
+    ...r,
+    seq: 2,
+    at: t0 + 10,
+    kind: "tool.update",
+    commandClass: undefined,
+  } as const;
+  assert(parseActivity(JSON.stringify(update)));
+  assert(!parseActivity(JSON.stringify({ ...r, commandClass: "secret" })));
+  assert(!parseActivity(JSON.stringify({ ...update, tool: "edit" })));
+  assert(!apply(a, update, t0, t0 + 10).progress);
+  assert.equal(a.open[0].outputAt, t0 + 10);
+  assert.equal(a.lastProgressAt, undefined);
+  assert.equal(a.completed, 0);
+});

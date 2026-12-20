@@ -176,6 +176,37 @@ function checkpoint(optional: Work[], selected: Work[], room: number) {
   }
 }
 
+// Point to original records. A completed child only proves delivery of a
+// report, and a review start is never proof of acceptance.
+function transferIndex(records: Work[], from: string) {
+  const positions = (match: (w: Work) => boolean) =>
+    records
+      .filter(match)
+      .slice(-4)
+      .map((w) => w.position);
+  return (
+    "\nPrevious architect evidence at work positions " +
+    JSON.stringify({
+      from,
+      returned: positions((w) => w.kind === "job" && w.outcome === "completed"),
+      findings: positions(
+        (w) =>
+          w.origin === from && (w.kind === "finding" || w.kind === "report"),
+      ),
+      reviews: positions((w) => w.kind === "review"),
+      plans: positions((w) => w.kind === "plan"),
+      unresolved: positions(
+        (w) =>
+          w.kind === "interruption" ||
+          w.kind === "gap" ||
+          w.outcome === "unknown" ||
+          w.outcome === "unverified",
+      ),
+    }) +
+    ". Distinguish work before the pause from activity during it. A returned job or a started review does not establish acceptance. Identify completed changes, explicit acceptance evidence, pending review and the next safe step separately. Read missing records by position before claiming there is no history. Follow the current user request, including read-only limits."
+  );
+}
+
 export function prepare(
   db: Store,
   s: Subject,
@@ -224,11 +255,13 @@ export function prepare(
   const current =
     discussion ??
     r.answer ??
-    (r.review
-      ? ""
-      : r.continuation
-        ? "Continue the interrupted request."
-        : r.text);
+    (r.freshReview === "pending"
+      ? "The requested executor session is unavailable. No task was launched. Review the last assignment, existing worktree, uncommitted changes and verification evidence. For still-authorized remaining work, stage one self-contained fresh assignment with resume omitted. Do not repeat completed or uncertain effects. Ask only for a genuine unresolved decision."
+      : r.review
+        ? ""
+        : r.continuation
+          ? "Continue the interrupted request."
+          : r.text);
   if (projected(current) >= limit) throw tooLong();
   const jobs =
     r.review && r.child
@@ -366,12 +399,20 @@ export function prepare(
     left -= cost;
     selected.push(evidence);
   }
+  const sender =
+    r.handoff && r.handoff.attempt === r.attempt && r.handoff.to === s.adapter
+      ? r.handoff.from
+      : undefined;
   const spare = limit - base - 2000 - 8;
   if (
     spare > projected(recoveryGuide) &&
     optional.some((item) => item.origin !== "user")
   ) {
     guide = recoveryGuide;
+    if (sender) {
+      const index = transferIndex(optional, sender);
+      if (spare > projected(guide + index) + 256) guide += index;
+    }
     checkpoint(optional, selected, Math.min(1200, spare - projected(guide)));
   }
   const prompt = build();
@@ -379,10 +420,7 @@ export function prepare(
   packet.references.push(...selected.map((e) => e.position));
   packet.references.sort((a, b) => a - b);
   packet.stats = {
-    from:
-      r.handoff && r.handoff.attempt === r.attempt && r.handoff.to === s.adapter
-        ? r.handoff.from
-        : undefined,
+    from: sender,
     to: s.adapter,
     promptEstimate: projected(prompt),
   };

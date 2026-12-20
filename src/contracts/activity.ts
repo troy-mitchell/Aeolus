@@ -52,10 +52,12 @@ export type ActivityRecord = {
     | "request.failed"
     | "message.completed"
     | "retry.scheduled"
+    | "tool.update"
     | "tool.started"
     | "tool.ended"
     | "tool.unconfirmed"
     | "overflow";
+  commandClass?: "search" | "remote-search" | "remote" | "build" | "shell";
   operation?: string;
   tool?: string;
   label?: string;
@@ -103,6 +105,8 @@ export type AttemptActivity = {
     tool: string;
     label: string;
     at: number;
+    commandClass?: ActivityRecord["commandClass"];
+    outputAt?: number;
     seq?: number;
     // Retain acknowledgement even while another tool takes the foreground.
     warned?: true;
@@ -152,12 +156,14 @@ const kinds = new Set<string>([
   "request.failed",
   "message.completed",
   "retry.scheduled",
+  "tool.update",
   "tool.started",
   "tool.ended",
   "tool.unconfirmed",
   "overflow",
 ]);
 const fields = new Set([
+  "commandClass",
   "tokens",
   "v",
   "seq",
@@ -235,6 +241,16 @@ export function parseActivity(line: string): ActivityRecord | undefined {
       : data.tokens !== undefined
   )
     return;
+  if (
+    data.commandClass !== undefined &&
+    (data.kind !== "tool.started" ||
+      data.tool !== "bash" ||
+      !["search", "remote-search", "remote", "build", "shell"].includes(
+        data.commandClass,
+      ))
+  )
+    return;
+  if (data.kind === "tool.update" && data.tool !== "bash") return;
   const tool = data.kind.startsWith("tool.");
   if (tool) {
     if (

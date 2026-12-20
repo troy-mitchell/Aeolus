@@ -123,7 +123,7 @@ and the [terminal script](../../tui/tests/terminal.py).
 | Rotation drops constraints or default changes rebind a subject | Retain subject and project identity. Defer busy rotation and preserve constraints in the checkpoint. | [Core](../../tests/core.test.ts) and [daemon](../../tests/daemon.test.ts) |
 | Opening usage repeatedly triggers probes or old responses overwrite fresh evidence | Reuse fresh observations, share pending reads, require independent readers for active adapters and expire windows. | [Quota](../../tests/quota.test.ts) |
 | Returning to an earlier architect loses a review | Keep a cursor per generation. Check the second return in both directions, late results and a single job launch. | [Continuity](../../tests/continuity.test.ts) and [priority](../../tests/priority.test.ts) |
-| A reset, late probe or workspace edit restarts stale work | Verify cancellation, availability and the workspace before launch. | [Quota waits](../../tests/quota-wait.test.ts) |
+| A reset, late probe or workspace edit restarts stale work | Verify cancellation, availability and the workspace before launch. | [Quota waits and nested checkout proofs](../../tests/quota-wait.test.ts) |
 | Temporary failure triggers a transfer loop | Require new availability after each exhaustion and keep transfers at safe boundaries. | [Handoff](../../tests/handoff.test.ts) |
 
 ## Terminal and delivery
@@ -172,3 +172,11 @@ stay local. The browser test also submits a distinct project through the
 Unix socket after restart and checks that its appearance leaves the draft
 intact. An uncertain child needs resolution even while its parent remains
 delegated. It must not inflate the running count.
+
+Test recursive SSH search containment with quoted regex alternatives, trailing parent paths and native command deadlines with [command scope](../../tests/command-scope.test.ts).
+
+Cover rejected executor resumes with [one fresh review](../../tests/delegation.test.ts) and keep interruption proofs in [recovery](../../tests/delegation-recovery.test.ts).
+
+Check prior architect attribution and review status in [continuity](../../tests/continuity.test.ts).
+
+Verify quota and quiet intervals across [schedule changes](../../tests/supervision-schedule.test.ts), [browser clocks](../../tests/browser-model.test.ts) and terminal details.

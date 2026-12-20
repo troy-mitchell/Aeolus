@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  commandPolicy,
+  guardCommand,
+} from "../src/modules/executors/pi/commands.ts";
+import { mkdtempSync, symlinkSync, rmSync } from "node:fs";
+import { searchScope } from "../src/modules/supervision/search.ts";
+
+test("search preflight catches remote root walks, absolute virtual trees and local aliases", (t) => {
+  const dir = mkdtempSync("/tmp/scope-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync("/proc", dir + "/alias");
+  for (const command of [
+    "ssh host 'cd /var/tmp/project/src && f=./example; sed -n 4p $f; grep -rn \"pattern\" ./src ../../../../ 2>/dev/null | head'",
+    "ssh host 'cd /tmp/job; rg text ../..'",
+    "find / -name example",
+    "rg x /sys/kernel",
+    "grep --recursive string /proc/1",
+    "find /dev",
+    "rg x alias",
+    "cd / && find .",
+    "rg x /tmp/../proc",
+  ])
+    assert.ok(
+      guardCommand({ toolName: "bash", input: { command } }, dir)?.block,
+      command,
+    );
+  for (const command of [
+    "git grep token",
+    "grep text /proc/cpuinfo",
+    "find ./src",
+    "echo 'rg /proc'",
+    "rg value ./lib",
+    "ssh host 'cd /srv/project && grep -r x ./src'",
+    "cat /proc/self/status",
+  ])
+    assert.equal(commandPolicy(command, dir).blocked, false, command);
+  assert.equal(searchScope(process.pid, "wrong-birth"), undefined);
+});
+test("native Bash owns per-call deadlines including nested verification calls", () => {
+  for (const [command, timeout, expected] of [
+    ["rg x .", undefined, 120],
+    ["ssh host 'grep -rn x .'", 800, 120],
+    ["make all", undefined, 1800],
+    ["echo ok", undefined, 900],
+    ["ctest", 7201, 7200],
+    ["rg x .", 3, 3],
+  ] as const) {
+    const input = { command, timeout };
+    assert.equal(guardCommand({ toolName: "bash", input }), undefined);
+    assert.equal(input.timeout, expected);
+  }
+  assert.equal(
+    guardCommand({ toolName: "read", input: { command: "find /" } }),
+    undefined,
+  );
+});
+
+test("SSH regex alternatives keep the trailing traversal in the same search", () => {
+  const prefix = String.raw`ssh -F /tmp/config build 'cd /var/tmp/test/src && f=./file; sed -n 1,2p $f; grep -rn "bool init\b\|init(" ./src `;
+  const suffix =
+    " 2>/dev/null | grep -v file | head -3; find . -name source | head'";
+  for (const target of ["../../../../", "/proc", "/sys", "/dev"]) {
+    const command = prefix + target + suffix;
+    assert(
+      guardCommand({ toolName: "bash", input: { command } })?.block,
+      command,
+    );
+  }
+  assert(!commandPolicy(prefix + "./src" + suffix).blocked);
+  assert(commandPolicy("ssh -p 22 host 'bash -lc \"rg x /proc\"'").blocked);
+  assert(commandPolicy("grep -r 'a|b' /").blocked);
+  assert(commandPolicy("rg a\\|b /sys").blocked);
+  assert(!commandPolicy("printf '%s' 'docs; find /'").blocked);
+  assert(!commandPolicy("rg 'foo|bar' ./src 2> /dev/null").blocked);
+});

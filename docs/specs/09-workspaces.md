@@ -52,7 +52,13 @@ The daemon compares the canonical checkout and a local fingerprint before
 launching another writer. For Git projects it includes branch, revision,
 index and worktree status plus metadata for changed and untracked files.
 Ignored paths are outside this comparison. For ordinary directories it
-walks entries without following symbolic links. Only a digest is retained.
+walks entries without following symbolic links. At each checkout or linked
+worktree it switches to Git status, including untracked nested checkouts
+with a revision. Ordinary sibling files still participate in the digest.
+Only a digest is retained. On a transient read failure with an existing
+baseline the architect retries once after five seconds. Restart preserves
+the deadline. Missing baselines and real differences require confirmation.
+Older daemons may ask again when comparing a previous directory digest.
 
 The check is bounded to 12,000 entries, one MiB of Git status and a short
 local time limit. A mismatch, an unsupported nested repository or a failed

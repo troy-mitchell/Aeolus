@@ -762,8 +762,13 @@ function draw(force = false) {
 }
 setInterval(() => {
   if (!state || document.hidden) return;
+  for (const item of document.querySelectorAll("[data-after]"))
+    item.hidden = Date.now() < Number(item.dataset.after);
   for (const clock of document.querySelectorAll("[data-since]"))
-    clock.textContent = duration(Date.now() - Number(clock.dataset.since));
+    clock.textContent = duration(
+      Math.max(0, Date.now() - Number(clock.dataset.since)) +
+        Number(clock.dataset.elapsed || 0),
+    );
   if (page === "usage" && Date.now() - refreshAt > 30000)
     void refresh("poll=1");
 }, 1000);

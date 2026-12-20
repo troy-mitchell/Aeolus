@@ -38,6 +38,9 @@ const chunk = (model: string, delta: object, finish: string | null) =>
     choices: [{ index: 0, delta, finish_reason: finish }],
   }) +
   "\n\n";
+let scoped = false,
+  blocked = false,
+  timedOut = false;
 let checkMode = false;
 let receivedCompletion = false;
 let matchedEvidence = false;
@@ -55,10 +58,18 @@ const server = createServer(async (req, res) => {
     JSON.stringify(messages).includes("Matching command exited 0")
   )
     matchedEvidence = true;
+  if (scoped) {
+    const replies = messages
+      .filter((m: any) => m.role === "tool")
+      .map((m: any) => JSON.stringify(m.content))
+      .join(" ");
+    blocked ||= replies.includes("Recursive search may traverse");
+    timedOut ||= /timed out|timeout/i.test(replies);
+  }
   requests++;
   const turn = messages.filter((m: any) => m.role === "tool").length;
   // Stall the first request of each run without answering.
-  if (!checkMode && requests % 5 === 1) return;
+  if (!scoped && !checkMode && requests % 5 === 1) return;
   res.writeHead(200, { "content-type": "text/event-stream" });
   if (turn < (checkMode ? (receivedCompletion ? 2 : 1) : 3))
     res.write(
@@ -74,7 +85,7 @@ const server = createServer(async (req, res) => {
               function: {
                 name: checkMode
                   ? "aeolus_check"
-                  : turn === 0
+                  : scoped || turn === 0
                     ? "bash"
                     : "write",
                 arguments: JSON.stringify(
@@ -89,12 +100,18 @@ const server = createServer(async (req, res) => {
                           environment: "loopback",
                         },
                       }
-                    : turn === 0
-                      ? { command: "echo private-output" }
-                      : {
-                          path: "occupied",
-                          content: "private-payload".repeat(600),
-                        },
+                    : scoped
+                      ? [
+                          { command: "false && grep -rn sample ../../../../" },
+                          { command: "sleep 5", timeout: 1 },
+                          { command: "echo resumed" },
+                        ][turn]
+                      : turn === 0
+                        ? { command: "echo private-output" }
+                        : {
+                            path: "occupied",
+                            content: "private-payload".repeat(600),
+                          },
                 ),
               },
             },
@@ -142,7 +159,8 @@ try {
   });
   save("auth.json", { stub: { type: "api_key", key: "fixture" } });
   const { stdout: version } = await run("pi", ["--version"]);
-  for (const mode of ["fixed", "routed", "check"]) {
+  for (const mode of ["fixed", "routed", "check", "scoped"]) {
+    scoped = mode === "scoped";
     checkMode = mode === "check";
     const file = join(dir, mode + ".activity");
     const job = {
@@ -195,6 +213,15 @@ try {
         gap: !!state.gap,
       }),
     );
+    if (scoped) {
+      assert(blocked, "expected recursive search rejection");
+      assert(timedOut, "expected a native per-command timeout");
+      assert.equal(state.completed, 1);
+      assert.equal(state.failed, 2);
+      assert(!state.gap);
+      assert(!raw.includes("sample"));
+      continue;
+    }
     if (checkMode) {
       assert.equal(stdout.trim(), "Done");
       assert(receivedCompletion, "missing background completion");

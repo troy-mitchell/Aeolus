@@ -67,7 +67,11 @@ The delegation tool shows whether the current parent has an eligible
 executor category. Continuing an architect conversation after cancelling a
 parent starts a new run. Inspect existing changes and assign the remaining
 work in a fresh executor session. An ineligible resume request leaves the
-tool available for correction in the same turn. Aeolus never silently
+tool available for correction in the same turn. When the architect ends
+without correcting an unavailable session proposal, one automatic review
+can inspect existing effects and issue a fresh, self-contained assignment.
+The daemon never replays the rejected task. Uncertain work, a real question,
+a second rejection or a cancelled parent cannot trigger this retry. Aeolus never silently
 substitutes a new session.
 
 A fresh task gets a new session. For a revision, the architect can request
@@ -328,3 +332,17 @@ The `aeolus_log` tool retrieves slices of the last 16 such results in
 current context by opaque handle. Compaction can retire a handle. Keep
 the original build log for later checks and for output Pi itself truncated.
 Native reads of code or instructions are unchanged.
+
+### Search and shell deadlines
+
+The Pi extension checks common recursive searches before shell execution,
+including quoted SSH commands. It rejects broad parent traversals, root and
+virtual device trees. Use explicit source directories. This heuristic cannot
+expand arbitrary shell scripts, variables or remote aliases.
+
+Search-only commands have a 120 second limit. Native Bash defaults to 30
+minutes for recognized builds and 15 minutes otherwise. Explicit timeouts
+can shorten these or extend non-search calls up to two hours. Aeolus checks
+keep their explicit verification budget. Pi times out the individual tool,
+so the executor can inspect partial effects and narrow the next call. Check
+remote jobs before retrying because closing SSH cannot prove remote exit.

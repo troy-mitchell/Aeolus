@@ -43,6 +43,8 @@ export type Supervision = {
   // Captured at launch, even if the operator edits the configuration later.
   hardLimitMs?: number;
   lastProgressAt: number;
+  excessMs?: number;
+  quietFloor?: number;
   // Increments once per effective progress event.
   progressSeq: number;
   // A first check planned at delegation. A floor until it passes.
@@ -131,9 +133,21 @@ function recompute(s: Supervision): Supervision {
   return s;
 }
 
+export function quietThreshold(s: Supervision) {
+  return Math.max(
+    s.lastProgressAt + s.idleMs,
+    s.plannedAt ?? 0,
+    s.deferredAt ?? 0,
+    s.quietFloor ?? 0,
+  );
+}
+
 // Effective progress at `at`. Duplicates and older evidence change nothing.
 export function progress(s: Supervision, at: number) {
   if (at <= s.lastProgressAt) return s;
+  const excess = at - quietThreshold(s);
+  if (excess > 0) s.excessMs = (s.excessMs ?? 0) + excess;
+  s.quietFloor = undefined;
   s.lastProgressAt = at;
   s.progressSeq++;
   s.deferredAt = undefined;
@@ -174,6 +188,7 @@ export function current(s: Supervision, inspection: string) {
 }
 
 function consumePlan(s: Supervision, now: number) {
+  s.quietFloor = quietThreshold(s);
   if (s.plannedAt !== undefined && s.plannedAt <= now) s.plannedAt = undefined;
 }
 

@@ -155,7 +155,10 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
     assert(child.reviewStartedAt <= done.runs[0].ended);
   }
   assert.equal(done.runs[0].usage.output_tokens, 15);
-  assert.equal(readFileSync(cwd + "/jobs", "utf8"), "a:develop fixture\nb:verify fixture\n");
+  assert.equal(
+    readFileSync(cwd + "/jobs", "utf8"),
+    "a:develop fixture\nb:verify fixture\n",
+  );
   const data = calls(cwd).slice(0, 3);
   assert(data.every((c) => !c.input.includes("while away")));
   assert.equal(calls(cwd).length, 4);
@@ -176,7 +179,10 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
       c.system,
       /focused tests.*integration checks.*full regression.*project rules/,
     );
-    assert.match(c.system, /independently reviewable outcomes.*next ready outcome/);
+    assert.match(
+      c.system,
+      /independently reviewable outcomes.*next ready outcome/,
+    );
     assert.match(c.system, /future evolution.*failure modes/);
     assert.match(c.system, /requirements conflict.*ask the user/);
     assert.match(c.system, /high-risk scope.*lifetimes.*even for one line/);
@@ -348,7 +354,10 @@ test("a subscription interruption during review hands off the report once across
   assert.equal(end.runs[1].status, "completed");
   await f.restart();
   assert.equal((await f.api()).runs.length, 2);
-  assert.equal(readFileSync(f.cwd + "/jobs", "utf8"), "a:windowReview fixture\n");
+  assert.equal(
+    readFileSync(f.cwd + "/jobs", "utf8"),
+    "a:windowReview fixture\n",
+  );
   const prompt = readFileSync(f.cwd + "/codex-inputs", "utf8");
   assert.match(prompt, /evidence windowReview/);
   assert.match(prompt, /Verify prior effects/);
@@ -396,6 +405,31 @@ for (const cancel of [false, true])
         assert.match(native[2].input, /Continue the interrupted request/);
         assert.match(native[2].input, /Verify prior effects/);
       }
-      assert.equal(readFileSync(f.cwd + "/jobs", "utf8"), "a:windowReview fixture\n");
+      assert.equal(
+        readFileSync(f.cwd + "/jobs", "utf8"),
+        "a:windowReview fixture\n",
+      );
     },
   );
+
+test("unavailable session triggers one architect review and a fresh assignment without replay", async (t) => {
+  const { follow, until, dir, cwd, close } = await setup({ executors });
+  t.after(close);
+  writeFileSync(dir + "/config/delegation.yaml", yaml);
+  const { runId } = await follow("retry-missing-session");
+  const done = await until(
+    (s) => s.runs.find((r: any) => r.id === runId)?.status === "completed",
+  );
+  assert.equal(done.runs.length, 2);
+  assert.equal(
+    readFileSync(cwd + "/jobs", "utf8"),
+    "a:finish remaining change\n",
+  );
+  assert.equal(calls(cwd).length, 3);
+  assert.match(calls(cwd)[1].input, /self-contained fresh assignment/);
+  assert.equal(
+    done.events.filter((e: any) => e.topic === "delegation.fresh_review")
+      .length,
+    1,
+  );
+});

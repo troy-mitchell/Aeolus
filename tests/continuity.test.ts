@@ -955,3 +955,39 @@ test("a new investigation does not displace recent acceptance evidence or revive
   );
   assert.doesNotMatch(prompt, /superseded scope/);
 });
+
+test("a transfer distinguishes returned work from review and attribution without copying the transcript", (t) => {
+  const { db, r, s } = fixture(t);
+  r.handoff = {
+    from: "previous",
+    to: s.adapter,
+    at: Date.now(),
+    session: "private-id",
+    attempt: r.attempt,
+  };
+  for (const [kind, origin, text, outcome] of [
+    ["job", "executor", "implemented parser", "completed"],
+    ["review", "daemon", "Review report", "pending"],
+    ["finding", "previous", "fault check still missing", "reported"],
+    ["interruption", "previous", "Quota exhausted", "exhausted"],
+  ] as const)
+    record(db, r, { kind, origin, text, outcome, source: kind });
+  const { prompt, packet } = prepare(
+    db,
+    s,
+    { ...r, answer: "Reply only. Do not run tools." },
+    id(),
+    64000,
+  );
+  assert.match(prompt, /"returned":\[1\],"findings":\[3\],"reviews":\[2\]/);
+  assert.match(prompt, /does not establish acceptance/);
+  assert.match(prompt, /Reply only. Do not run tools.$/);
+  assert.equal(prompt.split("implemented parser").length, 2);
+  assert(!prompt.includes("private-id"));
+  assert.equal(packet.stats?.from, "previous");
+  assert(
+    !prepare(db, s, { ...r, attempt: "later" }, id(), 64000).prompt.includes(
+      "Previous architect evidence",
+    ),
+  );
+});

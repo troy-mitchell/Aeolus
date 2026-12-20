@@ -73,6 +73,7 @@ export class Handoffs {
     );
   }
   ready(db: Store, cfg: Config, quotas: Quotas, enabled: string[], r: Run) {
+    if ((r.quotaWait?.workspaceRetryAt ?? 0) > Date.now()) return false;
     const s = db.subject(r.subject);
     return (
       enabled.some((name) => {

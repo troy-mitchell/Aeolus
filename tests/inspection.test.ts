@@ -2,12 +2,7 @@
 // and one call through the native console sandbox without tools.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { nativeSandboxSkip } from "./native-sandbox.ts";
 import type { Config } from "../src/core/config.ts";
@@ -146,6 +141,8 @@ test("the packet is bounded, excludes private paths and keeps evidence as data",
             operation: "o",
             tool: "bash",
             label: "Run command",
+            commandClass: "remote-search",
+            outputAt: now - minute,
             at: now - 50 * minute,
           },
         ],
@@ -187,6 +184,8 @@ test("the packet is bounded, excludes private paths and keeps evidence as data",
   );
   assert(quoted.length <= packetLimit);
   assert.equal(body.activity.recent.length, 12);
+  assert.equal(body.activity.open[0].lastOutputUpdate, 60);
+  assert.equal(body.activity.open[0].commandClass, "remote-search");
   assert.equal(body.activity.open[0].for, 50 * 60);
   assert.equal(body.activity.repeatedFailure.count, 197);
   assert(body.job.task.length > 0 && body.job.task.length <= 4000);
