@@ -40,15 +40,16 @@ reconsider pending jobs on the next scheduling pass.
 The architect can stage a single dependency graph through `delegate_batch`
 instead of a serial proposal. The outbox, drain and cancellation checks
 are shared. The daemon revalidates every job and commits the entire graph
-with [schema 11](../guide/maintenance.md#database-versions-and-downgrades)
+with the [minimum database version](../guide/maintenance.md#database-versions-and-downgrades)
 or launches nothing. Job names are local to the graph. References on disk
 are daemon-assigned run IDs. The optional proposal-level `shared` text
 is expanded before staging. Every receiver validates self-contained
 assignments and their size limits. A task must identify an action and
 target independently of the shared text.
 
-The optional per-job `verificationOnly` flag separates exclusive checks
-from concurrent implementation. These jobs use the same dependency,
+Ordinary graphs require schema 11. The optional per-job `verificationOnly`
+flag separates exclusive checks from concurrent implementation and requires
+schema 12 on acceptance. These jobs use the same dependency,
 capacity, cancellation and review rules. A revision preserves the flag
 and resource claims. A managed verification job must have a clean tip at
 its original checkout base for acceptance. A failed check requires a

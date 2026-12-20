@@ -309,6 +309,13 @@ identities before releasing barriers. Compare parent counts and peak
 with worker events. Scripted proposals verify the runtime contract.
 They cannot measure how often a live model chooses a batch.
 
+On a disposable copy, open a normal batch with a schema 11 writer and
+check an unrelated edit preserves serial decisions and worker peaks.
+Accept a verification-only job, reopen twice and check that the same
+older writer refuses schema 12 before changing storage. Inject a rollback
+on both a fresh database and an existing schema 11 graph. See the
+[maintenance guide](../guide/maintenance.md#database-versions-and-downgrades).
+
 ### Web client
 
 Runtime discovers the browser model, catalog and HTTP transport tests.

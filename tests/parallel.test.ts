@@ -128,21 +128,24 @@ test("version and assignment graph commit or roll back together", () => {
   const original = version();
   assert.equal(original, 7);
   assert.throws(() => db.protectBatch());
-  f.issue([task("a", ["a"])]);
+  assert.throws(() => db.protectBatch(true));
+  f.issue([{ ...task("a", ["a"]), verificationOnly: true }]);
   assert.equal(f.parent().status, "queued");
   assert.equal(version(), original);
-  assert.throws(
-    () =>
-      db.tx(() => {
-        f.issue([task("one"), task("two")]);
-        assert.equal(version(), 11);
-        throw Error("injected");
-      }),
-    /injected/,
-  );
-  assert.equal(version(), original);
-  assert(!f.parent().group);
-  assert.equal(db.all<Run>("runs").length, 1);
+  for (const verificationOnly of [false, true]) {
+    assert.throws(
+      () =>
+        db.tx(() => {
+          f.issue([task("one"), { ...task("two"), verificationOnly }]);
+          assert.equal(version(), verificationOnly ? 12 : 11);
+          throw Error("injected");
+        }),
+      /injected/,
+    );
+    assert.equal(version(), original);
+    assert(!f.parent().group);
+    assert.equal(db.all<Run>("runs").length, 1);
+  }
   const jobs = f.issue([task("A"), task("B"), task("C")]);
   assert.equal(version(), 11);
   restart();
@@ -276,9 +279,28 @@ test("worker diagnostics separate uncertainty, quota and review and exclude deta
 
 test("a verification revision retains exclusive resources and its source restriction across restart", () => {
   const f = setup();
-  const [job] = f.issue([
-    { ...task("check", [], ["Rack"]), verificationOnly: true },
-  ]);
+  const [ordinary] = f.issue([{ ...task("prepare"), verificationOnly: false }]);
+  f.settle(ordinary);
+  f.decide(ordinary);
+  assert.equal(version(), 11);
+  const issue = () =>
+    f.issue([{ ...task("check", [], ["Rack"]), verificationOnly: true }]);
+  assert.throws(
+    () =>
+      db.tx(() => {
+        issue();
+        assert.equal(version(), 12);
+        throw Error("rollback verification");
+      }),
+    /rollback verification/,
+  );
+  restart();
+  assert.equal(version(), 11);
+  assert(!f.parent().group);
+  const [job] = issue();
+  restart();
+  assert.equal(version(), 12);
+  assert.equal(db.run(job.id).member?.verificationOnly, true);
   f.settle(job, "failed");
   assert.match(f.parent().review!, /"verificationOnly":true/);
   restart();
@@ -289,6 +311,9 @@ test("a verification revision retains exclusive resources and its source restric
   assert.deepEqual(revision.member?.resources, ["rack"]);
   f.settle(revision);
   f.decide(revision);
+  restart();
+  assert.equal(version(), 12);
+  assert.equal(db.run(revision.id).member?.verificationOnly, true);
 });
 
 test("out of order returns survive review, questions, quota handoff, duplicates and restart", () => {

@@ -229,7 +229,7 @@ export function acceptBatch(
     );
   }
   const { batch, children, keys } = plan;
-  db.protectBatch();
+  db.protectBatch(children.some((job) => job.member?.verificationOnly));
   const group = (parent.group ??= { jobs: [], pending: [] });
   if (batch.review) {
     const state = {

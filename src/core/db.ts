@@ -409,14 +409,19 @@ export class Store {
     const version = Number(
       this.db.prepare("PRAGMA user_version").get()?.user_version,
     );
-    if (version > 11) throw Error("Database created by a newer version");
+    if (version > 12) throw Error("Database created by a newer version");
     return version;
   }
   // Old writers can strand siblings or release a dependent job early.
-  protectBatch() {
+  // A schema 11 writer can launch a verification job as an ordinary edit,
+  // lose the restriction on revision and accept a changed checkout.
+  protectBatch(verificationOnly = false) {
     if (!this.db.isTransaction)
       throw Error("Batch must be recorded atomically");
-    if (this.checkVersion() < 11) this.db.exec("PRAGMA user_version=11");
+    const version = this.checkVersion();
+    if (verificationOnly && version < 12)
+      this.db.exec("PRAGMA user_version=12");
+    else if (version < 11) this.db.exec("PRAGMA user_version=11");
   }
   // Older writers cannot retire a pending decision or enforce a takeover.
   protectDirection() {
