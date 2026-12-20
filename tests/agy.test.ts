@@ -214,6 +214,46 @@ test("Agy configures a private ACP session, selects the model and accepts only i
   assert(!JSON.stringify(events).includes("sensitive"));
 });
 
+test("Agy gets the current multi-job contract on new and resumed ACP sessions without replaying stale scope", () => {
+  for (const resume of [false, true]) {
+    const tool = {
+      categories: ["code"],
+      jobId: crypto.randomUUID(),
+      file: join(root, "delegate"),
+      batch: {},
+      waitAttempt: crypto.randomUUID(),
+      planning: {
+        subject: crypto.randomUUID(),
+        limits: { global: 5, project: 4, account: 2 },
+        recentSerial: 3,
+        enclosing: true,
+      },
+    };
+    const c = client({
+      resume,
+      tool,
+      instructions:
+        "# Delegation rules\nGive the executor one bounded task with the goal, scope and evidence.",
+    });
+    c.result(init);
+    const frame = c.sent[1];
+    assert.equal(frame.method, resume ? "session/resume" : "session/new");
+    assert.equal(frame.params.sessionId, resume ? sessionId : undefined);
+    const system = frame.params._meta.antigravity.systemPrompt.append;
+    assert.match(system, /One proposal per turn can contain multiple jobs/);
+    assert.match(system, /delegate_batch.*serialReason/);
+    assert.match(system, /verificationOnly.*inspect_workspace/);
+    assert.doesNotMatch(
+      system,
+      /Give the executor one bounded task|Stage one task, then/,
+    );
+    const [bridge] = frame.params.mcpServers;
+    assert.equal(bridge.name, "aeolus");
+    assert.deepEqual(JSON.parse(bridge.args.at(-1)), tool);
+    assert(!c.sent.some((m) => m.method === "session/prompt"));
+  }
+});
+
 test("Agy requires exact resume identity and a successful effort change before sending", () => {
   const c = client({ resume: true, model: "gemini-4-hydrogen", effort: "low" });
   c.result(init);

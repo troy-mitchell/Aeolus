@@ -9,6 +9,9 @@ or open question, required behavior and verification in the owning suite.
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
+| An exclusive check serializes independent edits | Hold both writers, integrate each outcome, then restart during the first of two checks sharing a resource. Compare worker counts, claims and peak against process markers. | [Runtime](../../tests/batch-runtime.test.ts) and [browser](../../tests/browser.mjs) |
+| A nested target falls back to the enclosing directory | Discover a linked branch and run two workers there. Dirty a selected source before collection and verify neither the primary branch nor the parent directory receives edits. | [Runtime](../../tests/batch-runtime.test.ts) and [worktrees](../../tests/worktrees.test.ts) |
+| A long assignment requires reading every page | Check endpoint excerpts and search for a literal hit after supplementary characters. Open the exact range and reject later, cancelled and foreign reads. | [Continuity](../../tests/continuity.test.ts) |
 | A single job bypasses a batch limit | Hold the last slot in one project, delegate one task in another and restart. Check the reason, one launch after release and cancellation while queued. | [Worker admission](../../tests/batch-runtime.test.ts) and [browser](../../tests/browser.mjs) |
 | A sibling returns during another review or a quota wait | Preserve the cursor, pending decision and each return exactly once. Reopen the database and review in arrival order. | [Parallel jobs](../../tests/parallel.test.ts) |
 | A full disk or repeated allocation strands private resources | Simulate a low-space filesystem and a rejected journal write. Repeat checkout and release and check descriptors, private directories and branch registrations. | [Scratch](../../tests/scratch.test.ts) and [worktrees](../../tests/worktrees.test.ts) |
