@@ -55,7 +55,10 @@ export function evidence(
   tool: DelegationTool,
   position: number,
   offset: number,
+  limit = 2048,
 ) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2048)
+    throw Error("Invalid excerpt length");
   return scoped(tool, (db, subject, through) => {
     const row = db
       .prepare(
@@ -65,7 +68,7 @@ export function evidence(
     if (!row) throw Error("Evidence unavailable");
     const entry: Work = JSON.parse(String(row.body));
     const { origin, kind, outcome, operation, text } = entry;
-    const page = text.slice(offset, offset + 2048);
+    const page = text.slice(offset, offset + limit);
     return {
       position,
       origin,
@@ -100,6 +103,7 @@ type Query = {
   view?: (typeof workViews)[number];
   kind?: string;
   keyword?: string;
+  job?: string;
   before?: number;
   limit?: number;
 };
@@ -113,23 +117,43 @@ export function searchWork(tool: DelegationTool, query: Query) {
       .prepare(
         `WITH items AS (
  SELECT position,json_extract(body,'$.kind') AS kind,json_extract(body,'$.outcome') AS outcome,
- json_extract(body,'$.origin') AS origin,json_extract(body,'$.text') AS detail
- FROM work WHERE subject=? AND position<=? AND position<?)
- SELECT position,kind,outcome,origin,substr(detail,1,200) AS text,length(detail)>200 AS truncated
+ json_extract(body,'$.origin') AS origin,json_extract(body,'$.text') AS detail,
+ json_extract(body,'$.operation') AS operation
+ FROM work WHERE subject=? AND position<=? AND position<?),
+ matches AS (
+ SELECT *,instr(lower(detail),lower(?)) AS hit
  FROM items WHERE (${views[view]}) AND (outcome IS NULL OR outcome <> 'rejected')
- AND (? IS NULL OR kind=?) AND instr(lower(detail),lower(?))>0
- ORDER BY position DESC LIMIT ?`,
+ AND (? IS NULL OR kind=?) AND (? IS NULL OR (kind IN ('job','review') AND operation=?))),
+ windows AS (
+ SELECT *,max(0,min(length(detail)-200,hit-37)) AS skip FROM matches WHERE hit>0
+ ORDER BY position DESC LIMIT ?)
+ SELECT position,kind,outcome,origin,CASE WHEN kind IN ('job','review') THEN operation END AS job,
+ substr(detail,skip+1,200) AS text,length(detail)>200 AS truncated,
+ substr(detail,1,skip) AS prefix FROM windows ORDER BY position DESC`,
       )
       .all(
         subject,
         through,
         query.before ?? Number.MAX_SAFE_INTEGER,
-        query.kind ?? null,
-        query.kind ?? null,
         query.keyword ?? "",
+        query.kind ?? null,
+        query.kind ?? null,
+        query.job ?? null,
+        query.job ?? null,
         limit + 1,
       );
-    const records = rows.slice(0, limit);
+    // SQLite offsets count code points. Convert to read_work's UTF-16
+    // units without returning the text preceding a matched window.
+    const records = rows.slice(0, limit).map((row) => ({
+      position: Number(row.position),
+      kind: row.kind,
+      origin: row.origin,
+      outcome: row.outcome,
+      text: row.text,
+      truncated: row.truncated,
+      job: row.job ?? undefined,
+      offset: String(row.prefix).length,
+    }));
     return {
       records,
       nextBefore: rows.length > limit ? records.at(-1)?.position : undefined,

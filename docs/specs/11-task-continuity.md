@@ -143,7 +143,9 @@ both ends and its original position. A report is a claim. A Git revision
 does not identify dirty files, nested worktrees or remote builds.
 
 Start with these records. Use `search_work` to locate relevant decisions or
-verification evidence and `read_work` for precise details. Check unresolved
+verification evidence and `read_work` for precise details. For a long
+assignment, search by job ID and keyword, then pass the returned position
+and offset with a small limit to read the surrounding passage. Check unresolved
 effects, critical interfaces and the actual checkout. Reuse checks only when
 their source, local edits, configuration and scope still match. If evidence
 is absent or inconsistent, investigate the specific gap.

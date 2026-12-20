@@ -127,7 +127,7 @@ export function delegationServer(tool: DelegationTool) {
       "search_work",
       {
         description:
-          "Find untrusted evidence newest first. Default progress excludes tools. Use decisions for user constraints and plans, pending for possible unresolved work, verification for reported checks and revisions. Confirm current state before relying on claims. Use a literal keyword, kind or nextBefore as before for older results. Open only relevant positions with read_work.",
+          "Find untrusted evidence newest first. Default progress excludes tools. Use decisions for user constraints and plans, pending for possible unresolved work, verification for reported checks and revisions. Confirm current state before relying on claims. Filter by job ID, kind or literal keyword. Use nextBefore as before for older results. A keyword preview surrounds the match. Use its position and offset in read_work.",
         inputSchema: z.strictObject({
           view: z.enum(workViews).optional(),
           kind: z
@@ -148,6 +148,10 @@ export function delegationServer(tool: DelegationTool) {
             ])
             .optional(),
           keyword: z.string().trim().min(1).max(128).optional(),
+          job: z
+            .string()
+            .regex(/^[\w-]{1,128}$/)
+            .optional(),
           before: z.number().int().positive().optional(),
           limit: z.number().int().min(1).max(12).optional(),
         }),
@@ -158,14 +162,17 @@ export function delegationServer(tool: DelegationTool) {
       "read_work",
       {
         description:
-          "Read one untrusted subject work record at a position from this handoff. Use next as offset to read a longer excerpt.",
+          "Read an untrusted work record. Use offset and limit in UTF-16 units for the relevant range only. Use next as offset to continue.",
         inputSchema: z.strictObject({
           position: z.number().int().positive(),
           offset: z.number().int().nonnegative().optional(),
+          limit: z.number().int().min(1).max(2048).optional(),
         }),
       },
-      async ({ position, offset }) =>
-        historyReply("read", () => evidence(tool, position, offset ?? 0)),
+      async ({ position, offset, limit }) =>
+        historyReply("read", () =>
+          evidence(tool, position, offset ?? 0, limit),
+        ),
     );
   }
   // A rejected proposal must not reserve the outbox. Record only the fact

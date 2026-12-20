@@ -177,6 +177,29 @@ function checkpoint(optional: Work[], selected: Work[], room: number) {
   }
 }
 
+// Preserve the review criteria above. Give the architect enough context
+// to select specific ranges without replaying an entire assignment.
+function reviewIndex(jobs: Work[]) {
+  const windows = jobs.slice(-3).map(({ position, outcome, text }) => {
+    const points = Array.from(text);
+    if (points.length <= 240) return { position, outcome, text };
+    const tail = points.slice(-144).join("");
+    return {
+      position,
+      outcome,
+      units: text.length,
+      start: points.slice(0, 96).join(""),
+      tailOffset: text.length - tail.length,
+      tail,
+    };
+  });
+  return (
+    "Untrusted job excerpts. Locate missing criteria and evidence by job and keyword with search_work. Read the relevant ranges before deciding.\n" +
+    JSON.stringify(windows) +
+    "\n"
+  );
+}
+
 // Point to original records. A completed child only proves delivery of a
 // report, and a review start is never proof of acceptance.
 function transferIndex(records: Work[], from: string) {
@@ -378,6 +401,14 @@ export function prepare(
       packet.references.join(", ") +
       ".\n";
     base = projected(build());
+    if (limit - base > 1100) {
+      const index = reviewIndex(jobs);
+      const cost = projected(index);
+      if (cost <= 800) {
+        prefix += index;
+        base += cost;
+      }
+    }
   }
   // Reserve structural overhead while choosing optional records. Validate
   // the actual serialized request once after all substitutions.
