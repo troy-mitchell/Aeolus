@@ -4953,6 +4953,53 @@ fn batch_view() -> App {
     a
 }
 #[test]
+fn worker_counts_and_resource_holders_stay_with_their_batch() {
+    let mut a = batch_view();
+    for (key, expected) in [
+        ("dependencies", "Waiting for prerequisites"),
+        ("resources", "Waiting for shared resource"),
+        ("capacity", "Waiting for worker slot"),
+        ("account", "Waiting for account slot"),
+        ("workspace", "Waiting for workspace"),
+        ("review", "Waiting for review"),
+    ] {
+        let mut job = json!({"status":"queued","member":{"blocked":key},"blockedBy":["other"]});
+        assert_eq!(crate::transcript::state(&job), expected);
+        job["status"] = json!("running");
+        assert_eq!(crate::transcript::state(&job), "Running");
+    }
+    a.data["runs"][0]["parallel"] =
+        json!({"running":2,"peak":3,"queued":1,"limits":{"global":5,"project":3,"account":2}});
+    a.data["runs"][1]["member"]["resources"] = json!(["device"]);
+    a.data["runs"][2]["member"]["blocked"] = json!("resources");
+    a.data["runs"][2]["member"]["verificationOnly"] = json!(true);
+    a.data["runs"][2]["resourceHolders"] =
+        json!([{"job":"first","name":"Lib","resource":"device"}]);
+    for width in [54, 120] {
+        let frame = screen(&a, width);
+        assert!(
+            frame.contains("Workers2/3") && frame.contains("Peak3") && frame.contains("Queued1"),
+            "{frame}"
+        );
+        assert!(
+            frame.contains("Verificationonly") && frame.contains("Blockedby·device·Libfirst"),
+            "{frame}"
+        );
+    }
+    press(&mut a, Enter);
+    let frame = screen(&a, 120);
+    assert!(
+        frame.contains("Limits(global/project/account)5/3/2"),
+        "{frame}"
+    );
+    press(&mut a, Esc);
+    ctrl(&mut a, 'k');
+    let frame = screen(&a, 120);
+    assert_eq!(frame.matches("Workers2/3").count(), 1, "{frame}");
+    assert!(frame.contains("Exclusiveresources·device"), "{frame}");
+}
+
+#[test]
 fn batch_job_selection_stays_bound_in_previews_pins_and_retries() {
     use crate::shell::SendMode::*;
     use crate::transcript::Message;
