@@ -164,6 +164,50 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
   writeFileSync(tool.file, JSON.stringify({ batch: { jobs: [second] } }));
   assert.throws(() => staged(tool));
 });
+test("shared context lowers once and cannot hide missing task scope or bypass size bounds", async (t) => {
+  const tool = { ...fixture(t).tool, batch: {} };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer(tool);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const stage = (shared: unknown, jobs: unknown[]) =>
+    client.callTool({ name: "delegate_batch", arguments: { shared, jobs } });
+  const jobs = ["parse", "render"].map((name) => ({
+    name,
+    category: "code",
+    task: "Update " + name,
+  }));
+  const shared = "Preserve the public API and check the stable fixture.";
+  for (const bad of [" ", "x".repeat(2049), { cwd: "other" }])
+    assert((await stage(bad, jobs)).isError);
+  for (const task of ["label", "Review " + "x".repeat(31988)])
+    assert((await stage(shared, [{ ...jobs[0], task }])).isError);
+  assert(
+    (
+      await stage(
+        shared,
+        ["a", "b", "c"].map((name) => ({
+          name,
+          category: "code",
+          task: "Check " + name + " " + "x".repeat(21315),
+        })),
+      )
+    ).isError,
+  );
+  assert(!(await stage(shared, jobs)).isError);
+  const receipt = staged(tool).batch!;
+  assert(!("shared" in receipt));
+  assert.deepEqual(
+    receipt.jobs.map((j) => j.task),
+    jobs.map((j) => j.task + "\n\nShared constraints and evidence:\n" + shared),
+  );
+  assert.deepEqual(staged(tool).batch, receipt);
+});
 test("a takeover review cannot stage a fresh job or a serial bypass", async (t) => {
   const { tool: legacy } = fixture(t);
   const tool = { ...legacy, batch: { review: "job1", decisionOnly: true } };

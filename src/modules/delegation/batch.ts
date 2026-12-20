@@ -11,7 +11,6 @@ import { finish } from "../sessions/index.ts";
 import { advanceGroup, closeReview, groupReport } from "../recovery/group.ts";
 import { proposal } from "./proposal.ts";
 import { evidenceFor, unchanged } from "./progress.ts";
-import { taskDescription } from "./bridge.ts";
 
 class ReviewMismatch extends Error {}
 
@@ -90,7 +89,6 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     const jobId = ids.get(job.name)!;
     if (
       parent.history?.includes(key) ||
-      !taskDescription(job.task) ||
       db.db.prepare("SELECT 1 FROM runs WHERE id=?").get(jobId)
     )
       throw Error("Repeated or incomplete assignment");

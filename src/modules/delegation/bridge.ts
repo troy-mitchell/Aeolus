@@ -1,5 +1,5 @@
 import { serialReasons } from "../../contracts/parallel.ts";
-import { proposal } from "./proposal.ts";
+import { proposal, taskDescription } from "./proposal.ts";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import type { DelegationTool, Outcome } from "../../contracts/architect.ts";
@@ -13,20 +13,6 @@ export function stdio(tool: DelegationTool) {
       JSON.stringify(tool),
     ],
   };
-}
-
-// A bare label cannot describe both an action and its target. Segment
-// words without requiring whitespace or a particular project language.
-const words = new Intl.Segmenter("en", { granularity: "word" });
-export function taskDescription(text: string) {
-  let first: string | undefined;
-  for (const part of words.segment(text)) {
-    if (!part.isWordLike || !/\p{L}/u.test(part.segment)) continue;
-    const word = part.segment.toLowerCase();
-    if (first && first !== word) return true;
-    first = word;
-  }
-  return false;
 }
 
 export function resumeAllowed(tool: DelegationTool, category: string) {
@@ -46,8 +32,6 @@ export function staged(tool: DelegationTool): NonNullable<Outcome["delegate"]> {
       tool.batch.review,
       tool.batch.decisionOnly,
     );
-    if (!batch.jobs.every((j) => taskDescription(j.task)))
-      throw Error("Invalid task description");
     return { category: "", task: "", batch, jobId: tool.jobId };
   }
   if (tool.batch?.review) throw Error("A batch review needs a decision");

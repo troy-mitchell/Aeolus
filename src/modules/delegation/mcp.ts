@@ -3,9 +3,9 @@ import { waitReasons, waitDuration } from "../../contracts/wait.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { resumeAllowed, taskDescription } from "./bridge.ts";
+import { resumeAllowed } from "./bridge.ts";
 import { z } from "zod";
-import { proposal, schema } from "./proposal.ts";
+import { proposal, schema, taskDescription } from "./proposal.ts";
 import { sampleHistory } from "../sessions/metrics.ts";
 import {
   planningTarget,
@@ -268,12 +268,10 @@ export function delegationServer(tool: DelegationTool) {
       async (value) => {
         try {
           const batch = proposal(value, tool.categories, review, decisionOnly);
-          if (!batch.jobs.every((j) => taskDescription(j.task)))
-            return decline("Specify the action and target of each job.");
           return reserve({ batch });
         } catch {
           return decline(
-            "Check the current review, category, duration and graph. Use unique names, distinct tasks and acyclic dependencies.",
+            "Check the current review, category, duration and graph. Use unique names, a distinct action and target per task, compact shared context and acyclic dependencies.",
           );
         }
       },

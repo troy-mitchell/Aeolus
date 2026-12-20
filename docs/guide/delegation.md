@@ -190,7 +190,14 @@ relative path as `repository` in the batch. Aeolus never switches the
 source checkout or discards edits to make isolation possible.
 
 The architect may use `delegate_batch` to propose up to 12 jobs at once.
-Each has a short name, category and self-contained task. Use `after` for
+Each has a short name, category and a distinct task. Put common
+constraints or evidence in the optional `shared` field once (up to 2,048
+UTF-16 code units). Aeolus appends it to each worker's assignment before
+staging. Each expanded task must fit 32,000 units and the entire batch
+64,000. Prefer a symbol, a stable revision and focused checks over
+copying files or entire reports into the proposal.
+
+Use `after` for
 prerequisites in the same proposal. For example, two independent consumer
 changes can both depend on a reviewed interface. List the same logical
 resource name under `resources` for every job needing exclusive access to
