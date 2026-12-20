@@ -164,6 +164,24 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
   writeFileSync(tool.file, JSON.stringify({ batch: { jobs: [second] } }));
   assert.throws(() => staged(tool));
 });
+test("a staged batch keeps the previous aggregate whitespace limit and exact task text", (t) => {
+  const tool = { ...fixture(t).tool, batch: {} };
+  const receipt = (padding: string) => {
+    const jobs = ["parser", "renderer", "lexer"].map((name) => ({
+      name,
+      category: "code",
+      task: "Check " + name + padding + " boundaries",
+    }));
+    writeFileSync(tool.file, JSON.stringify({ batch: { jobs } }));
+    return jobs;
+  };
+  const jobs = receipt(" ".repeat(21333));
+  assert(jobs.reduce((n, job) => n + job.task.length, 0) > 64000);
+  assert.deepEqual(staged(tool).batch?.jobs, jobs);
+  receipt("x".repeat(21333));
+  assert.throws(() => staged(tool), /distinct bounded outcomes/);
+});
+
 test("shared context lowers once and cannot hide missing task scope or bypass size bounds", async (t) => {
   const tool = { ...fixture(t).tool, batch: {} };
   const [a, b] = InMemoryTransport.createLinkedPair();

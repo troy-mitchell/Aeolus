@@ -185,25 +185,25 @@ halts the run or forces unrelated work into a batch.
 For a project containing several checkouts, `inspect_workspace` can
 identify clean development branches and distinguish dirty, detached
 and protected checkouts. The list is partial. Filter a large list with
-`keyword` or check a known relative
-path directly if needed. Choose an authorized target and pass its
-relative path as `repository` in the batch. If it can no longer provide
-an isolated checkout, Aeolus returns the proposal for review and keeps
-the enclosing project untouched. Aeolus never switches the
-source checkout or discards edits to make isolation possible.
+`keyword` or check a known relative path directly if needed. Choose an
+authorized target and pass its relative path as `repository` in the
+batch. If it can no longer provide an isolated checkout, Aeolus returns
+the proposal for review and keeps the enclosing project untouched.
+Aeolus never switches the source checkout or discards edits to make
+isolation possible.
 
 The architect may use `delegate_batch` to propose up to 12 jobs at once.
 Each has a short name, category and a distinct task. Put common
 constraints or evidence in the optional `shared` field once (up to 2,048
 UTF-16 code units). Aeolus appends it to each worker's assignment before
-staging. Each expanded task must fit 32,000 units and the entire batch
-64,000. Prefer a symbol, a stable revision and focused checks over
-copying files or entire reports into the proposal.
+staging. Each expanded task must fit 32,000 units. The batch limit of
+64,000 counts each whitespace run within a task once. Prefer a symbol,
+a stable revision and focused checks over copying files or entire reports
+into the proposal.
 
-Use `after` for
-prerequisites in the same proposal. For example, two independent consumer
-changes can both depend on a reviewed interface. List the same logical
-resource name under `resources` for every job needing exclusive access to
+Use `after` for prerequisites in the same proposal. For example, two
+independent consumer changes can both depend on a reviewed interface.
+List the same name under `resources` for every job needing exclusive access to
 a physical device or shared build directory. These names are coordination
 claims. They cannot detect unreported access by arbitrary shell commands.
 

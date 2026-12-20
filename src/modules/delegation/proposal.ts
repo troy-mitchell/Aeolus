@@ -107,13 +107,10 @@ export function proposal(
   // revalidates the same self-contained, backwards-readable assignments.
   const { shared, ...batch } = parsed.data;
   if (shared && !batch.jobs.length) throw Error("No job for shared context");
-  let total = 0;
   for (const job of batch.jobs) {
     if (!taskDescription(job.task)) throw Error("Specify an action and target");
     if (shared) job.task += "\n\nShared constraints and evidence:\n" + shared;
-    total += job.task.length;
-    if (job.task.length > 32000 || total > 64000)
-      throw Error("Assignment too long");
+    if (job.task.length > 32000) throw Error("Assignment too long");
   }
   if (decisionOnly && (!review || batch.jobs.length))
     throw Error("Only a decision is allowed during takeover");
@@ -125,8 +122,14 @@ export function proposal(
   )
     throw Error("Submit just the revision without overriding its repository");
   const jobs = new Map(batch.jobs.map((j) => [j.name, j]));
+  // Existing receipts count whitespace runs once across the batch while
+  // retaining the exact text and the raw per-task limit.
   const goals = batch.jobs.map((j) => j.task.replace(/\s+/g, " "));
-  if (jobs.size !== batch.jobs.length || !unique(goals))
+  if (
+    jobs.size !== batch.jobs.length ||
+    !unique(goals) ||
+    goals.join("").length > 64000
+  )
     throw Error("Use unique job names and distinct bounded outcomes");
   const done = new Set<string>();
   const visit = (key: string, seen = new Set<string>()) => {
