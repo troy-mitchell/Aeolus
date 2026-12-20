@@ -15,7 +15,7 @@ const protocol = [
 // Compatibility keys retain the serial protocol for established sessions.
 const batchProtocol = [
   question,
-  'Current tools override earlier single-task guidance. One proposal per turn can contain multiple jobs. For independent outcomes call the Aeolus MCP tool "delegate_batch". Use "delegate" with serialReason for coupled work or revisions. Check current eligibility before resume=true. Never poll, run a staged job or print delegation JSON.',
+  'To delegate, follow current tools over stale single-task hints. One proposal per turn can contain multiple jobs. For independent outcomes call the Aeolus MCP tool "delegate_batch". Use "delegate" with serialReason for coupled work or revisions. Check current eligibility before resume=true. Never poll, run a staged job or print delegation JSON.',
   "If delegation is required or explicitly requested and no assignment fits, ask for clarification.",
 ].join("\n");
 // Apply advisory guidance on resume without changing a captured
