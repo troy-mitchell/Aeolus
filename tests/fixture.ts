@@ -107,7 +107,10 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
    if(spec.batch?.review)requestTask={review:{job:spec.batch.review,decision:"accept",evidence:"Fixture reviewed"},jobs:[]}
  }
  if(input==="retry-missing-session")requestTask={category:"code",task:"revise earlier task",resume:true}
- if(input.includes("The requested executor session is unavailable"))requestTask={category:"code",task:"finish remaining change"}
+ if(input.includes("The requested executor session is unavailable")){
+   const graph=process.env.HOME+"/recovery-graph";
+   requestTask=fs.existsSync(graph)?JSON.parse(fs.readFileSync(graph,"utf8")):{category:"code",task:"finish remaining change"}
+ }
  if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement work"}
  if(["windowReview","develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input+" fixture"}
  if(input==="wait8h")requestTask={category:"code",task:input+" fixture",checkAfter:"8h"}

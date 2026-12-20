@@ -343,7 +343,11 @@ export function delegationServer(tool: DelegationTool) {
       async (task) => {
         if (task.resume && !resumeAllowed(tool, task.category))
           return decline(
-            "This category has no eligible session in the current parent run. Inspect existing work, then omit resume and submit a self-contained fresh assignment of remaining work now. No new permission is needed solely for a fresh session.",
+            "This category has no eligible session in the current parent run. Inspect prior effects and reassess authorized work. Omit resume. " +
+              (tool.batch
+                ? "Use delegate_batch for independent outcomes or delegate for a single outcome. "
+                : "") +
+              "Submit only unfinished work. No new permission is needed solely for a fresh session.",
             tool.resumeCategory === null,
           );
         if (!taskDescription(task.task))

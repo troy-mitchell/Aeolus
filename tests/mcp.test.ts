@@ -40,6 +40,7 @@ test("current serial proposals require a bounded reason without blocking legitim
   const tool = {
     ...fixture(t).tool,
     batch: {},
+    resumeCategory: null,
     planning: {
       limits: { global: 5, project: 3, account: 2 },
       recentSerial: 3,
@@ -64,6 +65,9 @@ test("current serial proposals require a bounded reason without blocking legitim
       name: "delegate",
       arguments: { ...args, ...more },
     });
+  const stale = await call({ resume: true });
+  assert(stale.isError);
+  assert.match(JSON.stringify(stale.content), /Omit resume.*delegate_batch/);
   for (const bad of [
     {},
     { serialReason: "private reason" },
@@ -369,6 +373,7 @@ for (const resumeCategory of [null, "code"]) {
       const rejected = await request("tests", true);
       assert(rejected.isError);
       assert.match(JSON.stringify(rejected.content), /No task staged/);
+      assert.doesNotMatch(JSON.stringify(rejected.content), /delegate_batch/);
       assert.equal(statSync(tool.file + ".declined").size, 0);
       assert(!(await request("code", !!resumeCategory)).isError);
       assert.equal(staged(current).resume, !!resumeCategory);

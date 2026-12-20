@@ -111,6 +111,11 @@ parent, stopping at a batch member.
    the diff and the faults that the assertions would catch. The architect
    can finish, ask a question or request a focused revision.
 
+When a resume is declined without a launch, the architect checks prior
+effects and replans the remaining authorized work. A single recovery
+turn can stage a fresh serial assignment or a batch of independent jobs.
+It never authorizes replay of an uncertain operation.
+
 After a confirmed failure the parent receives one [interruption review](15-execution-supervision.md#recovery)
 including partial work and unknown effects. The third consecutive
 failure or a missing assignment pauses for input. Duplicate detection compares category and task after

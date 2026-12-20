@@ -134,6 +134,50 @@ function repository(cwd: string) {
   return git;
 }
 
+test("a declined resume can recover once into independent jobs without replay", async (t) => {
+  const f = await project(t);
+  const git = repository(f.cwd);
+  const names = ["alpha", "beta"];
+  const jobs = names.map((name) => ({
+    name,
+    category: "code",
+    task: "Implement fixture-approved " + name,
+  }));
+  writeFileSync(f.dir + "/recovery-graph", JSON.stringify({ jobs }));
+  await f.follow("retry-missing-session");
+  const running = await f.until(
+    () => existsSync(f.dir + "/marks") && f.marks().length === 2,
+  );
+  assert.equal(running.runs.length, 3);
+  assert.equal(running.runs[0].parallel.running, 2);
+  assert.equal(new Set(f.marks().map((m) => m.pid)).size, 2);
+  assert.equal(new Set(f.marks().map((m) => m.cwd)).size, 2);
+  assert(f.marks().every((m) => m.state === "start"));
+  const recovery = calls(f.cwd)[1].input;
+  assert.match(recovery, /delegate_batch for independent outcomes/);
+  assert.match(recovery, /Omit resume.*Do not repeat/);
+  assert.doesNotMatch(recovery, /stage one self-contained/);
+  for (const name of names) writeFileSync(f.dir + "/" + name + ".go", "");
+  const done = await f.until(
+    (s) =>
+      s.runs[0].status === "completed" &&
+      s.runs.slice(1).every((r: any) => r.isolation?.state === "released"),
+  );
+  assert.equal(done.runs.length, 3);
+  const turns = calls(f.cwd);
+  assert.equal(
+    turns.filter((c) =>
+      c.input.includes("The requested executor session is unavailable"),
+    ).length,
+    1,
+  );
+  assert.equal(f.marks().length, 4);
+  assert.equal(new Set(turns.map((c) => c.session_id)).size, 1);
+  assert.equal(git("branch", "--list", "aeolus/*"), "");
+  assert.equal(git("status", "--porcelain"), "");
+  for (const name of names) assert(existsSync(f.cwd + "/" + name));
+});
+
 test("a serial handoff in another project respects an occupied batch slot through restart", async (t) => {
   const f = await project(t, "concurrency: { global: 1 }\n");
   repository(f.cwd);
