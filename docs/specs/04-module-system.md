@@ -290,7 +290,7 @@ private ACP stream and Codex receives process-local `mcp_servers.aeolus` overrid
 unchanged. A final text response containing a delegation object is invalid.
 
 The `delegate` tool accepts an assigned `category`, a `task` of at most
-32,000 characters describing an action and target, an optional boolean `resume` and an optional
+32,000 characters describing an action and target, a bounded [serial reason](../guide/delegation.md#delegate-independent-work), an optional boolean `resume` and an optional
 `checkAfter` duration from `1m` to `7d` for a known long wait. See
 [execution supervision](15-execution-supervision.md#proposals). The task
 description asks for [acceptance checks](06-execution-policy.md#assignment-responsibilities),

@@ -7,9 +7,11 @@ import type { Quota } from "./quota.ts";
 import type { Config } from "../core/config.ts";
 import type { Run } from "../core/db.ts";
 import type { Launch } from "./executor.ts";
+import type { Limits, SerialReason } from "./parallel.ts";
 
 export const summaryLimit = 320;
 export type DelegationTool = {
+  planning?: { limits: Limits; recentSerial: number };
   batch?: { review?: string; decisionOnly?: boolean };
   waitAttempt?: string;
   evidence?: { subject: string; attempt: string };
@@ -63,6 +65,7 @@ export type Outcome = {
   delegate?: {
     // An empty serial category and task make a batch invalid to old daemons.
     batch?: import("./parallel.ts").Batch;
+    serialReason?: SerialReason;
     category: string;
     task: string;
     resume?: boolean;

@@ -65,6 +65,14 @@ include each job, its visible outcome and its dependency status.
 
 ## Serial handoff
 
+A new planning tool reports the lower captured and current slot limits.
+The serial decision is a validated enum on the child. Existing worker
+receipts may omit it. Older readers can ignore the optional diagnostic
+and JSON-preserving writers can update unrelated fields. It grants no
+permission and changes no retry or schema boundary. The dispatcher
+reconstructs its reminder from the last three child records of this
+parent, stopping at a batch member.
+
 1. The architect calls [`delegate`](04-module-system.md#delegation-tool).
    The current tool advertises at most one eligible resume category.
    The server rejects an ineligible resume before staging. The worker

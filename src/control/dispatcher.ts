@@ -14,7 +14,7 @@ import {
   groupReport,
   settled,
 } from "../modules/recovery/group.ts";
-import { blocked, obstruction, accountReady, jobAction } from "./parallel.ts";
+import { blocked, obstruction, accountReady, jobAction, planning } from "./parallel.ts";
 import { Worktrees } from "./worktrees.ts";
 import { execution, launchable } from "../modules/worktrees/index.ts";
 import { Scratch } from "./scratch.ts";
@@ -933,6 +933,10 @@ export class Dispatcher {
       tool: !r.parent
         ? {
             waitAttempt: a.id,
+            planning:
+              instructions && !r.discussion && r.reviewPlan !== "take_over"
+                ? planning(this.db, r, this.limits)
+                : undefined,
             batch:
               instructions &&
               !r.discussion &&

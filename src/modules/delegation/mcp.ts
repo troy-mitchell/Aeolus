@@ -10,6 +10,22 @@ import { sampleHistory } from "../sessions/metrics.ts";
 import { evidence, searchWork, workViews } from "../sessions/reader.ts";
 import type { DelegationTool } from "../../contracts/architect.ts";
 import { duration, minute } from "../../contracts/supervision.ts";
+import { serialReasons, reassessAfter } from "../../contracts/parallel.ts";
+
+function decision(tool: DelegationTool) {
+  if (!tool.planning) return "";
+  const { limits, recentSerial } = tool.planning;
+  return (
+    " Current limits (global/project/account): " +
+    [limits.global, limits.project, limits.account].join("/") +
+    ". Identify independent changes before choosing serial work. Use delegate_batch for ready siblings." +
+    (recentSerial >= reassessAfter
+      ? " Reassess parallel work after " +
+        reassessAfter +
+        " consecutive serial assignments. Separate shared verification from independent edits. Continue serially when necessary."
+      : "")
+  );
+}
 
 export function delegationServer(tool: DelegationTool) {
   const server = new McpServer({ name: "aeolus", version: "1.0.0" });
@@ -201,7 +217,8 @@ export function delegationServer(tool: DelegationTool) {
               (decisionOnly
                 ? " with evidence and jobs: []. Only accept or reject the current job. A takeover cannot assign work."
                 : " with evidence. Check actual outputs and tests before accepting, including the last leaf. Use jobs: [] for a decision alone or revise with exactly one focused replacement.")
-            : " Omit review."),
+            : " Omit review.") +
+          (decisionOnly ? "" : decision(tool)),
         inputSchema: schema(tool.categories),
       },
       async (value) => {
@@ -223,9 +240,18 @@ export function delegationServer(tool: DelegationTool) {
       "delegate",
       {
         description:
-          "Stage one bounded task after checking the design, applicable project instructions and owning subsystem. Decide the architecture and invariants, split independent outcomes at review points and select by current technical risk. Define acceptance criteria and risk-based verification scope yourself. A staged proposal awaits daemon validation. End this turn after staging. Never announce execution from a tool reply. Never poll.",
+          "Stage one bounded task after checking the design, applicable project instructions and owning subsystem. Decide the architecture and invariants, split independent outcomes at review points and select by current technical risk. Define acceptance criteria and risk-based verification scope yourself. A staged proposal awaits daemon validation. End this turn after staging. Never announce execution from a tool reply. Never poll." +
+          decision(tool),
         inputSchema: z.strictObject({
           category: z.enum(tool.categories),
+          ...(tool.planning && {
+            serialReason: z
+              .enum(serialReasons)
+              .optional()
+              .describe(
+                "Required for fresh serial work. Give the constraint preventing a second independent outcome. Use revision when continuing a correction.",
+              ),
+          }),
           task: z
             .string()
             .trim()
@@ -270,6 +296,15 @@ export function delegationServer(tool: DelegationTool) {
           return decline(
             "Describe the action and target, acceptance checks and stop point. If requirements conflict, ask the user instead.",
           );
+        if (tool.planning) {
+          const serialReason =
+            task.serialReason ?? (task.resume ? "revision" : undefined);
+          if (!serialReason)
+            return decline(
+              "Choose delegate_batch for independent outcomes or provide serialReason for this serial task.",
+            );
+          return reserve({ ...task, serialReason });
+        }
         return reserve(task);
       },
     );

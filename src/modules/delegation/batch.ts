@@ -24,6 +24,7 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     receipt.task !== "" ||
     receipt.category !== "" ||
     receipt.resume !== undefined ||
+    receipt.serialReason !== undefined ||
     receipt.checkAfter !== undefined ||
     !receipt.jobId ||
     !/^[\w-]{1,128}$/.test(receipt.jobId) ||

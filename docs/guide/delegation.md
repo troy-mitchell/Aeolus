@@ -172,6 +172,16 @@ Narrow fault injection to the risk in question and restore changes first.
 
 ## Delegate independent work
 
+At each assignment the architect identifies independent outcomes, shared
+writes and prerequisites. The current tools supersede single-task wording
+from earlier turns. One proposal may contain multiple jobs. A serial
+`delegate` call records `serialReason` as `single_outcome`, `dependency`,
+`shared_state`, `isolation_unavailable`, `user_requested` or `revision`.
+A resumed correction defaults to `revision`. These are the architect's
+stated constraints. After three consecutive serial assignments on a run,
+the tools ask the architect to reassess parallel work. The reminder never
+halts the run or forces unrelated work into a batch.
+
 The architect may use `delegate_batch` to propose up to 12 jobs at once.
 Each has a short name, category and self-contained task. Use `after` for
 prerequisites in the same proposal. For example, two independent consumer

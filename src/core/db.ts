@@ -167,6 +167,8 @@ export type Run = {
   child?: string;
   group?: import("../contracts/parallel.ts").Group;
   member?: import("../contracts/parallel.ts").Member;
+  // A diagnostic only. Earlier receipts omit the decision.
+  serialReason?: import("../contracts/parallel.ts").SerialReason;
   source?: import("../contracts/checkout.ts").Source;
   checkout?: import("../contracts/checkout.ts").Checkout;
   revisionProof?: string;

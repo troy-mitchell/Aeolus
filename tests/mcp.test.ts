@@ -36,6 +36,55 @@ function fixture(t: TestContext) {
   };
   return { base, tool, spec };
 }
+test("current serial proposals require a bounded reason without blocking legitimate continued work", async (t) => {
+  const tool = {
+    ...fixture(t).tool,
+    batch: {},
+    planning: {
+      limits: { global: 5, project: 3, account: 2 },
+      recentSerial: 3,
+    },
+  };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer(tool);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  for (const entry of (await client.listTools()).tools) {
+    assert.match(entry.description!, /5\/3\/2/);
+    assert.match(entry.description!, /Reassess parallel work after 3/);
+  }
+  const args = { category: "code", task: "Change locking protocol" };
+  const call = (more: Record<string, unknown>) =>
+    client.callTool({
+      name: "delegate",
+      arguments: { ...args, ...more },
+    });
+  for (const bad of [
+    {},
+    { serialReason: "private reason" },
+    { serialReason: [] },
+  ])
+    assert((await call(bad)).isError);
+  assert(!(await call({ serialReason: "shared_state" })).isError);
+  assert.equal(staged(tool).serialReason, "shared_state");
+  writeFileSync(tool.file, JSON.stringify(args));
+  assert.throws(() => staged(tool), /Missing serial decision/);
+  assert.equal(
+    staged({ ...tool, planning: undefined }).serialReason,
+    undefined,
+  );
+  writeFileSync(
+    tool.file,
+    JSON.stringify({ ...args, serialReason: "arbitrary" }),
+  );
+  assert.throws(() => staged(tool));
+});
+
 test("batch staging shares a single outbox and rejects invalid graphs and overrides", async (t) => {
   const { tool: legacy } = fixture(t);
   const tool = { ...legacy, batch: {} };

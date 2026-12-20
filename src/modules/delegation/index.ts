@@ -1,3 +1,4 @@
+import { assignmentPolicy } from "../../contracts/parallel.ts";
 import { acceptBatch, reviewBatch } from "./batch.ts";
 import { repeated } from "./progress.ts";
 import { executors } from "../executors/index.ts";
@@ -126,7 +127,7 @@ function refreshUnstarted(
       !next ||
       typeof next === "string" ||
       next.revision !== revision ||
-      current.instructions !== policy.instructions ||
+      current.instructions !== assignmentPolicy(policy.instructions) ||
       JSON.stringify({ ...target, revision }) !== JSON.stringify(next)
     )
       return false;
@@ -315,6 +316,7 @@ export const collaboration = {
       subject: parent.subject,
       parent: parent.id,
       category: task.category,
+      serialReason: task.serialReason,
       executor,
       executorRoute: route,
       executorTarget: route && previous?.executorTarget,

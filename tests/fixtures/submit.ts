@@ -8,6 +8,9 @@ export async function submit(
   const client = new Client({ name: "fixture", version: "1" });
   try {
     await client.connect(new StdioClientTransport(server));
+    const options = JSON.parse(server.args.at(-1)!);
+    if (options.planning && !input.jobs && !input.resume)
+      input = { serialReason: "single_outcome", ...input };
     return await client.callTool({
       name: Array.isArray(input.jobs) ? "delegate_batch" : "delegate",
       arguments: input,

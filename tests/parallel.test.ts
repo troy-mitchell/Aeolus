@@ -13,7 +13,7 @@ const { fingerprint } = await import("../src/modules/recovery/workspace.ts");
 const { launchable } = await import("../src/modules/worktrees/index.ts");
 const { collect, interruption } =
   await import("../src/modules/recovery/index.ts");
-const { obstruction, accountReady } =
+const { obstruction, accountReady, planning } =
   await import("../src/control/parallel.ts");
 const { testDispatcher } = await import("./runtime.ts");
 const cfg = {
@@ -154,6 +154,57 @@ test("version and assignment graph commit or roll back together", () => {
   f.cancel(f.run);
   assert.equal(f.parent().status, "cancelled");
   for (const j of jobs) assert.equal(db.run(j.id).status, "cancelled");
+});
+
+test("serial decisions survive restart and only advise the same parent", () => {
+  const f = setup();
+  const loaded = { global: 3, project: 4, account: 2 };
+  const p = f.start();
+  p.policy!.concurrency = { global: 6, project: 2, account: 5 };
+  db.put("runs", p);
+  const before = version();
+  const inspect = () => planning(db, f.parent(), loaded);
+  assert.deepEqual(inspect(), {
+    limits: { global: 3, project: 2, account: 2 },
+    recentSerial: 0,
+  });
+  for (let i = 0; i < 5; i++) {
+    const parent = f.parent();
+    parent.status = "running";
+    db.tx(() =>
+      collaboration.delegate(
+        db,
+        parent,
+        {
+          category: "code",
+          task: "Revise component " + i,
+          ...(i > 0 && { serialReason: "dependency" as const }),
+        },
+        cfg,
+      ),
+    );
+    const child = db.run(f.parent().child!);
+    assert.equal(child.serialReason, i ? "dependency" : undefined);
+    assert.equal(child.status, "queued");
+    db.put("runs", { ...child, status: "completed" });
+    assert.equal(inspect().recentSerial, Math.min(3, i + 1));
+  }
+  const latest = f.parent().child!;
+  restart();
+  assert.equal(version(), before);
+  assert.equal(inspect().recentSerial, 3);
+  assert.equal(planning(db, setup().start()).recentSerial, 0);
+  // A reader predating this optional field can round-trip an unrelated edit.
+  db.put("runs", { ...db.run(latest), result: "updated" });
+  restart();
+  assert.equal(db.run(latest).serialReason, "dependency");
+  assert.equal(
+    db.snapshot().runs.find((r) => r.id === latest)?.serialReason,
+    "dependency",
+  );
+  assert.equal(version(), before);
+  f.issue([task("split-a"), task("split-b")]);
+  assert.equal(inspect().recentSerial, 0);
 });
 
 test("out of order returns survive review, questions, quota handoff, duplicates and restart", () => {

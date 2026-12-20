@@ -1,3 +1,4 @@
+import { serialReasons } from "../../contracts/parallel.ts";
 import { proposal } from "./proposal.ts";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
@@ -51,6 +52,8 @@ export function staged(tool: DelegationTool): NonNullable<Outcome["delegate"]> {
   }
   if (tool.batch?.review) throw Error("A batch review needs a decision");
   validateDelegation(value);
+  if (tool.planning && !value.serialReason)
+    throw Error("Missing serial decision");
   const { category, task, resume, checkAfter } = value;
   if (
     !tool.categories.includes(category) ||
@@ -58,14 +61,22 @@ export function staged(tool: DelegationTool): NonNullable<Outcome["delegate"]> {
     (resume && !resumeAllowed(tool, category))
   )
     throw Error("Invalid delegation receipt");
-  return { category, task, resume, checkAfter, jobId: tool.jobId };
+  return {
+    category,
+    task,
+    resume,
+    checkAfter,
+    ...(value.serialReason && { serialReason: value.serialReason }),
+    jobId: tool.jobId,
+  };
 }
 
 // The worker and the daemon may have different versions. Validate a
 // recovered receipt at the consuming boundary too, before changing state.
 export function validateDelegation(value: NonNullable<Outcome["delegate"]>) {
-  const { category, task, resume, checkAfter, jobId } = value;
+  const { category, task, resume, checkAfter, jobId, serialReason } = value;
   if (
+    (serialReason !== undefined && !serialReasons.includes(serialReason)) ||
     typeof category !== "string" ||
     !category ||
     typeof task !== "string" ||
