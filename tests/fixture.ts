@@ -97,10 +97,12 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if (input.startsWith("fixture-graph ")) requestTask=JSON.parse(input.slice(14))
  if(input.includes("Review only job ") && input.includes("fixture-approved")){
    const spec=JSON.parse(JSON.parse(process.argv[process.argv.indexOf("--mcp-config")+1]).mcpServers.aeolus.args.at(-1));
-   if(spec.batch?.review && fs.existsSync(".git") && input.includes("Isolated job ")){
+   if(spec.batch?.review && input.includes("Isolated job ")){
      const details=JSON.parse(input.split("Isolated job ")[1].split(". Inspect this job")[0]);
      if(!/^aeolus\/job-[a-f0-9-]+$/.test(details.branch))throw Error("Bad branch");
-     require("node:child_process").execFileSync("git",["merge","--no-edit",details.branch]);
+     const cwd=fs.existsSync(".git")?process.cwd():process.cwd()+"/views/topic";
+     if(fs.realpathSync(cwd)!==cwd || details.source!==cwd)throw Error("Unverified source");
+     require("node:child_process").execFileSync("git",["merge","--no-edit",details.branch],{cwd});
    }
    if(spec.batch?.review)requestTask={review:{job:spec.batch.review,decision:"accept",evidence:"Fixture reviewed"},jobs:[]}
  }

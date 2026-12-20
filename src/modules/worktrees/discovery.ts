@@ -53,12 +53,21 @@ function describe(target: Target, repository: string) {
   };
 }
 
-export function inspectWorkspace(target: Target, repository?: string) {
+export function inspectWorkspace(
+  target: Target,
+  repository?: string,
+  keyword?: string,
+) {
+  if (repository && keyword) throw Error("Choose a directory or a filter");
   const current = describe(target, repository ?? ".");
   if (current.state !== "plain" || repository) return { current };
   const nested = [];
   const deadline = performance.now() + 1500;
-  for (const candidate of candidates(target.cwd).slice(0, 12)) {
+  const match = keyword?.toLowerCase() ?? "";
+  const options = candidates(target.cwd).filter(({ name }) =>
+    name.toLowerCase().includes(match),
+  );
+  for (const candidate of options.slice(0, 12)) {
     if (performance.now() >= deadline || nested.length === 6) break;
     try {
       nested.push(describe(target, candidate.name));

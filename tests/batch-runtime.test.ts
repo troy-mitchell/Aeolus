@@ -268,6 +268,62 @@ test("independent edits overlap while exclusive checks wait for integration and 
   for (const name of verifications) assert(!existsSync(f.cwd + "/" + name));
 });
 
+test("an enclosing project discovers a linked branch and integrates only there after concurrent edits", async (t) => {
+  const f = await project(t);
+  const base = f.cwd + "/base",
+    view = f.cwd + "/views/topic";
+  mkdirSync(base);
+  const git = repository(base);
+  git("branch", "-m", "main");
+  const baseline = git("rev-parse", "HEAD");
+  mkdirSync(f.cwd + "/views");
+  git("worktree", "add", "-q", "-b", "topic", view);
+  const names = ["alpha", "beta"];
+  const receipt = await f.follow(
+    "fixture-graph " +
+      JSON.stringify({
+        repository: "views/topic",
+        shared: "Retain the development branch.",
+        jobs: names.map((name) => ({
+          name,
+          category: "code",
+          task: "Implement fixture-approved " + name,
+        })),
+      }),
+  );
+  const started = await f.until(
+    (s) =>
+      s.runs[0]?.parallel?.running === 2 &&
+      existsSync(f.dir + "/marks") &&
+      f.marks().length === 2,
+  );
+  assert.equal(started.runs[0].id, receipt.runId);
+  assert.equal(new Set(f.marks().map((v) => v.cwd)).size, 2);
+  assert(
+    started.runs
+      .slice(1)
+      .every(
+        (r: Run) =>
+          r.member?.repository === "views/topic" &&
+          r.text.includes("Retain the development"),
+      ),
+  );
+  for (const name of names) writeFileSync(f.dir + "/" + name + ".go", "");
+  const final = await f.until(
+    (s) =>
+      s.runs[0]?.status === "completed" &&
+      s.runs.slice(1).every((r: any) => r.isolation?.state === "released"),
+  );
+  assert.equal(final.runs[0].parallel.peak, 2);
+  assert.equal(git("rev-parse", "HEAD"), baseline);
+  assert.equal(git("branch", "--list", "aeolus/*"), "");
+  assert.equal(git("status", "--porcelain"), "");
+  for (const name of names) {
+    assert(existsSync(view + "/" + name));
+    assert(!existsSync(f.cwd + "/" + name) && !existsSync(base + "/" + name));
+  }
+});
+
 test("three real workers retain distinct writers through restart and integrate out of order before the join", async (t) => {
   const f = await project(t);
   const git = repository(f.cwd);

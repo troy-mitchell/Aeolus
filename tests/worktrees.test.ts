@@ -230,6 +230,13 @@ test("discovery caps results and permits an explicit deeper repository without s
   assert(nested && nested.length <= 6 && nested.length > 0);
   assert(nested.every((v) => v.repository.startsWith("r")));
   assert.equal(inspectWorkspace(s, deep).current.state, "ready");
+  const exact = inspectWorkspace(s, undefined, "R0");
+  assert.deepEqual(
+    exact.nested!.map((v) => v.repository),
+    ["r0"],
+  );
+  assert.throws(() => inspectWorkspace(s, deep, "r0"));
+  assert.deepEqual(inspectWorkspace(s, undefined, "../").nested, []);
 });
 
 test("inspect_workspace checks the live attempt without granting a direct turn history access", async (t) => {
@@ -289,6 +296,58 @@ test("inspect_workspace checks the live attempt without granting a direct turn h
   assert((await inspect()).isError);
   db.put("runs", { ...r, status: "running", attempt: crypto.randomUUID() });
   assert((await inspect()).isError);
+});
+
+test("a dirty named checkout cannot silently redirect a batch to the enclosing directory", async () => {
+  const s = project();
+  mkdirSync(s.cwd + "/lib");
+  init(s.cwd + "/lib");
+  assert.equal(inspectWorkspace(s, "lib").current.state, "ready");
+  const { collaboration } = await import("../src/modules/delegation/index.ts");
+  const { prepare } = await import("../src/modules/sessions/packet.ts");
+  const parent = db.run(db.enqueue(s, "edit library").runId);
+  parent.status = "running";
+  parent.attempt = crypto.randomUUID();
+  parent.policy = {
+    required: true,
+    instructions: "policy",
+    targets: { code: "worker" },
+  };
+  db.put("runs", parent);
+  const jobId = crypto.randomUUID();
+  writeFileSync(s.cwd + "/lib/local", "preserve");
+  db.tx(() =>
+    collaboration.delegate(
+      db,
+      parent,
+      {
+        category: "",
+        task: "",
+        jobId,
+        batch: {
+          repository: "lib",
+          jobs: [{ name: "edit", category: "code", task: "Update library" }],
+        },
+      },
+      {
+        dir: root,
+        architect: { adapter: "claude" },
+        executors: { worker: { command: "/bin/true" } },
+      },
+    ),
+  );
+  assert(!db.run(parent.id).group);
+  assert(!db.db.prepare("SELECT 1 FROM runs WHERE id=?").get(jobId));
+  const { prompt } = prepare(
+    db,
+    s,
+    db.run(parent.id),
+    crypto.randomUUID(),
+    64000,
+  );
+  assert.match(prompt, /selected repository cannot be isolated/);
+  assert.doesNotMatch(prompt, /A repeated assignment/);
+  assert.equal(fs.readFileSync(s.cwd + "/lib/local", "utf8"), "preserve");
 });
 
 test("branch substitution, directory replacement, dirty sources and missing baseline stop launch", async () => {

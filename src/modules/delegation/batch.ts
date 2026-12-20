@@ -80,6 +80,12 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     : jobs.length
       ? capture(subject, batch.repository)
       : undefined;
+  // A named checkout is an explicit scope. Falling back here would
+  // silently run these jobs in its enclosing project.
+  if (jobs.length && batch.repository && batch.repository !== "." && !source)
+    throw new ReviewMismatch(
+      "Batch withheld. The selected repository cannot be isolated. Use inspect_workspace to check its branch and local changes. Preserve existing edits and choose an authorized scope.",
+    );
   const ids = new Map(
     jobs.map((job, i) => [job.name, i === 0 ? receipt.jobId! : id()]),
   );
