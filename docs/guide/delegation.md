@@ -182,6 +182,13 @@ stated constraints. After three consecutive serial assignments on a run,
 the tools ask the architect to reassess parallel work. The reminder never
 halts the run or forces unrelated work into a batch.
 
+For a project containing several checkouts, `inspect_workspace` can
+identify clean development branches and distinguish dirty, detached
+and protected checkouts. The list is partial. Check a known relative
+path directly if needed. Choose an authorized target and pass its
+relative path as `repository` in the batch. Aeolus never switches the
+source checkout or discards edits to make isolation possible.
+
 The architect may use `delegate_batch` to propose up to 12 jobs at once.
 Each has a short name, category and self-contained task. Use `after` for
 prerequisites in the same proposal. For example, two independent consumer

@@ -41,6 +41,15 @@ its common Git directory inside the subject. Missing Git metadata in the
 ordinary subject, detached HEAD and uncommitted changes use the existing
 serial lock. A changed baseline at admission returns for review.
 
+An active architect with batch access can use `inspect_workspace`. It
+resolves the current subject from the attempt. An enclosing directory
+gets a partial list of up to six registered roots within two levels.
+The bounded scan skips aliases and inaccessible directories. A specific
+project-relative name checks one repository directly, including deeper
+roots. Discovery is read-only and only supplies planning hints. It
+grants no history access. The daemon validates the selected source again
+when it collects the proposal and admits work.
+
 For a clean checkout, record the directory identity, registered Git
 metadata, source branch and commit. Reserve a private directory beside
 the state directory, create a unique local branch and bind the child

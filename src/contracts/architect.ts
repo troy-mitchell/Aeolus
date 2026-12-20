@@ -11,7 +11,12 @@ import type { Limits, SerialReason } from "./parallel.ts";
 
 export const summaryLimit = 320;
 export type DelegationTool = {
-  planning?: { limits: Limits; recentSerial: number };
+  planning?: {
+    limits: Limits;
+    recentSerial: number;
+    subject?: string;
+    enclosing?: boolean;
+  };
   batch?: { review?: string; decisionOnly?: boolean };
   waitAttempt?: string;
   evidence?: { subject: string; attempt: string };

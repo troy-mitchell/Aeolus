@@ -3,6 +3,24 @@ import { dirname, join } from "node:path";
 import type { DelegationTool } from "../../contracts/architect.ts";
 import type { Work } from "../../contracts/work.ts";
 
+// Workspace discovery has its own capability even on a direct turn with
+// no history tools. Recover paths from the live subject, never from argv.
+export function planningTarget(tool: DelegationTool) {
+  const subject = tool.planning?.subject,
+    attempt = tool.waitAttempt;
+  if (!subject || !attempt) throw Error("Workspace unavailable");
+  return scoped({ ...tool, evidence: { subject, attempt } }, (db) => {
+    const row = db
+      .prepare(
+        "SELECT json_extract(body,'$.cwd') AS cwd, json_extract(body,'$.key') AS key FROM subjects WHERE id=?",
+      )
+      .get(subject);
+    if (typeof row?.cwd !== "string" || typeof row.key !== "string")
+      throw Error("Workspace unavailable");
+    return { cwd: row.cwd, key: row.key };
+  });
+}
+
 // Keep authorization and the data query in the same read-only snapshot.
 function scoped<T>(
   tool: DelegationTool,

@@ -27,6 +27,7 @@ import type { Quotas, Quota } from "../modules/quota/index.ts";
 import type { ExecutorRouting } from "../modules/executor-routing/index.ts";
 import type { Admission, ExecutorObservation } from "../contracts/executor.ts";
 import { spawn } from "node:child_process";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync, writeFileSync } from "node:fs";
 import {
@@ -935,7 +936,11 @@ export class Dispatcher {
             waitAttempt: a.id,
             planning:
               instructions && !r.discussion && r.reviewPlan !== "take_over"
-                ? planning(this.db, r, this.limits)
+                ? {
+                    ...planning(this.db, r, this.limits),
+                    subject: s.id,
+                    enclosing: !existsSync(join(s.key, ".git")),
+                  }
                 : undefined,
             batch:
               instructions &&
