@@ -123,7 +123,9 @@ test("Claude injects current instructions once, preserves native tools, input an
     assert(!cli.args.join(" ").includes(instructions));
     assert.equal(injected.split(instructions).length, 2);
     assert.match(injected, /"question"/);
-    assert.match(injected, /"delegate"/);
+    assert.match(injected, /One proposal per turn can contain multiple jobs/);
+    assert.match(injected, /"delegate_batch".*"delegate" with serialReason/);
+    assert.doesNotMatch(injected, /Stage one task/);
     if (resume) assert(!injected.includes("initial assignments"));
     assert.deepEqual(JSON.parse(cli.input(input.commandId, input.prompt)), {
       type: "user",

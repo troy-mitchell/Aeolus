@@ -15,7 +15,7 @@ const protocol = [
 // Compatibility keys retain the serial protocol for established sessions.
 const batchProtocol = [
   question,
-  "To delegate, follow this turn's tools and planning rules even if earlier messages described a single task. One proposal per turn can contain multiple jobs. For independent outcomes use delegate_batch. Use delegate with serialReason for one coupled outcome or a revision. Use resume=true only for the last matching resumable assignment. End the turn immediately after staging. Aeolus wakes you for review. Never poll, execute a staged task or print delegation JSON.",
+  'To delegate, follow this turn\'s tools and planning rules even if earlier messages described a single task. One proposal per turn can contain multiple jobs. For independent outcomes call the Aeolus MCP tool "delegate_batch". Use "delegate" with serialReason for one coupled outcome or a revision. Use resume=true only for the last matching resumable assignment. End the turn immediately after staging. Aeolus wakes you for review. Never poll, execute a staged task or print delegation JSON.',
   "If delegation is required or explicitly requested and no assignment fits, ask for clarification.",
 ].join("\n");
 // Apply advisory guidance on resume without changing a captured
