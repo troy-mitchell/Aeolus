@@ -12,6 +12,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { delegationServer } from "../src/modules/delegation/mcp.ts";
+import { compile } from "../src/modules/delegation/policy.ts";
+import { rules } from "../src/modules/architects/protocol.ts";
+import { projected } from "../src/modules/sessions/metrics.ts";
 import { stdio, staged } from "../src/modules/delegation/bridge.ts";
 import { architect, type Spec } from "../src/modules/architects/index.ts";
 import { runWorker } from "../src/control/worker.ts";
@@ -36,6 +39,57 @@ function fixture(t: TestContext) {
   };
   return { base, tool, spec };
 }
+test("planning with history fits the previous instruction and tool budget", async (t) => {
+  const { tool, base } = fixture(t);
+  const policy = compile(
+    "assignments:\n  code: {scope: Changes, executor: worker}\n  tests: {scope: Tests, executor: worker}\n",
+    {
+      dir: base,
+      architect: { adapter: "claude" },
+      executors: { worker: { command: "/bin/true", args: [] } },
+    },
+  );
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer({
+    ...tool,
+    batch: {},
+    waitAttempt: "a",
+    evidence: { subject: "s", attempt: "a" },
+    resumeCategory: null,
+    planning: {
+      subject: "s",
+      limits: { global: 3, project: 3, account: 3 },
+      recentSerial: 0,
+    },
+  });
+  const client = new Client({ name: "fixture", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((item) => item.name).sort(), [
+    "delegate",
+    "delegate_batch",
+    "inspect_workspace",
+    "read_work",
+    "report_wait",
+    "search_work",
+  ]);
+  const instructions = rules(policy.instructions, true, undefined, "a");
+  assert.match(
+    instructions,
+    /invariants and tests that expose defects yourself/,
+  );
+  assert.match(instructions, /Never push or merge into main or master/);
+  // Same policy and privileges at 13a6768, before workspace discovery.
+  // Compare the projection only. Native caching and billing vary.
+  const estimate = projected(instructions + JSON.stringify(tools));
+  assert(estimate <= 4745, "Instruction and catalog estimate " + estimate);
+});
+
 test("current serial proposals require a bounded reason without blocking legitimate continued work", async (t) => {
   const tool = {
     ...fixture(t).tool,

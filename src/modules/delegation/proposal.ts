@@ -44,16 +44,12 @@ export function schema(categories: string[]) {
       .min(1)
       .max(2048)
       .optional()
-      .describe(
-        "Constraints and evidence common to these jobs, included once per worker. Keep each task specific and concise.",
-      ),
+      .describe("Common constraints and evidence, appended to each task."),
     repository: z
       .string()
       .max(256)
       .regex(/^(?:\.|[\w-][\w.-]*(?:\/[\w-][\w.-]*)*)$/)
-      .describe(
-        "Optional project-relative Git root, shared by this batch. No absolute paths or linked aliases.",
-      )
+      .describe("Project-relative Git root without aliases.")
       .optional(),
     jobs: z
       .array(
@@ -66,19 +62,17 @@ export function schema(categories: string[]) {
             .min(1)
             .max(32000)
             .describe(
-              "One bounded outcome with design, edits, constraints, tests, retained evidence and stop point.",
+              "One outcome, design, edits, bounds, tests, evidence and stop point.",
             ),
           verificationOnly: z
             .boolean()
             .optional()
             .describe(
-              "Run checks without source changes. Put a shared build or device check in its own job after the implementations. Claim the resource only where it is used.",
+              "Check without editing source. Reserve shared builds or devices only where used.",
             ),
-          after: names.describe(
-            "Names of jobs in this proposal that must be reviewed and integrated first.",
-          ),
+          after: names.describe("Jobs to review and integrate first."),
           resources: names.describe(
-            "Shared exclusive resources such as a device or build output. Use consistent logical names across tasks.",
+            "Exclusive device or output names shared across jobs.",
           ),
           checkAfter: z.string().max(16).optional(),
         }),

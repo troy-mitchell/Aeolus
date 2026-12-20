@@ -307,7 +307,10 @@ to exercise physical overlap, exclusive checks, linked repositories,
 daemon restart and cleanup. Confirm separate process and checkout
 identities before releasing barriers. Compare parent counts and peak
 with worker events. Scripted proposals verify the runtime contract.
-They cannot measure how often a live model chooses a batch.
+They cannot measure how often a live model chooses a batch. The MCP
+fixture compares the system instructions and serialized tool catalog
+with the previous two-category example. Its projection measures fixed
+context overhead, excluding provider formatting, caching and billing.
 
 On a disposable copy, open a normal batch with a schema 11 writer and
 check an unrelated edit preserves serial decisions and worker peaks.
