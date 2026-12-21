@@ -85,7 +85,7 @@ impl App {
             return Ok(());
         };
         let doc: Document = serde_json::from_slice(&bytes)?;
-        if (doc.text.iter().any(|l| !l.is_empty()) && doc.recipient.is_none())
+        if (!super::empty_text(&doc.text) && doc.recipient.is_none())
             || doc.retry.as_ref().is_some_and(|(_, body)| {
                 body["requestId"]
                     .as_str()
@@ -109,7 +109,7 @@ impl App {
         };
         let draft = self.draft_mut();
         let mut next = None;
-        if draft.text.lines().iter().any(|line| !line.is_empty()) {
+        if !draft.is_empty() {
             next = Some(serde_json::to_vec(&Document {
                 text: draft.text.lines().to_vec(),
                 recipient: draft.recipient.clone(),

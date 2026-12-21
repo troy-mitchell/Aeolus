@@ -62,6 +62,21 @@ pub struct Draft {
     saved: Option<Vec<u8>>,
     retry: Option<(String, Value)>,
 }
+/// Separators between lines count as text even if every line is empty.
+fn empty_text(lines: &[String]) -> bool {
+    lines.is_empty() || matches!(lines, [line] if line.is_empty())
+}
+
+impl Draft {
+    fn is_empty(&self) -> bool {
+        empty_text(self.text.lines())
+    }
+
+    pub(crate) fn is_blank(&self) -> bool {
+        self.text.lines().iter().all(|line| line.trim().is_empty())
+    }
+}
+
 #[derive(Default)]
 pub struct App {
     pub(crate) frames: [std::cell::RefCell<Option<crate::view::TranscriptFrame>>; 2],
@@ -536,13 +551,7 @@ impl App {
         })
     }
     pub(crate) fn send_keys(&self) -> bool {
-        self.inserting()
-            && !self.editor().is_selecting()
-            && self
-                .editor()
-                .lines()
-                .iter()
-                .any(|line| !line.trim().is_empty())
+        self.inserting() && !self.editor().is_selecting() && !self.draft().is_blank()
     }
     pub fn request(&mut self) -> Result<(String, Value), String> {
         self.request_mode(None)
@@ -651,7 +660,7 @@ impl App {
         Ok((path, body))
     }
     fn send(&mut self, mode: Option<SendMode>) -> Result<(), String> {
-        if self.editor().lines().join("\n").trim().is_empty() {
+        if self.draft().is_blank() {
             return Ok(());
         }
         if !self.online {
@@ -700,7 +709,7 @@ impl App {
         let target = self.recipient();
         let draft = self.draft_mut();
         action(&mut draft.text);
-        if draft.text.lines().iter().all(String::is_empty) {
+        if draft.is_empty() {
             // Replacing all text must not silently turn a clarification into
             // consent, or a new conversation into a console request.
             if !draft.recipient.as_ref().is_some_and(|(path, body)| {
@@ -1052,7 +1061,7 @@ impl App {
         if self.inserting() {
             match k.code {
                 Esc => {
-                    if self.editor().lines().iter().all(String::is_empty) {
+                    if self.draft().is_empty() {
                         self.draft_mut().recipient = None;
                     }
                     self.focus(Focus::Input);

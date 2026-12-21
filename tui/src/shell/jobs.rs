@@ -118,9 +118,7 @@ impl App {
             }
             return;
         }
-        if self.draft().recipient.is_some()
-            || self.editor().lines().iter().any(|line| !line.is_empty())
-        {
+        if self.draft().recipient.is_some() || !self.draft().is_empty() {
             self.info = tr("Finish or clear the current draft first.").into();
             return;
         }

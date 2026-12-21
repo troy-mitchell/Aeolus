@@ -5695,6 +5695,8 @@ fn ctrl_x_with_an_empty_draft_stops_and_otherwise_keeps_interrupt() {
 
     // Without native interrupt support a nonempty draft never stops the run.
     mark("unsupported");
+    press(&mut a, Char('i'));
+    assert!(a.inserting() && a.current() == "a");
     a.data["runs"][0]["canInterrupt"] = Value::Null;
     a.paste("again");
     ctrl(&mut a, 'x');
@@ -5706,6 +5708,7 @@ fn ctrl_x_with_an_empty_draft_stops_and_otherwise_keeps_interrupt() {
     press(&mut a, Char('i'));
 
     mark("blank");
+    assert!(a.inserting() && a.current() == "a");
     a.paste("  ");
     ctrl(&mut a, 'x');
     press(&mut a, Esc);
@@ -5715,6 +5718,31 @@ fn ctrl_x_with_an_empty_draft_stops_and_otherwise_keeps_interrupt() {
     press(&mut a, Char('d'));
     press(&mut a, Char('d'));
     assert_eq!(a.editor().lines(), [""]);
+
+    // One or more line breaks are text, even though there is nothing to send.
+    press(&mut a, Char('i'));
+    for n in 1..=2 {
+        assert!(a.inserting() && a.current() == "a");
+        a.key(KeyEvent::new(Enter, KeyModifiers::ALT));
+        let recipient = a.draft().recipient.clone();
+        assert!(recipient.is_some());
+        assert!(!screen(&a, 120).contains("Ctrl+Xstop"));
+        ctrl(&mut a, 'x');
+        ctrl(&mut a, 'e');
+        assert_eq!(a.editor().cursor(), (n, 0));
+        assert_eq!(a.editor().lines(), vec![""; n + 1]);
+        assert_eq!(a.draft().recipient, recipient);
+    }
+    press(&mut a, Esc);
+    ctrl(&mut a, 'x');
+    assert!(!bottom(&a, 160).contains("Ctrl+X stop"));
+    assert!(a.info.is_empty());
+    for _ in 0..2 {
+        press(&mut a, Char('d'));
+        press(&mut a, Char('d'));
+    }
+    assert_eq!(a.editor().lines(), [""]);
+    assert!(bottom(&a, 160).contains("Ctrl+X stop"));
 
     mark("selection");
     a.data["entries"] = json!([{"subject":"a","role":"You","text":"hello"}]);
@@ -6662,6 +6690,24 @@ fn a_restored_new_conversation_draft_still_creates_in_its_directory() {
     tree_focus(&mut a);
     select_subject(&mut a, "idle");
     press(&mut a, Char('n'));
+    a.key(KeyEvent::new(Enter, KeyModifiers::ALT));
+    press(&mut a, Esc);
+    let mut blank = App {
+        data: configurable(),
+        online: true,
+        ..Default::default()
+    };
+    blank.enable_drafts(&state);
+    blank.open("main".into());
+    assert_eq!(blank.editor().lines(), ["", ""]);
+    assert_eq!(creating(&blank), Some(json!({"cwd":"/work/plain"})));
+    tree_focus(&mut blank);
+    select_subject(&mut blank, "quiet");
+    press(&mut blank, Char('n'));
+    assert!(blank.info.starts_with("Console draft is not empty"));
+    assert_eq!(creating(&blank), Some(json!({"cwd":"/work/plain"})));
+    press(&mut a, Char('i'));
+    press(&mut a, Backspace);
     a.paste("Survive a restart");
     let doc: Value =
         serde_json::from_slice(&std::fs::read(state.join("drafts/draft-main.json")).unwrap())

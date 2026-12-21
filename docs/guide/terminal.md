@@ -407,7 +407,7 @@ waits for confirmed cancellation. Older workers may lack that capability. Check 
 for sending. With a completely empty draft, Ctrl+X instead
 [stops the run](#stop-a-run). An unavailable key does nothing, including
 in the console, over a selection, with a whitespace-only draft or in an
-overlay. Use End or NORMAL `$` to move to the
+overlay. Even a single line break counts as text and prevents a stop. Use End or NORMAL `$` to move to the
 end of the line.
 
 You can close the terminal while a message waits. The daemon starts held

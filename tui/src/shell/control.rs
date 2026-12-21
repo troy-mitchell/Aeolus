@@ -47,7 +47,7 @@ impl App {
     pub(crate) fn ctrl_x_stops(&self) -> bool {
         self.current() != "main"
             && matches!(self.focus, Focus::Read | Focus::Input)
-            && self.editor().lines().iter().all(String::is_empty)
+            && self.draft().is_empty()
             && !self.editor().is_selecting()
             && !self.draft().reader.borrow().selecting()
     }

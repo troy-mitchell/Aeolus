@@ -229,9 +229,9 @@ which needs `Space r` first. Closing a tab or the client never stops work.
 
 - `X` in a conversation in NORMAL stops with one press.
 - Ctrl+X in a preview or pinned conversation, in the reader or the draft,
-  stops with one press when every draft line is empty and nothing is
-  selected. A nonempty draft, including whitespace only, keeps the send
-  rules above and never falls back to stopping.
+  stops with one press when the draft contains no characters and nothing
+  is selected. Line breaks count as text and retain the draft recipient
+  across restarts. A whitespace-only draft neither sends nor stops.
 - `x` without modifiers on the selected subject in the Subjects panel, or
   on a selected row of the inbox Running group, arms a stop bound to the
   subject, run ID, status and attempt. A second `x` stops only while these

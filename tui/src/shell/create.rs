@@ -82,9 +82,7 @@ impl App {
         let target = (ROUTE.to_owned(), json!({ "cwd": cwd }));
         // The console is always the first tab.
         let console = &self.tabs[0];
-        if console.text.lines().iter().any(|l| !l.is_empty())
-            || console.recipient.as_ref().is_some_and(|r| *r != target)
-        {
+        if !console.is_empty() || console.recipient.as_ref().is_some_and(|r| *r != target) {
             self.info = tr("Console draft is not empty. Send or clear it first.").into();
             return;
         }
