@@ -222,6 +222,11 @@ Return to NORMAL mode before using shortcuts. Pin or dismiss the preview
 before opening a sidebar. Ctrl+H and Ctrl+L move between visible panes.
 At an outer edge, Aeolus can pass navigation to the adjacent tmux pane.
 
+From **Subjects** or **Activity**, press Ctrl+J to visit the draft and
+Ctrl+K to return to the same panel and selection. This also works after
+typing. If you close that sidebar or switch tabs, Ctrl+K goes to the
+current reader.
+
 ## Work through the inbox
 
 The header counts individual decisions under `Needs you`, ordinary messages
@@ -322,7 +327,8 @@ see **Verify answer delivery**, check the original session before you retry.
 
 ## Read and reply
 
-Press Ctrl+K to focus the transcript. Move with `h j k l` or the arrow keys.
+From the regular draft, press Ctrl+K to focus the transcript. Move with
+`h j k l` or the arrow keys.
 A blue bar follows the current message, even when its heading scrolls
 out of view. Its heading is bold. The cursor marks one character and
 visual selection highlights the text you choose.

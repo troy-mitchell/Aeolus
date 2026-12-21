@@ -30,7 +30,14 @@ waits for a valid action or Esc. Unrelated keys leave it open.
 | `Space b d` | Close the current pinned tab |
 | Ctrl+H / Ctrl+L | Focus an adjacent visible pane or hand navigation to tmux at the edge |
 
-Opening either sidebar focuses it immediately. Closing a focused sidebar returns to the reader. Horizontal movement never opens hidden panels.
+Opening either sidebar focuses it immediately. Closing a focused sidebar
+returns to the reader. Horizontal movement never opens hidden panels.
+Ctrl+J from Subjects or Activity remembers that sidebar while the user
+edits the draft. Ctrl+K returns to the same subject or run by identity,
+including after reordering. Preserve the changed-subject guard when a
+row disappears or its notices change. A closed sidebar, a different tab
+or an intervening reader focus ends this return path. The compact
+Subjects panel can regain focus on Ctrl+K while it remains open.
 
 Narrow terminals have less space for adjacent panels. Ctrl+H and Ctrl+L
 never open a hidden sidebar. Closing a tab leaves the subject and its
@@ -169,7 +176,8 @@ the reader locates it. A mirrored result retains its original address.
 
 ## Reading and copying
 
-Ctrl+K focuses the transcript. Mark the current message with a blue bar
+Ctrl+K from the draft returns to the transcript unless the user came
+from a sidebar. Mark the current message with a blue bar
 in its existing margin and emphasize its heading. Preserve status colors,
 body styles and empty space. Only the cursor and an explicit selection
 add backgrounds to the text. Moving down at the last line keeps focus

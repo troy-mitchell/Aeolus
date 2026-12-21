@@ -104,6 +104,9 @@ pub struct App {
     pub preview: Option<Draft>,
     pub parked: HashMap<String, Draft>,
     pub origin: Focus,
+    /// Sidebar that lent focus to the draft via Ctrl+J. Independent of
+    /// the pane behind a floating preview.
+    pub(crate) draft_return: Option<Focus>,
     pub feed: bool,
     pub feed_target: Option<String>,
     pub pending_delete: bool,
@@ -149,7 +152,7 @@ impl App {
         // editors without saving a stale draft or targeting the next tab.
         let present =
             |id: &str| id == "main" || items(&next["subjects"]).iter().any(|s| s["id"] == id);
-        let selected = (self.focus == Focus::Tree)
+        let selected = (self.focus == Focus::Tree || self.draft_return == Some(Focus::Tree))
             .then(|| self.tree().get(self.selected).cloned())
             .flatten();
         let old_items: Vec<_> = selected
@@ -373,13 +376,39 @@ impl App {
     }
     fn focus(&mut self, focus: Focus) {
         self.draft_mut().reader.get_mut().cancel();
+        // A selection may change under the draft. Preserve that guard on
+        // the way down, across editing mode changes and on the way back.
+        if self.draft_return != Some(Focus::Tree) || !matches!(focus, Focus::Input | Focus::Tree) {
+            self.list.tree_changed = false;
+        }
+        if focus != Focus::Input {
+            self.draft_return = None;
+        }
         self.focus = focus;
-        self.list.tree_changed = false;
         self.insert_mode = false;
         self.pending_delete = false;
         self.pending_stop = None;
         self.info.clear();
     }
+    fn focus_draft(&mut self) {
+        if self.focus == Focus::Input {
+            self.insert();
+            return;
+        }
+        self.draft_return = matches!(self.focus, Focus::Tree | Focus::Feed).then_some(self.focus);
+        self.focus(Focus::Input);
+    }
+
+    fn focus_above(&mut self) {
+        let target = match self.draft_return {
+            Some(Focus::Tree) if self.tree_open => Focus::Tree,
+            Some(Focus::Feed) if self.feed => Focus::Feed,
+            _ => Focus::Read,
+        };
+        // Returning to Activity must not reselect the first run.
+        self.focus(target);
+    }
+
     fn focus_feed(&mut self) {
         self.feed_target = crate::feed::rows(&self.data, self.current())
             .first()
@@ -1013,6 +1042,8 @@ impl App {
                         self.focus(Focus::Tree)
                     } else if self.focus == Focus::Tree {
                         self.focus(Focus::Read)
+                    } else if self.draft_return == Some(Focus::Tree) {
+                        self.draft_return = None;
                     }
                 }
                 (ShortcutMenu::Root, Char('f')) if self.preview.is_none() => {
@@ -1022,6 +1053,8 @@ impl App {
                         self.focus_feed()
                     } else if self.focus == Focus::Feed {
                         self.focus(Focus::Read)
+                    } else if self.draft_return == Some(Focus::Feed) {
+                        self.draft_return = None;
                     }
                 }
                 (ShortcutMenu::Root, Char('r')) if self.uncertain().is_some() => {
@@ -1049,9 +1082,8 @@ impl App {
         }
         if k.modifiers.contains(M::CONTROL) {
             match k.code {
-                Char('k') => self.focus(Focus::Read),
-                Char('j') if self.focus == Focus::Input => self.insert(),
-                Char('j') => self.focus(Focus::Input),
+                Char('k') => self.focus_above(),
+                Char('j') => self.focus_draft(),
                 Char('h') => self.horizontal(PaneDirection::Left),
                 Char('l') => self.horizontal(PaneDirection::Right),
                 _ => {}

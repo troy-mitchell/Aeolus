@@ -1369,6 +1369,135 @@ fn startup_and_enter_open_in_normal_mode() {
 }
 
 #[test]
+fn a_draft_round_trip_preserves_the_sidebar_and_selected_identity() {
+    for (width, resized) in [(140, 140), (72, 72), (140, 72), (72, 140)] {
+        let mut a = app(json!({
+            "subjects":[{"id":"a","title":"Alpha"},{"id":"b","title":"Beta"}],
+            "runs":[
+                {"id":"r1","subject":"a","status":"completed","ended":10},
+                {"id":"r2","subject":"b","status":"completed","ended":20}
+            ]
+        }));
+        a.narrow = width < 100;
+        keys(&mut a, " ej");
+        assert_eq!(a.tree()[a.selected], "a");
+        ctrl(&mut a, 'j');
+        assert_eq!(a.focus, Focus::Input);
+        assert!(!a.inserting());
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Tree);
+        ctrl(&mut a, 'j');
+        ctrl(&mut a, 'j');
+        a.paste("unsent");
+        let mut next = a.data.clone();
+        next["subjects"].as_array_mut().unwrap().reverse();
+        a.update_snapshot(next);
+        a.narrow = resized < 100;
+        screen(&a, resized);
+        press(&mut a, Esc);
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Tree);
+        assert_eq!(a.tree()[a.selected], "a");
+        assert!(bottom(&a, resized).contains("Subjects"));
+        assert!(screen(&a, resized).contains("Alpha"));
+        assert_eq!(a.editor().lines(), ["unsent"]);
+
+        keys(&mut a, " fj");
+        assert_eq!(a.feed_target.as_deref(), Some("r1"));
+        ctrl(&mut a, 'j');
+        press(&mut a, Char('i'));
+        assert!(a.inserting());
+        let mut next = a.data.clone();
+        next["runs"].as_array_mut().unwrap().push(json!({
+            "id":"r3","subject":"b","status":"completed","ended":30
+        }));
+        a.update_snapshot(next);
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Feed);
+        assert_eq!(a.feed_target.as_deref(), Some("r1"));
+        assert!(bottom(&a, resized).contains("Activity"));
+        press(&mut a, Enter);
+        assert_eq!(a.current(), "a");
+        ctrl(&mut a, 'j');
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Read);
+        press(&mut a, Esc);
+        assert_eq!(a.focus, Focus::Feed);
+        assert_eq!(a.editor().lines(), ["unsent"]);
+    }
+}
+
+#[test]
+fn returning_to_subjects_keeps_the_guard_for_a_removed_or_changed_row() {
+    for removed in [false, true] {
+        let mut a = app(stoppable());
+        keys(&mut a, " e");
+        select_subject(&mut a, "a");
+        ctrl(&mut a, 'j');
+        let mut next = a.data.clone();
+        if removed {
+            next["subjects"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|s| s["id"] != "a");
+        } else {
+            next["inbox"] = json!([{"id":"update","kind":"unread","subject":"a"}]);
+        }
+        a.update_snapshot(next);
+        ctrl(&mut a, 'j');
+        press(&mut a, Esc);
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Tree);
+        press(&mut a, if removed { Enter } else { Char('x') });
+        assert_eq!(a.info, "Subject changed. Select the item again.");
+        assert!(a.preview.is_none() && a.pending_stop.is_none());
+    }
+}
+
+#[test]
+fn a_closed_sidebar_or_changed_view_cannot_reclaim_draft_focus() {
+    for toggle in [" e", " f"] {
+        let mut a = app(stoppable());
+        keys(&mut a, toggle);
+        ctrl(&mut a, 'j');
+        keys(&mut a, toggle);
+        assert!(!a.tree_open && !a.feed);
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Read);
+
+        a.open("a".into());
+        press(&mut a, Char('p'));
+        keys(&mut a, toggle);
+        ctrl(&mut a, 'j');
+        ctrl(&mut a, 'k');
+        assert_eq!(
+            a.focus,
+            if toggle == " e" {
+                Focus::Tree
+            } else {
+                Focus::Feed
+            }
+        );
+        ctrl(&mut a, 'j');
+        press(&mut a, Char('H'));
+        assert_eq!(a.current(), "main");
+        ctrl(&mut a, 'j');
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Read);
+    }
+    let mut a = app(stoppable());
+    keys(&mut a, " f");
+    ctrl(&mut a, 'j');
+    keys(&mut a, " e");
+    ctrl(&mut a, 'j');
+    ctrl(&mut a, 'l');
+    assert_eq!(a.focus, Focus::Feed);
+    ctrl(&mut a, 'j');
+    ctrl(&mut a, 'k');
+    assert_eq!(a.focus, Focus::Feed);
+}
+
+#[test]
 fn horizontal_navigation_never_opens_hidden_panels() {
     use crate::shell::PaneDirection::{Left, Right};
     for (hide, narrow) in [(true, false), (false, true), (true, true)] {

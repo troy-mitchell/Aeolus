@@ -58,7 +58,7 @@
   "Y marks this run failed and releases the workspace. Esc cancels.": "按 Y 将任务标为失败并释放工作区，Esc 取消。",
   "Queued work may start immediately. No input will be replayed.": "排队任务可能立即启动，之前的输入不会重发。",
   "Run changed. Close this dialog and check again.": "任务已变化，请关闭弹窗后重新检查。",
-  "Ctrl+H/L panes or tmux   Ctrl+K reader   Ctrl+J draft": "Ctrl+H/L 切换面板或 tmux   Ctrl+K 阅读区   Ctrl+J 草稿",
+  "Ctrl+H/L panes or tmux   Ctrl+J draft   Ctrl+K back to reader or sidebar": "Ctrl+H/L 切换面板或 tmux   Ctrl+J 草稿   Ctrl+K 返回阅读区或侧栏",
   "i/a or Ctrl+J insert   Enter send   Alt+Enter newline": "i/a 或 Ctrl+J 输入   Enter 发送   Alt+Enter 换行",
   "Esc normal mode   h/j/k/l move   w/b words   x/dd delete": "Esc 普通模式   h/j/k/l 移动   w/b 跳词   x/dd 删除",
   "Enter preview   p pin   H/L switch tabs   Esc close preview": "Enter 预览   p 固定   H/L 切换标签   Esc 关闭预览",

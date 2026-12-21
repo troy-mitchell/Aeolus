@@ -40,6 +40,11 @@ or open question, required behavior and verification in the owning suite.
 
 ## Terminal reading
 
+Move from each sidebar to the draft with Ctrl+J, type, reorder the rows
+and return with Ctrl+K. Check the selected ID in compact and wide layouts,
+the guard after removal, and the reader fallback after closing the panel.
+Exercise horizontal navigation at both tmux edges.
+
 A new decision can arrive while a different group is selected. Keep the
 original row selected. Exercise Ctrl+J/K after opening the updated list
 and verify the exact question address in the [PTY test](../../tui/tests/terminal.py).

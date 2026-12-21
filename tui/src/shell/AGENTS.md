@@ -7,6 +7,7 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Keep Ctrl+K and Ctrl+J distinct from ordinary movement and submission. Stop j at the last transcript line.
 - Preserve a scrolled viewport across draft focus and incoming replies in the console, previews and pinned tabs. Follow new text only from the tail.
 - Move horizontally only to an open pane. Pass through to tmux at the edge.
+- Ctrl+K after Ctrl+J returns to the originating sidebar if still open. Preserve the selected identity and changed-item guard across draft focus and snapshot updates.
 - Keep preview, pin, H/L navigation and Space b d independent of run lifetime.
 - Limit visual selection and text objects to the intended message. Preserve yy and yi( behavior.
 - Keep draft files private. Serialize compare-and-replace across clients and preserve recipient and retry identity.
