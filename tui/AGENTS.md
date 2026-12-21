@@ -22,7 +22,9 @@ child modules. Check [Markdown](src/markdown/AGENTS.md) for layout changes.
 ## Verification
 
 Run the Rust checks in [terminal verification](../docs/PROBES.md#terminal).
-Rebuild before running both PTY and tmux scripts. Check a narrow window,
+Rebuild before running both PTY and tmux scripts. A key that calls a new
+daemon route also runs against the real daemon in a disposable home,
+not only against a loopback snapshot. Check a narrow window,
 reconnect, scrolling, cursor visibility and clipboard delivery. Record
 which terminal paths were actually exercised.
 
