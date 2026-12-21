@@ -75,12 +75,16 @@ test("Claude uses both project instruction formats and only the selected work re
   const withTool = architect({
     ...spec,
     instructions: "Assignments",
-    tool: { jobId: "job", file: "file", categories: ["code"] },
+    tool: { jobId: "job", file: "file", categories: ["code"], batch: {} },
   });
   const index = withTool.args.indexOf("--mcp-config");
   assert(JSON.parse(withTool.args[index + 1]).mcpServers.aeolus);
   assert.equal(withTool.args[index + 2], join(dir, "work/mcp.json"));
-  assert.match(withTool.files![0], /To delegate/);
+  assert.match(withTool.files![0], /To delegate.*delegate_batch.*serialReason/);
+  assert.doesNotMatch(
+    withTool.args.join("\n"),
+    /To delegate|delegate_batch|serialReason|hidden-value/,
+  );
 });
 
 test("the Claude hook checks nested rules on first write, after a change and after compaction", (t) => {

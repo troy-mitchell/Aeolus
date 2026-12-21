@@ -172,13 +172,52 @@ Narrow fault injection to the risk in question and restore changes first.
 
 ## Delegate independent work
 
+At each assignment the architect identifies independent outcomes, shared
+writes and prerequisites. The current tools supersede single-task wording
+from earlier turns. One proposal may contain multiple jobs. A serial
+`delegate` call records `serialReason` as `single_outcome`, `dependency`,
+`shared_state`, `isolation_unavailable`, `user_requested` or `revision`.
+A resumed correction defaults to `revision`. These are the architect's
+stated constraints. After three consecutive serial assignments on a run,
+the tools ask the architect to reassess parallel work. The reminder never
+halts the run or forces unrelated work into a batch.
+
+For a project containing several checkouts, `inspect_workspace` can
+identify clean development branches and distinguish dirty, detached
+and protected checkouts. The list is partial. Filter a large list with
+`keyword` or check a known relative path directly if needed. Choose an
+authorized target and pass its relative path as `repository` in the
+batch. If it can no longer provide an isolated checkout, Aeolus returns
+the proposal for review and keeps the enclosing project untouched.
+Aeolus never switches the source checkout or discards edits to make
+isolation possible.
+
 The architect may use `delegate_batch` to propose up to 12 jobs at once.
-Each has a short name, category and self-contained task. Use `after` for
-prerequisites in the same proposal. For example, two independent consumer
-changes can both depend on a reviewed interface. List the same logical
-resource name under `resources` for every job needing exclusive access to
+Each has a short name, category and a distinct task. Put common
+constraints or evidence in the optional `shared` field once (up to 2,048
+UTF-16 code units). Aeolus appends it to each worker's assignment before
+staging. Each expanded task must fit 32,000 units. The batch limit of
+64,000 counts each whitespace run within a task once. Prefer a symbol,
+a stable revision and focused checks over copying files or entire reports
+into the proposal.
+
+Use `after` for prerequisites in the same proposal. For example, two
+independent consumer changes can both depend on a reviewed interface.
+List the same name under `resources` for every job needing exclusive access to
 a physical device or shared build directory. These names are coordination
 claims. They cannot detect unreported access by arbitrary shell commands.
+
+If only an integrated check uses a shared output, keep that claim on the
+check. For example, jobs `parser` and `renderer` can edit and run private
+tests concurrently. A third job can set `verificationOnly: true`,
+`after: [parser, renderer]` and `resources: [test-rig]`. It waits for both
+reviews and tests their integrated revision. Other jobs needing the rig
+wait while the check runs. A private check can run without a claim.
+
+Verification jobs report their revision and results without editing or
+committing source. Aeolus refuses a changed verification tip in a managed
+checkout. In a plain workspace the ordinary writer lock and architect's
+review still apply. The tool does not sandbox arbitrary commands.
 
 Each return requires an explicit review. Check the actual files, diff and
 test results before accepting. If an output is missing, request a focused

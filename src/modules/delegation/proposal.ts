@@ -3,6 +3,20 @@ import type { Batch, Limits } from "../../contracts/parallel.ts";
 import { defaults } from "../../contracts/parallel.ts";
 import { duration, minute } from "../../contracts/supervision.ts";
 
+// A bare label cannot describe both an action and its target. Segment
+// words without requiring whitespace or a particular project language.
+const words = new Intl.Segmenter("en", { granularity: "word" });
+export function taskDescription(text: string) {
+  let first: string | undefined;
+  for (const part of words.segment(text)) {
+    if (!part.isWordLike || !/\p{L}/u.test(part.segment)) continue;
+    const word = part.segment.toLowerCase();
+    if (first && first !== word) return true;
+    first = word;
+  }
+  return false;
+}
+
 const limit = z.number().int().min(1).max(32);
 export function limits(raw: unknown): Limits {
   const fields = z
@@ -24,13 +38,18 @@ const names = z.array(name).max(16).refine(unique).optional();
 // from this object, while the consumer checks the graph again on restart.
 export function schema(categories: string[]) {
   return z.strictObject({
+    shared: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2048)
+      .optional()
+      .describe("Common constraints and evidence, appended to each task."),
     repository: z
       .string()
       .max(256)
       .regex(/^(?:\.|[\w-][\w.-]*(?:\/[\w-][\w.-]*)*)$/)
-      .describe(
-        "Optional project-relative Git root, shared by this batch. No absolute paths or linked aliases.",
-      )
+      .describe("Project-relative Git root without aliases.")
       .optional(),
     jobs: z
       .array(
@@ -43,13 +62,17 @@ export function schema(categories: string[]) {
             .min(1)
             .max(32000)
             .describe(
-              "One bounded outcome with design, edits, constraints, tests, retained evidence and stop point.",
+              "One outcome, design, edits, bounds, tests, evidence and stop point.",
             ),
-          after: names.describe(
-            "Names of jobs in this proposal that must be reviewed and integrated first.",
-          ),
+          verificationOnly: z
+            .boolean()
+            .optional()
+            .describe(
+              "Check without editing source. Reserve shared builds or devices only where used.",
+            ),
+          after: names.describe("Jobs to review and integrate first."),
           resources: names.describe(
-            "Shared exclusive resources such as a device or build output. Use consistent logical names across tasks.",
+            "Exclusive device or output names shared across jobs.",
           ),
           checkAfter: z.string().max(16).optional(),
         }),
@@ -74,7 +97,15 @@ export function proposal(
   const parsed = schema(categories).safeParse(value);
   if (!parsed.success || !categories.length)
     throw Error("Invalid batch fields or category");
-  const batch = parsed.data;
+  // Lower the shared context once, before staging. Every consumer
+  // revalidates the same self-contained, backwards-readable assignments.
+  const { shared, ...batch } = parsed.data;
+  if (shared && !batch.jobs.length) throw Error("No job for shared context");
+  for (const job of batch.jobs) {
+    if (!taskDescription(job.task)) throw Error("Specify an action and target");
+    if (shared) job.task += "\n\nShared constraints and evidence:\n" + shared;
+    if (job.task.length > 32000) throw Error("Assignment too long");
+  }
   if (decisionOnly && (!review || batch.jobs.length))
     throw Error("Only a decision is allowed during takeover");
   if (batch.review?.job !== review || (!batch.jobs.length && !review))
@@ -85,6 +116,8 @@ export function proposal(
   )
     throw Error("Submit just the revision without overriding its repository");
   const jobs = new Map(batch.jobs.map((j) => [j.name, j]));
+  // Existing receipts count whitespace runs once across the batch while
+  // retaining the exact text and the raw per-task limit.
   const goals = batch.jobs.map((j) => j.task.replace(/\s+/g, " "));
   if (
     jobs.size !== batch.jobs.length ||

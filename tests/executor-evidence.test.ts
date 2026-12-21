@@ -41,13 +41,21 @@ test("the Pi adapter distinguishes service, model, account and temporary failure
 });
 
 test("only a definitive initial refusal without tools or a stream can permit another launch", () => {
-  const signal = (events: [string, any][], stopReason = "error") => {
+  const signal = (
+    events: [string, any][],
+    stopReason = "error",
+    probe = false,
+    fixed = false,
+  ) => {
     const file = join(dir, crypto.randomUUID());
     type Handler = Parameters<Parameters<typeof routed>[0]["on"]>[1];
     const handlers = new Map<string, Handler>();
     routed({
       registerFlag() {},
       getFlag(name) {
+        if (fixed)
+          return name === "aeolus-fixed-observation" ? file : undefined;
+        if (name === "aeolus-check" && probe) return "once";
         return name === "aeolus-target"
           ? "test/model"
           : name === "aeolus-observation"
@@ -112,8 +120,27 @@ test("only a definitive initial refusal without tools or a stream can permit ano
       ?.retryAt,
     Date.parse(later),
   );
-  for (const stop of ["stop", "length"])
-    assert.equal(signal([], stop)?.kind, "success");
+  assert.equal(signal([], "stop")?.kind, "success");
+  assert.equal(signal([], "length", true)?.kind, "success");
+  assert.equal(signal([], "length", false, true)?.kind, "output_limit");
+  const capped = signal(
+    [
+      ["tool_execution_start", {}],
+      [http, { status: 200 }],
+    ],
+    "length",
+  );
+  assert.equal(capped?.kind, "output_limit");
+  assert.equal(capped?.rejected, false);
+  const earlier: [string, object] = [
+    "message_end",
+    { message: { role: "assistant", stopReason: "length" } },
+  ];
+  assert.equal(
+    signal([earlier, ["before_provider_request", {}]], "stop")?.kind,
+    "success",
+  );
+  assert.equal(signal([earlier], "aborted"), undefined);
   assert.equal(signal([], "aborted"), undefined);
 });
 test("untrusted or partial evidence files never supply an observation", () => {
@@ -136,6 +163,8 @@ test("untrusted or partial evidence files never supply an observation", () => {
     { kind: "success", rejected: "wrong" },
     { kind: "success", rejected: true },
     { kind: "success", rejected: false, retryAt: 10 },
+    { kind: "output_limit", rejected: true },
+    { kind: "output_limit", rejected: false, retryAt: 10 },
     { kind: "model", rejected: true, extra: "unexpected" },
     { kind: "quota", rejected: true, retryAt: Number.MAX_SAFE_INTEGER },
     { kind: "platform", rejected: true, retryAt: -1 },

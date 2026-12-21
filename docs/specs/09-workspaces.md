@@ -39,7 +39,19 @@ by project-relative name. The daemon rejects aliases, traversal and
 unregistered checkouts. An explicitly named nested repository must keep
 its common Git directory inside the subject. Missing Git metadata in the
 ordinary subject, detached HEAD and uncommitted changes use the existing
-serial lock. A changed baseline at admission returns for review.
+serial lock. An explicitly named nested checkout that cannot be isolated
+withholds the proposal for review. Its enclosing directory cannot stand
+in for the selected target. A changed baseline at admission returns for review.
+
+An active architect with batch access can use `inspect_workspace`. It
+resolves the current subject from the attempt. An enclosing directory
+gets a partial list of up to six registered roots within two levels.
+The bounded scan skips aliases and inaccessible directories. A case-insensitive
+`keyword` filters relative names before the result limit. A specific
+project-relative name checks one repository directly, including deeper
+roots. Discovery is read-only and only supplies planning hints. It
+grants no history access. The daemon validates the selected source again
+when it collects the proposal and admits work.
 
 For a clean checkout, record the directory identity, registered Git
 metadata, source branch and commit. Reserve a private directory beside

@@ -60,6 +60,12 @@ finished turns compact by default. Only the newest turn has a summary at
 the bottom. A child waiting for quota keeps its own executor label.
 Preserve snapshot indices as reader addresses across regrouping.
 
+Show the daemon's [worker counts](07-event-delivery.md#run-diagnostics)
+once per live turn and in expanded details. Label serial constraints,
+verification-only work and active resource holders. Omit unavailable
+peaks and keep a queued or uncertain worker distinct from a running one.
+A summary must not change the selected job's address.
+
 Show `Recorded by an earlier version` when the snapshot marks a run
 with `earlierVersion`. Apply the [historical timeout rule](16-architect-turns.md#questions-and-history)
 in full details, compact cards and activity. Keep unlinked legacy entries

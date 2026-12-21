@@ -7,9 +7,16 @@ import type { Quota } from "./quota.ts";
 import type { Config } from "../core/config.ts";
 import type { Run } from "../core/db.ts";
 import type { Launch } from "./executor.ts";
+import type { Limits, SerialReason } from "./parallel.ts";
 
 export const summaryLimit = 320;
 export type DelegationTool = {
+  planning?: {
+    limits: Limits;
+    recentSerial: number;
+    subject?: string;
+    enclosing?: boolean;
+  };
   batch?: { review?: string; decisionOnly?: boolean };
   waitAttempt?: string;
   evidence?: { subject: string; attempt: string };
@@ -44,6 +51,9 @@ export type Spec = {
   previousUsage?: Record<string, number>;
 };
 export type Outcome = {
+  // An interrupted generation. Optional native proof, rechecked by the
+  // worker after process drain. Never sufficient to replay a user request.
+  beforeWork?: true;
   // UTF-8 byte length of native observation frames expected at worker exit.
   evidenceBytes?: number;
   resumeDeclined?: true;
@@ -63,6 +73,7 @@ export type Outcome = {
   delegate?: {
     // An empty serial category and task make a batch invalid to old daemons.
     batch?: import("./parallel.ts").Batch;
+    serialReason?: SerialReason;
     category: string;
     task: string;
     resume?: boolean;
@@ -104,6 +115,8 @@ export interface Invocation {
   // correlated evidence. Never substitute run cancellation.
   interrupt?(id: string, prompt: string): void;
   read(line: string): Update | undefined;
+  // Recheck native evidence after exit, before disposing the invocation.
+  failedBeforeWork?(): boolean;
   dispose?(): void;
   cancel: NodeJS.Signals;
 }

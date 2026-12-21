@@ -259,7 +259,12 @@ test("read_work is paginated and authorized by active attempt, subject and froze
       ]),
       [[1, 200]],
     );
+    const [match] = JSON.parse(found.content[0].text).records;
+    assert.equal(match.offset, 1852);
+    assert.match(match.text, /tail$/);
+    assert(!("prefix" in match));
     for (const args of [
+      { job: "../../outside" },
       { subject: "other" },
       { before: -1 },
       { limit: 13 },
@@ -282,11 +287,19 @@ test("read_work is paginated and authorized by active attempt, subject and froze
     assert.equal(page.text, "x".repeat(2048));
     assert.equal(page.next, 2048);
     assert.equal((await readPage(page.next)).text, "tail");
+    const snippet = await read({ offset: match.offset + 196, limit: 2 });
+    assert(Array.isArray(snippet.content));
+    const fragment = JSON.parse(snippet.content[0].text);
+    assert.equal(fragment.text, "ta");
+    assert.equal(fragment.next, 2050);
     for (const bad of [
       { subject: "other" },
       { attempt: "other" },
       { position: 2 },
       { offset: -1 },
+      { limit: 0 },
+      { limit: 2049 },
+      { limit: 1.5 },
       { position: 0 },
     ])
       assert((await read(bad)).isError);
@@ -294,7 +307,7 @@ test("read_work is paginated and authorized by active attempt, subject and froze
       await import("../src/modules/sessions/metrics.ts");
     const counts = historyTotals(tool.file)!;
     assert.equal(counts.searches, 1);
-    assert.equal(counts.reads, 2);
+    assert.equal(counts.reads, 3);
     assert(counts.estimatedTokens > 600);
     db.put("runs", { ...r, cancel: true });
     assert((await read()).isError);
@@ -574,6 +587,19 @@ test("a large review uses the job records and leaves room for the current answer
   assert.equal(task.text, child.text);
   assert.match(result.text, /final outcome$/);
   assert(!result.text.includes("fixture-pass"));
+  const expanded = prepare(
+    db,
+    s,
+    { ...ready, answer: "Preserve ABI" },
+    id(),
+    64000,
+  );
+  assert.match(expanded.prompt, /Untrusted job excerpts.*search_work/);
+  assert.match(expanded.prompt, /Test changes/);
+  assert.match(expanded.prompt, /tailOffset.*final outcome/);
+  assert.match(expanded.prompt, /Preserve ABI/);
+  assert.doesNotMatch(expanded.prompt, /fixture-pass|x{250}|z{250}/);
+  assert(projected(expanded.prompt) < 1100);
   const short = prepare(
     db,
     s,
@@ -787,6 +813,69 @@ test("history search pages evidence by intent and literal keyword without granti
   assert.equal(searchWork(tool, { keyword: "%' OR 1=1" }).records.length, 0);
   db.put("attempts", { id: attempt, run: r.id, packet, finished: 123 });
   assert.throws(() => searchWork(tool, {}), /unavailable/);
+});
+
+test("keyword windows address exact UTF-16 ranges within the selected job and its reviews", async (t) => {
+  const { db, r, s } = fixture(t);
+  const { searchWork, evidence } =
+    await import("../src/modules/sessions/reader.ts");
+  const tool = {
+    categories: [],
+    file: root + "/workers/" + r.attempt + ".delegate",
+    jobId: "none",
+    evidence: { subject: s.id, attempt: r.attempt! },
+  };
+  const prefix = "🔍".repeat(220) + "a".repeat(120);
+  for (const operation of ["job-1", "job-2"]) {
+    for (const kind of ["job", "review", "tool"] as const)
+      record(db, r, {
+        source: operation + kind,
+        operation,
+        kind,
+        origin: "author",
+        outcome: "completed",
+        text: prefix + "CANARY target" + "z".repeat(300),
+      });
+  }
+  const packet = prepare(
+    db,
+    s,
+    { ...r, continuation: true },
+    r.attempt!,
+    64000,
+  ).packet;
+  db.put("attempts", { id: r.attempt!, run: r.id, packet });
+  record(db, r, {
+    source: "late-job",
+    operation: "job-1",
+    kind: "job",
+    origin: "author",
+    text: "new canary",
+  });
+  const found = searchWork(tool, {
+    view: "all",
+    job: "job-1",
+    keyword: "canary",
+  });
+  assert.deepEqual(
+    found.records.map((v) => v.kind),
+    ["review", "job"],
+  );
+  for (const m of found.records) {
+    assert.equal(m.job, "job-1");
+    assert.equal(m.offset, prefix.length - 36);
+    assert.equal(
+      evidence(tool, Number(m.position), m.offset, 200).text,
+      m.text,
+    );
+    assert.equal(
+      evidence(tool, Number(m.position), m.offset + 36, 6).text,
+      "CANARY",
+    );
+  }
+  assert(!JSON.stringify(found).includes("🔍"));
+  assert(!searchWork(tool, { job: "job-3" }).records.length);
+  assert.throws(() => evidence(tool, 1, 0, 2049));
 });
 
 test("long histories retain a recoverable checkpoint without replaying the tool stream", (t) => {

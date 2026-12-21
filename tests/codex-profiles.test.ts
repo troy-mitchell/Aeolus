@@ -99,13 +99,24 @@ assignments:
   for (const resume of [false, true]) {
     const { send, sent } = rpc({
       ...spec,
-      instructions,
+      instructions: resume
+        ? instructions.replace(
+            "Give each executor a bounded outcome",
+            "Give the executor one bounded task",
+          )
+        : instructions,
       resume,
       tool: { ...spec.tool!, waitAttempt: spec.commandId },
     });
     send("skills", {});
     const message = sent.at(-1).params.developerInstructions;
     assert.match(message, /report_wait/);
+    assert.match(message, /delegate_batch.*serialReason/);
+    assert.match(message, /verificationOnly.*inspect_workspace/);
+    assert.doesNotMatch(
+      message,
+      /Give the executor one bounded task|Stage one task, then/,
+    );
     assert.match(message, /Before calling delegate.*yourself/);
     assert.match(message, /Define.*expected behavior/);
     assert.match(message, /assertions.*faulty implementation/);
@@ -113,9 +124,10 @@ assignments:
     assert.match(message, /code · Implement changes → standard/);
     if (resume) {
       send("thread", { thread: { id: spec.session } });
-      assert(
-        sent.at(-1).params.items[0].content[0].text.includes(instructions),
-      );
+      const update = sent.at(-1);
+      assert.equal(update.method, "thread/inject_items");
+      assert(update.params.items[0].content[0].text.endsWith(message));
+      assert(!sent.some((frame) => frame.method === "turn/start"));
     }
   }
 });

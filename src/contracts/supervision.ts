@@ -90,7 +90,12 @@ export function supervisionPolicy(value: unknown): Policy {
 // Built by the dispatcher when the attempt settles and read by recovery.
 export type Interruption = {
   cause:
-    "exit" | "timeout" | "interrupted" | "launch_failed" | "confirmed_stopped";
+    | "exit"
+    | "timeout"
+    | "output_limit"
+    | "interrupted"
+    | "launch_failed"
+    | "confirmed_stopped";
   // How the stop was established: a worker receipt or the user's check.
   established: "receipt" | "user" | "not_started";
   error: string;

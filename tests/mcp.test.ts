@@ -12,6 +12,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { delegationServer } from "../src/modules/delegation/mcp.ts";
+import { compile } from "../src/modules/delegation/policy.ts";
+import { rules } from "../src/modules/architects/protocol.ts";
+import { projected } from "../src/modules/sessions/metrics.ts";
 import { stdio, staged } from "../src/modules/delegation/bridge.ts";
 import { architect, type Spec } from "../src/modules/architects/index.ts";
 import { runWorker } from "../src/control/worker.ts";
@@ -36,6 +39,110 @@ function fixture(t: TestContext) {
   };
   return { base, tool, spec };
 }
+test("planning with history fits the previous instruction and tool budget", async (t) => {
+  const { tool, base } = fixture(t);
+  const policy = compile(
+    "assignments:\n  code: {scope: Changes, executor: worker}\n  tests: {scope: Tests, executor: worker}\n",
+    {
+      dir: base,
+      architect: { adapter: "claude" },
+      executors: { worker: { command: "/bin/true", args: [] } },
+    },
+  );
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer({
+    ...tool,
+    batch: {},
+    waitAttempt: "a",
+    evidence: { subject: "s", attempt: "a" },
+    resumeCategory: null,
+    planning: {
+      subject: "s",
+      limits: { global: 3, project: 3, account: 3 },
+      recentSerial: 0,
+    },
+  });
+  const client = new Client({ name: "fixture", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((item) => item.name).sort(), [
+    "delegate",
+    "delegate_batch",
+    "inspect_workspace",
+    "read_work",
+    "report_wait",
+    "search_work",
+  ]);
+  const instructions = rules(policy.instructions, true, undefined, "a");
+  assert.match(
+    instructions,
+    /invariants and tests that expose defects yourself/,
+  );
+  assert.match(instructions, /Never push or merge into main or master/);
+  // Same policy and privileges at 13a6768, before workspace discovery.
+  // Compare the projection only. Native caching and billing vary.
+  const estimate = projected(instructions + JSON.stringify(tools));
+  assert(estimate <= 4745, "Instruction and catalog estimate " + estimate);
+});
+
+test("current serial proposals require a bounded reason without blocking legitimate continued work", async (t) => {
+  const tool = {
+    ...fixture(t).tool,
+    batch: {},
+    resumeCategory: null,
+    planning: {
+      limits: { global: 5, project: 3, account: 2 },
+      recentSerial: 3,
+    },
+  };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer(tool);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  for (const entry of (await client.listTools()).tools) {
+    assert.match(entry.description!, /5\/3\/2/);
+    assert.match(entry.description!, /Reassess parallel work after 3/);
+  }
+  const args = { category: "code", task: "Change locking protocol" };
+  const call = (more: Record<string, unknown>) =>
+    client.callTool({
+      name: "delegate",
+      arguments: { ...args, ...more },
+    });
+  const stale = await call({ resume: true });
+  assert(stale.isError);
+  assert.match(JSON.stringify(stale.content), /Omit resume.*delegate_batch/);
+  for (const bad of [
+    {},
+    { serialReason: "private reason" },
+    { serialReason: [] },
+  ])
+    assert((await call(bad)).isError);
+  assert(!(await call({ serialReason: "shared_state" })).isError);
+  assert.equal(staged(tool).serialReason, "shared_state");
+  writeFileSync(tool.file, JSON.stringify(args));
+  assert.throws(() => staged(tool), /Missing serial decision/);
+  assert.equal(
+    staged({ ...tool, planning: undefined }).serialReason,
+    undefined,
+  );
+  writeFileSync(
+    tool.file,
+    JSON.stringify({ ...args, serialReason: "arbitrary" }),
+  );
+  assert.throws(() => staged(tool));
+});
+
 test("batch staging shares a single outbox and rejects invalid graphs and overrides", async (t) => {
   const { tool: legacy } = fixture(t);
   const tool = { ...legacy, batch: {} };
@@ -58,6 +165,7 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
     name: "ui",
     category: "tests",
     task: "Test interface",
+    verificationOnly: true,
     after: ["api"],
     resources: ["device"],
   };
@@ -73,6 +181,7 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
     [{ ...first, cwd: "other" }],
     [{ ...first, executor: "other" }],
     [{ ...first, resources: ["one", "one"] }],
+    [{ ...first, verificationOnly: "true" }],
     [{ ...first, task: "label" }],
     Array.from({ length: 13 }, (_, i) => ({
       ...first,
@@ -112,6 +221,68 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
   assert.throws(() => staged({ ...tool, batch: { review: "other" } }));
   writeFileSync(tool.file, JSON.stringify({ batch: { jobs: [second] } }));
   assert.throws(() => staged(tool));
+});
+test("a staged batch keeps the previous aggregate whitespace limit and exact task text", (t) => {
+  const tool = { ...fixture(t).tool, batch: {} };
+  const receipt = (padding: string) => {
+    const jobs = ["parser", "renderer", "lexer"].map((name) => ({
+      name,
+      category: "code",
+      task: "Check " + name + padding + " boundaries",
+    }));
+    writeFileSync(tool.file, JSON.stringify({ batch: { jobs } }));
+    return jobs;
+  };
+  const jobs = receipt(" ".repeat(21333));
+  assert(jobs.reduce((n, job) => n + job.task.length, 0) > 64000);
+  assert.deepEqual(staged(tool).batch?.jobs, jobs);
+  receipt("x".repeat(21333));
+  assert.throws(() => staged(tool), /distinct bounded outcomes/);
+});
+
+test("shared context lowers once and cannot hide missing task scope or bypass size bounds", async (t) => {
+  const tool = { ...fixture(t).tool, batch: {} };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer(tool);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const stage = (shared: unknown, jobs: unknown[]) =>
+    client.callTool({ name: "delegate_batch", arguments: { shared, jobs } });
+  const jobs = ["parse", "render"].map((name) => ({
+    name,
+    category: "code",
+    task: "Update " + name,
+  }));
+  const shared = "Preserve the public API and check the stable fixture.";
+  for (const bad of [" ", "x".repeat(2049), { cwd: "other" }])
+    assert((await stage(bad, jobs)).isError);
+  for (const task of ["label", "Review " + "x".repeat(31988)])
+    assert((await stage(shared, [{ ...jobs[0], task }])).isError);
+  assert(
+    (
+      await stage(
+        shared,
+        ["a", "b", "c"].map((name) => ({
+          name,
+          category: "code",
+          task: "Check " + name + " " + "x".repeat(21315),
+        })),
+      )
+    ).isError,
+  );
+  assert(!(await stage(shared, jobs)).isError);
+  const receipt = staged(tool).batch!;
+  assert(!("shared" in receipt));
+  assert.deepEqual(
+    receipt.jobs.map((j) => j.task),
+    jobs.map((j) => j.task + "\n\nShared constraints and evidence:\n" + shared),
+  );
+  assert.deepEqual(staged(tool).batch, receipt);
 });
 test("a takeover review cannot stage a fresh job or a serial bypass", async (t) => {
   const { tool: legacy } = fixture(t);
@@ -256,6 +427,7 @@ for (const resumeCategory of [null, "code"]) {
       const rejected = await request("tests", true);
       assert(rejected.isError);
       assert.match(JSON.stringify(rejected.content), /No task staged/);
+      assert.doesNotMatch(JSON.stringify(rejected.content), /delegate_batch/);
       assert.equal(statSync(tool.file + ".declined").size, 0);
       assert(!(await request("code", !!resumeCategory)).isError);
       assert.equal(staged(current).resume, !!resumeCategory);

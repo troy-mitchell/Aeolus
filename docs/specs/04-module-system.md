@@ -222,6 +222,16 @@ thoughts, raw tool data, diagnostics and private server definitions out of
 the work log. Account limits come from an independent
 [usage check](../guide/cli.md#inspect-architect-quota).
 
+ACP completion acknowledges delivery. An output limit or a terminal
+generation error interrupts the answer even when the request returned
+successfully. The adapter compares a bounded, read-only tail of step
+types, indices and statuses in the selected native conversation before
+and after the request. It excludes old steps, linked or replaced files
+and unrelated sessions. No native payload enters the work log. In the
+absence of conclusive steps or reported generation usage, a standalone
+machine error banner can withhold the result. Such a banner alone never
+authorizes retries, session replacement or account changes.
+
 ## Local session discovery
 
 An architect can expose `sessions` with a profile fingerprint and scoped
@@ -290,7 +300,7 @@ private ACP stream and Codex receives process-local `mcp_servers.aeolus` overrid
 unchanged. A final text response containing a delegation object is invalid.
 
 The `delegate` tool accepts an assigned `category`, a `task` of at most
-32,000 characters describing an action and target, an optional boolean `resume` and an optional
+32,000 characters describing an action and target, a bounded [serial reason](../guide/delegation.md#delegate-independent-work), an optional boolean `resume` and an optional
 `checkAfter` duration from `1m` to `7d` for a known long wait. See
 [execution supervision](15-execution-supervision.md#proposals). The task
 description asks for [acceptance checks](06-execution-policy.md#assignment-responsibilities),

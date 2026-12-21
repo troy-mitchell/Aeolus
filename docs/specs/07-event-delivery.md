@@ -195,6 +195,21 @@ A queued run in a snapshot lists the IDs of current conflicting writers in
 snapshot. Resolve each ID against `runs` and then `subjects` to locate the
 owner. An uncertain writer retains its reservation until reconciled.
 
+Parents with delegated work may include `parallel`. It counts `running`
+workers, `uncertain` reservations, `queued` jobs, `quota` waits, pending
+or active batch `reviews` and `total` assignments for this run. `peak`
+is the largest observed number of running workers at admission or in
+the current view. It can be absent on older history. Counts exclude the
+architect. `limits` lists the global, overlapping project and per-account
+ceilings. A ceiling is shared with other eligible jobs.
+
+`consecutiveSerial` counts serial proposals since the last batch on
+the parent. `serialReason` is the latest stated constraint when known.
+A queued child blocked by a named claim can include `resourceHolders`.
+Each item identifies the resource and the visible holder's job ID.
+Names are limited to the same subject. These fields are observational.
+Admission and cancellation still check the current stored records.
+
 `activityAt` is a Unix timestamp in milliseconds for the latest observed
 attempt start, tool progress, sampled executor output, or result. Repeated
 tool names can advance it. Silence alone cannot prove a process has stopped.

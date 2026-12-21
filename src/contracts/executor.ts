@@ -44,7 +44,13 @@ export type Launch = {
 };
 export type ExecutorObservation = {
   kind:
-    "success" | "platform" | "model" | "throttled" | "authentication" | "quota";
+    | "success"
+    | "output_limit"
+    | "platform"
+    | "model"
+    | "throttled"
+    | "authentication"
+    | "quota";
   retryAt?: number;
   // A single explicit refusal before streaming or starting any tool.
   rejected: boolean;

@@ -8,6 +8,7 @@ import type {
 import { decode } from "../protocol.ts";
 import { instructions, launch, sessionParams } from "./profile.ts";
 import { output } from "./events.ts";
+import { diagnostic, observeTurn } from "./terminal.ts";
 
 const frame = (data: object) =>
   JSON.stringify({ jsonrpc: "2.0", ...data }) + "\n";
@@ -44,6 +45,9 @@ export const agy: ArchitectAdapter = {
     let write: (frame: string) => void, emit: (update: Update) => void;
     let sessionId = "";
     const stream = output();
+    let terminalStep: ReturnType<typeof observeTurn> | undefined;
+    let checkFailure = false;
+    let truncated = false;
     const pending = new Map<string, string>();
     const inputs = new Map<string, number>();
     let seq = 0,
@@ -83,6 +87,10 @@ export const agy: ArchitectAdapter = {
       };
     }
     function prompt(id: string, text: string) {
+      if (!pending.size) {
+        terminalStep = observeTurn(sessionId, spec.resume || seq > 0);
+        truncated = false;
+      }
       const key = "prompt:" + seq++;
       pending.set(key, id);
       inputs.set(id, stream.offset());
@@ -235,17 +243,57 @@ export const agy: ArchitectAdapter = {
         err ||
         !record(res) ||
         (res.sessionId !== undefined && res.sessionId !== sessionId) ||
-        res.stopReason !== "end_turn"
+        !["end_turn", "max_tokens"].includes(res.stopReason)
       ) {
         return uncertain();
-      } else stream.account(res.usage);
+      } else {
+        if (res.stopReason === "max_tokens") truncated = true;
+        stream.account(res.usage);
+      }
       // Steers join the same turn. Each has a distinct RPC response, and
       // the visible answer must follow the last non-rejected input.
       if (pending.size) return;
-      const { text, context, usage } = stream.final(
+      const { text, context, usage, publish } = stream.final(
         [...inputs.values()].at(-1)!,
       );
+      const step = terminalStep?.();
+      const code = diagnostic(text);
+      const failed =
+        step === "failed" ||
+        step === "before_work" ||
+        (step !== "answer" && !usage?.output_tokens && !!code);
+      if (failed || truncated) {
+        // Only a fresh native error step can establish this. Known access,
+        // payment and rate-limit diagnostics can only suppress the check.
+        checkFailure =
+          failed &&
+          !truncated &&
+          seq === 1 &&
+          !usage?.output_tokens &&
+          !usage?.reasoning_output_tokens &&
+          !["401", "402", "403", "429"].includes(code ?? "");
+        phase = "done";
+        const commandIds = [...inputs.keys()];
+        for (const id of commandIds) receipt(id, "interrupted");
+        return {
+          type: "reply",
+          commandIds,
+          outcome: {
+            result: "",
+            issue: failed ? "generation_failed" : "output_limit",
+            error: failed
+              ? "Agy generation failed" +
+                (code ? " (code " + code + ")" : "") +
+                ". Check prior effects before continuing."
+              : "Agy reached its response output limit. Check prior effects before continuing.",
+            nativeSession: sessionId,
+            usage,
+            context,
+          },
+        };
+      }
       if (!text.trim()) return uncertain();
+      publish();
       phase = "done";
       const commandIds = [...inputs.keys()];
       for (const id of commandIds) receipt(id, "completed");
@@ -266,6 +314,9 @@ export const agy: ArchitectAdapter = {
       ]),
       cancel: "SIGTERM",
       privateStderr: true,
+      failedBeforeWork() {
+        return checkFailure && terminalStep?.() === "before_work";
+      },
       dispose() {
         settle();
         if (phase !== "active" && phase !== "done")

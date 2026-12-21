@@ -40,6 +40,42 @@ export function history(db: Store, subject: string, after = 0): Work[] {
     }));
 }
 
+// A delivered review can move the session cursor past the job even though
+// generation failed. Recover only its assignment and settled outcome, using
+// their indexed sources and the same frozen ceiling as read_work.
+export function reviewedJob(db: Store, r: Run, through: number): Work[] {
+  if (!r.child) return [];
+  const row = db.db.prepare("SELECT body FROM runs WHERE id=?").get(r.child);
+  if (!row) return [];
+  const child: Run = JSON.parse(String(row.body));
+  if (
+    child.parent !== r.id ||
+    child.subject !== r.subject ||
+    child.id !== r.child
+  )
+    return [];
+  return db.db
+    .prepare(
+      "SELECT position, body FROM work WHERE subject=? AND source IN (?,?) AND position<=? ORDER BY position",
+    )
+    .all(
+      r.subject,
+      "job:" + child.id,
+      (child.attempt ?? child.id) + ":" + child.status,
+      through,
+    )
+    .map((item) => ({
+      ...JSON.parse(String(item.body)),
+      position: Number(item.position),
+    }))
+    .filter(
+      (item) =>
+        item.kind === "job" &&
+        item.operation === child.id &&
+        item.run === child.id,
+    );
+}
+
 export function correction(db: Store, input: NativeInput) {
   const source = "correction:" + input.id;
   const r = db.run(input.run);

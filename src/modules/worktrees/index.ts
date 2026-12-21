@@ -12,7 +12,20 @@ import type { Checkout, Source } from "../../contracts/checkout.ts";
 import { branch, clean, common, current, git, identityOf } from "./git.ts";
 import { fingerprint } from "../recovery/workspace.ts";
 
-export function capture(s: Subject, repository?: string): Source | undefined {
+type Target = Pick<Subject, "cwd" | "key">;
+
+export function capture(s: Target, repository?: string): Source | undefined {
+  return inspect(s, repository).source;
+}
+
+export function inspect(
+  s: Target,
+  repository?: string,
+): {
+  state: "plain" | "dirty" | "detached" | "unavailable" | "protected" | "ready";
+  source?: Source;
+  branch?: string;
+} {
   if (
     repository &&
     !/^(?:\.|[\w-][\w.-]*(?:\/[\w-][\w.-]*)*)$/.test(repository)
@@ -26,36 +39,45 @@ export function capture(s: Subject, repository?: string): Source | undefined {
   if (named && workspace(root).key !== root)
     throw Error("Use the registered repository root");
   const marker = lstatSync(join(root, ".git"), { throwIfNoEntry: false });
-  if (!marker && !named) return;
+  if (!marker && !named) return { state: "plain" };
   if (!marker || (!marker.isFile() && !marker.isDirectory()))
     throw Error("Unsafe repository");
   const dir = common(root);
   if (named && !dir.startsWith(s.key + "/"))
     throw Error("Repository metadata is outside the subject");
-  let ref: string;
-  try {
-    ref = branch(root);
-    if (!clean(root)) return;
-  } catch {
-    // A detached checkout cannot provide a stable integration target.
-    return;
-  }
-  let base: string;
-  try {
-    base = current(root);
-  } catch {
-    return;
-  }
   if (relative(root, s.cwd).startsWith("..") && !named)
     throw Error("Project moved outside repository");
-  return {
-    root,
-    relative: named ? "" : relative(root, s.cwd),
-    identity,
-    common: dir,
-    base,
-    branch: ref,
-  };
+  try {
+    const ref = branch(root);
+    if (!ref.startsWith("refs/heads/")) return { state: "unavailable" };
+    if (!clean(root)) return { state: "dirty", branch: ref };
+    const source = {
+      root,
+      relative: named ? "" : relative(root, s.cwd),
+      identity,
+      common: dir,
+      base: current(root),
+      branch: ref,
+    };
+    return {
+      state: protectedBranch(ref) ? "protected" : "ready",
+      source,
+      branch: ref,
+    };
+  } catch {
+    // Distinguish a detached tip from an unborn branch or failed Git probe.
+    try {
+      return git(root, "rev-parse", "--abbrev-ref", "HEAD") === "HEAD"
+        ? { state: "detached" }
+        : { state: "unavailable" };
+    } catch {
+      return { state: "unavailable" };
+    }
+  }
+}
+
+function protectedBranch(ref: string) {
+  return /^refs\/heads\/(main|master)$/.test(ref);
 }
 
 function verifySource(source: Source) {
@@ -186,7 +208,9 @@ export function integrated(r: Run) {
   const path = pathOf(c);
   const tip = current(path);
   if (c.accepted && c.accepted !== tip) throw Error("Reviewed branch changed");
-  if (tip !== c.base && /^refs\/heads\/(main|master)$/.test(source.branch))
+  if (tip !== c.base && r.member?.verificationOnly)
+    throw Error("Verification changed the checkout");
+  if (tip !== c.base && protectedBranch(source.branch))
     throw Error("Protected integration branch");
   if (!clean(path) || !clean(source.root))
     throw Error("Uncommitted changes or integration conflict");
@@ -211,6 +235,10 @@ export function reviewDetails(r: Run) {
       source: r.source?.root,
       target: r.source?.branch,
     }) +
-    ". Inspect this job only. Integrate the exact reviewed commits into the authorized development branch only when permitted. Preserve ancestry. Never merge into main or master, push, remove a worktree or discard changes. If integration conflicts, preserve the evidence and request a focused revision or a necessary decision. Unavailable or incomplete work must not be accepted."
+    ". Inspect this job only. " +
+    (r.member?.verificationOnly
+      ? "Verification only. Check the tested revision and evidence. Reject any edits or commits. Do not integrate changes."
+      : "Integrate the exact reviewed commits into the authorized development branch only when permitted. Preserve ancestry. Never merge into main or master, push, remove a worktree or discard changes. If integration conflicts, preserve the evidence and request a focused revision or a necessary decision.") +
+    " Unavailable or incomplete work must not be accepted."
   );
 }

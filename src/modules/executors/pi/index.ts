@@ -23,7 +23,7 @@ For aeolus_check include evidence with the verification level, configuration and
 Report the commands run, actual results, failures, skips and evidence gaps. Identify the revision, local edits, configuration and test counts. Distinguish build success from execution, existing failures from regressions and expected negative results from unrelated errors. Zero selected tests cannot demonstrate a pass.
 Run the actual foreground verification command with aeolus_check. For SSH use host and command separately. Submission is not proof of startup. Never use nohup, shell detachment, marker polling or sleep loops to monitor work. Let it return on completion. Use background only with independent work. When ready to wait, call aeolus_check once without arguments. Never detach its shell or poll. Inspect output with aeolus_log, including counts, failures and skips.
 Before building or retrying, check scope and free space on the actual output filesystem, including remote hosts. Allow for automatic backups and concurrent writers. Reuse compatible builds. After a storage failure, preserve evidence, reject incomplete results and recheck space before retrying. Avoid checkout copies, duplicate build trees and unbounded logs. Use $AEOLUS_SCRATCH when set for disposable local files only. It expires after this attempt. Never put source changes, reusable caches or required evidence there. Restore fault injections, release only your authorized disposable files after all users finish and report retained resources with the reason.
-Batch independent read-only calls in one turn when practical. Wait for prerequisites before dependent calls.
+Batch independent read-only calls in one turn when practical. Wait for prerequisites before dependent calls. Keep each response small enough to finish. Split large edits into checkable steps and reserve room for a concise report of completed and remaining work.
 Scope searches to named source directories, including over SSH. Avoid parent traversal and virtual filesystems. Recursive searches have a short timeout. Check for surviving remote work before retrying. Reuse compatible incremental builds. Prefer foreground commands that return on completion with an appropriate timeout, bounded logs and the real exit status. For necessary background work, wait on a job handle or completion event. If SSH disconnects, inspect the remote supervisor and actual effects before retrying. Avoid fixed sleeps and repeated model turns to poll. Preserve timing required by tests. On timeout or disconnect check for surviving work before retrying.`;
 
 function validateModel(id: string, effort?: string) {
@@ -105,18 +105,22 @@ export const pi: ExecutorModule = {
       "--append-system-prompt",
       verification,
     ];
-    if (run.executorTarget)
+    if (run.executorTarget || observationFile)
       args.push(
         "--extension",
         fileURLToPath(new URL("./routing.ts", import.meta.url)),
-        "--aeolus-target",
-        selected,
       );
+    if (run.executorTarget) args.push("--aeolus-target", selected);
     const effort = run.executorTarget?.effort;
     if (effort !== undefined)
       args.push("--thinking", effort, "--aeolus-effort", effort);
-    if (run.executorTarget && observationFile)
-      args.push("--aeolus-observation", observationFile);
+    if (observationFile)
+      args.push(
+        run.executorTarget
+          ? "--aeolus-observation"
+          : "--aeolus-fixed-observation",
+        observationFile,
+      );
     if (activityFile)
       args.push(
         "--extension",

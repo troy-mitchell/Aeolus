@@ -317,6 +317,9 @@ test("the Pi extension writes only names, fixed labels and identifiers", (t) => 
   fire("message_end", {
     message: { role: "assistant", stopReason: "toolUse" },
   });
+  fire("message_end", {
+    message: { role: "assistant", stopReason: "length", content: "private" },
+  });
   fire("message_end", { message: { role: "assistant", stopReason: "stop" } });
   fire("session_shutdown", {});
   fire("tool_execution_start", { toolCallId: "late", toolName: "bash" });
@@ -345,15 +348,17 @@ test("the Pi extension writes only names, fixed labels and identifiers", (t) => 
       "retry.scheduled",
       "tool.started",
       "tool.ended",
+      "request.failed",
       "message.completed",
     ],
   );
   assert.deepEqual(
     records.map((r) => r.seq),
-    [1, 2, 3, 4, 5, 6, 7],
+    [1, 2, 3, 4, 5, 6, 7, 8],
   );
   assert.equal(records[0].session, "session-1");
   assert.equal(records[2].error, "timeout");
+  assert.equal(records[6].error, "output_limit");
   assert.equal(records[4].operation, records[5].operation);
   assert.equal(records[4].label, "Running command");
 });

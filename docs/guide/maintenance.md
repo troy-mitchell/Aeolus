@@ -107,7 +107,7 @@ Removing the setting changes future bindings only.
 ## Database versions and downgrades
 
 Several releases can share one database format. Each row shows the
-format used by those releases. The development daemon enables schemas 8 through 11
+format used by those releases. The development daemon enables schemas 8 through 12
 on demand.
 
 | Release | SQLite schema | What changed |
@@ -115,13 +115,18 @@ on demand.
 | v0.1.0 through v0.1.2 | 2 | Shared format for conversations, runs and native bindings |
 | v0.1.3 | 4 | Subject work history and architect quota records |
 | v0.1.4 | 7 | Inbox items, local cleanup journal and executor state |
-| Development version | 7 through 11 | Held turns require 8, discussion 9, job direction 10 and batch assignment 11. |
+| Development version | 7 through 12 | Held turns require 8, discussion 9, job direction 10, batches 11 and verification-only jobs 12. |
 
-The first accepted batch commits schema 11 atomically with all of its
-jobs. Listing tools, declining an assignment, using serial delegation or
-rolling back admission does not enable it. Older daemons cannot protect
-sibling writers or dependencies. They refuse to open the database even
-after the jobs finish. Preserve a consistent backup before using batches.
+An ordinary batch requires schema 11 to protect sibling writers and
+dependencies. The first accepted batch containing a `verificationOnly`
+job requires schema 12. A schema 11 daemon could launch or revise such a
+job as an edit and accept a changed checkout. The minimum version and
+all jobs commit atomically. Listing tools, declining an assignment,
+using serial delegation or rolling back admission leaves the previous
+version intact.
+
+Older daemons refuse to open a database above their supported version
+even after the jobs finish. Preserve a consistent backup before using batches.
 Test a downgrade on a copy of the earlier backup and reconcile any later
 changes before switching. Never lower a marker or overwrite newer work.
 

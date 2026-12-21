@@ -8,6 +8,24 @@ export async function submit(
   const client = new Client({ name: "fixture", version: "1" });
   try {
     await client.connect(new StdioClientTransport(server));
+    const options = JSON.parse(server.args.at(-1)!);
+    if (input.repository && options.planning?.enclosing) {
+      const view = await client.callTool({
+        name: "inspect_workspace",
+        arguments: {},
+      });
+      if (
+        view.isError ||
+        !Array.isArray(view.content) ||
+        !JSON.parse(view.content[0].text).nested?.some(
+          (item: { repository: string; state: string }) =>
+            item.repository === input.repository && item.state === "ready",
+        )
+      )
+        throw Error("Missing development checkout");
+    }
+    if (options.planning && !input.jobs && !input.resume)
+      input = { serialReason: "single_outcome", ...input };
     return await client.callTool({
       name: Array.isArray(input.jobs) ? "delegate_batch" : "delegate",
       arguments: input,

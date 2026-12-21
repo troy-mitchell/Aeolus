@@ -14,6 +14,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Run, Subject } from "../src/core/db.ts";
 
 const root = mkdtempSync("/tmp/aeolus-worktree-");
@@ -23,6 +25,9 @@ const { Store } = await import("../src/core/db.ts");
 const { Worktrees } = await import("../src/control/worktrees.ts");
 const { capture, checked, execution, integrated, launchable, pathOf, reserve } =
   await import("../src/modules/worktrees/index.ts");
+const { inspectWorkspace } =
+  await import("../src/modules/worktrees/discovery.ts");
+const { delegationServer } = await import("../src/modules/delegation/mcp.ts");
 const { fingerprint } = await import("../src/modules/recovery/workspace.ts");
 const db = new Store();
 after(() => {
@@ -174,6 +179,177 @@ test("only real Git roots inside the subject qualify, including registered neste
   assert.equal(capture(s, "child"), undefined);
   assert(existsSync(s.cwd + "/child/local"));
 });
+test("workspace discovery distinguishes isolation from integration permission without choosing a checkout", () => {
+  const s = project();
+  mkdirSync(s.cwd + "/base");
+  init(s.cwd + "/base", "main");
+  mkdirSync(s.cwd + "/views");
+  git(s.cwd + "/base", "worktree", "add", "-b", "topic", s.cwd + "/views/live");
+  git(s.cwd + "/base", "worktree", "add", "--detach", s.cwd + "/detached");
+  symlinkSync(s.cwd + "/views", s.cwd + "/alias");
+  const foreign = project();
+  init(foreign.cwd);
+  git(foreign.cwd, "worktree", "add", "-b", "outside", s.cwd + "/foreign");
+  const result = inspectWorkspace(s);
+  assert.equal(result.current.state, "plain");
+  assert(result.partial);
+  assert.deepEqual(
+    result.nested!.map((v) => v.repository + ":" + v.state).sort(),
+    ["base:protected", "detached:detached", "views/live:ready"],
+  );
+  assert(!JSON.stringify(result).includes(root));
+  const selection = inspectWorkspace(s, "views/live").current;
+  assert.equal(selection.branch, "topic");
+  assert.equal(
+    selection.base,
+    git(s.cwd + "/base", "rev-parse", "HEAD").slice(0, 12),
+  );
+  assert.equal(inspectWorkspace(foreign).current.state, "ready");
+  writeFileSync(s.cwd + "/views/live/change", "new");
+  assert.equal(inspectWorkspace(s, "views/live").current.state, "dirty");
+  assert.equal(capture(s, "views/live"), undefined);
+  for (const name of ["foreign", "alias/live", "../views", "/", ".git"])
+    assert.throws(() => inspectWorkspace(s, name));
+  assert.equal(
+    git(s.cwd + "/views/live", "status", "--porcelain"),
+    "?? change",
+  );
+});
+
+test("discovery caps results and permits an explicit deeper repository without scanning recursively", () => {
+  const s = project();
+  for (let i = 0; i < 8; i++) {
+    const dir = s.cwd + "/r" + i;
+    mkdirSync(dir);
+    init(dir);
+  }
+  const deep = "a/b/project";
+  mkdirSync(s.cwd + "/" + deep, { recursive: true });
+  init(s.cwd + "/" + deep);
+  const { nested } = inspectWorkspace(s);
+  assert(nested && nested.length <= 6 && nested.length > 0);
+  assert(nested.every((v) => v.repository.startsWith("r")));
+  assert.equal(inspectWorkspace(s, deep).current.state, "ready");
+  const exact = inspectWorkspace(s, undefined, "R0");
+  assert.deepEqual(
+    exact.nested!.map((v) => v.repository),
+    ["r0"],
+  );
+  assert.throws(() => inspectWorkspace(s, deep, "r0"));
+  assert.deepEqual(inspectWorkspace(s, undefined, "../").nested, []);
+});
+
+test("inspect_workspace checks the live attempt without granting a direct turn history access", async (t) => {
+  const s = project(),
+    attempt = crypto.randomUUID();
+  s.generation = crypto.randomUUID();
+  db.put("subjects", s);
+  init(s.cwd);
+  const r = db.run(db.enqueue(s, "work").runId);
+  db.put("runs", { ...r, status: "running", attempt });
+  db.put("attempts", {
+    id: attempt,
+    run: r.id,
+    packet: { generation: s.generation, through: 0 },
+  });
+  const tool = {
+    categories: ["code"],
+    jobId: crypto.randomUUID(),
+    file: root + "/state/workers/" + attempt + ".delegate",
+    waitAttempt: attempt,
+    batch: {},
+    planning: {
+      subject: s.id,
+      recentSerial: 0,
+      limits: { global: 3, project: 2, account: 1 },
+    },
+  };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = delegationServer(tool);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  assert(
+    !(await client.listTools()).tools.some((v) =>
+      /^(read|search)_work$/.test(v.name),
+    ),
+  );
+  const inspect = (args: Record<string, unknown> = {}) =>
+    client.callTool({ name: "inspect_workspace", arguments: args });
+  const found = await inspect();
+  assert(!found.isError && Array.isArray(found.content));
+  assert.equal(JSON.parse(found.content[0].text).current.state, "ready");
+  for (const args of [
+    { subject: s.id },
+    { repository: "../bad" },
+    { repository: s.cwd },
+  ])
+    assert((await inspect(args)).isError);
+  db.put("subjects", { ...s, generation: crypto.randomUUID() });
+  assert((await inspect()).isError);
+  db.put("subjects", s);
+  db.put("runs", { ...r, status: "running", attempt, cancel: true });
+  assert((await inspect()).isError);
+  db.put("runs", { ...r, status: "running", attempt: crypto.randomUUID() });
+  assert((await inspect()).isError);
+});
+
+test("a dirty named checkout cannot silently redirect a batch to the enclosing directory", async () => {
+  const s = project();
+  mkdirSync(s.cwd + "/lib");
+  init(s.cwd + "/lib");
+  assert.equal(inspectWorkspace(s, "lib").current.state, "ready");
+  const { collaboration } = await import("../src/modules/delegation/index.ts");
+  const { prepare } = await import("../src/modules/sessions/packet.ts");
+  const parent = db.run(db.enqueue(s, "edit library").runId);
+  parent.status = "running";
+  parent.attempt = crypto.randomUUID();
+  parent.policy = {
+    required: true,
+    instructions: "policy",
+    targets: { code: "worker" },
+  };
+  db.put("runs", parent);
+  const jobId = crypto.randomUUID();
+  writeFileSync(s.cwd + "/lib/local", "preserve");
+  db.tx(() =>
+    collaboration.delegate(
+      db,
+      parent,
+      {
+        category: "",
+        task: "",
+        jobId,
+        batch: {
+          repository: "lib",
+          jobs: [{ name: "edit", category: "code", task: "Update library" }],
+        },
+      },
+      {
+        dir: root,
+        architect: { adapter: "claude" },
+        executors: { worker: { command: "/bin/true" } },
+      },
+    ),
+  );
+  assert(!db.run(parent.id).group);
+  assert(!db.db.prepare("SELECT 1 FROM runs WHERE id=?").get(jobId));
+  const { prompt } = prepare(
+    db,
+    s,
+    db.run(parent.id),
+    crypto.randomUUID(),
+    64000,
+  );
+  assert.match(prompt, /selected repository cannot be isolated/);
+  assert.doesNotMatch(prompt, /A repeated assignment/);
+  assert.equal(fs.readFileSync(s.cwd + "/lib/local", "utf8"), "preserve");
+});
+
 test("branch substitution, directory replacement, dirty sources and missing baseline stop launch", async () => {
   const { s, r, path } = await fixture();
   git(path, "switch", "-q", "-c", "different");
@@ -253,6 +429,18 @@ test("an integrated tip changed after the review receipt needs a new review", as
   assert.equal(db.run(r.id).checkout?.accepted, tip);
   new Worktrees(db).tick();
   await waitFor(r.id, "released");
+});
+
+test("an exclusive check cannot be accepted with a modified Git tip even after integration", async () => {
+  const { s, r, path } = await fixture();
+  r.member!.verificationOnly = true;
+  assert.equal(integrated(r), r.checkout!.base);
+  writeFileSync(path + "/file", "changed");
+  assert.throws(() => integrated(r), /Uncommitted/);
+  git(path, "commit", "-qam", "changed");
+  git(s.cwd, "merge", "--ff-only", r.checkout!.branch);
+  assert.throws(() => integrated(r), /Verification changed/);
+  assert.equal(git(path, "show", "HEAD:file"), "changed");
 });
 
 test("a revision allocated after a proven pre-start failure uses a new clean checkout", async () => {

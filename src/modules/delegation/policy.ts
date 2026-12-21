@@ -1,3 +1,4 @@
+import { assignmentPolicy } from "../../contracts/parallel.ts";
 import { limits } from "./proposal.ts";
 import { parse } from "yaml";
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -15,7 +16,7 @@ Before calling delegate, investigate the request yourself as the architect. Keep
 4. Choose the narrowest configured scope that covers the work and its risk. Even a small change can affect invariants, concurrency, permissions, data migrations or public contracts. Keep implementation and related tests in the same assignment. For standalone work distinguish writing tests from running existing checks without edits.
 5. Define observable acceptance checks yourself. Spell out expected behavior, boundary and failure cases, and what must be preserved.
 
-Give the executor one bounded task with the goal, owning subsystem, target files or symbols, design decision, applicable constraints, scope limits and acceptance checks.
+Give each executor a bounded outcome with the goal, owning subsystem, target files or symbols, design decision, applicable constraints, scope limits and acceptance checks.
 For code and test changes, have the executor implement and run the relevant tests and report results, failures, skips and gaps.
 Review the diff and evidence against your plan. Check which assertions would fail for a faulty implementation. Request a focused revision for missing coverage or weakened checks. Avoid repeating completed work. Report any required executor that is unavailable.`;
 
@@ -128,8 +129,9 @@ export function preparePolicy(r: Run, cfg: Config) {
   if (!r.policy.instructions) return;
   const dir = join(home, "instructions", r.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  writeFileSync(join(dir, "delegation.md"), r.policy.instructions, {
+  const instructions = assignmentPolicy(r.policy.instructions)!;
+  writeFileSync(join(dir, "delegation.md"), instructions, {
     mode: 0o600,
   });
-  return r.policy.instructions;
+  return instructions;
 }

@@ -1,7 +1,12 @@
 import { record } from "../modules/sessions/work.ts";
 import { id } from "../core/config.ts";
 import type { Store, Run } from "../core/db.ts";
-import { defaults, type Member, type Limits } from "../contracts/parallel.ts";
+import {
+  effectiveLimits,
+  reassessAfter,
+  type Member,
+  type Limits,
+} from "../contracts/parallel.ts";
 import { overlaps } from "../core/config.ts";
 
 type Reason = Member["blocked"];
@@ -87,10 +92,22 @@ export function blocked(db: Store, child: Run, reason: Reason) {
 // Limits shrink on a configuration reload. Workers already holding a slot
 // keep it through cancellation, uncertainty and process group drain.
 function limit(parent: Run, field: keyof Limits, loaded?: Limits) {
-  return Math.min(
-    (parent.policy?.concurrency ?? defaults)[field],
-    loaded?.[field] ?? Infinity,
-  );
+  return effectiveLimits(parent.policy?.concurrency, loaded)[field];
+}
+
+// Count accepted children only. Retried reviews never add to the streak.
+export function planning(db: Store, parent: Run, loaded?: Limits) {
+  const recent = db.db
+    .prepare(
+      `SELECT json_type(body,'$.member') AS member FROM runs
+     WHERE json_extract(body,'$.parent')=? ORDER BY rowid DESC LIMIT ?`,
+    )
+    .all(parent.id, reassessAfter);
+  const lastBatch = recent.findIndex((r) => r.member === "object");
+  return {
+    limits: effectiveLimits(parent.policy?.concurrency, loaded),
+    recentSerial: lastBatch < 0 ? recent.length : lastBatch,
+  };
 }
 
 export function accountReady(

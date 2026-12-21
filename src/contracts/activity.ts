@@ -64,7 +64,7 @@ export type ActivityRecord = {
   outcome?: "succeeded" | "failed";
   repeatedFailure?: true;
   repeatedWrite?: true;
-  error?: "timeout" | "aborted" | "provider" | "other";
+  error?: "timeout" | "aborted" | "output_limit" | "provider" | "other";
   session?: string;
 };
 
@@ -178,7 +178,13 @@ const fields = new Set([
   "error",
   "session",
 ]);
-const errors = new Set(["timeout", "aborted", "provider", "other"]);
+const errors = new Set([
+  "timeout",
+  "aborted",
+  "output_limit",
+  "provider",
+  "other",
+]);
 const toolName = /^[A-Za-z0-9_.:-]{1,64}$/;
 const operationId = /^[\w.:-]{1,128}$/;
 const sessionId = /^[A-Za-z0-9][\w.-]{0,126}[A-Za-z0-9]$/;

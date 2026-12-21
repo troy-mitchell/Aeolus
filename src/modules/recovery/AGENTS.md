@@ -9,6 +9,7 @@ ownership with [control](../../control/AGENTS.md) before releasing work.
 - Keep evidence needed for diagnosis. Avoid duplicate writers and blind retries.
 - Check child collection and parent state together, including when delegation is disabled.
 - Keep one active batch review and queue each sibling return once. Preserve questions, ownership, graph edges and partial results through restarts.
+- Retry a failed review at most once with native proof that no work began. Recheck the active binding and reviewed checkout after the delay. Never replay the executor, a user request or a staged decision.
 - Queue one review of a confirmed interruption. Keep uncertainty,
   cancellation, a user-approved stop and pre-launch failure distinct.
   Require matching session evidence before a remaining-work continuation.

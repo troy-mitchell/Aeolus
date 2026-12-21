@@ -1,3 +1,6 @@
+mod parallel;
+pub(crate) use parallel::{claims, parallel_lines};
+
 use crate::i18n::tr;
 use crate::{
     shell::{App, items},
@@ -299,11 +302,13 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         .iter()
         .filter_map(|r| Some((r["id"].as_str()?, r["subject"].as_str()?)))
         .collect();
-    // Show a live wait once, alongside the most recent matching dispatch.
+    // Show a live wait or serial delegation once, at the last matching dispatch.
     let waits: HashMap<_, _> = items(&app.data["runs"])
         .iter()
         .filter_map(|r| {
-            external_wait(r)?;
+            if !(r["parallel"].is_object() && r["group"].is_null() && r["ended"].is_null()) {
+                external_wait(r)?;
+            }
             Some((r["id"].as_str()?, r))
         })
         .collect();
@@ -414,6 +419,9 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
             && r["subject"] == x["subject"]
         {
             wait_lines(&mut lines, r, now_ms());
+            if r["group"].is_null() {
+                parallel_lines(&mut lines, r, false);
+            }
         }
         render_notices(&mut lines, &mut starts, i + 1);
     }
@@ -425,6 +433,7 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         let Some(subject) = parent["subject"].as_str() else {
             continue;
         };
+        let mut first = true;
         for (index, job) in runs.iter().enumerate().filter(|(_, j)| {
             j["parent"] == parent["id"]
                 && j["subject"] == subject
@@ -432,6 +441,10 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         }) {
             starts.push((lines.len(), Message::Card(index)));
             lines.push(Line::from(format!(" → {}", app.title(subject)).fg(MUTED)));
+            if first {
+                parallel_lines(&mut lines, parent, false);
+                first = false;
+            }
             card(&mut lines, app, job, width, false);
         }
     }
@@ -577,6 +590,17 @@ pub fn state(r: &Value) -> &'static str {
         } else {
             tr("Waiting externally")
         };
+    }
+    if matches!(r["status"].as_str(), Some("queued" | "waiting_quota")) {
+        match r["member"]["blocked"].as_str() {
+            Some("dependencies") => return tr("Waiting for prerequisites"),
+            Some("resources") => return tr("Waiting for shared resource"),
+            Some("capacity") => return tr("Waiting for worker slot"),
+            Some("account") => return tr("Waiting for account slot"),
+            Some("workspace") => return tr("Waiting for workspace"),
+            Some("review") => return tr("Waiting for review"),
+            _ => {}
+        }
     }
     match r["status"].as_str() {
         Some("queued" | "waiting_quota") if r["slotWait"] == "account" => {
@@ -821,6 +845,12 @@ pub(crate) fn executor_label(r: &Value) -> String {
     }
     parts.join(" · ")
 }
+fn stop_label(cause: &str) -> String {
+    match cause {
+        "output_limit" => tr("Output limit").into(),
+        _ => sanitize(cause),
+    }
+}
 fn card_phase(r: &Value) -> (&'static str, Color) {
     if r["status"] == "failed" && r["interruption"].is_object() {
         return (tr("Interrupted"), DANGER);
@@ -889,21 +919,14 @@ fn ops_summary(completed: u64, failed: u64, open: u64) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 fn job_lines(lines: &mut Lines, r: &Value, details: bool) {
+    claims(lines, r, details);
     let member = &r["member"];
     if !member.is_object() {
         return;
     }
     let mut tags = Vec::new();
-    if let Some(wait) = match member["blocked"].as_str() {
-        Some("dependencies") => Some(tr("Waiting for prerequisites")),
-        Some("resources") => Some(tr("Waiting for shared resource")),
-        Some("capacity") => Some(tr("Waiting for worker slot")),
-        Some("account") => Some(tr("Waiting for account slot")),
-        Some("workspace") => Some(tr("Waiting for workspace")),
-        Some("review") => Some(tr("Waiting for review")),
-        _ => None,
-    } {
-        tags.push(wait);
+    if member["verificationOnly"] == true {
+        tags.push(tr("Verification only"));
     }
     if let Some(review) = match member["review"].as_str() {
         Some("pending") => Some(tr("Awaiting review")),
@@ -964,16 +987,6 @@ fn job_lines(lines: &mut Lines, r: &Value, details: bool) {
                     sanitize(r["isolation"]["base"].as_str().unwrap_or_default())
                 )
                 .fg(MUTED),
-            ));
-        }
-        let resources = items(&member["resources"])
-            .iter()
-            .filter_map(Value::as_str)
-            .map(sanitize)
-            .collect::<Vec<_>>();
-        if !resources.is_empty() {
-            lines.push(Line::from(
-                format!("  {} · {}", tr("Exclusive resources"), resources.join(", ")).fg(MUTED),
             ));
         }
         if let Some(text) = member["evidence"].as_str() {
@@ -1056,7 +1069,8 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
         Some("failed") => {
             let mut parts = Vec::new();
             if r["interruption"].is_object() {
-                let cause = sanitize(r["interruption"]["cause"].as_str().unwrap_or("interrupted"));
+                let cause =
+                    stop_label(r["interruption"]["cause"].as_str().unwrap_or("interrupted"));
                 parts.push(format!("{loc0} ({cause})", loc0 = tr("Interrupted")));
                 if let Some(t) = elapsed_text {
                     parts.push(t);
@@ -1065,7 +1079,7 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
                 if let Some(summary) = ops_summary(
                     ops["completed"].as_u64().unwrap_or(0),
                     ops["failed"].as_u64().unwrap_or(0),
-                    ops["open"].as_u64().unwrap_or(0),
+                    ops["interrupted"].as_u64().unwrap_or(0),
                 ) {
                     parts.push(summary);
                 }
@@ -1351,7 +1365,7 @@ pub(crate) fn activity_detail_lines(
         ));
     }
     if let Some(int) = r["interruption"].as_object() {
-        let cause = sanitize(int.get("cause").and_then(Value::as_str).unwrap_or("exit"));
+        let cause = stop_label(int.get("cause").and_then(Value::as_str).unwrap_or("exit"));
         let est = sanitize(
             int.get("established")
                 .and_then(Value::as_str)
@@ -1362,7 +1376,7 @@ pub(crate) fn activity_detail_lines(
         if let Some(summary) = ops_summary(
             ops.and_then(|o| o["completed"].as_u64()).unwrap_or(0),
             ops.and_then(|o| o["failed"].as_u64()).unwrap_or(0),
-            ops.and_then(|o| o["open"].as_u64()).unwrap_or(0),
+            ops.and_then(|o| o["interrupted"].as_u64()).unwrap_or(0),
         ) {
             parts.push(summary);
         }
@@ -1438,7 +1452,7 @@ pub(crate) fn activity_detail_lines(
                 Some("request.failed") => (
                     format!(
                         "{term0} ({})",
-                        sanitize(row["error"].as_str().unwrap_or("other")),
+                        stop_label(row["error"].as_str().unwrap_or("other")),
                         term0 = tr("Request failed")
                     ),
                     WARN,
@@ -1519,6 +1533,7 @@ pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
 }
 
 fn run_details(lines: &mut Lines, app: &App, r: &Value) {
+    parallel_lines(lines, r, true);
     job_lines(lines, r, true);
     let role = if let Some(parent) = r["parent"].as_str() {
         let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
@@ -1698,6 +1713,9 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
 }
 
 fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
+    if r["ended"].is_null() {
+        parallel_lines(lines, r, false);
+    }
     if let Some(jobs) = r["group"]["jobs"].as_array() {
         lines.push(Line::from(
             format!("  {} · {}", tr("Open jobs"), jobs.len()).fg(ACCENT),

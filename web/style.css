@@ -444,6 +444,17 @@ a {
 .job {
   max-width: 100%;
 }
+.worker-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+.worker-counts b {
+  font-size: 14px;
+}
 .job[data-job] {
   border-left: 3px solid var(--accent);
   overflow-wrap: anywhere;

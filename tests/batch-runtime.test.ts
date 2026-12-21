@@ -22,10 +22,16 @@ process.stdin.on("end", () => {
         return;
       }
       if(name==="join" && !["alpha","beta","gamma"].every(x=>fs.existsSync(x)))process.exit(3);
-      fs.writeFileSync(name,name);
-      const git = args=>require("node:child_process").execFileSync("git",args);
-      git(["add",name]);
-      git(["commit","-m",name]);
+      if (name.startsWith("check")) {
+        if (!task.includes("Verification only.") || !task.includes("reserved for this job: rig.") ||
+            task.includes("Commit this outcome") || !fs.existsSync("alpha") || !fs.existsSync("beta")) process.exit(4);
+      } else {
+        if (!task.includes("Use private outputs.")) process.exit(5);
+        fs.writeFileSync(name,name);
+        const git = args=>require("node:child_process").execFileSync("git",args);
+        git(["add",name]);
+        git(["commit","-m",name]);
+      }
     }
     record("end");
     console.log("fixture-approved "+name);
@@ -128,6 +134,50 @@ function repository(cwd: string) {
   return git;
 }
 
+test("a declined resume can recover once into independent jobs without replay", async (t) => {
+  const f = await project(t);
+  const git = repository(f.cwd);
+  const names = ["alpha", "beta"];
+  const jobs = names.map((name) => ({
+    name,
+    category: "code",
+    task: "Implement fixture-approved " + name,
+  }));
+  writeFileSync(f.dir + "/recovery-graph", JSON.stringify({ jobs }));
+  await f.follow("retry-missing-session");
+  const running = await f.until(
+    () => existsSync(f.dir + "/marks") && f.marks().length === 2,
+  );
+  assert.equal(running.runs.length, 3);
+  assert.equal(running.runs[0].parallel.running, 2);
+  assert.equal(new Set(f.marks().map((m) => m.pid)).size, 2);
+  assert.equal(new Set(f.marks().map((m) => m.cwd)).size, 2);
+  assert(f.marks().every((m) => m.state === "start"));
+  const recovery = calls(f.cwd)[1].input;
+  assert.match(recovery, /delegate_batch for independent outcomes/);
+  assert.match(recovery, /Omit resume.*Do not repeat/);
+  assert.doesNotMatch(recovery, /stage one self-contained/);
+  for (const name of names) writeFileSync(f.dir + "/" + name + ".go", "");
+  const done = await f.until(
+    (s) =>
+      s.runs[0].status === "completed" &&
+      s.runs.slice(1).every((r: any) => r.isolation?.state === "released"),
+  );
+  assert.equal(done.runs.length, 3);
+  const turns = calls(f.cwd);
+  assert.equal(
+    turns.filter((c) =>
+      c.input.includes("The requested executor session is unavailable"),
+    ).length,
+    1,
+  );
+  assert.equal(f.marks().length, 4);
+  assert.equal(new Set(turns.map((c) => c.session_id)).size, 1);
+  assert.equal(git("branch", "--list", "aeolus/*"), "");
+  assert.equal(git("status", "--porcelain"), "");
+  for (const name of names) assert(existsSync(f.cwd + "/" + name));
+});
+
 test("a serial handoff in another project respects an occupied batch slot through restart", async (t) => {
   const f = await project(t, "concurrency: { global: 1 }\n");
   repository(f.cwd);
@@ -179,6 +229,145 @@ test("a serial handoff in another project respects an occupied batch slot throug
   );
 });
 
+test("independent edits overlap while exclusive checks wait for integration and serialize across restart", async (t) => {
+  const f = await project(t);
+  const git = repository(f.cwd);
+  const go = (name: string) => writeFileSync(f.dir + "/" + name + ".go", "");
+  const edits = ["alpha", "beta"];
+  const verifications = ["checkA", "checkB"];
+  const jobs = [
+    ...edits.map((name) => ({
+      name,
+      category: "code",
+      task: "Implement fixture-approved " + name,
+    })),
+    ...verifications.map((name, i) => ({
+      name,
+      category: "code",
+      task: "Verify fixture-approved " + name,
+      after: edits,
+      resources: [i ? "RIG" : "rig"],
+      verificationOnly: true,
+    })),
+  ];
+  await f.follow("fixture-graph " + JSON.stringify({ jobs }));
+  await f.until(() => existsSync(f.dir + "/marks") && f.marks().length === 2);
+  const starts = f.marks();
+  assert.deepEqual(starts.map((m) => m.name).sort(), edits);
+  assert.equal(new Set(starts.map((m) => m.cwd)).size, 2);
+  assert(starts.every((m) => m.state === "start"));
+  go("alpha");
+  const partial = await f.until((s) => s.runs[1].member.review === "accepted");
+  assert(
+    partial.runs
+      .slice(3)
+      .every((r: Run) => r.member?.blocked === "dependencies" && !r.attempt),
+  );
+  assert.equal(f.marks().length, 3);
+  go("beta");
+  const busy = (s: { runs: Run[] }) =>
+    s.runs.slice(3).some((r) => r.status === "running") &&
+    s.runs
+      .slice(3)
+      .some((r) => r.member?.blocked === "resources" && !r.attempt) &&
+    f.marks().length === 5;
+  await f.until(busy);
+  const first = f.marks()[4].name;
+  assert(verifications.includes(first));
+  await f.restart();
+  const restored = await f.until(busy);
+  const holder = restored.runs
+    .slice(3)
+    .find((r: Run) => r.status === "running");
+  const blocked = restored.runs
+    .slice(3)
+    .find((r: Run) => r.status === "queued");
+  assert.deepEqual(blocked.resourceHolders, [
+    { resource: "rig", job: holder.id, name: first },
+  ]);
+  assert.equal(restored.runs[0].parallel.running, 1);
+  assert.equal(restored.runs[0].parallel.queued, 1);
+  assert.equal(restored.runs[0].parallel.peak, 2);
+  go(first);
+  await f.until(() => f.marks().length === 7);
+  go(verifications.find((n) => n !== first)!);
+  const final = await f.until(
+    (s) =>
+      s.runs[0].status === "completed" &&
+      s.runs.slice(1).every((r: any) => r.isolation?.state === "released"),
+  );
+  assert(
+    final.runs.slice(1).every((r: Run) => r.member?.review === "accepted"),
+  );
+  assert.deepEqual(
+    f
+      .marks()
+      .slice(4)
+      .map((m) => m.state),
+    ["start", "end", "start", "end"],
+  );
+  assert.equal(git("branch", "--list", "aeolus/*"), "");
+  assert.equal(git("status", "--porcelain"), "");
+  for (const name of edits) assert(existsSync(f.cwd + "/" + name));
+  for (const name of verifications) assert(!existsSync(f.cwd + "/" + name));
+});
+
+test("an enclosing project discovers a linked branch and integrates only there after concurrent edits", async (t) => {
+  const f = await project(t);
+  const base = f.cwd + "/base",
+    view = f.cwd + "/views/topic";
+  mkdirSync(base);
+  const git = repository(base);
+  git("branch", "-m", "main");
+  const baseline = git("rev-parse", "HEAD");
+  mkdirSync(f.cwd + "/views");
+  git("worktree", "add", "-q", "-b", "topic", view);
+  const names = ["alpha", "beta"];
+  const receipt = await f.follow(
+    "fixture-graph " +
+      JSON.stringify({
+        repository: "views/topic",
+        shared: "Retain the development branch.",
+        jobs: names.map((name) => ({
+          name,
+          category: "code",
+          task: "Implement fixture-approved " + name,
+        })),
+      }),
+  );
+  const started = await f.until(
+    (s) =>
+      s.runs[0]?.parallel?.running === 2 &&
+      existsSync(f.dir + "/marks") &&
+      f.marks().length === 2,
+  );
+  assert.equal(started.runs[0].id, receipt.runId);
+  assert.equal(new Set(f.marks().map((v) => v.cwd)).size, 2);
+  assert(
+    started.runs
+      .slice(1)
+      .every(
+        (r: Run) =>
+          r.member?.repository === "views/topic" &&
+          r.text.includes("Retain the development"),
+      ),
+  );
+  for (const name of names) writeFileSync(f.dir + "/" + name + ".go", "");
+  const final = await f.until(
+    (s) =>
+      s.runs[0]?.status === "completed" &&
+      s.runs.slice(1).every((r: any) => r.isolation?.state === "released"),
+  );
+  assert.equal(final.runs[0].parallel.peak, 2);
+  assert.equal(git("rev-parse", "HEAD"), baseline);
+  assert.equal(git("branch", "--list", "aeolus/*"), "");
+  assert.equal(git("status", "--porcelain"), "");
+  for (const name of names) {
+    assert(existsSync(view + "/" + name));
+    assert(!existsSync(f.cwd + "/" + name) && !existsSync(base + "/" + name));
+  }
+});
+
 test("three real workers retain distinct writers through restart and integrate out of order before the join", async (t) => {
   const f = await project(t);
   const git = repository(f.cwd);
@@ -212,6 +401,10 @@ test("three real workers retain distinct writers through restart and integrate o
       s.runs.slice(1).every((j: any) => j.isolation?.state === "released"),
   );
   assert.equal(s.runs.length, 5);
+  assert.equal(s.runs[0].parallel.peak, 3);
+  assert.equal(s.runs[0].parallel.running, 0);
+  assert.equal(s.runs[0].parallel.total, 4);
+  assert(s.runs.every((r: any) => !("workerPeak" in r)));
   const data = f.marks();
   assert.equal(data.length, 8);
   assert.equal(data[3].name, "gamma");

@@ -5,7 +5,12 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { setup, calls } from "./fixture.ts";
-import { profile, routedDaemon } from "./executor-routing-fixture.ts";
+import {
+  profile,
+  routedDaemon,
+  routing,
+  assignments,
+} from "./executor-routing-fixture.ts";
 
 // Writes the records a real Pi extension would write, then waits for a
 // barrier so the test can observe the running state.
@@ -149,7 +154,7 @@ for (const mode of ["fixed", "routed"] as const)
       .split("\n")
       .map((l: string) => JSON.parse(l));
     assert(jobs[0].extensions.includes("activity.ts"), JSON.stringify(jobs[0]));
-    assert.equal(jobs[0].extensions.includes("routing.ts"), mode === "routed");
+    assert(jobs[0].extensions.includes("routing.ts"));
     assert.equal((await activity(socket, "missing-run")).status, 404);
   });
 
@@ -278,20 +283,23 @@ console.log("report");
   assert(view.body.tail.some((r: any) => r.label === "Running command"));
 });
 
-test("an interrupted Pi job that reported its session can be continued in that session", async (t) => {
-  const f = await setup({
-    executors: { worker: { adapter: "pi" } },
-    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
-  });
-  t.after(f.close);
-  profile(f.dir + "/state", "worker");
-  // Fails after one completed tool unless it continues an earlier session.
-  writeFileSync(
-    f.dir + "/pi",
-    "#!" +
-      process.execPath +
-      "\n" +
-      String.raw`
+for (const stop of ["exit", "output_limit"])
+  test(
+    "an interrupted fixed Pi job continues its verified session after " + stop,
+    async (t) => {
+      const f = await setup({
+        executors: { worker: { adapter: "pi" } },
+        modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+      });
+      t.after(f.close);
+      profile(f.dir + "/state", "worker");
+      // Fails after one completed tool unless it continues an earlier session.
+      writeFileSync(
+        f.dir + "/pi",
+        "#!" +
+          process.execPath +
+          "\n" +
+          String.raw`
 const fs = require("node:fs");
 const args = process.argv;
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -306,51 +314,92 @@ emit({ kind: "session.started", session });
 emit({ kind: "tool.started", operation: "o1", tool: "edit", label: "Editing file" });
 emit({ kind: "tool.ended", operation: "o1", tool: "edit", outcome: "succeeded" });
 if (input.includes("bad-resume")) {
+  if (fs.existsSync("limit")) {
+    if (flag("--aeolus-target")) throw Error("fixed profile unexpectedly routed");
+    fs.writeFileSync(flag("--aeolus-fixed-observation"),JSON.stringify({kind:"output_limit",rejected:false}));
+    process.exit(0);
+  }
   console.log("Edited one file before the provider dropped.");
   process.exit(2);
 }
 emit({ kind: "message.completed" });
 console.log("finished in the same session");
 `,
-    { mode: 0o700 },
+        { mode: 0o700 },
+      );
+      writeFileSync(
+        f.dir + "/config/delegation.yaml",
+        "assignments:\n  code: {scope: Implement code, executor: worker}\n",
+      );
+      await f.restart();
+      if (stop === "output_limit") writeFileSync(f.cwd + "/limit", "");
+      const a = await f.follow("bad-resume");
+      const done = await f.until((s) =>
+        ["completed", "waiting", "failed"].includes(
+          s.runs.find((r: any) => r.id === a.runId).status,
+        ),
+      );
+      const parent = done.runs.find((r: any) => r.id === a.runId);
+      assert.equal(parent.status, "completed", parent.question);
+      const [first, second] = done.runs
+        .filter((r: any) => r.parent === a.runId)
+        .sort((x: any, y: any) => x.started - y.started);
+      assert.equal(first.status, "failed");
+      assert.equal(first.interruption.eligible, true);
+      assert.equal(first.interruption.session, undefined);
+      assert.deepEqual(first.interruption.operations, {
+        completed: 1,
+        failed: 0,
+        interrupted: 0,
+      });
+      assert.equal(first.interruption.report, undefined);
+      assert.equal(first.interruption.cause, stop);
+      assert.match(
+        JSON.stringify(calls(f.cwd)),
+        stop === "exit" ? /provider dropped/ : /one small checkpoint/,
+      );
+      assert.equal(second.status, "completed");
+      assert.equal(second.executorResume, true);
+      assert.equal(second.executorSession, first.executorSession);
+      assert.equal(parent.recoveries, 0);
+      const jobs = (await import("node:fs"))
+        .readFileSync(f.cwd + "/jobs", "utf8")
+        .trim()
+        .split("\n")
+        .map((l: string) => JSON.parse(l));
+      assert.deepEqual(jobs, [
+        { session: first.executorSession, resumed: false },
+        { session: first.executorSession, resumed: true },
+      ]);
+    },
   );
-  writeFileSync(
-    f.dir + "/config/delegation.yaml",
-    "assignments:\n  code: {scope: Implement code, executor: worker}\n",
+
+test("a routed job with partial stdout and a clean exit requires review without fallback", async (t) => {
+  const f = await routedDaemon(
+    t,
+    { ...routing, assignments },
+    2,
+    String.raw`
+const fs = require("node:fs");
+fs.readFileSync(0, "utf8");
+const args = process.argv;
+fs.appendFileSync("launches", "x");
+fs.writeFileSync(args[args.indexOf("--aeolus-observation")+1], JSON.stringify({kind:"output_limit",rejected:false}));
+console.log("partial checkpoint");
+`,
   );
-  await f.restart();
-  const a = await f.follow("bad-resume");
+  const { runId } = await f.follow("develop");
   const done = await f.until((s) =>
-    ["completed", "waiting", "failed"].includes(
-      s.runs.find((r: any) => r.id === a.runId).status,
-    ),
+    s.runs.some((r: any) => r.id === runId && r.status === "completed"),
   );
-  const parent = done.runs.find((r: any) => r.id === a.runId);
-  assert.equal(parent.status, "completed", parent.question);
-  const [first, second] = done.runs
-    .filter((r: any) => r.parent === a.runId)
-    .sort((x: any, y: any) => x.started - y.started);
-  assert.equal(first.status, "failed");
-  assert.equal(first.interruption.eligible, true);
-  assert.equal(first.interruption.session, undefined);
-  assert.deepEqual(first.interruption.operations, {
-    completed: 1,
-    failed: 0,
-    interrupted: 0,
-  });
-  assert.equal(first.interruption.report, undefined);
-  assert.match(JSON.stringify(calls(f.cwd)), /provider dropped/);
-  assert.equal(second.status, "completed");
-  assert.equal(second.executorResume, true);
-  assert.equal(second.executorSession, first.executorSession);
-  assert.equal(parent.recoveries, 0);
-  const jobs = (await import("node:fs"))
-    .readFileSync(f.cwd + "/jobs", "utf8")
-    .trim()
-    .split("\n")
-    .map((l: string) => JSON.parse(l));
-  assert.deepEqual(jobs, [
-    { session: first.executorSession, resumed: false },
-    { session: first.executorSession, resumed: true },
-  ]);
+  const children = done.runs.filter((r: any) => r.parent === runId);
+  assert.equal(children.length, 1);
+  assert.equal(children[0].status, "failed");
+  assert.equal(children[0].interruption.cause, "output_limit");
+  assert.equal(children[0].interruption.eligible, false);
+  assert.match(JSON.stringify(calls(f.cwd)), /partial checkpoint/);
+  assert.equal(
+    (await import("node:fs")).readFileSync(f.cwd + "/launches", "utf8"),
+    "x",
+  );
 });

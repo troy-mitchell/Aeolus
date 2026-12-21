@@ -139,12 +139,20 @@ try {
               name: "writer",
               category: "code",
               task: "Prepare synthetic interface",
+              resources: ["test-rig"],
             },
             {
               name: "consumer",
               category: "code",
               task: "Check synthetic interface",
               after: ["writer"],
+            },
+            {
+              name: "probe",
+              category: "code",
+              task: "Run synthetic verification",
+              verificationOnly: true,
+              resources: ["TEST-RIG"],
             },
           ],
         }),
@@ -154,9 +162,31 @@ try {
         (j) => j.parent === assignment.runId && j.status === "running",
       ),
     );
-    const [writer, consumer] = current.runs.filter(
+    const [writer, consumer, probeJob] = current.runs.filter(
       (j) => j.parent === assignment.runId,
     );
+    const workers = page.locator('[data-workers="' + assignment.runId + '"]');
+    const waiting = page.locator('[data-job="' + probeJob.id + '"]');
+    const checkClaims = async () => {
+      await workers.getByText("Workers 1/3").waitFor();
+      await workers.getByText("Peak 1").waitFor();
+      await workers.getByText("Queued 2").waitFor();
+      await waiting
+        .getByText(/Verification only.*Waiting for shared resource/)
+        .waitFor();
+      await waiting
+        .getByText("test-rig · writer · " + writer.id.slice(0, 8))
+        .waitFor();
+    };
+    await checkClaims();
+    await workers.scrollIntoViewIfNeeded();
+    await check("workers");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await check("workers-dark");
+    await page.emulateMedia({ colorScheme: "light" });
+    await workers.locator("..").locator(".activity").click();
+    await page.locator("dialog").getByText("3/3/1").waitFor();
+    await page.keyboard.press("Escape");
     const card = page.locator('[data-job="' + consumer.id + '"]');
     await card
       .getByText("Waiting for prerequisites", { exact: false })
@@ -215,6 +245,10 @@ try {
       await page.locator("header .stats span").last().textContent(),
       "Running 1",
     );
+    await page
+      .getByText(/Serial ×1.*One outcome/)
+      .first()
+      .waitFor();
     await check("waiting");
 
     await f.api("runs/" + solo.runId + "/cancel", {});
@@ -229,6 +263,7 @@ try {
     await f.restart();
     await page.waitForFunction(() => !document.querySelector("header .error"));
     await card.getByText(/Cover <script>/).waitFor();
+    await checkClaims();
     page.once("dialog", (d) => d.accept());
     await card.getByRole("button", { name: "Cancel job" }).click();
     const cancelled = await f.until(

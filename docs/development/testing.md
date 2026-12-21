@@ -297,14 +297,34 @@ The runtime job discovers `tests/language.test.ts` and
 `tests/project-api.test.ts`. The terminal suite checks narrow Chinese
 panels, unchanged message text and fallback to English after reconnect.
 
+### Concurrent delegation
+
+Runtime runs the graph, Git isolation, profile and recovery fixtures.
+Use `node --test tests/{delegation,mcp,agy,codex-profiles,continuity}.test.ts`
+to check instruction delivery, native resume, graph validation and scoped
+history. Use `node --test tests/{parallel,worktrees,batch-runtime}.test.ts`
+to exercise physical overlap, exclusive checks, linked repositories,
+daemon restart and cleanup. Confirm separate process and checkout
+identities before releasing barriers. Compare parent counts and peak
+with worker events. Scripted proposals verify the runtime contract.
+They cannot measure how often a live model chooses a batch. The MCP
+fixture compares the system instructions and serialized tool catalog
+with the previous two-category example. Its projection measures fixed
+context overhead, excluding provider formatting, caching and billing.
+
+On a disposable copy, open a normal batch with a schema 11 writer and
+check an unrelated edit preserves serial decisions and worker peaks.
+Accept a verification-only job, reopen twice and check that the same
+older writer refuses schema 12 before changing storage. Inject a rollback
+on both a fresh database and an existing schema 11 graph. See the
+[maintenance guide](../guide/maintenance.md#database-versions-and-downgrades).
+
 ### Web client
 
-Runtime discovers the parallel scheduling, Git isolation, lifecycle,
-browser model, catalog and HTTP transport tests. Use
-`node --test tests/{parallel,worktrees,batch-runtime}.test.ts` for focused
-graph, actual process overlap, daemon restart and cleanup checks. The
-browser script also amends a dependency, reconnects and cancels only the
-selected job with a sibling still running. With
+Runtime discovers the browser model, catalog and HTTP transport tests.
+The browser script also compares worker counts, limits and resource
+owners, amends a dependency, reconnects and cancels only the selected job
+with a sibling still running. With
 the locked development dependencies and Chrome or Chromium installed,
 run `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
 CI uses the runner browser. The script starts a disposable daemon, exercises

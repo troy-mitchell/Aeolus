@@ -40,9 +40,20 @@ reconsider pending jobs on the next scheduling pass.
 The architect can stage a single dependency graph through `delegate_batch`
 instead of a serial proposal. The outbox, drain and cancellation checks
 are shared. The daemon revalidates every job and commits the entire graph
-with [schema 11](../guide/maintenance.md#database-versions-and-downgrades)
+with the [minimum database version](../guide/maintenance.md#database-versions-and-downgrades)
 or launches nothing. Job names are local to the graph. References on disk
-are daemon-assigned run IDs.
+are daemon-assigned run IDs. The optional proposal-level `shared` text
+is expanded before staging. Every receiver validates self-contained
+assignments and their size limits. A task must identify an action and
+target independently of the shared text.
+
+Ordinary graphs require schema 11. The optional per-job `verificationOnly`
+flag separates exclusive checks from concurrent implementation and requires
+schema 12 on acceptance. These jobs use the same dependency,
+capacity, cancellation and review rules. A revision preserves the flag
+and resource claims. A managed verification job must have a clean tip at
+its original checkout base for acceptance. A failed check requires a
+review before any dependent work can start.
 
 The parent keeps a list of unsettled jobs, a FIFO of returned reports and
 one review cursor. A sibling can return while a review, question or quota
@@ -64,6 +75,14 @@ across restarts. Client snapshots omit this internal history. They still
 include each job, its visible outcome and its dependency status.
 
 ## Serial handoff
+
+A new planning tool reports the lower captured and current slot limits.
+The serial decision is a validated enum on the child. Existing worker
+receipts may omit it. Older readers can ignore the optional diagnostic
+and JSON-preserving writers can update unrelated fields. It grants no
+permission and changes no retry or schema boundary. The dispatcher
+reconstructs its reminder from the last three child records of this
+parent, stopping at a batch member.
 
 1. The architect calls [`delegate`](04-module-system.md#delegation-tool).
    The current tool advertises at most one eligible resume category.
@@ -91,6 +110,11 @@ include each job, its visible outcome and its dependency status.
    inline reports and references to longer reports prompt a review of
    the diff and the faults that the assertions would catch. The architect
    can finish, ask a question or request a focused revision.
+
+When a resume is declined without a launch, the architect checks prior
+effects and replans the remaining authorized work. A single recovery
+turn can stage a fresh serial assignment or a batch of independent jobs.
+It never authorizes replay of an uncertain operation.
 
 After a confirmed failure the parent receives one [interruption review](15-execution-supervision.md#recovery)
 including partial work and unknown effects. The third consecutive

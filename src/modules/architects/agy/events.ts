@@ -90,9 +90,9 @@ export function output() {
     },
     final(after: number) {
       const text = message.slice(Math.max(0, after - start));
-      if (text.trim()) work.statement("finding", messageId, text);
       return {
         text,
+        publish: () => work.statement("finding", messageId, text),
         context,
         usage: Object.keys(usage).length ? usage : undefined,
       };

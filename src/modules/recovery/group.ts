@@ -15,6 +15,10 @@ export function groupReport(child: Run) {
     name: child.member!.name,
     status: child.status,
     category: child.category,
+    verificationOnly: child.member!.verificationOnly,
+    resources: child.member!.resources.length
+      ? child.member!.resources
+      : undefined,
     resumable: false,
     toolReview: a?.repeatedFailures || a?.repeatedWrites ? true : undefined,
     contextReview:

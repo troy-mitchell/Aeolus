@@ -14,12 +14,13 @@ import {
   groupReport,
   settled,
 } from "../modules/recovery/group.ts";
-import { blocked, obstruction, accountReady, jobAction } from "./parallel.ts";
+import { blocked, obstruction, accountReady, jobAction, planning } from "./parallel.ts";
 import { Worktrees } from "./worktrees.ts";
 import { execution, launchable } from "../modules/worktrees/index.ts";
 import { Scratch } from "./scratch.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
+import { interruptReview, reviewReady } from "../modules/recovery/review.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
@@ -27,6 +28,7 @@ import type { Quotas, Quota } from "../modules/quota/index.ts";
 import type { ExecutorRouting } from "../modules/executor-routing/index.ts";
 import type { Admission, ExecutorObservation } from "../contracts/executor.ts";
 import { spawn } from "node:child_process";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync, writeFileSync } from "node:fs";
 import {
@@ -725,6 +727,7 @@ export class Dispatcher {
   }
   start(r: Run, s: Subject, writers: Run[] = []) {
     const launch = this.db.tx(() => {
+      if (!reviewReady(this.db, r, s)) return;
       if (r.handoffPending && !this.handoffs)
         throw Error("Quota exhausted. Automatic handoff disabled.");
       if (
@@ -765,6 +768,17 @@ export class Dispatcher {
       if (r.checkout || r.member?.replaces)
         launchable(this.db.subject(r.subject), r);
       if (r.member) r.member.blocked = undefined;
+      if (r.parent)
+        r.workerPeak = Math.max(
+          r.workerPeak ?? 0,
+          1 + writers.filter(
+            (w) =>
+              w.parent === r.parent &&
+              w.subject === r.subject &&
+              w.id !== r.id &&
+              w.status === "running",
+          ).length,
+        );
       return this.plan(r, s, attempt, admission);
     });
     if (!launch) return;
@@ -853,7 +867,7 @@ export class Dispatcher {
       r,
       home,
       work,
-      r.executorTarget ? base({ ...r, attempt }) + ".service" : undefined,
+      adapter?.observe ? base({ ...r, attempt }) + ".service" : undefined,
       adapter?.activity ? base({ ...r, attempt }) + ".activity" : undefined,
     );
     const instructions = r.parent
@@ -877,10 +891,19 @@ export class Dispatcher {
     let prompt = r.text;
     if (r.member)
       prompt +=
-        "\n\nOne isolated assignment. Limit edits and checks to this deliverable. Do not edit sibling worktrees, switch branches, merge or push. Use private outputs and return revision, changes, checks and unresolved risks." +
+        "\n\nOne isolated assignment. Do not edit sibling worktrees, switch branches, merge or push. Return revision, changes, checks and unresolved risks." +
+        (r.member.resources.length
+          ? " Only these shared resources are reserved for this job: " +
+            r.member.resources.join(", ") + "."
+          : " Use private outputs. Leave shared builds and device checks to their assigned jobs.") +
         (r.checkout
-          ? " Work only in this managed checkout. Commit this outcome on the current temporary branch if authorized. Otherwise preserve edits for review."
-          : " This task holds the original serial workspace. Preserve existing edits.");
+          ? " Work only in this managed checkout."
+          : " This task holds the original serial workspace. Preserve existing edits.") +
+        (r.member.verificationOnly
+          ? " Verification only. Do not edit or commit source. Report any failure with the tested revision and evidence."
+          : r.checkout
+            ? " Limit edits and checks to this deliverable. Commit this outcome on the current temporary branch if authorized. Otherwise preserve edits for review."
+            : " Limit edits and checks to this deliverable.");
     if (!r.parent) {
       this.sessions.adopt(this.db, s);
       const profile = client.sessions?.profile() ?? client.profile?.();
@@ -933,6 +956,14 @@ export class Dispatcher {
       tool: !r.parent
         ? {
             waitAttempt: a.id,
+            planning:
+              instructions && !r.discussion && r.reviewPlan !== "take_over"
+                ? {
+                    ...planning(this.db, r, this.limits),
+                    subject: s.id,
+                    enclosing: !existsSync(join(s.key, ".git")),
+                  }
+                : undefined,
             batch:
               instructions &&
               !r.discussion &&
@@ -983,6 +1014,7 @@ export class Dispatcher {
       r.issue = undefined;
       r.status = "running";
       if (!r.parent && r.attempt) this.supervisor.settle(r);
+      if (r.reviewRetry) r.reviewRetry.used = true;
       r.attempt = a.id;
       r.session = s.session;
       r.interruptTimeline = undefined;
@@ -1238,7 +1270,7 @@ export class Dispatcher {
         settlePacket(this.db, r, a, status);
         if (status === "unknown" && !r.cancel) out.unconfirmed = true;
       } else this.db.put("attempts", a);
-      if (r.parent && r.executorTarget && a.admission && this.routing) {
+      if (r.parent) {
         const options = this.cfg.executors[r.executor!];
         if (
           options &&
@@ -1248,12 +1280,29 @@ export class Dispatcher {
           !unresolved
         ) {
           const evidence = executors.get(options).observe?.(path + ".service");
-          if (evidence && (evidence.kind === "success") === !out.error) {
+          // Truncation can exit cleanly with partial stdout, or with only
+          // reasoning and no report at all. Neither permits provider replay.
+          if (evidence?.kind === "output_limit") {
+            out.error =
+              "Executor reached its response output limit. The report is incomplete.";
+            r.issue = out.issue = "output_limit";
+            a.service = evidence;
+            this.db.put("attempts", a);
+          } else if (
+            r.executorTarget &&
+            evidence &&
+            (evidence.kind === "success") === !out.error
+          ) {
             a.service = evidence;
             this.db.put("attempts", a);
           }
         }
-        if (this.routing.complete(s, r, a.admission, out, a.service)) return;
+        if (
+          r.executorTarget &&
+          a.admission &&
+          this.routing?.complete(s, r, a.admission, out, a.service)
+        )
+          return;
       }
       if (out.usage && typeof out.usage === "object") {
         const totals: Record<string, number> = {
@@ -1395,6 +1444,43 @@ export class Dispatcher {
         }
       }
       if (
+        !r.parent &&
+        r.review &&
+        r.child &&
+        !r.cancel &&
+        !r.answer &&
+        !a.request &&
+        confirmed &&
+        !out.exhausted &&
+        out.error &&
+        (out.issue === "generation_failed" || out.issue === "output_limit")
+      ) {
+        const safe =
+          out.issue === "generation_failed" &&
+          out.beforeWork === true &&
+          r.status === "running" &&
+          a.packet?.status === "confirmed" &&
+          a.packet.generation === s.generation &&
+          a.generation === s.generation &&
+          a.nativeSession === out.nativeSession &&
+          out.nativeSession === s.session &&
+          receipt === "interrupted" &&
+          out.commandIds?.length === 1 &&
+          out.commandIds[0] === a.id &&
+          !out.result &&
+          !out.question &&
+          !out.delegate &&
+          !out.replies?.length &&
+          !a.offset &&
+          !out.evidenceBytes &&
+          !a.activity?.gap &&
+          !a.activity?.overflow &&
+          !a.activity?.seq &&
+          !a.activity?.open.length &&
+          !this.recovery.childGroupAlive(read(path + ".pid"));
+        return interruptReview(this.db, r, s, safe, out.error);
+      }
+      if (
         r.answer &&
         !r.cancel &&
         !out.unconfirmed &&
@@ -1422,6 +1508,7 @@ export class Dispatcher {
       r.continuation = undefined;
       const takeOver = r.reviewPlan === "take_over";
       if (!r.group?.reviewing) r.reviewPlan = undefined;
+      r.reviewRetry = undefined;
       r.review = undefined;
       if (out.unconfirmed || unresolved) {
         r.issue ??= "delivery_unknown";

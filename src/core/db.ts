@@ -12,6 +12,7 @@ import {
   type Supervision,
 } from "../modules/supervision/schedule.ts";
 import type { Interruption } from "../contracts/supervision.ts";
+import { delegationViews } from "./delegation.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -167,10 +168,23 @@ export type Run = {
   child?: string;
   group?: import("../contracts/parallel.ts").Group;
   member?: import("../contracts/parallel.ts").Member;
+  // A diagnostic only. Earlier receipts omit the decision.
+  serialReason?: import("../contracts/parallel.ts").SerialReason;
+  // Largest number of running workers on this parent observed at admission.
+  workerPeak?: number;
   source?: import("../contracts/checkout.ts").Source;
   checkout?: import("../contracts/checkout.ts").Checkout;
   revisionProof?: string;
   review?: string;
+  // One delayed review for this settled child, never an executor replay.
+  reviewRetry?: {
+    job: string;
+    attempt: string;
+    // Wall-clock milliseconds. Mark consumed with the next worker launch.
+    after: number;
+    workspace: string;
+    used?: true;
+  };
   reviewPlan?: "reassign" | "take_over";
   reviewStartedAt?: number;
   questionId?: string;
@@ -225,6 +239,8 @@ export type Run = {
   checked?: boolean;
   issue?:
     | "worker_lost"
+    | "output_limit"
+    | "generation_failed"
     | "launch_failed"
     | "timeout"
     | "process_alive"
@@ -404,14 +420,19 @@ export class Store {
     const version = Number(
       this.db.prepare("PRAGMA user_version").get()?.user_version,
     );
-    if (version > 11) throw Error("Database created by a newer version");
+    if (version > 12) throw Error("Database created by a newer version");
     return version;
   }
   // Old writers can strand siblings or release a dependent job early.
-  protectBatch() {
+  // A schema 11 writer can launch a verification job as an ordinary edit,
+  // lose the restriction on revision and accept a changed checkout.
+  protectBatch(verificationOnly = false) {
     if (!this.db.isTransaction)
       throw Error("Batch must be recorded atomically");
-    if (this.checkVersion() < 11) this.db.exec("PRAGMA user_version=11");
+    const version = this.checkVersion();
+    if (verificationOnly && version < 12)
+      this.db.exec("PRAGMA user_version=12");
+    else if (version < 11) this.db.exec("PRAGMA user_version=11");
   }
   // Older writers cannot retire a pending decision or enforce a takeover.
   protectDirection() {
@@ -635,6 +656,7 @@ export class Store {
   snapshot(
     canDirect?: (child: Run) => boolean,
     slotWait?: ReadonlyMap<string, "account" | "capacity">,
+    limits?: import("../contracts/parallel.ts").Limits,
   ) {
     const allSubjects = this.all<Subject>("subjects");
     const detached = new Set(
@@ -655,6 +677,7 @@ export class Store {
     const childRuns = new Map(
       runs.filter((r) => r.parent).map((r) => [r.id, r]),
     );
+    const { views, resourceHolders } = delegationViews(runs, limits);
     const assigned = new Set<string>();
     const recorded = this.db.prepare(
       "SELECT 1 FROM attempts WHERE json_extract(body,'$.run')=? AND json_type(body,'$.activity')='object' LIMIT 1",
@@ -747,10 +770,12 @@ export class Store {
       runs: runs.map(
         ({
           policy,
+          workerPeak,
           history,
           delegationEvidence,
           repeatReview,
           freshReview,
+          reviewRetry,
           queuedTurns,
           answerReceipt,
           inputClosed,
@@ -780,6 +805,8 @@ export class Store {
               : undefined;
           const run = {
             ...fields,
+            parallel: views.get(fields.id),
+            resourceHolders: resourceHolders(fields),
             slotWait:
               fields.parent &&
               !fields.member &&

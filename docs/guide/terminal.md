@@ -354,6 +354,15 @@ preview** can appear while the client finishes background work. The workspace
 remains occupied. Use Ctrl+E to queue your next request. The final reply
 replaces the preview. Expanded details retain the total run time.
 
+**Workers** shows running executors for the current turn against the
+lower global or project ceiling. **Peak** tracks observed overlap.
+The account limit and jobs on other projects can reduce availability.
+Expand the turn to see all three limits. **Serial** shows the consecutive
+single assignments and the architect's latest reason. A verification job
+shows **Verification only**. **Blocked by** on a resource wait identifies
+the shared resource and the holder. The Activity panel also shows worker
+counts and claims.
+
 For a batch, select a job card with `J` or `K`. Enter on a console card
 opens its project. In the preview or pinned project, Enter toggles full
 details. With the card selected in NORMAL, use `Space j` to address it.

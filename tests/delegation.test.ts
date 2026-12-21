@@ -2,6 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { calls, setup } from "./fixture.ts";
+import {
+  rules,
+  compatibilityRules,
+} from "../src/modules/architects/protocol.ts";
 import { compile } from "../src/modules/delegation/policy.ts";
 const tool = (name: string) => ({
   command: process.execPath,
@@ -38,6 +42,28 @@ test("validate aliases, schemas and fixed + generated instructions", () => {
   );
   assert(!x.instructions.includes(process.execPath));
 });
+test("current planning overrides a captured serial policy without rotating a binding", () => {
+  const cfg = { dir: "", architect: { adapter: "claude" }, executors };
+  const current = compile(yaml, cfg).instructions;
+  const previous = current.replace(
+    "Give each executor a bounded outcome",
+    "Give the executor one bounded task",
+  );
+  assert.notEqual(current, previous);
+  assert.equal(compatibilityRules(previous), compatibilityRules(current));
+  assert.equal(rules(previous), rules(current));
+  assert.doesNotMatch(
+    rules(previous),
+    /Give the executor one bounded task|Stage one task, then/,
+  );
+  assert.match(
+    rules(previous),
+    /One proposal per turn can contain multiple jobs/,
+  );
+  assert.match(rules(previous), /serialReason/);
+  assert.doesNotMatch(rules(undefined), /serialReason/);
+});
+
 test("batch limits are bounded, optional and separate from routing", () => {
   const cfg = { dir: "", architect: { adapter: "claude" }, executors };
   assert.equal(compile(yaml, cfg).concurrency, undefined);
@@ -171,6 +197,10 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
   );
   for (const child of done.runs.slice(1, 3)) {
     assert.equal(child.parent, a.runId);
+    assert.equal(
+      child.serialReason,
+      child.executorResume ? "revision" : "single_outcome",
+    );
     assert(child.reviewStartedAt >= child.ended);
     assert(child.reviewStartedAt <= done.runs[0].ended);
   }
@@ -212,6 +242,14 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
     assert.match(
       c.system,
       /independently reviewable outcomes.*delegate_batch.*independent outcomes together/,
+    );
+    assert.match(
+      c.system,
+      /independent edits.*verificationOnly.*after listing the edits/,
+    );
+    assert.match(
+      c.system,
+      /common constraints in shared once.*follow all required project reads/,
     );
     assert.match(c.system, /future evolution.*failure modes/);
     assert.match(c.system, /requirements conflict.*ask the user/);

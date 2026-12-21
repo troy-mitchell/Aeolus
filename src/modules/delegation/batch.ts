@@ -11,7 +11,6 @@ import { finish } from "../sessions/index.ts";
 import { advanceGroup, closeReview, groupReport } from "../recovery/group.ts";
 import { proposal } from "./proposal.ts";
 import { evidenceFor, unchanged } from "./progress.ts";
-import { taskDescription } from "./bridge.ts";
 
 class ReviewMismatch extends Error {}
 
@@ -24,6 +23,7 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     receipt.task !== "" ||
     receipt.category !== "" ||
     receipt.resume !== undefined ||
+    receipt.serialReason !== undefined ||
     receipt.checkAfter !== undefined ||
     !receipt.jobId ||
     !/^[\w-]{1,128}$/.test(receipt.jobId) ||
@@ -80,6 +80,12 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     : jobs.length
       ? capture(subject, batch.repository)
       : undefined;
+  // A named checkout is an explicit scope. Falling back here would
+  // silently run these jobs in its enclosing project.
+  if (jobs.length && batch.repository && batch.repository !== "." && !source)
+    throw new ReviewMismatch(
+      "Batch withheld. The selected repository cannot be isolated. Use inspect_workspace to check its branch and local changes. Preserve existing edits and choose an authorized scope.",
+    );
   const ids = new Map(
     jobs.map((job, i) => [job.name, i === 0 ? receipt.jobId! : id()]),
   );
@@ -89,7 +95,6 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     const jobId = ids.get(job.name)!;
     if (
       parent.history?.includes(key) ||
-      !taskDescription(job.task) ||
       db.db.prepare("SELECT 1 FROM runs WHERE id=?").get(jobId)
     )
       throw Error("Repeated or incomplete assignment");
@@ -130,6 +135,8 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
         : undefined,
       member: {
         name: job.name,
+        verificationOnly:
+          revise?.member?.verificationOnly || job.verificationOnly || undefined,
         after: job.after?.map((n) => ids.get(n)!) ?? [],
         resources,
         repository: revise?.member?.repository ?? batch.repository,
@@ -222,7 +229,7 @@ export function acceptBatch(
     );
   }
   const { batch, children, keys } = plan;
-  db.protectBatch();
+  db.protectBatch(children.some((job) => job.member?.verificationOnly));
   const group = (parent.group ??= { jobs: [], pending: [] });
   if (batch.review) {
     const state = {

@@ -13,7 +13,7 @@ const { fingerprint } = await import("../src/modules/recovery/workspace.ts");
 const { launchable } = await import("../src/modules/worktrees/index.ts");
 const { collect, interruption } =
   await import("../src/modules/recovery/index.ts");
-const { obstruction, accountReady } =
+const { obstruction, accountReady, planning } =
   await import("../src/control/parallel.ts");
 const { testDispatcher } = await import("./runtime.ts");
 const cfg = {
@@ -128,21 +128,24 @@ test("version and assignment graph commit or roll back together", () => {
   const original = version();
   assert.equal(original, 7);
   assert.throws(() => db.protectBatch());
-  f.issue([task("a", ["a"])]);
+  assert.throws(() => db.protectBatch(true));
+  f.issue([{ ...task("a", ["a"]), verificationOnly: true }]);
   assert.equal(f.parent().status, "queued");
   assert.equal(version(), original);
-  assert.throws(
-    () =>
-      db.tx(() => {
-        f.issue([task("one"), task("two")]);
-        assert.equal(version(), 11);
-        throw Error("injected");
-      }),
-    /injected/,
-  );
-  assert.equal(version(), original);
-  assert(!f.parent().group);
-  assert.equal(db.all<Run>("runs").length, 1);
+  for (const verificationOnly of [false, true]) {
+    assert.throws(
+      () =>
+        db.tx(() => {
+          f.issue([task("one"), { ...task("two"), verificationOnly }]);
+          assert.equal(version(), verificationOnly ? 12 : 11);
+          throw Error("injected");
+        }),
+      /injected/,
+    );
+    assert.equal(version(), original);
+    assert(!f.parent().group);
+    assert.equal(db.all<Run>("runs").length, 1);
+  }
   const jobs = f.issue([task("A"), task("B"), task("C")]);
   assert.equal(version(), 11);
   restart();
@@ -154,6 +157,163 @@ test("version and assignment graph commit or roll back together", () => {
   f.cancel(f.run);
   assert.equal(f.parent().status, "cancelled");
   for (const j of jobs) assert.equal(db.run(j.id).status, "cancelled");
+});
+
+test("serial decisions survive restart and only advise the same parent", () => {
+  const f = setup();
+  const loaded = { global: 3, project: 4, account: 2 };
+  const p = f.start();
+  p.policy!.concurrency = { global: 6, project: 2, account: 5 };
+  db.put("runs", p);
+  const before = version();
+  const inspect = () => planning(db, f.parent(), loaded);
+  assert.deepEqual(inspect(), {
+    limits: { global: 3, project: 2, account: 2 },
+    recentSerial: 0,
+  });
+  for (let i = 0; i < 5; i++) {
+    const parent = f.parent();
+    parent.status = "running";
+    db.tx(() =>
+      collaboration.delegate(
+        db,
+        parent,
+        {
+          category: "code",
+          task: "Revise component " + i,
+          ...(i > 0 && { serialReason: "dependency" as const }),
+        },
+        cfg,
+      ),
+    );
+    const child = db.run(f.parent().child!);
+    assert.equal(child.serialReason, i ? "dependency" : undefined);
+    assert.equal(child.status, "queued");
+    db.put("runs", { ...child, status: "completed" });
+    assert.equal(inspect().recentSerial, Math.min(3, i + 1));
+  }
+  const latest = f.parent().child!;
+  restart();
+  assert.equal(version(), before);
+  assert.equal(inspect().recentSerial, 3);
+  assert.equal(planning(db, setup().start()).recentSerial, 0);
+  // A reader predating this optional field can round-trip an unrelated edit.
+  db.put("runs", { ...db.run(latest), result: "updated" });
+  restart();
+  assert.equal(db.run(latest).serialReason, "dependency");
+  assert.equal(
+    db.snapshot().runs.find((r) => r.id === latest)?.serialReason,
+    "dependency",
+  );
+  const summary = db
+    .snapshot(undefined, undefined, loaded)
+    .runs.find((r) => r.id === p.id)!.parallel!;
+  assert.equal(summary.consecutiveSerial, 5);
+  assert.equal(summary.serialReason, "dependency");
+  assert.equal(summary.peak, undefined);
+  assert.deepEqual(summary.limits, inspect().limits);
+  assert.equal(version(), before);
+  f.issue([task("split-a"), task("split-b")]);
+  assert.equal(inspect().recentSerial, 0);
+  assert.equal(
+    db.snapshot().runs.find((r) => r.id === p.id)?.parallel?.consecutiveSerial,
+    0,
+  );
+});
+
+test("worker diagnostics separate uncertainty, quota and review and exclude detached jobs", () => {
+  const f = setup(),
+    other = setup();
+  const [running, unknown, quota, queued, returned] = f.issue([
+    task("source", [], ["output"]),
+    task("inspect", [], ["rig"]),
+    task("later"),
+    task("check", [], ["output", "rig", "foreign"]),
+    task("done"),
+  ]);
+  const [foreign] = other.issue([task("private", [], ["foreign"])]);
+  db.put("runs", {
+    ...running,
+    status: "running",
+    cancel: true,
+    workerPeak: 2,
+  });
+  db.put("runs", { ...unknown, status: "uncertain" });
+  db.put("runs", { ...quota, status: "waiting_quota" });
+  db.put("runs", {
+    ...queued,
+    member: { ...queued.member!, blocked: "resources" },
+  });
+  db.put("runs", {
+    ...returned,
+    status: "completed",
+    member: { ...returned.member!, review: "pending" },
+  });
+  db.put("runs", { ...foreign, status: "running" });
+  const view = (id: string) => db.snapshot().runs.find((r) => r.id === id);
+  assert.deepEqual(view(f.run)?.parallel, {
+    limits: { global: 3, project: 3, account: 3 },
+    running: 1,
+    uncertain: 1,
+    quota: 1,
+    queued: 1,
+    reviews: 1,
+    total: 5,
+    peak: 2,
+    consecutiveSerial: 0,
+    serialReason: undefined,
+  });
+  assert.equal(view(queued.id)?.resourceHolders?.at(-1)?.name, undefined);
+  assert.equal(view(queued.id)?.resourceHolders?.at(-1)?.job, foreign.id);
+  db.put("subjects", { ...db.subject(foreign.subject), detached: true });
+  assert.deepEqual(view(queued.id)?.resourceHolders, [
+    { resource: "output", job: running.id, name: "source" },
+    { resource: "rig", job: unknown.id, name: "inspect" },
+  ]);
+  assert.equal(view(foreign.id), undefined);
+  db.put("runs", { ...unknown, status: "failed" });
+  db.put("runs", { ...running, status: "cancelled" });
+  assert.equal(view(queued.id)?.resourceHolders, undefined);
+  assert.equal(view(f.run)?.parallel?.uncertain, 0);
+});
+
+test("a verification revision retains exclusive resources and its source restriction across restart", () => {
+  const f = setup();
+  const [ordinary] = f.issue([{ ...task("prepare"), verificationOnly: false }]);
+  f.settle(ordinary);
+  f.decide(ordinary);
+  assert.equal(version(), 11);
+  const issue = () =>
+    f.issue([{ ...task("check", [], ["Rack"]), verificationOnly: true }]);
+  assert.throws(
+    () =>
+      db.tx(() => {
+        issue();
+        assert.equal(version(), 12);
+        throw Error("rollback verification");
+      }),
+    /rollback verification/,
+  );
+  restart();
+  assert.equal(version(), 11);
+  assert(!f.parent().group);
+  const [job] = issue();
+  restart();
+  assert.equal(version(), 12);
+  assert.equal(db.run(job.id).member?.verificationOnly, true);
+  f.settle(job, "failed");
+  assert.match(f.parent().review!, /"verificationOnly":true/);
+  restart();
+  const [revision] = f.decide(job, "revise", [
+    { ...task("measure"), verificationOnly: false },
+  ]);
+  assert.equal(revision.member?.verificationOnly, true);
+  assert.deepEqual(revision.member?.resources, ["rack"]);
+  f.settle(revision);
+  f.decide(revision);
+  restart();
+  assert.equal(version(), 12);
+  assert.equal(db.run(revision.id).member?.verificationOnly, true);
 });
 
 test("out of order returns survive review, questions, quota handoff, duplicates and restart", () => {
