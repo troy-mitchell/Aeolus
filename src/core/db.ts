@@ -213,6 +213,9 @@ export type Run = {
   executorBinding?: string;
   policy?: {
     instructions: string;
+    // Original policy for native session identity when capture omitted
+    // unavailable optional categories. Never pass it to the client.
+    bindingInstructions?: string;
     targets: Record<string, string | RoutedAssignment>;
     required: boolean;
     supervision?: SupervisionPolicy;

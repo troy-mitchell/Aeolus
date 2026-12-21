@@ -28,6 +28,19 @@ cannot settle a newer question.
 
 ## Worker admission
 
+New policy captures exclude locally unavailable optional targets from both
+the prompt and MCP categories. A routed category needs at least one local
+candidate for the requested or fallback models. Routing rechecks the local
+choices before invoking a selector. An unavailable pinned revision stops
+for review. Quota waits and health decisions retain their separate rules.
+
+Only a reduced policy carries `bindingInstructions`, the configured text
+used to keep native session identity stable when a dependency disappears
+or returns. It never grants access to a category. Old runs keep their
+captured policy. The field is optional under the existing schema. Readers
+that ignore or drop it retain the reduced instructions and targets and may
+rotate the native binding on the next turn.
+
 Serial and batch workers share global, overlapping project and account
 limits. Count a running or uncertain attempt once, including launches
 earlier in the same scheduling pass. Check a routed target before

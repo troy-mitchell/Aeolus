@@ -146,6 +146,15 @@ An explicit request to delegate still applies. Set `requireDelegation` to
 `true` to instruct the architect to delegate even minor execution work.
 That setting requires at least one assignment.
 
+For a new turn Aeolus checks each executable and each private Pi model
+profile locally. An optional category is omitted if none of its executors
+is usable. With no assignments the architect can do the work directly and
+use its native subagents at their default effort where supported. When a
+required category is unavailable the turn stops before launching the
+architect. Run `aeolus doctor` and repair the listed prerequisite. The
+per-conversation switch below can override the policy explicitly.
+Local checks cannot confirm an account login or predict remaining quota.
+
 To choose by model across platforms, see [executor routing](executor-routing.md#route-an-assignment).
 For separate coding, test, verification and documentation preferences, see
 [the five-scope example](executor-routing.md#split-assignments-by-responsibility).

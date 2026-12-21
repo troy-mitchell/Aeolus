@@ -14,10 +14,12 @@ import {
   assignments,
   profile,
   routedDaemon,
+  stubPi,
 } from "./executor-routing-fixture.ts";
 import type { Run, Subject } from "../src/core/db.ts";
 import type { Config } from "../src/core/config.ts";
 const root = mkdtempSync("/tmp/aeolus-routes-");
+stubPi(root);
 const home = (process.env.AEOLUS_HOME = root + "/state");
 const dir = root + "/config";
 mkdirSync(dir);
@@ -321,6 +323,32 @@ test("routed effort follows each eligible target and stays pinned for a revision
   service.stop();
   changed.service.stop();
   db.db.exec("DELETE FROM executor_state");
+});
+
+test("routing skips an incomplete profile but never moves a pinned revision", () => {
+  writeFileSync(first + "/settings.json", "{}");
+  const { child, prepare, send, service } = stage({
+    ...standard,
+    platforms: {
+      ...routing.platforms,
+      primary: {executor:"first",models:{native:"one",backup:"one-more"}},
+    },
+  });
+  try {
+    assert(prepare(child));
+    assert.equal(child.executor, "second");
+    db.put("runs", { ...child, status: "completed" });
+    const revision = send("revision", true);
+    profile(home, "first");
+    writeFileSync(home + "/executors/pi/second/settings.json", "{}");
+    assert.throws(() => prepare(revision), /configuration changed.*doctor/);
+    assert.equal(revision.executor, "second");
+  } finally {
+    service.stop();
+    profile(home, "first");
+    profile(home, "second");
+    db.db.exec("DELETE FROM executor_state");
+  }
 });
 
 test("model order dominates platform preference, with no unrequested fallback and exact revision identity", async () => {

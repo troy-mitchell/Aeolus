@@ -5,7 +5,9 @@ import { home, type Config } from "../../core/config.ts";
 import { Architects } from "../architects/index.ts";
 import { modelIssue } from "../models/index.ts";
 import { loadPolicy } from "../delegation/policy.ts";
-import { executors } from "../executors/index.ts";
+import { executorIssue } from "../executors/index.ts";
+import { localAssignments } from "../delegation/availability.ts";
+export { executorIssue } from "../executors/index.ts";
 import { candidates } from "../executors/pi/binary.ts";
 
 function check(
@@ -45,19 +47,6 @@ export function requirements(
   return checks;
 }
 
-export function executorIssue(
-  cfg: Config,
-  alias: string,
-  routed: boolean,
-  state = home,
-) {
-  const options = Object.hasOwn(cfg.executors, alias)
-    ? cfg.executors[alias]
-    : undefined;
-  if (!options) return "unconfigured" as const;
-  return executors.get(options).localIssue?.(alias, options, state, routed);
-}
-
 export function delegationChecks(cfg: Config, state = home) {
   const action = "aeolus setup delegation";
   if (cfg.modules?.delegation?.enabled === false)
@@ -65,26 +54,12 @@ export function delegationChecks(cfg: Config, state = home) {
   const checks: Check[] = [];
   try {
     const { policy, routing } = loadPolicy(cfg);
-    const fixed = new Set<string>();
-    const routed = new Set<string>();
-    let unavailable = false;
-    for (const target of Object.values(policy.targets)) {
-      if (typeof target === "string") {
-        fixed.add(target);
-        if (executorIssue(cfg, target, false, state)) unavailable = true;
-      } else {
-        const options = routing.routes[target.route].priority
-          .map((id) => routing.platforms[id])
-          .filter((p) =>
-            [target.model, ...target.fallbackModels].some((m) =>
-              Object.hasOwn(p.models, m),
-            ),
-          );
-        for (const p of options) routed.add(p.executor);
-        if (!options.some((p) => !executorIssue(cfg, p.executor, true, state)))
-          unavailable = true;
-      }
-    }
+    const { fixed, routed, incomplete } = localAssignments(
+      cfg,
+      policy.targets,
+      routing,
+      state,
+    );
     for (const alias of Object.keys(cfg.executors)) {
       const used = fixed.has(alias) || routed.has(alias);
       const issue = executorIssue(
@@ -104,7 +79,7 @@ export function delegationChecks(cfg: Config, state = home) {
     }
     const issue = !policy.instructions
       ? "unconfigured"
-      : unavailable
+      : incomplete
         ? "unavailable"
         : undefined;
     checks.push(check("delegation", issue, action, policy.required));

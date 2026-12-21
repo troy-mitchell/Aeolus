@@ -1,3 +1,4 @@
+import type { Config } from "../../core/config.ts";
 import { installed } from "../../core/commands.ts";
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
@@ -74,3 +75,16 @@ export class Executors {
   }
 }
 export const executors = new Executors();
+
+export function executorIssue(
+  cfg: Config,
+  alias: string,
+  routed: boolean,
+  state: string,
+) {
+  const options = Object.hasOwn(cfg.executors, alias)
+    ? cfg.executors[alias]
+    : undefined;
+  if (!options) return "unconfigured" as const;
+  return executors.get(options).localIssue?.(alias, options, state, routed);
+}

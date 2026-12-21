@@ -1,4 +1,5 @@
 import { assignmentPolicy } from "../../contracts/parallel.ts";
+import { noAssignments } from "../delegation/setting.ts";
 import type { WorkProfile } from "../../contracts/profile.ts";
 import { workInstructions } from "../profiles/index.ts";
 import { parseQuestion, trailingQuestion } from "../../contracts/question.ts";
@@ -41,7 +42,7 @@ export function rules(
   return (
     (work ? workInstructions(work) + "\n\n" : "") +
     [
-      assignmentPolicy(instructions),
+      assignmentPolicy(instructions) || noAssignments,
       delegation && instructions ? batchProtocol : question,
       reporting,
     ]

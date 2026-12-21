@@ -147,7 +147,7 @@ interface Collaboration {
     s: Subject,
   ): { jobs: Run[]; result: string; summary?: string } | undefined;
   reviewBatch?(db: Store, parent: Run, out: Outcome, cfg: Config): boolean;
-  prepare(r: Run, cfg: Config): string | undefined;
+  prepare(r: Run, cfg: Config, subject?: Subject): string | undefined;
   resumeCategory?(db: Store, parent: Run, cfg: Config): string | null;
   delegate(
     db: Store,
@@ -990,9 +990,12 @@ export class Dispatcher {
     // delegation switch only changes this attempt's guidance and tools.
     const policy = r.parent
       ? undefined
-      : this.collaboration?.prepare(r, this.cfg);
+      : this.collaboration?.prepare(r, this.cfg, s);
     const client = this.catalog.get(s.adapter);
-    const sessionKey = client.sessionKey?.(policy, !!this.collaboration);
+    const sessionKey = client.sessionKey?.(
+      r.policy?.bindingInstructions ?? policy,
+      !!this.collaboration,
+    );
     const gated = r.parent
       ? undefined
       : this.collaboration?.launchGuidance?.(
