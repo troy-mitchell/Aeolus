@@ -149,6 +149,96 @@ for (const mode of [
     },
   );
 
+for (const mode of [
+  "success",
+  "refused",
+  "both refused",
+  "early",
+  "missing reply",
+] as const)
+  test(
+    "independent background result and parent delivery: " + mode,
+    async (t) => {
+      const base = temp(t);
+      const input = spec();
+      const id = input.commandId;
+      const script = `
+      const send = row => console.log(JSON.stringify({session_id:${JSON.stringify(input.session)},...row}));
+      const id = ${JSON.stringify(id)}, mode = ${JSON.stringify(mode)};
+      const state = state => send({type:"command_lifecycle",command_uuid:id,state});
+      const task = {type:"system",task_type:"local_agent",task_id:"child",tool_use_id:"agent",run_id:"one"};
+      function report() {
+        send({...task,subtype:"task_notification",status:"completed",usage:{total_tokens:30}});
+        const failed = mode === "both refused";
+        send({type:"result",origin:{kind:"task-notification"},is_error:failed,num_turns:1,
+          result:failed?"Second diagnostic":"Background review",usage:{output_tokens:9}});
+      }
+      process.stdin.once("data", () => {
+        state("started");
+        send({type:"assistant",message:{content:[{type:"tool_use",id:"agent",name:"Agent"}]}});
+        send({...task,subtype:"task_started"});
+        send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"agent"}]}});
+        if(mode==="missing reply"){
+          report();
+          state("completed");
+          process.stdin.unref();
+          return;
+        }
+        if(mode==="early") report();
+        const failed = mode.includes("refused");
+        if(failed) send({type:"assistant",error:"rate_limit",message:{model:"<synthetic>"}});
+        send({type:"result",is_error:failed,terminal_reason:failed?"api_error":"completed",
+          user_message_uuids:[id],result:failed?"First diagnostic":"Parent reply",usage:{output_tokens:7}});
+        state(failed?"cancelled":"completed");
+        if(mode!=="early") report();
+      });`;
+      await runWorker(base, input, (s) => ({
+        ...architect(s),
+        bin: process.execPath,
+        args: ["-e", script],
+      }));
+      const out = read(base + ".done");
+      assert.equal(out.usage.output_tokens, mode === "missing reply" ? 9 : 16);
+      assert(!out.exhausted);
+      if (mode.includes("refused")) {
+        assert.equal(read(base + ".inputs")[id], "interrupted");
+        assert(out.unconfirmed);
+        assert.match(out.error, /request failed and a separate result/i);
+        assert.doesNotMatch(out.error, /additional input/i);
+        assert.deepEqual(
+          out.replies ?? [],
+          mode === "refused"
+            ? [{ commandIds: [], text: "Background review" }]
+            : [],
+        );
+      } else if (mode === "missing reply") {
+        assert(out.unconfirmed);
+        assert.equal(out.commandIds, undefined);
+        assert.deepEqual(out.replies, [
+          { commandIds: [], text: "Background review" },
+        ]);
+      } else {
+        assert(!out.error);
+        const early = mode === "early";
+        assert.deepEqual(out.commandIds, early ? [id] : undefined);
+        assert.equal(out.result, early ? "Parent reply" : "Background review");
+        assert.deepEqual(out.replies, [
+          early
+            ? { commandIds: [], text: "Background review" }
+            : { commandIds: [id], text: "Parent reply" },
+        ]);
+      }
+      const row = readFileSync(base + ".activity", "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line).subagent)
+        .filter(Boolean)
+        .at(-1);
+      assert.equal(row.status, "completed");
+      assert.equal(row.tokens, 30);
+    },
+  );
+
 test("native retries require a matched usage window and never imply terminal rejection", (t) => {
   const s = spec();
   const cli = architect(s);

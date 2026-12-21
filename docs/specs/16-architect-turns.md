@@ -55,6 +55,13 @@ receipt. Message delivery alone does not prove revival. Use the original
 slot, clear the previous run's counters and reject stale completion
 events. A missing or expired transcript requires review of partial work.
 
+An API failure ends the parent request. Keep accepting matching child
+receipts until the stream drains. A later architect response to a task
+notification with no user command IDs belongs to the background work.
+Keep the report without consuming a pending input or publishing an API
+diagnostic as an answer. If the parent failed and a separate result
+arrived, require review before any further action.
+
 Codex identifies children with `subAgentActivity`, receivers of a
 `spawnAgent` collaboration call, or a spawned thread with an explicit
 parent. Associate steps and cumulative token usage only with that child

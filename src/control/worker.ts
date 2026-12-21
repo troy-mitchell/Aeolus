@@ -98,6 +98,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   let outcome: Outcome | undefined;
   let terminal: (() => Update) | undefined;
   let conflict = false;
+  let reportAfterError = false;
   let proposalReply = false;
   let limitRejected = false;
   let creditDenied = false,
@@ -416,7 +417,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (ids.some((id) => !sent.has(id))) return;
       if (outcome) {
         if (proposalReply) conflict = true;
-        else replies.push({ commandIds: last, text: outcome.result });
+        else if (outcome.result && outcome.result !== outcome.error)
+          replies.push({ commandIds: last, text: outcome.result });
+        if (outcome.error && event.commandIds?.length === 0)
+          reportAfterError = true;
         if (outcome.delegate || outcome.question || outcome.error)
           conflict = true;
       }
@@ -625,6 +629,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   if (pid && !error && receipts[spec.commandId] === "rejected")
     error = "CLI rejected the input";
   if (alive) error = "Child processes remain. Check the run.";
+  else if (reportAfterError)
+    error =
+      "The original request failed and a separate result arrived. Check the run before continuing.";
   else if (conflict)
     error =
       "Additional input conflicts with a handoff, question, or error. Check the run.";
@@ -688,7 +695,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (beforeWork) done.beforeWork = true;
     if (quotaCheckAt) done.quotaCheckAt = quotaCheckAt;
   }
-  if (error && outcome?.result && outcome.result !== error && !spec.executor)
+  if (
+    error &&
+    outcome?.result &&
+    outcome.result !== error &&
+    outcome.result !== outcome.error &&
+    !spec.executor
+  )
     replies.push({ commandIds: last, text: outcome.result });
   if (replies.length) done.replies = replies;
   if (evidenceBytes) done.evidenceBytes = evidenceBytes;

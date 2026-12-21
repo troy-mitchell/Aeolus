@@ -2,7 +2,10 @@ import type { Update } from "../../../contracts/architect.ts";
 
 // A control acknowledgement authorizes one native user frame. The
 // original input needs a correlated cancellation or terminal abort.
-export function controls(session: string, abandon: () => void) {
+export function controls(
+  session: string,
+  abandon: (keepChildren: boolean) => void,
+) {
   const sent = new Set<string>();
   const running = new Set<string>();
   const cancelled = new Set<string>();
@@ -53,10 +56,12 @@ export function controls(session: string, abandon: () => void) {
   function retire(id: string) {
     if (cancelled.has(id)) return;
     cancelled.add(id);
-    apiFailures.delete(id);
+    const failed = apiFailures.delete(id);
     cancellations.delete(id);
     running.delete(id);
-    abandon();
+    // A failed parent request can leave background children finishing
+    // normally. The final activity drain closes any still unconfirmed.
+    abandon(failed && !pending?.previous.has(id) && !expired.has(id));
     emit({ type: "receipt", id, state: "interrupted" });
     if (expired.delete(id)) uncertain();
     if (
@@ -139,8 +144,8 @@ export function controls(session: string, abandon: () => void) {
       ) {
         for (const id of event.user_message_uuids) {
           if (!running.has(id)) continue;
+          apiFailures.add(id);
           if (pairedDenial && cancellations.has(id)) retire(id);
-          else apiFailures.add(id);
         }
       }
       if (event.type !== "command_lifecycle" || !sent.has(event.command_uuid))

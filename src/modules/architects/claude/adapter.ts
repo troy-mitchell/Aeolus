@@ -317,7 +317,9 @@ export const claude: ArchitectAdapter = {
           ? e.user_message_uuids
           : e.user_message_uuid
             ? [e.user_message_uuid]
-            : undefined;
+            : e.origin?.kind === "task-notification"
+              ? []
+              : undefined;
         return {
           type: "reply",
           commandIds,

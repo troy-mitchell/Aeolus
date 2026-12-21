@@ -21,8 +21,8 @@ export function observations(previous?: (string | null)[]) {
       notify = emit;
     },
     active: () => open.size > 0,
-    abandon() {
-      agents.abandon();
+    abandon(keepChildren = false) {
+      if (!keepChildren) agents.abandon();
       for (const [operation, tool] of open)
         notify?.({
           type: "activity",

@@ -124,6 +124,8 @@ export type Update =
   | { type: "progress"; text: string }
   | {
       type: "reply";
+      // Absent allows legacy correlation with started commands. An
+      // explicit empty list never consumes an outstanding input.
       commandIds?: string[];
       outcome: Outcome;
       // This specific error result belongs to the paired quota denial.

@@ -12,6 +12,7 @@ This adapter runs project work with bypassPermissions.
 - Pair synthetic limit errors with structured denials in either order. Keep receipt and process settlement in the worker.
 - Keep a live usage retry separate from a terminal refusal. Preserve operator retry settings. Only session-matched subscription windows can announce a native quota wait.
 - Match task notifications to a local Agent or Task call. On resume, keep unfinished tasks unknown until a correlated SendMessage revival. Fence older runs and ignore unaddressed, empty task notifications. Nested messages cannot acknowledge parent input or supply a parent answer.
+- Preserve child receipts during a parent API failure. Mark a report triggered solely by a task notification with an empty command list so it cannot answer pending input.
 - Deduplicate usage and preserve the meaning of partial rate-limit events.
 - Check both directory and session IDs in local history. Treat project slugs as non-unique. List open clients and refuse a selected session while another client holds it. Terminal hints never authorize a resume.
 - Restrict confirmed deletion to the verified transcript. Never use project purge or worktree removal.
