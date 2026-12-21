@@ -1,6 +1,6 @@
 // Run in an empty, read-only image with only these two archives mounted.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   existsSync,
@@ -10,8 +10,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { createServer } from "node:http";
+import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import { Architects } from "./app/modules/architects/index.js";
+import { pi as adapter } from "./app/modules/executors/pi/index.js";
 import { openTable } from "./app/modules/topics/table.js";
 
 mkdirSync(process.env.HOME, { mode: 0o700 });
@@ -111,6 +114,110 @@ assert.deepEqual(JSON.parse(auth.stdout), {
   status: "not_ready",
 });
 assert.equal(existsSync("/tmp/state/executors/pi/builder/auth.json"), false);
+
+// A successful --version probe cannot establish that the emitted Pi
+// extensions still load. Exercise a real session in the offline image.
+const agent = "/tmp/state/executors/pi/sample";
+mkdirSync(agent, { mode: 0o700 });
+const requests = [];
+const provider = createServer(async (req, res) => {
+  let body = "";
+  for await (const part of req) body += part;
+  const { model, messages, tools } = JSON.parse(body);
+  requests.push({ model, messages, tools });
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  for (const [delta, finish_reason] of [
+    [{ role: "assistant", content: "Answer " + requests.length }, null],
+    [{}, "stop"],
+  ]) {
+    res.write(
+      "data: " +
+        JSON.stringify({
+          id: "response" + requests.length,
+          model,
+          object: "chat.completion.chunk",
+          created: 1,
+          choices: [{ index: 0, delta, finish_reason }],
+        }) +
+        "\n\n",
+    );
+  }
+  res.end("data: [DONE]\n\n");
+});
+try {
+  provider.listen(0, "127.0.0.1");
+  await once(provider, "listening");
+  const save = (name, value) =>
+    writeFileSync(agent + "/" + name, JSON.stringify(value), { mode: 0o600 });
+  save("auth.json", { stub: { type: "api_key", key: "fixture" } });
+  save("settings.json", {
+    defaultProvider: "stub",
+    defaultModel: "sample",
+    retry: { enabled: false, provider: { maxRetries: 0 } },
+  });
+  save("models.json", {
+    providers: {
+      stub: {
+        baseUrl: "http://127.0.0.1:" + provider.address().port + "/v1",
+        api: "openai-completions",
+        models: [
+          {
+            id: "sample",
+            name: "sample",
+            contextWindow: 32000,
+            maxTokens: 128,
+          },
+        ],
+      },
+    },
+  });
+  const session = "pi-package-check";
+  const cwd = "/tmp/work";
+  for (const turn of [1, 2]) {
+    const activity = agent + "/activity-" + turn;
+    const evidence = agent + "/evidence-" + turn;
+    const { command, args } = adapter.launch(
+      { adapter: "pi", runtime: "/pi/bin/pi" },
+      {
+        executor: "sample",
+        executorSession: session,
+        executorResume: turn > 1,
+        executorTarget: { platform: "stub", model: "work", modelId: "sample" },
+      },
+      "/tmp/state",
+      { cwd, root: cwd },
+      evidence,
+      activity,
+    );
+    const response = promisify(execFile)(
+      command,
+      [...args, "--offline"],
+      { cwd, timeout: 20000 },
+    );
+    response.child.stdin.end("Request " + turn);
+    const { stdout } = await response;
+    assert.equal(stdout.trim(), "Answer " + turn);
+    assert.equal(requests.length, turn);
+    const request = requests.at(-1);
+    assert.equal(request.model, "sample");
+    for (const name of ["aeolus_instructions", "aeolus_check"])
+      assert.ok(
+        request.tools.some((t) => t.function.name === name),
+        name,
+      );
+    if (turn > 1) assert.match(JSON.stringify(request.messages), /Answer 1/);
+    assert.equal(adapter.observe(evidence)?.kind, "success");
+    assert.ok(readFileSync(activity, "utf8").length);
+    assert.ok(adapter.sessionRevision("sample", "/tmp/state", session, cwd));
+  }
+  console.log(
+    "Private Pi routed session and revision passed against the loopback fixture",
+  );
+} finally {
+  provider.closeAllConnections();
+  provider.close();
+}
+
 cli("daemon", "start");
 try {
   const health = JSON.parse(cli("daemon", "status"));

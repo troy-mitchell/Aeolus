@@ -39,7 +39,11 @@ test checks ELF interpreters, runs the terminal in a PTY, then starts an
 unprivileged container with an empty root, no network and only the two
 read-only packages and a temporary home. It checks the manifest, CLI,
 native modules, Pi help, vector table, worker, daemon lifecycle, Web UI
-assets, authorization boundary and license. It performs no live inference.
+assets, authorization boundary and license. The private Pi runs a routed
+job and a revision against an in-container loopback server. Check that
+its instruction and test tools load, activity and completion evidence
+arrive, and the second turn includes the first reply. No live inference
+is involved.
 Project tools, native architect CLIs, credentials and optional sandbox
 support still belong to the user.
 
