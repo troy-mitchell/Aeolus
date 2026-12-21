@@ -9,6 +9,28 @@ alone does not establish that the account is signed in or has quota.
 Only enable trusted clients. Architects can run commands and write files
 with your account's permissions. See [the trust boundary](../ARCHITECTURE.md#trust-boundary).
 
+## Interactive setup
+
+Run `aeolus` in a terminal. When no daemon is running and the required
+settings are incomplete, the first launch opens setup. You can also
+run `aeolus setup` directly. Choose the language, default architect and
+optional peers, Fast provider and model, optional execution and Web UI
+settings, then review and choose **Apply settings**. The Web UI defaults
+to off. Keep token authentication when enabling it.
+
+Use `:back` to revisit a section or `:quit` to pause. Completed choices
+are stored in an owned `setup-draft.json` beside the config. Resume
+against the same configuration on the next run. Enter hidden keys and
+custom command arguments again after a pause. Setup puts a newly entered
+key in `credentials.env` under a unique name and adds only a reference to
+`config.json`. The summary contains no key.
+
+To change a section run `aeolus setup architect`, `aeolus setup console`,
+`aeolus setup executor`, `aeolus setup delegation`, `aeolus setup web`
+or `aeolus setup language`. Setup includes any missing mandatory role.
+Closing an unfinished first setup does not start a new daemon. Existing
+history stays accessible. A running daemon is left alone.
+
 ## Non-interactive setup
 
 Use an owned JSON plan, or `-` for standard input. Only use trusted

@@ -1,5 +1,5 @@
 import type { DependencyIssue } from "../../contracts/environment.ts";
-import { localIssue } from "./native/local.ts";
+import { localIssue, type Client } from "./native/local.ts";
 import type {
   ModelInput,
   ModelProvider,
@@ -84,6 +84,10 @@ const native: Catalog<NativeSettings> = new Map([
   ["codex", async () => (await import("./native/codex.ts")).codex],
   ["claude", async () => (await import("./native/claude.ts")).claude],
 ]);
+
+export function nativeProviders() {
+  return [...native.keys()] as Client[];
+}
 
 export function createInspectionService() {
   return new ModelService(native, 120000);

@@ -18,6 +18,11 @@ export function apply(changes: Changes) {
 }
 
 export async function setup(args: string[]) {
+  if (args.length < 2 && !args[0]?.startsWith("-")) {
+    const { wizard } = await import("./wizard.ts");
+    await wizard(args[0]);
+    return;
+  }
   const check = args.at(-1) === "--check";
   if (check) args = args.slice(0, -1);
   if (args[0] !== "--from" || args.length !== 2)

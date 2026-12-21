@@ -118,6 +118,24 @@ async function main() {
     if ((target && target !== "--debug") || rest.length)
       throw Error("usage: aeolus tui [--debug]");
     if (packaged && target) throw Error("--debug requires a source checkout");
+    if (process.stdin.isTTY && process.stdout.isTTY) {
+      let running = true;
+      try {
+        await call("health");
+      } catch (error) {
+        if (
+          !["ENOENT", "ECONNREFUSED"].includes(
+            (error as NodeJS.ErrnoException).code ?? "",
+          )
+        )
+          throw error;
+        running = false;
+      }
+      if (!running) {
+        const { firstRun } = await import("./setup/wizard.ts");
+        if (!(await firstRun())) return;
+      }
+    }
     await start();
     // Let Cargo validate the selected profile against source and lockfile.
     // Resolve its configuration in the checkout, never a launch project.
