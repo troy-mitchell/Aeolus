@@ -1,3 +1,4 @@
+mod terminal;
 use aeolus_tui::{daemon, shell, view};
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use std::{sync::mpsc, time::Duration};
@@ -63,7 +64,7 @@ fn motion(event: &Event, app: &shell::App) -> bool {
 }
 
 fn main() -> std::io::Result<()> {
-    let mut terminal = ratatui::init();
+    let mut terminal = terminal::init()?;
     let result = (|| {
         ratatui::crossterm::execute!(
             std::io::stdout(),
