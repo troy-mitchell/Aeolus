@@ -439,6 +439,13 @@ or every returned tool as a passing check. A failure before launch records
 authorize a native continuation. Oversized evidence is available to the
 reviewer through the addressed `read_work` record.
 
+For fixed and routed tasks the Pi extension omits the optional output
+count on Chat Completions, Responses, Google GenerateContent and
+Interactions, Mistral Conversations and Pi Messages requests. Keep the
+native limits on other protocols, including required Messages counts.
+Apply this after checking the target and effort on every request. A
+service probe retains its single request and short response budget.
+
 The executor adapter reports `output_limit` from the last native response
 at shutdown, for both fixed and routed assignments. A later complete
 response supersedes an earlier truncation. Activity records a failed

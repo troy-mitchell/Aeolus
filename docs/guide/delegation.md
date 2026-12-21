@@ -55,6 +55,13 @@ console model roles. Changing the selected provider, model or
 contents of `models.json` invalidates a pending execution or revision.
 Then [assign a category](#assign-a-category).
 
+Pi jobs use the service's response allowance. On supported APIs Aeolus
+omits optional output token limits, including Pi's implicit default for
+custom models. Where a count is required, such as Anthropic Messages,
+Pi supplies the model maximum subject to the remaining context. Other
+protocols retain their native limits. Servers can still truncate a response.
+Account budgets, context windows and short service probes remain in force.
+
 The adapter sets both `--agent-dir` and `--session-dir`. It loads the
 [shared work profile](profiles.md#pi-coding-agent) and project rules,
 skills and extensions. Review project extensions before delegating.
