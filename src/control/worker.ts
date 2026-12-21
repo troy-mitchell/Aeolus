@@ -100,6 +100,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   let creditDenied = false,
     terminalRefusal = false;
   let refusalDeadline: NodeJS.Timeout | undefined;
+  const refusalTimeout = "Quota refusal did not settle. Verify delivery.";
+  let refusalReply = false;
+  let workAfterRefusal = false;
   let windows: import("../contracts/quota.ts").Quota["windows"] = [];
   const replies: NonNullable<Outcome["replies"]> = [];
   let last: string[] = [];
@@ -283,6 +286,11 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     });
   }
   function handle(event: Update) {
+    if (
+      terminalRefusal &&
+      (event.type === "observation" || event.type === "progress")
+    )
+      workAfterRefusal = true;
     if (event.type === "drain") {
       if (terminal || outcome) conflict = true;
       else terminal = event.finish;
@@ -322,15 +330,17 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       limitRejected = event.rejected === true;
       creditDenied = limitRejected && !!event.quota.creditLimit;
       terminalRefusal = limitRejected && !!event.terminalRefusal;
+      refusalReply = false;
+      workAfterRefusal = false;
       clearTimeout(refusalDeadline);
       if ((creditDenied || terminalRefusal) && !stopped) {
         // Bound a missing terminal receipt. A deadline can end a stuck
         // stream but cannot prove rejection or authorize replay.
         if (terminalRefusal) closeInput();
-        refusalDeadline = setTimeout(
-          () => stop("Quota refusal did not settle. Verify delivery."),
-          5000,
-        );
+        refusalDeadline = setTimeout(() => {
+          if (cancelled()) cancel();
+          else stop(refusalTimeout);
+        }, 5000);
       }
       if (event.quota.windows.length) windows = event.quota.windows;
       if (spec.trackQuota !== false) publish(".quota", event.quota);
@@ -370,6 +380,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       )
         closeInput();
     } else {
+      refusalReply =
+        event.terminalRefusal === true &&
+        event.commandIds?.length === 1 &&
+        event.commandIds[0] === spec.commandId;
       if (
         event.outcome.resumeFailure &&
         !receipts[spec.commandId] &&
@@ -477,22 +491,42 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   }
   invocation.dispose?.();
   if (spec.executor && output.trim()) outcome = { result: output.trim() };
-  // A matched terminal denial proves rejection before work, or an
-  // interruption after settled tools. Never replay ambiguous writes.
-  if (
+  // The client may keep its streams open for background helpers after
+  // acknowledging the API interruption. A drain deadline is NOT a receipt.
+  const safeDenial =
     terminalRefusal &&
-    !stopped &&
+    !workAfterRefusal &&
+    !cancelled() &&
     !alive &&
     !incomplete &&
     !openTools.size &&
     !existsSync(base + ".delegate") &&
+    !proposed() &&
+    !conflict &&
+    !replies.length &&
+    !spec.executor &&
     sent.size === 1 &&
+    (!outcome || (outcome.error && !outcome.unconfirmed));
+  const confirmedDenial =
+    safeDenial &&
+    refusalReply &&
+    (receipts[spec.commandId] === "interrupted" ||
+      receipts[spec.commandId] === "completed");
+  if (confirmedDenial && stopped === refusalTimeout) stopped = "";
+  // Only a naturally drained, paired refusal can fill a missing receipt.
+  // An acknowledged command always continues with its existing evidence.
+  const inferredDenial =
+    safeDenial &&
+    !stopped &&
     receipts[spec.commandId] === "started" &&
-    (!outcome || (outcome.error && !outcome.unconfirmed)) &&
-    (!evidenceBytes || settledTool)
-  ) {
+    (!outcome || refusalReply) &&
+    (!evidenceBytes || settledTool);
+  if (inferredDenial) {
     receipts[spec.commandId] = settledTool ? "interrupted" : "rejected";
+  }
+  if (!stopped && (confirmedDenial || inferredDenial)) {
     outcome = {
+      ...outcome,
       result: "",
       error: creditDenied
         ? "Model requires usage credits. Switch models or check the credit balance."
@@ -563,6 +597,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     }
   }
   const unconfirmed =
+    (terminalRefusal && !safeDenial && !cancelled()) ||
     alive ||
     !!outcome?.unconfirmed ||
     (!!pid &&

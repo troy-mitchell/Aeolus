@@ -256,7 +256,13 @@ intermediate status messages do not shift the reader selection.
 A top-level synthetic rate-limit error and a structured subscription
 or model credit denial can arrive in either order. Close input and drain
 the process on the matched pair. Allow five seconds before requesting
-shutdown. Forced shutdown alone cannot confirm delivery.
+shutdown. Forced shutdown alone cannot confirm delivery. When a client
+keeps its pipes open after reporting an API error, retain the quota
+interruption only if the error and a separate terminal input receipt
+match the sole command. Require the process group to drain and all
+parent tools to settle. Cancellation, later work, pending proposals and
+ambiguous delivery take precedence. Keep usage and work evidence without
+publishing the diagnostic as an architect reply.
 
 For a sole started command missing its terminal receipt, distinguish
 refusal before any work from interruption after matched tool results.

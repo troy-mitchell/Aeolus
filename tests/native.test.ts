@@ -69,6 +69,86 @@ async function append(base: string, commandId: string, prompt: string) {
   await closed;
 }
 
+for (const mode of [
+  "settled",
+  "reverse",
+  "open",
+  "missing",
+  "mismatch",
+  "cancel",
+  "late",
+] as const)
+  test(
+    "quota drain deadline preserves only a correlated interruption: " + mode,
+    async (t) => {
+      const base = temp(t);
+      const input = { ...spec(), timeoutMs: undefined };
+      const id = input.commandId;
+      // Hold stdout after the native API result. Ending the client's stdin
+      // does not imply that its background helpers have already exited.
+      const script = `
+      const send = row => console.log(JSON.stringify({ session_id: ${JSON.stringify(input.session)}, ...row }));
+      const id = ${JSON.stringify(id)};
+      const mode = ${JSON.stringify(mode)};
+      const state = state => send({type:"command_lifecycle",command_uuid:id,state});
+      process.stdin.once("data", () => {
+        state("started");
+        send({type:"assistant",message:{content:[{type:"tool_use",id:"write",name:"Write"}]}});
+        if(mode!=="open") send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"write"}]}});
+        send({type:"rate_limit_event",rate_limit_info:{status:"rejected",rateLimitType:"five_hour",utilization:1,resetsAt:Math.floor(Date.now()/1000)+60}});
+        send({type:"assistant",error:"rate_limit",message:{model:"<synthetic>",content:[]}});
+        if(mode==="reverse") state("cancelled");
+        if(mode!=="missing") send({type:"result",is_error:true,terminal_reason:"api_error",user_message_uuids:[mode==="mismatch"?"foreign":id],result:"Private diagnostic",usage:{output_tokens:17}});
+        if(mode!=="reverse") state("cancelled");
+        if(mode==="late") send({type:"assistant",message:{content:[{type:"text",text:"New work"}]}});
+        send({type:"system",subtype:"init"});
+        setTimeout(()=>process.exit(9),10000);
+      });`;
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const worker = runWorker(base, input, (s) => {
+        const client = architect(s);
+        return {
+          ...client,
+          bin: process.execPath,
+          args: ["-e", script],
+          read(line) {
+            const event = client.read(line);
+            if (JSON.parse(line).subtype === "init")
+              writeFileSync(base + ".barrier", "");
+            return event;
+          },
+        };
+      });
+      try {
+        const deadline = Date.now() + 5000;
+        while (!existsSync(base + ".barrier") && Date.now() < deadline)
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        assert(existsSync(base + ".barrier"));
+        assert(!existsSync(base + ".done"));
+        if (mode === "cancel") writeFileSync(base + ".cancel", "");
+      } finally {
+        t.mock.timers.tick(5001);
+        await worker;
+      }
+      const out = read(base + ".done");
+      if (mode === "settled" || mode === "reverse") {
+        assert.equal(out.exhausted, true);
+        assert.equal(out.unconfirmed, undefined);
+        assert.equal(out.usage.output_tokens, 17);
+        assert.equal(read(base + ".inputs")[id], "interrupted");
+        assert.deepEqual(out.commandIds, [id]);
+        assert.equal(out.replies, undefined);
+        assert.equal(out.result, "");
+        assert.match(out.error, /quota exhausted/i);
+      } else {
+        assert(!out.exhausted);
+        if (mode === "cancel") assert.equal(out.error, "cancelled");
+        if (["open", "missing", "mismatch"].includes(mode))
+          assert.equal(out.unconfirmed, true);
+      }
+    },
+  );
+
 test("registry injects a replacement without changing worker or dispatcher", async (t) => {
   const base = temp(t);
   const input = { ...spec(), adapter: "echo" };

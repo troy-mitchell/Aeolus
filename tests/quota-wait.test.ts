@@ -77,6 +77,28 @@ test("restart keeps a quota wait, fresh evidence resumes the same run without au
   assert.equal(calls(cwd).length, 2);
 });
 
+test("a confirmed interruption after work parks once without publishing a provider error as an answer", async (t) => {
+  const { follow, api, until, cwd, close, restart } = await setup(settings);
+  t.after(close);
+  const { runId } = await follow("window-interrupted");
+  const parked = await until((s) => s.runs[0]?.status === "waiting_quota");
+  assert.equal(parked.runs[0].usage.output_tokens, 17);
+  assert(!JSON.stringify(parked.entries).includes("Private diagnostic"));
+  assert.equal(parked.entries.filter((e: any) => e.role === "Quota").length, 1);
+  await restart();
+  assert.equal((await api("runs/" + runId)).status, "waiting_quota");
+  assert.equal(calls(cwd).length, 1);
+  await api("quota");
+  const done = await until((s) => s.runs[0]?.status === "completed");
+  assert.equal(done.runs[0].id, runId);
+  const sent = calls(cwd);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].session_id, sent[1].session_id);
+  assert(sent[1].args.includes("--resume"));
+  assert.match(sent[1].input, /Continue the interrupted/);
+  assert.doesNotMatch(sent[1].input, /Private diagnostic|window-interrupted/);
+});
+
 test("a quota lookup completing after cancellation cannot resurrect a parked run", async (t) => {
   const { dir, cwd, follow, api, until, restart, close } =
     await setup(settings);

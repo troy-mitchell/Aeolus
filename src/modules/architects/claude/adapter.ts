@@ -131,7 +131,9 @@ export const claude: ArchitectAdapter = {
         // Nested frames cannot acknowledge input, publish a parent result
         // or change the architect's counters.
         if (e.parent_tool_use_id) return;
-        if (control.read(e)) return;
+        const paired =
+          syntheticLimit && !!refusal && e.session_id === spec.session;
+        if (control.read(e, paired)) return;
         if (e.type === "rate_limit_event") {
           const quota = claudeQuota(e.rate_limit_info, spec.model);
           refusal = quota.state === "exhausted" ? quota : undefined;
@@ -228,6 +230,8 @@ export const claude: ArchitectAdapter = {
         for (const k of tokens)
           if (Number.isFinite(e.usage?.[k]))
             totals[k] = (totals[k] ?? 0) + e.usage[k];
+        const terminalRefusal =
+          paired && e.is_error === true && e.terminal_reason === "api_error";
         syntheticLimit = false;
         refusal = undefined;
         if (control.interrupted(e)) return;
@@ -260,6 +264,7 @@ export const claude: ArchitectAdapter = {
         return {
           type: "reply",
           commandIds,
+          ...(terminalRefusal ? { terminalRefusal: true as const } : {}),
           outcome: {
             ...outcome,
             ...(missing ? { resumeFailure: "missing" as const } : {}),

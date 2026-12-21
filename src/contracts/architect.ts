@@ -113,7 +113,14 @@ export type Update =
   | { type: "receipt"; id: string; state: Receipt }
   | { type: "session"; id: string }
   | { type: "progress"; text: string }
-  | { type: "reply"; commandIds?: string[]; outcome: Outcome };
+  | {
+      type: "reply";
+      commandIds?: string[];
+      outcome: Outcome;
+      // This specific error result belongs to the paired quota denial.
+      // The worker still requires an independent input receipt and drain.
+      terminalRefusal?: true;
+    };
 
 export interface Invocation {
   bin: string;

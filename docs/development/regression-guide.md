@@ -67,6 +67,7 @@ the [scroll probe](../../tui/tests/scroll.py).
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
+| Background helpers keep a quota refusal open | Advance the drain clock with both orders of the API failure and command receipt. Preserve an established interruption through restart. Block uncertain or cancelled work and count the single continuation. | [Worker](../../tests/native.test.ts), [quota wait](../../tests/quota-wait.test.ts) |
 | A bound path with spaces is mistaken for prose | Select the exact unquoted option after restart. Dispatch only the original instruction once without another inference. | [Routing](../../tests/path-references.test.ts), [terminal](../../tui/tests/terminal.py) |
 | A directory choice displaces a follow-up | Preview the original message, restart, confirm once and race another answer. Never send the directory. | [Conversation flow](../../tests/conversation-flow.test.ts) |
 | A path parser consumes prose next to a directory, or defaults to the launcher directory | Accept only a validated target from the request or permitted subject evidence. Ask when unresolved. | [Routing](../../tests/stage-daemon.test.ts), path boundaries and conflicting projects |

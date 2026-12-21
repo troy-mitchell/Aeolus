@@ -90,6 +90,10 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
   if(input==="window-week")failure()
   limit()
   if(input!=="window-week")failure()
+  if(input==="window-interrupted"){
+   log({type:"result",session_id,is_error:true,terminal_reason:"api_error",user_message_uuids:[uuid],result:"Private diagnostic",usage:{output_tokens:17}})
+   state("cancelled")
+  }
   return
  }
  if(["credit-denied","credit-reverse","credit-ambiguous","credit-only"].includes(input)){
