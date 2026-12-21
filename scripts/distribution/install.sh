@@ -69,6 +69,7 @@ install_aeolus() (
     download "$repo/latest/download/release.txt" "$stage/release.txt"
   fi
   IFS=' ' read -r version commit core_sha pi_sha pi_version core_kb pi_kb extra < "$stage/release.txt" || fail 'Invalid release descriptor.'
+  awk 'NR != 1 || NF != 7 {exit 1}' "$stage/release.txt" || fail 'Invalid release descriptor.'
   stable "$version" && stable "$pi_version" && [ -z "$extra" ] || fail 'Invalid release version.'
   [ -z "$requested" ] || [ "$version" = "$requested" ] || fail 'Unexpected release version.'
   case "$commit$core_sha$pi_sha" in *[!a-f0-9]*) fail 'Invalid release digest.' ;; esac

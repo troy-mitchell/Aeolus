@@ -45,7 +45,9 @@ Stop the daemon with `aeolus daemon stop`. Use `aeolus update` for the
 latest build, optionally with `--with-pi`, `--version X.Y.Z` or
 `--from /absolute/directory`. A new build is checked before switching
 the active link. An existing unrelated executable is preserved. A
-running daemon, unresolved work or incompatible database blocks a switch.
+running daemon, unresolved work (including a pending project question)
+or incompatible database blocks a switch. Answer or cancel outstanding
+requests before stopping the daemon.
 If an abrupt interruption leaves a `.switch` lock in `lib/aeolus`,
 check for another installer and inspect `current` and `previous` before
 removing an abandoned empty lock directory. No command restarts the
@@ -61,7 +63,7 @@ aliases keep their bindings. Check `aeolus pi status` and use
 a newer database format and never restores older state. Check settings
 compatibility before downgrading. `aeolus uninstall --yes` removes the
 managed launcher and the active and previous builds after checking
-for local changes. It preserves configuration, state, private Pi,
+their file list and contents for local changes. It preserves configuration, state, private Pi,
 older archives and all other clients.
 
 ## Update a source checkout

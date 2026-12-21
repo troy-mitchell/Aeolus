@@ -12,6 +12,7 @@ import {
   rmSync,
   symlinkSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -126,6 +127,38 @@ test("the installer refuses a conflicting path, a concurrent switch, a failed bu
   assert.equal(existsSync(join(root, ".switch")), false);
 });
 
+test("uninstall and rollback preserve edits with the original size and timestamp", async (t) => {
+  const { root, prefix, state, apply, stage, current, bin } = fixture(t);
+  const first = stage();
+  const stamp = 1_700_000_000;
+  utimesSync(join(first, "core/LICENSE"), stamp, stamp);
+  await apply(first);
+  await apply(stage("1.2.4"));
+  const modified = join(root, "previous/LICENSE");
+  writeFileSync(modified, "locally");
+  utimesSync(modified, stamp, stamp);
+  assert.throws(() => rollback(root, state), /changed/);
+  assert.throws(() => removeInstallation(prefix, state), /changed/);
+  assert.equal(readFileSync(modified, "utf8"), "locally");
+  assert.ok(existsSync(bin));
+  assert.equal(readlinkSync(current), "versions/1.2.4");
+});
+
+test("a multi-line or partial descriptor never selects a release", async (t) => {
+  const { apply, stage, current } = fixture(t);
+  for (const malformed of [
+    (s: string) => s + "extra\n",
+    (s: string) => s.replace(/ 10 10\n$/, "\n"),
+    (s: string) => s.replace(/ 10 10\n$/, " -1 10\n"),
+  ]) {
+    const path = stage();
+    const file = join(path, "release.txt");
+    writeFileSync(file, malformed(readFileSync(file, "utf8")));
+    await assert.rejects(apply(path), /Invalid release descriptor/);
+    assert.equal(existsSync(current), false);
+  }
+});
+
 test("running and detached work, unsupported databases and foreign links cannot be replaced", async (t) => {
   const { root, bin, state, apply, stage, current, database } = fixture(t);
   await apply(stage("1.0.0", 10));
@@ -138,6 +171,7 @@ test("running and detached work, unsupported databases and foreign links cannot 
     "queued",
     "running",
     "uncertain",
+    "waiting",
     "delegated",
     "waiting_quota",
   ]) {

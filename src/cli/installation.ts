@@ -1,5 +1,10 @@
 import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
   readdirSync,
+  readSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -36,8 +41,12 @@ const executable = "../lib/aeolus/current/bin/aeolus";
 const stat = (file: string) => lstatSync(file, { throwIfNoEntry: false });
 
 function release(text: string): Release {
-  const [version, commit, coreHash, piHash, pi] = text.trim().split(" ");
+  const fields = text.slice(0, -1).split(" ");
+  const [version, commit, coreHash, piHash, pi, coreSize, piSize] = fields;
   if (
+    !text.endsWith("\n") ||
+    fields.length !== 7 ||
+    ![coreSize, piSize].every((size) => /^[1-9]\d{0,6}$/.test(size)) ||
     !stable.test(version) ||
     !stable.test(pi) ||
     !/^[a-f0-9]{40}$/.test(commit) ||
@@ -98,7 +107,7 @@ export function idle(state: string, schema = supportedSchema) {
     if (
       db
         .prepare(
-          "SELECT 1 FROM runs WHERE json_extract(body,'$.status') IN ('running','queued','delegated','uncertain','waiting_quota') LIMIT 1",
+          "SELECT 1 FROM runs WHERE json_extract(body,'$.status') IN ('running','queued','delegated','uncertain','waiting','waiting_quota') LIMIT 1",
         )
         .get()
     )
@@ -175,6 +184,7 @@ function verifyManaged(path: string, part: Part) {
 // distribution. Never follow links or delete an unrecognized directory.
 function fileSet(dir: string) {
   const hash = createHash("sha256");
+  const buffer = Buffer.allocUnsafe(128 * 1024);
   function visit(base: string) {
     for (const file of readdirSync(base).sort()) {
       if (base === dir && file === inventory) continue;
@@ -188,8 +198,30 @@ function fileSet(dir: string) {
           String(info.mode),
         ]),
       );
-      if (info.isDirectory()) visit(path);
-      else if (!info.isFile()) throw Error("Unexpected file in installation");
+      if (info.isDirectory()) {
+        visit(path);
+        continue;
+      }
+      if (!info.isFile() || info.nlink !== 1n)
+        throw Error("Unexpected file in installation");
+      // Checkout and backup tools can restore an old timestamp after
+      // editing a file. Compare bytes before rolling back or removing it.
+      const fd = openSync(
+        path,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+      try {
+        const file = fstatSync(fd, { bigint: true });
+        if (!file.isFile() || file.dev !== info.dev || file.ino !== info.ino)
+          throw Error("Release files changed during verification");
+        for (;;) {
+          const count = readSync(fd, buffer);
+          if (!count) break;
+          hash.update(buffer.subarray(0, count));
+        }
+      } finally {
+        closeSync(fd);
+      }
     }
   }
   visit(dir);
@@ -331,6 +363,7 @@ function installedPrefix() {
 
 export function rollback(root: string, state = home) {
   lock(root, () => {
+    ownDirectory(join(root, "versions"));
     const current = join(root, "current");
     const previous = join(root, "previous");
     const old = link(current);
@@ -360,6 +393,8 @@ export function removeInstallation(prefix: string, state = home) {
   lock(root, () => {
     idle(state);
     const bin = join(prefix, "bin/aeolus");
+    ownDirectory(dirname(bin));
+    ownDirectory(join(root, "versions"));
     const active = link(join(root, "current"));
     const prior = link(join(root, "previous"));
     if (!active || readlinkSync(bin) !== executable)
