@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { nativeSandboxSkip } from "./native-sandbox.ts";
-import { calls, setup } from "./fixture.ts";
+import { calls, fixtureModels, setup } from "./fixture.ts";
 
 // One write, then a validation step that waits at a test-controlled barrier.
 // Counters live outside the project so a reviewer can count side effects.
@@ -89,7 +89,11 @@ test("an explicit execution limit stops a busy executor and preserves its partia
   t.after(f.close);
   writeFileSync(
     f.dir + "/config/config.json",
-    JSON.stringify({ timeoutMs: 2500, executors: { slow: slow(f.dir) } }),
+    JSON.stringify({
+      models: fixtureModels,
+      timeoutMs: 2500,
+      executors: { slow: slow(f.dir) },
+    }),
   );
   await f.restart();
   const a = await f.follow("stall");
@@ -122,7 +126,11 @@ test("an executor stopped by an explicit limit returns its partial work to one a
   t.after(f.close);
   writeFileSync(
     f.dir + "/config/config.json",
-    JSON.stringify({ timeoutMs: 2500, executors: { slow: slow(f.dir) } }),
+    JSON.stringify({
+      models: fixtureModels,
+      timeoutMs: 2500,
+      executors: { slow: slow(f.dir) },
+    }),
   );
   await f.restart();
   const a = await f.follow("stall");
@@ -160,7 +168,7 @@ test(
       JSON.stringify({
         architect: { adapter: "claude" },
         executors: { slow: slow(f.dir) },
-        modules: { mainstage: { enabled: false } },
+        models: fixtureModels,
       }),
     );
     writeFileSync(
@@ -217,7 +225,7 @@ test("a delegated assignment and its report carry typed display provenance", asy
   t.after(f.close);
   writeFileSync(
     f.dir + "/config/config.json",
-    JSON.stringify({ executors: { slow: slow(f.dir) } }),
+    JSON.stringify({ models: fixtureModels, executors: { slow: slow(f.dir) } }),
   );
   await f.restart();
   const a = await f.follow("stall");
@@ -254,7 +262,7 @@ async function directed(t: import("node:test").TestContext) {
     JSON.stringify({
       architect: { adapter: "claude" },
       executors: { slow: slow(f.dir) },
-      modules: { mainstage: { enabled: false } },
+      models: fixtureModels,
     }),
   );
   await f.restart();

@@ -217,7 +217,7 @@ for (const missing of [false, true])
       (missing ? "without an end" : "and settles once"),
     async (t) => {
       const f = await setup({
-        modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+        modules: { quota: { enabled: false } },
       });
       t.after(f.close);
       writeFileSync(f.dir + "/claude", fixture);

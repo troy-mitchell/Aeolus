@@ -268,7 +268,8 @@ test("late cancel preserves a published result, unresolved startup archives the 
     assert.notEqual(db.subject(s.id).session, s.session);
     const c = start();
     writeFileSync(base(c) + ".done", JSON.stringify({ result: "final" }));
-    d.action("/v1/subjects/" + s.id + "/send", { text: "another" });
+    // Exercise a console dispatch whose result appeared before admission.
+    d.action("/v1/subjects/" + s.id + "/send", { text: "another" }, true);
     assert.equal(db.run(c.id).status, "completed");
     assert.equal(db.active().filter((r) => r.subject === s.id).length, 1);
   } finally {

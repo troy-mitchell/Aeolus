@@ -362,7 +362,7 @@ test("a foreign attempt and incomplete overflow evidence cannot trigger a warnin
 test("the launch captures the configured interval for the architect attempt", async (t) => {
   const f = await setup({
     architect: { adapter: "claude", idleTimeout: "42s" },
-    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+    modules: { quota: { enabled: false } },
   });
   t.after(f.close);
   await f.follow("sample");

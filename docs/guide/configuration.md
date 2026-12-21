@@ -7,7 +7,8 @@ Use [setup](setup.md) to validate and apply a configuration plan.
 | Workflow | Required setup |
 | --- | --- |
 | Start project work from the console or `aeolus ask` | A fast model and the configured architect CLI on `PATH` |
-| Continue an existing subject directly | The architect CLI associated with that subject |
+| Create a project explicitly or start another turn in an idle subject | The same console requirements and the selected architect CLI |
+| Answer a pending question, cancel or inspect history | A running daemon and the relevant project or question |
 | Delegate work to Pi or a command | An executor alias and [delegation rules](delegation.md) |
 
 The console supports a Chat Completions endpoint or a
@@ -186,7 +187,7 @@ after changing the file. The switches have the following effects.
 
 | Disabled module | Behavior |
 | --- | --- |
-| `mainstage` | New subjects cannot start. Existing subjects still accept direct replies. |
+| `mainstage` | New console messages, explicit project creation and new turns in idle subjects are blocked. Restore Fast and enable the console with `aeolus setup console`. |
 | `quota` | Architect usage polling and automatic transfers stop. Configured [executor accounts](executor-routing.md) stay available. |
 | `delegation` | Executor account checks stop and new attempts omit assignment rules. Running children can finish. Queued children cannot launch and their parents receive a failure for review. |
 

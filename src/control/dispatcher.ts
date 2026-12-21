@@ -23,6 +23,7 @@ import { fingerprint } from "../modules/recovery/workspace.ts";
 import { interruptReview, reviewReady } from "../modules/recovery/review.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
+import { requirements } from "../modules/environment/index.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
 import type { Quotas, Quota } from "../modules/quota/index.ts";
 import type { ExecutorRouting } from "../modules/executor-routing/index.ts";
@@ -236,6 +237,22 @@ export class Dispatcher {
       levels: this.catalog.get(adapter).capabilities.efforts ?? [],
     }));
   }
+  // Run inside the command receipt transaction, only for new user work.
+  // An existing turn (including its held inputs) retains its own admission.
+  private requireSetup(adapter?: string) {
+    const issue = requirements(this.cfg, this.catalog).find(
+      (c) =>
+        c.level === "required" ||
+        (c.issue && adapter && c.id === "architect." + adapter),
+    );
+    if (issue)
+      throw Error(
+        "Setup required (" + issue.id + " " + issue.issue + "). Run " + issue.action,
+      );
+    if (!this.stage)
+      throw Error("Main console module unavailable. Run aeolus doctor");
+    return this.stage;
+  }
   action(
     path: string,
     b: Record<string, unknown>,
@@ -358,11 +375,7 @@ export class Dispatcher {
         throw Error("Answer or cancel the waiting run");
       return this.action("/v1/runs/" + item.source + "/answer", b, notify);
     }
-    if (kind === "mainstage") {
-      if (!this.stage)
-        throw Error("Main console module disabled or unavailable");
-      return this.stage.accept(text);
-    }
+    if (kind === "mainstage") return this.requireSetup().accept(text);
     if (kind === "subjects") {
       if (action === "rotate") {
         const s = this.db.managed(key);
@@ -392,6 +405,7 @@ export class Dispatcher {
                   .capabilities.efforts?.includes(b.level))))
         )
           throw Error("Unknown project profile or effort");
+        if (create) this.requireSetup(adapter);
         s = {
           id: id(),
           naming: "awaiting",
@@ -445,6 +459,7 @@ export class Dispatcher {
           return { subjectId: key, runId: active.id, delivery: "waiting" };
         if (active)
           return append(this.db, active, text, notify, this.catalog, mode);
+        if (!notify) this.requireSetup(s.adapter);
       }
       const receipt = this.db.enqueue(s, text, notify);
       return create ? { ...receipt, throughSeq: this.db.seq() } : receipt;

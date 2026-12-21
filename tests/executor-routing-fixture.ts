@@ -59,7 +59,7 @@ export async function routedDaemon(
 ) {
   const f = await setup({
     executors: aliases,
-    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+    modules: { quota: { enabled: false } },
   });
   t.after(f.close);
   for (const alias of ["first", "second"]) profile(f.dir + "/state", alias);

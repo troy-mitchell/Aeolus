@@ -154,8 +154,8 @@ test("answers consume a single question, cancellation and manual rotation", asyn
     s.runs.slice(2).every((r: any) => r.status === "cancelled"),
   );
 });
-test("only the console can initiate project work", async (t) => {
-  const { api, close, cwd } = await setup();
+test("an unconfigured console rejects new work and overrides", async (t) => {
+  const { api, close, cwd } = await setup({ models: undefined });
   t.after(close);
   await assert.rejects(api("subjects", { cwd, text: "work" }), /not found/);
   for (const body of [

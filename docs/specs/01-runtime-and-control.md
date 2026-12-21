@@ -4,6 +4,23 @@ The daemon owns the SQLite database, validates commands, and launches workers.
 Run `./bin/aeolus daemon` in the foreground for startup diagnostics.
 See [configuration](02-capability-hub.md) for paths and permissions.
 
+## New work
+
+All transports use the same local admission check inside the command
+receipt transaction. A fresh console request, explicit project or idle
+subject turn requires an enabled console with configured Fast and the
+local default and selected architect clients. A missing prerequisite
+returns a setup command before recording the message. A direct turn
+does not call Fast to route the text. The check does not contact providers.
+
+This tightens admission for installations that previously used direct
+messages with the console disabled. Restore the required roles with
+[setup](../guide/setup.md) and restart when idle. No state conversion is
+required. Existing receipts still replay, admitted turns can settle and
+recover, and the user can read history, answer questions, deliver input
+to an active turn and cancel. Older installations retain their former
+admission rules when reading the same records.
+
 ## Ownership and persistence
 
 One daemon owns a state directory. At startup, a transaction compares the

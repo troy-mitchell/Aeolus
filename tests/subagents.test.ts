@@ -178,7 +178,7 @@ test("Claude associates interleaved task receipts, nested tools and final usage 
 
 test("a live native row survives daemon restart and settles without an executor job", async (t) => {
   const f = await setup({
-    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+    modules: { quota: { enabled: false } },
   });
   t.after(f.close);
   writeFileSync(
