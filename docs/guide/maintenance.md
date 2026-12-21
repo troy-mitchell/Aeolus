@@ -181,6 +181,19 @@ during an unrelated edit. Its activity write updated the index. Two
 subsequent restarts kept the same history boundary. An older terminal
 can omit the labels.
 
+The [per-conversation delegation switch](delegation.md#turn-delegation-off-for-one-conversation)
+adds an optional subject field at the existing schema revision. An older
+daemon ignores it and delegates according to `delegation.yaml`, as it did
+before. On a disposable database, the v0.1.5 store kept the field through
+a conversation rename and a native session rotation. The current daemon
+then honored it. Turn the switch back on before a downgrade if the
+conversation must not delegate in the meantime. A run continued after a
+withheld proposal carries an optional `withheldProposal` mark. The v0.1.5
+store keeps it, and an older daemon relaunches that continuation with its
+generic "Continue the interrupted request" direction instead of the
+switch direction. Jobs withdrawn by the switch are ordinary failed jobs
+with a `not_started` interruption, which older versions already read.
+
 The development version keeps schema 7 for individual reminder visibility.
 Older clients can show an ignored decision as pending. The original
 question or confirmation still needs its own response. After reconnecting

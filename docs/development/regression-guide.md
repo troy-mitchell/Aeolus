@@ -26,6 +26,10 @@ or open question, required behavior and verification in the owning suite.
 | Shell preflight mistakes source text for a detached job | Write C addresses and unmatched quotes inside a literal file here-document. Check the next command locally and over SSH. Arithmetic in the example must not hide a detached launch. | [Command scope](../../tests/command-scope.test.ts) and [SSH checks](../../tests/executor-checks.test.ts) |
 | A shell acknowledgement masks a failed launch | Refuse detached commands and stale markers. Require a genuine completion event and inspect uncertain remote execution. | [Managed checks](../../tests/executor-checks.test.ts) |
 | Repeated quiet checks lose the next deadline | Keep one reminder and a bounded next inspection. Resume an older paused record without duplicating decisions. | [Supervision](../../tests/execution-supervision.test.ts) |
+| Toggling delegation replaces a Codex thread | Turn delegation off and on between turns. The binding key, native thread and generation stay the same, and each resume injects the replacement guidance once. | [Conversation delegation](../../tests/conversation-delegation.test.ts) |
+| A withdrawn job is launched anyway | Hold one batch job and a serial job for capacity, turn delegation off, then free the slot and restart. The jobs fail with the withdrawal text, no executor starts for them and a replayed request withdraws nothing. | [Conversation delegation](../../tests/conversation-delegation.test.ts) |
+| A withheld proposal leaves the run waiting | Stage a proposal, then turn delegation off before the result. The run continues once with the off direction and no assignment tool and completes without a question. | [Conversation delegation](../../tests/conversation-delegation.test.ts) |
+| An off conversation still receives an assignment tool | Turn delegation off with `requireDelegation: true` and during a serial and a batch review. Compare the launch guidance, tool spec and listed MCP tools, and check that a staged proposal starts no job. | [Conversation delegation](../../tests/conversation-delegation.test.ts) |
 
 ## Terminal reading
 

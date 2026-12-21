@@ -1,7 +1,13 @@
 import { assignmentPolicy } from "../../contracts/parallel.ts";
 import { limits } from "./proposal.ts";
 import { parse } from "yaml";
-import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  mkdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { home, type Config } from "../../core/config.ts";
 import type { Run, Store } from "../../core/db.ts";
@@ -130,6 +136,27 @@ export function compile(text: string, cfg: Config): NonNullable<Run["policy"]> {
 export function loadPolicy(cfg: Config) {
   const file = join(cfg.dir, "delegation.yaml");
   return parsePolicy(existsSync(file) ? readFileSync(file, "utf8") : "{}", cfg);
+}
+// Whether a new run would capture any assignment. New runs read the file
+// at launch, so this follows the file: it is parsed again only when its
+// identity, size or change time differ from the cached observation.
+let observed: { file: string; stamp: string; available: boolean } | undefined;
+export function policyAvailable(cfg: Config) {
+  const file = join(cfg.dir, "delegation.yaml");
+  const info = statSync(file, { throwIfNoEntry: false, bigint: true });
+  const stamp = info
+    ? [info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":")
+    : "missing";
+  if (observed?.file === file && observed.stamp === stamp)
+    return observed.available;
+  let available = false;
+  try {
+    available = !!loadPolicy(cfg).policy.instructions;
+  } catch {
+    // A broken file offers no assignment until it is fixed.
+  }
+  observed = { file, stamp, available };
+  return available;
 }
 // A missing child pointer alone does not establish a first assignment.
 // Check the architect's settled question and the durable job history.

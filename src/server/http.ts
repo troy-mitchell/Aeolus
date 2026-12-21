@@ -106,7 +106,7 @@ export function application(d: Dispatcher, local = false): RequestListener {
       }
       if (
         req.method !== "POST" ||
-        !/^\/v1\/(projects\/create|mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate)|runs\/[\w-]+\/(answer|amend|cancel|resolve))$/.test(
+        !/^\/v1\/(projects\/create|mainstage\/send|inbox\/[\w-]+\/(read|answer|ignore|restore)|subjects\/[\w-]+\/(send|rotate|configure)|runs\/[\w-]+\/(answer|amend|cancel|resolve))$/.test(
           url,
         )
       )
@@ -147,5 +147,6 @@ export function snapshot(d: Dispatcher) {
     quotaEnabled:
       !!d.quotas || !!d.routing?.accounts?.enabled || !!d.routing?.hasPlatforms,
     mainstage: !!d.stage && !!d.cfg.models,
+    delegationAvailable: !!d.collaboration?.available?.(d.cfg),
   };
 }

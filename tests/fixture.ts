@@ -81,6 +81,18 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
   return
  }
  log({type:"assistant",message:{content:[{type:"tool_use",name:"read",id:"read-"+uuid}],usage:{input_tokens:20}}})
+ // Calls delegate only after the test creates the gate, mid-turn.
+ if(input==="gated-develop"){
+  const go=()=>{
+   if(!fs.existsSync(process.env.HOME+"/gate"))return setTimeout(go,50)
+   const server=JSON.parse(process.argv[process.argv.indexOf("--mcp-config")+1]).mcpServers.aeolus
+   const response=JSON.parse(require("node:child_process").execFileSync(process.execPath,[${JSON.stringify(fileURLToPath(new URL("./fixtures/submit.ts", import.meta.url)))},JSON.stringify(server),JSON.stringify({category:"code",task:"gated-develop fixture"})],{encoding:"utf8"}))
+   if(response.isError)fs.appendFileSync(process.env.HOME+"/declined",response.content[0].text+"\n")
+   log({type:"result",uuid,result:response.isError?"Implemented gated-develop myself and ran the checks":"Staged",user_message_uuids:[uuid],usage:{output_tokens:5}})
+   state("completed")
+  }
+  return go()
+ }
  log({type:"user",message:{content:[{type:"tool_result",tool_use_id:"read-"+uuid}]}})
  if(input==="limited"||input==="network"||input.includes("double-limit")||input==="denied"||input.endsWith("\nquota-discussion")){
  if(input!=="network")log({type:"rate_limit_event",rate_limit_info:{status:"rejected",rateLimitType:"five_hour"}})
@@ -93,8 +105,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input==="select")result=JSON.stringify({question:"Which targets?",choices:["Library","Terminal","Worker"],multiple:true})
  if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
- let requestTask
+ let requestTask,slow=input==="slow"||input==="slow-develop"
  if (input.startsWith("fixture-graph ")) requestTask=JSON.parse(input.slice(14))
+ if(input.includes("Your proposed assignment was not started")&&fs.existsSync(process.env.HOME+"/redelegate"))requestTask={category:"code",task:"slow-develop fixture"}
  if(input.includes("Review only job ") && input.includes("fixture-approved")){
    const spec=JSON.parse(JSON.parse(process.argv[process.argv.indexOf("--mcp-config")+1]).mcpServers.aeolus.args.at(-1));
    if(spec.batch?.review && input.includes("Isolated job ")){
@@ -104,7 +117,15 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
      if(fs.realpathSync(cwd)!==cwd || details.source!==cwd)throw Error("Unverified source");
      require("node:child_process").execFileSync("git",["merge","--no-edit",details.branch],{cwd});
    }
-   if(spec.batch?.review)requestTask={review:{job:spec.batch.review,decision:"accept",evidence:"Fixture reviewed"},jobs:[]}
+   const withdrawn=input.includes("This job was withdrawn before it started")
+   if(spec.batch?.review)requestTask={review:{job:spec.batch.review,decision:withdrawn?"reject":"accept",evidence:"Fixture reviewed"},jobs:[]}
+   // Stage new work in one review, once, then reply slowly.
+   const extra=process.env.HOME+"/review-extra"
+   if(spec.batch?.review&&!withdrawn&&fs.existsSync(extra)){
+    fs.rmSync(extra)
+    slow=true
+    requestTask.jobs=[{name:"extra",category:"code",task:"Implement fixture-approved extra"}]
+   }
  }
  if(input==="retry-missing-session")requestTask={category:"code",task:"revise earlier task",resume:true}
  if(input.includes("The requested executor session is unavailable")){
@@ -112,7 +133,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
    requestTask=fs.existsSync(graph)?JSON.parse(fs.readFileSync(graph,"utf8")):{category:"code",task:"finish remaining change"}
  }
  if(input.includes("revised scope reassign")&&input.includes("interrupted before it reported"))requestTask={category:"code",task:"replacement work"}
- if(["windowReview","develop","repeat","missing","bad","stall"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input+" fixture"}
+ if(["windowReview","develop","repeat","missing","bad","stall","slow-develop"].includes(input))requestTask={category:input==="missing"?"unknown":"code",task:input+" fixture"}
  if(input==="wait8h")requestTask={category:"code",task:input+" fixture",checkAfter:"8h"}
  if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-resume"')&&input.includes('"resumable":true'))requestTask={category:"code",task:"finish the remaining work",resume:true}
@@ -139,7 +160,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  setTimeout(()=>{
  log({type:"result",uuid,result,user_message_uuids:[uuid],usage:{output_tokens:5}})
  state("completed")
- }, input==="slow"?1500:input==="block"?30000:30)
+ }, slow?1500:input==="block"?30000:30)
 })
 `;
 export async function setup(

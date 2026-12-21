@@ -19,6 +19,8 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 - Keep activity and continuity evidence separate. Coalesce activity writes during a turn and drain the final records before settlement.
 - Keep interrupted command timing and reply previews scoped to the attempt. A preview cannot settle a run, release the workspace or advance the queue.
 - Publish worker evidence before relying on daemon observation. Coordinate changes with recovery and sessions.
+- Compute the native session key from the captured policy before applying the conversation's delegation switch. Gate guidance and tools only through the delegation module.
+- Withdraw never-launched jobs in the configure transaction through the queued-run release path, and write switch markers only from committed state.
 
 ## Verification
 

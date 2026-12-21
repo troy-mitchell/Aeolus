@@ -29,6 +29,15 @@ require("node:readline")
         "codex-calls",
         JSON.stringify({ method, threadId, model: params.model }) + "\n",
       );
+      // Record the developer guidance each thread request carries.
+      fs.appendFileSync(
+        "codex-developer",
+        JSON.stringify({
+          method,
+          instructions: params.developerInstructions,
+          items: params.items?.map((item) => item.content?.[0]?.text),
+        }) + "\n",
+      );
       return reply({ thread: { id: threadId } });
     }
     if (method === "turn/start") {

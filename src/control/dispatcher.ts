@@ -120,6 +120,30 @@ function settlePacket(
 }
 interface Collaboration {
   answered?(db: Store, run: Run, cfg: Config, revision: string): void;
+  available?(cfg: Config): boolean;
+  configure?(db: Store, s: Subject, body: Record<string, unknown>): boolean;
+  launchGuidance?(
+    policy: string | undefined,
+    delegation: boolean,
+    s: Subject,
+    reviewing?: string,
+  ): {
+    instructions?: string;
+    delegation: boolean;
+    offer: "policy" | "decision" | undefined;
+  };
+  // How a proposal is withheld by the conversation's delegation switch.
+  withheld?(
+    s: Subject,
+    task: NonNullable<Outcome["delegate"]>,
+    grouped: boolean,
+  ): "review" | "fresh" | undefined;
+  correctWithheld?(db: Store, parent: Run): void;
+  markSwitch?(file: string, s: Subject): void;
+  withdrawal?(
+    db: Store,
+    s: Subject,
+  ): { jobs: Run[]; result: string; summary?: string } | undefined;
   reviewBatch?(db: Store, parent: Run, out: Outcome, cfg: Config): boolean;
   prepare(r: Run, cfg: Config): string | undefined;
   resumeCategory?(db: Store, parent: Run, cfg: Config): string | null;
@@ -160,6 +184,7 @@ export class Dispatcher {
     stop(): void;
   };
   collaboration?: Collaboration;
+  private marked = false;
   constructor(
     db: Store,
     cfg: Config,
@@ -221,6 +246,26 @@ export class Dispatcher {
     const [kind, key, action] = create
       ? ["subjects", "", "send"]
       : path.split("/").slice(2);
+    // Conversation settings have their own closed set of fields.
+    if (kind === "subjects" && action === "configure") {
+      const s = this.db.managed(key);
+      const c = this.collaboration;
+      if (!c?.configure)
+        throw Error("Delegation module disabled or unavailable");
+      if (c.configure(this.db, s, b)) {
+        // Markers mirror committed state, so a rolled back change has none.
+        queueMicrotask(() => this.markSwitch(s.id));
+        const plan = c.withdrawal?.(this.db, s);
+        for (const job of plan?.jobs ?? []) this.withdraw(job, plan!.result);
+        if (plan?.summary)
+          this.db.entry(
+            s.id,
+            { role: "Delegation", kind: "status" },
+            plan.summary,
+          );
+      }
+      return { subjectId: s.id };
+    }
     if (!create && ("profile" in b || "level" in b))
       throw Error("Session settings cannot be overridden");
     const discussion =
@@ -447,8 +492,7 @@ export class Dispatcher {
       ["queued", "running", "waiting", "waiting_quota"].includes(r.status)
     ) {
       r.cancel = true;
-      settleQueue(this.db, r);
-      if (r.executorRoute) this.routing?.cancel(r.id);
+      this.release(r);
       if (r.status === "running") {
         this.supervisor.settle(r);
         this.db.put("runs", r);
@@ -542,6 +586,35 @@ export class Dispatcher {
     } else throw Error("State changed");
     return { subjectId: r.subject, runId: key };
   }
+  // Held turns and a pending executor selection end with the run.
+  private release(r: Run) {
+    settleQueue(this.db, r);
+    if (r.executorRoute) this.routing?.cancel(r.id);
+  }
+  // A job that never launched, withdrawn by the conversation's switch.
+  // Its parent reviews it as an interruption that established no start.
+  private withdraw(r: Run, result: string) {
+    this.release(r);
+    r.interruption = this.recovery.interruption(r, {
+      error: result,
+      workspace: execution(this.db.subject(r.subject), r).key,
+      resumable: false,
+      established: "not_started",
+    });
+    this.end(r, "failed", result);
+    this.db.event("delegation.withdrawn", r.id);
+  }
+  // Advisory: the assignment tool of a live attempt reads the marker.
+  private markSwitch(subject?: string) {
+    if (!this.db.db.isOpen) return;
+    for (const r of this.db.active())
+      if (!r.parent && r.status === "running" && r.attempt)
+        if (!subject || r.subject === subject)
+          this.collaboration?.markSwitch?.(
+            base(r) + ".delegate",
+            this.db.subject(r.subject),
+          );
+  }
   end(r: Run, status: "failed" | "completed" | "cancelled", msg: string) {
     if (r.group) {
       if (r.cancel) return advanceGroup(this.db, r);
@@ -585,6 +658,11 @@ export class Dispatcher {
       this.slotWait.set(r.id, reason);
   }
   tick() {
+    // Restore markers a crash may have missed after a committed switch.
+    if (!this.marked) {
+      this.marked = true;
+      this.markSwitch();
+    }
     this.routing?.tick();
     this.stage?.tick();
     for (const r of this.db.active())
@@ -880,12 +958,24 @@ export class Dispatcher {
       adapter?.observe ? base({ ...r, attempt }) + ".service" : undefined,
       adapter?.activity ? base({ ...r, attempt }) + ".activity" : undefined,
     );
-    const instructions = r.parent
+    // The captured policy binds the native session. The conversation's
+    // delegation switch only changes this attempt's guidance and tools.
+    const policy = r.parent
       ? undefined
       : this.collaboration?.prepare(r, this.cfg);
-    const delegation = !!this.collaboration;
     const client = this.catalog.get(s.adapter);
-    const sessionKey = client.sessionKey?.(instructions, delegation);
+    const sessionKey = client.sessionKey?.(policy, !!this.collaboration);
+    const gated = r.parent
+      ? undefined
+      : this.collaboration?.launchGuidance?.(
+          policy,
+          !!this.collaboration,
+          s,
+          r.group?.reviewing,
+        );
+    const instructions = gated ? gated.instructions : policy;
+    const delegation = gated ? gated.delegation : !!this.collaboration;
+    const offer = gated ? gated.offer : policy ? "policy" : undefined;
     const a: Attempt = {
       id: attempt,
       run: r.id,
@@ -968,7 +1058,9 @@ export class Dispatcher {
         ? {
             waitAttempt: a.id,
             planning:
-              instructions && !r.discussion && r.reviewPlan !== "take_over"
+              offer === "policy" &&
+              !r.discussion &&
+              r.reviewPlan !== "take_over"
                 ? {
                     ...planning(this.db, r, this.limits),
                     subject: s.id,
@@ -976,28 +1068,32 @@ export class Dispatcher {
                   }
                 : undefined,
             batch:
-              instructions &&
+              offer === "policy" &&
               !r.discussion &&
               (r.reviewPlan !== "take_over" || r.group?.reviewing)
                 ? {
                     review: r.group?.reviewing,
                     decisionOnly: r.reviewPlan === "take_over" || undefined,
                   }
-                : undefined,
+                : offer === "decision" && !r.discussion
+                  ? { review: r.group?.reviewing, decisionOnly: true }
+                  : undefined,
             file: base({ ...r, attempt: a.id }) + ".delegate",
             evidence,
             allowFreshReview:
-              !!instructions &&
+              offer === "policy" &&
               !r.freshReview &&
               !r.discussion &&
               !r.answer &&
               !r.reviewPlan &&
               (!r.child || this.db.run(r.child).status === "completed"),
-            resumeCategory: instructions
+            resumeCategory:
+              offer === "policy"
               ? this.collaboration?.resumeCategory?.(this.db, r, this.cfg)
               : undefined,
             categories:
-              instructions &&
+              (offer === "policy" ||
+                (offer === "decision" && !r.discussion)) &&
               r.policy &&
               !(
                 r.reviewPlan === "take_over" &&
@@ -1562,6 +1658,7 @@ export class Dispatcher {
       r.form = undefined;
       r.question = r.questionId = undefined;
       r.continuation = undefined;
+      r.withheldProposal = undefined;
       const takeOver = r.reviewPlan === "take_over";
       if (!r.group?.reviewing) r.reviewPlan = undefined;
       r.reviewRetry = undefined;
@@ -1642,6 +1739,22 @@ export class Dispatcher {
           undefined,
           "daemon",
         );
+      }
+      // An attempt launched before the switch can still propose new work.
+      // Nothing starts; the conversation continues without the user.
+      const withheld =
+        !r.parent && out.delegate
+          ? this.collaboration?.withheld?.(s, out.delegate, !!r.group)
+          : undefined;
+      if (withheld === "review")
+        return this.collaboration!.correctWithheld!(this.db, r);
+      if (withheld === "fresh") {
+        r.withheldProposal = true;
+        r.continuation = true;
+        r.status = "queued";
+        this.db.put("runs", r);
+        this.db.event("delegation.withheld", r.id);
+        return;
       }
       if (r.group && !out.question) {
         if (!this.collaboration?.reviewBatch)

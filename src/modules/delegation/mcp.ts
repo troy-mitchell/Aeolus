@@ -4,6 +4,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resumeAllowed } from "./bridge.ts";
+import { offDeclined, offReviewDeclined, switchedOff } from "./setting.ts";
 import { z } from "zod";
 import { complexity, proposal, schema, taskDescription } from "./proposal.ts";
 import { sampleHistory } from "../sessions/metrics.ts";
@@ -177,12 +178,15 @@ export function delegationServer(tool: DelegationTool) {
   }
   // A rejected proposal must not reserve the outbox. Record only the fact
   // of rejection so an uncorrected acknowledgement cannot claim a launch.
-  function decline(reason: string, unavailable = false) {
-    writeFileSync(
-      tool.file + ".declined",
-      unavailable && tool.allowFreshReview ? "resume" : "",
-      { mode: 0o600, flag: "a" },
-    );
+  // A decline by the conversation switch is not recorded: it directs the
+  // architect to do the work itself, so its final reply is a report.
+  function decline(reason: string, unavailable = false, record = true) {
+    if (record)
+      writeFileSync(
+        tool.file + ".declined",
+        unavailable && tool.allowFreshReview ? "resume" : "",
+        { mode: 0o600, flag: "a" },
+      );
     return {
       isError: true,
       content: [{ type: "text" as const, text: "No task staged. " + reason }],
@@ -278,6 +282,12 @@ export function delegationServer(tool: DelegationTool) {
         inputSchema: schema(tool.categories),
       },
       async (value) => {
+        if (value.jobs?.length && switchedOff(tool.file))
+          return decline(
+            review ? offReviewDeclined : offDeclined,
+            false,
+            false,
+          );
         try {
           const batch = proposal(value, tool.categories, review, decisionOnly);
           return reserve({ batch });
@@ -342,6 +352,7 @@ export function delegationServer(tool: DelegationTool) {
         }),
       },
       async (task) => {
+        if (switchedOff(tool.file)) return decline(offDeclined, false, false);
         if (task.resume && !resumeAllowed(tool, task.category))
           return decline(
             "This category has no eligible session in the current parent run. Inspect prior effects and reassess authorized work. Omit resume. " +

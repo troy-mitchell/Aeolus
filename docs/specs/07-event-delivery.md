@@ -26,7 +26,11 @@ when Git metadata is unavailable.
 
 A snapshot includes `throughSeq`, the pending `inbox`, exchanges, subjects,
 inputs, runs, transcript entries, the latest 30 events, and the `mainstage`
-availability flag. The `architects` array lists enabled adapter IDs. Snapshot
+availability flag. `delegationAvailable` is true when the delegation module
+is enabled and the current `delegation.yaml` loads with at least one
+assignment. It is false when the module is disabled, the file has no
+assignment or fails to load. A subject carries `delegation: "off"` only
+while its [switch](#conversation-settings) is off. The `architects` array lists enabled adapter IDs. Snapshot
 runs omit the assignment policy. Treat all responses as private because
 they can include project text.
 
@@ -129,6 +133,7 @@ ID. The table lists additional body fields.
 | `/v1/inbox/:id/answer` | `questionId` and one of `text`, `choices` (zero-based indices), or `decision` for a console prompt |
 | `/v1/subjects/:id/send` | `text`, optionally `mode` with `expectedRun` and `expectedAttempt` |
 | `/v1/subjects/:id/rotate` | None |
+| `/v1/subjects/:id/configure` | `delegation` set to `off` or `inherit`. See [conversation settings](#conversation-settings). |
 | `/v1/runs/:id/answer` | `questionId` and either `text` or `choices` (zero-based indices) |
 | `/v1/runs/:id/cancel` | None |
 | `/v1/runs/:id/resolve` | `confirmStopped` set to `true` after [manual verification](01-runtime-and-control.md#recovery) |
@@ -173,6 +178,27 @@ A queued serial child or a child awaiting route admission can carry
 `account` means the selected account is occupied. The dispatcher
 recomputes this display hint on each pass. Older snapshots omit it.
 Clients should keep using the actual status for actions.
+
+## Conversation settings
+
+When `features.subjects` includes `configure`, post
+`{"requestId":"...","delegation":"off"}` to `/v1/subjects/:id/configure`
+to turn delegation off for that conversation, and `"inherit"` to follow
+`delegation.yaml` again. The body may contain only `requestId` and
+`delegation`. Any other field or value returns HTTP 409 with
+`Unknown conversation setting`. The subject must exist and be attached.
+A disabled delegation module returns `Delegation module disabled or
+unavailable`. The receipt is `{"subjectId":"..."}`.
+
+Repeating the current value succeeds without a change. A change stores the
+subject and publishes one `subject.configured` event with the subject ID.
+The setting is stored whatever is running and applies from the next
+architect attempt. A running attempt declines new assignments through its
+tool. Turning it off withdraws jobs that never launched in the same
+transaction and publishes `delegation.withdrawn` with each job ID. A
+proposal refused at collection publishes `delegation.withheld` with the run
+ID when the run continues itself, or `delegation.progress_review` when a
+batch review is corrected. See the [execution policy](06-execution-policy.md#conversation-switch).
 
 ## Batch job controls
 

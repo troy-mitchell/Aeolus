@@ -1,10 +1,27 @@
 import { assignmentPolicy } from "../../contracts/parallel.ts";
-import { acceptBatch, reviewBatch } from "./batch.ts";
+import { acceptBatch, correct, reviewBatch } from "./batch.ts";
 import { repeated } from "./progress.ts";
 import { executors } from "../executors/index.ts";
-import type { Run, Store } from "../../core/db.ts";
+import type { Run, Store, Subject } from "../../core/db.ts";
 import { home, id, type Config } from "../../core/config.ts";
-import { answered, loadPolicy, preparePolicy } from "./policy.ts";
+import {
+  answered,
+  loadPolicy,
+  policyAvailable,
+  preparePolicy,
+} from "./policy.ts";
+import {
+  configure,
+  delegationOff,
+  launchGuidance,
+  markSwitch,
+  offReviewCorrection,
+  running,
+  switchSummary,
+  withdrawable,
+  withdrawnResult,
+  withheld,
+} from "./setting.ts";
 import { taskTier } from "../executor-routing/selection.ts";
 import type { Outcome } from "../../contracts/architect.ts";
 import { validateDelegation } from "./bridge.ts";
@@ -145,6 +162,26 @@ function refreshUnstarted(
 
 export const collaboration = {
   answered,
+  available: policyAvailable,
+  configure,
+  launchGuidance,
+  withheld,
+  correctWithheld(db: Store, parent: Run) {
+    correct(db, parent, offReviewCorrection);
+  },
+  markSwitch(file: string, s: Subject) {
+    markSwitch(file, delegationOff(s));
+  },
+  // Called in the transaction that turned the switch on or off.
+  withdrawal(db: Store, s: Subject) {
+    if (!delegationOff(s)) return;
+    const jobs = withdrawable(db, s.id);
+    return {
+      jobs,
+      result: withdrawnResult,
+      summary: switchSummary(running(db, s.id), jobs.length),
+    };
+  },
   resumeCategory(db: Store, parent: Run, cfg: Config) {
     if (parent.group || !parent.child || parent.reviewPlan === "take_over") return null;
     try {

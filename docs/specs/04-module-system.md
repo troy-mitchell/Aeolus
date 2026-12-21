@@ -198,6 +198,11 @@ preferences. No schema migration is required.
 
 The CLI owns the thread ID. A mismatched resume fails before submission.
 Changed delegation rules rotate the thread at the next run boundary.
+The binding key uses the run's captured policy, never the conversation's
+[delegation switch](06-execution-policy.md#conversation-switch). Turning
+delegation off or back on changes only the guidance revision, so the
+thread receives the replacement through `thread/inject_items` and keeps
+its ID and generation.
 Usage is the change in cumulative thread counters. Context occupancy uses
 the last model request. Rotation clears the baseline.
 
@@ -300,7 +305,9 @@ and resumes the waiting run with the selected labels or custom text.
 Each project architect receives an attempt-local Aeolus stdio MCP server.
 It offers [external wait reporting](16-architect-turns.md#declared-external-waits)
 independently of delegation. Only an assignment policy with categories
-enables `delegate`. Claude Code uses `--mcp-config`, Antigravity uses its
+enables `delegate`. A conversation with delegation turned off receives no
+assignment tool, except a decision-only `delegate_batch` for a pending
+batch review. Claude Code uses `--mcp-config`, Antigravity uses its
 private ACP stream and Codex receives process-local `mcp_servers.aeolus` overrides. Global CLI settings stay
 unchanged. A final text response containing a delegation object is invalid.
 
