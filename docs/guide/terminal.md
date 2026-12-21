@@ -448,9 +448,9 @@ the stop key whenever the selected conversation has something to stop.
 | Open conversation, empty draft | Ctrl+X stops at once, in NORMAL or INSERT |
 
 After the first `x` the bottom row shows **x again to stop · Esc cancel**.
-Any other key, a refresh that changes the selection or a new attempt of
-that run cancels the confirmation. Press `x` again to confirm the run now
-selected. A draft containing text, even only spaces, keeps Ctrl+X for
+Another key, a change of selection, status or attempt, loss of focus or
+a disconnect cancels the confirmation. If another client advances the run
+before the stop reaches the daemon, review the updated run before trying again. A draft containing text, even only spaces, keeps Ctrl+X for
 [interrupting](#send-during-a-project-turn). A run that needs review is
 not stopped. Open it and press `Space r` first. Closing a tab or the
 terminal never stops a run.

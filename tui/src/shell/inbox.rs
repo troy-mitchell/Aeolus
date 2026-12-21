@@ -554,6 +554,7 @@ impl App {
         }
     }
     pub fn disconnected(&mut self) {
+        self.disarm_stop();
         self.online = false;
         self.reading = Reading::default();
         self.list.batch.clear();

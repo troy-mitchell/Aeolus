@@ -5435,6 +5435,18 @@ fn select_subject(a: &mut App, id: &str) {
 #[test]
 fn tree_x_stops_only_after_a_second_press_on_the_same_attempt() {
     if let Some(requests) = loopback("tree_x_stops_only_after_a_second_press_on_the_same_attempt") {
+        let guards: Vec<_> = requests
+            .iter()
+            .filter(|(route, _)| route.ends_with("/cancel"))
+            .map(|(_, b)| (b["expectedAttempt"].clone(), b["expectedStatus"].clone()))
+            .collect();
+        assert_eq!(
+            guards,
+            [
+                (json!("a1"), json!("running")),
+                (json!("a2"), json!("running"))
+            ]
+        );
         assert_eq!(
             cancels(requests),
             [
@@ -5531,6 +5543,35 @@ fn tree_x_stops_only_after_a_second_press_on_the_same_attempt() {
     assert!(a.info.contains("Offline"));
     assert!(a.pending_stop.is_none());
     mark("end");
+}
+
+#[test]
+fn stop_confirmation_cannot_cross_a_disconnect_blur_or_status_change() {
+    let mut a = app(stoppable());
+    tree_focus(&mut a);
+    select_subject(&mut a, "a");
+    for reason in ["disconnect", "blur", "status"] {
+        press(&mut a, Char('x'));
+        assert!(a.pending_stop.is_some());
+        match reason {
+            "disconnect" => {
+                a.disconnected();
+                a.online = true;
+                a.update_snapshot(stoppable());
+            }
+            "blur" => {
+                a.set_blurred(true);
+                a.set_blurred(false);
+            }
+            _ => {
+                let mut next = stoppable();
+                next["runs"][0]["status"] = json!("waiting");
+                a.update_snapshot(next);
+            }
+        }
+        assert!(a.pending_stop.is_none(), "{reason}");
+        assert!(!a.info.contains("again to stop"));
+    }
 }
 
 #[test]

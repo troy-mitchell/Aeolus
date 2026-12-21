@@ -54,6 +54,39 @@ test("native input keeps one run across restart and defers rotation until idle",
     ["slow", "another", "next"],
   );
 });
+test("a stale stop cannot cancel a later attempt of the same run", async (t) => {
+  const f = await setup();
+  t.after(f.close);
+  const { runId } = await f.follow("ask");
+  const path = "runs/" + runId;
+  const before = (await f.until((s) => s.runs[0].status === "waiting")).runs[0];
+  await f.api(path + "/answer", { questionId: before.questionId, text: "block" });
+  const current = (await f.until(
+    (s) => s.runs[0].status === "running" && s.runs[0].attempt !== before.attempt,
+  )).runs[0];
+  assert.equal(current.id, before.id);
+  for (const guard of [
+    { expectedAttempt: before.attempt },
+    { expectedAttempt: null },
+    { expectedAttempt: current.attempt, expectedStatus: before.status },
+    { expectedAttempt: before.attempt, expectedStatus: before.status },
+  ]) {
+    await assert.rejects(f.api(path + "/cancel", guard), /Run changed/);
+    const still = (await f.api()).runs[0];
+    assert.equal(still.attempt, current.attempt);
+    assert.equal(still.status, "running");
+    assert(!still.cancel);
+  }
+  const stop = {
+    requestId: "stop-current",
+    expectedAttempt: current.attempt,
+    expectedStatus: current.status,
+  };
+  const receipt = await f.api(path + "/cancel", stop);
+  await f.until((s) => s.runs[0].status === "cancelled");
+  assert.deepEqual(await f.api(path + "/cancel", stop), receipt);
+});
+
 test("answers consume a single question, cancellation and manual rotation", async (t) => {
   const { follow, api, until, close, cwd } = await setup();
   t.after(close);

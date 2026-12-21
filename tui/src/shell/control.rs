@@ -12,6 +12,7 @@ pub(crate) struct PendingStop {
     pub subject: String,
     pub run: String,
     pub attempt: Value,
+    pub status: Value,
 }
 
 fn settled(r: &Value) -> bool {
@@ -65,6 +66,7 @@ impl App {
             subject: subject.to_owned(),
             run: r["id"].as_str().unwrap_or_default().to_owned(),
             attempt: r["attempt"].clone(),
+            status: r["status"].clone(),
         })
     }
 
@@ -72,7 +74,11 @@ impl App {
         self.pending_stop = None;
         self.info = daemon::call(
             &format!("runs/{}/cancel", target.run),
-            Some(json!({"requestId":uuid::Uuid::new_v4().to_string()})),
+            Some(json!({
+                "requestId": uuid::Uuid::new_v4().to_string(),
+                "expectedAttempt": target.attempt,
+                "expectedStatus": target.status,
+            })),
         )
         .map(|_| format!("{} · {}", tr("Stopping"), self.title(&target.subject)))
         .unwrap_or_else(|e| e);
@@ -129,16 +135,25 @@ impl App {
         self.confirm_stop(&id, armed);
     }
 
-    /// A refresh that changes the armed run or attempt disarms it.
+    pub(super) fn disarm_stop(&mut self) {
+        if self.pending_stop.take().is_some() {
+            self.info.clear();
+        }
+    }
+
+    pub fn set_blurred(&mut self, blurred: bool) {
+        self.blurred = blurred;
+        if blurred {
+            self.disarm_stop();
+        }
+    }
+
+    /// A refresh can change the phase even before a new attempt starts.
     pub(super) fn check_pending_stop(&mut self) {
         if let Some(p) = &self.pending_stop
-            && (self.list.tree_changed
-                || !self
-                    .stop_target(&p.subject)
-                    .is_some_and(|r| r["id"] == p.run.as_str() && r["attempt"] == p.attempt))
+            && (self.list.tree_changed || self.stop_check(&p.subject).as_ref() != Ok(p))
         {
-            self.pending_stop = None;
-            self.info.clear();
+            self.disarm_stop();
         }
     }
 }

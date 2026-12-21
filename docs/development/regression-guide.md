@@ -175,6 +175,7 @@ and the [terminal script](../../tui/tests/terminal.py).
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
+| A stale stop cancels the next attempt | Answer a waiting question from another client. Reject a stop bound to the old attempt or phase before touching any child. Disarm on reconnect. | [Daemon](../../tests/daemon.test.ts), [groups](../../tests/parallel.test.ts), [terminal](../../tui/src/tests.rs) and [browser](../../tests/browser.mjs) |
 | Opening a preview enters INSERT, moving past the last line steals focus, or a prefix expires | Start in NORMAL, preview before pinning, keep reader focus and retain the menu until a valid action or Esc. | [Rust client](../../tui/src/tests.rs) and [PTY](../../tui/tests/terminal.py) |
 | A hidden panel consumes horizontal movement or Ctrl+J submits text | Check both edges with panels open and closed. Distinguish line feed from carriage return. | [tmux](../../tui/tests/tmux.py) and [PTY](../../tui/tests/terminal.py) |
 | A send key edits an ineligible draft | Check a selection, a middle cursor, a covered editor and an older daemon. Count deliveries in both preview and pinned views. | [Key tests](../../tui/src/tests.rs) and [PTY](../../tui/tests/terminal.py) |

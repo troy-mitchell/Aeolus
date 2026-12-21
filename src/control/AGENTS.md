@@ -10,6 +10,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 - Keep executor selection and quota waits outside the writer claim. Commit the selection, reservation and attempt together before launch.
 - Check run ownership even on executor attempts without an architect generation. Never signal or consume someone else's attempt.
 - Recheck settlement, ownership and visible local references before reclaiming scratch or accepted worktrees. Yield during process checks and revalidate after the check. Never store process paths or contents.
+- Check the displayed attempt and status before applying a guarded stop to a run or any of its children.
 - Keep approved interruption separate from cancellation. Drain the process group before releasing the writer claim. Fingerprint a reviewed checkout at the worker receipt and verify it again before continuation.
 - Keep submitted, acknowledged and uncertain delivery distinct. Never synthesize acknowledgement on disconnect.
 - Reconcile a ready result before admitting a console dispatch. Return a waiting project to the router without appending input or changing notification settings.

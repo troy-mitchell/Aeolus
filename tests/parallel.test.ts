@@ -120,8 +120,8 @@ function setup(
   ) {
     return issue(jobs, { job: job.id, decision, evidence: "checked changes" });
   }
-  const cancel = (key: string) =>
-    testDispatcher(db, cfg).action("/v1/runs/" + key + "/cancel", {});
+  const cancel = (key: string, body: Record<string, unknown> = {}) =>
+    testDispatcher(db, cfg).action("/v1/runs/" + key + "/cancel", body);
   return { parent, issue, settle, decide, cancel, start, run };
 }
 
@@ -607,7 +607,15 @@ test("single cancellation, lost worker and whole-group cancellation keep uncerta
   f.decide(b, "reject");
   db.put("runs", { ...a, status: "uncertain", attempt: "lost" });
   db.put("runs", { ...c, status: "running", attempt: "known" });
-  f.cancel(f.run);
+  const before = f.parent();
+  assert.throws(() => f.cancel(f.run, { expectedAttempt: "earlier" }), /Run changed/);
+  assert.deepEqual(f.parent(), before);
+  assert(!db.run(c.id).cancel);
+  assert(!db.run(a.id).cancel);
+  f.cancel(f.run, {
+    expectedAttempt: before.attempt ?? null,
+    expectedStatus: before.status,
+  });
   assert.equal(f.parent().status, "delegated");
   assert(db.run(c.id).cancel);
   assert.equal(db.run(a.id).status, "uncertain");

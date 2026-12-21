@@ -453,7 +453,17 @@ export class Dispatcher {
       jobAction(this.db, r, b, true);
       return { subjectId: r.subject, runId: r.id };
     }
-    if (action === "cancel" && r.member) jobAction(this.db, r, b, false);
+    // Validate the displayed owner before cancelling a group, redirecting
+    // to its child or releasing a queued turn. Older callers omit the guards.
+    if (action === "cancel") {
+      if (r.member) jobAction(this.db, r, b, false);
+      else if (
+        (b.expectedAttempt !== undefined &&
+          b.expectedAttempt !== (r.attempt ?? null)) ||
+        (b.expectedStatus !== undefined && b.expectedStatus !== r.status)
+      )
+        throw Error("Run changed. Review the current turn before stopping.");
+    }
     if (action === "cancel" && r.group) {
       if (r.status === "uncertain")
         throw Error("Verify the architect attempt first");

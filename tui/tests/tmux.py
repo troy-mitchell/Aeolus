@@ -759,6 +759,8 @@ def test_stop_hints():
         bottom("Draft", "Ctrl+X stop · i insert", keys=["C-j"])
         bottom("Stopping · Build", keys=["C-x"])
         assert [w[0] for w in writes] == ["/v1/runs/r1/cancel"], writes
+        assert writes[0][1]["expectedAttempt"] == "a1", writes
+        assert writes[0][1]["expectedStatus"] == "running", writes
 
 
 def test_settings_hints():

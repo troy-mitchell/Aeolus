@@ -135,11 +135,13 @@ ID. The table lists additional body fields.
 | `/v1/subjects/:id/rotate` | None |
 | `/v1/subjects/:id/configure` | `delegation` set to `off` or `inherit`. See [conversation settings](#conversation-settings). |
 | `/v1/runs/:id/answer` | `questionId` and either `text` or `choices` (zero-based indices) |
-| `/v1/runs/:id/cancel` | None |
+| `/v1/runs/:id/cancel` | `expectedAttempt` (null before launch) and `expectedStatus` from the displayed run |
 | `/v1/runs/:id/resolve` | `confirmStopped` set to `true` after [manual verification](01-runtime-and-control.md#recovery) |
 
-Only the console router can create subjects. Clients send a request with a
-project path to `/v1/mainstage/send`.
+A stop checks the supplied attempt and status in the cancellation transaction,
+before touching a child or a queued turn. A stale view gets HTTP 409. Older
+callers can omit these guards. An older daemon may ignore them, so upgrade
+the daemon together with clients to protect stops across clients.
 
 Omit `mode` for an ordinary message. The snapshot advertises explicit
 modes in `features.send`. Both require the displayed top-level running

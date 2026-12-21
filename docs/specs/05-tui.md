@@ -220,7 +220,8 @@ releases. Keep End and NORMAL `$` for end-of-line movement.
 
 ### Stopping a run
 
-Every stop sends one `runs/{id}/cancel` with a fresh `requestId`. The
+Every stop sends one `runs/{id}/cancel` with a fresh `requestId`, the
+observed `expectedStatus` and `expectedAttempt` (null before launch). The
 target is the subject's unsettled batch parent, otherwise its active run
 by the usual priority, so a delegated run stops through its parent.
 Send nothing while offline, without a target or for an `uncertain` run,
@@ -233,10 +234,10 @@ which needs `Space r` first. Closing a tab or the client never stops work.
   rules above and never falls back to stopping.
 - `x` without modifiers on the selected subject in the Subjects panel, or
   on a selected row of the inbox Running group, arms a stop bound to the
-  subject, run ID and attempt. A second `x` stops only while all three
-  still match and otherwise arms the new target. Any other key, Esc, a
-  focus or overlay change, or a snapshot that changes the selection, run
-  or attempt disarms it. Esc only disarms. A refreshed Subjects selection
+  subject, run ID, status and attempt. A second `x` stops only while these
+  still match and otherwise arms the new target. Any other key, Esc, loss
+  of focus or connection, an overlay change or a snapshot that changes the
+  selection or target disarms it. Esc only disarms. A refreshed Subjects selection
   requires a new selection first.
 
 ### Conversation settings
