@@ -48,6 +48,12 @@ run details with the next check when known. Press `X` in NORMAL mode to
 cancel the run. Use [Usage](../guide/cli.md#inspect-architect-quota) for
 individual availability.
 
+For a live, uncancelled architect with a future `nativeQuotaRetryAt`,
+show `Client quota wait` with the time until the next client retry.
+Keep its active attempt, child rows and existing controls. Omit this
+hint for executors, settled attempts and expired timestamps. Preserve
+any concurrent external wait and its deadline.
+
 Treat a quiet architect step as an informational review. Keep cancellation
 and any pending question separate. Reading it leaves the task running.
 
@@ -84,6 +90,8 @@ and tool counts when space permits. Never display native task names or
 infer counts from the architect's usage. Mirror live rows once at the
 last matching console dispatch, or as a project link for a direct start.
 Keep older turns compact until expanded. Use the same labels in Activity.
+Mark a confirmed continuation as `Resumed` when space permits. An
+unfinished task without new execution evidence stays unconfirmed.
 
 Show `Recorded by an earlier version` when the snapshot marks a run
 with `earlierVersion`. Apply the [historical timeout rule](16-architect-turns.md#questions-and-history)

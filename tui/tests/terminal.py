@@ -709,7 +709,7 @@ def delegation_cards(home):
              "started": now_ms - 1_450_000, "ended": now_ms - 550_000, "earlierVersion": True, "issue": "timeout"},
             {"id": "p1", "subject": "s1", "status": "completed", "started": now_ms - 120_000, "ended": now_ms - 10_000,
              "activity": {"subagents": {"items": [
-                 {"slot": 1, "role": "explore", "status": "completed", "tokens": 1407},
+                 {"slot": 1, "role": "explore", "status": "completed", "tokens": 1407, "resumed": True},
                  {"slot": 2, "status": "unknown"},
              ]}}},
             {
@@ -819,7 +819,7 @@ def delegation_cards(home):
         expect("Device check")
         send("\r")  # The newly opened tree already has focus.
         compact = expect("pi · primary/code · verification", "Summary complete.",
-                         "Subagents 2", "1407 tokens", "— tokens")
+                         "Subagents 2", "Resumed", "1407 tokens", "— tokens")
         assert b"ASSIGNMENT_MARKER" not in compact
         assert b"REPORT_MARKER" not in compact
         # Narrow preview keeps card readable.

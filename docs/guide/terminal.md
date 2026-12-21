@@ -479,6 +479,11 @@ drafts unsent until the [wait ends](configuration.md#when-all-architects-are-exh
 Waiting for availability means a transfer still needs confirmation.
 Check the next retry time and any sign-in or setup warning.
 
+`Client quota wait` means the current architect is still open and has
+scheduled a subscription retry. Its countdown refers to the next request.
+Other native children can still make progress. If the client exits with
+a confirmed limit, Aeolus can [check availability and continue](configuration.md#when-all-architects-are-exhausted).
+
 For a delegated task, `Selecting executor` means a local program is
 choosing a target. `Waiting for executor` means the program requested a
 pause or no target qualifies. Expand the details to see the requested
@@ -582,6 +587,8 @@ turn, press Enter to see the individual lines. A narrow pane preserves
 the state symbol and token count before the optional role and tool count.
 
 `●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.
+`Resumed` or `↻` marks a child the client has continued. A restored
+session can show unfinished children as unconfirmed until they resume.
 `—` means the client supplied no token count. Zero is a reported value.
 Some clients only report usage when a child finishes. These numbers are
 observations and may already be part of the parent's usage. A `+` after

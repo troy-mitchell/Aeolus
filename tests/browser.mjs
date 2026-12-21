@@ -122,6 +122,84 @@ try {
       await page.keyboard.press("Escape");
       await d.waitFor({ state: "detached" });
     };
+    const nativeQuota = async (chinese) => {
+      const rendered = await page.evaluate(async () => {
+        const { activity, status } = await import("/panels.js");
+        const run = {
+          id: "native",
+          attempt: "current",
+          subject: "project",
+          status: "running",
+          nativeQuotaRetryAt: Date.now() + 3600000,
+          activity: {
+            requestStartedAt: Date.now(),
+            subagents: {
+              items: [
+                {
+                  slot: 2,
+                  status: "running",
+                  resumed: true,
+                  role: "explore",
+                  tokens: 200,
+                  step: "read",
+                },
+                { slot: 3, status: "unknown" },
+              ],
+            },
+          },
+        };
+        const card = activity(run, {
+          state: { subjects: [] },
+          title: () => "Sample",
+          current: () => ({ runs: [run] }),
+          api: async () => ({ attempt: run.attempt, tail: [] }),
+        });
+        card.querySelector("button.activity").click();
+        return {
+          text: card.textContent,
+          ignored: [
+            { nativeQuotaRetryAt: 1 },
+            { nativeQuotaRetryAt: "private" },
+            { cancel: true },
+            { parent: "other" },
+            { ended: Date.now() },
+            { attempt: null },
+            { status: "completed" },
+          ].every((fields) => status({ ...run, ...fields }) !== status(run)),
+        };
+      });
+      assert(rendered.ignored);
+      assert.match(
+        rendered.text,
+        chinese ? /客户端等待额度/ : /Client quota wait/,
+      );
+      assert.doesNotMatch(rendered.text, /Waiting for model|等待模型/);
+      const d = page.locator("dialog[open]").last();
+      const retry = d.locator(".native-retry");
+      await retry.waitFor();
+      assert.match(
+        await retry.innerText(),
+        chinese ? /客户端重试时间/ : /Client retry at/,
+      );
+      const first = d.locator(".native-child").first();
+      assert.match(
+        await first.getAttribute("aria-label"),
+        chinese ? /已续接/ : /Resumed/,
+      );
+      assert.match(await first.innerText(), /↻/);
+      assert(await d.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await check(chinese ? "quota-retry-dark" : "quota-retry");
+      await page.evaluate(async () => {
+        const { refreshSubagents } = await import("/panels.js");
+        refreshSubagents({
+          runs: [{ id: "native", attempt: "current", status: "completed" }],
+        });
+      });
+      assert.equal(await retry.count(), 0);
+      await page.keyboard.press("Escape");
+      await d.waitFor({ state: "detached" });
+    };
+    await nativeQuota(false);
     await recoveryCard(false);
     if (width < 760) await click("Projects");
     if (width < 760)
@@ -451,6 +529,7 @@ try {
     }, parent.activity);
     assert.match(translated[0], /子代理 4.*已完成.*21,007 令牌/s);
     assert.equal(translated[1], 0);
+    await nativeQuota(true);
     await recoveryCard(true);
     await page.reload();
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");

@@ -73,6 +73,12 @@ and replies in schema 7. Earlier readers can omit the extra detail. A
 schema 7 writer can retain these fields across unrelated edits but cannot
 track a new worker's activity. Finish active turns before changing versions.
 
+Native retry timestamps and resumed child markers are optional. On a
+compatible database the v0.1.5 store preserves them when writing an
+unrelated run field. That version cannot interpret a new worker's retry
+or child activity. Drain workers before downgrading. Automatic recovery
+applies to active or waiting runs. It does not reopen past failures.
+
 Quiet-step reviews use the existing inbox and optional attempt fields.
 An older daemon can dismiss a step-zero review between tools. This
 affects only the notice and never changes ownership or delivery.
@@ -232,10 +238,13 @@ has stopped before releasing the reservation. Follow the
 [manual recovery procedure](../specs/01-runtime-and-control.md#recovery)
 and request only the remaining work.
 
-A [quota wait](configuration.md#when-all-architects-are-exhausted) releases
+A [parked quota wait](configuration.md#when-all-architects-are-exhausted) releases
 the workspace. Reconnect to inspect the next check, or cancel the run with
 `X` in the subject. If the workspace changed during the wait, answer the
 new question before the architect continues.
+
+During **Client quota wait** a live client still holds the workspace.
+Reconnect to that run to inspect its retry. Avoid starting another writer.
 
 ### Review an uncertain run in the terminal
 

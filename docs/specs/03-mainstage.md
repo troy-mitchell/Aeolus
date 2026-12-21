@@ -72,7 +72,7 @@ of routing.
 | `answer_question` | Propose the original message as an answer to a visible question. Without a target show the explicit reply command. |
 | `cancel_run` | Show the cancellation command for each eligible run of the proposed subject. |
 | `read_report` | Retrieve one page of a visible architect reply for a text-only fast answer. |
-| `subject_list`, `subject_status`, `inbox_list` | Read task state or pending [inbox items](12-session-management.md) locally. A single status shows the title, state and any pending action. |
+| `subject_list`, `subject_status`, `inbox_list` | Read task state or pending [inbox items](12-session-management.md) locally. A single status shows the title, state and any pending action. A live client quota wait includes its next retry time. |
 
 Report reading is scoped to a suggested subject, a recent subject or the
 latest visible architect reply (including direct project chats) and the entries

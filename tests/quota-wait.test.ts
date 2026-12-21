@@ -85,6 +85,10 @@ test("a confirmed interruption after work parks once without publishing a provid
   assert.equal(parked.runs[0].usage.output_tokens, 17);
   assert(!JSON.stringify(parked.entries).includes("Private diagnostic"));
   assert.equal(parked.entries.filter((e: any) => e.role === "Quota").length, 1);
+  assert.match(
+    parked.entries.find((e: any) => e.role === "Quota").text,
+    /resume automatically if the workspace is unchanged/,
+  );
   await restart();
   assert.equal((await api("runs/" + runId)).status, "waiting_quota");
   assert.equal(calls(cwd).length, 1);
@@ -263,6 +267,45 @@ test("workspace edits during the wait require a fresh user decision before resum
   await until((s) => s.runs[0].status === "completed");
   assert.equal(calls(cwd).length, 2);
   assert.match(calls(cwd)[1].input, /Keep the new file/);
+});
+
+test("read-only console inspection distinguishes live quota retries from a parked run", (t) => {
+  const db = new Store();
+  t.after(() => {
+    db.db.exec("DELETE FROM owner");
+    db.db.close();
+  });
+  const s = subject();
+  db.create(s);
+  const r = db.run(db.enqueue(s, "private request", true).runId);
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const inspect = () =>
+    new Router(db, {
+      id: id(),
+      seq: 1,
+      status: "running",
+      text: "status",
+    }).inspect(s.id).answer!;
+  r.status = "running";
+  r.attempt = id();
+  r.nativeQuotaRetryAt = now + 60000;
+  db.put("runs", r);
+  const answer = inspect();
+  assert.match(answer, /running · Client quota wait · next retry/);
+  assert(answer.includes(new Date(now + 60000).toISOString()));
+  assert.doesNotMatch(answer, /private request/);
+  for (const change of [
+    { nativeQuotaRetryAt: now },
+    { cancel: true },
+    { ended: now },
+    { status: "waiting_quota" },
+    { attempt: undefined },
+  ]) {
+    db.put("runs", { ...r, ...change });
+    assert.doesNotMatch(inspect(), /Client quota wait/);
+  }
+  db.put("runs", { ...r, status: "completed", ended: now });
 });
 
 test("a reset schedules one check, unknown results back off and do not unlock the workspace", async (t) => {

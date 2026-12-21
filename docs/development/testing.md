@@ -188,12 +188,17 @@ copy selection and timeout labels. For client changes also run
 [the isolated native probes](../PROBES.md#native-cli-compatibility). Verify
 receipt IDs, pending input, actual tool exit and the number of requests.
 
-Run `node --test tests/subagents.test.ts tests/agy.test.ts` for native
+Run `node --test tests/subagents.test.ts tests/agy.test.ts tests/quota-wait.test.ts` for native
 subagents. Exercise overlapping tasks, late receipts, missing usage,
 session isolation, interruption and restart. Check that the parent reply
 and counts remain independent. In the Rust suite, `native_subagent` covers
 both languages, the console, project readers and Activity. Rebuild before
-running the PTY checks. Use isolated live checks only with approval.
+running the PTY checks. Exercise `client_retry` and the browser fixture
+with a live retry, an expired retry and a confirmed child continuation.
+The v0.1.5 writer in `tests/conversation-delegation.test.ts` checks the
+optional display fields across an unrelated write. For installed Claude
+Code run [the loopback quota probe](../PROBES.md#native-cli-compatibility).
+Use isolated live checks only with approval.
 
 ## Execution supervision
 

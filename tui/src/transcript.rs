@@ -306,10 +306,12 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         .filter_map(|r| Some((r["id"].as_str()?, r["subject"].as_str()?)))
         .collect();
     // Each live update belongs to the last matching dispatch only.
+    let now = now_ms();
     let waits: HashMap<_, _> = items(&app.data["runs"])
         .iter()
         .filter_map(|r| {
             if !live_children(r)
+                && native_retry_at(r, now).is_none()
                 && !(r["parallel"].is_object() && r["group"].is_null() && r["ended"].is_null())
             {
                 external_wait(r)?;
@@ -426,7 +428,7 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
             && let Some(r) = waits.get(id)
             && r["subject"] == x["subject"]
         {
-            wait_lines(&mut lines, r, now_ms());
+            wait_lines(&mut lines, r, now, true);
             if r["group"].is_null() {
                 parallel_lines(&mut lines, r, false);
             }
@@ -439,12 +441,13 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
     let runs = items(&app.data["runs"]);
     // A project started in its own tab has no console dispatch to attach to.
     for (index, run) in runs.iter().enumerate() {
-        if live_children(run)
+        if (live_children(run) || native_retry_at(run, now).is_some())
             && let (Some(id), Some(subject)) = (run["id"].as_str(), run["subject"].as_str())
             && !last_dispatch.contains_key(id)
         {
             starts.push((lines.len(), Message::Card(index)));
             lines.push(Line::from(format!(" → {}", app.title(subject)).fg(MUTED)));
+            wait_lines(&mut lines, run, now, true);
             subagent_lines(&mut lines, run, width, true);
         }
     }
@@ -527,6 +530,17 @@ fn preview(r: &Value) -> Option<&Value> {
             .is_some_and(|s| s["id"].is_string() && s["id"] == reply["id"]))
     .then_some(reply)
 }
+fn native_retry_at(r: &Value, now: u64) -> Option<u64> {
+    let at = r["nativeQuotaRetryAt"].as_u64()?;
+    (at > now
+        && r["status"] == "running"
+        && r["attempt"].is_string()
+        && r["parent"].is_null()
+        && r["cancel"] != true
+        && r["ended"].is_null())
+    .then_some(at)
+}
+
 fn external_wait(r: &Value) -> Option<(&str, u64)> {
     let wait = &r["externalWait"];
     if r["status"] != "running"
@@ -541,6 +555,13 @@ fn external_wait(r: &Value) -> Option<(&str, u64)> {
 }
 
 pub(crate) fn wait_status(r: &Value, now: u64) -> Option<String> {
+    if let Some(at) = native_retry_at(r, now) {
+        return Some(format!(
+            "{} {}",
+            tr("Client retry in"),
+            span_precise(at - now)
+        ));
+    }
     let (reason, deadline) = external_wait(r)?;
     let reason = sanitize(reason);
     Some(if now >= deadline {
@@ -558,7 +579,17 @@ pub(crate) fn wait_status(r: &Value, now: u64) -> Option<String> {
     })
 }
 
-fn wait_lines(lines: &mut Lines, r: &Value, now: u64) {
+fn wait_lines(lines: &mut Lines, r: &Value, now: u64, console: bool) {
+    if let Some(at) = native_retry_at(r, now) {
+        if console {
+            lines.push(Line::from(
+                format!("   {}", tr("Client quota wait")).fg(WARN),
+            ));
+        }
+        lines.push(Line::from(
+            format!("   {} {}", tr("Client retry in"), span_precise(at - now)).fg(WARN),
+        ));
+    }
     if let Some((reason, deadline)) = external_wait(r) {
         lines.push(Line::from(
             format!("   {term0} {}", sanitize(reason), term0 = tr("Waiting for")).fg(FG),
@@ -605,6 +636,9 @@ pub fn state(r: &Value) -> &'static str {
     }
     if r["cancel"] == true && r["ended"].is_null() {
         return tr("Cancelling");
+    }
+    if native_retry_at(r, now_ms()).is_some() {
+        return tr("Client quota wait");
     }
     if let Some((_, deadline)) = external_wait(r) {
         return if deadline <= now_ms() {
@@ -798,6 +832,7 @@ pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
     }
     let current = &r["activity"]["current"];
     if current.is_null()
+        && native_retry_at(r, now).is_none()
         && let Some(start) = r["activity"]["requestStartedAt"].as_u64()
     {
         return Some(format!(
@@ -1592,7 +1627,7 @@ pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
     if r["parent"].is_string() || r["status"] != "running" || !r["ended"].is_null() {
         return;
     }
-    wait_lines(lines, r, now);
+    wait_lines(lines, r, now, false);
     if r["inputClosed"] == true {
         lines.push(Line::from(
             tr("   Input closed · Ctrl+E queues the next turn").fg(WARN),

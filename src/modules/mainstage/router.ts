@@ -102,6 +102,27 @@ function questionKey(r: Run) {
   return r.questionId ?? r.id;
 }
 
+function nativeWait(r: Run | undefined) {
+  const at = r?.nativeQuotaRetryAt;
+  if (
+    !r?.attempt ||
+    r.status !== "running" ||
+    r.cancel ||
+    r.ended != null ||
+    !at ||
+    !Number.isSafeInteger(at) ||
+    at <= Date.now() ||
+    at > 8640000000000000
+  )
+    return "";
+  return (
+    "Client quota wait · next retry " +
+    new Date(at).toISOString() +
+    " · cancel " +
+    r.id
+  );
+}
+
 export class Router {
   db: Store;
   x: Exchange;
@@ -506,7 +527,7 @@ export class Router {
                 r.question &&
                 this.questions.some((q) => q.id === r.id)
               ? questionKey(r) + " · " + r.question
-              : "";
+              : nativeWait(r);
         const label = id ? [t.title] : [t.id, t.title, t.cwd];
         return [
           [...label, r?.status ?? "idle", detail].filter(Boolean).join(" · "),
