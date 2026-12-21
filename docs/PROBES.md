@@ -102,6 +102,17 @@ for up to twelve fast calls. Check translation, shortening, a preview
 follow-up, planning, fresh verification and comparison. Stop at the first
 mismatch. Only save synthetic direct answers. Never merge a dispatch.
 
+For a separately approved directory check, run
+`pnpm test:fast --allow-live --workspace MODEL_ID` with the exact approved
+endpoint model ID. Up to six sequential calls cover an unrelated question
+in English and in Chinese that names the directory of a single subject,
+an English continuation, a Chinese question about earlier results in that
+directory, a second topic in a shared directory and a short follow-up
+without a directory. The Chinese subject shares a generic task verb with
+the unrelated question. The runner checks `workspaceMatch` and `topicMatch` before each
+call, then the raw proposal and the validated plan. It stops before dispatch
+and ends on the first mismatch.
+
 For a separately approved path check, run
 `pnpm test:fast --allow-live --paths MODEL_ID` with the exact approved
 endpoint model ID. Up to six sequential calls cover a first request with

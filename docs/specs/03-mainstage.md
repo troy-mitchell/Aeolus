@@ -95,8 +95,13 @@ conclusion in the console history does not erase the subject's context.
 An explicit status query leaves the current subject in focus and never
 replays its report. The full report remains available in the transcript.
 
-When the user names a project directory and no subject fits the work,
-Pi proposes `newTopic.cwd` in the same turn. The daemon creates a subject
+When the user names a project directory and no subject's topic fits the
+work, Pi proposes `newTopic.cwd` in the same turn. A named directory shows
+where work happens, not what it is about. A new question or task on a
+different topic in that directory starts another subject there, even when
+only one subject is bound to it. A request that follows up on a subject's
+work continues it, even when it repeats the directory. When this is unclear
+for the only subject in the directory, Pi continues it. The daemon creates a subject
 after validation. For a follow-up that explicitly names a workspace, Pi
 copies the directory into `cwd`. It can separate
 a path from adjacent prose without requiring spaces. The daemon checks
@@ -145,7 +150,9 @@ model-supplied references and keeps the initial clarification on failure.
 [Local retrieval](13-subject-retrieval.md) ranks topics from all visible
 subjects before limiting suggestions. A named directory narrows the search
 to that workspace. Remove only its verified span from the local query so
-adjacent topic words survive even without whitespace. Preserve the original
+adjacent topic words survive even without whitespace. Each subject in that
+directory carries `workspaceMatch` and a local `topicMatch` hint that says
+whether retrieval found a shared topic. Preserve the original
 request for delivery. An explicit subject ID takes precedence. A literal title
 is a hint. Keep recent subject IDs in user message order for references such
 as "the previous one". The model can return to older work by selecting a

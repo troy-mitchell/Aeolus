@@ -17,6 +17,7 @@ if (import.meta.main) {
     "--topics",
     "--paths",
     "--reports",
+    "--workspace",
   ].includes(mode);
   if (
     process.argv.length !== (scoped ? 5 : followUps ? 4 : 3) ||
@@ -136,17 +137,22 @@ async function register(
             name: "answer from existing reports and route fresh work",
             check: (await import("./reports.ts")).checkReports,
           }
-        : mode === "--paths"
+        : mode === "--workspace"
           ? {
-              name: "distinguish quoted paths from requested workspaces",
-              check: (await import("./paths.ts")).checkPaths,
+              name: "separate new topics from follow-ups in a named directory",
+              check: (await import("./workspace.ts")).checkWorkspace,
             }
-          : mode === "--topics"
+          : mode === "--paths"
             ? {
-                name: "resolve earlier topics and ask when subjects are indistinguishable",
-                check: (await import("./topics.ts")).checkTopics,
+                name: "distinguish quoted paths from requested workspaces",
+                check: (await import("./paths.ts")).checkPaths,
               }
-            : undefined;
+            : mode === "--topics"
+              ? {
+                  name: "resolve earlier topics and ask when subjects are indistinguishable",
+                  check: (await import("./topics.ts")).checkTopics,
+                }
+              : undefined;
     if (mode === "--conversation" || mode === "--adoption" || suite) {
       const adoption = mode === "--adoption";
       const limit = mode === "--reports" ? 12 : adoption || suite ? 6 : 8;

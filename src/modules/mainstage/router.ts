@@ -122,6 +122,7 @@ export class Router {
   private readonly inbox: Notice[];
   private readonly notices: Notice[];
   private suggested: Topic[] = [];
+  private readonly topical = new Map<string, boolean>();
   private recipients: Topic[] = [];
   private readonly linked: Exchange[];
   private readonly evidence: string;
@@ -257,7 +258,6 @@ export class Router {
       this.named.length ||
       this.selecting ||
       this.adoption ||
-      this.scoped.length === 1 ||
       !this.topics.length
     )
       return this.hints([], room);
@@ -273,8 +273,22 @@ export class Router {
     const query = location
       ? this.evidence.replace(location, " ")
       : this.evidence;
-    const hits = await search.find(query, eligible, signal);
+    // Every word shared with a sole subject would look maximally rare.
+    // Measure rarity against all visible subjects in that case.
+    const hits = await search.find(
+      query,
+      eligible,
+      signal,
+      scope.size === 1 ? all : undefined,
+    );
     signal.throwIfAborted();
+    // A directory says where work happens, not what it is about. Tell the
+    // model whether local search found a shared topic for each such subject.
+    for (const t of this.scoped)
+      this.topical.set(
+        t.id,
+        hits.some((h) => h.subjectId === t.id && h.topical === true),
+      );
     return this.hints(hits, room);
   }
   hints(hits: Match[] = [], room = Infinity) {
@@ -391,9 +405,13 @@ export class Router {
         project: details.get(t.id)?.project,
         workspaceMatch:
           (!this.named.length && this.scoped.includes(t)) || undefined,
-        terms: details.get(t.id)?.terms.length
-          ? details.get(t.id)!.terms
-          : undefined,
+        topicMatch: this.topical.get(t.id),
+        // Terms of a workspace subject without a shared topic would read
+        // as topic evidence. topicMatch already says there is none.
+        terms:
+          details.get(t.id)?.terms.length && this.topical.get(t.id) !== false
+            ? details.get(t.id)!.terms
+            : undefined,
       })),
       clarification:
         (this.last?.kind === "clarify" ||

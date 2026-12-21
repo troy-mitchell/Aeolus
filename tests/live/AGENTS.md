@@ -43,6 +43,13 @@ then inspect both the raw proposal and the validated plan. Do not count
 a rejected recipient as a successful clarification. Stop at the first
 unexpected result and never merge the plan.
 
+The independent `--workspace MODEL_ID` mode checks at most six fast turns
+in a synthetic project directory. Seed subjects locally. Check
+`workspaceMatch` and `topicMatch` before each call, then the raw proposal
+and the validated plan. A new topic must propose `newTopic` with that
+directory, and a follow-up must keep its subject. Stop at the first
+mismatch and never merge the plan.
+
 Run `pnpm test:fast --allow-live --reports MODEL_ID` with separate approval
 for up to twelve fast calls. Check translation, shortening, a preview
 follow-up, planning, fresh verification and comparison. Stop at the first

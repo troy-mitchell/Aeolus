@@ -4,16 +4,28 @@ import { prose, summary, word, type Memory, type Passage } from "./memory.ts";
 
 // Limit the evidence disclosed per turn, not the population searched.
 export const shortlist = 6;
-export type Match = { subjectId: string; terms: string[]; project?: string };
+// find() sets topical. It is false when only the project label or short
+// common fragments qualified a subject.
+export type Match = {
+  subjectId: string;
+  terms: string[];
+  project?: string;
+  topical?: boolean;
+};
 type Features = { words: string[]; vector: Float32Array | null };
 type Hit = {
   score: number;
+  topical: boolean;
   subjectId: string;
   project?: string;
   details?: Features;
   passage?: string;
   vector: Features["vector"];
 };
+// Vector similarity that counts without shared terms: for short queries in
+// ranking, and always for topical evidence, since unrelated text in the
+// same language can reach 0.3 to 0.4.
+const strict = 0.5;
 const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 const ideograph = /^\p{Ideographic}$/u;
 
@@ -124,6 +136,21 @@ function evidence(
   );
 }
 
+// Short fragments can rank a passage among related ones but do not show
+// that it shares the topic. Require a strict vector match or full-weight terms.
+function substantive(
+  features: Features,
+  query: Features,
+  weights: Map<string, number>,
+) {
+  if (similarity(query.vector, features.vector) >= strict) return true;
+  let overlap = 0;
+  for (const term of features.words)
+    if (!ideograph.test(term) && weight(term) === 1)
+      overlap += weights.get(term) ?? 0;
+  return overlap >= 0.6;
+}
+
 // Pass a few terms in canonical order, never a verbatim history snippet.
 function labels(
   features: Features,
@@ -208,21 +235,32 @@ export class TopicSearch {
     return { weights, counts };
   }
 
+  // Rank only the given subjects. A wider population, such as every visible
+  // subject, measures term rarity when the eligible set is too small to
+  // tell a distinctive word from a common one.
   async find(
     text: string,
     subjects: readonly Memory[],
     signal: AbortSignal,
+    population?: readonly Memory[],
   ): Promise<Match[]> {
     signal.throwIfAborted();
     const clean = prose(text);
     const words = terms(clean);
     if (!words.length || !subjects.length) return [];
     const query = { words, vector: this.encoder.embed(clean.slice(0, 512)) };
-    const { weights, counts } = await this.weights(query, subjects, signal);
+    const ids = new Set(subjects.map((m) => m.id));
+    const { weights, counts } = await this.weights(
+      query,
+      population
+        ? [...subjects, ...population.filter((m) => !ids.has(m.id))]
+        : subjects,
+      signal,
+    );
     signal.throwIfAborted();
     // Do not let fragments turn a short query into a specific one.
     const floor =
-      words.filter((w) => !ideograph.test(w)).length < 2 ? 0.5 : 0.28;
+      words.filter((w) => !ideograph.test(w)).length < 2 ? strict : 0.28;
     const hits: Hit[] = [];
     for (const memory of subjects) {
       const project = word(clean, memory.project.text)
@@ -266,6 +304,11 @@ export class TopicSearch {
       if (!score && !project) continue;
       hits.push({
         score: score + (project ? 0.3 : 0),
+        topical:
+          score > 0 &&
+          [...passages(memory), ...(context ? [context] : [])].some((p) =>
+            substantive("words" in p ? p : this.features(p), query, weights),
+          ),
         vector: best ? this.features(best).vector : (context?.vector ?? null),
         subjectId: memory.id,
         project,
@@ -273,9 +316,10 @@ export class TopicSearch {
         details,
       });
     }
-    return select(hits).map(({ subjectId, project, details }) => ({
+    return select(hits).map(({ subjectId, project, details, topical }) => ({
       subjectId,
       project,
+      topical,
       terms: details ? labels(details, weights, counts) : [],
     }));
   }

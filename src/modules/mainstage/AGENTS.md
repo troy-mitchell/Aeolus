@@ -15,6 +15,7 @@ the project's final result.
 - A full resubmission may retire one obsolete project reminder only when it
   passes dispatch validation on its own. Recheck the source, notice and
   directory in the dispatch transaction. Never compile the earlier request.
+- Treat a named directory as location only. Run topic retrieval for its subjects, report `topicMatch`, and let the model start a new subject there for a different topic. Never judge the topic in validation.
 - Use [local topic retrieval](../topics/AGENTS.md) for earlier work. Let the fast model choose among the offered subjects. Keep search hints out of compaction, worker input and management authorization.
 - Check visibility and explicit scope against the snapshot and current state. A semantic match must never offer an unrelated question, release a saved request or override a pending adoption.
 - A lookup may focus an already managed conversation. Recheck the link at commit. Keep the lookup out of project input and require a choice when multiple sessions match.
