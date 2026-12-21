@@ -54,18 +54,26 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const system=fs.readFileSync(args[args.indexOf("--append-system-prompt-file")+1],"utf8");
  fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args,system})+"\n")
  state("started")
- if(input==="native-wait"||input==="native-settings"){
+ // The current request can follow a checkpoint after cancelled work.
+ const browserWait=/(?:^|\nCurrent request:\n)(native-wait-\d+-(?:en|zh))\s*$/.exec(input)?.[1]
+ if(input==="native-wait"||browserWait||input==="native-settings"){
   fs.writeFileSync("watchdog",process.env.CLAUDE_CODE_RETRY_WATCHDOG??"unset")
-  if(input==="native-wait"){
+  if(input==="native-wait"||browserWait){
    const send=x=>log({...x,session_id})
    send({type:"assistant",message:{content:[{type:"tool_use",id:"launch",name:"Agent"}]}})
    send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"launch"}]},tool_use_result:{agentId:"child",status:"async_launched"}})
+   if(browserWait){
+    send({type:"system",subtype:"task_notification",task_id:"child",status:"stopped"})
+    send({type:"assistant",message:{content:[{type:"tool_use",id:"revive",name:"SendMessage",input:{to:"child"}}]}})
+    send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"revive"}]},tool_use_result:{success:true,resumedAgentId:"child"}})
+    send({type:"system",subtype:"task_progress",tool_use_id:"revive",task_id:"child",last_tool_name:"Read",usage:{total_tokens:200}})
+   }
    send({type:"system",subtype:"api_retry",error:"rate_limit",error_status:429,retry_delay_ms:60000,usage_limit:{rate_limit_type:"five_hour",resets_at:Math.floor(Date.now()/1000)+60}})
    const gate=setInterval(()=>{
-    if(!fs.existsSync("available"))return
+    if(!fs.existsSync(browserWait?process.env.HOME+"/"+browserWait:"available"))return
     clearInterval(gate)
     send({type:"rate_limit_event",rate_limit_info:{status:"allowed",rateLimitType:"five_hour",utilization:0.04}})
-    send({type:"system",subtype:"task_notification",task_id:"child",status:"completed"})
+    send({type:"system",subtype:"task_notification",task_id:"child",tool_use_id:browserWait?"revive":"launch",status:"completed"})
     send({type:"result",user_message_uuids:[uuid],result:"Resumed once"})
     state("completed")
    },20)
