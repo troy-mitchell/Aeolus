@@ -284,7 +284,9 @@ and the status row asks to send or clear it first. The editor title reads
 **New conversation in** and the directory, shortened from the left to
 fit. Enter sends `projects/create` with exactly `requestId`, `cwd` and
 `text`, also when the console model is disabled, then opens the returned
-`subjectId`. A rejection or lost response keeps the draft, the recipient
+`subjectId`. Ignore snapshots older than the creation receipt or the latest
+snapshot on this connection. A current snapshot can still retire the view.
+A rejection or lost response keeps the draft, the recipient
 and the retry identity. Ctrl+X and Ctrl+E do nothing for this recipient
 and it never becomes `mainstage/send`. Emptying the text by editing keeps
 it. Esc on the empty draft in INSERT clears it. A restored draft keeps the

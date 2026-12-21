@@ -43,6 +43,33 @@ impl App {
         self.draft().recipient.clone()
     }
 
+    pub(super) fn open_created(&mut self, receipt: &Value) {
+        let Some(id) = receipt["subjectId"].as_str() else {
+            return;
+        };
+        let current = if let Some(seq) = receipt["throughSeq"].as_u64() {
+            self.snapshot_floor = self.snapshot_floor.max(seq);
+            self.data["throughSeq"]
+                .as_u64()
+                .is_some_and(|seen| seen >= seq)
+        } else if let Ok(snapshot) = crate::daemon::call("snapshot", None)
+            && snapshot["throughSeq"].is_u64()
+        {
+            // Older receipts lack a cursor. A read after the write supplies
+            // one without repeating the creation request.
+            self.update_snapshot(snapshot);
+            true
+        } else {
+            false
+        };
+        if current && !items(&self.data["subjects"]).iter().any(|s| s["id"] == id) {
+            // An idempotent retry can replay a receipt after a real removal.
+            self.info = tr("Conversation removed from the subject list").into();
+            return;
+        }
+        self.open(id.to_owned());
+    }
+
     pub(super) fn new_here(&mut self) {
         if self.list.tree_changed {
             self.info = tr("Subject changed. Select the item again.").into();

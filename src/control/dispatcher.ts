@@ -446,7 +446,8 @@ export class Dispatcher {
         if (active)
           return append(this.db, active, text, notify, this.catalog, mode);
       }
-      return this.db.enqueue(s, text, notify);
+      const receipt = this.db.enqueue(s, text, notify);
+      return create ? { ...receipt, throughSeq: this.db.seq() } : receipt;
     }
     if (kind !== "runs") throw Error("unknown command");
     let r = this.db.run(key);

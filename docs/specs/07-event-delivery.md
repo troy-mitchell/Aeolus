@@ -127,6 +127,7 @@ ID. The table lists additional body fields.
 | POST path | Fields |
 | --- | --- |
 | `/v1/mainstage/send` | `text` |
+| `/v1/projects/create` | Absolute `cwd`, initial `text` and optional `title`, `profile` and `level`. See [explicit project creation](#explicit-project-creation). |
 | `/v1/inbox/:id/read` | None |
 | `/v1/inbox/:id/ignore` | The displayed `questionId` if present. Mark ordinary messages read or mute the individual reminder. |
 | `/v1/inbox/:id/restore` | The displayed `questionId` if present. Restore one muted reminder. |
@@ -300,6 +301,11 @@ A level preference applies to this subject on that adapter only. An older
 daemon ignores this optional preference and uses its configured effort.
 The stored model and session identity keep their existing meaning. Existing
 send routes still reject changes to bindings.
+
+The receipt includes `subjectId`, `runId` and the commit cursor `throughSeq`.
+A snapshot before this cursor cannot establish removal. The original cursor
+survives retries, including after restart. For an older receipt without a
+cursor, read a fresh snapshot after creation.
 
 ## Browser transport
 

@@ -5370,8 +5370,12 @@ fn loopback(name: &str) -> Option<Vec<(String, Value)>> {
                 r#"{"subjectId":"sequenced","throughSeq":12}"#
             } else if route.contains("broken") {
                 r#"{"error":"cannot cancel"}"#
-            } else if route == "projects/create" {
+            } else if route == "projects/create" && body["text"] == "Legacy" {
                 r#"{"subjectId":"made","runId":"made-run"}"#
+            } else if route == "projects/create" {
+                r#"{"subjectId":"made","runId":"made-run","throughSeq":12}"#
+            } else if route == "snapshot" {
+                r#"{"throughSeq":12,"subjects":[{"id":"made","title":"New"}]}"#
             } else {
                 r#"{"ok":true}"#
             };
@@ -6517,6 +6521,76 @@ fn new_here_creates_in_the_selected_directory_without_console_routing() {
     press(&mut a, Enter);
     assert_eq!(a.current(), "main");
     mark("end");
+}
+
+#[test]
+fn new_here_ignores_older_snapshots_but_honors_removal_and_reconnect() {
+    if let Some(requests) =
+        loopback("new_here_ignores_older_snapshots_but_honors_removal_and_reconnect")
+    {
+        let routes: Vec<_> = requests.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(
+            routes,
+            [
+                "projects/create",
+                "projects/create",
+                "projects/create",
+                "snapshot"
+            ]
+        );
+        return;
+    }
+    let mut before = configurable();
+    before["throughSeq"] = json!(10);
+    let mut a = app(before.clone());
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("Create");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "made");
+    press(&mut a, Char('i'));
+    a.paste("keep this follow-up");
+    before["throughSeq"] = json!(11);
+    a.update_snapshot(before.clone());
+    assert_eq!(a.current(), "made");
+    assert!(a.inserting());
+    assert_eq!(a.editor().lines(), ["keep this follow-up"]);
+    let mut created = before.clone();
+    created["throughSeq"] = json!(12);
+    created["subjects"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"made","title":"New"}));
+    a.update_snapshot(created);
+    a.update_snapshot(before.clone());
+    assert_eq!(a.title(a.current()), "New");
+    assert_eq!(a.editor().lines(), ["keep this follow-up"]);
+    let mut removed = before.clone();
+    removed["throughSeq"] = json!(13);
+    a.update_snapshot(removed);
+    assert_eq!(a.current(), "main");
+    assert!(a.info.contains("Conversation removed"));
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("Replay");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "main", "an old receipt cannot undo removal");
+
+    a.disconnected();
+    a.online = true;
+    a.update_snapshot(before.clone());
+    assert_eq!(a.data["throughSeq"], 11);
+    // A legacy receipt uses a single read, with the same ordering guarantee.
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("Legacy");
+    press(&mut a, Enter);
+    a.update_snapshot(before);
+    assert_eq!(a.current(), "made");
+    assert_eq!(a.title(a.current()), "New");
 }
 
 #[test]

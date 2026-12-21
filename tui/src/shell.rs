@@ -70,6 +70,8 @@ pub struct App {
     pub(crate) drafts: Option<std::path::PathBuf>,
     pub clipboard: Option<String>,
     pub data: Value,
+    /// The newest snapshot or explicit creation receipt on this connection.
+    pub(crate) snapshot_floor: u64,
     pub online: bool,
     pub tabs: Vec<Draft>,
     pub tab: usize,
@@ -119,6 +121,14 @@ pub fn items(v: &Value) -> &[Value] {
 }
 impl App {
     pub fn update_snapshot(&mut self, next: Value) {
+        // A snapshot in flight before a successful create can lack the
+        // conversation we just opened. Never use it to retire that draft.
+        if let Some(seq) = next["throughSeq"].as_u64() {
+            if seq < self.snapshot_floor {
+                return;
+            }
+            self.snapshot_floor = seq;
+        }
         crate::i18n::select(next["language"].as_str());
         // Other clients can detach or delete a subject. Drop its in-memory
         // editors without saving a stale draft or targeting the next tab.
@@ -680,8 +690,8 @@ impl App {
         .into();
         self.draft_mut().reader = Default::default();
         self.revision = self.revision.wrapping_add(1);
-        if created && let Some(id) = out["subjectId"].as_str() {
-            self.open(id.to_owned());
+        if created {
+            self.open_created(&out);
         }
         Ok(())
     }
