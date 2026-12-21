@@ -9,7 +9,7 @@ state from the selected conversation, current layout and daemon snapshot.
   directory in the editor title only for the explicit new-conversation
   recipient.
 - Take pane hints from the single provider in hints.rs. Follow focus and state, show only keys that act now and drop the lowest priority first. Overlays keep their own hint lines.
-- Show selection and cursor across the console, floating previews and pinned tabs. Keep focus distinct from work status.
+- Show the current message in the margin and heading across the console, floating previews and pinned tabs. Keep body styling, status colors, the cursor and explicit selections distinct.
 - Report only the unobscured foreground reader's painted rows. Clear a background glyph that straddles an overlay boundary before drawing its border.
 - Keep activity readable at subject level and put delivery details in the matching view.
 - Render pending answers and held turns once. Keep send hints in sync with the current worker and explain unavailable native interrupts in help.

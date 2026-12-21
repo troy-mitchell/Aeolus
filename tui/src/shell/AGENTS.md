@@ -7,6 +7,7 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Keep Ctrl+K and Ctrl+J distinct from ordinary movement and submission. Stop j at the last transcript line.
 - Preserve a scrolled viewport across draft focus and incoming replies in the console, previews and pinned tabs. Follow new text only from the tail.
 - Move horizontally only to an open pane. Pass through to tmux at the edge.
+- Ctrl+K after Ctrl+J returns to the originating sidebar if still open. Preserve the selected identity and changed-item guard across draft focus and snapshot updates.
 - Keep preview, pin, H/L navigation and Space b d independent of run lifetime.
 - Limit visual selection and text objects to the intended message. Preserve yy and yi( behavior.
 - Keep draft files private. Serialize compare-and-replace across clients and preserve recipient and retry identity.
@@ -15,12 +16,12 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Discard removed subject views without retargeting input. Respect draft retirement markers even while offline.
 - Bind usage selection to source and group identity. Capture the refresh target before queuing it and keep full refresh explicit.
 - Check the selected inbox identity after refresh. Only an explicit user decision can confirm an action. Open single choices unselected and require full prompt review for long selections.
-- Gate Ctrl+X and Ctrl+E on the advertised mode, current project worker, nonempty INSERT draft and absence of selection. In a conversation with a stop target, Ctrl+X with a completely empty draft and no selection stops that run instead; a nonempty draft, even whitespace, keeps interrupt-and-send. Consume both keys before overlay or editor handling. Ineligible presses must leave the draft, selection, clipboard and cursor intact. Pin the mode and attempt on retry.
+- Gate Ctrl+X and Ctrl+E on the advertised mode, current project worker, nonempty INSERT draft and absence of selection. In a conversation with a stop target, Ctrl+X with a completely empty draft and no selection stops that run instead; line breaks count as text. Whitespace alone must neither send nor stop. Consume both keys before overlay or editor handling. Ineligible presses must leave the draft, selection, clipboard and cursor intact. Pin the mode and attempt on retry.
 - Keep conversation settings in settings.rs. Send each change as one
   explicit request with a stable retry identity and never show it before
   the snapshot reports it. Keep explicit creation in create.rs. Only its
   `projects/create` recipient may carry a directory.
-- Keep stopping in control.rs. Bind a two-press `x` stop to subject, run ID and attempt. Disarm on any other key, focus or overlay change and on a snapshot that changes the run or attempt. Never stop a run that needs review.
+- Keep stopping in control.rs. Bind a two-press `x` stop to subject, run ID, status and attempt. Send the observed status and attempt on every stop. Disarm on any other key, focus or overlay change and on a snapshot that changes the run or attempt. Never stop a run that needs review.
 - Keep Space j and Space x tied to the selected batch child. Verify parent, revision and attempt before submitting. Never reinterpret an older job draft as a project follow-up.
 - Never send a restored answer to a different question. Preserve unsent text on transport failure.
 - Keep drafts local during quota waits and allow cancellation until the daemon confirms a new state.

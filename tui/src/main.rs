@@ -238,8 +238,8 @@ fn main() -> std::io::Result<()> {
                 match input {
                     Event::Key(k) if k.kind != KeyEventKind::Release && app.key(k) => return Ok(()),
                     Event::Paste(s) => app.paste(&s),
-                    Event::FocusLost => app.blurred = true,
-                    Event::FocusGained => app.blurred = false,
+                    Event::FocusLost => app.set_blurred(true),
+                    Event::FocusGained => app.set_blurred(false),
                     _ => {}
                 }
                 if !batch

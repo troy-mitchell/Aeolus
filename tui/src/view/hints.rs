@@ -22,7 +22,7 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
     let preview = app.preview.is_some();
     let online = app.online;
     let armed = app.pending_stop.is_some();
-    let blank = app.editor().lines().join("").trim().is_empty();
+    let blank = app.draft().is_blank();
     // Each row is (shown in this state, hint). Add a hint with one row.
     let rows: Vec<(bool, &'static str)> = match app.focus {
         Focus::Tree => {

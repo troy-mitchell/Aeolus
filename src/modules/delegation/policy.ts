@@ -2,9 +2,12 @@ import { assignmentPolicy } from "../../contracts/parallel.ts";
 import { limits } from "./proposal.ts";
 import { parse } from "yaml";
 import {
-  existsSync,
-  readFileSync,
+  closeSync,
+  constants,
+  fstatSync,
   mkdirSync,
+  openSync,
+  readFileSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -133,30 +136,61 @@ function parsePolicy(text: string, cfg: Config) {
 export function compile(text: string, cfg: Config): NonNullable<Run["policy"]> {
   return parsePolicy(text, cfg).policy;
 }
+function policyText(file: string) {
+  let fd;
+  try {
+    // A replacement between stat and open must not block the event loop.
+    fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "{}";
+    throw error;
+  }
+  try {
+    if (!fstatSync(fd).isFile())
+      throw Error("delegation.yaml must be a regular file");
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
 export function loadPolicy(cfg: Config) {
-  const file = join(cfg.dir, "delegation.yaml");
-  return parsePolicy(existsSync(file) ? readFileSync(file, "utf8") : "{}", cfg);
+  return parsePolicy(policyText(join(cfg.dir, "delegation.yaml")), cfg);
 }
 // Whether a new run would capture any assignment. New runs read the file
 // at launch, so this follows the file: it is parsed again only when its
 // identity, size or change time differ from the cached observation.
-let observed: { file: string; stamp: string; available: boolean } | undefined;
+let observed: { cfg: Config; stamp: string; available: boolean } | undefined;
 export function policyAvailable(cfg: Config) {
-  const file = join(cfg.dir, "delegation.yaml");
-  const info = statSync(file, { throwIfNoEntry: false, bigint: true });
-  const stamp = info
-    ? [info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":")
-    : "missing";
-  if (observed?.file === file && observed.stamp === stamp)
-    return observed.available;
-  let available = false;
   try {
-    available = !!loadPolicy(cfg).policy.instructions;
+    const file = join(cfg.dir, "delegation.yaml");
+    const info = statSync(file, {
+      throwIfNoEntry: false,
+      bigint: true,
+    });
+    if (!info?.isFile()) return false;
+    const stamp = [
+      info.dev,
+      info.ino,
+      info.size,
+      info.mtimeNs,
+      info.ctimeNs,
+    ].join(":");
+    if (observed?.cfg === cfg && observed.stamp === stamp)
+      return observed.available;
+    const text = policyText(file);
+    let available = false;
+    try {
+      available = !!parsePolicy(text, cfg).policy.instructions;
+    } catch {
+      // Invalid contents stay unavailable until the file changes.
+    }
+    observed = { cfg, stamp, available };
+    return available;
   } catch {
-    // A broken file offers no assignment until it is fixed.
+    // Even checking metadata can fail. Keep snapshots available and retry
+    // the observation on the next read. Launch still validates the policy.
+    return false;
   }
-  observed = { file, stamp, available };
-  return available;
 }
 // A missing child pointer alone does not establish a first assignment.
 // Check the architect's settled question and the durable job history.

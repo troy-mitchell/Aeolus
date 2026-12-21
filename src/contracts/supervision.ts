@@ -98,6 +98,8 @@ export type Interruption = {
     | "confirmed_stopped";
   // How the stop was established: a worker receipt or the user's check.
   established: "receipt" | "user" | "not_started";
+  // Set only by a conversation switch before the first launch.
+  withdrawn?: true;
   error: string;
   // Tool operations from executor activity, when it was reported.
   operations?: { completed: number; failed: number; interrupted: number };

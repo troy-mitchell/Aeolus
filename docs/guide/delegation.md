@@ -159,8 +159,10 @@ your help:
 - Jobs that never started, such as jobs waiting for a free slot, are
   withdrawn. Their result reads "Withdrawn before it started". Nothing ran
   for them, and the architect is told to do their task itself.
-- Jobs that are already running finish normally. Their review records only
-  the decision for the returned job and no new assignment or revision.
+- Jobs that are already running finish normally. The architect reviews
+  those results first, then takes over withdrawn tasks in dependency
+  order. It confirms each task separately with evidence. A failed or
+  unconfirmed prerequisite blocks its dependents. Independent work continues.
 - When delegated work is in flight, the conversation shows one status line
   with the number of running and withdrawn jobs.
 

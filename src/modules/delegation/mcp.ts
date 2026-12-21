@@ -265,7 +265,7 @@ export function delegationServer(tool: DelegationTool) {
     );
   }
   if (tool.categories.length && tool.batch) {
-    const { review, decisionOnly } = tool.batch;
+    const { review, decisionOnly, withdrawn } = tool.batch;
     server.registerTool(
       "delegate_batch",
       {
@@ -279,7 +279,7 @@ export function delegationServer(tool: DelegationTool) {
                 : " with evidence. Check actual outputs and tests before accepting, including the last leaf. Use jobs: [] for a decision alone or revise with exactly one focused replacement.")
             : " Omit review.") +
           (decisionOnly ? "" : decision(tool)),
-        inputSchema: schema(tool.categories),
+        inputSchema: schema(tool.categories, withdrawn),
       },
       async (value) => {
         if (value.jobs?.length && switchedOff(tool.file))
@@ -289,7 +289,13 @@ export function delegationServer(tool: DelegationTool) {
             false,
           );
         try {
-          const batch = proposal(value, tool.categories, review, decisionOnly);
+          const batch = proposal(
+            value,
+            tool.categories,
+            review,
+            decisionOnly,
+            withdrawn,
+          );
           return reserve({ batch });
         } catch {
           return decline(

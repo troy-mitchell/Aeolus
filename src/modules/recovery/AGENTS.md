@@ -10,6 +10,7 @@ ownership with [control](../../control/AGENTS.md) before releasing work.
 - Count interruptions for diagnostics only. Link recovery to its failed predecessor and keep takeover local to that job. Workspace changes are advisory.
 - Check child collection and parent state together, including when delegation is disabled.
 - Keep one active batch review and queue each sibling return once. Preserve questions, ownership, graph edges and partial results through restarts.
+- Drain started jobs before manual takeovers. Preserve dependency order and retire blocked withdrawals without settling the same worker twice.
 - Retry a failed review at most once with native proof that no work began. Recheck the active binding and reviewed checkout after the delay. Never replay the executor, a user request or a staged decision.
 - Queue one review of a confirmed interruption. Keep uncertainty,
   cancellation, a user-approved stop and pre-launch failure distinct.

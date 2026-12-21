@@ -139,6 +139,7 @@ interface Collaboration {
     grouped: boolean,
   ): "review" | "fresh" | undefined;
   correctWithheld?(db: Store, parent: Run): void;
+  takeoverReady?(db: Store, parent: Run, job: Run): boolean;
   markSwitch?(file: string, s: Subject): void;
   withdrawal?(
     db: Store,
@@ -264,7 +265,7 @@ export class Dispatcher {
             plan.summary,
           );
       }
-      return { subjectId: s.id };
+      return { subjectId: s.id, throughSeq: this.db.seq() };
     }
     if (!create && ("profile" in b || "level" in b))
       throw Error("Session settings cannot be overridden");
@@ -445,7 +446,8 @@ export class Dispatcher {
         if (active)
           return append(this.db, active, text, notify, this.catalog, mode);
       }
-      return this.db.enqueue(s, text, notify);
+      const receipt = this.db.enqueue(s, text, notify);
+      return create ? { ...receipt, throughSeq: this.db.seq() } : receipt;
     }
     if (kind !== "runs") throw Error("unknown command");
     let r = this.db.run(key);
@@ -453,7 +455,17 @@ export class Dispatcher {
       jobAction(this.db, r, b, true);
       return { subjectId: r.subject, runId: r.id };
     }
-    if (action === "cancel" && r.member) jobAction(this.db, r, b, false);
+    // Validate the displayed owner before cancelling a group, redirecting
+    // to its child or releasing a queued turn. Older callers omit the guards.
+    if (action === "cancel") {
+      if (r.member) jobAction(this.db, r, b, false);
+      else if (
+        (b.expectedAttempt !== undefined &&
+          b.expectedAttempt !== (r.attempt ?? null)) ||
+        (b.expectedStatus !== undefined && b.expectedStatus !== r.status)
+      )
+        throw Error("Run changed. Review the current turn before stopping.");
+    }
     if (action === "cancel" && r.group) {
       if (r.status === "uncertain")
         throw Error("Verify the architect attempt first");
@@ -601,6 +613,7 @@ export class Dispatcher {
       resumable: false,
       established: "not_started",
     });
+    r.interruption.withdrawn = true;
     this.end(r, "failed", result);
     this.db.event("delegation.withdrawn", r.id);
   }
@@ -1046,6 +1059,13 @@ export class Dispatcher {
       a.packet && a.packet.mode !== "direct"
         ? { subject: s.id, attempt: a.id }
         : undefined;
+    const withdrawn = r.group?.reviewing
+      ? this.collaboration?.takeoverReady?.(
+          this.db,
+          r,
+          this.db.run(r.group.reviewing),
+        ) || undefined
+      : undefined;
     const spec: Spec = {
       commandId: a.id,
       compareWorkspace: r.parent && r.recoveryOf ? true : undefined,
@@ -1073,10 +1093,15 @@ export class Dispatcher {
               (r.reviewPlan !== "take_over" || r.group?.reviewing)
                 ? {
                     review: r.group?.reviewing,
+                    withdrawn,
                     decisionOnly: r.reviewPlan === "take_over" || undefined,
                   }
                 : offer === "decision" && !r.discussion
-                  ? { review: r.group?.reviewing, decisionOnly: true }
+                  ? {
+                      review: r.group?.reviewing,
+                      decisionOnly: true,
+                      withdrawn,
+                    }
                   : undefined,
             file: base({ ...r, attempt: a.id }) + ".delegate",
             evidence,

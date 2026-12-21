@@ -16,6 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { calls, setup } from "./fixture.ts";
 import { delegationServer } from "../src/modules/delegation/mcp.ts";
+import { loadPolicy } from "../src/modules/delegation/policy.ts";
 import {
   launchGuidance,
   offDeclined,
@@ -250,12 +251,20 @@ test("configure validates, stores the switch once and replays a request ID", asy
   assert(!("delegation" in subjectOf(s, subjectId)));
   assert.equal(s.delegationAvailable, true);
 
-  assert.deepEqual(await configure(f, subjectId, "off"), { subjectId });
-  assert.equal(subjectOf(await f.api(), subjectId).delegation, "off");
+  const off = await configure(f, subjectId, "off");
+  assert.equal(off.subjectId, subjectId);
+  assert(off.throughSeq > s.throughSeq);
+  s = await f.api();
+  assert(s.throughSeq >= off.throughSeq);
+  assert.equal(subjectOf(s, subjectId).delegation, "off");
   assert.equal(count(), 1);
-  assert.deepEqual(await configure(f, subjectId, "off"), { subjectId });
+  const same = await configure(f, subjectId, "off");
+  assert.equal(same.subjectId, subjectId);
+  assert(same.throughSeq >= off.throughSeq);
   assert.equal(count(), 1);
-  assert.deepEqual(await configure(f, subjectId, "inherit"), { subjectId });
+  const on = await configure(f, subjectId, "inherit");
+  assert.equal(on.subjectId, subjectId);
+  assert(on.throughSeq > same.throughSeq);
   assert(!("delegation" in subjectOf(await f.api(), subjectId)));
   assert.equal(count(), 2);
   await configure(f, subjectId, "inherit");
@@ -307,7 +316,9 @@ test("configure validates, stores the switch once and replays a request ID", asy
     delegation: "off",
   });
   assert.deepEqual(replay, first);
-  assert(!subjectOf(await f.api(), subjectId).delegation);
+  s = await f.api();
+  assert(replay.throughSeq < s.throughSeq);
+  assert(!subjectOf(s, subjectId).delegation);
   assert.equal(count(), 4);
   await assert.rejects(
     f.api("subjects/" + subjectId + "/configure", {
@@ -837,6 +848,57 @@ test("turning off withdraws a serial job held before its first start", async (t)
   assert.deepEqual(f.marks(), ["alpha"]);
 });
 
+test("a withdrawn dependency chain waits for its real prerequisite and each takeover decision", async (t) => {
+  const f = await gitProject(t);
+  writeFileSync(f.dir + "/manual-review", "");
+  const { subjectId, runId } = await f.follow(
+    "fixture-graph " +
+      JSON.stringify({
+        jobs: [
+          { name: "gamma", after: ["beta"] },
+          { name: "beta", after: ["alpha"] },
+          { name: "alpha" },
+        ].map((j) => ({
+          ...j,
+          category: "code",
+          task: "Implement fixture-approved " + j.name,
+        })),
+      }),
+  );
+  await f.until(
+    (s) =>
+      f.marks().length === 1 &&
+      job(s, runId, "beta")?.member.blocked === "dependencies",
+  );
+  await configure(f, subjectId, "off");
+  const before = await f.api();
+  assert.equal(job(before, runId, "alpha").status, "running");
+  const parent = before.runs.find((r: Run) => r.id === runId);
+  assert.equal(parent.status, "delegated");
+  assert(!parent.group.reviewing);
+  assert.equal(calls(f.cwd).length, 1);
+  f.go("alpha");
+  const s = await f.until(settled(runId));
+  assert.equal(s.runs.find((r: Run) => r.id === runId).status, "completed");
+  const handbacks = calls(f.cwd).filter((c) =>
+    c.input.includes("Review only job "),
+  );
+  assert.deepEqual(
+    handbacks.map((c) => toolOf(c).batch!.review),
+    ["alpha", "beta", "gamma"].map((name) => job(s, runId, name).id),
+  );
+  assert(!handbacks[0].input.includes(withdrawnBatchDirection));
+  assert(!toolOf(handbacks[0]).batch!.withdrawn);
+  for (const c of handbacks.slice(1)) {
+    assert(c.input.includes(withdrawnBatchDirection));
+    assert(!c.input.includes("Other jobs can still be running"));
+    assert(toolOf(c).batch!.withdrawn);
+  }
+  assert(job(s, runId, "beta").member.completedByArchitect);
+  assert(job(s, runId, "gamma").member.completedByArchitect);
+  assert.deepEqual(f.marks(), ["alpha"]);
+});
+
 // One job runs, two wait for capacity when the switch turns off.
 async function heldBatch(t: TestContext) {
   const f = await gitProject(t, "concurrency: { global: 1 }\n");
@@ -970,6 +1032,34 @@ test("off then inherit while a job runs restores the policy tools for its review
   );
 });
 
+test("unreadable policy metadata and special files leave snapshots usable and recover on repair", async (t) => {
+  const f = await setup({ executors });
+  t.after(f.close);
+  const dir = f.dir + "/config";
+  const cfg = { dir, executors, architect: { adapter: "claude" } };
+  const file = dir + "/delegation.yaml";
+  const { subjectId, runId } = await f.follow("hello");
+  await f.until(settled(runId));
+  writeFileSync(file + ".valid", yaml);
+  symlinkSync(file + ".valid", file);
+  assert.equal((await f.api()).delegationAvailable, true);
+  rmSync(file);
+  symlinkSync("delegation.yaml", file);
+  assert.throws(() => loadPolicy(cfg), { code: "ELOOP" });
+  const snapshot = await f.api();
+  assert.equal(snapshot.delegationAvailable, false);
+  assert.equal(subjectOf(snapshot, subjectId).id, subjectId);
+  rmSync(file);
+  execFileSync("mkfifo", [file]);
+  assert.equal((await f.api()).delegationAvailable, false);
+  assert.throws(() => loadPolicy(cfg), /regular file/);
+  rmSync(file);
+  assert.equal(loadPolicy(cfg).policy.instructions, "");
+  assert.equal((await f.api()).delegationAvailable, false);
+  writeFileSync(file, yaml);
+  assert.equal((await f.api()).delegationAvailable, true);
+});
+
 test("availability follows the loadable policy and a disabled module refuses the switch", async (t) => {
   const f = await setup({ executors });
   t.after(f.close);
@@ -1041,6 +1131,7 @@ test(
     symlinkSync(root + "node_modules", dir + "/node_modules");
     mkdirSync(dir + "/state", { mode: 0o700 });
     const script = `
+      const { default: assert } = await import("node:assert/strict");
       const [current, older] = process.argv.slice(1);
       const release = (store) => { store.db.exec("DELETE FROM owner"); store.db.close(); };
       const now = await import(current + "/src/core/db.ts");
@@ -1049,6 +1140,9 @@ test(
         adapter: "claude", session: "n", resume: false, turns: 0, delegation: "off" });
       db.put("runs", { id: "r", subject: "s", status: "queued", text: "Change it",
         continuation: true, withheldProposal: true });
+      const interruption = { established: "not_started", withdrawn: true };
+      db.put("runs", { id: "child", parent: "r", subject: "s", status: "failed",
+        text: "Review", interruption });
       release(db);
       const old = await import(older + "/src/core/db.ts");
       const sessions = await import(older + "/src/modules/sessions/index.ts");
@@ -1058,9 +1152,21 @@ test(
       // An older daemon relaunches the continuation without the direction.
       const prompt = packet.prepare(o, o.subject("s"), o.run("r"), "a", 100000).prompt;
       const r = o.run("r"); r.activityAt = 1; o.put("runs", r);
+      const child = o.run("child"); child.activityAt = 2; o.put("runs", child);
       o.tx(() => sessions.rotate(o, o.subject("s")));
       release(o);
       db = new now.Store();
+      assert.equal(db.run("child").activityAt, 2);
+      assert.deepEqual(db.run("child").interruption, interruption);
+      // Batch databases already exclude this release. Verify both guards
+      // with the actual writer before checking the records again.
+      for (const verificationOnly of [false, true]) {
+        db.tx(() => db.protectBatch(verificationOnly));
+        release(db);
+        assert.throws(() => new old.Store(), /Database created by a newer version/);
+        db = new now.Store();
+        assert.deepEqual(db.run("child").interruption, interruption);
+      }
       const after = db.subject("s");
       console.log(JSON.stringify({ after, snapshot: db.snapshot().subjects[0].delegation,
         prompt, run: db.run("r") }));

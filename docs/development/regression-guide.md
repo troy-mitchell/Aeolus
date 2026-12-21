@@ -9,6 +9,7 @@ or open question, required behavior and verification in the owning suite.
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
+| Turning off delegation starts a dependent task before integration | Submit the chain in reverse order. Drain real reviews, require evidence at each join, reject stale completion and preserve independent work after failure. | [Daemon](../../tests/conversation-delegation.test.ts), [graph](../../tests/parallel.test.ts) and [tool](../../tests/mcp.test.ts) |
 | An exclusive check serializes independent edits | Hold both writers, integrate each outcome, then restart during the first of two checks sharing a resource. Compare worker counts, claims and peak against process markers. | [Runtime](../../tests/batch-runtime.test.ts) and [browser](../../tests/browser.mjs) |
 | A nested target falls back to the enclosing directory | Discover a linked branch and run two workers there. Dirty a selected source before collection and verify neither the primary branch nor the parent directory receives edits. | [Runtime](../../tests/batch-runtime.test.ts) and [worktrees](../../tests/worktrees.test.ts) |
 | A long assignment requires reading every page | Check endpoint excerpts and search for a literal hit after supplementary characters. Open the exact range and reject later, cancelled and foreign reads. | [Continuity](../../tests/continuity.test.ts) |
@@ -22,10 +23,12 @@ or open question, required behavior and verification in the owning suite.
 | A prerequisite reports before integration | Inspect the exact commit. Keep dependent workers queued until all accepted tips are reachable. Preserve conflicts, locks and ignored files. | [Git worktrees](../../tests/worktrees.test.ts) |
 | A worker restarts on the wrong checkout | Observe three distinct simultaneous process IDs, worktrees and writes across a daemon restart. Complete the join only after the partial review. | [Runtime](../../tests/batch-runtime.test.ts) |
 | A stale control stops a different worker | Bind the amendment and cancel to the displayed job, attempt and revision. Reconnect in both layouts and retain the draft. | [Browser](../../tests/browser.mjs) and [terminal](../../tui/src/tests.rs) |
+| A line break causes an unintended stop | Insert one or more line breaks with Alt+Enter. Verify that Ctrl+X sends no request in INSERT or NORMAL and that the draft and recipient survive a restart. Remove the last break to restore the stop hint. | [Terminal](../../tui/src/tests.rs) |
 | A second stop press cancels a different run | Arm `x` in Subjects and Inbox, then move the selection, press another key or refresh with a new attempt before the second press. Expect no cancel until a fresh confirmation, one cancel per confirmation, and none for idle or uncertain subjects. | [Terminal](../../tui/src/tests.rs) and [tmux](../../tui/tests/tmux.py) |
-| A settings toggle is sent twice or flips before the daemon accepts | Press Space once per change in the terminal settings overlay. Expect one `subjects/{id}/configure` per press, the old value after a rejection, `Saving…` until the snapshot reports the change, and the same request ID and body after a lost response. Other keys neither send nor close. | [Terminal](../../tui/src/tests.rs) and [tmux](../../tui/tests/tmux.py) |
+| A broken assignment file takes down the subject list | Replace a valid policy with a symlink loop and a named pipe. Read snapshots, check launch validation and restore the file without restarting. | [Conversation delegation](../../tests/conversation-delegation.test.ts) |
+| A settings toggle is sent twice or flips before the daemon accepts | Press Space once per change in the terminal settings overlay. Extra presses while saving send nothing. Reconcile at the receipt cursor, including a newer value from another client. After a lost response, retry with the same ID and body until the snapshot confirms the value, then clear the prompt. | [Terminal](../../tui/src/tests.rs) and [tmux](../../tui/tests/tmux.py) |
 | The terminal client and the daemon disagree on a route or field | Drive the built terminal against the real daemon, not only a loopback snapshot. Toggle settings, stop from each entry point and create a conversation with `n`. Read the stored value, run status and subject directory from the daemon's snapshot after each key. | [tmux](../../tui/tests/tmux.py) (`test_daemon_routes`) |
-| A new-conversation draft is sent to the console router | Press `n` in Subjects, then Enter, Ctrl+X and Ctrl+E, with the console model disabled and after a restart. Expect only `projects/create` with exactly `requestId`, `cwd` and `text`. After Esc on the empty draft expect an ordinary console send without `cwd`. | [Terminal](../../tui/src/tests.rs) |
+| A new-conversation draft is sent to the console router | Press `n` in Subjects, then Enter, Ctrl+X and Ctrl+E, with the console model disabled and after a restart. Expect only `projects/create` with exactly `requestId`, `cwd` and `text`. After Esc on the empty draft expect an ordinary console send without `cwd`. Delay an earlier snapshot across creation and check that a typed follow-up survives until a real removal. | [Terminal](../../tui/src/tests.rs) |
 | A remote check opens the same SSH connection twice | Reject the redundant wrapper before submission. Keep explicit routing options, other destinations and quoted data usable. | [Managed checks](../../tests/executor-checks.test.ts) |
 | Shell preflight mistakes source text for a detached job | Write C addresses and unmatched quotes inside a literal file here-document. Check the next command locally and over SSH. Arithmetic in the example must not hide a detached launch. | [Command scope](../../tests/command-scope.test.ts) and [SSH checks](../../tests/executor-checks.test.ts) |
 | A shell acknowledgement masks a failed launch | Refuse detached commands and stale markers. Require a genuine completion event and inspect uncertain remote execution. | [Managed checks](../../tests/executor-checks.test.ts) |
@@ -37,11 +40,20 @@ or open question, required behavior and verification in the owning suite.
 
 ## Terminal reading
 
+Move from each sidebar to the draft with Ctrl+J, type, reorder the rows
+and return with Ctrl+K. Check the selected ID in compact and wide layouts,
+the guard after removal, and the reader fallback after closing the panel.
+Exercise horizontal navigation at both tmux edges.
+
 A new decision can arrive while a different group is selected. Keep the
 original row selected. Exercise Ctrl+J/K after opening the updated list
 and verify the exact question address in the [PTY test](../../tui/tests/terminal.py).
 Check full and clipped mirrors, scrolling across a long message, quick
 jumps and foreground changes in the [reader tests](../../tui/src/tests.rs).
+Check the blue margin with the heading off screen. Ordinary body text
+and blank cells keep their background in the console, preview and pinned
+tab. Compare inline code, errors, cursor and visual selection before and
+after a jump.
 
 For slow scrolling, compare ordinary and mixed content at the viewport
 edge. Capture the complete frame and the final output after a burst.
@@ -71,7 +83,7 @@ the [scroll probe](../../tui/tests/scroll.py).
 | A late reply rewrites a sibling or an unfinished dependency starts duplicate work | Complete B before A, then read both by identity. Keep ambiguous dependent actions pending clarification. | [Fork](../../tests/fork.test.ts) and [daemon routing](../../tests/stage-daemon.test.ts) |
 | A late summary restores a deleted result | Pause compression, confirm local deletion and release the summary. Check that the old snapshot is discarded without sending it again. | [Removal](../../tests/removal.test.ts) |
 | Compaction crosses a pending exchange or loses a delayed project result | Share one compression, stop at the gap and deliver late events through their own cursor after restart. Reject oversized summaries without advancing either cursor. | [History](../../tests/stage-daemon.test.ts) |
-| A new topic that names a directory with one conversation is routed into that conversation | Name the directory with an unrelated question, a follow-up, a common shared word and a project label. Check `workspaceMatch`, `topicMatch` and terms in the shortlist, a second subject in the same directory and an untouched first subject. | [Semantic routing](../../tests/semantic-routing.test.ts), [local search](../../tests/topic-search.test.ts) and [opt-in routing](../PROBES.md#live-fast-model-routing) |
+| A new topic that names a directory with one conversation is routed into that conversation | Name the directory with an unrelated question, a follow-up, a common shared word and a project label. Repeat with no other subjects and with different vocabulary elsewhere, in both English and Chinese. Check `workspaceMatch`, `topicMatch` and terms in the shortlist, a second subject in the same directory and an untouched first subject. | [Semantic routing](../../tests/semantic-routing.test.ts), [local search](../../tests/topic-search.test.ts) and [opt-in routing](../PROBES.md#live-fast-model-routing) |
 | An old discussion disappears after a detour or a console reset | Seed direct messages in two subjects sharing one directory. Check the shortlist, the selected binding and the exact worker input. | [Semantic routing](../../tests/semantic-routing.test.ts) and [local search](../../tests/topic-search.test.ts) |
 | Large reports are replayed on every inference | Keep full reports available to readers. Inspect bounded model input for both routing and compression. | [Concurrent reports](../../tests/stage-daemon.test.ts) |
 | A challenge to a completed result repeats the report | Check status twice with a long report and no conclusion. Verify the correction reaches the same subject once, with only the current input. | [Console routing](../../tests/stage-daemon.test.ts) and [opt-in follow-ups](../PROBES.md#live-fast-model-routing) |
@@ -175,6 +187,7 @@ and the [terminal script](../../tui/tests/terminal.py).
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
+| A stale stop cancels the next attempt | Answer a waiting question from another client. Reject a stop bound to the old attempt or phase before touching any child. Disarm on reconnect. | [Daemon](../../tests/daemon.test.ts), [groups](../../tests/parallel.test.ts), [terminal](../../tui/src/tests.rs) and [browser](../../tests/browser.mjs) |
 | Opening a preview enters INSERT, moving past the last line steals focus, or a prefix expires | Start in NORMAL, preview before pinning, keep reader focus and retain the menu until a valid action or Esc. | [Rust client](../../tui/src/tests.rs) and [PTY](../../tui/tests/terminal.py) |
 | A hidden panel consumes horizontal movement or Ctrl+J submits text | Check both edges with panels open and closed. Distinguish line feed from carriage return. | [tmux](../../tui/tests/tmux.py) and [PTY](../../tui/tests/terminal.py) |
 | A send key edits an ineligible draft | Check a selection, a middle cursor, a covered editor and an older daemon. Count deliveries in both preview and pinned views. | [Key tests](../../tui/src/tests.rs) and [PTY](../../tui/tests/terminal.py) |

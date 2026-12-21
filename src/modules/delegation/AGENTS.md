@@ -25,6 +25,7 @@ serial assignment or a validated dependency graph for the worker. The parent arc
 - Derive the resume hint from the current parent and binding. Recheck at collection even if the tool accepted a proposal. Keep older worker receipts readable.
 - Reject stale, cancelled or conflicting work. Keep delegation out of executor launches.
 - Own the per-conversation switch in setting.ts. Keep the captured policy and native binding key independent of it. While off, offer no assignment tool except a decision on a pending batch review.
+- Keep manual completion separate from worker acceptance. Require a withdrawn job, satisfied prerequisites and evidence before releasing dependent work.
 - Treat the switch marker as advisory. The MCP tool declines new work while it exists; the dispatcher's result handling stays the durable decision.
 
 ## Verification

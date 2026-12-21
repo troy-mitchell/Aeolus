@@ -125,10 +125,14 @@ label distinct from the topic terms. It cannot authorize a new directory.
 A match from the label alone, or from short shared fragments, is not
 topical evidence. Vector similarity alone counts only at the stricter
 short-query floor, since unrelated text in one language often scores close
-to the ranking floor. Without such a vector match or full-weight shared terms,
-`topicMatch` is false and the candidate carries no terms. When a directory
-leaves a single eligible subject, measure term rarity against all visible
-subjects so a common word cannot look distinctive.
+to the ranking floor. Lexical evidence requires two distinct full-weight
+terms with enough combined rarity, or a distinctive exact identifier
+containing both letters and digits. A single ordinary word can rank a
+passage even when it cannot establish a shared topic. This holds when
+there is only one subject or other projects use different vocabulary.
+When a directory leaves a single eligible subject, measure term rarity
+against all visible subjects. With neither strong semantic nor lexical
+evidence, `topicMatch` is false and the candidate carries no terms.
 
 Compare each passage separately and give the latest request and reply a
 small preference. In longer discussions also compare a local summary

@@ -743,7 +743,10 @@ export function activity(run, ctx) {
         tr("Cancel run"),
         () => {
           if (confirm(tr("Cancel run") + "?"))
-            submit("runs/" + run.id + "/cancel", {});
+            submit("runs/" + run.id + "/cancel", {
+              expectedAttempt: run.attempt ?? null,
+              expectedStatus: run.status,
+            });
         },
         null,
         "danger",

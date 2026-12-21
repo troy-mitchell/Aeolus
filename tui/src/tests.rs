@@ -1122,7 +1122,11 @@ fn main_reader_highlights_message_grapheme_cursor_and_visual_selection() {
     let b = t.backend().buffer();
     assert_eq!(b[(2, 3)].symbol(), "🦀");
     assert_eq!(b[(2, 3)].bg, crate::theme::CURSOR);
-    assert_eq!(b[(12, 2)].bg, crate::theme::SELECT);
+    assert_eq!(b[(1, 2)].symbol(), "▎");
+    assert_eq!(b[(1, 2)].fg, crate::theme::ACCENT);
+    assert_eq!(b[(1, 3)].symbol(), "▎");
+    assert_eq!(b[(12, 2)].bg, ratatui::style::Color::Reset);
+    assert_eq!(b[(4, 3)].bg, ratatui::style::Color::Reset);
     keys(&mut a, "vl");
     t.draw(|f| view::render(f, &a)).unwrap();
     let b = t.backend().buffer();
@@ -1133,6 +1137,73 @@ fn main_reader_highlights_message_grapheme_cursor_and_visual_selection() {
     assert_eq!(a.clipboard.take().unwrap(), "🦀e\u{301}");
     assert_eq!(a.editor().lines(), ["unsent"]);
     assert_eq!(a.focus, Focus::Read);
+}
+
+#[test]
+fn reader_focus_uses_the_margin_and_heading_without_repainting_the_body() {
+    use crate::theme::{ACCENT, CURSOR, DANGER, OK};
+    use ratatui::style::{Color, Modifier};
+    for width in [54, 132] {
+        for mode in ["console", "preview", "pin"] {
+            let subject = if mode == "console" { "main" } else { "s" };
+            let mut a = app(json!({
+                "subjects":[{"id":"s","title":"Workspace"}],
+                "entries":[
+                    {"subject":subject,"role":"Error","kind":"status","text":"Problem"},
+                    {"subject":subject,"role":"Architect","text":"Body **bold** and `code` end"}
+                ]
+            }));
+            if subject == "s" {
+                a.open("s".into());
+                if mode == "pin" {
+                    press(&mut a, Char('p'));
+                }
+            }
+            ctrl(&mut a, 'k');
+            let mut t = Terminal::new(TestBackend::new(width, 24)).unwrap();
+            let draw = |t: &mut Terminal<TestBackend>, a: &App| {
+                t.draw(|f| view::render(f, a)).unwrap();
+                t.backend().buffer().clone()
+            };
+            let active = draw(&mut t, &a);
+            let find = |label: &str| {
+                let len = label.len();
+                active
+                    .content
+                    .windows(len)
+                    .position(|cells| cells.iter().map(|c| c.symbol()).collect::<String>() == label)
+                    .unwrap_or_else(|| panic!("{mode} {width} {label}"))
+            };
+            let role = find("Architect");
+            let body = find("Body");
+            let error = find("Error");
+            let code = find("code");
+            let bold = find("bold");
+            assert_eq!(active.content[role - 1].symbol(), "▎");
+            assert_eq!(active.content[role - 1].fg, ACCENT);
+            assert_eq!(active.content[body - 1].symbol(), "▎");
+            assert_eq!(active.content[role].fg, ACCENT);
+            assert!(active.content[role].modifier.contains(Modifier::BOLD));
+            assert_eq!(active.content[role].bg, Color::Reset);
+            assert_eq!(active.content[body].bg, CURSOR);
+            assert_eq!(active.content[body + 1].bg, Color::Reset);
+            assert_eq!(active.content[body + 30].bg, Color::Reset);
+            assert!(active.content[bold].modifier.contains(Modifier::BOLD));
+            assert_eq!(active.content[error - 1].symbol(), " ");
+            keys(&mut a, "Kj");
+            let moved = draw(&mut t, &a);
+            assert_eq!(moved.content[error - 1].symbol(), "▎");
+            assert_eq!(moved.content[error].fg, DANGER);
+            assert_eq!(moved.content[role - 1].symbol(), " ");
+            assert_eq!(moved.content[role].fg, OK);
+            assert!(!moved.content[role].modifier.contains(Modifier::BOLD));
+            assert_eq!(moved.content[code], active.content[code]);
+            assert_eq!(moved.content[bold], active.content[bold]);
+            ctrl(&mut a, 'j');
+            let unfocused = draw(&mut t, &a);
+            assert_eq!(unfocused.content[error - 1].symbol(), " ");
+        }
+    }
 }
 
 #[test]
@@ -1260,6 +1331,19 @@ fn main_copy_scrolls_cursor_into_view_and_tracks_only_the_current_message() {
                 .count(),
             1
         );
+        let row = b
+            .content
+            .chunks(42)
+            .find(|row| {
+                row.iter()
+                    .map(|c| c.symbol())
+                    .collect::<String>()
+                    .contains(want)
+            })
+            .unwrap();
+        assert_eq!(row[1].symbol(), "▎");
+        assert_eq!(row[1].fg, crate::theme::ACCENT);
+        assert_eq!(row[20].bg, ratatui::style::Color::Reset);
         keys(&mut a, "yy");
         assert_eq!(a.clipboard.take().as_deref(), Some(want));
     }
@@ -1282,6 +1366,135 @@ fn startup_and_enter_open_in_normal_mode() {
     press(&mut a, Enter);
     assert_eq!(a.current(), "s");
     assert!(a.preview.is_none() && !a.inserting());
+}
+
+#[test]
+fn a_draft_round_trip_preserves_the_sidebar_and_selected_identity() {
+    for (width, resized) in [(140, 140), (72, 72), (140, 72), (72, 140)] {
+        let mut a = app(json!({
+            "subjects":[{"id":"a","title":"Alpha"},{"id":"b","title":"Beta"}],
+            "runs":[
+                {"id":"r1","subject":"a","status":"completed","ended":10},
+                {"id":"r2","subject":"b","status":"completed","ended":20}
+            ]
+        }));
+        a.narrow = width < 100;
+        keys(&mut a, " ej");
+        assert_eq!(a.tree()[a.selected], "a");
+        ctrl(&mut a, 'j');
+        assert_eq!(a.focus, Focus::Input);
+        assert!(!a.inserting());
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Tree);
+        ctrl(&mut a, 'j');
+        ctrl(&mut a, 'j');
+        a.paste("unsent");
+        let mut next = a.data.clone();
+        next["subjects"].as_array_mut().unwrap().reverse();
+        a.update_snapshot(next);
+        a.narrow = resized < 100;
+        screen(&a, resized);
+        press(&mut a, Esc);
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Tree);
+        assert_eq!(a.tree()[a.selected], "a");
+        assert!(bottom(&a, resized).contains("Subjects"));
+        assert!(screen(&a, resized).contains("Alpha"));
+        assert_eq!(a.editor().lines(), ["unsent"]);
+
+        keys(&mut a, " fj");
+        assert_eq!(a.feed_target.as_deref(), Some("r1"));
+        ctrl(&mut a, 'j');
+        press(&mut a, Char('i'));
+        assert!(a.inserting());
+        let mut next = a.data.clone();
+        next["runs"].as_array_mut().unwrap().push(json!({
+            "id":"r3","subject":"b","status":"completed","ended":30
+        }));
+        a.update_snapshot(next);
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Feed);
+        assert_eq!(a.feed_target.as_deref(), Some("r1"));
+        assert!(bottom(&a, resized).contains("Activity"));
+        press(&mut a, Enter);
+        assert_eq!(a.current(), "a");
+        ctrl(&mut a, 'j');
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Read);
+        press(&mut a, Esc);
+        assert_eq!(a.focus, Focus::Feed);
+        assert_eq!(a.editor().lines(), ["unsent"]);
+    }
+}
+
+#[test]
+fn returning_to_subjects_keeps_the_guard_for_a_removed_or_changed_row() {
+    for removed in [false, true] {
+        let mut a = app(stoppable());
+        keys(&mut a, " e");
+        select_subject(&mut a, "a");
+        ctrl(&mut a, 'j');
+        let mut next = a.data.clone();
+        if removed {
+            next["subjects"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|s| s["id"] != "a");
+        } else {
+            next["inbox"] = json!([{"id":"update","kind":"unread","subject":"a"}]);
+        }
+        a.update_snapshot(next);
+        ctrl(&mut a, 'j');
+        press(&mut a, Esc);
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Tree);
+        press(&mut a, if removed { Enter } else { Char('x') });
+        assert_eq!(a.info, "Subject changed. Select the item again.");
+        assert!(a.preview.is_none() && a.pending_stop.is_none());
+    }
+}
+
+#[test]
+fn a_closed_sidebar_or_changed_view_cannot_reclaim_draft_focus() {
+    for toggle in [" e", " f"] {
+        let mut a = app(stoppable());
+        keys(&mut a, toggle);
+        ctrl(&mut a, 'j');
+        keys(&mut a, toggle);
+        assert!(!a.tree_open && !a.feed);
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Read);
+
+        a.open("a".into());
+        press(&mut a, Char('p'));
+        keys(&mut a, toggle);
+        ctrl(&mut a, 'j');
+        ctrl(&mut a, 'k');
+        assert_eq!(
+            a.focus,
+            if toggle == " e" {
+                Focus::Tree
+            } else {
+                Focus::Feed
+            }
+        );
+        ctrl(&mut a, 'j');
+        press(&mut a, Char('H'));
+        assert_eq!(a.current(), "main");
+        ctrl(&mut a, 'j');
+        ctrl(&mut a, 'k');
+        assert_eq!(a.focus, Focus::Read);
+    }
+    let mut a = app(stoppable());
+    keys(&mut a, " f");
+    ctrl(&mut a, 'j');
+    keys(&mut a, " e");
+    ctrl(&mut a, 'j');
+    ctrl(&mut a, 'l');
+    assert_eq!(a.focus, Focus::Feed);
+    ctrl(&mut a, 'j');
+    ctrl(&mut a, 'k');
+    assert_eq!(a.focus, Focus::Feed);
 }
 
 #[test]
@@ -5366,10 +5579,16 @@ fn loopback(name: &str) -> Option<Vec<(String, Value)>> {
             }
             let response = if planned == "reject" {
                 r#"{"error":"Delegation cannot change now"}"#
+            } else if route == "subjects/sequenced/configure" {
+                r#"{"subjectId":"sequenced","throughSeq":12}"#
             } else if route.contains("broken") {
                 r#"{"error":"cannot cancel"}"#
-            } else if route == "projects/create" {
+            } else if route == "projects/create" && body["text"] == "Legacy" {
                 r#"{"subjectId":"made","runId":"made-run"}"#
+            } else if route == "projects/create" {
+                r#"{"subjectId":"made","runId":"made-run","throughSeq":12}"#
+            } else if route == "snapshot" {
+                r#"{"throughSeq":12,"subjects":[{"id":"made","title":"New"}]}"#
             } else {
                 r#"{"ok":true}"#
             };
@@ -5435,6 +5654,18 @@ fn select_subject(a: &mut App, id: &str) {
 #[test]
 fn tree_x_stops_only_after_a_second_press_on_the_same_attempt() {
     if let Some(requests) = loopback("tree_x_stops_only_after_a_second_press_on_the_same_attempt") {
+        let guards: Vec<_> = requests
+            .iter()
+            .filter(|(route, _)| route.ends_with("/cancel"))
+            .map(|(_, b)| (b["expectedAttempt"].clone(), b["expectedStatus"].clone()))
+            .collect();
+        assert_eq!(
+            guards,
+            [
+                (json!("a1"), json!("running")),
+                (json!("a2"), json!("running"))
+            ]
+        );
         assert_eq!(
             cancels(requests),
             [
@@ -5531,6 +5762,35 @@ fn tree_x_stops_only_after_a_second_press_on_the_same_attempt() {
     assert!(a.info.contains("Offline"));
     assert!(a.pending_stop.is_none());
     mark("end");
+}
+
+#[test]
+fn stop_confirmation_cannot_cross_a_disconnect_blur_or_status_change() {
+    let mut a = app(stoppable());
+    tree_focus(&mut a);
+    select_subject(&mut a, "a");
+    for reason in ["disconnect", "blur", "status"] {
+        press(&mut a, Char('x'));
+        assert!(a.pending_stop.is_some());
+        match reason {
+            "disconnect" => {
+                a.disconnected();
+                a.online = true;
+                a.update_snapshot(stoppable());
+            }
+            "blur" => {
+                a.set_blurred(true);
+                a.set_blurred(false);
+            }
+            _ => {
+                let mut next = stoppable();
+                next["runs"][0]["status"] = json!("waiting");
+                a.update_snapshot(next);
+            }
+        }
+        assert!(a.pending_stop.is_none(), "{reason}");
+        assert!(!a.info.contains("again to stop"));
+    }
 }
 
 #[test]
@@ -5648,6 +5908,8 @@ fn ctrl_x_with_an_empty_draft_stops_and_otherwise_keeps_interrupt() {
 
     // Without native interrupt support a nonempty draft never stops the run.
     mark("unsupported");
+    press(&mut a, Char('i'));
+    assert!(a.inserting() && a.current() == "a");
     a.data["runs"][0]["canInterrupt"] = Value::Null;
     a.paste("again");
     ctrl(&mut a, 'x');
@@ -5659,6 +5921,7 @@ fn ctrl_x_with_an_empty_draft_stops_and_otherwise_keeps_interrupt() {
     press(&mut a, Char('i'));
 
     mark("blank");
+    assert!(a.inserting() && a.current() == "a");
     a.paste("  ");
     ctrl(&mut a, 'x');
     press(&mut a, Esc);
@@ -5668,6 +5931,31 @@ fn ctrl_x_with_an_empty_draft_stops_and_otherwise_keeps_interrupt() {
     press(&mut a, Char('d'));
     press(&mut a, Char('d'));
     assert_eq!(a.editor().lines(), [""]);
+
+    // One or more line breaks are text, even though there is nothing to send.
+    press(&mut a, Char('i'));
+    for n in 1..=2 {
+        assert!(a.inserting() && a.current() == "a");
+        a.key(KeyEvent::new(Enter, KeyModifiers::ALT));
+        let recipient = a.draft().recipient.clone();
+        assert!(recipient.is_some());
+        assert!(!screen(&a, 120).contains("Ctrl+Xstop"));
+        ctrl(&mut a, 'x');
+        ctrl(&mut a, 'e');
+        assert_eq!(a.editor().cursor(), (n, 0));
+        assert_eq!(a.editor().lines(), vec![""; n + 1]);
+        assert_eq!(a.draft().recipient, recipient);
+    }
+    press(&mut a, Esc);
+    ctrl(&mut a, 'x');
+    assert!(!bottom(&a, 160).contains("Ctrl+X stop"));
+    assert!(a.info.is_empty());
+    for _ in 0..2 {
+        press(&mut a, Char('d'));
+        press(&mut a, Char('d'));
+    }
+    assert_eq!(a.editor().lines(), [""]);
+    assert!(bottom(&a, 160).contains("Ctrl+X stop"));
 
     mark("selection");
     a.data["entries"] = json!([{"subject":"a","role":"You","text":"hello"}]);
@@ -6052,7 +6340,12 @@ fn settings_toggle_sends_one_configure_per_press_and_never_flips_early() {
     assert_eq!(s.saving, Some("off"));
     assert!(s.error.is_none());
     assert!(!a.delegation_off("idle"), "the snapshot still says on");
-    assert!(rows(&a, 120).contains("Delegation   Saving…"));
+    let saving = rows(&a, 120);
+    assert!(saving.contains("Delegation   Saving…"));
+    assert!(!saving.contains("Space toggle"));
+    press(&mut a, Enter);
+    press(&mut a, Char(' '));
+    assert_eq!(a.settings.as_ref(), Some(&s));
     set_delegation(&mut a, "idle", Some("off"));
     assert!(a.settings.as_ref().unwrap().saving.is_none());
     let shown = rows(&a, 120);
@@ -6106,7 +6399,12 @@ fn settings_toggle_sends_one_configure_per_press_and_never_flips_early() {
     // switch off makes the next press ask for the other value.
     mark("drop");
     press(&mut a, Char(' '));
+    set_delegation(&mut a, "idle", None);
+    assert!(rows(&a, 120).contains("Not confirmed"));
     set_delegation(&mut a, "idle", Some("off"));
+    let confirmed = rows(&a, 120);
+    assert!(confirmed.contains("Delegation   Off") && !confirmed.contains("Not confirmed"));
+    assert!(a.settings.as_ref().unwrap().error.is_none());
     press(&mut a, Char(' '));
     assert_eq!(a.settings.as_ref().unwrap().saving, Some("inherit"));
 
@@ -6170,6 +6468,55 @@ fn settings_toggle_sends_one_configure_per_press_and_never_flips_early() {
     press(&mut a, Esc);
     assert_eq!(a.info, IN_FLIGHT);
     mark("end");
+}
+
+#[test]
+fn settings_wait_for_the_receipt_cursor_and_reconcile_later_writes() {
+    if let Some(requests) =
+        loopback("settings_wait_for_the_receipt_cursor_and_reconcile_later_writes")
+    {
+        assert_eq!(requests.len(), 3);
+        assert!(
+            requests
+                .iter()
+                .all(|(route, body)| route == "subjects/sequenced/configure"
+                    && body["delegation"] == "off")
+        );
+        return;
+    }
+    for (initial, latest, off) in [(10, 12, true), (10, 13, false), (14, 14, false)] {
+        let mut data = configurable();
+        data["subjects"] = json!([{"id":"sequenced","title":"Switch"}]);
+        data["throughSeq"] = json!(initial);
+        let mut a = app(data);
+        tree_focus(&mut a);
+        select_subject(&mut a, "sequenced");
+        press(&mut a, Char('c'));
+        press(&mut a, Enter);
+        if initial < 12 {
+            // A snapshot already in flight can even show the desired value.
+            let mut early = a.data.clone();
+            early["throughSeq"] = json!(11);
+            early["subjects"][0]["delegation"] = json!("off");
+            a.update_snapshot(early);
+            assert_eq!(a.settings.as_ref().unwrap().saving, Some("off"));
+            press(&mut a, Enter);
+            let mut next = a.data.clone();
+            next["throughSeq"] = json!(latest);
+            if !off {
+                next["subjects"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("delegation");
+            }
+            a.update_snapshot(next);
+        }
+        let s = a.settings.as_ref().unwrap();
+        assert!(s.saving.is_none() && a.settings_enabled(s));
+        assert_eq!(a.settings_off(s), off);
+        assert_eq!(s.error.is_some(), !off);
+        assert_eq!(rows(&a, 120).contains("Delegation changed again"), !off);
+    }
 }
 
 #[test]
@@ -6418,6 +6765,76 @@ fn new_here_creates_in_the_selected_directory_without_console_routing() {
 }
 
 #[test]
+fn new_here_ignores_older_snapshots_but_honors_removal_and_reconnect() {
+    if let Some(requests) =
+        loopback("new_here_ignores_older_snapshots_but_honors_removal_and_reconnect")
+    {
+        let routes: Vec<_> = requests.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(
+            routes,
+            [
+                "projects/create",
+                "projects/create",
+                "projects/create",
+                "snapshot"
+            ]
+        );
+        return;
+    }
+    let mut before = configurable();
+    before["throughSeq"] = json!(10);
+    let mut a = app(before.clone());
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("Create");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "made");
+    press(&mut a, Char('i'));
+    a.paste("keep this follow-up");
+    before["throughSeq"] = json!(11);
+    a.update_snapshot(before.clone());
+    assert_eq!(a.current(), "made");
+    assert!(a.inserting());
+    assert_eq!(a.editor().lines(), ["keep this follow-up"]);
+    let mut created = before.clone();
+    created["throughSeq"] = json!(12);
+    created["subjects"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"made","title":"New"}));
+    a.update_snapshot(created);
+    a.update_snapshot(before.clone());
+    assert_eq!(a.title(a.current()), "New");
+    assert_eq!(a.editor().lines(), ["keep this follow-up"]);
+    let mut removed = before.clone();
+    removed["throughSeq"] = json!(13);
+    a.update_snapshot(removed);
+    assert_eq!(a.current(), "main");
+    assert!(a.info.contains("Conversation removed"));
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("Replay");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "main", "an old receipt cannot undo removal");
+
+    a.disconnected();
+    a.online = true;
+    a.update_snapshot(before.clone());
+    assert_eq!(a.data["throughSeq"], 11);
+    // A legacy receipt uses a single read, with the same ordering guarantee.
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("Legacy");
+    press(&mut a, Enter);
+    a.update_snapshot(before);
+    assert_eq!(a.current(), "made");
+    assert_eq!(a.title(a.current()), "New");
+}
+
+#[test]
 fn new_here_is_hidden_without_the_offer_and_titles_fit_in_cells() {
     let mut data = configurable();
     data.as_object_mut().unwrap().remove("profiles");
@@ -6486,6 +6903,24 @@ fn a_restored_new_conversation_draft_still_creates_in_its_directory() {
     tree_focus(&mut a);
     select_subject(&mut a, "idle");
     press(&mut a, Char('n'));
+    a.key(KeyEvent::new(Enter, KeyModifiers::ALT));
+    press(&mut a, Esc);
+    let mut blank = App {
+        data: configurable(),
+        online: true,
+        ..Default::default()
+    };
+    blank.enable_drafts(&state);
+    blank.open("main".into());
+    assert_eq!(blank.editor().lines(), ["", ""]);
+    assert_eq!(creating(&blank), Some(json!({"cwd":"/work/plain"})));
+    tree_focus(&mut blank);
+    select_subject(&mut blank, "quiet");
+    press(&mut blank, Char('n'));
+    assert!(blank.info.starts_with("Console draft is not empty"));
+    assert_eq!(creating(&blank), Some(json!({"cwd":"/work/plain"})));
+    press(&mut a, Char('i'));
+    press(&mut a, Backspace);
     a.paste("Survive a restart");
     let doc: Value =
         serde_json::from_slice(&std::fs::read(state.join("drafts/draft-main.json")).unwrap())

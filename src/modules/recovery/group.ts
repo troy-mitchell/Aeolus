@@ -4,6 +4,7 @@ import { reviewContext } from "../../contracts/activity.ts";
 import { finish } from "../sessions/index.ts";
 import { record } from "../sessions/work.ts";
 import { recoveryPlan } from "./strategy.ts";
+import { takeoverReady, withdrawnJob } from "../delegation/setting.ts";
 
 export const settled = (r: Run) =>
   r.status === "completed" || r.status === "failed" || r.status === "cancelled";
@@ -30,6 +31,7 @@ export function groupReport(child: Run) {
       cause: stop.cause,
       recovery: stop.recovery,
       established: stop.established,
+      withdrawn: stop.withdrawn,
       error: stop.error,
       operations: stop.operations,
       unknownEffects: stop.unknownEffects,
@@ -71,6 +73,20 @@ export function receive(db: Store, parent: Run, child: Run) {
   else db.put("runs", parent);
 }
 
+function nextReview(db: Store, parent: Run) {
+  const group = parent.group!;
+  const regular = group.pending.findIndex((id) => !withdrawnJob(db.run(id)));
+  if (regular >= 0) return regular;
+  if (group.pending.length < group.jobs.length) return -1;
+  // Only withdrawals remain. An edge retires with its review. Check the
+  // actual decision again before offering a manual completion, since an
+  // older writer may have left a rejected prerequisite in the history.
+  const outstanding = new Set(group.jobs);
+  return group.pending.findIndex((id) =>
+    db.run(id).member!.after.every((before) => !outstanding.has(before)),
+  );
+}
+
 // A completed job is owned by exactly one review. Retain the serial cursor
 // for older readers, held inputs and the attempt-specific work packet.
 export function advanceGroup(db: Store, parent: Run) {
@@ -87,21 +103,24 @@ export function advanceGroup(db: Store, parent: Run) {
       return finish(db, parent, "cancelled", "Delegation cancelled");
     }
     parent.status = "delegated";
-  } else if (!group.reviewing && group.pending.length) {
-    const child = db.run(group.pending.shift()!);
-    group.reviewing = child.id;
-    parent.child = child.id;
-    child.member!.review = "reviewing";
-    parent.status = "queued";
-    parent.reviewPlan = recoveryPlan(db, child);
-    parent.review = groupReport(child);
-    db.put("runs", child);
-    db.event("delegation.review_queued", parent.id);
   } else if (!group.reviewing) {
-    parent.status = "delegated";
-    parent.child =
-      group.jobs.find((job) => db.run(job).status === "running") ??
-      group.jobs[0];
+    const index = nextReview(db, parent);
+    if (index >= 0) {
+      const child = db.run(group.pending.splice(index, 1)[0]);
+      group.reviewing = child.id;
+      parent.child = child.id;
+      child.member!.review = "reviewing";
+      parent.status = "queued";
+      parent.reviewPlan = recoveryPlan(db, child);
+      parent.review = groupReport(child);
+      db.put("runs", child);
+      db.event("delegation.review_queued", parent.id);
+    } else {
+      parent.status = "delegated";
+      parent.child =
+        group.jobs.find((job) => db.run(job).status === "running") ??
+        group.jobs[0];
+    }
   }
   db.put("runs", parent);
 }
@@ -113,6 +132,7 @@ export function closeReview(
   evidence: string,
   replacement?: string,
   accepted?: string,
+  completedByArchitect?: true,
 ) {
   const group = parent.group!;
   const child = db.run(group.reviewing!);
@@ -128,6 +148,7 @@ export function closeReview(
   if (child.checkout && state === "revised")
     child.checkout.state = "transferred";
   child.member.review = state;
+  if (completedByArchitect) child.member.completedByArchitect = true;
   child.member.evidence = excerpt(evidence, 2000);
   db.put("runs", child);
   db.event("delegation." + state, child.id);
@@ -138,7 +159,12 @@ export function closeReview(
     source: "decision:" + child.id,
     outcome: "completed",
     owner: parent.generation,
-    text: state + " " + child.member.name + " — " + child.member.evidence,
+    text:
+      (completedByArchitect ? "completed by architect" : state) +
+      " " +
+      child.member.name +
+      " — " +
+      child.member.evidence,
   });
   group.jobs = group.jobs.filter((j) => j !== child.id);
   group.reviewing = undefined;
@@ -154,7 +180,7 @@ export function closeReview(
         db.put("runs", next);
       }
     }
-  } else if (state === "rejected") {
+  } else if (state === "rejected" && !completedByArchitect) {
     // Reject only the transitive dependents. No worker can have started
     // before every prerequisite was accepted.
     const removed = new Set([child.id]);
@@ -162,15 +188,24 @@ export function closeReview(
       group.jobs = group.jobs.filter((id) => {
         const next = db.run(id);
         if (
-          next.status !== "queued" ||
+          (next.status !== "queued" && !withdrawnJob(next)) ||
           next.attempt ||
           !next.member?.after.includes(job)
         )
           return true;
         next.member.blocked = undefined;
         next.member.review = "rejected";
-        next.cancel = true;
-        finish(db, next, "cancelled", "Prerequisite was not accepted");
+        if (withdrawnJob(next)) {
+          // The switch already settled this worker. Retire its pending
+          // review once, preserving the original no-launch evidence.
+          group.pending = group.pending.filter((pending) => pending !== id);
+          next.member.evidence = "Prerequisite was not accepted";
+          db.put("runs", next);
+          db.event("delegation.rejected", id);
+        } else {
+          next.cancel = true;
+          finish(db, next, "cancelled", "Prerequisite was not accepted");
+        }
         removed.add(id);
         return false;
       });

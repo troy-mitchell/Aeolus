@@ -1,5 +1,5 @@
 //! Transcript navigation. Positions count graphemes, never terminal cells.
-use crate::theme::{ACCENT, CURSOR, SELECT};
+use crate::theme::{ACCENT, CURSOR, OK};
 use crate::transcript::{Message, Starts};
 use ratatui::crossterm::event::KeyCode::{self, *};
 use ratatui::prelude::*;
@@ -601,6 +601,12 @@ impl Reader {
                 break;
             }
             let active = Some(row.message) == current;
+            let heading = active
+                && row.offset == 0
+                && matches!(
+                    row.message,
+                    Message::Prompt(_) | Message::Entry(_) | Message::Input(_) | Message::Preview
+                );
             let skip = top.saturating_sub(self.starts[i]);
             // Start at the indexed grapheme, including for a single very long
             // logical line. Spans contain one extra reader margin byte.
@@ -623,9 +629,8 @@ impl Reader {
                 // entire viewport again on every cursor motion.
                 let rect = Rect::new(area.x, area.y + (y - top) as u16, area.width, 1);
                 let buf = f.buffer_mut();
-                if active {
-                    buf.set_style(rect, Style::default().bg(SELECT));
-                }
+                // The existing margin stays visible when the heading has
+                // scrolled out. Leave body spans and unused cells untouched.
                 buf[(rect.x, rect.y)]
                     .set_symbol(if active { "▎" } else { " " })
                     .set_fg(ACCENT);
@@ -636,6 +641,14 @@ impl Reader {
                         let Some(span) = spans.next() else { break };
                         span_end += span.content.len();
                         base = line.style.patch(span.style);
+                        if heading {
+                            base = base.bold();
+                            // Accent ordinary replies. Keep the original
+                            // warning, error and delivery state colors.
+                            if base.fg == Some(OK) {
+                                base = base.fg(ACCENT);
+                            }
+                        }
                     }
                     let symbol = row.at(col);
                     let width = symbol.width() as u16;
@@ -650,8 +663,6 @@ impl Reader {
                         style = style.bg(CURSOR).fg(Color::Rgb(0x1a, 0x1b, 0x26));
                     } else if selection.is_some_and(|(a, b)| a <= (i, col) && (i, col) <= b) {
                         style = style.bg(ACCENT).fg(Color::Black);
-                    } else if active {
-                        style = style.bg(SELECT);
                     }
                     buf[(x, rect.y)].set_symbol(symbol).set_style(style);
                     for hidden in x + 1..x + width {

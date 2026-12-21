@@ -1,5 +1,6 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import type { Outcome } from "../../contracts/architect.ts";
+import type { Interruption } from "../../contracts/supervision.ts";
 import type { Run, Store, Subject } from "../../core/db.ts";
 
 // The per-conversation delegation switch. The subject record holds only
@@ -11,14 +12,14 @@ import type { Run, Store, Subject } from "../../core/db.ts";
 export const offNotice =
   "Delegation is off for this conversation by the user's setting. This replaces any earlier delegation rules in this conversation, including required delegation. Do all work yourself: investigation, implementation and the relevant checks. No assignment tool is available. If the user asks you to delegate, say that delegation is off in this conversation's settings.";
 export const offReviewNotice =
-  "Delegation is off for this conversation by the user's setting. Record only the decision for the returned job. No new assignment or revision is available. Complete any remaining work yourself, including the relevant checks.";
+  "Delegation is off for this conversation by the user's setting. Review only the returned job. No new assignment or revision is available. Leave other jobs to their own reviews.";
 export const offReviewDirection =
-  "The user turned delegation off for this conversation. Review this result yourself. No new assignment or revision is available. Finish any remaining work yourself and run the relevant checks.\n";
+  "The user turned delegation off for this conversation. Review this result yourself. No new assignment or revision is available. Check only this job while a batch remains open.\n";
 // Replies of the assignment tool after the switch turned off mid-turn.
 export const offDeclined =
   "Delegation was turned off for this conversation by the user. Do this work yourself now, including the relevant checks. Do not ask the user to turn delegation on.";
 export const offReviewDeclined =
-  "Delegation was turned off for this conversation by the user. Record only the decision for this job with jobs: [], then complete any remaining work yourself.";
+  "Delegation was turned off for this conversation by the user. Record only the decision for this job with jobs: []. Leave other jobs to their own reviews.";
 // The correction for a batch review proposal that still carries jobs.
 export const offReviewCorrection =
   "Delegation is off for this conversation. Record only the decision for this job with jobs: [].";
@@ -35,7 +36,7 @@ export const withdrawnReview =
 export const withdrawnDirection =
   "Do this job's task yourself now, including the relevant checks.\n";
 export const withdrawnBatchDirection =
-  "This job was withdrawn before it started. Do its task yourself now, then record reject for this job with jobs: [], since it produced nothing to integrate.\n";
+  "This job was withdrawn before it started. Inspect prior evidence to avoid repeating work. Complete only this task yourself and run the relevant checks. Reject the empty worker result with jobs: [] and evidence. Set review.completedByArchitect to true only if you completed and verified the task. Otherwise omit it and report the blocker. Dependent tasks will be skipped.\n";
 
 export function delegationOff(s: Pick<Subject, "delegation">) {
   return s.delegation === "off";
@@ -135,13 +136,57 @@ export function switchSummary(running: number, withdrawn: number) {
     ". The architect takes over afterwards."
   );
 }
-// Whether a review report describes a job withdrawn by the switch.
+// Older switch receipts predate the typed flag. Only the daemon can
+// establish that a job never launched.
+function withdrawn(stop?: Interruption) {
+  return (
+    stop?.established === "not_started" &&
+    (stop.withdrawn === true ||
+      (stop.withdrawn === undefined && stop.error === withdrawnResult))
+  );
+}
+export function withdrawnJob(job: Run) {
+  return (
+    job.status === "failed" &&
+    !job.attempt &&
+    !job.cancel &&
+    withdrawn(job.interruption)
+  );
+}
+// A withdrawn job is a request for the architect to do work in the
+// original workspace. Drain real reviews before releasing that workspace.
+// The failed worker itself can never satisfy a dependency.
+export function takeoverReady(db: Store, parent: Run, job: Run) {
+  const group = parent.group;
+  if (
+    !group ||
+    !withdrawnJob(job) ||
+    !job.member ||
+    job.parent !== parent.id ||
+    job.subject !== parent.subject ||
+    !group.jobs.includes(job.id)
+  )
+    return false;
+  return (
+    group.jobs.every((id) => id === job.id || withdrawnJob(db.run(id))) &&
+    job.member.after.every((id) => {
+      const prior = db.run(id);
+      return (
+        prior.parent === parent.id &&
+        prior.subject === parent.subject &&
+        ((prior.member?.review === "accepted" &&
+          prior.status === "completed") ||
+          (prior.member?.review === "rejected" &&
+            prior.member.completedByArchitect === true &&
+            withdrawnJob(prior)))
+      );
+    })
+  );
+}
+
 export function withdrawnReport(review?: string) {
   try {
-    const stop = JSON.parse(review ?? "")?.interruption;
-    return (
-      stop?.established === "not_started" && stop.error === withdrawnResult
-    );
+    return withdrawn(JSON.parse(review ?? "")?.interruption);
   } catch {
     return false;
   }

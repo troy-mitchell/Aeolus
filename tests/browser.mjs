@@ -310,7 +310,17 @@ try {
       .waitFor();
     await check("waiting");
 
-    await f.api("runs/" + solo.runId + "/cancel", {});
+    const cancelling = page.waitForRequest(
+      (req) =>
+        req.method() === "POST" &&
+        req.url().endsWith("/runs/" + solo.runId + "/cancel"),
+    );
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "Cancel run" }).first().click();
+    const stop = (await cancelling).postDataJSON();
+    const displayed = held.runs.find((r) => r.id === solo.runId);
+    assert.equal(stop.expectedStatus, displayed.status);
+    assert.equal(stop.expectedAttempt, displayed.attempt);
     await f.until(
       (s) => s.runs.find((r) => r.id === solo.runId)?.status === "cancelled",
     );

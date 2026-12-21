@@ -193,6 +193,11 @@ store keeps it, and an older daemon relaunches that continuation with its
 generic "Continue the interrupted request" direction instead of the
 switch direction. Jobs withdrawn by the switch are ordinary failed jobs
 with a `not_started` interruption, which older versions already read.
+New records mark this interruption with `withdrawn`. Earlier switch records
+remain readable. Batches keep their existing schema 11 or 12 requirement.
+Older development builds can ignore the optional `completedByArchitect`
+evidence and process pending reviews in arrival order. Finish or cancel
+active batches before changing to one of those builds.
 
 The development version keeps schema 7 for individual reminder visibility.
 Older clients can show an ignored decision as pending. The original

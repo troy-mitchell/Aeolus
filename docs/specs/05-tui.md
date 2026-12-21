@@ -30,7 +30,14 @@ waits for a valid action or Esc. Unrelated keys leave it open.
 | `Space b d` | Close the current pinned tab |
 | Ctrl+H / Ctrl+L | Focus an adjacent visible pane or hand navigation to tmux at the edge |
 
-Opening either sidebar focuses it immediately. Closing a focused sidebar returns to the reader. Horizontal movement never opens hidden panels.
+Opening either sidebar focuses it immediately. Closing a focused sidebar
+returns to the reader. Horizontal movement never opens hidden panels.
+Ctrl+J from Subjects or Activity remembers that sidebar while the user
+edits the draft. Ctrl+K returns to the same subject or run by identity,
+including after reordering. Preserve the changed-subject guard when a
+row disappears or its notices change. A closed sidebar, a different tab
+or an intervening reader focus ends this return path. The compact
+Subjects panel can regain focus on Ctrl+K while it remains open.
 
 Narrow terminals have less space for adjacent panels. Ctrl+H and Ctrl+L
 never open a hidden sidebar. Closing a tab leaves the subject and its
@@ -169,8 +176,12 @@ the reader locates it. A mirrored result retains its original address.
 
 ## Reading and copying
 
-Ctrl+K focuses the transcript. The highlighted line and cursor mark the
-current position. Moving down at the last line keeps focus in the reader.
+Ctrl+K from the draft returns to the transcript unless the user came
+from a sidebar. Mark the current message with a blue bar
+in its existing margin and emphasize its heading. Preserve status colors,
+body styles and empty space. Only the cursor and an explicit selection
+add backgrounds to the text. Moving down at the last line keeps focus
+in the reader.
 The reader operates on rendered text, including wrapped Markdown lines.
 Keep a scrolled viewport anchored when the draft gains focus, while
 typing and on incoming replies. An unseen transcript or one already at
@@ -220,7 +231,8 @@ releases. Keep End and NORMAL `$` for end-of-line movement.
 
 ### Stopping a run
 
-Every stop sends one `runs/{id}/cancel` with a fresh `requestId`. The
+Every stop sends one `runs/{id}/cancel` with a fresh `requestId`, the
+observed `expectedStatus` and `expectedAttempt` (null before launch). The
 target is the subject's unsettled batch parent, otherwise its active run
 by the usual priority, so a delegated run stops through its parent.
 Send nothing while offline, without a target or for an `uncertain` run,
@@ -228,15 +240,15 @@ which needs `Space r` first. Closing a tab or the client never stops work.
 
 - `X` in a conversation in NORMAL stops with one press.
 - Ctrl+X in a preview or pinned conversation, in the reader or the draft,
-  stops with one press when every draft line is empty and nothing is
-  selected. A nonempty draft, including whitespace only, keeps the send
-  rules above and never falls back to stopping.
+  stops with one press when the draft contains no characters and nothing
+  is selected. Line breaks count as text and retain the draft recipient
+  across restarts. A whitespace-only draft neither sends nor stops.
 - `x` without modifiers on the selected subject in the Subjects panel, or
   on a selected row of the inbox Running group, arms a stop bound to the
-  subject, run ID and attempt. A second `x` stops only while all three
-  still match and otherwise arms the new target. Any other key, Esc, a
-  focus or overlay change, or a snapshot that changes the selection, run
-  or attempt disarms it. Esc only disarms. A refreshed Subjects selection
+  subject, run ID, status and attempt. A second `x` stops only while these
+  still match and otherwise arms the new target. Any other key, Esc, loss
+  of focus or connection, an overlay change or a snapshot that changes the
+  selection or target disarms it. Esc only disarms. A refreshed Subjects selection
   requires a new selection first.
 
 ### Conversation settings
@@ -260,11 +272,13 @@ over.
 Space or Enter sends one `subjects/{id}/configure` with `requestId` and
 `delegation` (`off` or `inherit`). Esc or `q` closes it. Every other key
 is ignored and leaves the overlay open. Send nothing while offline. The
-value changes only from the snapshot: an accepted request shows
-`Saving…` until the snapshot reports it. A daemon rejection shows its
-text and keeps the value. A lost response keeps the request; the next
-press that asks for the same value resends the same `requestId` and
-body, and a press for the other value starts a new request. The overlay
+overlay shows `Saving…` and ignores further toggles until a snapshot
+reaches the receipt's `throughSeq`. Display that snapshot's value even
+if another client has changed it again. With older receipts, wait for
+the requested value. A daemon rejection shows its text and keeps the
+value. After a lost response, reuse the same `requestId` and body on
+retry. Clear the retry prompt as soon as the snapshot shows the requested
+value. The next press then starts a new change. The overlay
 closes without a request when the subject leaves the snapshot. Closing
 after turning delegation off with work in flight repeats the effect line
 in the status row. The Subjects panel tags a subject that has delegation
@@ -281,7 +295,9 @@ and the status row asks to send or clear it first. The editor title reads
 **New conversation in** and the directory, shortened from the left to
 fit. Enter sends `projects/create` with exactly `requestId`, `cwd` and
 `text`, also when the console model is disabled, then opens the returned
-`subjectId`. A rejection or lost response keeps the draft, the recipient
+`subjectId`. Ignore snapshots older than the creation receipt or the latest
+snapshot on this connection. A current snapshot can still retire the view.
+A rejection or lost response keeps the draft, the recipient
 and the retry identity. Ctrl+X and Ctrl+E do nothing for this recipient
 and it never becomes `mainstage/send`. Emptying the text by editing keeps
 it. Esc on the empty draft in INSERT clears it. A restored draft keeps the

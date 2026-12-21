@@ -222,6 +222,11 @@ Return to NORMAL mode before using shortcuts. Pin or dismiss the preview
 before opening a sidebar. Ctrl+H and Ctrl+L move between visible panes.
 At an outer edge, Aeolus can pass navigation to the adjacent tmux pane.
 
+From **Subjects** or **Activity**, press Ctrl+J to visit the draft and
+Ctrl+K to return to the same panel and selection. This also works after
+typing. If you close that sidebar or switch tabs, Ctrl+K goes to the
+current reader.
+
 ## Work through the inbox
 
 The header counts individual decisions under `Needs you`, ordinary messages
@@ -322,7 +327,11 @@ see **Verify answer delivery**, check the original session before you retry.
 
 ## Read and reply
 
-Press Ctrl+K to focus the transcript. Move with `h j k l` or the arrow keys.
+From the regular draft, press Ctrl+K to focus the transcript. Move with
+`h j k l` or the arrow keys.
+A blue bar follows the current message, even when its heading scrolls
+out of view. Its heading is bold. The cursor marks one character and
+visual selection highlights the text you choose.
 Use uppercase `J` and `K` in NORMAL mode to jump to the next or previous
 visible message or card in the console, a preview or a pinned tab. The
 reader places its heading at the top when there is enough text below it.
@@ -407,7 +416,7 @@ waits for confirmed cancellation. Older workers may lack that capability. Check 
 for sending. With a completely empty draft, Ctrl+X instead
 [stops the run](#stop-a-run). An unavailable key does nothing, including
 in the console, over a selection, with a whitespace-only draft or in an
-overlay. Use End or NORMAL `$` to move to the
+overlay. Even a single line break counts as text and prevents a stop. Use End or NORMAL `$` to move to the
 end of the line.
 
 You can close the terminal while a message waits. The daemon starts held
@@ -448,9 +457,9 @@ the stop key whenever the selected conversation has something to stop.
 | Open conversation, empty draft | Ctrl+X stops at once, in NORMAL or INSERT |
 
 After the first `x` the bottom row shows **x again to stop · Esc cancel**.
-Any other key, a refresh that changes the selection or a new attempt of
-that run cancels the confirmation. Press `x` again to confirm the run now
-selected. A draft containing text, even only spaces, keeps Ctrl+X for
+Another key, a change of selection, status or attempt, loss of focus or
+a disconnect cancels the confirmation. If another client advances the run
+before the stop reaches the daemon, review the updated run before trying again. A draft containing text, even only spaces, keeps Ctrl+X for
 [interrupting](#send-during-a-project-turn). A run that needs review is
 not stopped. Open it and press `Space r` first. Closing a tab or the
 terminal never stops a run.
@@ -474,10 +483,10 @@ and platform status.
 Select a subject in the Subjects panel and press `c` to open
 **Conversation settings**. Space or Enter switches **Delegation** and
 saves the change at once. Esc or `q` closes the dialog. Other keys do
-nothing. The value changes after the daemon accepts it. `Saving…`
-appears until then. If the daemon refuses, its message appears and
-the value stays. After a connection failure, press Space again to retry
-the same change.
+nothing. While `Saving…` appears, wait for the new value before toggling
+again. If the daemon refuses, its message appears and the value stays.
+After a connection failure, press Space to retry only while the retry
+prompt is visible. It clears when the requested value arrives.
 
 With delegation on, the architect may delegate according to
 `delegation.yaml`. With delegation off, the architect does all work

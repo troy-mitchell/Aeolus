@@ -17,6 +17,8 @@ export type Batch = {
     job: string;
     decision: "accept" | "revise" | "reject";
     evidence: string;
+    // Reject the empty worker result but confirm a separate manual outcome.
+    completedByArchitect?: true;
   };
 };
 
@@ -76,6 +78,7 @@ export type Member = {
   revision?: number;
   review?: "pending" | "reviewing" | "accepted" | "revised" | "rejected";
   evidence?: string;
+  completedByArchitect?: true;
   blocked?:
     | "dependencies"
     | "resources"

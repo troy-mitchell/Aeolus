@@ -66,12 +66,17 @@ def test_handoff():
             check(b"\x08", left, "Draft")
             run("select-pane", "-t", center)
             check(b" e", center, "Subjects")
+            check(b"\x0a", center, "NORMAL  Draft")
+            check(b"\x0b", center, "Subjects")
             check(b"\x08", left, "Subjects")
             run("select-pane", "-t", center)
             check(b"\x0c", center, "Reader")
             check(b"\x0c", right, "Reader")
             run("select-pane", "-t", center)
             check(b" f", center, "Activity")
+            check(b"\x0a", center, "NORMAL  Draft")
+            check(b"\x0a", center, "INSERT  Draft")
+            check(b"\x0b", center, "Activity")
             check(b"\x0c", right, "Activity")
             run("select-pane", "-t", center)
             check(b"\x08", center, "Reader")
@@ -759,6 +764,8 @@ def test_stop_hints():
         bottom("Draft", "Ctrl+X stop · i insert", keys=["C-j"])
         bottom("Stopping · Build", keys=["C-x"])
         assert [w[0] for w in writes] == ["/v1/runs/r1/cancel"], writes
+        assert writes[0][1]["expectedAttempt"] == "a1", writes
+        assert writes[0][1]["expectedStatus"] == "running", writes
 
 
 def test_settings_hints():

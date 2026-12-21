@@ -62,6 +62,21 @@ pub struct Draft {
     saved: Option<Vec<u8>>,
     retry: Option<(String, Value)>,
 }
+/// Separators between lines count as text even if every line is empty.
+fn empty_text(lines: &[String]) -> bool {
+    lines.is_empty() || matches!(lines, [line] if line.is_empty())
+}
+
+impl Draft {
+    fn is_empty(&self) -> bool {
+        empty_text(self.text.lines())
+    }
+
+    pub(crate) fn is_blank(&self) -> bool {
+        self.text.lines().iter().all(|line| line.trim().is_empty())
+    }
+}
+
 #[derive(Default)]
 pub struct App {
     pub(crate) frames: [std::cell::RefCell<Option<crate::view::TranscriptFrame>>; 2],
@@ -70,6 +85,8 @@ pub struct App {
     pub(crate) drafts: Option<std::path::PathBuf>,
     pub clipboard: Option<String>,
     pub data: Value,
+    /// The newest snapshot or explicit creation receipt on this connection.
+    pub(crate) snapshot_floor: u64,
     pub online: bool,
     pub tabs: Vec<Draft>,
     pub tab: usize,
@@ -87,6 +104,9 @@ pub struct App {
     pub preview: Option<Draft>,
     pub parked: HashMap<String, Draft>,
     pub origin: Focus,
+    /// Sidebar that lent focus to the draft via Ctrl+J. Independent of
+    /// the pane behind a floating preview.
+    pub(crate) draft_return: Option<Focus>,
     pub feed: bool,
     pub feed_target: Option<String>,
     pub pending_delete: bool,
@@ -119,12 +139,20 @@ pub fn items(v: &Value) -> &[Value] {
 }
 impl App {
     pub fn update_snapshot(&mut self, next: Value) {
+        // A snapshot in flight before a successful create can lack the
+        // conversation we just opened. Never use it to retire that draft.
+        if let Some(seq) = next["throughSeq"].as_u64() {
+            if seq < self.snapshot_floor {
+                return;
+            }
+            self.snapshot_floor = seq;
+        }
         crate::i18n::select(next["language"].as_str());
         // Other clients can detach or delete a subject. Drop its in-memory
         // editors without saving a stale draft or targeting the next tab.
         let present =
             |id: &str| id == "main" || items(&next["subjects"]).iter().any(|s| s["id"] == id);
-        let selected = (self.focus == Focus::Tree)
+        let selected = (self.focus == Focus::Tree || self.draft_return == Some(Focus::Tree))
             .then(|| self.tree().get(self.selected).cloned())
             .flatten();
         let old_items: Vec<_> = selected
@@ -348,13 +376,39 @@ impl App {
     }
     fn focus(&mut self, focus: Focus) {
         self.draft_mut().reader.get_mut().cancel();
+        // A selection may change under the draft. Preserve that guard on
+        // the way down, across editing mode changes and on the way back.
+        if self.draft_return != Some(Focus::Tree) || !matches!(focus, Focus::Input | Focus::Tree) {
+            self.list.tree_changed = false;
+        }
+        if focus != Focus::Input {
+            self.draft_return = None;
+        }
         self.focus = focus;
-        self.list.tree_changed = false;
         self.insert_mode = false;
         self.pending_delete = false;
         self.pending_stop = None;
         self.info.clear();
     }
+    fn focus_draft(&mut self) {
+        if self.focus == Focus::Input {
+            self.insert();
+            return;
+        }
+        self.draft_return = matches!(self.focus, Focus::Tree | Focus::Feed).then_some(self.focus);
+        self.focus(Focus::Input);
+    }
+
+    fn focus_above(&mut self) {
+        let target = match self.draft_return {
+            Some(Focus::Tree) if self.tree_open => Focus::Tree,
+            Some(Focus::Feed) if self.feed => Focus::Feed,
+            _ => Focus::Read,
+        };
+        // Returning to Activity must not reselect the first run.
+        self.focus(target);
+    }
+
     fn focus_feed(&mut self) {
         self.feed_target = crate::feed::rows(&self.data, self.current())
             .first()
@@ -526,13 +580,7 @@ impl App {
         })
     }
     pub(crate) fn send_keys(&self) -> bool {
-        self.inserting()
-            && !self.editor().is_selecting()
-            && self
-                .editor()
-                .lines()
-                .iter()
-                .any(|line| !line.trim().is_empty())
+        self.inserting() && !self.editor().is_selecting() && !self.draft().is_blank()
     }
     pub fn request(&mut self) -> Result<(String, Value), String> {
         self.request_mode(None)
@@ -641,7 +689,7 @@ impl App {
         Ok((path, body))
     }
     fn send(&mut self, mode: Option<SendMode>) -> Result<(), String> {
-        if self.editor().lines().join("\n").trim().is_empty() {
+        if self.draft().is_blank() {
             return Ok(());
         }
         if !self.online {
@@ -680,8 +728,8 @@ impl App {
         .into();
         self.draft_mut().reader = Default::default();
         self.revision = self.revision.wrapping_add(1);
-        if created && let Some(id) = out["subjectId"].as_str() {
-            self.open(id.to_owned());
+        if created {
+            self.open_created(&out);
         }
         Ok(())
     }
@@ -690,7 +738,7 @@ impl App {
         let target = self.recipient();
         let draft = self.draft_mut();
         action(&mut draft.text);
-        if draft.text.lines().iter().all(String::is_empty) {
+        if draft.is_empty() {
             // Replacing all text must not silently turn a clarification into
             // consent, or a new conversation into a console request.
             if !draft.recipient.as_ref().is_some_and(|(path, body)| {
@@ -994,6 +1042,8 @@ impl App {
                         self.focus(Focus::Tree)
                     } else if self.focus == Focus::Tree {
                         self.focus(Focus::Read)
+                    } else if self.draft_return == Some(Focus::Tree) {
+                        self.draft_return = None;
                     }
                 }
                 (ShortcutMenu::Root, Char('f')) if self.preview.is_none() => {
@@ -1003,6 +1053,8 @@ impl App {
                         self.focus_feed()
                     } else if self.focus == Focus::Feed {
                         self.focus(Focus::Read)
+                    } else if self.draft_return == Some(Focus::Feed) {
+                        self.draft_return = None;
                     }
                 }
                 (ShortcutMenu::Root, Char('r')) if self.uncertain().is_some() => {
@@ -1030,9 +1082,8 @@ impl App {
         }
         if k.modifiers.contains(M::CONTROL) {
             match k.code {
-                Char('k') => self.focus(Focus::Read),
-                Char('j') if self.focus == Focus::Input => self.insert(),
-                Char('j') => self.focus(Focus::Input),
+                Char('k') => self.focus_above(),
+                Char('j') => self.focus_draft(),
                 Char('h') => self.horizontal(PaneDirection::Left),
                 Char('l') => self.horizontal(PaneDirection::Right),
                 _ => {}
@@ -1042,7 +1093,7 @@ impl App {
         if self.inserting() {
             match k.code {
                 Esc => {
-                    if self.editor().lines().iter().all(String::is_empty) {
+                    if self.draft().is_empty() {
                         self.draft_mut().recipient = None;
                     }
                     self.focus(Focus::Input);

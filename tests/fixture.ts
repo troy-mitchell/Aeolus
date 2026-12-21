@@ -119,6 +119,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
    }
    const withdrawn=input.includes("This job was withdrawn before it started")
    if(spec.batch?.review)requestTask={review:{job:spec.batch.review,decision:withdrawn?"reject":"accept",evidence:"Fixture reviewed"},jobs:[]}
+   if(withdrawn && spec.batch?.withdrawn && fs.existsSync(process.env.HOME+"/manual-review"))
+     requestTask.review.completedByArchitect=true
    // Stage new work in one review, once, then reply slowly.
    const extra=process.env.HOME+"/review-extra"
    if(spec.batch?.review&&!withdrawn&&fs.existsSync(extra)){

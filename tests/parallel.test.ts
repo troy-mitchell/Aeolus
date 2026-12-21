@@ -120,8 +120,8 @@ function setup(
   ) {
     return issue(jobs, { job: job.id, decision, evidence: "checked changes" });
   }
-  const cancel = (key: string) =>
-    testDispatcher(db, cfg).action("/v1/runs/" + key + "/cancel", {});
+  const cancel = (key: string, body: Record<string, unknown> = {}) =>
+    testDispatcher(db, cfg).action("/v1/runs/" + key + "/cancel", body);
   return { parent, issue, settle, decide, cancel, start, run };
 }
 
@@ -568,6 +568,125 @@ test("job-specific amendments and stops reject stale selections across launch", 
   f.cancel(f.run);
   f.settle(two, "cancelled");
 });
+function toggle(run: Run, delegation: "off" | "inherit") {
+  const d = testDispatcher(db, cfg);
+  d.collaboration = collaboration;
+  d.action("/v1/subjects/" + run.subject + "/configure", { delegation });
+}
+
+const completedDirectly = (job: Run): NonNullable<Batch["review"]> => ({
+  job: job.id,
+  decision: "reject",
+  completedByArchitect: true,
+  evidence: "Implemented locally and checked the result",
+});
+
+test("withdrawn joins drain both writers, survive restart and follow reviewed dependencies", () => {
+  const f = setup();
+  const [tail, join, left, right] = f.issue([
+    task("tail", ["join"]),
+    task("join", ["left", "right"]),
+    task("left"),
+    task("right"),
+  ]);
+  for (const r of [left, right])
+    db.put("runs", { ...r, status: "running", attempt: uuid() });
+  toggle(f.parent(), "off");
+  assert.equal(f.parent().status, "delegated");
+  assert.equal(f.parent().group?.reviewing, undefined);
+  assert.deepEqual(f.parent().group?.pending, [tail.id, join.id]);
+  f.settle(right);
+  assert.equal(f.parent().group?.reviewing, right.id);
+  f.decide(right);
+  assert.equal(f.parent().status, "delegated");
+  restart();
+  f.settle(left);
+  assert.equal(f.parent().group?.reviewing, left.id);
+  f.decide(left);
+  assert.equal(f.parent().group?.reviewing, join.id);
+  assert(!db.run(join.id).attempt);
+  f.issue([], completedDirectly(join));
+  assert.equal(f.parent().group?.reviewing, tail.id);
+  restart();
+  assert.equal(db.run(join.id).member?.completedByArchitect, true);
+  assert.equal(db.run(join.id).status, "failed");
+  assert.equal(db.run(join.id).member?.review, "rejected");
+  assert(!db.run(tail.id).attempt);
+  f.issue([], completedDirectly(tail));
+  assert(!f.parent().group);
+  assert.equal(JSON.parse(f.parent().review!).incomplete, 0);
+});
+
+test("older withdrawals remain ordered and a plain rejection cannot imply manual completion", () => {
+  const f = setup();
+  const [child, first, sibling] = f.issue([
+    task("child", ["first"]),
+    task("first"),
+    task("sibling"),
+  ]);
+  db.put("runs", { ...first, status: "running", attempt: uuid() });
+  toggle(f.parent(), "off");
+  for (const job of [child, sibling]) {
+    const older = db.run(job.id);
+    delete older.interruption!.withdrawn;
+    db.put("runs", older);
+  }
+  restart();
+  f.settle(first);
+  assert.equal(f.parent().group?.reviewing, first.id);
+  f.decide(first, "reject");
+  assert.equal(db.run(child.id).member?.review, "rejected");
+  assert.equal(f.parent().group?.reviewing, sibling.id);
+  f.decide(sibling, "reject");
+  assert.equal(JSON.parse(f.parent().review!).incomplete, 3);
+});
+
+test("a failed prerequisite prunes only its withdrawn descendants including their pending reviews", () => {
+  for (const failure of ["failed", "cancelled", "unconfirmed"] as const) {
+    const f = setup();
+    const [root, next, tail, independent] = f.issue([
+      task("root"),
+      task("next", ["root"]),
+      task("tail", ["next"]),
+      task("independent"),
+    ]);
+    if (failure !== "unconfirmed")
+      db.put("runs", { ...root, status: "running", attempt: uuid() });
+    toggle(f.parent(), "off");
+    if (failure !== "unconfirmed") f.settle(root, failure);
+    assert.equal(f.parent().group?.reviewing, root.id);
+    f.decide(root, "reject");
+    assert.equal(f.parent().group?.reviewing, independent.id);
+    assert.deepEqual(f.parent().group?.pending, []);
+    assert.equal(f.parent().group?.incomplete, 3);
+    for (const child of [next, tail]) {
+      const skipped = db.run(child.id);
+      assert.equal(skipped.member?.review, "rejected");
+      assert(!skipped.attempt && !skipped.member?.completedByArchitect);
+      assert.equal(skipped.interruption?.established, "not_started");
+    }
+    f.cancel(f.run);
+    assert.equal(f.parent().status, "cancelled");
+  }
+});
+
+test("a withdrawal claim cannot complete a launched job or revive a cancelled group", () => {
+  const f = setup();
+  const [first, next] = f.issue([task("first"), task("next", ["first"])]);
+  db.put("runs", { ...first, status: "running", attempt: uuid() });
+  toggle(f.parent(), "off");
+  toggle(f.parent(), "inherit");
+  f.settle(first);
+  f.issue([], completedDirectly(first));
+  assert.equal(f.parent().group?.reviewing, first.id);
+  assert(!db.run(first.id).member?.completedByArchitect);
+  assert(!db.run(next.id).attempt);
+  f.cancel(f.run);
+  collect(db, db.run(first.id));
+  assert.equal(f.parent().status, "cancelled");
+  assert(!f.parent().group);
+});
+
 test("joins wait for actual review, revisions replace only their edge and failures skip only descendants", () => {
   const f = setup();
   const [join, left, right, tail, sibling] = f.issue([
@@ -607,7 +726,15 @@ test("single cancellation, lost worker and whole-group cancellation keep uncerta
   f.decide(b, "reject");
   db.put("runs", { ...a, status: "uncertain", attempt: "lost" });
   db.put("runs", { ...c, status: "running", attempt: "known" });
-  f.cancel(f.run);
+  const before = f.parent();
+  assert.throws(() => f.cancel(f.run, { expectedAttempt: "earlier" }), /Run changed/);
+  assert.deepEqual(f.parent(), before);
+  assert(!db.run(c.id).cancel);
+  assert(!db.run(a.id).cancel);
+  f.cancel(f.run, {
+    expectedAttempt: before.attempt ?? null,
+    expectedStatus: before.status,
+  });
   assert.equal(f.parent().status, "delegated");
   assert(db.run(c.id).cancel);
   assert.equal(db.run(a.id).status, "uncertain");

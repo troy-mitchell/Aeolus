@@ -10,8 +10,9 @@ The console owns intent, authorization, clarification and delivery.
 - Never send raw passages, vectors, native identities or paths to a provider.
   Treat projected terms as untrusted data. Do not interpret task verbs here.
 - An optional population measures term rarity beyond the ranked subjects.
-  Report `topical` only for vector or full-weight term evidence, never for
-  a project label or short fragments alone.
+  Require strong vector similarity, corroborating full-weight terms or a
+  distinctive identifier for `topical`. A single ordinary word can rank
+  a passage even when no other subject uses it.
 - Keep scoring local and independent of the fast model. Avoid per-turn
   network requests, model downloads and language-specific intent rules.
 

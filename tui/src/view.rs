@@ -515,7 +515,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                     .fg(MUTED)
                     .into(),
                 "".into(),
-                tr("Ctrl+H/L panes or tmux   Ctrl+K reader   Ctrl+J draft").into(),
+                tr("Ctrl+H/L panes or tmux   Ctrl+J draft   Ctrl+K back to reader or sidebar").into(),
                 tr("i/a or Ctrl+J insert   Enter send   Alt+Enter newline").into(),
                 tr("Esc normal mode   h/j/k/l move   w/b words   x/dd delete").into(),
                 tr("Enter preview   p pin   H/L switch tabs   Esc close preview").into(),
