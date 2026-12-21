@@ -41,6 +41,12 @@ notifications, and the associated tool result. An asynchronous launch
 receipt leaves the child running. Nested tools can change its displayed
 step. A shell task, a foreign session and unrelated messages cannot.
 
+Codex identifies children with `subAgentActivity`, receivers of a
+`spawnAgent` collaboration call, or a spawned thread with an explicit
+parent. Associate steps and cumulative token usage only with that child
+thread and turn. Reuse the row on a follow-up. A completed spawn or wait
+does not establish that every receiver finished.
+
 ## A quiet step
 
 `architect.idleTimeout` in `config.json` sets the quiet interval for an

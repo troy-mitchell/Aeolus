@@ -231,6 +231,230 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   );
 });
 
+test("Codex tracks receiver threads without charging their totals to the parent", (t) => {
+  const { session, client, feed, events, updates } = harness("codex");
+  t.after(() => client.dispose?.());
+  const one = crypto.randomUUID(),
+    two = crypto.randomUUID(),
+    foreign = crypto.randomUUID();
+  const notify = (method: string, params: object) => feed({ method, params });
+  const parent = (type: string, data: object, turnId = "work", done = true) =>
+    notify(done ? "item/completed" : "item/started", {
+      threadId: session,
+      turnId,
+      item: { id: "tool", type, ...data },
+    });
+  const usage = (threadId: string, turnId: string, total: object) =>
+    notify("thread/tokenUsage/updated", {
+      threadId,
+      turnId,
+      tokenUsage: { total },
+    });
+  const spawn = {
+    senderThreadId: session,
+    tool: "spawnAgent",
+    receiverThreadIds: [one],
+    agentsStates: { [one]: { status: "running", message: "hidden reply" } },
+    status: "completed",
+    prompt: "private request",
+  };
+  feed({ id: "init", result: {} });
+  feed({ id: "thread", result: { thread: { id: session } } });
+  feed({ id: "turn", result: { turn: { id: "work" } } });
+  parent("userMessage", { clientId: "one" });
+  parent("collabAgentToolCall", { ...spawn, senderThreadId: foreign });
+  parent("collabAgentToolCall", spawn, "stale");
+  notify("thread/started", {
+    thread: {
+      id: foreign,
+      source: { subAgent: { thread_spawn: { parent_thread_id: foreign } } },
+    },
+  });
+  usage(one, "child-turn", { totalTokens: 888 });
+  assert.deepEqual(updates(), []);
+  parent(
+    "collabAgentToolCall",
+    { ...spawn, receiverThreadIds: [], status: "inProgress" },
+    "work",
+    false,
+  );
+  notify("thread/started", {
+    thread: {
+      id: one,
+      parentThreadId: session,
+      source: {
+        subAgent: {
+          thread_spawn: {
+            parent_thread_id: session,
+            depth: 1,
+            agent_role: "explorer",
+            agent_nickname: "hidden name",
+          },
+        },
+      },
+    },
+  });
+  parent("collabAgentToolCall", spawn);
+  assert.equal(updates().length, 1);
+  assert.equal(updates()[0].status, "running");
+  assert.equal(updates()[0].role, "explore");
+  parent("subAgentActivity", {
+    kind: "started",
+    agentThreadId: two,
+    agentPath: "private path",
+  });
+  parent("subAgentActivity", {
+    kind: "started",
+    agentThreadId: two,
+    agentPath: "private path",
+  });
+  assert.equal(updates().length, 2);
+  notify("turn/started", { threadId: one, turn: { id: "child-turn" } });
+  usage(one, "old-turn", { totalTokens: 888 });
+  usage(foreign, "child-turn", { totalTokens: 777 });
+  const child = (method: string, item: object) =>
+    notify(method, { threadId: one, turnId: "child-turn", item });
+  child("item/started", {
+    id: "c",
+    type: "commandExecution",
+    command: "hidden command",
+  });
+  usage(one, "child-turn", {
+    totalTokens: 121,
+    inputTokens: 120,
+    outputTokens: 1,
+    cachedInputTokens: 81,
+  });
+  assert.equal(updates().at(-1)?.tokens, 121);
+  assert.equal(updates().at(-1)?.step, "command");
+  child("item/completed", {
+    id: "c",
+    type: "commandExecution",
+    aggregatedOutput: "hidden output",
+  });
+  assert(!updates().at(-1)?.step);
+  usage(two, "t2", {
+    inputTokens: 41,
+    outputTokens: 9,
+    reasoningOutputTokens: 3,
+  });
+  assert.equal(updates().at(-1)?.tokens, 50);
+  child("item/completed", { type: "agentMessage", text: "hidden answer" });
+  assert.equal(
+    notify("turn/completed", {
+      threadId: one,
+      turn: { id: "old-turn", status: "completed" },
+    }),
+    undefined,
+  );
+  assert.equal(updates().at(-1)?.status, "running");
+  notify("turn/completed", {
+    threadId: one,
+    turn: { id: "child-turn", status: "completed" },
+  });
+  assert.equal(updates().at(-1)?.status, "completed");
+  assert.equal(updates().at(-1)?.tokens, 121);
+  const wait = {
+    ...spawn,
+    id: "wait",
+    tool: "wait",
+    receiverThreadIds: [one, two],
+    agentsStates: {
+      [one]: { status: "completed" },
+      [two]: { status: "errored" },
+      [foreign]: { status: "running" },
+    },
+  };
+  parent(
+    "collabAgentToolCall",
+    { ...wait, status: "inProgress" },
+    "work",
+    false,
+  );
+  parent("collabAgentToolCall", wait);
+  assert.equal(updates().at(-1)?.slot, 2);
+  assert.equal(updates().at(-1)?.status, "failed");
+  assert.equal(updates().at(-1)?.tokens, 50);
+  notify("turn/started", { threadId: two, turn: { id: "followup" } });
+  assert.equal(updates().at(-1)?.status, "running");
+  usage(two, "t2", { totalTokens: 5000 });
+  assert.equal(updates().at(-1)?.tokens, 50);
+  usage(two, "followup", { totalTokens: 61 });
+  parent("subAgentActivity", { kind: "interrupted", agentThreadId: two });
+  assert.equal(updates().at(-1)?.status, "stopped");
+  assert.equal(updates().at(-1)?.tokens, 61);
+  assert.deepEqual([...new Set(updates().map((row) => row.slot))], [1, 2]);
+  assert.doesNotMatch(JSON.stringify(events), /private|hidden/);
+  assert(!JSON.stringify(updates()).includes(one));
+  usage(session, "work", { inputTokens: 7, outputTokens: 4 });
+  parent("agentMessage", { text: "Only the parent" });
+  const final = notify("turn/completed", {
+    threadId: session,
+    turn: { id: "work", status: "completed" },
+  });
+  assert(final?.type === "reply" && final.outcome.result === "Only the parent");
+  assert.deepEqual(final.outcome.usage, { input_tokens: 7, output_tokens: 4 });
+});
+
+test("Codex subAgentActivity has one row across start and end envelopes", (t) => {
+  const { client, session, feed, updates } = harness("codex");
+  t.after(() => client.dispose?.());
+  feed({ id: "init", result: {} });
+  feed({ id: "thread", result: { thread: { id: session } } });
+  feed({ id: "turn", result: { turn: { id: "current" } } });
+  const child = crypto.randomUUID();
+  function activity(kind: string) {
+    for (const method of ["item/started", "item/completed"]) {
+      assert.equal(
+        feed({
+          method,
+          params: {
+            threadId: session,
+            turnId: "current",
+            item: {
+              id: "event",
+              type: "subAgentActivity",
+              kind,
+              agentPath: "/root/review",
+              agentThreadId: child,
+            },
+          },
+        }),
+        undefined,
+      );
+    }
+  }
+  activity("started");
+  feed({
+    method: "turn/started",
+    params: { threadId: child, turn: { id: "work" } },
+  });
+  feed({
+    method: "thread/tokenUsage/updated",
+    params: {
+      threadId: child,
+      turnId: "work",
+      tokenUsage: {
+        total: { totalTokens: 19 },
+        last: { totalTokens: 8 },
+      },
+    },
+  });
+  activity("completed");
+  feed({
+    method: "turn/completed",
+    params: { threadId: child, turn: { id: "work", status: "completed" } },
+  });
+  assert.deepEqual(
+    updates().map((row) => [row.slot, row.role, row.status, row.tokens]),
+    [
+      [1, "review", "running", undefined],
+      [1, "review", "running", 19],
+      [1, "review", "completed", 19],
+    ],
+  );
+});
+
 test("child activity only accepts bounded metadata in its own record", () => {
   const data = { slot: 1, role: "review", status: "running", step: "search" };
   const parse = (subagent: unknown, kind = "subagent.update") =>
