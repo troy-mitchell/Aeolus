@@ -83,6 +83,10 @@ async function restart() {
 }
 
 async function main() {
+  if (cmd === "doctor") {
+    const { doctor } = await import("./doctor.ts");
+    return doctor(process.argv.slice(3), () => call("health"));
+  }
   if (cmd === "pi") {
     const { piCommand } = await import("./pi.ts");
     return piCommand(target, rest);
@@ -161,7 +165,7 @@ async function main() {
       return call(`runs/${target}/resolve`, { confirmStopped: true });
   }
   throw Error(
-    "usage: aeolus [--version|-V|pi status|pi check PATH|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
+    "usage: aeolus [--version|-V|doctor [--json]|pi status|pi check PATH|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
   );
 }
 try {

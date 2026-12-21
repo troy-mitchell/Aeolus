@@ -23,6 +23,9 @@ in a PTY and an empty container. Recheck it when changing assets, runtime
 dependencies, the Pi CLI contract or any child process.
 Use `node --test tests/pi-runtime.test.ts tests/pi-profiles.test.ts tests/executor-probes.test.ts`
 for executable selection, pinned job compatibility, overlays and probes.
+`node --test tests/environment.test.ts tests/native-console.test.ts` checks
+that diagnosis runs no clients or inference, omits private values, and
+uses the same local prerequisites as the native Fast sandbox.
 
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.

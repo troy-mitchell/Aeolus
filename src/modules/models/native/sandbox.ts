@@ -1,49 +1,16 @@
 import { spawn } from "node:child_process";
-import {
-  openSync,
-  closeSync,
-  accessSync,
-  constants,
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-} from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { openSync, closeSync, lstatSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { home } from "../../../core/config.ts";
 import { withPrivateInputs } from "../../../core/launch.ts";
 
-export type Client = "claude" | "codex";
-
-function executable(client: Client) {
-  for (const path of (process.env.PATH ?? "").split(":")) {
-    if (!isAbsolute(path)) continue;
-    try {
-      const file = realpathSync(join(path, client));
-      accessSync(file, constants.X_OK);
-      return file;
-    } catch {
-      continue;
-    }
-  }
-  throw Error("Install " + client + " on the daemon PATH");
-}
+import { prerequisites, type Client } from "./local.ts";
+export type { Client };
 
 // The official CLI sees its existing profile at its usual absolute path.
 // Writes (including session indexes) are private to one mount namespace.
 export function sandbox(client: Client, inputs = 0) {
-  const user = homedir();
-  const binary = executable(client);
-  const profile = join(user, "." + client);
-  const override =
-    client === "claude"
-      ? process.env.CLAUDE_CONFIG_DIR
-      : process.env.CODEX_HOME;
-  if (override && resolve(override) !== profile)
-    throw Error("Fast routing requires the default " + client + " profile");
-  const stat = lstatSync(profile, { throwIfNoEntry: false });
-  if (!stat?.isDirectory() || stat.uid !== process.getuid!())
-    throw Error("Sign in with the official " + client + " CLI first");
+  const { user, profile, binary } = prerequisites(client);
   const fast = join(home, "fast");
   mkdirSync(fast, { mode: 0o700, recursive: true });
   const privateDir = lstatSync(fast);

@@ -1,3 +1,4 @@
+import type { DependencyIssue } from "./environment.ts";
 import type { WorkProfile } from "./profile.ts";
 import type { Run } from "../core/db.ts";
 
@@ -68,6 +69,12 @@ export interface ExecutorModule {
   // Ordered from least to most intensive. Absence rules out adaptive effort.
   effortLevels?: readonly string[];
   validate(options: ExecutorConfig): void;
+  localIssue?(
+    alias: string,
+    options: ExecutorConfig,
+    home: string,
+    routed: boolean,
+  ): DependencyIssue | undefined;
   // Optional local proof of the exact private log used for an interrupted
   // continuation. Never return its path or contents.
   sessionRevision?(

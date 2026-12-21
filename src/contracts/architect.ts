@@ -1,3 +1,4 @@
+import type { DependencyIssue } from "./environment.ts";
 import type { ActivityRecord } from "./activity.ts";
 import type { WorkProfile } from "./profile.ts";
 import type { SessionAccess } from "./session.ts";
@@ -154,6 +155,7 @@ export interface ArchitectAdapter {
 }
 
 export interface ArchitectModule extends ArchitectAdapter {
+  localIssue?(): DependencyIssue | undefined;
   sessions?: SessionAccess;
   // A client may bind a local profile without offering history discovery.
   profile?: SessionAccess["profile"];

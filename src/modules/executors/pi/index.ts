@@ -1,3 +1,4 @@
+import { installed } from "../../../core/commands.ts";
 import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { entry } from "../../../core/runtime.ts";
@@ -34,7 +35,7 @@ function validateModel(id: string, effort?: string) {
     throw Error("Unsupported Pi reasoning effort for " + id);
 }
 
-function model(dir: string, target?: ExecutorTarget) {
+function model(dir: string, target?: ExecutorTarget, routed = false) {
   const path = join(dir, "settings.json");
   const { defaultProvider, defaultModel } = JSON.parse(
     readFileSync(path, "utf8"),
@@ -42,7 +43,7 @@ function model(dir: string, target?: ExecutorTarget) {
   if (
     typeof defaultProvider !== "string" ||
     !/^[\w.-]+$/.test(defaultProvider) ||
-    (!target &&
+    (!target && !routed &&
       (typeof defaultModel !== "string" ||
         !defaultModel.trim() ||
         defaultModel !== defaultModel.trim()))
@@ -78,6 +79,14 @@ export const pi: ExecutorModule = {
     binary(options);
     if (Object.keys(options).some((k) => !["adapter", "runtime"].includes(k)))
       throw Error("Configure Pi in its private agent directory");
+  },
+  localIssue(alias, options, home, routed) {
+    if (!installed(binary(options))) return "missing";
+    try {
+      model(directory(home, alias), undefined, routed);
+    } catch {
+      return "profile";
+    }
   },
   fingerprint(alias, home, target, options) {
     const dir = directory(home, alias);

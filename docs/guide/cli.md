@@ -1,5 +1,20 @@
 # Command-line guide
 
+Run `aeolus doctor` for local setup checks, or `aeolus doctor --json`
+for the same checks with stable IDs and issue codes. The command also
+works before the first daemon start. It returns 1 for missing requirements,
+including a missing Fast model, a missing default architect executable or
+a required assignment with no local executor. Missing optional peers,
+unused aliases, optional Pi and a disabled Web UI do not block startup.
+The checks inspect the current CLI environment and settings on disk.
+The daemon can have an older build, a different PATH or earlier settings.
+
+The report excludes keys, endpoint addresses and client output. It does
+not start clients, run quota scripts, make a model request, verify login
+or guarantee that the operating system allows a sandbox. Sign in through
+the selected native CLI. A working Fast model and a signed-in project
+architect are separate requirements even when both use the same command.
+
 For an installed Linux build, use `aeolus` wherever this guide uses
 `./bin/aeolus`. It runs the bundled terminal and runtime. The CLI and
 daemon identify the build from its manifest, even outside Git.
