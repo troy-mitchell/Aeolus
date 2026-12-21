@@ -116,6 +116,32 @@ const configure = (f: Fixture, id: string, delegation: unknown) =>
 const subjectOf = (s: any, id: string) =>
   s.subjects.find((x: { id: string }) => x.id === id);
 
+test("off limits Aeolus executors while the architect directs native subagents", () => {
+  for (const hint of [offNotice, offDeclined, withheldOff, withdrawnDirection]) {
+    assert.match(hint, /native subagents/);
+    assert.match(hint, /default (reasoning )?effort/);
+    assert.doesNotMatch(hint, /do (all|this|that) work yourself/i);
+  }
+  for (const hint of [offNotice, offDeclined]) {
+    assert.match(hint, /Only Aeolus executor delegation is off/);
+    assert.match(hint, /remain the architect/);
+    assert.match(hint, /Actively use/);
+    assert.match(hint, /Omit model and effort overrides/);
+    assert.match(hint, /user and project restrictions/);
+    assert.match(hint, /verify the results yourself/);
+    assert.match(hint, /unavailable .* proceed directly/);
+  }
+  for (const hint of [
+    offReviewNotice,
+    offReviewDeclined,
+    offReviewCorrection,
+    withdrawnBatchDirection,
+  ]) {
+    assert.doesNotMatch(hint, /native subagents/);
+    assert.match(hint, /only/i);
+  }
+});
+
 test("the switch guidance never reuses the rewritten policy heading", () => {
   for (const text of [offNotice, offReviewNotice, offReviewDirection])
     assert(!text.startsWith("# Delegation rules\n"));
@@ -589,7 +615,7 @@ test("a continuation launched while off cannot withhold a second proposal", asyn
   assert(!existsSync(f.cwd + "/jobs"));
 });
 
-test("switching off mid-turn declines the assignment and the architect does the work itself", async (t) => {
+test("switching off mid-turn declines the Aeolus assignment and leaves the architect in control", async (t) => {
   const f = await setup({ executors });
   t.after(f.close);
   writeFileSync(f.dir + "/config/delegation.yaml", yaml);

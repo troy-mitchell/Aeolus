@@ -134,8 +134,8 @@ ignores the switch. Each attempt uses one of the
 
 Running children continue and return for review. While off, a serial or
 interrupted review has no assignment tool. A pending batch review can only
-accept or reject the returned job with `jobs: []`. The architect does the
-remaining work itself.
+accept or reject the returned job with `jobs: []`. The architect owns the remaining work and can use native
+subagents during ordinary turns.
 
 The transaction that turns the switch off also ends every child that never
 launched. It uses the cancellation path for a queued run, releasing held

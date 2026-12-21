@@ -142,23 +142,30 @@ Send `POST /v1/subjects/<id>/configure` with
 `{"requestId":"...","delegation":"off"}`, and `"inherit"` to follow the
 policy again. See the [local API](../specs/07-event-delivery.md#conversation-settings).
 
-While delegation is off, the architect receives a short notice instead of
-the delegation rules and has no assignment tool. It investigates,
-implements and runs the relevant checks itself. The setting overrides
-`requireDelegation: true` for this conversation only. Other conversations
-and the file are unchanged.
+The switch controls Aeolus executor jobs. It overrides
+`requireDelegation: true` for this conversation only. The architect keeps
+the design, integration, review and final checks. For independent tasks
+it is instructed to use the client's native subagents at their default
+reasoning effort, without choosing a model or effort for them. Simple work
+and clients without that tool continue directly. Project rules and explicit
+user restrictions still apply.
+
+Native subagents use the client's own permissions and quota. They do not
+create Aeolus jobs, reserve worker slots or receive separate Aeolus
+worktrees. Tell the architect explicitly if you also want it to work
+alone.
 
 You can turn delegation off at any moment, including while the architect
 is working or jobs are delegated. The conversation keeps going without
 your help:
 
 - An architect step that is already running keeps its tools, but an
-  assignment it tries from then on is declined with a direction to do the
-  work itself. If it had already staged an assignment, Aeolus starts no
-  job and continues the same run with a direction to do that work itself.
+  assignment it tries from then on is declined with the updated guidance.
+  A previously staged assignment starts no job. Aeolus continues the
+  same run with the new instructions.
 - Jobs that never started, such as jobs waiting for a free slot, are
   withdrawn. Their result reads "Withdrawn before it started". Nothing ran
-  for them, and the architect is told to do their task itself.
+  for them, and the architect takes responsibility for that work.
 - Jobs that are already running finish normally. The architect reviews
   those results first, then takes over withdrawn tasks in dependency
   order. It confirms each task separately with evidence. A failed or
@@ -166,7 +173,7 @@ your help:
 - When delegated work is in flight, the conversation shows one status line
   with the number of running and withdrawn jobs.
 
-The architect completes any remaining work itself. Turning delegation back
+Turning delegation back
 on does not restart withdrawn jobs. The architect can delegate again from
 its next step. A continuation that has not started yet is told that
 delegation is available again and may propose its assignment again. The

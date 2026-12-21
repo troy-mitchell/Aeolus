@@ -65,7 +65,12 @@ attempt then chooses its guidance and tool in one of three ways.
 | Off, batch review pending | The captured policy followed by a notice to record only the decision | `delegate_batch` limited to a decision on the returned job, as in a takeover review |
 
 The off notice replaces earlier delegation rules in the native session,
-including required delegation. A serial or interrupted review adds the
+including required delegation. It applies only to Aeolus executors. For
+ordinary work direct the architect to use native subagents when available
+for independent tasks. Leave model and effort overrides unset. The
+architect retains the design, integration, review and verification. Keep
+batch decisions and prerequisite checks restricted to their current job.
+A serial or interrupted review adds the
 direction to review the result directly, with no new assignment or
 revision. This direction replaces the reassignment direction. A takeover or
 stalled review keeps its own direction. A proposal from an attempt that
@@ -75,8 +80,8 @@ job. A batch decision with `jobs: []` is still applied.
 An attempt launched before the switch keeps its tool process. While the
 subject is off, the daemon keeps an advisory marker beside that attempt's
 outbox, and the tool declines `delegate` and `delegate_batch` with jobs
-before staging. The reply directs the architect to do the work itself, or
-in a batch review to record only the decision with `jobs: []`. Such a
+before staging. The reply restates the new guidance or,
+in a batch review, requests only the decision with `jobs: []`. Such a
 decline is not recorded as a rejected proposal, so the architect's final
 reply is an ordinary report. The marker is written after the configure
 transaction commits and restored at daemon start. If it is missing, the
@@ -85,9 +90,9 @@ result handling below still applies.
 A staged proposal that the switch refuses never starts a job. In a run
 with a batch, the review is corrected and retried with the decision-only
 tool. Otherwise the same run is queued again with a durable
-`withheldProposal` mark. Its next attempt receives one direction: to do the
-work itself while the switch is off, or that delegation is available
-again. That attempt has no assignment tool while off, so a second refusal
+`withheldProposal` mark. The next attempt continues
+with native guidance or resumes Aeolus delegation if enabled. While off,
+the attempt has no assignment tool, so a second refusal
 needs another toggle by the user.
 
 Turning the switch off also withdraws, in the same transaction, every
@@ -95,7 +100,7 @@ delegated job of the subject that never launched: a child with no attempt
 that is queued, held for capacity or waiting for executor admission. The
 job fails with an interruption established as `not_started`, no unknown
 effects and no resume eligibility, and the parent reviews it as usual. The
-review tells the architect that nothing ran and to do the task itself. In a
+review tells the architect that nothing ran and to take over the task. In a
 batch, finish reviewing started jobs first. Each withdrawn task waits for
 its prerequisites. The architect records `reject` for the empty executor
 result with `jobs: []`. After personally completing and checking that task,
