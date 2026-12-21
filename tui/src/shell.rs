@@ -1,4 +1,5 @@
 use crate::i18n::tr;
+mod control;
 mod drafts;
 mod inbox;
 mod jobs;
@@ -88,6 +89,7 @@ pub struct App {
     pub overlay: String,
     pub(crate) prompt: Option<inbox::Prompt>,
     pub(crate) recovery: Option<(String, Value, Value)>,
+    pub(crate) pending_stop: Option<control::PendingStop>,
     pub info: String,
     pub(crate) quota: Option<Value>,
     pub(crate) quota_error: Option<String>,
@@ -195,6 +197,7 @@ impl App {
             }
         }
         self.finish_disposition();
+        self.check_pending_stop();
     }
     pub fn draft(&self) -> &Draft {
         self.preview
@@ -343,6 +346,7 @@ impl App {
         self.list.tree_changed = false;
         self.insert_mode = false;
         self.pending_delete = false;
+        self.pending_stop = None;
         self.info.clear();
     }
     fn focus_feed(&mut self) {
@@ -682,6 +686,7 @@ impl App {
         self.autosave();
     }
     pub fn paste(&mut self, s: &str) {
+        self.pending_stop = None;
         if self.focus == Focus::Input && self.overlay.is_empty() && self.shortcuts.is_none() {
             self.edit(|t| {
                 t.insert_str(s);
@@ -857,15 +862,26 @@ impl App {
         if k.modifiers.contains(M::CONTROL) && k.code == Char('c') {
             return true;
         }
+        // Any other key disarms a pending two-press stop. Esc only disarms it.
+        let armed = if k.kind == KeyEventKind::Press {
+            self.pending_stop.take()
+        } else {
+            self.pending_stop.clone()
+        };
+        if armed.is_some() && k.code == Esc && k.modifiers.is_empty() {
+            self.info.clear();
+            return false;
+        }
         // Consume send-only keys before overlays or the textarea can interpret them.
         if k.modifiers == M::CONTROL && matches!(k.code, Char('x' | 'e')) {
-            if k.kind == KeyEventKind::Press
+            let open = k.kind == KeyEventKind::Press
                 && self.prompt.is_none()
                 && self.recovery.is_none()
                 && self.overlay.is_empty()
-                && self.shortcuts.is_none()
-                && self.send_keys()
-            {
+                && self.shortcuts.is_none();
+            if open && k.code == Char('x') && self.ctrl_x_stops() {
+                self.stop_current();
+            } else if open && self.send_keys() {
                 let mode = if k.code == Char('x') {
                     SendMode::Interrupt
                 } else {
@@ -908,7 +924,13 @@ impl App {
                 return false;
             }
             if self.overlay == "Inbox" {
-                if k.modifiers == M::CONTROL && matches!(k.code, Char('j' | 'k')) {
+                if k.code == Char('x')
+                    && k.modifiers.is_empty()
+                    && k.kind == KeyEventKind::Press
+                    && self.list.running.is_some()
+                {
+                    self.inbox_stop(armed);
+                } else if k.modifiers == M::CONTROL && matches!(k.code, Char('j' | 'k')) {
                     self.jump_group(k.code == Char('j'));
                 } else if (k.modifiers - M::SHIFT).is_empty()
                     && (!matches!(k.code, Char('i' | 'A' | 'R') | Enter)
@@ -1050,6 +1072,11 @@ impl App {
                     self.tree_action(true);
                 }
             }
+            Char('x') if self.focus == Focus::Tree => {
+                if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
+                    self.tree_stop(armed);
+                }
+            }
             Char('i' | 'a') => {
                 if k.code == Char('a') && self.focus == Focus::Input {
                     self.edit(|t| t.move_cursor(CursorMove::Forward))
@@ -1117,20 +1144,10 @@ impl App {
                 }
             }
             Enter => self.draft_mut().details = !self.draft().details,
-            Char('R') | Char('X') if self.current() != "main" => {
-                let path = if k.code == Char('R') {
-                    format!("subjects/{}/rotate", self.current())
-                } else if let Some(r) = items(&self.data["runs"])
-                    .iter()
-                    .find(|r| r["group"].is_object() && r["subject"] == self.current())
-                    .or_else(|| self.active(self.current()))
-                {
-                    format!("runs/{}/cancel", r["id"].as_str().unwrap())
-                } else {
-                    return false;
-                };
+            Char('X') if self.current() != "main" => self.stop_current(),
+            Char('R') if self.current() != "main" => {
                 self.info = daemon::call(
-                    &path,
+                    &format!("subjects/{}/rotate", self.current()),
                     Some(json!({"requestId":uuid::Uuid::new_v4().to_string()})),
                 )
                 .map(|_| tr("Accepted").to_string())

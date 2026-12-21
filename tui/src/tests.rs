@@ -3807,7 +3807,13 @@ fn send_keys_never_edit_an_ineligible_draft() {
     }
     let mut a = running_project();
     a.online = false;
-    ignored(&mut a);
+    // A completely empty draft stops the run instead. Offline, nothing is sent.
+    ctrl(&mut a, 'x');
+    assert!(a.info.contains("Offline"), "{}", a.info);
+    assert_eq!(a.editor().lines(), [""]);
+    a.info.clear();
+    ctrl(&mut a, 'e');
+    assert!(a.info.is_empty());
     a.paste("   ");
     press(&mut a, Home);
     ignored(&mut a);
@@ -3898,8 +3904,10 @@ fn send_keys_never_edit_an_ineligible_draft() {
 fn send_hints_follow_the_daemon_and_specific_worker() {
     use crate::shell::SendMode::*;
     let mut a = running_project();
-    assert!(!screen(&a, 120).contains("Ctrl+X"));
+    let empty = screen(&a, 120);
+    assert!(!empty.contains("Ctrl+Xinterrupt") && empty.contains("Ctrl+Xstop"));
     a.paste("revise");
+    assert!(!screen(&a, 120).contains("Ctrl+Xstop"));
     for width in [58, 120] {
         let s = screen(&a, width);
         assert!(s.contains("Ctrl+X") && s.contains("Ctrl+E"), "{s}");
@@ -3914,7 +3922,9 @@ fn send_hints_follow_the_daemon_and_specific_worker() {
     assert!(a.supports_send(Queue));
     assert!(!a.supports_send(Interrupt));
     let unsupported = screen(&a, 120);
-    assert!(unsupported.contains("lacksnativeinterrupt") && !unsupported.contains("Ctrl+X"));
+    assert!(
+        unsupported.contains("lacksnativeinterrupt") && !unsupported.contains("Ctrl+Xinterrupt")
+    );
     a.overlay.clear();
     a.data["subjects"][0]["adapter"] = json!("agy");
     a.online = false;
@@ -5287,4 +5297,566 @@ fn batch_amendment_never_becomes_an_ordinary_send_after_launch_or_reconnection()
     a.data["features"]["jobs"] = Value::Null;
     assert!(a.request().is_err());
     assert_eq!(a.editor().lines()[0], "include tablet");
+}
+
+/// Runs `tests::{name}` again in a child process against a loopback socket
+/// that answers every request. Returns None inside the child, so the caller
+/// drives keys there, and the recorded (route, body) pairs in the parent.
+/// The child never sees a real daemon socket or state directory.
+fn loopback(name: &str) -> Option<Vec<(String, Value)>> {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixListener,
+        process::Command,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
+    if std::env::var_os("AEOLUS_ISOLATED_TEST").is_some() {
+        return None;
+    }
+    let path = std::env::temp_dir().join(format!("aeolus-{}.sock", uuid::Uuid::new_v4()));
+    let socket = UnixListener::bind(&path).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let finished = done.clone();
+    let worker = std::thread::spawn(move || {
+        let mut requests = vec![];
+        loop {
+            let mut stream = match socket.accept() {
+                Ok((stream, _)) => stream,
+                Err(_) if finished.load(Ordering::SeqCst) => break,
+                Err(_) => {
+                    std::thread::sleep(Duration::from_millis(2));
+                    continue;
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            let mut bytes = vec![];
+            let (route, body) = loop {
+                let mut part = [0u8; 2048];
+                let count = stream.read(&mut part).unwrap();
+                assert!(count > 0);
+                bytes.extend_from_slice(&part[..count]);
+                if let Some((header, body)) =
+                    std::str::from_utf8(&bytes).unwrap().split_once("\r\n\r\n")
+                    && (header.starts_with("GET ") || serde_json::from_str::<Value>(body).is_ok())
+                {
+                    let route = header.split_whitespace().nth(1).unwrap();
+                    break (
+                        route.trim_start_matches("/v1/").to_owned(),
+                        serde_json::from_str(body).unwrap_or(Value::Null),
+                    );
+                }
+            };
+            let response = if route.contains("broken") {
+                r#"{"error":"cannot cancel"}"#
+            } else {
+                r#"{"ok":true}"#
+            };
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{response}",
+                response.len()
+            )
+            .unwrap();
+            requests.push((route, body));
+        }
+        requests
+    });
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("tests::{name}")])
+        .env("AEOLUS_SOCKET", &path)
+        .env("AEOLUS_ISOLATED_TEST", "1")
+        .output()
+        .unwrap();
+    // Every request is synchronous, so all were answered before the child exited.
+    done.store(true, Ordering::SeqCst);
+    let requests = worker.join().unwrap();
+    std::fs::remove_file(path).unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(requests)
+}
+
+/// Record a step boundary in the loopback log of the child process.
+fn mark(label: &str) {
+    crate::daemon::call(&format!("mark/{label}"), None).unwrap();
+}
+
+/// Only cancellations and step marks; each cancel carries a request ID.
+fn cancels(requests: Vec<(String, Value)>) -> Vec<String> {
+    requests
+        .into_iter()
+        .filter(|(route, body)| !route.ends_with("/cancel") || body["requestId"].is_string())
+        .map(|(route, _)| route)
+        .collect()
+}
+
+fn stoppable() -> Value {
+    json!({
+      "features":{"send":["queue","interrupt"],"inbox":["ignore","restore"]},
+      "subjects":[{"id":"idle","title":"Idle"},{"id":"review","title":"Review"},
+        {"id":"b","title":"Beta"},{"id":"a","title":"Alpha"}],
+      "runs":[
+        {"id":"ra","subject":"a","status":"running","attempt":"a1","canInterrupt":true},
+        {"id":"rb","subject":"b","status":"running","attempt":"b1"},
+        {"id":"rr","subject":"review","status":"uncertain","attempt":"r1","issue":"worker_lost"}]
+    })
+}
+
+fn select_subject(a: &mut App, id: &str) {
+    a.selected = a.tree().iter().position(|s| s == id).unwrap();
+}
+
+#[test]
+fn tree_x_stops_only_after_a_second_press_on_the_same_attempt() {
+    if let Some(requests) = loopback("tree_x_stops_only_after_a_second_press_on_the_same_attempt") {
+        assert_eq!(
+            cancels(requests),
+            [
+                "mark/first",
+                "mark/second",
+                "runs/ra/cancel",
+                "mark/moved",
+                "mark/other",
+                "mark/attempt",
+                "runs/ra/cancel",
+                "mark/refresh",
+                "mark/idle",
+                "mark/uncertain",
+                "mark/modifier",
+                "mark/end"
+            ]
+        );
+        return;
+    }
+    let mut a = app(stoppable());
+    press(&mut a, Char(' '));
+    press(&mut a, Char('e'));
+    assert_eq!(a.focus, Focus::Tree);
+    select_subject(&mut a, "a");
+    mark("first");
+    press(&mut a, Char('x'));
+    assert_eq!(a.info, "Press x again to stop Alpha");
+    assert!(a.pending_stop.is_some());
+    mark("second");
+    press(&mut a, Char('x'));
+    assert_eq!(a.info, "Stopping · Alpha");
+    assert!(a.pending_stop.is_none());
+
+    mark("moved");
+    press(&mut a, Char('x'));
+    press(&mut a, Char('j'));
+    assert!(a.pending_stop.is_none());
+    select_subject(&mut a, "a");
+    press(&mut a, Char('x'));
+    assert!(a.info.starts_with("Press x again"));
+    press(&mut a, Esc);
+    assert_eq!(a.focus, Focus::Tree, "Esc only disarms");
+    assert!(a.pending_stop.is_none() && a.info.is_empty());
+
+    mark("other");
+    press(&mut a, Char('x'));
+    press(&mut a, Char('z'));
+    assert!(a.pending_stop.is_none());
+    press(&mut a, Char('x'));
+
+    mark("attempt");
+    let mut next = a.data.clone();
+    next["runs"][0]["attempt"] = json!("a2");
+    a.update_snapshot(next);
+    assert!(a.pending_stop.is_none());
+    press(&mut a, Char('x'));
+    assert!(a.info.starts_with("Press x again"));
+    press(&mut a, Char('x'));
+    assert_eq!(a.info, "Stopping · Alpha");
+
+    // A refresh that changes the selected subject's notices requires a
+    // fresh selection before x acts again.
+    mark("refresh");
+    press(&mut a, Char('x'));
+    let mut next = a.data.clone();
+    next["inbox"] = json!([{"id":"n","subject":"a","kind":"unread"}]);
+    a.update_snapshot(next);
+    assert!(a.pending_stop.is_none());
+    press(&mut a, Char('x'));
+    assert_eq!(a.info, "Subject changed. Select the item again.");
+    assert!(a.pending_stop.is_none());
+
+    mark("idle");
+    select_subject(&mut a, "idle");
+    for _ in 0..2 {
+        press(&mut a, Char('x'));
+        assert_eq!(a.info, "Nothing to stop");
+    }
+    mark("uncertain");
+    select_subject(&mut a, "review");
+    for _ in 0..2 {
+        press(&mut a, Char('x'));
+        assert!(a.info.contains("Space r"), "{}", a.info);
+        assert!(a.pending_stop.is_none());
+    }
+    mark("modifier");
+    select_subject(&mut a, "a");
+    for _ in 0..2 {
+        a.key(KeyEvent::new(Char('x'), KeyModifiers::ALT));
+    }
+    assert!(a.pending_stop.is_none());
+    a.online = false;
+    press(&mut a, Char('x'));
+    assert!(a.info.contains("Offline"));
+    assert!(a.pending_stop.is_none());
+    mark("end");
+}
+
+#[test]
+fn inbox_running_rows_stop_after_confirmation_and_notices_ignore_x() {
+    if let Some(requests) =
+        loopback("inbox_running_rows_stop_after_confirmation_and_notices_ignore_x")
+    {
+        assert_eq!(
+            cancels(requests),
+            [
+                "mark/notice",
+                "mark/running",
+                "runs/ra/cancel",
+                "mark/moved",
+                "mark/escape",
+                "runs/rb/cancel",
+                "mark/end"
+            ]
+        );
+        return;
+    }
+    let mut data = stoppable();
+    data["inbox"] = json!([{"id":"n","subject":"idle","kind":"unread"}]);
+    let mut a = app(data);
+    press(&mut a, Char(' '));
+    press(&mut a, Char('n'));
+    assert_eq!(a.overlay, "Inbox");
+    assert!(a.list.running.is_none());
+    mark("notice");
+    for _ in 0..2 {
+        press(&mut a, Char('x'));
+    }
+    assert!(a.pending_stop.is_none() && a.info.is_empty());
+    assert!(!screen(&a, 120).contains("xstop"));
+
+    ctrl(&mut a, 'j');
+    let first = a.list.running.clone().unwrap();
+    assert_eq!(first, "a");
+    assert!(screen(&a, 120).contains("xstop·Ctrl+J/K"));
+    mark("running");
+    press(&mut a, Char('x'));
+    assert_eq!(a.info, "Press x again to stop Alpha");
+    assert!(screen(&a, 120).contains("xagaintostop·Esccancel"));
+    press(&mut a, Char('x'));
+    assert_eq!(a.info, "Stopping · Alpha");
+
+    mark("moved");
+    press(&mut a, Char('x'));
+    press(&mut a, Char('j'));
+    assert_eq!(a.list.running.as_deref(), Some("b"));
+    press(&mut a, Char('x'));
+    assert_eq!(a.info, "Press x again to stop Beta");
+    mark("escape");
+    press(&mut a, Esc);
+    assert_eq!(a.overlay, "Inbox", "Esc only disarms");
+    press(&mut a, Char('x'));
+    press(&mut a, Char('x'));
+    assert_eq!(a.info, "Stopping · Beta");
+    mark("end");
+}
+
+#[test]
+fn ctrl_x_with_an_empty_draft_stops_and_otherwise_keeps_interrupt() {
+    if let Some(requests) =
+        loopback("ctrl_x_with_an_empty_draft_stops_and_otherwise_keeps_interrupt")
+    {
+        let routes: Vec<_> = requests.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(
+            routes,
+            [
+                "mark/insert",
+                "runs/ra/cancel",
+                "mark/reader",
+                "runs/ra/cancel",
+                "mark/text",
+                "subjects/a/send",
+                "mark/unsupported",
+                "mark/blank",
+                "mark/selection",
+                "mark/console",
+                "mark/delegated",
+                "runs/parent/cancel",
+                "runs/parent/cancel",
+                "mark/batch",
+                "runs/root/cancel",
+                "runs/root/cancel",
+                "mark/error",
+                "runs/broken/cancel",
+                "mark/end"
+            ]
+        );
+        assert_eq!(requests[5].1["mode"], "interrupt");
+        assert_eq!(requests[5].1["text"], "revise");
+        return;
+    }
+    let mut a = app(stoppable());
+    a.open("a".into());
+    press(&mut a, Char('i'));
+    mark("insert");
+    ctrl(&mut a, 'x');
+    assert_eq!(a.info, "Stopping · Alpha");
+    assert!(a.inserting(), "stopping keeps the editor mode");
+    mark("reader");
+    press(&mut a, Esc);
+    ctrl(&mut a, 'k');
+    ctrl(&mut a, 'x');
+    assert_eq!(a.info, "Stopping · Alpha");
+
+    mark("text");
+    ctrl(&mut a, 'j');
+    ctrl(&mut a, 'j');
+    a.paste("revise");
+    ctrl(&mut a, 'x');
+    assert_eq!(a.editor().lines(), [""]);
+
+    // Without native interrupt support a nonempty draft never stops the run.
+    mark("unsupported");
+    a.data["runs"][0]["canInterrupt"] = Value::Null;
+    a.paste("again");
+    ctrl(&mut a, 'x');
+    assert_eq!(a.editor().lines(), ["again"]);
+    a.data["runs"][0]["canInterrupt"] = json!(true);
+    press(&mut a, Esc);
+    press(&mut a, Char('d'));
+    press(&mut a, Char('d'));
+    press(&mut a, Char('i'));
+
+    mark("blank");
+    a.paste("  ");
+    ctrl(&mut a, 'x');
+    press(&mut a, Esc);
+    ctrl(&mut a, 'x');
+    assert_eq!(a.editor().lines(), ["  "]);
+    assert!(a.info.is_empty(), "{}", a.info);
+    press(&mut a, Char('d'));
+    press(&mut a, Char('d'));
+    assert_eq!(a.editor().lines(), [""]);
+
+    mark("selection");
+    a.data["entries"] = json!([{"subject":"a","role":"You","text":"hello"}]);
+    a.revision += 1;
+    ctrl(&mut a, 'k');
+    screen(&a, 120);
+    press(&mut a, Char('v'));
+    assert!(a.draft().reader.borrow().selecting());
+    ctrl(&mut a, 'x');
+    assert!(a.draft().reader.borrow().selecting());
+
+    mark("console");
+    a.open("main".into());
+    for focus in [Focus::Read, Focus::Input] {
+        a.focus = focus;
+        ctrl(&mut a, 'x');
+    }
+    a.focus = Focus::Read;
+    ctrl(&mut a, 'h');
+    assert!(a.info.is_empty());
+
+    // The same rule as X: the delegated parent, never its running child.
+    mark("delegated");
+    let mut a = app(json!({"subjects":[{"id":"s","title":"Service"}],"runs":[
+      {"id":"child","subject":"s","status":"running","parent":"parent","attempt":"c"},
+      {"id":"parent","subject":"s","status":"delegated","child":"child","attempt":"p"}]}));
+    a.open("s".into());
+    ctrl(&mut a, 'x');
+    press(&mut a, Char('X'));
+    assert_eq!(a.info, "Stopping · Service");
+
+    // A batch parent cancels every member, even when a member waits.
+    mark("batch");
+    a.data["runs"] = json!([
+      {"id":"member","subject":"s","status":"waiting_quota","parent":"root","member":{"revision":1}},
+      {"id":"root","subject":"s","status":"delegated","group":{"jobs":["member"]},"attempt":"g"}]);
+    ctrl(&mut a, 'x');
+    press(&mut a, Char('X'));
+
+    mark("error");
+    a.data["runs"] = json!([{"id":"broken","subject":"s","status":"running"}]);
+    press(&mut a, Char('X'));
+    assert_eq!(a.info, "cannot cancel");
+    a.data["runs"] = json!([]);
+    press(&mut a, Char('X'));
+    assert_eq!(a.info, "Nothing to stop");
+    mark("end");
+}
+
+fn bottom(app: &App, width: u16) -> String {
+    let mut t = Terminal::new(TestBackend::new(width, 40)).unwrap();
+    t.draw(|f| view::render(f, app)).unwrap();
+    let buffer = t.backend().buffer();
+    (0..width)
+        .map(|x| buffer[(x, 39)].symbol())
+        .collect::<String>()
+}
+
+#[test]
+fn hint_bar_follows_focus_and_stop_state() {
+    let mut a = app(stoppable());
+    // Console reader.
+    a.focus = Focus::Read;
+    let row = bottom(&a, 120);
+    assert!(
+        row.trim_end().ends_with("i insert · Space menu · q quit"),
+        "{row}"
+    );
+    assert!(!row.contains("stop"));
+    // Subject tree with a running subject selected.
+    press(&mut a, Char(' '));
+    press(&mut a, Char('e'));
+    select_subject(&mut a, "a");
+    let row = bottom(&a, 120);
+    assert!(
+        row.trim_end()
+            .ends_with("Enter open · x stop · i ignore · q close · Space menu"),
+        "{row}"
+    );
+    assert!(row.starts_with(" NORMAL  Subjects"));
+    let narrow = bottom(&a, 50);
+    assert!(
+        narrow.trim_end().ends_with("Enter open · x stop"),
+        "{narrow}"
+    );
+    select_subject(&mut a, "idle");
+    assert!(!bottom(&a, 120).contains("x stop"));
+    select_subject(&mut a, "review");
+    assert!(
+        !bottom(&a, 120).contains("x stop"),
+        "uncertain runs need review"
+    );
+    select_subject(&mut a, "a");
+    press(&mut a, Char('x'));
+    let armed = bottom(&a, 120);
+    assert!(armed.contains("Press x again to stop Alpha"), "{armed}");
+    assert!(
+        armed.contains("x again to stop · Esc cancel · Enter open"),
+        "{armed}"
+    );
+    assert!(!armed.contains("· x stop"));
+    // Status text keeps priority. Hints never overlap or wrap into it.
+    a.info = "A long status message that leaves little room on this row".into();
+    let row = bottom(&a, 110);
+    assert!(
+        row.trim_end()
+            .ends_with("on this row    x again to stop · Esc cancel"),
+        "{row}"
+    );
+    for width in [80, 105] {
+        let row = bottom(&a, width);
+        assert!(row.trim_end().ends_with("little room on this row"), "{row}");
+    }
+    a.pending_stop = None;
+    a.info.clear();
+    a.online = false;
+    assert!(!bottom(&a, 120).contains("x stop"));
+    a.online = true;
+
+    // Conversation reader, preview and pinned.
+    a.open("a".into());
+    let row = bottom(&a, 140);
+    assert!(
+        row.trim_end().ends_with(
+            "X stop · i insert · Enter details · p pin · Esc close · R rotate · Space menu"
+        ),
+        "{row}"
+    );
+    assert!(!screen(&a, 140).contains("ppin·Escclose·Xstop"));
+    let narrow = bottom(&a, 60);
+    assert!(
+        narrow
+            .trim_end()
+            .ends_with("X stop · i insert · Enter details"),
+        "{narrow}"
+    );
+    press(&mut a, Char('p'));
+    let row = bottom(&a, 140);
+    assert!(
+        row.trim_end()
+            .ends_with("X stop · i insert · Enter details · R rotate · Space menu")
+    );
+    // Draft NORMAL and INSERT.
+    ctrl(&mut a, 'j');
+    let row = bottom(&a, 120);
+    assert!(
+        row.trim_end()
+            .ends_with("Ctrl+X stop · i insert · Space menu"),
+        "{row}"
+    );
+    press(&mut a, Char('i'));
+    let row = bottom(&a, 120);
+    assert!(
+        row.trim_end().ends_with("Esc normal · Alt+Enter newline"),
+        "{row}"
+    );
+    assert!(screen(&a, 120).contains("Ctrl+Xstop"));
+    a.paste(" ");
+    assert!(!screen(&a, 120).contains("Ctrl+Xstop"));
+    press(&mut a, Esc);
+    let row = bottom(&a, 120);
+    // Whitespace is not empty for Ctrl+X and has nothing to send.
+    assert!(
+        row.trim_end().ends_with("i insert · Space menu")
+            && !row.contains("send")
+            && !row.contains("Ctrl+X"),
+        "{row}"
+    );
+    press(&mut a, Char('a'));
+    a.paste("note");
+    press(&mut a, Esc);
+    let row = bottom(&a, 120);
+    assert!(
+        row.trim_end()
+            .ends_with("i insert · Enter send · Space menu"),
+        "{row}"
+    );
+    assert!(!row.contains("Ctrl+X"));
+    // Feed.
+    a.feed = true;
+    a.focus = Focus::Feed;
+    a.feed_target = None;
+    let row = bottom(&a, 120);
+    assert!(row.trim_end().ends_with("Space menu"), "{row}");
+    // Modal overlays keep their own hint lines.
+    a.focus = Focus::Read;
+    a.overlay = "Help".into();
+    let row = bottom(&a, 120);
+    assert!(!row.contains("insert") && !row.contains("menu"), "{row}");
+    a.overlay.clear();
+
+    // Translated hints are measured in cells and still fit.
+    crate::i18n::select(Some("zh-CN"));
+    a.open("main".into());
+    a.tree_open = false;
+    press(&mut a, Char(' '));
+    press(&mut a, Char('e'));
+    assert_eq!(a.focus, Focus::Tree);
+    select_subject(&mut a, "a");
+    // Wide glyphs occupy two cells; the second cell renders as a blank.
+    let narrow = bottom(&a, 44).replace(' ', "");
+    let wide = bottom(&a, 120).replace(' ', "");
+    crate::i18n::select(None);
+    assert!(narrow.ends_with("●Enter打开·x停止·i忽略"), "{narrow}");
+    assert!(
+        wide.ends_with("Enter打开·x停止·i忽略·q关闭·Space菜单"),
+        "{wide}"
+    );
 }

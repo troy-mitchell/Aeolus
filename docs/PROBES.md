@@ -171,6 +171,9 @@ requires tmux. Rebuild the debug binary before running them.
   user's clipboard.
 - The pane test starts a separate tmux server on a temporary socket. It
   checks movement between three panes with each sidebar open and closed.
+  Against a loopback snapshot with one running subject it reads the hint
+  bar in the draft, reader and Subjects panel. It arms `x`, cancels with
+  Esc without a request, then checks one cancel from Ctrl+X.
   A second server hosts a scripted busy client and the built terminal.
   One test checks the pane location and requires fresh manual approval
   when the client writes on exit. It then looks up the managed session

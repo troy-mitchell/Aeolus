@@ -15,7 +15,8 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Discard removed subject views without retargeting input. Respect draft retirement markers even while offline.
 - Bind usage selection to source and group identity. Capture the refresh target before queuing it and keep full refresh explicit.
 - Check the selected inbox identity after refresh. Only an explicit user decision can confirm an action. Open single choices unselected and require full prompt review for long selections.
-- Gate Ctrl+X and Ctrl+E on the advertised mode, current project worker, nonempty INSERT draft and absence of selection. Consume both keys before overlay or editor handling. Ineligible presses must leave the draft, selection, clipboard and cursor intact. Pin the mode and attempt on retry.
+- Gate Ctrl+X and Ctrl+E on the advertised mode, current project worker, nonempty INSERT draft and absence of selection. In a conversation with a stop target, Ctrl+X with a completely empty draft and no selection stops that run instead; a nonempty draft, even whitespace, keeps interrupt-and-send. Consume both keys before overlay or editor handling. Ineligible presses must leave the draft, selection, clipboard and cursor intact. Pin the mode and attempt on retry.
+- Keep stopping in control.rs. Bind a two-press `x` stop to subject, run ID and attempt. Disarm on any other key, focus or overlay change and on a snapshot that changes the run or attempt. Never stop a run that needs review.
 - Keep Space j and Space x tied to the selected batch child. Verify parent, revision and attempt before submitting. Never reinterpret an older job draft as a project follow-up.
 - Never send a restored answer to a different question. Preserve unsent text on transport failure.
 - Keep drafts local during quota waits and allow cancellation until the daemon confirms a new state.

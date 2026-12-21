@@ -112,6 +112,7 @@ the system and links to the component specifications. See the
 - [x] [Resume a local session](docs/guide/terminal.md#adopt-a-local-session) with a saved or updated request when the original client closes.
 - [x] [Turn delegation off](docs/guide/delegation.md#turn-delegation-off-for-one-conversation) for one conversation, also while its jobs are running.
 - [ ] Offer the conversation's delegation switch in the browser.
+- [x] [Stop a run](docs/guide/terminal.md#stop-a-run) from the subject list, the inbox or an empty draft.
 
 ### Architect support
 

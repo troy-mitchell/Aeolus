@@ -4,6 +4,9 @@ Run `./bin/aeolus` from the source checkout. The console and new subjects
 open in NORMAL mode with both sidebars closed. Press Space to display
 the shortcut menu in the lower-right corner. It stays open until you
 choose an available action or press Esc. Press `Space h` for help.
+The right side of the bottom row lists the keys that work in the focused
+pane. It changes with the focus, the mode and the selected run. When the
+row is narrow, the least important hints are dropped first.
 
 ## Start and follow work
 
@@ -399,8 +402,10 @@ when you want to leave the job alone or the shortcut is unavailable.
 The draft shows the available shortcuts. Claude Code, Codex and Antigravity support
 native interrupts. Antigravity requires a single outstanding prompt and
 waits for confirmed cancellation. Older workers may lack that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
-for sending. An unavailable key does nothing, including in the console,
-over a selection or in an overlay. Use End or NORMAL `$` to move to the
+for sending. With a completely empty draft, Ctrl+X instead
+[stops the run](#stop-a-run). An unavailable key does nothing, including
+in the console, over a selection, with a whitespace-only draft or in an
+overlay. Use End or NORMAL `$` to move to the
 end of the line.
 
 You can close the terminal while a message waits. The daemon starts held
@@ -426,6 +431,27 @@ different question.
 
 See the [terminal reference](../specs/05-tui.md) for more motions and
 clipboard behavior, or the [CLI guide](cli.md) for scripted operations.
+
+### Stop a run
+
+Stopping cancels the architect's work, a delegated run with its executor,
+a whole batch, a waiting question or a quota wait. The bottom row shows
+the stop key whenever the selected conversation has something to stop.
+
+| Where | Key |
+| --- | --- |
+| Subjects panel | `x` on the selected subject, then `x` again to confirm |
+| Inbox, Running group | `x` on the selected conversation, then `x` again |
+| Open conversation, NORMAL | `X` stops at once |
+| Open conversation, empty draft | Ctrl+X stops at once, in NORMAL or INSERT |
+
+After the first `x` the bottom row shows **x again to stop · Esc cancel**.
+Any other key, a refresh that changes the selection or a new attempt of
+that run cancels the confirmation. Press `x` again to confirm the run now
+selected. A draft containing text, even only spaces, keeps Ctrl+X for
+[interrupting](#send-during-a-project-turn). A run that needs review is
+not stopped. Open it and press `Space r` first. Closing a tab or the
+terminal never stops a run.
 
 While a subject shows `Waiting for quota`, open it and press Enter for
 the next scheduled check. Press `X` to cancel the wait. Aeolus keeps

@@ -1,5 +1,6 @@
 use crate::i18n::tr;
 mod activity;
+mod hints;
 mod inbox;
 mod quota;
 use crate::{
@@ -280,6 +281,8 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
         b = b.title_bottom(Line::from(hint).right_aligned());
     } else if active && app.send_keys() && app.supports_send(SendMode::Interrupt) {
         b = b.title_bottom(Line::from(tr(" Ctrl+X interrupt ")).right_aligned());
+    } else if active && app.inserting() && app.ctrl_x_stops() && app.can_stop(&draft.id) {
+        b = b.title_bottom(Line::from(tr(" Ctrl+X stop ")).right_aligned());
     }
     let inner = b.inner(area);
     f.render_widget(b, area);
@@ -345,11 +348,7 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, active: bool) {
     clear_overlay(f, rect);
     f.render_widget(
         Paragraph::new(tree)
-            .block(if active && app.supports_disposition() {
-                panel(tr("Subjects"), active).title_bottom(tr(" i ignore · Enter open "))
-            } else {
-                panel(tr("Subjects"), active)
-            })
+            .block(panel(tr("Subjects"), active))
             .scroll(((sel as u16 + 3).saturating_sub(rect.height), 0)),
         rect,
     )
@@ -362,8 +361,7 @@ fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) -> (Rect, usize) {
         .max(12)
         .min(area.height.saturating_sub(2));
     let rect = area.centered(Constraint::Length(w), Constraint::Length(h));
-    let hint = tr(" p pin · Esc close ");
-    let b = panel(tr("Preview"), true).title(Line::from(hint).right_aligned());
+    let b = panel(tr("Preview"), true);
     let inner = b.inner(rect);
     clear_overlay(f, rect);
     f.render_widget(b, rect);
@@ -472,6 +470,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 tr("Enter preview   p pin   H/L switch tabs   Esc close preview").into(),
                 tr("Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses").into(),
                 tr("R rotate   X cancel   q quit").into(),
+                tr("Stop   X or Ctrl+X with an empty draft   x twice in Subjects or Inbox Running").into(),
                 if app.data["features"]["jobs"].is_array() {tr("Job card   Space j adjust   Space x cancel job   X cancel run").into()}else{"".into()},
                 if app.quota_enabled() {
                     tr("Space b d close pinned tab   Space u usage (j/k select, r selected, R all)")
@@ -614,24 +613,32 @@ pub fn render_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
         Focus::Tree => tr("Subjects"),
         Focus::Feed => tr("Activity"),
     };
-    f.render_widget(
-        Line::from(vec![
-            format!(" {mode} {pending} ").fg(ACCENT),
-            format!("{focus}  ").fg(FG),
-            if app.online {
-                "● ".fg(OK)
-            } else {
-                tr("Offline ").fg(DANGER)
-            },
-            app.draft()
-                .save_error
-                .as_ref()
-                .unwrap_or(&app.info)
-                .clone()
-                .fg(FG),
-        ]),
-        status,
-    );
+    let left = Line::from(vec![
+        format!(" {mode} {pending} ").fg(ACCENT),
+        format!("{focus}  ").fg(FG),
+        if app.online {
+            "● ".fg(OK)
+        } else {
+            tr("Offline ").fg(DANGER)
+        },
+        app.draft()
+            .save_error
+            .as_ref()
+            .unwrap_or(&app.info)
+            .clone()
+            .fg(FG),
+    ]);
+    // Hints take only the cells the status segment leaves, plus one gap.
+    let used = u16::try_from(left.width() + 1)
+        .unwrap_or(u16::MAX)
+        .min(status.width);
+    let hint = hints::fit(&hints::hints(app), usize::from(status.width - used));
+    f.render_widget(left, status);
+    if !hint.is_empty() {
+        let [_, right] =
+            Layout::horizontal([Constraint::Length(used), Constraint::Min(0)]).areas(status);
+        f.render_widget(Line::from(hint.fg(MUTED)).right_aligned(), right);
+    }
     menus(f, app, middle);
     (reading
         && app.overlay.is_empty()

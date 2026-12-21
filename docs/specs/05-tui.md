@@ -218,6 +218,43 @@ handling. Outside these conditions, including addressed inbox replies,
 preserve the text, selection, clipboard and cursor. Ignore repeats and
 releases. Keep End and NORMAL `$` for end-of-line movement.
 
+### Stopping a run
+
+Every stop sends one `runs/{id}/cancel` with a fresh `requestId`. The
+target is the subject's unsettled batch parent, otherwise its active run
+by the usual priority, so a delegated run stops through its parent.
+Send nothing while offline, without a target or for an `uncertain` run,
+which needs `Space r` first. Closing a tab or the client never stops work.
+
+- `X` in a conversation in NORMAL stops with one press.
+- Ctrl+X in a preview or pinned conversation, in the reader or the draft,
+  stops with one press when every draft line is empty and nothing is
+  selected. A nonempty draft, including whitespace only, keeps the send
+  rules above and never falls back to stopping.
+- `x` without modifiers on the selected subject in the Subjects panel, or
+  on a selected row of the inbox Running group, arms a stop bound to the
+  subject, run ID and attempt. A second `x` stops only while all three
+  still match and otherwise arms the new target. Any other key, Esc, a
+  focus or overlay change, or a snapshot that changes the selection, run
+  or attempt disarms it. Esc only disarms. A refreshed Subjects selection
+  requires a new selection first.
+
+### Hint bar
+
+The right side of the bottom status row shows the keys of the focused
+pane, from one provider, highest priority first. It depends on focus
+(Subjects, Activity, reader, draft in NORMAL or INSERT), console or
+conversation, preview or pinned tab, the stop target, an armed stop,
+advertised `features` and the connection. Show a hint only when its key
+acts in that state. Stop hints need a stop target that is not
+`uncertain` and a connection. An armed stop leads with
+**x again to stop · Esc cancel**. The status segment on the left keeps
+priority. Hints use the remaining cells, measured after translation, and
+drop from the lowest priority without wrapping or overlapping it.
+Overlays, prompts and the Space menu keep their own hint lines and the
+bar shows no pane hints while they are open. Send-mode hints, and
+Ctrl+X stop while typing into an empty draft, stay on the editor border.
+
 Display elapsed time on architect and executor cards in whole seconds.
 Add minutes at 60 seconds, hours at 60 minutes and days at 24 hours.
 Keep lower units even when zero, as in `1d 0h 0m 0s`. Scheduled check

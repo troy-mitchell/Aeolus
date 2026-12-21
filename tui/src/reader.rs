@@ -74,6 +74,9 @@ impl Reader {
         self.pending.clear();
         self.anchor = None;
     }
+    pub(crate) fn selecting(&self) -> bool {
+        self.anchor.is_some()
+    }
     pub(crate) fn message(&self) -> Option<Message> {
         self.rows.get(self.cursor.0).map(|row| row.message)
     }

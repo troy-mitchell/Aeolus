@@ -31,6 +31,18 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
     } else {
         tr(" Ctrl+J/K group · j/k select · Enter open · Esc close ")
     };
+    // Stopping applies only to the selected running conversation.
+    let stop = match &app.list.running {
+        Some(id) if app.pending_stop.as_ref().is_some_and(|p| p.subject == *id) => {
+            Some(tr("x again to stop · Esc cancel"))
+        }
+        Some(id) if !app.list.ignored && app.can_stop(id) => Some(tr("x stop")),
+        _ => None,
+    };
+    let hint = match stop {
+        Some(stop) => format!(" {stop} ·{hint}"),
+        None => hint.to_owned(),
+    };
     let block = panel(&label, true).title_bottom(Line::from(hint).fg(if app.list.ignored {
         WARN
     } else {

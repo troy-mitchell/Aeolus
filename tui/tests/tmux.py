@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 import uuid
 
@@ -328,7 +329,97 @@ else:
                     process.wait(timeout=5)
 
 
+def test_stop_hints():
+    # A disposable socket serves one running subject and records writes.
+    # The bottom row must follow focus, and x must arm before it stops.
+    with tempfile.TemporaryDirectory(prefix="aeolus-stop-", dir="/tmp") as tmp:
+        path = tmp + "/fixture.sock"
+        env = dict(HOME=tmp, PATH=os.environ["PATH"], TERM="xterm-256color",
+                   SHELL="/bin/sh", LC_ALL="C.UTF-8", AEOLUS_HOME=tmp + "/state",
+                   AEOLUS_SOCKET=path)
+        snapshot = json.dumps({
+            "throughSeq": 1, "quotaEnabled": False, "mainstage": True, "inbox": [],
+            "exchanges": [], "inputs": [], "entries": [], "features": {"send": ["queue"]},
+            "subjects": [{"id": "s1", "title": "Build", "adapter": "codex"}],
+            "runs": [{"id": "r1", "subject": "s1", "status": "running", "attempt": "a1"}],
+        }).encode()
+        writes = []
+        stop = threading.Event()
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(path)
+        server.listen(8)
+        server.settimeout(0.1)
+
+        def handle(conn):
+            with conn:
+                conn.settimeout(2)
+                request = b""
+                while b"\r\n\r\n" not in request:
+                    part = conn.recv(4096)
+                    if not part:
+                        return
+                    request += part
+                first = request.split(b"\r\n", 1)[0].decode()
+                if "/v1/events/stream" in first:
+                    conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n: connected\n\n")
+                    stop.wait()
+                    return
+                body = snapshot if "GET /v1/snapshot" in first else b'{"ok":true}'
+                if first.startswith("POST"):
+                    writes.append(first.split()[1])
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+
+        def serve():
+            while not stop.is_set():
+                try:
+                    conn, _ = server.accept()
+                except socket.timeout:
+                    continue
+                threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+        threading.Thread(target=serve, daemon=True).start()
+        tmux = ["tmux", "-S", tmp + "/tmux.sock"]
+
+        def run(*args):
+            return subprocess.check_output(tmux + list(args), env=env, timeout=5, text=True).strip()
+
+        pane = run("-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}",
+                   "-x", "120", "-y", "30", "exec " + shlex.quote(str(BIN)))
+
+        def bottom(*labels, keys=()):
+            if keys:
+                run("send-keys", "-t", pane, *keys)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                row = (run("capture-pane", "-p", "-t", pane).splitlines() or [""])[-1]
+                if all(label in row for label in labels):
+                    return row
+                time.sleep(0.03)
+            raise AssertionError((labels, row))
+
+        try:
+            bottom("NORMAL  Draft", "●", "i insert · Space menu")
+            bottom("Reader", "i insert · Space menu · q quit", keys=["C-k"])
+            print(bottom("Subjects", "Enter open · x stop · q close · Space menu",
+                         keys=["Space", "e"]))
+            print(bottom("Press x again to stop Build", "x again to stop · Esc cancel",
+                         keys=["x"]))
+            bottom("Subjects", "Enter open · x stop", keys=["Escape"])
+            assert "Press x" not in bottom("Subjects")
+            assert writes == [], writes
+            bottom("Reader", "X stop · i insert · Enter details · p pin · Esc close",
+                   keys=["Enter"])
+            bottom("Draft", "Ctrl+X stop · i insert", keys=["C-j"])
+            bottom("Stopping · Build", keys=["C-x"])
+            assert writes == ["/v1/runs/r1/cancel"], writes
+        finally:
+            subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
+            stop.set()
+            server.close()
+
+
 if __name__ == "__main__":
+    test_stop_hints()
     test_handoff()
     test_attention()
     test_open_session()
