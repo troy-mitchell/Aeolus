@@ -83,6 +83,10 @@ async function restart() {
 }
 
 async function main() {
+  if (cmd === "setup") {
+    const { setup } = await import("./setup/index.ts");
+    return setup(process.argv.slice(3));
+  }
   if (["install", "update", "rollback", "uninstall"].includes(cmd)) {
     const { installation } = await import("./installation.ts");
     return installation(cmd, process.argv.slice(3));
@@ -169,7 +173,7 @@ async function main() {
       return call(`runs/${target}/resolve`, { confirmStopped: true });
   }
   throw Error(
-    "usage: aeolus [--version|-V|install pi|update|rollback|uninstall --yes|doctor [--json]|pi status|pi check PATH|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
+    "usage: aeolus [--version|-V|setup|install pi|update|rollback|uninstall --yes|doctor [--json]|pi status|pi check PATH|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
   );
 }
 try {

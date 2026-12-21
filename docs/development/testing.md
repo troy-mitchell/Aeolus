@@ -28,6 +28,8 @@ that diagnosis runs no clients or inference, omits private values, and
 uses the same local prerequisites as the native Fast sandbox.
 Run `node --test tests/installation.test.ts` for upgrades, refusal of
 unsafe archives, concurrent switches, incompatible state and rollback.
+`node --test tests/setup-plan.test.ts` checks setup previews, required
+roles, credential handling, policy generation, file conflicts and rollback.
 
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.

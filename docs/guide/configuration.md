@@ -2,6 +2,7 @@
 
 The console uses `models.fast` to answer questions and route work.
 Install and authenticate each native CLI you enable.
+Use [setup](setup.md) to validate and apply a configuration plan.
 
 | Workflow | Required setup |
 | --- | --- |

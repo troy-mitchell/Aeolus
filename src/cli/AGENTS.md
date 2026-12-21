@@ -3,6 +3,8 @@
 Own argument parsing, daemon discovery, readiness and terminal launch.
 Keep task decisions in the daemon.
 
+Follow [the setup rules](setup/AGENTS.md) for configuration changes.
+
 - Preserve message text and explicit target IDs across transport.
 - Keep version reporting usable outside a checkout without starting services.
 - Require shutdown confirmation before starting a replacement daemon.

@@ -67,8 +67,12 @@ function adapterSettings(
   );
 }
 export function config(file = configFile()): Config {
-  const dir = dirname(file);
   const raw = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  return parseConfig(raw, dirname(file));
+}
+
+// Setup validates the complete in-memory candidate before writing any file.
+export function parseConfig(raw: any, dir: string): Config {
   if (
     !raw ||
     typeof raw !== "object" ||
