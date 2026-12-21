@@ -44,6 +44,15 @@ revision and executor binding. Preserve the previous identities for
 string IDs and entries with no effort. Health and recovery probes stay
 scoped to the platform and native model, independent of task effort.
 
+An adaptive assignment has a local `maxComplexity`. Validate the ordered
+effort range against the adapter on every reachable platform and model.
+Include ranges in the route digest. Bound a proposed complexity to the
+assignment ceiling at collection and again at admission. Use the standard
+tier when omitted. Verification-only batch jobs take the minimum.
+Persist the effective tier on the job and the concrete effort on the
+selected target. Keep both on native revision. Legacy assignments without
+a ceiling retain their fixed setting. See [task tiers](../guide/executor-routing.md#bound-effort-by-task).
+
 ## Observations and accounting
 
 Account readers validate observations before they enter the routing cache.

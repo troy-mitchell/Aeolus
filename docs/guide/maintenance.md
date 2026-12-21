@@ -154,6 +154,12 @@ the resulting takeover. They refuse the database even after the job ends.
 Back up before use. Opening a project and rejecting a stale request leave
 the marker unchanged.
 
+[Adaptive effort](executor-routing.md#bound-effort-by-task) adds optional
+job and policy fields at the existing schema revision. Old jobs keep
+their captured targets. Earlier daemons reject the new YAML keys and
+cannot admit an adaptive job against an older routing digest. Finish
+pending work before restoring the prior configuration for a downgrade.
+
 On a disposable schema 7 database, an earlier writer preserved a pending
 answer during an unrelated edit. After enabling schema 8 the same writer
 refused the database both before and after queue promotion. The original

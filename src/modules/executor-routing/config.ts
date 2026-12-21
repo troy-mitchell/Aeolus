@@ -6,9 +6,10 @@ import {
   duration,
   key,
 } from "../executor-accounts/config.ts";
-import type {
-  ExecutorConfig,
-  RoutedAssignment,
+import {
+  complexities,
+  type ExecutorConfig,
+  type RoutedAssignment,
 } from "../../contracts/executor.ts";
 import { executors } from "../executors/index.ts";
 import { digest } from "./state.ts";
@@ -79,9 +80,15 @@ const health = z.strictObject({
 export type HealthPolicy = z.output<typeof health>;
 const logicalModel = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,127}$/);
 const nativeId = z.string().min(1);
+const effort = z.string().min(1);
+const range = z.strictObject({ min: effort, standard: effort, max: effort });
 const modelSpec = z.union([
   nativeId,
-  z.strictObject({ id: nativeId, effort: z.string().min(1).optional() }),
+  z.strictObject({
+    id: nativeId,
+    effort: effort.optional(),
+    effortRange: range.optional(),
+  }),
 ]);
 const platform = z
   .strictObject({
@@ -97,15 +104,21 @@ const platform = z
     // Keep the original ID map for health, probes and existing route digests.
     const models: Record<string, string> = Object.create(null);
     const efforts: Record<string, string> = Object.create(null);
+    const effortRanges: Record<string, z.output<typeof range>> = Object.create(
+      null,
+    );
     for (const [name, spec] of Object.entries(p.models)) {
       models[name] = typeof spec === "string" ? spec : spec.id;
       if (typeof spec !== "string" && spec.effort !== undefined)
         efforts[name] = spec.effort;
+      if (typeof spec !== "string" && spec.effortRange)
+        effortRanges[name] = spec.effortRange;
     }
     return {
       ...p,
       models,
       ...(Object.keys(efforts).length ? { efforts } : {}),
+      ...(Object.keys(effortRanges).length ? { effortRanges } : {}),
     };
   });
 const priority = z
@@ -174,8 +187,25 @@ export function configuration(
     if (check.mode === "script") check.command = resolve(dir, check.command);
     if (check.mode === "inference" && !adapter.probe)
       throw Error("Executor does not support inference checks");
-    for (const [name, id] of Object.entries(p.models))
+    for (const [name, id] of Object.entries(p.models)) {
       adapter.validateModel(id, p.efforts?.[name]);
+      const bounds = p.effortRanges?.[name];
+      if (!bounds) continue;
+      const levels = adapter.effortLevels;
+      if (!levels) throw Error("Executor cannot bound reasoning effort");
+      for (const value of Object.values(bounds))
+        adapter.validateModel(id, value);
+      const lower = levels.indexOf(bounds.min);
+      const upper = levels.indexOf(bounds.max);
+      for (const value of [
+        bounds.standard,
+        p.efforts?.[name] ?? bounds.standard,
+      ]) {
+        const rank = levels.indexOf(value);
+        if (lower < 0 || rank < lower || rank > upper)
+          throw Error("Invalid effort range for " + name);
+      }
+    }
     if (p.account && !Object.hasOwn(config.accounts, p.account))
       throw Error("Unknown platform account");
     if (p.budget) {
@@ -222,6 +252,7 @@ export type RoutingConfig = ReturnType<typeof configuration>;
 
 const assignment = z.object({
   route: key.optional(),
+  maxComplexity: z.enum(complexities).optional(),
   model: logicalModel,
   fallbackModels: z.array(logicalModel).default([]),
 });
@@ -244,5 +275,24 @@ export function capture(raw: unknown, config: RoutingConfig): RoutedAssignment {
       )
     )
       throw Error("Assignment model is unavailable on this route");
-  return { model, fallbackModels, route, revision: digest(config) };
+  const { maxComplexity } = parsed.data;
+  if (maxComplexity)
+    for (const platform of config.routes[route].priority) {
+      const p = config.platforms[platform];
+      if (
+        names.some(
+          (name) => Object.hasOwn(p.models, name) && !p.effortRanges?.[name],
+        )
+      )
+        throw Error(
+          "Adaptive assignments need an effort range on every target",
+        );
+    }
+  return {
+    model,
+    fallbackModels,
+    route,
+    revision: digest(config),
+    ...(maxComplexity && { maxComplexity }),
+  };
 }

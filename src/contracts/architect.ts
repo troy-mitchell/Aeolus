@@ -75,6 +75,7 @@ export type Outcome = {
     batch?: import("./parallel.ts").Batch;
     serialReason?: SerialReason;
     category: string;
+    complexity?: import("./executor.ts").Complexity;
     task: string;
     resume?: boolean;
     jobId?: string;

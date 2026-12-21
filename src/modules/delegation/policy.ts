@@ -72,7 +72,7 @@ function parsePolicy(text: string, cfg: Config) {
       item,
       fixedAlias
         ? ["scope", "executor"]
-        : ["scope", "model", "route", "fallbackModels"],
+        : ["scope", "model", "route", "fallbackModels", "maxComplexity"],
       category,
     );
     if (
@@ -105,7 +105,9 @@ function parsePolicy(text: string, cfg: Config) {
     routing,
     policy: {
       required: requireDelegation,
-      ...(concurrency === undefined ? {} : { concurrency: limits(concurrency) }),
+      ...(concurrency === undefined
+        ? {}
+        : { concurrency: limits(concurrency) }),
       // Stored only when configured. Older records use the defaults.
       ...(supervision === undefined
         ? {}

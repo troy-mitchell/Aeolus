@@ -1,6 +1,9 @@
-import type {
-  ExecutorTarget,
-  ExecutorDecision,
+import {
+  complexities,
+  type Complexity,
+  type ExecutorTarget,
+  type ExecutorDecision,
+  type RoutedAssignment,
 } from "../../contracts/executor.ts";
 import type { Run } from "../../core/db.ts";
 import type { RoutingConfig } from "./config.ts";
@@ -12,6 +15,21 @@ export type Candidate = ExecutorTarget & {
   reason: ExecutorDecision["reason"];
   budget?: Allowance;
 };
+
+// The architect can describe a job's difficulty. Only local policy can
+// raise its ceiling or name an adapter-specific effort.
+export function taskTier(
+  assignment: RoutedAssignment | undefined,
+  requested?: Complexity,
+  verificationOnly = false,
+): Complexity | undefined {
+  const max = assignment?.maxComplexity;
+  if (!max) return;
+  const limit = complexities.indexOf(max);
+  const rank = complexities.indexOf(requested ?? "standard");
+  if (limit < 0 || rank < 0) throw Error("Invalid assignment complexity");
+  return verificationOnly ? "routine" : complexities[Math.min(limit, rank)];
+}
 
 function matches(run: Run, target: ExecutorTarget, executor: string) {
   if (
@@ -41,6 +59,11 @@ export function candidates(
   health: HealthChecks,
 ) {
   const assignment = run.executorRoute!;
+  const tier = taskTier(
+    assignment,
+    run.complexity,
+    run.member?.verificationOnly,
+  );
   const route = config.routes[assignment.route];
   const list: Candidate[] = [];
   for (const model of [assignment.model, ...assignment.fallbackModels]) {
@@ -48,7 +71,16 @@ export function candidates(
     for (const platform of route.priority) {
       const p = config.platforms[platform];
       if (!Object.hasOwn(p.models, model)) continue;
-      const effort = p.efforts?.[model];
+      const bounds = p.effortRanges?.[model];
+      if (tier && !bounds) throw Error("Missing executor effort range");
+      const effort =
+        tier && bounds
+          ? tier === "complex"
+            ? bounds.max
+            : tier === "routine"
+              ? bounds.min
+              : bounds.standard
+          : (p.efforts?.[model] ?? bounds?.standard);
       const target = {
         model,
         platform,

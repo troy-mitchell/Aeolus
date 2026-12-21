@@ -421,6 +421,54 @@ setting. A revision retains the selected model and effort. Restart after
 policy changes and review pending assignments before resubmitting them.
 Fixed aliases and health checks keep their own settings.
 
+### Bound effort by task
+
+To let an architect classify work, give **every** reachable model an
+`effortRange` and set a local `maxComplexity` on the assignment. The next
+example uses one route with a second model for fallback.
+
+```yaml
+platforms:
+  pool:
+    executor: worker-a
+    models:
+      build:
+        id: provider-model-1
+        effortRange: { min: low, standard: medium, max: high }
+      spare:
+        id: provider-model-2
+        effortRange: { min: high, standard: high, max: max }
+routes:
+  local: { priority: [pool] }
+assignments:
+  changes:
+    scope: Implement a scoped change and test it
+    model: build
+    fallbackModels: [spare]
+    maxComplexity: complex
+  checks:
+    scope: Run existing checks without edits
+    model: build
+    fallbackModels: [spare]
+    maxComplexity: routine
+```
+
+| Task complexity | Effort on the selected model |
+| --- | --- |
+| `routine` | `min` |
+| `standard` | `standard` |
+| `complex` | `max` |
+
+The three levels must be in ascending order and may coincide. Each
+serial assignment or batch job may propose a complexity. Omitting it
+requests `standard`. The assignment's ceiling always wins and a
+verification-only batch job always uses `routine`. A fallback resolves
+the same tier against its own range. Native session revisions keep the
+previous level. Without `maxComplexity` the assignment uses fixed
+`effort` if set, otherwise the range's standard level or the Pi default.
+A fixed effort alongside a range must be inside it. The architect cannot
+set a native level, model or ceiling.
+
 ## Split assignments by responsibility
 
 This standalone `delegation.yaml` example uses the two [Pi

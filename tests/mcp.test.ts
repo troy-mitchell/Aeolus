@@ -126,9 +126,16 @@ test("current serial proposals require a bounded reason without blocking legitim
     {},
     { serialReason: "private reason" },
     { serialReason: [] },
+    { serialReason: "shared_state", complexity: "max" },
+    { serialReason: "shared_state", effort: "max" },
+    { serialReason: "shared_state", maxComplexity: "complex" },
   ])
     assert((await call(bad)).isError);
-  assert(!(await call({ serialReason: "shared_state" })).isError);
+  assert(
+    !(await call({ serialReason: "shared_state", complexity: "complex" }))
+      .isError,
+  );
+  assert.equal(staged(tool).complexity, "complex");
   assert.equal(staged(tool).serialReason, "shared_state");
   writeFileSync(tool.file, JSON.stringify(args));
   assert.throws(() => staged(tool), /Missing serial decision/);
@@ -160,7 +167,12 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
     "delegate",
     "delegate_batch",
   ]);
-  const first = { name: "api", category: "code", task: "Define interface" };
+  const first = {
+    name: "api",
+    category: "code",
+    task: "Define interface",
+    complexity: "standard",
+  };
   const second = {
     name: "ui",
     category: "tests",
@@ -180,6 +192,8 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
     [{ ...first, checkAfter: "35s" }],
     [{ ...first, cwd: "other" }],
     [{ ...first, executor: "other" }],
+    [{ ...first, complexity: "high" }],
+    [{ ...first, effort: "max" }],
     [{ ...first, resources: ["one", "one"] }],
     [{ ...first, verificationOnly: "true" }],
     [{ ...first, task: "label" }],
@@ -496,6 +510,10 @@ test("the worker validates the staged request independently of the tool process"
     { task: " " },
     { task: "x".repeat(32001) },
     { resume: 1 },
+    { complexity: "max" },
+    { complexity: null },
+    { effort: "max" },
+    { executorTarget: { effort: "max" } },
     { checkAfter: "59s" },
     { checkAfter: "8d" },
     { checkAfter: 3600 },

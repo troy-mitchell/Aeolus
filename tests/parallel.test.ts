@@ -44,7 +44,9 @@ function restart() {
   db.db.close();
   db = new Store();
 }
-function setup() {
+function setup(
+  target: NonNullable<Run["policy"]>["targets"][string] = "builder",
+) {
   const id = uuid(),
     cwd = root + "/" + id;
   mkdirSync(cwd);
@@ -70,7 +72,7 @@ function setup() {
     p.policy = {
       required: true,
       instructions: "policy",
-      targets: { code: "builder" },
+      targets: { code: target },
     };
     db.put("runs", p);
     return p;
@@ -697,4 +699,36 @@ test("seed 7439: capacity, named resources, account pressure and matching review
     }
     assert(!f.parent().group);
   }
+});
+
+test("only the job's own tier and local ceiling survive batch admission and restart", () => {
+  const f = setup({
+    route: "pool",
+    model: "small",
+    fallbackModels: [],
+    revision: "test",
+    maxComplexity: "standard",
+  });
+  const jobs = f.issue([
+    { ...task("verify"), verificationOnly: true, complexity: "complex" },
+    { ...task("change"), complexity: "complex" },
+    { ...task("simple"), complexity: "routine" },
+    task("omitted"),
+  ]);
+  assert.deepEqual(
+    jobs.map((r) => r.complexity),
+    ["routine", "standard", "routine", "standard"],
+  );
+  restart();
+  assert.deepEqual(
+    jobs.map((r) => db.run(r.id).complexity),
+    ["routine", "standard", "routine", "standard"],
+  );
+  f.settle(jobs[0]);
+  const revised = f.decide(jobs[0], "revise", [
+    { ...task("focused"), complexity: "complex" },
+  ]);
+  const next = revised.find((j) => j.member?.replaces === jobs[0].id)!;
+  assert.equal(next.member?.verificationOnly, true);
+  assert.equal(next.complexity, "routine");
 });

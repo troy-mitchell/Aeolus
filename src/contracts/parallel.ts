@@ -3,6 +3,7 @@
 export type BatchTask = {
   name: string;
   category: string;
+  complexity?: import("./executor.ts").Complexity;
   task: string;
   verificationOnly?: boolean;
   after?: string[];

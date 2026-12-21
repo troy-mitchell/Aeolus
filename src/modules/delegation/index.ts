@@ -5,6 +5,7 @@ import { executors } from "../executors/index.ts";
 import type { Run, Store } from "../../core/db.ts";
 import { home, id, type Config } from "../../core/config.ts";
 import { loadPolicy, preparePolicy } from "./policy.ts";
+import { taskTier } from "../executor-routing/selection.ts";
 import type { Outcome } from "../../contracts/architect.ts";
 import { validateDelegation } from "./bridge.ts";
 import { record } from "../sessions/work.ts";
@@ -37,7 +38,9 @@ function matchingCategory(db: Store, parent: Run, child: Run, cfg: Config) {
     if (target !== executor || child.executorRoute) return null;
   } else if (
     !child.executorTarget ||
-    child.executorRoute?.revision !== target.revision
+    !child.executorRoute ||
+    child.executorRoute.revision !== target.revision ||
+    child.executorRoute.maxComplexity !== target.maxComplexity
   )
     return null;
 
@@ -319,6 +322,9 @@ export const collaboration = {
       serialReason: task.serialReason,
       executor,
       executorRoute: route,
+      complexity: previous
+        ? previous.complexity
+        : taskTier(route, task.complexity),
       executorTarget: route && previous?.executorTarget,
       executorBinding: binding && executors.queuedBinding(binding, resumeFrom),
       executorSession: adapter?.resumable

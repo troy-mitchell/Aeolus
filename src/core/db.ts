@@ -192,6 +192,8 @@ export type Run = {
   category?: string;
   executor?: string;
   executorTarget?: ExecutorTarget;
+  // The locally bounded task tier. Native effort stays on the target.
+  complexity?: import("../contracts/executor.ts").Complexity;
   executorRoute?: RoutedAssignment;
   executorDecision?: ExecutorDecision;
   executorDeclines?: { platform: string; modelId: string }[];

@@ -57,6 +57,7 @@ export const pi: ExecutorModule = {
   workProfile: true,
   activity: true,
   validateModel,
+  effortLevels: levels,
   sessionRevision(alias, home, session, cwd) {
     return revision(directory(home, alias), session, cwd);
   },

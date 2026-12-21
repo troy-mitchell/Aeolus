@@ -172,7 +172,7 @@ test("the guide's five scopes preserve model order and use only their own fallba
   }
 });
 
-function stage(doc: object = standard) {
+function stage(doc: object = standard, initialTier?: Run["complexity"]) {
   const id = crypto.randomUUID(),
     cwd = root + "/" + id;
   mkdirSync(cwd);
@@ -195,16 +195,20 @@ function stage(doc: object = standard) {
   const dispatcher = testDispatcher(db, cfg);
   dispatcher.collaboration = collaboration;
   dispatcher.routing = service;
-  const send = (text: string, resume = false) => {
+  const send = (
+    text: string,
+    resume = false,
+    complexity?: Run["complexity"],
+  ) => {
     collaboration.delegate(
       db,
       parent,
-      { category: "code", task: text, resume },
+      { category: "code", task: text, resume, complexity },
       cfg,
     );
     return db.run(parent.child!);
   };
-  const child = send("first");
+  const child = send("first", false, initialTier);
   const prepare = (r: Run, attempt = "trial") =>
     db.tx(() => service.prepare(subject, r, attempt));
   return {
@@ -783,4 +787,143 @@ test("an empty account waits through restart, wakes on a manual refresh, and can
     f.jobs(),
     "fixture/one develop fixture\nfixture/two-more verify fixture\n",
   );
+});
+
+function adaptive(maxComplexity = "complex") {
+  return {
+    ...standard,
+    platforms: {
+      primary: {
+        executor: "first",
+        models: {
+          native: {
+            id: "one",
+            effort: "high",
+            effortRange: { min: "low", standard: "high", max: "xhigh" },
+          },
+          backup: {
+            id: "spare",
+            effortRange: { min: "high", standard: "high", max: "max" },
+          },
+        },
+      },
+      secondary: {
+        executor: "second",
+        models: {
+          native: {
+            id: "two",
+            effortRange: { min: "low", standard: "medium", max: "high" },
+          },
+          other: "other",
+        },
+      },
+    },
+    assignments: {
+      ...assignments,
+      code: { ...assignments.code, maxComplexity },
+    },
+  };
+}
+
+test("validate effort ranges on every reachable platform and prevent native overrides", () => {
+  const valid = adaptive();
+  assert.doesNotMatch(
+    parse(valid).instructions,
+    /effortRange|maxComplexity|xhigh/,
+  );
+  for (const bad of [
+    { min: "high", standard: "low", max: "max" },
+    { min: "high", standard: "max", max: "low" },
+    { min: "low", standard: "high", max: "medium" },
+    { min: "unknown", standard: "high", max: "max" },
+    { min: "low", standard: "high", max: 1 },
+    { min: "low", standard: "medium", max: "medium" },
+    { min: "low", standard: "high", max: "max", other: "high" },
+    { min: "low", max: "high" },
+    null,
+  ]) {
+    const doc = adaptive();
+    Object.assign(doc.platforms.primary.models.native, { effortRange: bad });
+    assert.throws(() => parse(doc));
+  }
+  for (const model of [
+    valid.platforms.primary.models.backup,
+    valid.platforms.secondary.models.native,
+  ]) {
+    const range = model.effortRange;
+    Object.assign(model, { effortRange: undefined });
+    assert.throws(() => parse(valid), /every target/);
+    model.effortRange = range;
+  }
+  assert.throws(() => parse(adaptive("max")));
+  assert.throws(() =>
+    parse({
+      ...valid,
+      assignments: {
+        other: { executor: "first", scope: "Fixed", maxComplexity: "complex" },
+      },
+    }),
+  );
+});
+
+test("cap serial difficulty locally, resolve each fallback separately and pin revisions after a reload", () => {
+  db.db.exec("DELETE FROM executor_state");
+  for (const [max, requested, expected, levels] of [
+    ["complex", "routine", "routine", ["low", "low", "high"]],
+    ["complex", undefined, "standard", ["high", "medium", "high"]],
+    ["complex", "complex", "complex", ["xhigh", "high", "max"]],
+    ["standard", "complex", "standard", ["high", "medium", "high"]],
+    ["routine", "complex", "routine", ["low", "low", "high"]],
+    ["routine", undefined, "routine", ["low", "low", "high"]],
+  ] as const) {
+    const doc = adaptive(max);
+    const { child, parent, service, prepare, policy, send, s } = stage(
+      doc,
+      requested,
+    );
+    const list = (r: Run) =>
+      candidates(policy, service.budgets, r, service.health).map(
+        (c) => c.effort,
+      );
+    assert.equal(child.complexity, expected);
+    assert.equal(db.run(child.id).complexity, expected);
+    assert.deepEqual(list(child), levels);
+    assert.throws(
+      () => list({ ...child, complexity: "bad" as any }),
+      /complexity/,
+    );
+    if (max === "routine")
+      assert.deepEqual(list({ ...child, complexity: "complex" }), levels);
+    assert.deepEqual(
+      list({ ...child, member: { verificationOnly: true } as Run["member"] }),
+      ["low", "low", "high"],
+    );
+    child.executorDeclines = [
+      { platform: "primary", modelId: "one" },
+      { platform: "secondary", modelId: "two" },
+    ];
+    assert(prepare(child));
+    assert.equal(child.executorTarget?.effort, levels[2]);
+    db.put("runs", { ...child, status: "completed" });
+    const resume = send(
+      "revise the return",
+      true,
+      requested === "complex" ? "routine" : "complex",
+    );
+    assert.equal(resume.complexity, expected);
+    assert.equal(parent.child, resume.id);
+    assert.deepEqual(list(resume), [levels[2]]);
+    service.stop();
+    const reload = new ExecutorRouting(db, cfg, loadPolicy(cfg).routing);
+    const queued = db.run(resume.id);
+    assert(db.tx(() => reload.prepare(s, queued, "again")));
+    assert.equal(queued.executorTarget?.effort, levels[2]);
+    assert.equal(queued.executorSession, child.executorSession);
+    reload.stop();
+    doc.platforms.primary.models.backup.effortRange.max = "xhigh";
+    const changed = stage(doc);
+    assert.throws(() => changed.prepare(resume), /routing changed/);
+    changed.service.stop();
+    db.db.exec("DELETE FROM executor_state");
+  }
 });
