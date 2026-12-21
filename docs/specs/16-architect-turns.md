@@ -129,8 +129,9 @@ Preserve any ignored reminder. Reconcile a completed worker before this
 check. A routing proposal cannot answer on behalf of the user.
 
 Group each run with the entries of its turn and the children linked by
-parent ID. Collapse finished turns by default. In expanded history only
-the newest turn belongs at the bottom. Preserve navigation and full text.
+parent ID. Collapse finished turns by default. Only the run selected
+with Enter expands. A job has its own card and report. Keep older details
+with the original turn, and preserve navigation and full text.
 
 On the first successful start with turn history, record the time in the
 [ownership transaction](01-runtime-and-control.md). Label a run

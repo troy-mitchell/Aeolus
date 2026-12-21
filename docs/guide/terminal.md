@@ -16,7 +16,8 @@ to a matching subject. If none fits and the directory is clear, it creates
 a subject and starts work with the configured architect. You can include
 a review link alongside the directory. The architect receives the link
 with the request.
-After dispatch, press Ctrl+K and Enter to open the latest linked subject.
+After dispatch, press Ctrl+K and Enter to open the selected message's
+project. Select an earlier dispatch or mirrored reply to revisit that turn.
 
 ```text
 Review "~/projects/example app" and explain how it loads settings.
@@ -557,9 +558,11 @@ A rewrite can be intentional. Neither signal stops or replays work.
 
 A turn includes your request, follow-ups, replies and any delegated
 jobs. Finished turns start collapsed. Focus the subject reader with
-Ctrl+K and press Enter to see each run and its jobs under that turn's
-messages. An earlier failure stays above the next request. The bottom
-card belongs to the newest turn. Press Enter again to collapse details.
+Ctrl+K. Move to your message, the reply or a job card with `J` or `K`.
+Enter expands just the associated run. Select a different message and
+press Enter to switch, or press Enter on the same run to collapse.
+The bottom card belongs to the newest turn. While a message is queued,
+its execution details become available once it has a run of its own.
 
 **Recorded by an earlier version** marks older runs without structured
 activity or supervision. A historical timeout with no recorded limit
@@ -601,8 +604,8 @@ request. A timeout appears separately. **Retrying** requires a new request
 and **Recovered** requires a completed tool or reply. These indicators do
 not change supervision deadlines or trigger a resend.
 
-Focus the subject reader with Ctrl+K and press Enter to expand the
-recorded assignment, original report, diagnostic decisions and UTC check
+Focus the subject reader with Ctrl+K, select the job card and press
+Enter to expand the recorded assignment, original report, diagnostic decisions and UTC check
 times. Move to an older job's details to load its available tool history.
 Use the reader to select and copy report text even when the activity
 panel is too narrow. Press Enter again to return to the compact view.

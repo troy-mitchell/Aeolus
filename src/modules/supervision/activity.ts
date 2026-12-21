@@ -184,6 +184,7 @@ export function apply(
         kind: r.kind,
         tool,
         label: activityLabel(tool, opened.label),
+        ...(opened.seq !== undefined ? { startedSeq: opened.seq } : {}),
         outcome: r.outcome,
       });
       out.transition = true;

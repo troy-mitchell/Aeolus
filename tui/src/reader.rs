@@ -77,6 +77,9 @@ impl Reader {
     pub(crate) fn selecting(&self) -> bool {
         self.anchor.is_some()
     }
+    pub(crate) fn following(&self) -> bool {
+        self.anchor.is_none() && !matches!(self.viewport, Viewport::Scrolled(_))
+    }
     pub(crate) fn message(&self) -> Option<Message> {
         self.rows.get(self.cursor.0).map(|row| row.message)
     }
@@ -162,12 +165,14 @@ impl Reader {
         // unselected cursor anchored on the same card rather than jumping.
         let restore_card = |(r, c): Pos| {
             let old = self.rows.get(r)?;
-            if !matches!(old.message, Message::Card(_)) {
-                return None;
-            }
+            let other = match old.message {
+                Message::Card(i) => Message::Run(i),
+                Message::Run(i) => Message::Card(i),
+                _ => return None,
+            };
             let mut best = None;
             for (idx, n) in rows.iter().enumerate() {
-                if n.message == old.message {
+                if n.message == old.message || n.message == other {
                     best = Some((idx, c.min(n.last())));
                     if n.offset == old.offset {
                         return best;
@@ -238,6 +243,27 @@ impl Reader {
         let top = self.starts[index];
         self.viewport = Viewport::Scrolled(top);
         true
+    }
+    // Keep the selected text in place when the details fit alongside it.
+    // For a long reply, reveal the start of its details in one keystroke.
+    pub(crate) fn reveal_run(&mut self, run: usize, height: usize) {
+        let target = Message::Run(run);
+        let Some(first) = self.rows.iter().position(|row| row.message == target) else {
+            return;
+        };
+        let end = first
+            + self.rows[first..]
+                .iter()
+                .take_while(|row| row.message == target)
+                .count();
+        let top = self.starts[end].saturating_sub(height);
+        if self.cursor.0 < first && self.starts[self.cursor.0] >= top {
+            if let Viewport::Scrolled(row) = self.viewport {
+                self.viewport = Viewport::Scrolled(row.max(top));
+            }
+        } else {
+            self.locate(target);
+        }
     }
     fn end(&self) -> Pos {
         let r = self.bottom();

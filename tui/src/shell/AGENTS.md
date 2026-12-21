@@ -9,6 +9,8 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Move horizontally only to an open pane. Pass through to tmux at the edge.
 - Ctrl+K after Ctrl+J returns to the originating sidebar if still open. Preserve the selected identity and changed-item guard across draft focus and snapshot updates.
 - Keep preview, pin, H/L navigation and Space b d independent of run lifetime.
+- Resolve Enter against the selected message in details.rs. Scope expansion
+  by subject and run. Keep activity responses tied to the observed attempt.
 - Limit visual selection and text objects to the intended message. Preserve yy and yi( behavior.
 - Keep draft files private. Serialize compare-and-replace across clients and preserve recipient and retry identity.
 - For draft format changes, test restoring an older file and saving it

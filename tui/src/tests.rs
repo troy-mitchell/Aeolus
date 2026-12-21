@@ -187,7 +187,19 @@ fn native_receipts_and_delegation() {
     }
     press(&mut a, Enter);
     let s = screen(&a, 90);
-    assert!(s.contains("Timeunknown") && s.contains("Usageunknown") && s.contains("234"));
+    assert!(s.contains("Timeunknown") && s.contains("Usageunknown") && !s.contains("234"));
+    // An older unlinked child still has its own details when it becomes the active card.
+    a.data["runs"][0]["child"] = json!("child");
+    let _ = screen(&a, 90);
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
+    press(&mut a, Enter);
+    let child = screen(&a, 90);
+    assert!(child.contains("234") && !child.contains("Usageunknown"));
 }
 
 #[test]
@@ -359,7 +371,7 @@ fn terminal_reports_failures_unconfirmed_inputs_and_active_cancellation() {
     }
     a.open("other".into());
     assert!(screen(&a, 120).contains("Answer"));
-    a.draft_mut().details = true;
+    a.draft_mut().expanded = Some("5".into());
     assert!(screen(&a, 120).contains("Waiting"));
     a.open("one".into());
     press(&mut a, Enter);
@@ -1667,7 +1679,7 @@ fn enter_displays_one_muted_cursor_in_preview_and_pinned_readers() {
     assert_eq!(a.clipboard.take().as_deref(), Some("answer"));
     press(&mut a, Enter);
     verify(&a, "B");
-    assert!(a.draft().details);
+    assert_eq!(a.draft().expanded.as_deref(), Some("r"));
 }
 
 #[test]
@@ -1747,6 +1759,13 @@ fn details_show_the_next_inactivity_check_and_an_unavailable_inspection() {
         json!({"attempt":"a","checkAt":now + 8 * 3_600_000 - 1,"checkReason":"planned"}),
     ));
     a.open("s".into());
+    let _ = screen(&a, 120);
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
     press(&mut a, Enter);
     assert!(screen(&a, 120).contains("Nextplannedcheckin8h"));
     a.data = run(
@@ -1823,6 +1842,13 @@ fn delegation_keeps_one_activity_row_and_exposes_child_recovery_and_review() {
     assert!(feed.contains("Buildstep") && !feed.contains("Stalequestion"));
     assert!(feed.contains("Needsreview") && feed.contains("Missingreceipt"));
     a.open("s".into());
+    let _ = screen(&a, 140);
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
     press(&mut a, Enter);
     let details = screen(&a, 140);
     assert!(details.contains("Executorworker·code·parentroot") && details.contains("Spacer"));
@@ -3036,6 +3062,12 @@ fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_e
     assert!(settled.contains("Allcheckspassed."), "{settled}");
     assert!(!settled.contains("ASSIGNMENT_TAIL_MARKER"), "{settled}");
     assert!(!settled.contains("REPORT_TAIL_MARKER"), "{settled}");
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
     // Enter reveals full assignment, full report, UTC timestamps, inspection decision and tool tail.
     press(&mut a, Enter);
     assert_eq!(a.poll_activity(), vec![("c".into(), 5)]);
@@ -3050,8 +3082,8 @@ fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_e
             ]
         })),
     );
-    assert!(a.draft().details);
-    let (detail_lines, _) = crate::transcript::transcript(&a, "s", true, 100);
+    assert_eq!(a.draft().expanded.as_deref(), Some("c"));
+    let (detail_lines, _) = crate::transcript::transcript(&a, "s", Some(1), 100);
     let detail_text: String = detail_lines
         .iter()
         .map(ToString::to_string)
@@ -3066,7 +3098,7 @@ fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_e
     assert!(detail_text.contains("Activity history truncated or incomplete"));
     // Running supervision details include the exact absolute UTC deadline.
     a.data["runs"][1]["status"] = json!("running");
-    let (running_details, _) = crate::transcript::transcript(&a, "s", true, 100);
+    let (running_details, _) = crate::transcript::transcript(&a, "s", Some(1), 100);
     let running_text: String = running_details
         .iter()
         .map(ToString::to_string)
@@ -3081,7 +3113,7 @@ fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_e
     a.data["throughSeq"] = json!(6);
     assert_eq!(a.poll_activity(), vec![("c".into(), 6)]);
     a.receive_activity("c".into(), 6, Err("not found".into()));
-    let (missing_details, _) = crate::transcript::transcript(&a, "s", true, 100);
+    let (missing_details, _) = crate::transcript::transcript(&a, "s", Some(1), 100);
     let missing_text: String = missing_details
         .iter()
         .map(ToString::to_string)
@@ -3195,7 +3227,7 @@ fn activity_app() -> App {
         "runs":[{"id":"c","subject":"s","parent":"p","status":"running","attempt":"a1"}]
     }));
     a.open("s".into());
-    a.draft_mut().details = true;
+    a.draft_mut().expanded = Some("c".into());
     a
 }
 
@@ -3304,15 +3336,15 @@ fn history_is_available_when_visiting_earlier_child_details() {
         .collect::<Vec<_>>();
     let mut a = app(json!({"runs": runs,"subjects":[{"id":"s","title":"Build"}]}));
     a.open("s".into());
-    a.draft_mut().details = true;
-    assert_eq!(a.poll_activity().len(), 4);
+    assert!(a.poll_activity().is_empty());
     let _ = screen(&a, 96);
     assert!(
         a.draft()
             .reader
             .borrow_mut()
-            .locate(crate::transcript::Message::Run(0))
+            .locate(crate::transcript::Message::Card(0))
     );
+    press(&mut a, Enter);
     assert_eq!(a.poll_activity(), vec![("c0".into(), 0)]);
 }
 
@@ -3889,6 +3921,12 @@ fn older_child_stays_above_the_next_request() {
             "{frame}"
         );
     }
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
     press(&mut a, Enter);
     let text = screen(&a, 120);
     let (first, second) = text.split_once("after").unwrap();
@@ -3973,7 +4011,7 @@ fn architect_details_follow_the_attempt_at_narrow_and_wide_sizes() {
     a.feed = true;
     assert_eq!(a.poll_activity(), vec![("job".into(), 21)]);
     a.receive_activity("job".into(),21,Ok(json!({"run":"job","attempt":"first","tail":[{"kind":"tool.ended","label":"cargo test","outcome":"succeeded"}]})));
-    a.draft_mut().details = true;
+    a.draft_mut().expanded = Some("job".into());
     for width in [64, 148] {
         let text = screen(&a, width);
         assert!(text.contains("cargotest"), "{text}");
@@ -4250,6 +4288,116 @@ fn send_receipts_and_queued_answers_change_in_place_at_two_widths() {
 }
 
 #[test]
+fn console_enter_follows_the_selected_dispatch_or_mirrored_entry() {
+    use crate::transcript::Message;
+    for (from, to) in [
+        (Message::Prompt(0), 0),
+        (Message::Entry(2), 1),
+        (Message::Entry(3), 0),
+    ] {
+        let mut a = app(json!({
+            "subjects":[{"id":"s","title":"Shared"},{"id":"other","title":"Shared"}],
+            "runs":[{"id":"first","subject":"s","status":"completed"},{"id":"second","subject":"other","status":"running"}],
+            "exchanges":[{"id":"x1","subject":"s","run":"first","text":"Start","status":"done"},
+                         {"id":"x2","subject":"other","run":"second","text":"Start","status":"done"}],
+            "entries":[
+                {"id":"u","subject":"s","run":"first","role":"You","text":"Start"},
+                {"id":"a","subject":"s","run":"first","role":"Architect","text":"Answer"},
+                {"id":"a","subject":"main","run":"first","role":"Shared","text":"Answer"},
+                {"id":"c","subject":"main","run":"x1","role":"Console","text":"Dispatched"}
+            ]
+        }));
+        ctrl(&mut a, 'k');
+        screen(&a, 130);
+        assert!(a.draft().reader.borrow_mut().locate(from));
+        press(&mut a, Enter);
+        assert_eq!(a.current(), "s");
+        screen(&a, 130);
+        assert_eq!(
+            a.draft().reader.borrow().message(),
+            Some(Message::Entry(to))
+        );
+    }
+}
+
+#[test]
+fn parallel_starts_have_distinct_completion_receipts() {
+    let mut a = app(json!({}));
+    a.activity.insert(
+        "r".into(),
+        json!({"tail":[
+            {"kind":"tool.started","seq":1,"label":"Bash"},
+            {"kind":"tool.started","seq":2,"label":"Bash"},
+            {"kind":"tool.ended","seq":3,"label":"Bash","startedSeq":2,"outcome":"succeeded"}
+        ]}),
+    );
+    for status in ["running", "completed"] {
+        let mut lines = vec![];
+        let r = json!({"id":"r","status":status});
+        crate::transcript::activity_detail_lines(&mut lines, &a, &r, 6, "");
+        let txt = lines.iter().map(ToString::to_string).collect::<String>();
+        assert_eq!(
+            txt.matches("… Bash").count(),
+            usize::from(status == "running")
+        );
+        assert_eq!(txt.matches("✓ Bash").count(), 1);
+    }
+}
+
+#[test]
+fn enter_expands_only_the_selected_run_and_requests_only_its_activity() {
+    use crate::transcript::Message;
+    for pinned in [false, true] {
+        let mut a = app(json!({
+            "throughSeq":7,
+            "subjects":[{"id":"s","title":"Review","adapter":"claude"}],
+            "runs":[
+                {"id":"old","subject":"s","status":"completed","started":500,"ended":1000,
+                    "attempt":"a","activity":{"completed":2},"usage":{"tokens":42}},
+                {"id":"new","subject":"s","status":"running","started":1500,
+                    "attempt":"b","activity":{"completed":1},"usage":{"tokens":77}}
+            ],
+            "entries":[
+                {"id":"e1","subject":"s","role":"You","run":"old","text":"First request"},
+                {"id":"e2","subject":"s","role":"Architect","run":"old","text":"First answer"},
+                {"id":"e3","subject":"s","role":"You","run":"new","text":"Second request"}
+            ]
+        }));
+        a.open("s".into());
+        if pinned {
+            press(&mut a, Char('p'));
+        }
+        let _ = screen(&a, 140);
+        assert!(a.draft().reader.borrow_mut().locate(Message::Entry(2)));
+        press(&mut a, Enter);
+        let text = screen(&a, 140);
+        assert_eq!(text.matches("Usage").count(), 1, "{text}");
+        assert!(text.contains(r#"Usage{"tokens":77}"#), "{text}");
+        assert!(text.find("Secondrequest") < text.find("Usage"), "{text}");
+        assert_eq!(a.poll_activity(), vec![("new".into(), 7)]);
+        assert!(a.draft().reader.borrow_mut().locate(Message::Entry(1)));
+        press(&mut a, Enter);
+        let earlier = screen(&a, 140);
+        assert_eq!(earlier.matches("Usage").count(), 1, "{earlier}");
+        assert!(earlier.contains(r#"Usage{"tokens":42}"#), "{earlier}");
+        assert!(
+            earlier.find("Usage") < earlier.find("Secondrequest"),
+            "{earlier}"
+        );
+        assert_eq!(a.poll_activity(), vec![("old".into(), 7)]);
+        a.receive_activity(
+            "new".into(),
+            7,
+            Ok(json!({"run":"new","attempt":"b",
+            "tail":[{"kind":"tool.ended","label":"Other timeline"}]})),
+        );
+        assert!(!screen(&a, 140).contains("Othertimeline"));
+        press(&mut a, Enter);
+        assert!(!screen(&a, 140).contains("Usage"));
+    }
+}
+
+#[test]
 fn grouped_turns_keep_late_reports_receipts_and_reader_addresses() {
     use crate::transcript::{Message, transcript};
     let a = app(json!({
@@ -4282,8 +4430,8 @@ fn grouped_turns_keep_late_reports_receipts_and_reader_addresses() {
         ]
     }));
     for width in [28, 120] {
-        for details in [false, true] {
-            let (lines, starts) = transcript(&a, "s", details, width);
+        for expanded in [None, Some(1), Some(2), Some(3), Some(4)] {
+            let (lines, starts) = transcript(&a, "s", expanded, width);
             let text = lines
                 .iter()
                 .map(ToString::to_string)
@@ -4314,40 +4462,48 @@ fn grouped_turns_keep_late_reports_receipts_and_reader_addresses() {
                 assert!(!first.contains(fragment), "{text}");
             }
             assert!(!text.contains("foreign"), "{text}");
-            for fragment in [
-                "Full assignment",
-                "Late report",
-                "Late check",
-                "Old failure",
-                "Usage unknown",
-            ] {
-                assert_eq!(first.contains(fragment), details, "{text}");
+            for fragment in ["Full assignment", "Late report", "Old failure"] {
+                assert_eq!(first.contains(fragment), expanded == Some(3), "{text}");
             }
+            assert_eq!(first.contains("Late check"), expanded == Some(4), "{text}");
+            assert_eq!(
+                text.matches("Usage unknown").count(),
+                usize::from(expanded.is_some()),
+                "{text}"
+            );
             let addresses = starts.iter().map(|(_, m)| *m).collect::<Vec<_>>();
             assert!(addresses.contains(&Message::Input(0)));
             assert!(addresses.contains(&Message::Entry(4)));
             assert!(addresses.contains(&Message::Entry(8)));
             assert!(!addresses.contains(&Message::Input(1)));
-            if details {
-                assert!(addresses.windows(5).any(|w| w
-                    == [
-                        Message::Input(0),
-                        Message::Run(1),
-                        Message::Run(3),
-                        Message::Run(4),
-                        Message::Entry(4)
-                    ]));
-                assert!(addresses.last() == Some(&Message::Run(2)));
-            } else {
-                assert_eq!(
-                    addresses
-                        .iter()
-                        .filter(|&&m| matches!(m, Message::Card(_)))
-                        .count(),
+            assert_eq!(
+                addresses
+                    .iter()
+                    .filter(|&&m| matches!(m, Message::Card(_)))
+                    .count(),
+                if matches!(expanded, Some(3 | 4)) {
+                    1
+                } else {
                     2
-                );
-                assert!(addresses.last() == Some(&Message::Summary));
+                }
+            );
+            for index in [3, 4] {
+                let job = if expanded == Some(index) {
+                    Message::Run(index)
+                } else {
+                    Message::Card(index)
+                };
+                let at = |message| addresses.iter().position(|m| *m == message).unwrap();
+                assert!(at(Message::Input(0)) < at(job) && at(job) < at(Message::Entry(4)));
             }
+            assert!(
+                addresses.last()
+                    == Some(if expanded == Some(2) {
+                        &Message::Run(2)
+                    } else {
+                        &Message::Summary
+                    })
+            );
         }
     }
 }
@@ -4425,7 +4581,7 @@ fn earlier_version_timeout_explanation_requires_explicit_history_evidence() {
         }));
         a.open("s".into());
         for details in [false, true] {
-            a.draft_mut().details = details;
+            a.draft_mut().expanded = details.then(|| "old".into());
             for width in [58, 125] {
                 let text = screen(&a, width);
                 assert_eq!(
@@ -5086,7 +5242,7 @@ fn interrupt_cards_split_confirmed_commands_and_replace_the_preview() {
     a.data["runs"][0]["started"] = json!(1000);
     a.data["runs"][0]["interruptTimeline"] = json!({"attempt":"worker","segments":[{"id":"fix","started":1327000}],"preview":{"id":"fix","at":1330000,"text":"Use the mirror"}});
     let render = |a: &App, width| {
-        transcript(a, "s", false, width)
+        transcript(a, "s", None, width)
             .0
             .into_iter()
             .map(|l| l.to_string())
@@ -5113,6 +5269,13 @@ fn interrupt_cards_split_confirmed_commands_and_replace_the_preview() {
     assert_eq!(text.matches("Use the mirror").count(), 1);
     assert!(!text.contains("Reply preview"));
     assert!(text.contains("fix · Completed · 3s"));
+    let details = transcript(&a, "s", Some(0), 80)
+        .0
+        .iter()
+        .map(ToString::to_string)
+        .collect::<String>();
+    assert!(details.contains("fix · Completed · Time 3s"), "{details}");
+    assert!(details.contains("Total run time 22m 11s"), "{details}");
 }
 
 #[test]
@@ -5138,7 +5301,7 @@ fn elapsed_cards_keep_seconds_across_minutes_hours_and_days() {
      "runs":[{"id":"parent","subject":"s","status":"delegated","started":1000,"ended":7263000}]}),
     );
     for details in [false, true] {
-        let text = transcript(&a, "s", details, 120)
+        let text = transcript(&a, "s", details.then_some(0), 120)
             .0
             .into_iter()
             .map(|l| l.to_string())
@@ -5160,8 +5323,8 @@ fn architect_progress_distinguishes_activity_and_current_turn() {
         "runs":[{"id":"parent","subject":"s","status":"running","started":now-900000,
             "attempt":"a","activityAt":now,"activity":{"lastActivityAt":now,"lastProgressAt":now-750000}}]}),
     );
-    let render = |a: &App, details, width| {
-        transcript(a, "s", details, width)
+    let render = |a: &App, details: bool, width| {
+        transcript(a, "s", details.then_some(0), width)
             .0
             .into_iter()
             .map(|l| l.to_string())
@@ -5230,8 +5393,8 @@ fn external_wait_cards_are_current_and_linked_once() {
     assert_eq!(state(&a.data["runs"][0]), "Waiting externally");
     for width in [52, 118] {
         for lines in [
-            transcript(&a, "s", true, width).0,
-            transcript(&a, "s", false, width).0,
+            transcript(&a, "s", Some(0), width).0,
+            transcript(&a, "s", None, width).0,
             stage(&a, width).0,
         ] {
             let text = lines
@@ -5428,6 +5591,12 @@ fn worker_counts_and_resource_holders_stay_with_their_batch() {
             "{frame}"
         );
     }
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Summary)
+    );
     press(&mut a, Enter);
     let frame = screen(&a, 120);
     assert!(

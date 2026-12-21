@@ -138,6 +138,9 @@ test("Codex activity follows the correct turn and pairs concurrent commands by o
   assert(state.gap);
   assert.equal(summary(state).current, undefined);
   assert.equal(state.tail[2].label, "git fetch …");
+  assert.equal(state.tail[2].startedSeq, 1);
+  assert.equal(state.tail[3].startedSeq, 2);
+  assert.doesNotMatch(JSON.stringify(state.tail), /private-id|second/);
   cli.dispose?.();
 });
 

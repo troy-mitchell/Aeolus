@@ -200,7 +200,10 @@ Each write adds an event, so writes are coalesced to at most one per
 second while the attempt runs. When the attempt settles, the daemon
 reads the remaining records up to the same 1 MiB ceiling before applying the result. An overflow ends observation, including after extension reload. Only a session ID matching the binding is visible. Activity never enters the subject transcript, model memory
 or work records. `GET /v1/runs/:id/activity` returns the tail for the
-`Space f` view. Cleanup removes `.activity` with the other attempt files.
+`Space f` view and selected run. A tool end may include the matching
+`startedSeq` within that attempt. Pair by sequence even when concurrent
+tools share a label. Older rows can omit this field. Never show a start
+as still running after settlement. Cleanup removes `.activity` with the other attempt files.
 
 ## Clocks
 

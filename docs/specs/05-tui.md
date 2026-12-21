@@ -60,10 +60,14 @@ demand from the selected activity row or an expanded turn.
 
 ## Project history
 
-Group each subject's entries by run and link children by parent ID. In
-the expanded reader, show the parent and its children directly below
-that turn's entries, including late reports and input receipts. Keep
-finished turns compact by default. Only the newest turn has a summary at
+Group each subject's entries by run and link children by parent ID.
+Enter expands one run per reader. Resolve an entry, input receipt or
+job card within its subject. Keep every other run compact. Fetch only
+the selected run's activity and any separately visible Activity row.
+Hold the selected run ID across snapshots, and reject responses from
+an older attempt. A send clears the expansion. Enter at the tail before
+the receipt appears follows the acknowledged message. A held or rejected
+input has no execution to expand. Only the newest turn has a summary at
 the bottom. A child waiting for quota keeps its own executor label.
 Preserve snapshot indices as reader addresses across regrouping.
 
@@ -355,8 +359,9 @@ for live and held input. Show pending answers by run state. Project answers foll
 Keep the text on rejection or uncertain delivery.
 
 Send a request with a project path from the console to start work. After
-dispatch, press Enter in the console reader to open the latest linked
-subject. Use `R` to request session rotation and `X` to request cancellation
+dispatch, press Enter in the console reader to open the selected linked
+subject. Follow the exchange or mirrored entry ID, including older
+messages. An unlinked reply cannot select a different topic. Use `R` to request session rotation and `X` to request cancellation
 for the selected task.
 Esc dismisses a preview. Use Ctrl+C to quit the client. See
 [recovery](01-runtime-and-control.md#recovery) if the daemon disconnects

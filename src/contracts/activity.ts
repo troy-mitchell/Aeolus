@@ -73,6 +73,8 @@ export type ActivityRecord = {
 // A display row retained for the activity view. It never contains
 // arguments, output, prompts or paths.
 export type ActivityTail = {
+  // Pair the end with a start inside this attempt without exposing a tool ID.
+  startedSeq?: number;
   seq: number;
   at: number;
   kind: ActivityRecord["kind"] | "gap";

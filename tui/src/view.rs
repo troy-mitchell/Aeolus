@@ -145,7 +145,7 @@ fn header(f: &mut Frame, app: &App, area: Rect, counts: [usize; 3]) {
     f.render_widget(left, info);
     f.render_widget(Line::from(tabs[start..end].to_vec()).right_aligned(), bar);
 }
-pub(crate) type LayoutKey = (u64, usize, bool, bool, u64);
+pub(crate) type LayoutKey = (u64, usize, Option<usize>, bool, u64);
 pub(crate) struct TranscriptFrame {
     id: String,
     key: LayoutKey,
@@ -191,12 +191,13 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
     let slot = usize::from(app.preview.as_ref().is_some_and(|d| std::ptr::eq(d, draft)));
     let mut cached = app.frames[slot].borrow_mut();
     let mut reader = draft.reader.borrow_mut();
-    let tick = if draft.details || app.active(id).is_some() {
+    let expanded = draft.expanded_index(&app.data);
+    let tick = if expanded.is_some() || app.active(id).is_some() {
         crate::transcript::now_ms() / 1000
     } else {
         0
     };
-    let key = (app.revision, width, draft.details, app.online, tick);
+    let key = (app.revision, width, expanded, app.online, tick);
     if app.revision == 0
         || reader.layout != Some(key)
         || cached.as_ref().is_none_or(|c| c.id != id || c.key != key)
@@ -204,7 +205,7 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
         let (mut lines, starts) = if id == "main" {
             crate::transcript::stage(app, width)
         } else {
-            transcript(app, id, draft.details, width)
+            transcript(app, id, expanded, width)
         };
         // A separator belongs between messages, never below the last visible row.
         if lines.last().is_some_and(|line| line.spans.is_empty()) {
@@ -249,6 +250,13 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
         })
     {
         app.viewed.borrow_mut().push_back(key);
+    }
+    if active
+        && !inner.is_empty()
+        && draft.reveal_details.take()
+        && let Some(index) = expanded
+    {
+        reader.reveal_run(index, usize::from(inner.height));
     }
     reader.paint(f, inner, lines, active);
     if unobscured && std::ptr::eq(draft, app.draft()) && !app.inbox().is_empty() {

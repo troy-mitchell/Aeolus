@@ -833,9 +833,9 @@ def delegation_cards(home):
         expect("Activity", "Running command (failed)")
         assert activity_hits, "expected activity detail fetch"
         send(" f")  # Close Activity panel
-        send("\r")  # Enter toggles details -> exposes full report & inspection decision
+        send("GK\r")  # Select the job immediately before the final reply.
         expect("REPORT_MARKER", "Last inspection: defer")
-        send("gg")
+        send("ggJ\r")  # Switch directly to the earlier job.
         previous = expect("Check earlier build", "Executor old-builder",
                           "Recorded by an earlier version", "15-minute limit no longer applies", "Run device check")
         assert previous.index(b"Check earlier build") < previous.index(b"Executor old-builder")
