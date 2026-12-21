@@ -323,6 +323,9 @@ see **Verify answer delivery**, check the original session before you retry.
 ## Read and reply
 
 Press Ctrl+K to focus the transcript. Move with `h j k l` or the arrow keys.
+A blue bar follows the current message, even when its heading scrolls
+out of view. Its heading is bold. The cursor marks one character and
+visual selection highlights the text you choose.
 Use uppercase `J` and `K` in NORMAL mode to jump to the next or previous
 visible message or card in the console, a preview or a pinned tab. The
 reader places its heading at the top when there is enough text below it.

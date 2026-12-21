@@ -169,8 +169,11 @@ the reader locates it. A mirrored result retains its original address.
 
 ## Reading and copying
 
-Ctrl+K focuses the transcript. The highlighted line and cursor mark the
-current position. Moving down at the last line keeps focus in the reader.
+Ctrl+K focuses the transcript. Mark the current message with a blue bar
+in its existing margin and emphasize its heading. Preserve status colors,
+body styles and empty space. Only the cursor and an explicit selection
+add backgrounds to the text. Moving down at the last line keeps focus
+in the reader.
 The reader operates on rendered text, including wrapped Markdown lines.
 Keep a scrolled viewport anchored when the draft gains focus, while
 typing and on incoming replies. An unseen transcript or one already at

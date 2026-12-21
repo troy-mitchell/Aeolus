@@ -1122,7 +1122,11 @@ fn main_reader_highlights_message_grapheme_cursor_and_visual_selection() {
     let b = t.backend().buffer();
     assert_eq!(b[(2, 3)].symbol(), "🦀");
     assert_eq!(b[(2, 3)].bg, crate::theme::CURSOR);
-    assert_eq!(b[(12, 2)].bg, crate::theme::SELECT);
+    assert_eq!(b[(1, 2)].symbol(), "▎");
+    assert_eq!(b[(1, 2)].fg, crate::theme::ACCENT);
+    assert_eq!(b[(1, 3)].symbol(), "▎");
+    assert_eq!(b[(12, 2)].bg, ratatui::style::Color::Reset);
+    assert_eq!(b[(4, 3)].bg, ratatui::style::Color::Reset);
     keys(&mut a, "vl");
     t.draw(|f| view::render(f, &a)).unwrap();
     let b = t.backend().buffer();
@@ -1133,6 +1137,73 @@ fn main_reader_highlights_message_grapheme_cursor_and_visual_selection() {
     assert_eq!(a.clipboard.take().unwrap(), "🦀e\u{301}");
     assert_eq!(a.editor().lines(), ["unsent"]);
     assert_eq!(a.focus, Focus::Read);
+}
+
+#[test]
+fn reader_focus_uses_the_margin_and_heading_without_repainting_the_body() {
+    use crate::theme::{ACCENT, CURSOR, DANGER, OK};
+    use ratatui::style::{Color, Modifier};
+    for width in [54, 132] {
+        for mode in ["console", "preview", "pin"] {
+            let subject = if mode == "console" { "main" } else { "s" };
+            let mut a = app(json!({
+                "subjects":[{"id":"s","title":"Workspace"}],
+                "entries":[
+                    {"subject":subject,"role":"Error","kind":"status","text":"Problem"},
+                    {"subject":subject,"role":"Architect","text":"Body **bold** and `code` end"}
+                ]
+            }));
+            if subject == "s" {
+                a.open("s".into());
+                if mode == "pin" {
+                    press(&mut a, Char('p'));
+                }
+            }
+            ctrl(&mut a, 'k');
+            let mut t = Terminal::new(TestBackend::new(width, 24)).unwrap();
+            let draw = |t: &mut Terminal<TestBackend>, a: &App| {
+                t.draw(|f| view::render(f, a)).unwrap();
+                t.backend().buffer().clone()
+            };
+            let active = draw(&mut t, &a);
+            let find = |label: &str| {
+                let len = label.len();
+                active
+                    .content
+                    .windows(len)
+                    .position(|cells| cells.iter().map(|c| c.symbol()).collect::<String>() == label)
+                    .unwrap_or_else(|| panic!("{mode} {width} {label}"))
+            };
+            let role = find("Architect");
+            let body = find("Body");
+            let error = find("Error");
+            let code = find("code");
+            let bold = find("bold");
+            assert_eq!(active.content[role - 1].symbol(), "▎");
+            assert_eq!(active.content[role - 1].fg, ACCENT);
+            assert_eq!(active.content[body - 1].symbol(), "▎");
+            assert_eq!(active.content[role].fg, ACCENT);
+            assert!(active.content[role].modifier.contains(Modifier::BOLD));
+            assert_eq!(active.content[role].bg, Color::Reset);
+            assert_eq!(active.content[body].bg, CURSOR);
+            assert_eq!(active.content[body + 1].bg, Color::Reset);
+            assert_eq!(active.content[body + 30].bg, Color::Reset);
+            assert!(active.content[bold].modifier.contains(Modifier::BOLD));
+            assert_eq!(active.content[error - 1].symbol(), " ");
+            keys(&mut a, "Kj");
+            let moved = draw(&mut t, &a);
+            assert_eq!(moved.content[error - 1].symbol(), "▎");
+            assert_eq!(moved.content[error].fg, DANGER);
+            assert_eq!(moved.content[role - 1].symbol(), " ");
+            assert_eq!(moved.content[role].fg, OK);
+            assert!(!moved.content[role].modifier.contains(Modifier::BOLD));
+            assert_eq!(moved.content[code], active.content[code]);
+            assert_eq!(moved.content[bold], active.content[bold]);
+            ctrl(&mut a, 'j');
+            let unfocused = draw(&mut t, &a);
+            assert_eq!(unfocused.content[error - 1].symbol(), " ");
+        }
+    }
 }
 
 #[test]
@@ -1260,6 +1331,19 @@ fn main_copy_scrolls_cursor_into_view_and_tracks_only_the_current_message() {
                 .count(),
             1
         );
+        let row = b
+            .content
+            .chunks(42)
+            .find(|row| {
+                row.iter()
+                    .map(|c| c.symbol())
+                    .collect::<String>()
+                    .contains(want)
+            })
+            .unwrap();
+        assert_eq!(row[1].symbol(), "▎");
+        assert_eq!(row[1].fg, crate::theme::ACCENT);
+        assert_eq!(row[20].bg, ratatui::style::Color::Reset);
         keys(&mut a, "yy");
         assert_eq!(a.clipboard.take().as_deref(), Some(want));
     }

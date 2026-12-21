@@ -45,6 +45,10 @@ original row selected. Exercise Ctrl+J/K after opening the updated list
 and verify the exact question address in the [PTY test](../../tui/tests/terminal.py).
 Check full and clipped mirrors, scrolling across a long message, quick
 jumps and foreground changes in the [reader tests](../../tui/src/tests.rs).
+Check the blue margin with the heading off screen. Ordinary body text
+and blank cells keep their background in the console, preview and pinned
+tab. Compare inline code, errors, cursor and visual selection before and
+after a jump.
 
 For slow scrolling, compare ordinary and mixed content at the viewport
 edge. Capture the complete frame and the final output after a burst.
