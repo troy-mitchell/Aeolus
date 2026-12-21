@@ -32,6 +32,13 @@ unsafe archives, concurrent switches, incompatible state and rollback.
 roles, credential handling, policy generation, file conflicts and rollback.
 `node --test tests/setup-interactive.test.ts` drives the first start and
 resume through a Linux PTY, checking hidden input and terminal restoration.
+Use `node --test tests/admission.test.ts tests/optional-execution.test.ts`
+to check the same requirements on new work across entry points and
+preserve existing work. Run `node --test tests/pi-auth.test.ts` for the
+private login wrapper and non-refreshing status check. Use
+`node --test tests/web-command.test.ts tests/web.test.ts` for saved and
+active settings and the browser API. Confirm that the browser suite checks
+readiness and the terminal tests keep drafts when setup is incomplete.
 
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.

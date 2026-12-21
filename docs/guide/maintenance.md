@@ -3,11 +3,12 @@
 ## Inspect installed versions
 
 The command line, terminal, and daemon can represent different revisions
-after you update a checkout.
+after a build or installation change. Use `aeolus` in place of
+`./bin/aeolus` for an installed build.
 
 | Check | What it reports |
 | --- | --- |
-| `./bin/aeolus --version` or `-V` | Current source checkout, without starting the daemon |
+| `./bin/aeolus --version` or `-V` | Selected CLI build, without starting the daemon |
 | `Space h` in the terminal | Revision embedded when the terminal was built |
 | `./bin/aeolus daemon status` | Revision recorded when the daemon started |
 
@@ -28,7 +29,11 @@ the usual Linux utilities including sha256sum. No compiler is involved.
 
 For an offline install, transfer `install.sh`, `release.txt`,
 `aeolus-linux-x86_64.tar.gz` and the optional `aeolus-pi-linux-x86_64.tar.gz`
-from the same trusted release. Verify them against its `SHA256SUMS`.
+from the same trusted release. Also download `SHA256SUMS`. Check that
+it lists the four [expected files](../development/distribution.md#stable-release-assets).
+With all files present, run `sha256sum -c SHA256SUMS` in that directory.
+If intentionally omitting Pi, use `sha256sum -c --ignore-missing SHA256SUMS`
+and verify that the other three files each report `OK`.
 Run `sh install.sh --from /absolute/directory`, adding `--with-pi`
 if needed. The installer verifies the archive hashes before extraction.
 For a particular release use its own installer or `--version X.Y.Z`.

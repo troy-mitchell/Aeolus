@@ -1,6 +1,6 @@
 # Using the terminal
 
-Run `./bin/aeolus` from the source checkout. The console and new subjects
+Run `aeolus`, or `./bin/aeolus` from a source checkout. The console and new subjects
 open in NORMAL mode with both sidebars closed. Press Space to display
 the shortcut menu in the lower-right corner. It stays open until you
 choose an available action or press Esc. Press `Space h` for help.

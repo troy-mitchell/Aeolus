@@ -48,6 +48,18 @@ native client owns project discovery and skill loading.
 
 ## Startup and shutdown
 
+The [installed launcher](development/distribution.md) locates the private
+runtime relative to the selected build. Child processes use that same
+runtime and emitted modules. A source launch uses Node.js and the TypeScript
+entries. Both paths share one CLI and daemon contract. Managed Pi has its
+own versioned runtime and is selected separately per executor.
+
+The CLI owns [setup](guide/setup.md) and the interactive first start.
+The environment module reads adapter prerequisites without starting
+clients. The dispatcher applies the required Fast and architect checks
+to new work. An incomplete installation can still inspect work, answer
+a pending question or cancel a run.
+
 The daemon assembles [built-in modules](specs/04-module-system.md) once per
 process. Cordis manages the service lifecycle inside `src/bootstrap/`.
 The dispatcher owns run transitions and workspace claims. Detached workers
@@ -146,6 +158,8 @@ a run can wait for quota without holding a workspace.
 | Area | Responsibility | Reference |
 | --- | --- | --- |
 | `src/bootstrap` | Dependency checks, service startup, and cleanup | [Module system](specs/04-module-system.md) |
+| `scripts/distribution`, `src/cli/installation.ts`, `src/core/runtime.ts` | Archive layout, version switching and entry points | [Linux distribution](development/distribution.md) |
+| `src/cli/setup`, `src/modules/environment` | First launch, validated settings and local availability checks | [Setup](guide/setup.md) |
 | `src/modules/sessions`, `src/modules/recovery` | Native bindings, work records, delivery cursors and recovery | [Task continuity](specs/11-task-continuity.md) |
 | `src/modules/quota`, `src/modules/handoff` | Usage observations and verified transfers | [Quota handoff](specs/06-execution-policy.md#quota-handoff) |
 | `src/core`, `src/control` | Storage, ownership, and scheduling | [Runtime and control](specs/01-runtime-and-control.md) |
