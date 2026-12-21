@@ -324,7 +324,7 @@ test("a wider population measures rarity without widening the results", async (t
   const alone = await index.find(query, [sole], signal);
   assert.deepEqual(
     alone.map((m) => [m.subjectId, m.topical]),
-    [["sole", true]],
+    [["sole", false]],
   );
   assert.deepEqual(await index.find(query, [sole], signal, others), []);
   const specific = await index.find(
@@ -338,6 +338,60 @@ test("a wider population measures rarity without widening the results", async (t
     [["sole", true]],
   );
   assert(specific[0].terms.includes("interface"));
+});
+
+test("lexical topic hints need distinct evidence even in a sparse or unrelated index", async (t) => {
+  const index = new TopicSearch({ embed: () => null, close() {} });
+  t.after(() => index.close());
+  const others = [
+    thread("other", "Draft release notes", "General", "east"),
+    thread("next", "Check the startup", "General", "east"),
+  ];
+  for (const [request, unrelated, related] of [
+    [
+      "Inspect the interface documents",
+      "Inspect the fan belt",
+      "Compare interface documents",
+    ],
+    ["调研两份接口文档的关系", "调研一下冷却器", "对比接口文档"],
+  ]) {
+    const sole = thread("sole", request);
+    for (const population of [[], others]) {
+      const [weak] = await index.find(unrelated, [sole], signal, population);
+      assert.equal(weak.subjectId, sole.id);
+      assert.equal(weak.topical, false, unrelated);
+      const [match] = await index.find(related, [sole], signal, population);
+      assert.equal(match.topical, true, related);
+    }
+  }
+  const [repeated] = await index.find(
+    "Inspect Inspect",
+    [thread("only", "Inspect Inspect Inspect")],
+    signal,
+  );
+  assert.equal(repeated.topical, false);
+  for (const id of ["ZQX-7", "QX391", "A1"]) {
+    const [hit] = await index.find(
+      "Measure " + id,
+      [thread("id", "Replace " + id)],
+      signal,
+    );
+    assert.equal(hit.topical, true, id);
+  }
+});
+
+test("strong semantic evidence can identify a topic without lexical overlap", async (t) => {
+  const index = new TopicSearch({
+    embed: () => Float32Array.of(1),
+    close() {},
+  });
+  t.after(() => index.close());
+  const [hit] = await index.find(
+    "Duplicate alerts",
+    [thread("id", "Messages arrive twice")],
+    signal,
+  );
+  assert.equal(hit.topical, true);
 });
 
 test("a project label alone is not topical evidence", async (t) => {

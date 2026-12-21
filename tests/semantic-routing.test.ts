@@ -666,6 +666,49 @@ test("a common word shared with the only conversation in a directory is not a to
   assert.notEqual(x.subject, review.id, x.answer);
 });
 
+for (const [language, title, task, unrelated, related] of [
+  [
+    "English",
+    "Interface review",
+    "Compare two interface documents and list open review comments",
+    "Review the QZT-55 telemetry schema",
+    "Compare the interface documents again",
+  ],
+  [
+    "Chinese",
+    "调研两份接口文档的关系",
+    "调研两份接口文档的关系, 并列出评审意见里需要处理的事项",
+    "调研一下 ZQX-7 仲裁器是干嘛的? 对于我们这个双节点系统, 这个功能是否有必要?",
+    "那些评审意见里还有哪些没处理?",
+  ],
+]) {
+  test(`one shared word in ${language} cannot establish a topic even without related projects`, async (t) => {
+    const f = consoleFixture(t, () => ({ text: "No action" }));
+    const original = create(f.db, title, task);
+    for (const population of ["sole", "other directories", "same directory"]) {
+      if (population === "other directories") {
+        create(f.db, "Plumbing", "Inspect the water pump", "/elsewhere");
+        create(f.db, "启动流程", "检查启动流程", "/other");
+      }
+      if (population === "same directory")
+        create(f.db, "Generator", "Measure rotor speed");
+      for (const [text, expected] of [
+        [unrelated, false],
+        [related, true],
+      ] as const) {
+        await f.ask(project + " " + text);
+        const candidate = hints(f.requests.at(-1)!).candidates.find(
+          (c) => c.subjectId === original.id,
+        );
+        assert.equal(candidate?.workspaceMatch, true);
+        assert.equal(candidate.topicMatch, expected, population + " " + text);
+        if (!expected) assert.equal(candidate.terms, undefined);
+      }
+    }
+    assert.equal(f.db.all("runs").length, 0);
+  });
+}
+
 test("a project label alone is not a topic match for the only conversation in a directory", async (t) => {
   const { f, review } = directoryFixture(t);
   await f.ask(

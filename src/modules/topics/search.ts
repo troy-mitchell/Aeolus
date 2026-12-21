@@ -136,8 +136,9 @@ function evidence(
   );
 }
 
-// Short fragments can rank a passage among related ones but do not show
-// that it shares the topic. Require a strict vector match or full-weight terms.
+// A small or unrelated population gives even a generic word full rarity.
+// Keep it useful for ranking, but require corroboration for a topic hint.
+// An exact part number can identify a topic on its own.
 function substantive(
   features: Features,
   query: Features,
@@ -145,10 +146,16 @@ function substantive(
 ) {
   if (similarity(query.vector, features.vector) >= strict) return true;
   let overlap = 0;
-  for (const term of features.words)
-    if (!ideograph.test(term) && weight(term) === 1)
-      overlap += weights.get(term) ?? 0;
-  return overlap >= 0.6;
+  let shared = 0;
+  for (const term of features.words) {
+    const score = weights.get(term);
+    if (!score || ideograph.test(term) || weight(term) !== 1) continue;
+    if (score >= 0.6 && /\p{N}/u.test(term) && /\p{L}/u.test(term)) return true;
+    // Both the query and each passage have distinct terms.
+    overlap += score;
+    if (++shared >= 2 && overlap >= 0.6) return true;
+  }
+  return false;
 }
 
 // Pass a few terms in canonical order, never a verbatim history snippet.
