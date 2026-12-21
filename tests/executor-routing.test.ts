@@ -927,3 +927,126 @@ test("cap serial difficulty locally, resolve each fallback separately and pin re
     db.db.exec("DELETE FROM executor_state");
   }
 });
+
+test("only a confirmed answer after a drained failure adopts effort-only additions for fresh jobs", () => {
+  for (const mode of [
+    "compatible",
+    "changed scope",
+    "changed priority",
+    "changed model",
+    "stale daemon",
+    "bad file",
+    "active",
+    "uncertain",
+    "other checkout",
+    "missing attempt",
+    "user stop",
+  ]) {
+    const next = adaptive("routine");
+    const old = {
+      ...next,
+      platforms: {
+        primary: {
+          executor: "first",
+          models: { native: { id: "one", effort: "high" }, backup: "spare" },
+        },
+        secondary: {
+          executor: "second",
+          models: { native: "two", other: "other" },
+        },
+      },
+      assignments,
+    };
+    const { parent, child, s, prepare, service, dispatcher } = stage(old);
+    const attempt = crypto.randomUUID();
+    assert(prepare(child, attempt));
+    const binding = child.executorBinding;
+    child.status = "failed";
+    child.attempt = attempt;
+    child.issue = "output_limit";
+    child.interruption = {
+      attempt,
+      cause: "output_limit",
+      eligible: true,
+      error: "incomplete",
+      workspace: mode === "other checkout" ? "other" : s.key,
+      generation: s.generation,
+      unknownEffects: mode === "uncertain",
+      established: mode === "user stop" ? "user" : "receipt",
+    };
+    db.put("runs", child);
+    if (mode !== "missing attempt")
+      db.put("attempts", {
+        id: attempt,
+        run: child.id,
+        executor: child.executor,
+        finished: mode === "active" ? undefined : Date.now(),
+      });
+    parent.status = "waiting";
+    parent.questionId = crypto.randomUUID();
+    parent.question = "Review remaining work";
+    parent.recoveries = 3;
+    db.put("runs", parent);
+    if (mode === "changed scope") next.assignments.code.scope = "Other work";
+    if (mode === "changed priority") {
+      next.routes = structuredClone(next.routes);
+      next.routes.normal.priority.reverse();
+    }
+    if (mode === "changed model")
+      next.platforms.primary.models.native.id = "new";
+    const current = stage(next);
+    if (mode !== "stale daemon") dispatcher.routing = current.service;
+    if (mode === "bad file") writeFileSync(dir + "/delegation.yaml", "bad: [");
+    const path = "/v1/runs/" + parent.id + "/answer";
+    assert.throws(() =>
+      dispatcher.action(path, {
+        questionId: crypto.randomUUID(),
+        text: "stale",
+      }),
+    );
+    assert.equal(db.run(parent.id).status, "waiting");
+    db.tx(() =>
+      dispatcher.action(path, {
+        questionId: parent.questionId,
+        text: "check existing edits",
+      }),
+    );
+    const queued = db.run(parent.id);
+    assert.equal(queued.status, "queued");
+    assert.equal(queued.answer, "check existing edits");
+    assert.equal(queued.policy!.instructions, parent.policy!.instructions);
+    assert.equal(db.run(child.id).executorBinding, binding);
+    assert.equal(db.run(child.id).executorRoute!.revision, service.revision);
+    if (mode === "compatible") {
+      assert.equal(collaboration.resumeCategory(db, queued, cfg), null);
+      queued.status = "running";
+      collaboration.delegate(
+        db,
+        queued,
+        {
+          category: "code",
+          task: "Run the remaining checks",
+          complexity: "complex",
+        },
+        cfg,
+        current.service.revision,
+      );
+      const fresh = db.run(queued.child!);
+      assert.notEqual(fresh.id, child.id);
+      assert.equal(fresh.executorRoute?.revision, current.service.revision);
+      assert.equal(fresh.complexity, "routine");
+      assert(
+        db.tx(() => current.service.prepare(s, fresh, crypto.randomUUID())),
+      );
+      assert.equal(fresh.executorTarget?.effort, "low");
+      assert.notEqual(fresh.executorSession, child.executorSession);
+    } else
+      assert.deepEqual(
+        queued.policy,
+        JSON.parse(JSON.stringify(parent.policy)),
+        mode,
+      );
+    current.service.stop();
+    service.stop();
+  }
+});

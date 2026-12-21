@@ -250,6 +250,17 @@ export function configuration(
 }
 export type RoutingConfig = ReturnType<typeof configuration>;
 
+// Reconstruct only the pre-range digest. Account, model, fixed effort,
+// health, budget, priority and selector changes must all invalidate it.
+export function beforeRanges(config: RoutingConfig) {
+  const platforms = Object.fromEntries(
+    Object.entries(config.platforms).map(
+      ([name, { effortRanges, ...platform }]) => [name, platform],
+    ),
+  );
+  return digest({ ...config, platforms });
+}
+
 const assignment = z.object({
   route: key.optional(),
   maxComplexity: z.enum(complexities).optional(),

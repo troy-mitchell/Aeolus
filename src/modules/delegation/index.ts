@@ -4,7 +4,7 @@ import { repeated } from "./progress.ts";
 import { executors } from "../executors/index.ts";
 import type { Run, Store } from "../../core/db.ts";
 import { home, id, type Config } from "../../core/config.ts";
-import { loadPolicy, preparePolicy } from "./policy.ts";
+import { answered, loadPolicy, preparePolicy } from "./policy.ts";
 import { taskTier } from "../executor-routing/selection.ts";
 import type { Outcome } from "../../contracts/architect.ts";
 import { validateDelegation } from "./bridge.ts";
@@ -143,6 +143,7 @@ function refreshUnstarted(
 }
 
 export const collaboration = {
+  answered,
   resumeCategory(db: Store, parent: Run, cfg: Config) {
     if (parent.group || !parent.child || parent.reviewPlan === "take_over") return null;
     try {

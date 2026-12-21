@@ -53,6 +53,14 @@ Persist the effective tier on the job and the concrete effort on the
 selected target. Keep both on native revision. Legacy assignments without
 a ceiling retain their fixed setting. See [task tiers](../guide/executor-routing.md#bound-effort-by-task).
 
+For an existing waiting parent, accept an effort-only upgrade on a
+confirmed user answer after a settled serial interruption. Compare the
+loaded daemon revision with disk. Removing only ranges and category
+ceilings must reproduce the captured policy and previous route digest.
+Never rebind a child, adopt an executor session from another revision
+or change a pending group. An invalid configuration leaves the snapshot
+intact and the answer deliverable.
+
 ## Observations and accounting
 
 Account readers validate observations before they enter the routing cache.

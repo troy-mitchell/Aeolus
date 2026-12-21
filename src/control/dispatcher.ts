@@ -119,6 +119,7 @@ function settlePacket(
     );
 }
 interface Collaboration {
+  answered?(db: Store, run: Run, cfg: Config, revision: string): void;
   reviewBatch?(db: Store, parent: Run, out: Outcome, cfg: Config): boolean;
   prepare(r: Run, cfg: Config): string | undefined;
   resumeCategory?(db: Store, parent: Run, cfg: Config): string | null;
@@ -480,6 +481,13 @@ export class Dispatcher {
       // Keep the question recoverable until the native CLI accepts the reply.
       r.notify ||= notify;
       r.answerTo = withdraw(this.db, r.id);
+      if (this.routing && !discussion)
+        this.collaboration?.answered?.(
+          this.db,
+          r,
+          this.cfg,
+          this.routing.revision,
+        );
       this.db.event("run.answer_queued", r.id);
       this.db.put("runs", r);
     } else if (
