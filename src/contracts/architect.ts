@@ -17,7 +17,7 @@ export type DelegationTool = {
     subject?: string;
     enclosing?: boolean;
   };
-  batch?: { review?: string; decisionOnly?: boolean };
+  batch?: { review?: string; decisionOnly?: boolean; withdrawn?: boolean };
   waitAttempt?: string;
   evidence?: { subject: string; attempt: string };
   file: string;

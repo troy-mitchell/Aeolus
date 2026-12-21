@@ -18,6 +18,7 @@ import {
   offReviewCorrection,
   running,
   switchSummary,
+  takeoverReady,
   withdrawable,
   withdrawnResult,
   withheld,
@@ -165,6 +166,7 @@ export const collaboration = {
   available: policyAvailable,
   configure,
   launchGuidance,
+  takeoverReady,
   withheld,
   correctWithheld(db: Store, parent: Run) {
     correct(db, parent, offReviewCorrection);

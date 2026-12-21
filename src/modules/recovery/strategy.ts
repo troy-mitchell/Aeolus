@@ -83,6 +83,7 @@ export function reviewInterruption(db: Store, parent: Run, child: Run) {
       cause: stop.cause,
       established: stop.established,
       error: stop.error,
+      withdrawn: stop.withdrawn,
       operations: stop.operations,
       unknownEffects: stop.unknownEffects,
       recovery: stop.recovery,

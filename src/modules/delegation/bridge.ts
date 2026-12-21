@@ -32,6 +32,7 @@ export function staged(tool: DelegationTool): NonNullable<Outcome["delegate"]> {
       tool.categories,
       tool.batch.review,
       tool.batch.decisionOnly,
+      tool.batch.withdrawn,
     );
     return { category: "", task: "", batch, jobId: tool.jobId };
   }

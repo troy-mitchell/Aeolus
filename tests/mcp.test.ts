@@ -236,6 +236,38 @@ test("batch staging shares a single outbox and rejects invalid graphs and overri
   writeFileSync(tool.file, JSON.stringify({ batch: { jobs: [second] } }));
   assert.throws(() => staged(tool));
 });
+test("only a withdrawn decision can confirm work completed by the architect", (t) => {
+  const { tool } = fixture(t);
+  const handback = { ...tool, batch: { review: "job", withdrawn: true } };
+  const review = {
+    job: "job",
+    decision: "reject",
+    evidence: "Reviewed and tested manually",
+    completedByArchitect: true,
+  };
+  const write = (value: object, jobs: object[] = []) =>
+    writeFileSync(
+      tool.file,
+      JSON.stringify({ batch: { review: value, jobs } }),
+    );
+  write(review);
+  assert.deepEqual(staged(handback).batch?.review, review);
+  assert.throws(() => staged({ ...tool, batch: { review: "job" } }));
+  for (const field of [
+    { evidence: " " },
+    { decision: "accept" },
+    { completedByArchitect: "yes" },
+    { job: "stale" },
+  ]) {
+    write({ ...review, ...field });
+    assert.throws(() => staged(handback));
+  }
+  write(review, [
+    { name: "new", category: "code", task: "Implement another feature" },
+  ]);
+  assert.throws(() => staged(handback));
+});
+
 test("a staged batch keeps the previous aggregate whitespace limit and exact task text", (t) => {
   const tool = { ...fixture(t).tool, batch: {} };
   const receipt = (padding: string) => {

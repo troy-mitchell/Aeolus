@@ -139,6 +139,7 @@ interface Collaboration {
     grouped: boolean,
   ): "review" | "fresh" | undefined;
   correctWithheld?(db: Store, parent: Run): void;
+  takeoverReady?(db: Store, parent: Run, job: Run): boolean;
   markSwitch?(file: string, s: Subject): void;
   withdrawal?(
     db: Store,
@@ -611,6 +612,7 @@ export class Dispatcher {
       resumable: false,
       established: "not_started",
     });
+    r.interruption.withdrawn = true;
     this.end(r, "failed", result);
     this.db.event("delegation.withdrawn", r.id);
   }
@@ -1056,6 +1058,13 @@ export class Dispatcher {
       a.packet && a.packet.mode !== "direct"
         ? { subject: s.id, attempt: a.id }
         : undefined;
+    const withdrawn = r.group?.reviewing
+      ? this.collaboration?.takeoverReady?.(
+          this.db,
+          r,
+          this.db.run(r.group.reviewing),
+        ) || undefined
+      : undefined;
     const spec: Spec = {
       commandId: a.id,
       compareWorkspace: r.parent && r.recoveryOf ? true : undefined,
@@ -1083,10 +1092,15 @@ export class Dispatcher {
               (r.reviewPlan !== "take_over" || r.group?.reviewing)
                 ? {
                     review: r.group?.reviewing,
+                    withdrawn,
                     decisionOnly: r.reviewPlan === "take_over" || undefined,
                   }
                 : offer === "decision" && !r.discussion
-                  ? { review: r.group?.reviewing, decisionOnly: true }
+                  ? {
+                      review: r.group?.reviewing,
+                      decisionOnly: true,
+                      withdrawn,
+                    }
                   : undefined,
             file: base({ ...r, attempt: a.id }) + ".delegate",
             evidence,

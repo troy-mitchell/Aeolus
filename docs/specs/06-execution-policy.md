@@ -96,9 +96,13 @@ that is queued, held for capacity or waiting for executor admission. The
 job fails with an interruption established as `not_started`, no unknown
 effects and no resume eligibility, and the parent reviews it as usual. The
 review tells the architect that nothing ran and to do the task itself. In a
-batch it also asks for `reject` with `jobs: []`. Dependants of a withdrawn
-job have not started either and are withdrawn with it. Turning the switch
-back on revives nothing.
+batch, finish reviewing started jobs first. Each withdrawn task waits for
+its prerequisites. The architect records `reject` for the empty executor
+result with `jobs: []`. After personally completing and checking that task,
+it also sets `review.completedByArchitect: true` and supplies evidence.
+Without that confirmation, close dependent tasks as incomplete. The MCP
+server, worker and dispatcher check the decision. No other job can use
+this field. Turning the switch back on revives nothing.
 
 ## Assignment responsibilities
 

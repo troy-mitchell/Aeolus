@@ -9,6 +9,7 @@ or open question, required behavior and verification in the owning suite.
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
+| Turning off delegation starts a dependent task before integration | Submit the chain in reverse order. Drain real reviews, require evidence at each join, reject stale completion and preserve independent work after failure. | [Daemon](../../tests/conversation-delegation.test.ts), [graph](../../tests/parallel.test.ts) and [tool](../../tests/mcp.test.ts) |
 | An exclusive check serializes independent edits | Hold both writers, integrate each outcome, then restart during the first of two checks sharing a resource. Compare worker counts, claims and peak against process markers. | [Runtime](../../tests/batch-runtime.test.ts) and [browser](../../tests/browser.mjs) |
 | A nested target falls back to the enclosing directory | Discover a linked branch and run two workers there. Dirty a selected source before collection and verify neither the primary branch nor the parent directory receives edits. | [Runtime](../../tests/batch-runtime.test.ts) and [worktrees](../../tests/worktrees.test.ts) |
 | A long assignment requires reading every page | Check endpoint excerpts and search for a literal hit after supplementary characters. Open the exact range and reject later, cancelled and foreign reads. | [Continuity](../../tests/continuity.test.ts) |

@@ -44,7 +44,12 @@ export const complexity = z
 
 // Keep cross-field validation separate: the MCP SDK extracts a JSON schema
 // from this object, while the consumer checks the graph again on restart.
-export function schema(categories: string[]) {
+export function schema(categories: string[], withdrawn = false) {
+  const review = z.strictObject({
+    job: z.string().min(1).max(128),
+    decision: z.enum(["accept", "revise", "reject"]),
+    evidence: z.string().trim().min(1).max(2000),
+  });
   return z.strictObject({
     shared: z
       .string()
@@ -87,13 +92,17 @@ export function schema(categories: string[]) {
         }),
       )
       .max(12),
-    review: z
-      .strictObject({
-        job: z.string().min(1).max(128),
-        decision: z.enum(["accept", "revise", "reject"]),
-        evidence: z.string().trim().min(1).max(2000),
-      })
-      .optional(),
+    review: (withdrawn
+      ? review.extend({
+          completedByArchitect: z
+            .literal(true)
+            .optional()
+            .describe(
+              "Only with reject and jobs: [] after you personally completed and checked the withdrawn task.",
+            ),
+        })
+      : review
+    ).optional(),
   });
 }
 
@@ -102,19 +111,25 @@ export function proposal(
   categories: string[],
   review?: string,
   decisionOnly = false,
+  withdrawn = false,
 ): Batch {
-  const parsed = schema(categories).safeParse(value);
+  const parsed = schema(categories, withdrawn).safeParse(value);
   if (!parsed.success || !categories.length)
     throw Error("Invalid batch fields or category");
   // Lower the shared context once, before staging. Every consumer
   // revalidates the same self-contained, backwards-readable assignments.
-  const { shared, ...batch } = parsed.data;
+  const { shared, ...batch }: Batch & { shared?: string } = parsed.data;
   if (shared && !batch.jobs.length) throw Error("No job for shared context");
   for (const job of batch.jobs) {
     if (!taskDescription(job.task)) throw Error("Specify an action and target");
     if (shared) job.task += "\n\nShared constraints and evidence:\n" + shared;
     if (job.task.length > 32000) throw Error("Assignment too long");
   }
+  if (
+    batch.review?.completedByArchitect &&
+    (batch.review.decision !== "reject" || batch.jobs.length)
+  )
+    throw Error("Only a withdrawn job can be completed directly");
   if (decisionOnly && (!review || batch.jobs.length))
     throw Error("Only a decision is allowed during takeover");
   if (batch.review?.job !== review || (!batch.jobs.length && !review))

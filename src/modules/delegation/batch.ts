@@ -11,6 +11,7 @@ import { recoverySource } from "../recovery/strategy.ts";
 import { record } from "../sessions/work.ts";
 import { finish } from "../sessions/index.ts";
 import { advanceGroup, closeReview, groupReport } from "../recovery/group.ts";
+import { takeoverReady } from "./setting.ts";
 import { proposal } from "./proposal.ts";
 import { evidenceFor, unchanged } from "./progress.ts";
 
@@ -38,14 +39,15 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     (current && current !== parent.child)
   )
     throw Error("Stale batch receipt");
+  const previous = current && db.run(current);
   const batch = proposal(
     receipt.batch,
     Object.keys(policy.targets),
     current,
     parent.reviewPlan === "take_over",
+    !!previous && takeoverReady(db, parent, previous),
   );
   const { jobs, review } = batch;
-  const previous = current && db.run(current);
   const revise = (review?.decision === "revise" && previous) || undefined;
   if (
     previous &&
@@ -256,6 +258,7 @@ export function acceptBatch(
       batch.review.evidence,
       children[0]?.id,
       plan.accepted,
+      batch.review.completedByArchitect,
     );
   }
   parent.repeatReview = undefined;

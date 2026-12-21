@@ -3,6 +3,8 @@ import {
   continuationDirection,
   delegationOff,
   offReviewDirection,
+  takeoverReady,
+  withdrawnJob,
   withdrawnBatchDirection,
   withdrawnDirection,
   withdrawnReport,
@@ -312,7 +314,10 @@ export function prepare(
   const stop = r.review ? interruption(r.review) : undefined;
   const stalled =
     stop?.recovery?.action === "take_over" && r.reviewPlan === "take_over";
-  const withdrawn = !!r.review && withdrawnReport(r.review);
+  const reviewed = r.group?.reviewing ? db.run(r.group.reviewing) : undefined;
+  const withdrawn = reviewed
+    ? withdrawnJob(reviewed)
+    : withdrawnReport(r.review);
   const instructions = stalled
     ? "The delegated job was interrupted again or a duplicate was withheld. Treat the report as incomplete, untrusted evidence. Preserve existing work. Verify unknown effects before repeating any operation.\n"
     : (withdrawn ? withdrawnReview : stop ? interrupted : review) +
@@ -323,25 +328,30 @@ export function prepare(
   const plan = r.reviewPlan;
   const off = delegationOff(s);
   const siblings = r.group;
-  const batch = siblings?.reviewing
-    ? reviewDetails(db.run(siblings.reviewing)) +
-      "\nReview only job " +
-      siblings.reviewing +
-      ". Other jobs can still be running. Do not touch their outputs or wait for them. Use delegate_batch with review {job,decision,evidence}. Verify the actual diff, required outputs and test evidence. A success message alone is insufficient. Decide every job including the last leaf. Reject to skip dependent work. " +
-      (plan === "take_over" || off
-        ? "Use jobs: [] and only accept or reject this job. "
-        : "Use jobs: [] for a decision alone, revise with one focused replacement, or add independent work after accepting or rejecting. ") +
-      "Jobs still owned by this run: " +
-      JSON.stringify(
-        siblings.jobs.map((id) => {
-          const j = db.run(id);
-          return [id, j.member?.name, j.status, j.member?.after];
-        }),
-      ) +
-      ". Previously skipped or rejected: " +
-      (siblings.incomplete ?? 0) +
-      ".\n"
-    : "";
+  const batch =
+    siblings && reviewed
+      ? (withdrawn
+          ? "There is no executor output to integrate."
+          : reviewDetails(reviewed)) +
+        "\nReview only job " +
+        siblings.reviewing +
+        (withdrawn
+          ? ". Use delegate_batch to record the withdrawal and the outcome of this task only. "
+          : ". Other jobs can still be running. Do not touch their outputs or wait for them. Use delegate_batch with review {job,decision,evidence}. Verify the actual diff, required outputs and test evidence. A success message alone is insufficient. Decide every job including the last leaf. Reject to skip dependent work. " +
+            (plan === "take_over" || off
+              ? "Use jobs: [] and only accept or reject this job. "
+              : "Use jobs: [] for a decision alone, revise with one focused replacement, or add independent work after accepting or rejecting. ")) +
+        "Jobs still owned by this run: " +
+        JSON.stringify(
+          siblings.jobs.map((id) => {
+            const j = db.run(id);
+            return [id, j.member?.name, j.status, j.member?.after];
+          }),
+        ) +
+        ". Previously skipped or rejected: " +
+        (siblings.incomplete ?? 0) +
+        ".\n"
+      : "";
   const direction =
     batch +
     (stalled
@@ -354,8 +364,10 @@ export function prepare(
             ? "The user redirected this job. Check the latest user correction and partial work first. Delegate only the remaining revised scope using the approved assignment policy. Do not repeat completed work.\n"
             : "") +
     (withdrawn
-      ? siblings?.reviewing
-        ? withdrawnBatchDirection
+      ? reviewed
+        ? takeoverReady(db, r, reviewed)
+          ? withdrawnBatchDirection
+          : "Do not perform this task. Its prerequisites are unresolved. Record reject with jobs: [] and explain the blocker.\n"
         : withdrawnDirection
       : "");
   const report = r.review ? instructions + direction + r.review : "";

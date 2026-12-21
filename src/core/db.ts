@@ -862,7 +862,9 @@ export class Store {
             dependencies: fields.member?.after.map((job) => ({
               id: job,
               name: childRuns.get(job)?.member?.name,
-              accepted: childRuns.get(job)?.member?.review === "accepted",
+              accepted:
+                childRuns.get(job)?.member?.review === "accepted" ||
+                childRuns.get(job)?.member?.completedByArchitect === true,
             })),
             canAmend:
               fields.member &&

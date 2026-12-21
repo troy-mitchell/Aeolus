@@ -837,6 +837,57 @@ test("turning off withdraws a serial job held before its first start", async (t)
   assert.deepEqual(f.marks(), ["alpha"]);
 });
 
+test("a withdrawn dependency chain waits for its real prerequisite and each takeover decision", async (t) => {
+  const f = await gitProject(t);
+  writeFileSync(f.dir + "/manual-review", "");
+  const { subjectId, runId } = await f.follow(
+    "fixture-graph " +
+      JSON.stringify({
+        jobs: [
+          { name: "gamma", after: ["beta"] },
+          { name: "beta", after: ["alpha"] },
+          { name: "alpha" },
+        ].map((j) => ({
+          ...j,
+          category: "code",
+          task: "Implement fixture-approved " + j.name,
+        })),
+      }),
+  );
+  await f.until(
+    (s) =>
+      f.marks().length === 1 &&
+      job(s, runId, "beta")?.member.blocked === "dependencies",
+  );
+  await configure(f, subjectId, "off");
+  const before = await f.api();
+  assert.equal(job(before, runId, "alpha").status, "running");
+  const parent = before.runs.find((r: Run) => r.id === runId);
+  assert.equal(parent.status, "delegated");
+  assert(!parent.group.reviewing);
+  assert.equal(calls(f.cwd).length, 1);
+  f.go("alpha");
+  const s = await f.until(settled(runId));
+  assert.equal(s.runs.find((r: Run) => r.id === runId).status, "completed");
+  const handbacks = calls(f.cwd).filter((c) =>
+    c.input.includes("Review only job "),
+  );
+  assert.deepEqual(
+    handbacks.map((c) => toolOf(c).batch!.review),
+    ["alpha", "beta", "gamma"].map((name) => job(s, runId, name).id),
+  );
+  assert(!handbacks[0].input.includes(withdrawnBatchDirection));
+  assert(!toolOf(handbacks[0]).batch!.withdrawn);
+  for (const c of handbacks.slice(1)) {
+    assert(c.input.includes(withdrawnBatchDirection));
+    assert(!c.input.includes("Other jobs can still be running"));
+    assert(toolOf(c).batch!.withdrawn);
+  }
+  assert(job(s, runId, "beta").member.completedByArchitect);
+  assert(job(s, runId, "gamma").member.completedByArchitect);
+  assert.deepEqual(f.marks(), ["alpha"]);
+});
+
 // One job runs, two wait for capacity when the switch turns off.
 async function heldBatch(t: TestContext) {
   const f = await gitProject(t, "concurrency: { global: 1 }\n");

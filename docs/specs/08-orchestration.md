@@ -141,9 +141,17 @@ The transaction that turns the switch off also ends every child that never
 launched. It uses the cancellation path for a queued run, releasing held
 turns and a pending executor selection, but the child fails with a
 `not_started` interruption instead of a cancellation, so the parent is
-reviewed rather than cancelled. Serial collection and batch return queue
-that review as usual. When work is in flight the subject receives one
-`Delegation` status entry with the counts.
+reviewed rather than cancelled. When work is in flight the subject receives
+one `Delegation` status entry with the counts.
+
+A batch drains real worker returns in FIFO order before processing withdrawn
+jobs. The next withdrawal must have no outstanding predecessor. A prerequisite
+is satisfied by a reviewed success or by an explicit, verified architect
+[completion](06-execution-policy.md#conversation-switch). The failed
+worker keeps its original outcome. A rejection without completion retires
+only dependent jobs, including their pending reviews. Restart preserves
+the cursor, dependencies and decisions. Cancelling the parent drains the
+group without offering additional work.
 
 An attempt that started before the switch keeps its tool process. A marker
 file beside its outbox, written after commit, makes the tool decline new
