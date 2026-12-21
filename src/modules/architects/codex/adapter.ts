@@ -480,7 +480,9 @@ export const codex: ArchitectAdapter = {
                   ? "bash"
                   : item.type === "fileChange"
                     ? "edit"
-                    : "tool",
+                    : item.type === "collabAgentToolCall"
+                      ? "subagent"
+                      : "tool",
               command: item.command,
             },
           );

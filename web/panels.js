@@ -711,7 +711,11 @@ export function activity(run, ctx) {
   if (run.group)
     section.append(row(tr("Open jobs"), small(number(run.group.jobs.length))));
   if (run.member) jobInfo(section, run, ctx);
-  if (a.current) section.append(row(a.current.tool, small(a.current.label)));
+  if (
+    a.current &&
+    (a.current.tool !== "subagent" || !a.subagents?.items?.length)
+  )
+    section.append(row(a.current.tool, small(a.current.label)));
   if (run.status === "running" && !a.current && a.requestStartedAt) {
     const elapsed = small(duration(Date.now() - a.requestStartedAt));
     elapsed.dataset.since = a.requestStartedAt;
@@ -840,7 +844,13 @@ export function activity(run, ctx) {
         d.append(
           row(
             small(date(entry.at)),
-            entry.label || entry.tool || entry.kind,
+            el(
+              "span",
+              "",
+              entry.tool === "subagent"
+                ? tr("Subagent")
+                : entry.label || entry.tool || entry.kind,
+            ),
             small(
               entry.kind === "tool.started"
                 ? tr("Started")

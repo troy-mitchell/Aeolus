@@ -278,6 +278,8 @@ milliseconds and optional `role`, `step`, `tools` and `tokens`. Each total
 is the last cumulative observation for that child. Missing values are
 unknown. Never add these to parent usage. The optional `truncated` flag
 indicates that the adapter observed more than 64 children during the attempt.
+An agent tool operation on the parent uses the safe label `Subagent`.
+Child updates leave any concurrent parent request and usage sample open.
 
 The optional `architect` field identifies the adapter for the latest
 attempt on a parent run and the producing adapter on a reply or console

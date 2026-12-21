@@ -707,6 +707,14 @@ test("Agy distinguishes native batch launches from per-child receipts and contex
   assert.deepEqual(rows(), []);
   c.update(start);
   c.update(start);
+  assert(
+    c.events.some(
+      (e) =>
+        e.type === "activity" &&
+        e.event.kind === "tool.started" &&
+        e.event.tool === "subagent",
+    ),
+  );
   const launch = {
     sessionUpdate: "tool_call_update",
     toolCallId: "group",

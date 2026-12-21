@@ -4464,6 +4464,9 @@ fn native_subagent_rows_fit_cells_and_ignore_untrusted_labels_in_both_languages(
     ]}}});
     for locale in [None, Some("zh-CN")] {
         crate::i18n::select(locale);
+        let running = json!({"status":"running","activity":{"current":{"tool":"subagent","label":"Subagent","at":100}}});
+        let step = crate::transcript::current_step(&running, 1100).unwrap();
+        assert_eq!(step.matches(crate::i18n::tr("Subagent")).count(), 1);
         for width in 1..=104 {
             let mut lines = vec![];
             subagent_lines(&mut lines, &r, width, true);

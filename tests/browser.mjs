@@ -211,6 +211,10 @@ try {
     assert.match(await rows.nth(1).innerText(), /Completed.*0 tokens/s);
     assert.match(await rows.nth(2).innerText(), /Failed.*— tokens/s);
     await dialog.getByText("Completed 0 · Failed 0").waitFor();
+    assert.equal(
+      await dialog.getByText("Subagent", { exact: true }).count(),
+      4,
+    );
     assert.ok(
       await rows.evaluateAll((nodes) =>
         nodes.every(

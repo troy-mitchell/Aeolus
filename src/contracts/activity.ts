@@ -218,6 +218,7 @@ const labels: Record<string, string> = {
   grep: "Searching files",
   find: "Searching files",
   ls: "Listing files",
+  subagent: "Subagent",
 };
 // An unknown extension name is arbitrary user data, even if it looks like
 // an identifier. Only these built-in names may appear in a display.

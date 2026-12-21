@@ -63,11 +63,14 @@ export function output() {
           if (!outcome) return;
           // Only a recognized shell command can contribute a display summary.
           const tool =
-            event.kind === "execute"
-              ? "bash"
-              : event.kind === "search"
-                ? "grep"
-                : event.kind;
+            event.name === "invoke_subagent" ||
+            event.name === "manage_subagents"
+              ? "subagent"
+              : event.kind === "execute"
+                ? "bash"
+                : event.kind === "search"
+                  ? "grep"
+                  : event.kind;
           work.tool(event.toolCallId, outcome, "Agy tool", undefined, true, {
             tool,
             command: event.rawInput?.command,

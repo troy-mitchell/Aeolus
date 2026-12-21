@@ -806,7 +806,8 @@ pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
             term0 = tr("Waiting for model")
         ));
     }
-    let label = sanitize(current["label"].as_str()?);
+    current["label"].as_str()?;
+    let label = tool_label(current);
     let name = match current["tool"].as_str() {
         Some("bash") => "Bash",
         Some("read") => "Read",
@@ -815,6 +816,7 @@ pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
         Some("grep") => "Grep",
         Some("find") => "Find",
         Some("ls") => "Ls",
+        Some("subagent") => tr("Subagent"),
         _ => tr("Tool"),
     };
     let age = current["at"]
@@ -1235,6 +1237,13 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
     lines.push(Line::default());
 }
 
+fn tool_label(row: &Value) -> String {
+    if row["tool"] == "subagent" {
+        return tr("Subagent").to_owned();
+    }
+    sanitize(row["label"].as_str().unwrap_or(tr("Running tool")))
+}
+
 // Render inspection, interruption and bounded tool history lines for details / Space f.
 pub(crate) fn activity_detail_lines(
     lines: &mut Lines,
@@ -1521,28 +1530,12 @@ pub(crate) fn activity_detail_lines(
         }
         for row in shown.iter().skip(omitted) {
             let (text, color) = match row["kind"].as_str() {
-                Some("tool.started") => (
-                    format!(
-                        "… {}",
-                        sanitize(row["label"].as_str().unwrap_or(tr("Running tool")))
-                    ),
-                    MUTED,
-                ),
+                Some("tool.started") => (format!("… {}", tool_label(row)), MUTED),
                 Some("tool.ended") if row["outcome"] == "failed" => (
-                    format!(
-                        "✗ {} ({term0})",
-                        sanitize(row["label"].as_str().unwrap_or(tr("Running tool"))),
-                        term0 = tr("failed")
-                    ),
+                    format!("✗ {} ({term0})", tool_label(row), term0 = tr("failed")),
                     DANGER,
                 ),
-                Some("tool.ended") => (
-                    format!(
-                        "✓ {}",
-                        sanitize(row["label"].as_str().unwrap_or(tr("Running tool")))
-                    ),
-                    OK,
-                ),
+                Some("tool.ended") => (format!("✓ {}", tool_label(row)), OK),
                 Some("request.failed") => (
                     format!(
                         "{term0} ({})",

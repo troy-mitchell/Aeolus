@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
-import { parseActivity, summary } from "../src/contracts/activity.ts";
+import {
+  emptyActivity,
+  parseActivity,
+  summary,
+} from "../src/contracts/activity.ts";
 import { maxSubagents } from "../src/contracts/subagents.ts";
 import { nativeAgents } from "../src/modules/architects/subagents.ts";
 import { activityWriter } from "../src/modules/supervision/writer.ts";
-import { track } from "../src/modules/supervision/activity.ts";
+import { apply, track } from "../src/modules/supervision/activity.ts";
 import { architect, type Update } from "../src/modules/architects/index.ts";
 import { offNotice } from "../src/modules/delegation/setting.ts";
 import { setup } from "./fixture.ts";
@@ -208,6 +212,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   const path = "runs/" + runId + "/activity";
   const live = await f.api(path);
   assert.equal(live.summary.subagents.items[0].step, "read");
+  assert.equal(live.summary.current.tool, "subagent");
+  assert.equal(live.summary.current.label, "Subagent");
   await f.restart();
   assert.deepEqual(await f.api(path), live);
   writeFileSync(f.cwd + "/release", "");
@@ -295,6 +301,14 @@ test("Codex tracks receiver threads without charging their totals to the parent"
     },
   });
   parent("collabAgentToolCall", spawn);
+  assert(
+    events.some(
+      (e) =>
+        e.type === "activity" &&
+        e.event.kind === "tool.started" &&
+        e.event.tool === "subagent",
+    ),
+  );
   assert.equal(updates().length, 1);
   assert.equal(updates()[0].status, "running");
   assert.equal(updates()[0].role, "explore");
@@ -482,6 +496,56 @@ test("child activity only accepts bounded metadata in its own record", () => {
     { ...data, status: "completed" },
   ])
     assert(!parse(invalid));
+});
+
+test("a concurrent child update preserves the outstanding parent request and usage", () => {
+  const a = emptyActivity();
+  apply(a, { v: 1, seq: 1, at: 200, kind: "request.started" }, 100, 500);
+  const child = { slot: 1, status: "running" as const, tokens: 97 };
+  apply(
+    a,
+    { v: 1, seq: 2, at: 240, kind: "subagent.update", subagent: child },
+    100,
+    500,
+  );
+  assert.equal(summary(a).requestStartedAt, 200);
+  apply(
+    a,
+    {
+      v: 1,
+      seq: 3,
+      at: 270,
+      kind: "subagent.update",
+      subagent: { ...child, tokens: 150 },
+    },
+    100,
+    500,
+  );
+  apply(
+    a,
+    {
+      v: 1,
+      seq: 4,
+      at: 320,
+      kind: "request.usage",
+      tokens: { context: 37, output: 13 },
+    },
+    100,
+    500,
+  );
+  assert.equal(summary(a).requestStartedAt, undefined);
+  assert.equal(a.timing?.modelMs, 120);
+  assert.equal(a.timing?.tokens?.output, 13);
+  assert.equal(a.lastProgressAt, undefined);
+  apply(a, { v: 1, seq: 5, at: 330, kind: "request.started" }, 100, 500);
+  apply(
+    a,
+    { v: 1, seq: 7, at: 350, kind: "subagent.update", subagent: child },
+    100,
+    500,
+  );
+  assert.equal(summary(a).requestStartedAt, undefined);
+  assert(a.gap);
 });
 
 test("subagents survive restart without changing executor counts or activity tails", (t) => {

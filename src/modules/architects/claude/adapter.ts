@@ -186,7 +186,12 @@ export const claude: ArchitectAdapter = {
                   part.name,
                 ),
                 {
-                  tool: part.name === "Glob" ? "find" : part.name.toLowerCase(),
+                  tool:
+                    part.name === "Agent" || part.name === "Task"
+                      ? "subagent"
+                      : part.name === "Glob"
+                        ? "find"
+                        : part.name.toLowerCase(),
                   command: part.input?.command,
                 },
               );

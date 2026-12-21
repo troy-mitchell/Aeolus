@@ -95,7 +95,10 @@ export function apply(
     if ((a.lastProgressAt ?? 0) < at) a.lastProgressAt = at;
     out.progress = true;
   };
-  a.request = undefined;
+  // A background child's counter may arrive while the parent is awaiting
+  // its own model response. Preserve the parent's timing and usage sample.
+  if (r.kind !== "subagent.update") a.request = undefined;
+  else if (a.request?.seq === r.seq - 1) a.request.seq = r.seq;
   switch (r.kind) {
     case "subagent.update": {
       const record = r.subagent!;
