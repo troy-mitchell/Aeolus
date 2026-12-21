@@ -274,6 +274,10 @@ When an architect ends a review with a question, the review appears
 first. Open the question below it with Enter or find it in `Space n`.
 Both views address the same decision, even after a restart.
 
+An older **Completed** reply can also show a question and numbered
+choices. Those choices are part of the transcript. To continue, send
+your decision in words in the original project.
+
 You can ask for an explanation or add a reference in the console. If a
 project question accepts text, review the suggested reply in `Space n`.
 Check the project, question and original wording. Choosing a directory

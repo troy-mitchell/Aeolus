@@ -1,5 +1,5 @@
 import type { SessionJob } from "../contracts/session.ts";
-import { recoverReport } from "../contracts/report.ts";
+import { historicalReport } from "../contracts/report.ts";
 import type {
   ExecutorTarget,
   ExecutorDecision,
@@ -687,15 +687,15 @@ export class Store {
     for (const r of runs) {
       if (r.parent || !r.architect || r.status !== "completed" || !r.result)
         continue;
-      const decoded = recoverReport(r.result);
-      if (!decoded) continue;
+      const result = historicalReport(r.result);
+      if (!result) continue;
       reports.set(r.id, {
         raw: r.result,
-        result: decoded.result,
+        result,
         architect: r.architect,
         subject: r.subject,
       });
-      r.result = decoded.result;
+      r.result = result;
     }
     const hidden = new Set(
       allRuns.filter((r) => detached.has(r.subject)).map((r) => r.id),

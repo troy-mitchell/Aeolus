@@ -407,6 +407,88 @@ test("a historical escaped report reads as Markdown in both transcripts without 
   }
 });
 
+test("historical trailing questions are readable without reopening completed work", async () => {
+  const { finish } = await import("../src/modules/sessions/index.ts");
+  const db = new Store();
+  try {
+    db.db.exec("BEGIN");
+    const subject: Subject = {
+      id: id(),
+      title: "Review",
+      session: id(),
+      turns: 1,
+      resume: true,
+      adapter: "claude",
+      ...workspace(root + "/project"),
+    };
+    db.create(subject);
+    const context = "Review passed.\n\n";
+    const question = "Which target?\nChoose one.";
+    const raw =
+      context +
+      JSON.stringify({
+        question,
+        choices: ["Library", "Terminal", "Worker"],
+        custom: true,
+      });
+    const visible =
+      context + question + "\n\n1. Library\n2. Terminal\n3. Worker";
+    const run = db.run(db.enqueue(subject, raw, true).runId);
+    run.architect = subject.adapter;
+    db.entry(
+      subject.id,
+      { role: "Architect", architect: "other" },
+      raw,
+      run.id,
+    );
+    db.entry(
+      subject.id,
+      { role: "Architect", architect: subject.adapter, kind: "status" },
+      raw,
+      run.id,
+    );
+    finish(db, run, "completed", raw);
+    const notice = db.pendingNotices().find((item) => item.source === run.id)!;
+    const before = db.db.prepare("SELECT total_changes() AS n").get();
+    for (let i = 0; i < 2; i++) {
+      const snapshot = db.snapshot();
+      const shown = snapshot.runs.find((r) => r.id === run.id)!;
+      assert.equal(shown.status, "completed");
+      assert.equal(shown.questionId, undefined);
+      assert.equal(shown.form, undefined);
+      assert.equal(shown.result, visible);
+      const entries = snapshot.entries.filter((e) => e.run === run.id);
+      assert.deepEqual(
+        entries.filter((e) => e.text === visible).map((e) => e.subject),
+        [subject.id, "main"],
+      );
+      assert.equal(entries.filter((e) => e.text === raw).length, 3);
+      assert.deepEqual(
+        snapshot.inbox.filter((item) => item.source === run.id),
+        [{ ...notice, text: visible }],
+      );
+      assert.equal(notice.kind, "unread");
+      assert.equal(notice.questionId, undefined);
+    }
+    assert.deepEqual(
+      db.db.prepare("SELECT total_changes() AS n").get(),
+      before,
+    );
+    assert.equal(db.run(run.id).result, raw);
+    assert.deepEqual(db.pendingNotices().find((item) => item.id === notice.id), notice);
+    assert.equal(notice.text, raw);
+    assert(
+      db
+        .all<{ run?: string; text: string }>("entries")
+        .filter((e) => e.run === run.id)
+        .every((e) => e.text === raw),
+    );
+  } finally {
+    db.db.exec("ROLLBACK; DELETE FROM owner");
+    db.db.close();
+  }
+});
+
 test("legacy child provenance requires the linked subject, role and recorded payload", () => {
   const db = new Store();
   try {
