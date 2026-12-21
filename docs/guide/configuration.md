@@ -416,6 +416,20 @@ Interface labels use English when a translation is missing. Message text,
 commands and model output retain their source language. Remove the optional
 `ui` section before starting an older daemon that rejects unknown keys.
 
+## Message marker
+
+The terminal marks the current message with a green bar (`#9ECE6A`) in
+the console, previews and pinned tabs. To change just this bar, set
+`ui.messageMarkerColor` in config.json to a six-digit RGB color and restart
+the daemon. Keep any existing language setting in the same object.
+
+```json
+{ "ui": { "language": "en", "messageMarkerColor": "#FFC857" } }
+```
+
+Remove the color setting to restore green or before using an older daemon.
+Remove `ui` as well if it would be empty.
+
 ## Browser preferences
 
 Browsers start with the daemon language and system appearance. Language

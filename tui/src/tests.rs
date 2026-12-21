@@ -1135,7 +1135,7 @@ fn main_reader_highlights_message_grapheme_cursor_and_visual_selection() {
     assert_eq!(b[(2, 3)].symbol(), "🦀");
     assert_eq!(b[(2, 3)].bg, crate::theme::CURSOR);
     assert_eq!(b[(1, 2)].symbol(), "▎");
-    assert_eq!(b[(1, 2)].fg, crate::theme::ACCENT);
+    assert_eq!(b[(1, 2)].fg, crate::theme::OK);
     assert_eq!(b[(1, 3)].symbol(), "▎");
     assert_eq!(b[(12, 2)].bg, ratatui::style::Color::Reset);
     assert_eq!(b[(4, 3)].bg, ratatui::style::Color::Reset);
@@ -1192,7 +1192,22 @@ fn reader_focus_uses_the_margin_and_heading_without_repainting_the_body() {
             let code = find("code");
             let bold = find("bold");
             assert_eq!(active.content[role - 1].symbol(), "▎");
-            assert_eq!(active.content[role - 1].fg, ACCENT);
+            assert_eq!(active.content[role - 1].fg, OK);
+            for (raw, expected) in [
+                ("#3Ab05f", Color::Rgb(58, 176, 95)),
+                ("#+12345", OK),
+                ("中文", OK),
+            ] {
+                a.data["messageMarkerColor"] = json!(raw);
+                let changed = draw(&mut t, &a);
+                for (old, new) in active.content.iter().zip(&changed.content) {
+                    if old.symbol() == "▎" {
+                        assert_eq!(new.fg, expected);
+                    } else {
+                        assert_eq!(new, old);
+                    }
+                }
+            }
             assert_eq!(active.content[body - 1].symbol(), "▎");
             assert_eq!(active.content[role].fg, ACCENT);
             assert!(active.content[role].modifier.contains(Modifier::BOLD));
@@ -1354,7 +1369,7 @@ fn main_copy_scrolls_cursor_into_view_and_tracks_only_the_current_message() {
             })
             .unwrap();
         assert_eq!(row[1].symbol(), "▎");
-        assert_eq!(row[1].fg, crate::theme::ACCENT);
+        assert_eq!(row[1].fg, crate::theme::OK);
         assert_eq!(row[20].bg, ratatui::style::Color::Reset);
         keys(&mut a, "yy");
         assert_eq!(a.clipboard.take().as_deref(), Some(want));
@@ -1910,7 +1925,7 @@ fn wrapped_text_objects_and_visual_line_navigation() {
     for c in "Gk0fz".chars() {
         reader.key(Char(c));
         terminal
-            .draw(|f| reader.paint(f, f.area(), &lines, true))
+            .draw(|f| reader.paint(f, f.area(), &lines, true, crate::theme::OK))
             .unwrap();
     }
 }

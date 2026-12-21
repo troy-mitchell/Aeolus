@@ -610,7 +610,14 @@ impl Reader {
             })
             .collect()
     }
-    pub fn paint(&mut self, f: &mut Frame, area: Rect, lines: &[Line<'_>], focused: bool) {
+    pub fn paint(
+        &mut self,
+        f: &mut Frame,
+        area: Rect,
+        lines: &[Line<'_>],
+        focused: bool,
+        marker: Color,
+    ) {
         if area.is_empty() {
             return;
         }
@@ -659,7 +666,7 @@ impl Reader {
                 // scrolled out. Leave body spans and unused cells untouched.
                 buf[(rect.x, rect.y)]
                     .set_symbol(if active { "▎" } else { " " })
-                    .set_fg(ACCENT);
+                    .set_fg(if active { marker } else { Color::Reset });
                 let mut x = rect.x + 1;
                 for col in start..end {
                     let offset = row.bytes[col] + margin;
@@ -723,7 +730,7 @@ fn indexed_view_starts_inside_a_styled_wide_row() {
     reader.sync(&lines, &vec![(0, Message::Entry(0))], 8);
     assert_eq!(reader.starts, vec![0, 501]);
     let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(9, 2)).unwrap();
-    t.draw(|f| reader.paint(f, f.area(), &lines, false))
+    t.draw(|f| reader.paint(f, f.area(), &lines, false, crate::theme::OK))
         .unwrap();
     let b = t.backend().buffer();
     assert_eq!(b[(1, 0)].symbol(), "表");
@@ -746,7 +753,8 @@ fn wrapped_wide_selection_uses_the_same_clusters_for_styles_and_copy() {
     reader.key(Char('v'));
     reader.key(Char('j'));
     let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(5, 2)).unwrap();
-    t.draw(|f| reader.paint(f, f.area(), &lines, true)).unwrap();
+    t.draw(|f| reader.paint(f, f.area(), &lines, true, crate::theme::OK))
+        .unwrap();
     let b = t.backend().buffer();
     assert_eq!(b[(1, 0)].symbol(), "界");
     assert_eq!(b[(1, 0)].bg, ACCENT);
@@ -756,7 +764,7 @@ fn wrapped_wide_selection_uses_the_same_clusters_for_styles_and_copy() {
     assert_eq!(b[(1, 1)].symbol(), "终");
     assert_eq!(b[(1, 1)].bg, CURSOR);
     assert!(matches!(reader.key(Char('y')),Action::Copy(s) if s=="界a\u{301}b终"));
-    t.draw(|f| reader.paint(f, f.area(), &lines, false))
+    t.draw(|f| reader.paint(f, f.area(), &lines, false, crate::theme::OK))
         .unwrap();
     let b = t.backend().buffer();
     assert_eq!(b[(3, 0)].fg, Color::Green);

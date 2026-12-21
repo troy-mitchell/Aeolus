@@ -258,7 +258,13 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
     {
         reader.reveal_run(index, usize::from(inner.height));
     }
-    reader.paint(f, inner, lines, active);
+    reader.paint(
+        f,
+        inner,
+        lines,
+        active,
+        message_marker(app.data["messageMarkerColor"].as_str()),
+    );
     if unobscured && std::ptr::eq(draft, app.draft()) && !app.inbox().is_empty() {
         for entry in reader.displayed_entries(inner) {
             app.visible_reply(entry, inner.width);

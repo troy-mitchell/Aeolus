@@ -181,7 +181,7 @@ the reader locates it. A mirrored result retains its original address.
 ## Reading and copying
 
 Ctrl+K from the draft returns to the transcript unless the user came
-from a sidebar. Mark the current message with a blue bar
+from a sidebar. Mark the current message with a configurable green bar
 in its existing margin and emphasize its heading. Preserve status colors,
 body styles and empty space. Only the cursor and an explicit selection
 add backgrounds to the text. Moving down at the last line keeps focus

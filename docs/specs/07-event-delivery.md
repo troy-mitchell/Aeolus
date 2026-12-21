@@ -26,7 +26,9 @@ when Git metadata is unavailable.
 
 A snapshot includes `throughSeq`, the pending `inbox`, exchanges, subjects,
 inputs, runs, transcript entries, the latest 30 events, and the `mainstage`
-availability flag. `delegationAvailable` is true when the delegation module
+availability flag. The optional `messageMarkerColor` is a six-digit
+`#RRGGBB` value for the terminal reader margin. Missing or invalid values
+use the default green. `delegationAvailable` is true when the delegation module
 is enabled and the current `delegation.yaml` loads with at least one
 assignment. It is false when the module is disabled, the file has no
 assignment or fails to load. A metadata error or a non-regular file leaves

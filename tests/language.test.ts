@@ -18,6 +18,28 @@ test("language is optional and invalid settings fail before startup", (t) => {
     assert.equal(config(file).ui?.language, language);
   }
   for (const ui of [
+    { messageMarkerColor: "#ff007E" },
+    { messageMarkerColor: "#000000", language: "en" },
+  ]) {
+    writeFileSync(file, JSON.stringify({ ui }));
+    assert.deepEqual(config(file).ui, ui);
+  }
+  for (const messageMarkerColor of [
+    null,
+    false,
+    [],
+    12,
+    "",
+    "red",
+    "#123",
+    "#FFFFFG",
+    "00FF00",
+    "#000000\n",
+  ]) {
+    writeFileSync(file, JSON.stringify({ ui: { messageMarkerColor } }));
+    assert.throws(() => config(file), /messageMarkerColor/);
+  }
+  for (const ui of [
     null,
     {},
     [],
