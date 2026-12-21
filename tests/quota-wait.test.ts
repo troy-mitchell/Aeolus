@@ -96,6 +96,9 @@ test("a confirmed interruption after work parks once without publishing a provid
   assert.equal(sent[0].session_id, sent[1].session_id);
   assert(sent[1].args.includes("--resume"));
   assert.match(sent[1].input, /Continue the interrupted/);
+  assert.match(sent[1].input, /SendMessage with the original agent ID/);
+  assert.match(sent[1].input, /remote processes and test results/);
+  assert.doesNotMatch(sent[0].input, /SendMessage/);
   assert.doesNotMatch(sent[1].input, /Private diagnostic|window-interrupted/);
 });
 

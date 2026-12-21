@@ -150,6 +150,8 @@ export interface Invocation {
 
 export interface ArchitectAdapter {
   id: string;
+  // Native follow-up instructions, only when the interrupted binding resumes.
+  quotaContinuation?: string;
   capabilities: {
     liveAppend: boolean;
     interrupt?: boolean;

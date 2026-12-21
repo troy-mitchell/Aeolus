@@ -155,6 +155,14 @@ create Aeolus jobs, reserve worker slots or receive separate Aeolus
 worktrees. Tell the architect explicitly if you also want it to work
 alone.
 
+After a quota interruption the architect checks which work finished,
+including commands that may still run remotely. In the original native
+session it can ask an unfinished subagent to continue. Claude Code uses
+`SendMessage` with the original agent ID when available. A new client
+or a different architect receives the work evidence Aeolus recorded.
+It may have to inspect partial results or finish a missing step itself.
+An interrupted command has no automatic replay guarantee.
+
 You can turn delegation off at any moment, including while the architect
 is working or jobs are delegated. The conversation keeps going without
 your help:

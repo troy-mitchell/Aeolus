@@ -21,6 +21,11 @@ evidence during its ordinary turn.
   [bounded console reports](03-mainstage.md#history) continue to apply.
 - Preserve observable work and disclose gaps. Private reasoning, unreported
   findings and unobserved external effects cannot be reconstructed reliably.
+- After a confirmed quota interruption, reconcile native subagents, edits,
+  remote processes and existing test results before repeating any work.
+  Only a matching resumed binding gets its adapter's follow-up instructions.
+  The previous client's child sessions remain private to that client. A
+  clarification stays a discussion, even if a transfer interrupts it.
 
 ## Four stages of one task
 

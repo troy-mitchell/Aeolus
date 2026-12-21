@@ -42,6 +42,8 @@ const tokens = [
 ] as const;
 export const claude: ArchitectAdapter = {
   id: "claude",
+  quotaContinuation:
+    "Use SendMessage with the original agent ID for an unfinished, resumable subagent. If the client refuses, inspect its partial work before choosing another approach.",
   instructions: rules,
   capabilities: {
     liveAppend: true,

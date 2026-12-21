@@ -1051,7 +1051,14 @@ export class Dispatcher {
         this.sessions.projected(guidance);
       if (r.group?.reviewing && !r.review)
         r.review = groupReport(this.db.run(r.group.reviewing));
-      const prepared = this.sessions.prepare(this.db, s, r, a.id, budget);
+      const prepared = this.sessions.prepare(
+        this.db,
+        s,
+        r,
+        a.id,
+        budget,
+        client.quotaContinuation,
+      );
       a.packet = prepared.packet;
       a.request = prepared.source;
       prompt = prepared.prompt;

@@ -58,6 +58,8 @@ test("confirmed exhaustion keeps the subject and run, then resumes the new archi
   const prompt = readFileSync(cwd + "/codex-inputs", "utf8");
   assert.match(prompt, /prior instruction/);
   assert.match(prompt, /limited/);
+  assert.match(prompt, /previous client's native subagents/);
+  assert.doesNotMatch(prompt, /SendMessage/);
   assert.equal(calls(cwd).length, 2);
   for (const { args } of calls(cwd))
     assert.equal(args[args.indexOf("--effort") + 1], "high");
@@ -186,6 +188,7 @@ test("a consumed clarification survives handoff without deciding or replaying th
   assert.equal(waiting.runs[0].question, "which?");
   const input = readFileSync(cwd + "/codex-inputs", "utf8");
   assert.match(input, /Continue the interrupted discussion/);
+  assert.doesNotMatch(input, /After the quota interruption|SendMessage/);
   assert.match(input, /not a decision or approval/);
   assert.equal(input.split("quota-discussion").length, 2);
   assert.equal(

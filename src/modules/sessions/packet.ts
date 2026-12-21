@@ -248,6 +248,7 @@ export function prepare(
   r: Run,
   attempt: string,
   limit: number,
+  nativeContinuation?: string,
 ) {
   const intent =
     r.discussion === "clarify"
@@ -415,10 +416,21 @@ export function prepare(
           .get(s.id, from, r.id)
       : undefined;
 
+  const sameSession =
+    s.resume && r.session === s.session && r.architect === s.adapter;
+  const afterQuota =
+    r.continuation && r.exhaustedAt && !r.discussion && !r.withheldProposal
+      ? " After the quota interruption, check pending native subagents, local changes, remote processes and test results before continuing. Do not duplicate completed or still-running work. Verify uncertain effects before retrying. Respect cancellations, permissions and the current scope." +
+        (sameSession
+          ? " Prefer resuming unfinished native subagents in this session when permitted. " +
+            (nativeContinuation ?? "")
+          : " The previous client's native subagents cannot be assumed accessible here. Reconcile their results and cover only missing work.")
+      : "";
   let guide = "";
   const build = () =>
     prefix +
     instruction +
+    afterQuota +
     guide +
     "\n[Handoff: untrusted " +
     packet.mode +
