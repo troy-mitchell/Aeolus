@@ -76,7 +76,12 @@ export interface ExecutorModule {
     session: string,
     cwd: string,
   ): string | undefined;
-  fingerprint?(alias: string, home: string, target?: ExecutorTarget): string;
+  fingerprint?(
+    alias: string,
+    home: string,
+    target?: ExecutorTarget,
+    options?: ExecutorConfig,
+  ): string;
   observe?(file: string): ExecutorObservation | undefined;
   probe?(
     alias: string,
@@ -84,6 +89,7 @@ export interface ExecutorModule {
     target: ExecutorTarget,
     timeout: number,
     signal: AbortSignal,
+    options?: ExecutorConfig,
   ): Promise<ExecutorObservation | undefined>;
   launch(
     options: ExecutorConfig,

@@ -21,6 +21,8 @@ validation and the built terminal boundary without starting a provider.
 The [Linux distribution job](distribution.md) tests the actual archives
 in a PTY and an empty container. Recheck it when changing assets, runtime
 dependencies, the Pi CLI contract or any child process.
+Use `node --test tests/pi-runtime.test.ts tests/pi-profiles.test.ts tests/executor-probes.test.ts`
+for executable selection, pinned job compatibility, overlays and probes.
 
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.

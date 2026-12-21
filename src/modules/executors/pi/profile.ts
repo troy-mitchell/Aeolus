@@ -83,6 +83,7 @@ export function withServers(
   dir: string,
   sessions: string,
   file: string,
+  command = "pi",
 ) {
   const mounts = [
     "--overlay-src",
@@ -107,7 +108,7 @@ export function withServers(
       file,
       join(dir, "mcp.json"),
       "--",
-      "pi",
+      command,
       ...args,
       "--extension",
       "builtin:mcp",

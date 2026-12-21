@@ -54,7 +54,7 @@ export class Executors {
         throw Error("Executor does not support model selection");
       adapter.validateModel(target.modelId, target.effort);
     }
-    const fingerprint = adapter.fingerprint?.(alias, home, target);
+    const fingerprint = adapter.fingerprint?.(alias, home, target, options);
     // Keep the exact pre-routing tuple for existing fixed sessions.
     const parts: unknown[] = [alias, options, fingerprint];
     if (target)

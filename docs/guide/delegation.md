@@ -15,13 +15,28 @@ from a built-in reader or a trusted local program. See the
 
 ## Use Pi Coding Agent
 
-Install the `pi` CLI on the daemon's `PATH`. The native integration has
-been tested with Pi 1.9.1. Register only the adapter in `config.json`.
+Pi is optional. The integration has been tested with Pi 1.9.1. Use
+`aeolus pi status` to list system and managed installations and configured
+aliases. This command runs no discovered program. To check a trusted
+executable, run `aeolus pi check /absolute/path/to/pi`. It reads the
+version and required command options in an empty temporary home with
+startup networking disabled. It cannot certify login or model access.
+Both commands accept `--json`.
+
+An alias with just the adapter keeps using `pi` on the daemon's `PATH`.
+To select a particular installation, give that alias an absolute
+`runtime` path. The same selection applies to direct launches, shared
+MCP views and explicit recovery probes. Point at a versioned executable,
+not a moving link. Replacing the pinned executable invalidates its queued
+work and revisions. Review outstanding work before changing it. An older
+daemon rejects the additional field. Keep the original configuration to
+restore it after the pinned jobs have settled.
 
 ```json
 {
   "executors": {
-    "worker-a": { "adapter": "pi" }
+    "worker-a": { "adapter": "pi" },
+    "worker-b": { "adapter": "pi", "runtime": "/opt/pi/bin/pi" }
   }
 }
 ```

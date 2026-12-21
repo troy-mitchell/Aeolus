@@ -13,6 +13,7 @@ export async function probe(
   timeout: number,
   signal: AbortSignal,
   launch = runBounded,
+  command = "pi",
 ) {
   const cwd = mkdtempSync(join(tmpdir(), "aeolus-pi-check-"));
   const settings = join(cwd, "settings.json");
@@ -35,7 +36,7 @@ export async function probe(
       settings,
       join(dir, "settings.json"),
       "--",
-      "pi",
+      command,
       "--agent-dir",
       dir,
       "--model",

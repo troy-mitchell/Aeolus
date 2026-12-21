@@ -3,6 +3,9 @@
 Use the installed Pi Coding Agent harness with a private agent directory
 per configured executor alias.
 
+- Preserve the PATH binding of legacy aliases. Use the same selected
+  executable for normal jobs, MCP overlays and explicit recovery checks.
+  Discover without execution. Check only a trusted user-selected binary.
 - Read the provider and fixed default from the alias settings. Routed tasks
   pin an exact native model and verify Pi resolved it before transport.
 - Pass explicit task effort through Pi's thinking option and check the resolved level before transport. Exercise clamping, fallback and revision without rewriting private settings.

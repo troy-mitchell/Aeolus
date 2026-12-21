@@ -79,7 +79,9 @@ export class Probes {
     }
     if (recovery.mode === "inference") {
       const module = executors.get(cfg.executors[p.executor]);
-      return module.probe!(p.executor, home, target, recovery.timeout, signal);
+      return module.probe!(
+        p.executor, home, target, recovery.timeout, signal, cfg.executors[p.executor],
+      );
     }
   }
   tick(now = Date.now()) {
