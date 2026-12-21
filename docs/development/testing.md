@@ -87,6 +87,10 @@ inspect the actual requests to a loopback provider.
 
 Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts tests/delegation.test.ts`
 for native evidence, restart, cursor gaps, repeated transfers and quota recovery.
+Include `tests/native.test.ts` and `tests/architect-stall.test.ts` for
+native retry policy. Hold a live client over a restart, cancel at the
+barrier and verify the quiet clock after the retry time. Check a missing
+retry hint, malformed deadlines, ordinary throttling and an explicit opt-out.
 Interrupt a review after tool results and check that recovery resumes
 the original session or hands off the report without repeating the job.
 Cancel during the wait and verify that a late refresh cannot restart it.

@@ -104,7 +104,11 @@ export class Supervisor {
       return;
     const source = architectNotice(a.id);
     const quiet =
-      !terminal && !r.cancel && !r.externalWait && r.status === "running"
+      !terminal &&
+      !r.cancel &&
+      !r.externalWait &&
+      !(r.nativeQuotaRetryAt && r.nativeQuotaRetryAt > now) &&
+      r.status === "running"
         ? quietStep(
             activity,
             Math.max(a.started, r.activityAt ?? 0),

@@ -5,6 +5,7 @@ import { projectSettings } from "./instructions.ts";
 import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
 import { claudeQuota } from "./quota.ts";
+import { maxNativeRetryMs } from "../../../contracts/quota.ts";
 import type { ArchitectAdapter } from "../../../contracts/architect.ts";
 import { rules, decode } from "../protocol.ts";
 
@@ -97,6 +98,9 @@ export const claude: ArchitectAdapter = {
     let context: number | undefined;
     return {
       bin: "claude",
+      defaults: spec.preferNativeWait
+        ? { CLAUDE_CODE_RETRY_WATCHDOG: "1" }
+        : undefined,
       dispose() {
         control.dispose();
         dispose?.();
@@ -134,6 +138,42 @@ export const claude: ArchitectAdapter = {
         const paired =
           syntheticLimit && !!refusal && e.session_id === spec.session;
         if (control.read(e, paired)) return;
+        if (e.type === "system" && e.subtype === "api_retry") {
+          // Plain throttling has the same error code. Only a structured
+          // plan window describes a quota wait. The CLI can report this
+          // for a background request without identifying its task.
+          const limit = e.usage_limit;
+          const delay = e.retry_delay_ms;
+          if (
+            e.session_id !== spec.session ||
+            e.error !== "rate_limit" ||
+            e.error_status !== 429 ||
+            !["five_hour", "seven_day"].includes(limit?.rate_limit_type) ||
+            !Number.isSafeInteger(limit.resets_at) ||
+            !Number.isSafeInteger(delay) ||
+            delay <= 0
+          )
+            return;
+          const quota = claudeQuota({
+            status: "rejected",
+            rateLimitType: limit.rate_limit_type,
+            resetsAt: limit.resets_at,
+          });
+          const remaining = limit.resets_at * 1000 - quota.checkedAt;
+          if (
+            remaining <= 0 ||
+            remaining > maxNativeRetryMs ||
+            delay > maxNativeRetryMs
+          )
+            return;
+          refusal = undefined;
+          syntheticLimit = false;
+          return {
+            type: "quota",
+            quota,
+            nativeRetryAt: quota.checkedAt + delay,
+          };
+        }
         if (e.type === "rate_limit_event") {
           const quota = claudeQuota(e.rate_limit_info, spec.model);
           refusal = quota.state === "exhausted" ? quota : undefined;

@@ -396,6 +396,22 @@ No resubmission is needed.
 
 ### When all architects are exhausted
 
+With Claude Code as the sole enabled architect, automatic handoff and
+the quota module enable its [unattended retry mode](https://code.claude.com/docs/en/errors#retry-limits)
+for project turns. Aeolus supplies `CLAUDE_CODE_RETRY_WATCHDOG=1` only
+when the daemon environment leaves it unset. Set it to `0` before
+starting the daemon to opt out. Native retry limits and explicit
+project timeouts still apply. No setting is written to a client profile.
+With multiple architects Aeolus leaves the client's retry policy alone
+so an available replacement can take over after a confirmed refusal.
+
+When the client reports a scheduled usage retry, the process can keep
+its native subagents, tools and session alive. This run stays `running`
+and retains its workspace and worker slot. Cancelling it stops the
+worker. A daemon restart reconnects to the same worker. A client may
+end a request instead, for example when a spending limit blocks retries.
+Then the usual handoff and quota checks apply.
+
 With automatic handoff enabled, a run waits for quota even if there is only
 one enabled architect. Aeolus checks again at a reported reset or after a
 minute when none was reported. An inconclusive check backs off to at most

@@ -99,6 +99,75 @@ test("a confirmed interruption after work parks once without publishing a provid
   assert.doesNotMatch(sent[1].input, /Private diagnostic|window-interrupted/);
 });
 
+for (const cancel of [false, true])
+  test(
+    "live native quota wait retains the worker across restart and " +
+      (cancel ? "cancels" : "resumes in place"),
+    async (t) => {
+      const { follow, cwd, close, api, until, restart } = await setup(
+        settings,
+        { PATH: process.env.PATH },
+      );
+      t.after(close);
+      const { runId } = await follow("native-wait");
+      const waiting = await until(
+        (s) => s.runs[0]?.nativeQuotaRetryAt > Date.now(),
+      );
+      const run = waiting.runs[0];
+      assert.equal(run.status, "running");
+      assert.equal(run.quotaWait, undefined);
+      assert.equal(readFileSync(cwd + "/watchdog", "utf8"), "1");
+      assert.equal(run.activity.subagents.items[0].status, "running");
+      await restart();
+      const recovered = await api("runs/" + runId);
+      assert.equal(recovered.nativeQuotaRetryAt, run.nativeQuotaRetryAt);
+      assert.equal(recovered.attempt, run.attempt);
+      if (cancel) await api("runs/" + runId + "/cancel", {});
+      else writeFileSync(cwd + "/available", "");
+      const end = await until(
+        (s) => s.runs[0]?.status === (cancel ? "cancelled" : "completed"),
+      );
+      assert.equal(end.runs[0].nativeQuotaRetryAt, undefined);
+      assert.equal(end.runs[0].attempt, run.attempt);
+      if (!cancel) {
+        assert.equal(end.runs[0].result, "Resumed once");
+        assert.equal(
+          end.runs[0].activity.subagents.items[0].status,
+          "completed",
+        );
+      }
+      assert.equal(calls(cwd).length, 1);
+      assert(!end.events.some((e: any) => e.topic === "run.waiting_quota"));
+    },
+  );
+
+for (const [label, architect, watchdog] of [
+  [
+    "another architect",
+    { ...settings.architect, enabled: ["claude", "codex"] },
+    undefined,
+  ],
+  [
+    "disabled handoff",
+    { ...settings.architect, autoHandoff: false },
+    undefined,
+  ],
+  ["operator preference", settings.architect, "0"],
+] as const)
+  test("native retry defaults respect " + label, async (t) => {
+    const f = await setup(
+      { architect },
+      { PATH: process.env.PATH, CLAUDE_CODE_RETRY_WATCHDOG: watchdog },
+    );
+    t.after(f.close);
+    await f.follow("native-settings");
+    await f.until((s) => s.runs[0]?.status === "completed");
+    assert.equal(
+      readFileSync(f.cwd + "/watchdog", "utf8"),
+      watchdog ?? "unset",
+    );
+  });
+
 test("a quota lookup completing after cancellation cannot resurrect a parked run", async (t) => {
   const { dir, cwd, follow, api, until, restart, close } =
     await setup(settings);

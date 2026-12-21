@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { displayTitle } from "../contracts/work.ts";
+import { maxNativeRetryMs } from "../contracts/quota.ts";
 import {
   observeWait,
   waitSource,
@@ -1133,6 +1134,14 @@ export class Dispatcher {
           }
         : undefined,
       trackQuota: !!this.quotas,
+      preferNativeWait:
+        !r.parent &&
+        this.quotas &&
+        this.handoffs &&
+        this.cfg.architect.autoHandoff &&
+        this.architects.length === 1
+          ? true
+          : undefined,
       delegation,
       previousUsage: s.nativeUsage,
       adapter: s.adapter,
@@ -1163,6 +1172,7 @@ export class Dispatcher {
       r.inputClosed = undefined;
       r.watchInterrupt = undefined;
       r.progress = undefined;
+      r.nativeQuotaRetryAt = undefined;
       r.activity = undefined;
       if (!r.parent) {
         r.architect = s.adapter;
@@ -1247,7 +1257,10 @@ export class Dispatcher {
     )
       return;
     const out = read<Outcome>(path + ".done");
-    let quota = read<Quota>(path + ".quota");
+    const sample = read<Quota & { nativeRetryAt?: number }>(path + ".quota");
+    const retryAt = sample?.nativeRetryAt;
+    if (sample) delete sample.nativeRetryAt;
+    let quota = sample;
     if (quota && !r.parent)
       this.quotas?.observe(this.db.subject(r.subject).adapter, quota);
     // A lost attempt may publish a final result after the first reconciliation.
@@ -1356,6 +1369,26 @@ export class Dispatcher {
         this.db.put("runs", r);
       }
       if (!r.parent) {
+        const now = Date.now();
+        const retry =
+          !out &&
+          !lost &&
+          !r.cancel &&
+          quota?.state === "exhausted" &&
+          quota.checkedAt >= a.started &&
+          quota.checkedAt <= now &&
+          retryAt !== undefined &&
+          Number.isSafeInteger(retryAt) &&
+          retryAt > now &&
+          retryAt - quota.checkedAt <= maxNativeRetryMs
+            ? retryAt
+            : undefined;
+        if (r.nativeQuotaRetryAt !== retry) {
+          r.nativeQuotaRetryAt = retry;
+          r.activityAt = now;
+          this.db.put("runs", r);
+          this.db.event("run.native_quota_wait", r.id);
+        }
         observeWait(this.db, r, a, path, !!out || lost, Date.now());
         this.supervisor.architect(r, a, !!out || lost);
       }

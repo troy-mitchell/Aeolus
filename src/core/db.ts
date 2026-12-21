@@ -137,6 +137,8 @@ export type Run = {
   // Preserve the scope if the worker receipt is missing after restart.
   exhaustedCredit?: import("../contracts/quota.ts").CreditLimit;
   quotaWaitMs?: number;
+  // Display and quiet supervision only. The live client retains its writer.
+  nativeQuotaRetryAt?: number;
   quotaWait?: {
     since: number;
     checkAt?: number;

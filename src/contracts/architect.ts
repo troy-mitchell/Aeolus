@@ -37,6 +37,8 @@ export type Spec = {
   reviewWorkspace?: { cwd: string; key: string; isolated?: boolean };
   adapter: string;
   trackQuota?: boolean;
+  // The scheduler has no alternative architect for this attempt.
+  preferNativeWait?: true;
   delegation?: boolean;
   model?: string;
   effort?: string;
@@ -107,6 +109,9 @@ export type Update =
   | {
       type: "quota";
       quota: Quota;
+      // The client owns this pending retry. UTC milliseconds, not a
+      // terminal refusal or authority to launch another process.
+      nativeRetryAt?: number;
       rejected?: boolean;
       terminalRefusal?: boolean;
     }
@@ -125,6 +130,8 @@ export type Update =
 export interface Invocation {
   bin: string;
   args: string[];
+  // Adapter defaults for this process only. Preserve operator overrides.
+  defaults?: Record<string, string>;
   // Native diagnostics may contain credentials or private server data.
   privateStderr?: boolean;
   // Private launch data sent on file descriptors 3 and up, in order.

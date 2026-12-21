@@ -67,6 +67,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       (fds) =>
         spawn(invocation.bin, invocation.args, {
           detached: true,
+          env: invocation.defaults
+            ? { ...invocation.defaults, ...process.env }
+            : undefined,
           stdio: ["pipe", "pipe", "pipe", ...fds],
         }) as ChildProcessWithoutNullStreams,
     );
@@ -327,6 +330,16 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       return;
     }
     if (event.type === "quota") {
+      if (event.nativeRetryAt !== undefined) {
+        if (terminalRefusal || creditDenied || stopped) return;
+        limitRejected = false;
+        if (spec.trackQuota !== false)
+          publish(".quota", {
+            ...event.quota,
+            nativeRetryAt: event.nativeRetryAt,
+          });
+        return;
+      }
       limitRejected = event.rejected === true;
       creditDenied = limitRejected && !!event.quota.creditLimit;
       terminalRefusal = limitRejected && !!event.terminalRefusal;

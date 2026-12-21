@@ -54,6 +54,24 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const system=fs.readFileSync(args[args.indexOf("--append-system-prompt-file")+1],"utf8");
  fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args,system})+"\n")
  state("started")
+ if(input==="native-wait"||input==="native-settings"){
+  fs.writeFileSync("watchdog",process.env.CLAUDE_CODE_RETRY_WATCHDOG??"unset")
+  if(input==="native-wait"){
+   const send=x=>log({...x,session_id})
+   send({type:"assistant",message:{content:[{type:"tool_use",id:"launch",name:"Agent"}]}})
+   send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"launch"}]},tool_use_result:{agentId:"child",status:"async_launched"}})
+   send({type:"system",subtype:"api_retry",error:"rate_limit",error_status:429,retry_delay_ms:60000,usage_limit:{rate_limit_type:"five_hour",resets_at:Math.floor(Date.now()/1000)+60}})
+   const gate=setInterval(()=>{
+    if(!fs.existsSync("available"))return
+    clearInterval(gate)
+    send({type:"rate_limit_event",rate_limit_info:{status:"allowed",rateLimitType:"five_hour",utilization:0.04}})
+    send({type:"system",subtype:"task_notification",task_id:"child",status:"completed"})
+    send({type:"result",user_message_uuids:[uuid],result:"Resumed once"})
+    state("completed")
+   },20)
+   return
+  }
+ }
  if(/^fixture-native-\d+$/.test(input)){
   const send = row=>log({session_id,...row})
   const tools = ["explore","reviewer","<untrusted>","worker"].map((subagent_type,i)=>({

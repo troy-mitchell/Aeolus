@@ -149,6 +149,44 @@ for (const mode of [
     },
   );
 
+test("native retries require a matched usage window and never imply terminal rejection", (t) => {
+  const s = spec();
+  const cli = architect(s);
+  t.after(() => cli.dispose?.());
+  const envelope = {
+    type: "system",
+    subtype: "api_retry",
+    session_id: s.session,
+    error_status: 429,
+    error: "rate_limit",
+    retry_delay_ms: 30000,
+  };
+  const usage_limit = {
+    rate_limit_type: "five_hour",
+    resets_at: Math.floor(Date.now() / 1000) + 45,
+  };
+  const feed = (values: object) =>
+    cli.read(JSON.stringify({ ...envelope, usage_limit, ...values }));
+  for (const fields of [
+    { usage_limit: null },
+    { usage_limit: { ...usage_limit, rate_limit_type: "other" } },
+    { usage_limit: { ...usage_limit, resets_at: 0 } },
+    { session_id: "another" },
+    { error_status: 529 },
+    { retry_delay_ms: "200" },
+    { retry_delay_ms: -1 },
+    { retry_delay_ms: 1e10 },
+    { parent_tool_use_id: "other" },
+  ])
+    assert.equal(feed(fields), undefined);
+  const event = feed({});
+  assert(event?.type === "quota");
+  assert.equal(event.nativeRetryAt, event.quota.checkedAt + 30000);
+  assert.equal(event.quota.windows[0].resetsAt, usage_limit.resets_at);
+  assert.equal(event.quota.state, "exhausted");
+  assert(!event.rejected && !event.terminalRefusal);
+});
+
 test("registry injects a replacement without changing worker or dispatcher", async (t) => {
   const base = temp(t);
   const input = { ...spec(), adapter: "echo" };

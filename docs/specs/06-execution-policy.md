@@ -202,6 +202,20 @@ prior work before continuing. Native session IDs stay with their original
 adapter. The receiver uses its own model settings. Each further transfer requires fresh
 evidence. Handoff cannot guarantee exactly-once external side effects.
 
+An in-process retry remains owned by the active attempt. The optional
+`nativeQuotaRetryAt` on a running project is the client's scheduled
+retry time in Unix milliseconds. Require a session-matched structured
+usage limit, a known subscription period and a bounded future deadline.
+A generic 429 supplies none of this evidence. Suppress quiet notices
+until the retry time or an earlier update. Keep cancellation and explicit
+timeouts active. A retry hint can never settle a command, start a second
+writer or prove that every background task paused.
+
+The hint is additive and reconstructed from the worker quota observation.
+Existing runs without it keep normal supervision. Older readers and
+writers can ignore it and may issue a quiet notice during the wait.
+The worker, workspace claim and ordinary quota gates are unchanged.
+
 Rank candidates by the configured priority, breaking ties in favor of the
 incumbent and then configuration order. Recheck at launch, answer and review
 boundaries. A higher priority observation cannot preempt a live attempt.
