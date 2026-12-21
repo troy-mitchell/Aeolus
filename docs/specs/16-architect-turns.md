@@ -28,6 +28,19 @@ Identify architect cards, roles and console mirrors by the subject's
 adapter, for example `Architect-Claude` or `Architect-Codex`. Include the
 short run ID on cards. Keep executor alias, platform and model separate.
 
+### Native subagent evidence
+
+Child activity belongs to [one architect attempt](07-event-delivery.md#run-diagnostics).
+It never changes a parent answer, acknowledgement, context size or usage.
+An adapter can report native children regardless of whether Aeolus
+executor jobs are enabled.
+
+Claude Code starts a row for an `Agent` or `Task` call. Match task events
+using the tool call and task IDs. Accept task progress, updates and final
+notifications, and the associated tool result. An asynchronous launch
+receipt leaves the child running. Nested tools can change its displayed
+step. A shell task, a foreign session and unrelated messages cannot.
+
 ## A quiet step
 
 `architect.idleTimeout` in `config.json` sets the quiet interval for an
