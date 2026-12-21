@@ -928,6 +928,96 @@ test("cap serial difficulty locally, resolve each fallback separately and pin re
   }
 });
 
+const beforeEffort = {
+  ...standard,
+  platforms: {
+    primary: {
+      executor: "first",
+      models: { native: { id: "one", effort: "high" }, backup: "spare" },
+    },
+    secondary: {
+      executor: "second",
+      models: { native: "two", other: "other" },
+    },
+  },
+};
+
+test("a question before the first delegation can adopt only compatible effort additions on reply", () => {
+  for (const mode of [
+    "compatible",
+    "rotated",
+    "in flight",
+    "prior job",
+    "changed scope",
+    "discussion",
+    "history",
+  ]) {
+    const next = adaptive("routine");
+    if (mode === "changed scope") next.assignments.code.scope = "Different";
+    const { s, service, dispatcher } = stage(next);
+    try {
+      s.generation = crypto.randomUUID();
+      db.put("subjects", s);
+      const r = db.run(db.enqueue(s, "await clarification").runId);
+      r.status = "waiting";
+      r.session = s.session;
+      r.generation = s.generation;
+      r.attempt = crypto.randomUUID();
+      r.policy = parse(beforeEffort);
+      r.question = "Which check?";
+      r.questionId = crypto.randomUUID();
+      if (mode === "history") r.history = ["earlier assignment"];
+      db.put("runs", r);
+      db.put("attempts", {
+        id: r.attempt,
+        run: r.id,
+        generation: s.generation,
+        nativeSession: mode === "rotated" ? "other" : s.session,
+        finished: mode === "in flight" ? undefined : Date.now(),
+      });
+      if (mode === "prior job")
+        db.put("runs", {
+          id: crypto.randomUUID(),
+          parent: r.id,
+          subject: s.id,
+          status: "failed",
+        });
+      const path = "/v1/runs/" + r.id + "/answer";
+      dispatcher.action(path, {
+        questionId: r.questionId,
+        text: "Run checks",
+        ...(mode === "discussion" && { mode: "clarify" }),
+      });
+      const queued = db.run(r.id);
+      assert.equal(queued.answer, "Run checks");
+      assert.equal(queued.session, r.session);
+      assert.equal(queued.generation, r.generation);
+      if (mode === "compatible") {
+        queued.status = "running";
+        collaboration.delegate(
+          db,
+          queued,
+          { category: "code", task: "Run checks", complexity: "complex" },
+          cfg,
+          service.revision,
+        );
+        const job = db.run(queued.child!);
+        assert.equal(job.complexity, "routine");
+        assert(!job.recoveryOf);
+        assert(db.tx(() => service.prepare(s, job, crypto.randomUUID())));
+        assert.equal(job.executorTarget?.effort, "low");
+      } else
+        assert.deepEqual(
+          queued.policy,
+          JSON.parse(JSON.stringify(r.policy)),
+          mode,
+        );
+    } finally {
+      service.stop();
+    }
+  }
+});
+
 test("only a confirmed answer after a drained failure adopts effort-only additions for fresh jobs", () => {
   for (const mode of [
     "compatible",
@@ -943,21 +1033,8 @@ test("only a confirmed answer after a drained failure adopts effort-only additio
     "user stop",
   ]) {
     const next = adaptive("routine");
-    const old = {
-      ...next,
-      platforms: {
-        primary: {
-          executor: "first",
-          models: { native: { id: "one", effort: "high" }, backup: "spare" },
-        },
-        secondary: {
-          executor: "second",
-          models: { native: "two", other: "other" },
-        },
-      },
-      assignments,
-    };
-    const { parent, child, s, prepare, service, dispatcher } = stage(old);
+    const { parent, child, s, prepare, service, dispatcher } =
+      stage(beforeEffort);
     const attempt = crypto.randomUUID();
     assert(prepare(child, attempt));
     const binding = child.executorBinding;

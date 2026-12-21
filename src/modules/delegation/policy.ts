@@ -131,12 +131,52 @@ export function loadPolicy(cfg: Config) {
   const file = join(cfg.dir, "delegation.yaml");
   return parsePolicy(existsSync(file) ? readFileSync(file, "utf8") : "{}", cfg);
 }
-// A reply to a settled interruption is a boundary for fresh work. An
-// already-started job and its private binding retain their original policy.
+// A missing child pointer alone does not establish a first assignment.
+// Check the architect's settled question and the durable job history.
+function firstAssignment(db: Store, r: Run, revision: string) {
+  const route = Object.values(r.policy!.targets).find(
+    (target) => typeof target !== "string",
+  );
+  if (
+    !route ||
+    route.revision === revision ||
+    !r.attempt ||
+    !r.generation ||
+    !r.session ||
+    r.history?.length ||
+    r.recoveries ||
+    db.db
+      .prepare(
+        "SELECT 1 FROM runs WHERE json_extract(body,'$.parent')=? LIMIT 1",
+      )
+      .get(r.id)
+  )
+    return;
+  const subject = db.subject(r.subject);
+  const attempt = db.get<{
+    run: string;
+    generation?: string;
+    nativeSession?: string;
+    finished?: number;
+    executor?: string;
+  }>("attempts", r.attempt);
+  if (
+    attempt.finished &&
+    !attempt.executor &&
+    attempt.run === r.id &&
+    attempt.generation === r.generation &&
+    attempt.nativeSession === r.session &&
+    subject.generation === r.generation &&
+    subject.session === r.session
+  )
+    return route.revision;
+}
+
+// A reply before delegation or after a settled interruption is a boundary
+// for fresh work. Existing jobs and bindings retain their original policy.
 export function answered(db: Store, r: Run, cfg: Config, revision: string) {
   if (
     !r.policy ||
-    !r.child ||
     r.parent ||
     r.group ||
     r.review ||
@@ -150,36 +190,41 @@ export function answered(db: Store, r: Run, cfg: Config, revision: string) {
     return;
   let current, previous;
   try {
-    const child = db.run(r.child);
-    if (
-      child.parent !== r.id ||
-      child.subject !== r.subject ||
-      child.cancel ||
-      child.status !== "failed" ||
-      !child.attempt ||
-      child.member ||
-      child.interruption?.established !== "receipt" ||
-      child.interruption.unknownEffects ||
-      child.interruption.attempt !== child.attempt ||
-      !child.executorRoute ||
-      child.executorRoute.revision === revision
-    )
-      return;
-    const subject = db.subject(r.subject);
-    const attempt = db.get<{
-      run: string;
-      finished?: number;
-      executor?: string;
-    }>("attempts", child.attempt);
-    if (
-      !attempt.finished ||
-      attempt.run !== child.id ||
-      attempt.executor !== child.executor ||
-      child.interruption.generation !== subject.generation ||
-      child.interruption.workspace !== subject.key
-    )
-      return;
-    previous = child.executorRoute.revision;
+    if (!r.child) {
+      previous = firstAssignment(db, r, revision);
+      if (!previous) return;
+    } else {
+      const child = db.run(r.child);
+      if (
+        child.parent !== r.id ||
+        child.subject !== r.subject ||
+        child.cancel ||
+        child.status !== "failed" ||
+        !child.attempt ||
+        child.member ||
+        child.interruption?.established !== "receipt" ||
+        child.interruption.unknownEffects ||
+        child.interruption.attempt !== child.attempt ||
+        !child.executorRoute ||
+        child.executorRoute.revision === revision
+      )
+        return;
+      const subject = db.subject(r.subject);
+      const attempt = db.get<{
+        run: string;
+        finished?: number;
+        executor?: string;
+      }>("attempts", child.attempt);
+      if (
+        !attempt.finished ||
+        attempt.run !== child.id ||
+        attempt.executor !== child.executor ||
+        child.interruption.generation !== subject.generation ||
+        child.interruption.workspace !== subject.key
+      )
+        return;
+      previous = child.executorRoute.revision;
+    }
     current = loadPolicy(cfg);
   } catch {
     // A missing record or a bad edit must not block delivery of an answer.

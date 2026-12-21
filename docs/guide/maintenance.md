@@ -156,9 +156,11 @@ the marker unchanged.
 
 [Adaptive effort](executor-routing.md#bound-effort-by-task) adds optional
 job and policy fields at the existing schema revision. Old jobs keep
-their captured targets. On a reply to an interrupted serial job, the
-daemon can enable newly added effort ranges for fresh work if the
-previous worker has a confirmed stop with known effects. The rest of
+their captured targets. On a reply to a question before the first
+delegation, the daemon checks that the same architect session has
+settled and no earlier job exists. After a serial interruption, it
+requires a confirmed worker stop with known effects. At either point
+it can enable newly added effort ranges for fresh work. The rest of
 the policy must match exactly, including any fixed effort. A change
 to the routing revision prevents resuming the old executor session.
 The architect keeps its conversation. Earlier daemons reject the new YAML keys and
