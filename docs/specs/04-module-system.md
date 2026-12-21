@@ -274,6 +274,11 @@ supply a short conclusion in the same response.
 The report is displayed in full. The optional conclusion for
 [console history](03-mainstage.md#history) must fit in 320 Unicode code
 points and should omit file contents, tool logs and private data.
+Escape Markdown backslashes for JSON, including pipes inside table cells.
+For a complete two-string report, Aeolus can recover a missing JSON
+escape before Markdown punctuation. Both transcripts show the full answer,
+including older stored reports. This display repair cannot produce an
+action, change the original conversation or repair a malformed question.
 
 For a question the architect returns a single JSON object.
 

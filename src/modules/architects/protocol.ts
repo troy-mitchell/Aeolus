@@ -2,6 +2,7 @@ import { assignmentPolicy } from "../../contracts/parallel.ts";
 import type { WorkProfile } from "../../contracts/profile.ts";
 import { workInstructions } from "../profiles/index.ts";
 import { parseQuestion } from "../../contracts/question.ts";
+import { recoverReport, report } from "../../contracts/report.ts";
 import { summaryLimit, type Outcome } from "../../contracts/architect.ts";
 
 const reporting = `For a long final answer, return only {"report":"Full user-facing answer","summary":"One short conclusion for the console"}. Limit the summary to ${summaryLimit} characters. Omit tool logs, file contents and private data from the summary. Short answers can use plain text.`;
@@ -69,20 +70,11 @@ export function decode(result: string): Outcome {
   try {
     value = JSON.parse(result);
   } catch {
-    return { result };
+    return recoverReport(result) ?? { result };
   }
   if (!value || typeof value !== "object") return { result };
-  if (
-    typeof value.report === "string" &&
-    value.report.trim() &&
-    typeof value.summary === "string" &&
-    Object.keys(value).length === 2
-  ) {
-    const summary = value.summary.trim();
-    return summary && Array.from(summary).length <= summaryLimit
-      ? { result: value.report, summary }
-      : { result: value.report };
-  }
+  const answer = report(value);
+  if (answer) return answer;
   if ("delegate" in value || "question" in value) {
     const prompt = parseQuestion(value);
     if (prompt) return { result, ...prompt };

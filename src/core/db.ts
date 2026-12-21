@@ -1,4 +1,5 @@
 import type { SessionJob } from "../contracts/session.ts";
+import { recoverReport } from "../contracts/report.ts";
 import type {
   ExecutorTarget,
   ExecutorDecision,
@@ -670,6 +671,25 @@ export class Store {
     const keys = new Map(subjects.map((s) => [s.id, s.key]));
     const allRuns = this.all<Run>("runs");
     const runs = allRuns.filter((r) => !detached.has(r.subject));
+    // Repair only completed architect output in this snapshot. Preserve the
+    // original records, user input, child reports and routing history.
+    const reports = new Map<
+      string,
+      { raw: string; result: string; architect: string; subject: string }
+    >();
+    for (const r of runs) {
+      if (r.parent || !r.architect || r.status !== "completed" || !r.result)
+        continue;
+      const decoded = recoverReport(r.result);
+      if (!decoded) continue;
+      reports.set(r.id, {
+        raw: r.result,
+        result: decoded.result,
+        architect: r.architect,
+        subject: r.subject,
+      });
+      r.result = decoded.result;
+    }
     const hidden = new Set(
       allRuns.filter((r) => detached.has(r.subject)).map((r) => r.id),
     );
@@ -751,6 +771,14 @@ export class Store {
         jobs: ["amend", "redirect", "cancel"],
       },
       inbox: notices.map(({ action, ...item }) => {
+        const report = reports.get(item.source);
+        if (
+          report &&
+          item.kind === "unread" &&
+          item.subject === report.subject &&
+          item.text === report.raw.slice(0, 320)
+        )
+          item.text = report.result.slice(0, 320);
         const target =
           action?.type === "send"
             ? action.target
@@ -941,6 +969,16 @@ export class Store {
             : !detached.has(e.subject),
         )
         .map((e) => {
+          const report = e.run && reports.get(e.run);
+          if (
+            report &&
+            !e.kind &&
+            !e.inputId &&
+            e.architect === report.architect &&
+            (e.subject === report.subject || e.subject === "main") &&
+            e.text === report.raw
+          )
+            e.text = report.result;
           if (e.subject === "main" && e.run && labels.get(e.run) !== undefined)
             e.role = labels.get(e.run)!;
           // A historical label is meaningful only in the child's own
