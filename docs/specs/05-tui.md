@@ -218,6 +218,91 @@ handling. Outside these conditions, including addressed inbox replies,
 preserve the text, selection, clipboard and cursor. Ignore repeats and
 releases. Keep End and NORMAL `$` for end-of-line movement.
 
+### Stopping a run
+
+Every stop sends one `runs/{id}/cancel` with a fresh `requestId`. The
+target is the subject's unsettled batch parent, otherwise its active run
+by the usual priority, so a delegated run stops through its parent.
+Send nothing while offline, without a target or for an `uncertain` run,
+which needs `Space r` first. Closing a tab or the client never stops work.
+
+- `X` in a conversation in NORMAL stops with one press.
+- Ctrl+X in a preview or pinned conversation, in the reader or the draft,
+  stops with one press when every draft line is empty and nothing is
+  selected. A nonempty draft, including whitespace only, keeps the send
+  rules above and never falls back to stopping.
+- `x` without modifiers on the selected subject in the Subjects panel, or
+  on a selected row of the inbox Running group, arms a stop bound to the
+  subject, run ID and attempt. A second `x` stops only while all three
+  still match and otherwise arms the new target. Any other key, Esc, a
+  focus or overlay change, or a snapshot that changes the selection, run
+  or attempt disarms it. Esc only disarms. A refreshed Subjects selection
+  requires a new selection first.
+
+### Conversation settings
+
+When snapshot `features.subjects` contains `configure`, `c` without
+modifiers on a selected subject in the Subjects panel opens the
+**Conversation settings** overlay for that subject. A refreshed Subjects
+selection requires a new selection first. An older daemon offers neither
+the key nor its hint. The overlay shows the title and one **Delegation**
+row: `On` when the subject has no `delegation` field and follows the
+global policy, `Off` for `delegation: "off"`. When the snapshot reports
+`delegationAvailable: false` and the switch is not off, the row reads
+`Not configured` and the toggle is disabled. A switch that is off can
+always be turned back on. One effect line follows the value. With
+delegation off it reports delegated work in flight: a top-level run of
+the subject with status `delegated`, or a child run with a `parent` whose
+status is `running`, `queued`, `waiting_quota` or `uncertain`. Running
+jobs then finish, unstarted jobs are withdrawn and the architect takes
+over.
+
+Space or Enter sends one `subjects/{id}/configure` with `requestId` and
+`delegation` (`off` or `inherit`). Esc or `q` closes it. Every other key
+is ignored and leaves the overlay open. Send nothing while offline. The
+value changes only from the snapshot: an accepted request shows
+`Saving…` until the snapshot reports it. A daemon rejection shows its
+text and keeps the value. A lost response keeps the request; the next
+press that asks for the same value resends the same `requestId` and
+body, and a press for the other value starts a new request. The overlay
+closes without a request when the subject leaves the snapshot. Closing
+after turning delegation off with work in flight repeats the effect line
+in the status row. The Subjects panel tags a subject that has delegation
+off on its state row, with a shorter form at narrow widths. The run state
+on that row is shortened before the tag.
+
+### New conversation in the same directory
+
+When the snapshot lists `profiles`, `n` without modifiers on a selected
+subject with a `cwd` in the Subjects panel pins the console draft to
+`projects/create` with that directory, switches to the console and enters
+INSERT. A console draft with text or another recipient stays unchanged
+and the status row asks to send or clear it first. The editor title reads
+**New conversation in** and the directory, shortened from the left to
+fit. Enter sends `projects/create` with exactly `requestId`, `cwd` and
+`text`, also when the console model is disabled, then opens the returned
+`subjectId`. A rejection or lost response keeps the draft, the recipient
+and the retry identity. Ctrl+X and Ctrl+E do nothing for this recipient
+and it never becomes `mainstage/send`. Emptying the text by editing keeps
+it. Esc on the empty draft in INSERT clears it. A restored draft keeps the
+directory. Ordinary console and subject sends never carry `cwd`.
+
+### Hint bar
+
+The right side of the bottom status row shows the keys of the focused
+pane, from one provider, highest priority first. It depends on focus
+(Subjects, Activity, reader, draft in NORMAL or INSERT), console or
+conversation, preview or pinned tab, the stop target, an armed stop,
+advertised `features` and the connection. Show a hint only when its key
+acts in that state. Stop hints need a stop target that is not
+`uncertain` and a connection. An armed stop leads with
+**x again to stop · Esc cancel**. The status segment on the left keeps
+priority. Hints use the remaining cells, measured after translation, and
+drop from the lowest priority without wrapping or overlapping it.
+Overlays, prompts and the Space menu keep their own hint lines and the
+bar shows no pane hints while they are open. Send-mode hints, and
+Ctrl+X stop while typing into an empty draft, stay on the editor border.
+
 Display elapsed time on architect and executor cards in whole seconds.
 Add minutes at 60 seconds, hours at 60 minutes and days at 24 hours.
 Keep lower units even when zero, as in `1d 0h 0m 0s`. Scheduled check

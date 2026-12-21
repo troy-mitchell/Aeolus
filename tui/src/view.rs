@@ -1,7 +1,9 @@
 use crate::i18n::tr;
 mod activity;
+mod hints;
 mod inbox;
 mod quota;
+mod settings;
 use crate::{
     shell::{App, Draft, Focus, SendMode, ShortcutMenu, items},
     theme::*,
@@ -11,7 +13,7 @@ use ratatui::{
     prelude::*,
     widgets::{Block, Clear, Paragraph, Wrap},
 };
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 // A wide background glyph can straddle the left edge of an overlay.
 // Keeping its leading cell would make the diff skip the first border
@@ -27,6 +29,50 @@ fn clear_overlay(f: &mut Frame, rect: Rect) {
         }
     }
     f.render_widget(Clear, rect);
+}
+
+/// The leading part of `text` that fits in `cells`, marked when shortened.
+fn head_cells(text: &str, cells: usize) -> String {
+    if text.width() <= cells {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    let mut used = 0;
+    for c in text.chars() {
+        let w = UnicodeWidthChar::width(c).unwrap_or(0);
+        if used + w + 1 > cells {
+            break;
+        }
+        used += w;
+        out.push(c);
+    }
+    if cells > 0 {
+        out.push('…');
+    }
+    out
+}
+
+/// The trailing part of `text` that fits in `cells`, marked when shortened.
+fn tail_cells(text: &str, cells: usize) -> String {
+    if text.width() <= cells {
+        return text.to_owned();
+    }
+    let mut out: Vec<char> = vec![];
+    let mut used = 0;
+    for c in text.chars().rev() {
+        let w = UnicodeWidthChar::width(c).unwrap_or(0);
+        if used + w + 1 > cells {
+            break;
+        }
+        used += w;
+        out.push(c);
+    }
+    let tail: String = out.into_iter().rev().collect();
+    if cells > 0 {
+        format!("…{tail}")
+    } else {
+        tail
+    }
 }
 
 fn panel(label: &str, active: bool) -> Block<'static> {
@@ -213,7 +259,12 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
     (inner, reader.painted_top)
 }
 fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
-    let name = if let Some((path, body)) = draft
+    let name = if let Some(cwd) = crate::shell::creation_dir(draft) {
+        let label = tr("New conversation in");
+        // Panel borders and the spaces around the title take four cells.
+        let room = usize::from(area.width.saturating_sub(4)).saturating_sub(label.width() + 1);
+        format!("{label} {}", tail_cells(cwd, room))
+    } else if let Some((path, body)) = draft
         .recipient
         .as_ref()
         .filter(|(path, _)| path.starts_with("job/"))
@@ -280,6 +331,8 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
         b = b.title_bottom(Line::from(hint).right_aligned());
     } else if active && app.send_keys() && app.supports_send(SendMode::Interrupt) {
         b = b.title_bottom(Line::from(tr(" Ctrl+X interrupt ")).right_aligned());
+    } else if active && app.inserting() && app.ctrl_x_stops() && app.can_stop(&draft.id) {
+        b = b.title_bottom(Line::from(tr(" Ctrl+X stop ")).right_aligned());
     }
     let inner = b.inner(area);
     f.render_widget(b, area);
@@ -328,28 +381,23 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, active: bool) {
                 t.fg(FG)
             }));
             index += 1;
-            if let Some(r) = app.active(id)
-                && !app.running(id)
-            {
+            let state = app.active(id).filter(|_| !app.running(id)).map(|r| {
                 let color = if r["status"] == "uncertain" {
                     DANGER
                 } else {
                     MUTED
                 };
-                tree.push(Line::from(
-                    format!("   {}", crate::transcript::state(r)).fg(color),
-                ));
+                (crate::transcript::state(r).to_owned(), color)
+            });
+            if let Some(line) = settings::tree_state(state, &app.delegation_tag(id), width) {
+                tree.push(line);
             }
         }
     }
     clear_overlay(f, rect);
     f.render_widget(
         Paragraph::new(tree)
-            .block(if active && app.supports_disposition() {
-                panel(tr("Subjects"), active).title_bottom(tr(" i ignore · Enter open "))
-            } else {
-                panel(tr("Subjects"), active)
-            })
+            .block(panel(tr("Subjects"), active))
             .scroll(((sel as u16 + 3).saturating_sub(rect.height), 0)),
         rect,
     )
@@ -362,8 +410,7 @@ fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) -> (Rect, usize) {
         .max(12)
         .min(area.height.saturating_sub(2));
     let rect = area.centered(Constraint::Length(w), Constraint::Length(h));
-    let hint = tr(" p pin · Esc close ");
-    let b = panel(tr("Preview"), true).title(Line::from(hint).right_aligned());
+    let b = panel(tr("Preview"), true);
     let inner = b.inner(rect);
     clear_overlay(f, rect);
     f.render_widget(b, rect);
@@ -451,6 +498,8 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
             return quota::draw(f, app);
         } else if app.overlay == "Inbox" {
             return inbox::draw(f, app, middle);
+        } else if app.overlay == crate::shell::SETTINGS {
+            return settings::draw(f, app, middle);
         } else {
             lines.extend([
                 format!(
@@ -472,6 +521,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 tr("Enter preview   p pin   H/L switch tabs   Esc close preview").into(),
                 tr("Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses").into(),
                 tr("R rotate   X cancel   q quit").into(),
+                tr("Stop   X or Ctrl+X with an empty draft   x twice in Subjects or Inbox Running").into(),
                 if app.data["features"]["jobs"].is_array() {tr("Job card   Space j adjust   Space x cancel job   X cancel run").into()}else{"".into()},
                 if app.quota_enabled() {
                     tr("Space b d close pinned tab   Space u usage (j/k select, r selected, R all)")
@@ -480,6 +530,13 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 }
                 .into(),
                 tr("Space e Subjects   Space f Activity   Space n Inbox").into(),
+                match (app.supports_configure(), app.offers_create()) {
+                    (true, true) => tr("Subjects   c conversation settings   n new conversation in the same directory"),
+                    (true, false) => tr("Subjects   c conversation settings"),
+                    (false, true) => tr("Subjects   n new conversation in the same directory"),
+                    (false, false) => "",
+                }
+                .into(),
                 tr("Inbox   Ctrl+J/K switch groups   j/k select   Enter open").into(),
                 if app.supports_disposition() {
                     tr("Inbox   i ignore one   g ignored   i restore   R read subject   A read all")
@@ -614,24 +671,32 @@ pub fn render_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
         Focus::Tree => tr("Subjects"),
         Focus::Feed => tr("Activity"),
     };
-    f.render_widget(
-        Line::from(vec![
-            format!(" {mode} {pending} ").fg(ACCENT),
-            format!("{focus}  ").fg(FG),
-            if app.online {
-                "● ".fg(OK)
-            } else {
-                tr("Offline ").fg(DANGER)
-            },
-            app.draft()
-                .save_error
-                .as_ref()
-                .unwrap_or(&app.info)
-                .clone()
-                .fg(FG),
-        ]),
-        status,
-    );
+    let left = Line::from(vec![
+        format!(" {mode} {pending} ").fg(ACCENT),
+        format!("{focus}  ").fg(FG),
+        if app.online {
+            "● ".fg(OK)
+        } else {
+            tr("Offline ").fg(DANGER)
+        },
+        app.draft()
+            .save_error
+            .as_ref()
+            .unwrap_or(&app.info)
+            .clone()
+            .fg(FG),
+    ]);
+    // Hints take only the cells the status segment leaves, plus one gap.
+    let used = u16::try_from(left.width() + 1)
+        .unwrap_or(u16::MAX)
+        .min(status.width);
+    let hint = hints::fit(&hints::hints(app), usize::from(status.width - used));
+    f.render_widget(left, status);
+    if !hint.is_empty() {
+        let [_, right] =
+            Layout::horizontal([Constraint::Length(used), Constraint::Min(0)]).areas(status);
+        f.render_widget(Line::from(hint.fg(MUTED)).right_aligned(), right);
+    }
     menus(f, app, middle);
     (reading
         && app.overlay.is_empty()

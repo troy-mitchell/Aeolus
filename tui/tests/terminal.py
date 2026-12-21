@@ -319,7 +319,7 @@ dest.write_bytes(sys.stdin.buffer.read())
             send("\x1b")
             expect("NORMAL")
             send("X")
-            expect("Accepted")
+            expect("Stopping")
             snap = json.loads(subprocess.check_output(
                 [NODE, ROOT / "bin/aeolus", "status"], env=env))
             assert snap["runs"][0]["status"] == "cancelled"

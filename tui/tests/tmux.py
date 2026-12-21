@@ -1,4 +1,5 @@
 """Real pane navigation and session discovery. Build the debug binary first."""
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -7,11 +8,13 @@ import re
 import select
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 import uuid
 
@@ -328,7 +331,474 @@ else:
                     process.wait(timeout=5)
 
 
+def pane_screen(run, pane):
+    """Wait until the captured pane (or its last row) shows every label."""
+    def screen(*labels, keys=(), last=False, absent=(), timeout=5):
+        if keys:
+            run("send-keys", "-t", pane, *keys)
+        deadline = time.monotonic() + timeout
+        text = ""
+        while time.monotonic() < deadline:
+            text = run("capture-pane", "-p", "-t", pane)
+            if last:
+                text = (text.splitlines() or [""])[-1]
+            if all(label in text for label in labels) \
+                    and not any(label in text for label in absent):
+                return text
+            time.sleep(0.03)
+        raise AssertionError((labels, text))
+    return screen
+
+
+@contextlib.contextmanager
+def loopback_pane(prefix, snapshot):
+    """Run the built terminal in a private tmux server against a disposable
+    socket that serves `snapshot` and records every POST as (path, body)."""
+    with tempfile.TemporaryDirectory(prefix=prefix, dir="/tmp") as tmp:
+        path = tmp + "/fixture.sock"
+        env = dict(HOME=tmp, PATH=os.environ["PATH"], TERM="xterm-256color",
+                   SHELL="/bin/sh", LC_ALL="C.UTF-8", AEOLUS_HOME=tmp + "/state",
+                   AEOLUS_SOCKET=path)
+        snapshot = json.dumps(snapshot).encode()
+        writes = []
+        stop = threading.Event()
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(path)
+        server.listen(8)
+        server.settimeout(0.1)
+
+        def handle(conn):
+            with conn:
+                conn.settimeout(2)
+                request = b""
+                while b"\r\n\r\n" not in request:
+                    part = conn.recv(4096)
+                    if not part:
+                        return
+                    request += part
+                head, body = request.split(b"\r\n\r\n", 1)
+                first = head.split(b"\r\n", 1)[0].decode()
+                if "/v1/events/stream" in first:
+                    conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n: connected\n\n")
+                    stop.wait()
+                    return
+                length = int(re.search(rb"Content-Length: (\d+)", head).group(1)) \
+                    if b"Content-Length" in head else 0
+                while len(body) < length:
+                    body += conn.recv(4096)
+                answer = snapshot if "GET /v1/snapshot" in first else b'{"ok":true}'
+                if first.startswith("POST"):
+                    writes.append((first.split()[1], json.loads(body or b"null")))
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(answer)
+                             + answer)
+
+        def serve():
+            while not stop.is_set():
+                try:
+                    conn, _ = server.accept()
+                except socket.timeout:
+                    continue
+                threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+        threading.Thread(target=serve, daemon=True).start()
+        tmux = ["tmux", "-S", tmp + "/tmux.sock"]
+
+        def run(*args):
+            return subprocess.check_output(tmux + list(args), env=env, timeout=5, text=True).strip()
+
+        pane = run("-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}",
+                   "-x", "120", "-y", "30", "exec " + shlex.quote(str(BIN)))
+        screen = pane_screen(run, pane)
+
+        try:
+            yield screen, writes
+        finally:
+            subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
+            stop.set()
+            server.close()
+
+
+def claude_fixture():
+    """The scripted Claude architect of tests/fixture.ts, as an executable.
+    Its one interpolation is the path of the assignment submitter."""
+    source = (ROOT / "tests/fixture.ts").read_text()
+    body = source.split("const fixture = String.raw`", 1)[1].split("\n`;\n", 1)[0]
+    body = re.sub(r"\$\{JSON\.stringify\(fileURLToPath\(new URL\(\"\./fixtures/submit\.ts\", "
+                  r"import\.meta\.url\)\)\)\}",
+                  lambda _: json.dumps(str(ROOT / "tests/fixtures/submit.ts")), body)
+    assert "${" not in body, "unexpected interpolation in tests/fixture.ts"
+    return body
+
+
+@contextlib.contextmanager
+def daemon_pane(prefix, client, script, config):
+    """Run the built terminal in a private tmux server against the real daemon
+    in a disposable home. `script` becomes the architect client `client`.
+    `config` is the daemon configuration or a function of the home.
+    The router fixture answers console turns, so any console routing would
+    leave an exchange in the snapshot."""
+    node = shutil.which("node")
+    with tempfile.TemporaryDirectory(prefix=prefix, dir="/tmp") as tmp:
+        home = Path(tmp)
+        project = home / "project"
+        project.mkdir()
+        tools = home / "bin"
+        tools.mkdir()
+        # Only fixtures and the tools they need are reachable. No installed
+        # model client can be found on this PATH.
+        for name in ("node", "git", "tmux"):
+            if shutil.which(name):
+                (tools / name).symlink_to(shutil.which(name))
+        (home / client).write_text(script)
+        (home / client).chmod(0o700)
+        state = home / "state"
+        config_path = home / "config/config.json"
+        config_path.parent.mkdir(mode=0o700)
+        env = dict(HOME=tmp, PATH=f"{tmp}:{tools}", SHELL="/bin/sh", LC_ALL="C.UTF-8",
+                   TERM="xterm-256color", AEOLUS_HOME=str(state),
+                   AEOLUS_SOCKET=str(state / "aeolusd.sock"), AEOLUS_CONFIG=str(config_path))
+        tmux = ["tmux", "-S", tmp + "/tmux.sock"]
+
+        def run(*args):
+            return subprocess.check_output(tmux + list(args), env=env, timeout=5, text=True).strip()
+
+        def api(route="snapshot", **data):
+            body = json.dumps(dict(data, requestId=str(uuid.uuid4()))).encode() if data else b""
+            method = "POST" if data else "GET"
+            with socket.socket(socket.AF_UNIX) as conn:
+                conn.settimeout(4)
+                conn.connect(env["AEOLUS_SOCKET"])
+                conn.sendall(f"{method} /v1/{route} HTTP/1.0\r\n"
+                             f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+                with conn.makefile("rb") as response:
+                    reply = json.loads(response.read().split(b"\r\n\r\n", 1)[1])
+            assert "error" not in reply, (route, data, reply)
+            return reply
+
+        def until(check, what, timeout=10):
+            deadline = time.monotonic() + timeout
+            current = {}
+            while time.monotonic() < deadline:
+                try:
+                    current = api()
+                    if check(current):
+                        return current
+                except (FileNotFoundError, ConnectionRefusedError):
+                    pass
+                time.sleep(0.05)
+            raise AssertionError((what, current.get("subjects"), current.get("runs"),
+                                  current.get("inputs"), current.get("inbox")))
+
+        router = subprocess.Popen([node, ROOT / "tests/router-fixture.ts"], env=env,
+                                  stdout=subprocess.PIPE)
+        daemon = None
+        try:
+            config_path.write_text(json.dumps(dict(
+                config(home) if callable(config) else config, models=json.loads(router.stdout.readline()),
+                modules={"quota": {"enabled": False}})))
+            daemon = subprocess.Popen([node, ROOT / "src/daemon.ts"], env=env, cwd=tmp)
+            until(lambda s: "throughSeq" in s, "daemon start")
+            pane = run("-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}",
+                       "-x", "120", "-y", "30", "exec " + shlex.quote(str(BIN)))
+            screen = pane_screen(run, pane)
+
+            def select(key, *labels, last=False):
+                # A notice that changes under the selection asks for a new
+                # selection first. j keeps the last row selected and clears
+                # that state; a snapshot can still land between j and the key.
+                for _ in range(3):
+                    try:
+                        return screen(*labels, keys=["j", key], last=last)
+                    except AssertionError as e:
+                        if "Subject changed" not in str(e):
+                            raise
+                raise AssertionError(("selection kept changing", key, labels))
+
+            yield dict(home=home, project=project, api=api, until=until,
+                       screen=screen, select=select, run=run, pane=pane)
+        finally:
+            settled = ("completed", "failed", "cancelled")
+            try:
+                subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
+                for r in api()["runs"]:
+                    if r["status"] not in settled and not r.get("parent"):
+                        api("runs/" + r["id"] + "/cancel")
+                until(lambda s: all(r["status"] in settled for r in s["runs"]), "runs settled")
+            except (OSError, AssertionError, ValueError, subprocess.SubprocessError):
+                pass
+            for process in (daemon, router):
+                if process and process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=6)
+            # Detached workers outlive the daemon by design. Stop any that
+            # still run from this disposable home before it is removed.
+            for proc in Path("/proc").iterdir():
+                try:
+                    if proc.name.isdigit() and tmp.encode() in (proc / "cmdline").read_bytes():
+                        os.kill(int(proc.name), signal.SIGKILL)
+                except OSError:
+                    pass
+
+
+def show(label, text):
+    print(f"--- {label}\n{text.rstrip()}\n---")
+
+
+def test_daemon_routes():
+    """The built terminal against the real daemon for the routes the terminal
+    adds: conversation settings, stop keys and new conversation here."""
+    delegation = "assignments:\n  code: {scope: Modify source files, executor: a}\n"
+    executor = {"command": shutil.which("node"), "args": ["-e", "process.stdin.on('data',d=>console.log('evidence '+d))"]}
+    # After a cancelled step the daemon prefixes the next turn with a history
+    # delta, so the held request is matched at the end of the turn text.
+    script = (ROOT / "tests/fixtures/interrupt.cjs").read_text()
+    assert script.count('text.startsWith("hold ")') == 2, "interrupt.cjs changed"
+    script = script.replace('text.startsWith("hold ")', '/(^|\\nCurrent request:\\n)hold /.test(text)')
+    with daemon_pane("aeolus-routes-", "codex", script,
+                     {"architect": {"adapter": "codex"}, "timeoutMs": 40000,
+                      "executors": {"a": executor}}) as d:
+        api, until, screen, project = d["api"], d["until"], d["screen"], d["project"]
+        select = d["select"]
+
+        def bottom(*labels, keys=(), absent=()):
+            return screen(*labels, keys=keys, last=True, absent=absent)
+
+        def run_of(subject):
+            return [r for r in api()["runs"] if r["subject"] == subject and not r.get("parent")][-1]
+
+        def settled(subject, status):
+            return until(lambda s: [r for r in s["runs"] if r["subject"] == subject][-1]["status"] == status,
+                         f"run of {subject} {status}")
+
+        def hold(subject, text):
+            api(f"subjects/{subject}/send", text=text)
+            return until(lambda s: (r := [r for r in s["runs"] if r["subject"] == subject][-1])
+                         ["text"] == text and r.get("activity", {}).get("current"), "held " + text)
+
+        def type_text(text):
+            d["run"]("send-keys", "-t", d["pane"], "-l", text)
+
+        first = api("projects/create", text="hello", cwd=str(project))
+        subject = first["subjectId"]
+        settled(subject, "completed")
+        screen("NORMAL  Draft", "●")
+
+        # a. The hint row follows focus.
+        tree = bottom("Enter open", "c settings · n new here · q close", keys=["Space", "e"])
+        show("a: Subjects panel hint row", tree)
+        reader = bottom("Enter details", keys=["Enter"], absent=("c settings",))
+        show("a: conversation view hint row", reader)
+        insert = bottom("Esc normal · Alt+Enter newline", keys=["C-j", "i"])
+        show("a: INSERT hint row", insert)
+        bottom("i insert", keys=["Escape"], absent=("Esc normal",))
+        bottom("c settings", keys=["Escape"])
+
+        # b. Without assignments the switch is shown as unavailable.
+        assert api()["delegationAvailable"] is False
+        overlay = select("c", "Conversation settings", "Delegation   Not configured", " Esc close ")
+        assert "Space toggle" not in overlay
+        show("b: overlay without assignments", overlay)
+        screen("Delegation   Not configured", keys=["Space"])
+        time.sleep(0.3)
+        assert "delegation" not in api()["subjects"][0]
+        bottom("c settings", keys=["Escape"])
+        (d["home"] / "config/delegation.yaml").write_text(delegation)
+        assert api()["delegationAvailable"] is True
+        # Any daemon event refreshes the terminal's snapshot.
+        api(f"subjects/{subject}/send", text="refresh")
+        settled(subject, "completed")
+        overlay = select("c", "Conversation settings", "Delegation   On", "Space toggle · Esc close")
+        show("b: overlay on", overlay)
+        overlay = screen("Delegation   Off", keys=["Space"])
+        until(lambda s: s["subjects"][0].get("delegation") == "off", "delegation off")
+        show("b: overlay off", overlay)
+        tree = screen("Delegation off", keys=["Escape"], absent=("Conversation settings",))
+        show("b: Subjects panel after Esc", tree)
+        select("c", "Delegation   Off")
+        overlay = screen("Delegation   On", keys=["Space"])
+        until(lambda s: "delegation" not in s["subjects"][0], "delegation inherit")
+        show("b: overlay back on", overlay)
+        screen("Subjects", keys=["Escape"], absent=("Conversation settings", "Delegation off"))
+
+        # c. Stop from the Subjects panel, the Inbox and Ctrl+X on an empty draft.
+        # The router fixture has named the conversation by now.
+        title = api()["subjects"][0]["title"]
+        hold(subject, "hold tree")
+        bottom("x stop")
+        confirm = select("x", f"Press x again to stop {title}", "x again to stop · Esc cancel")
+        show("c: Subjects panel confirmation", confirm)
+        assert run_of(subject)["status"] == "running"
+        screen(f"Stopping · {title}", keys=["x"])
+        settled(subject, "cancelled")
+
+        hold(subject, "hold inbox")
+        screen("Inbox", "Running 1", keys=["Space", "n"])
+        # Unread replies sort first. Ctrl+J moves group by group to the running row.
+        for _ in range(3):
+            try:
+                inbox = screen("Inbox", "x stop", keys=["C-j"], timeout=1)
+                break
+            except AssertionError:
+                pass
+        else:
+            raise AssertionError("no running row offers x stop")
+        show("c: Inbox", inbox)
+        confirm = screen("x again to stop · Esc cancel", keys=["x"])
+        show("c: Inbox confirmation", confirm)
+        assert run_of(subject)["status"] == "running"
+        screen(f"Stopping · {title}", keys=["x"])
+        settled(subject, "cancelled")
+        bottom("c settings", keys=["Escape"])
+
+        hold(subject, "hold draft")
+        select("Enter", "X stop", "Enter details", last=True)
+        draft = bottom("Ctrl+X stop · i insert", keys=["C-j"])
+        show("c: empty draft hint row", draft)
+        screen(f"Stopping · {title}", keys=["C-x"])
+        settled(subject, "cancelled")
+
+        # With text, Ctrl+X keeps interrupting the step and sending the text.
+        hold(subject, "hold send")
+        screen("INSERT", keys=["p", "i"])
+        type_text("review now")
+        screen("review now")
+        d["run"]("send-keys", "-t", d["pane"], "C-x")
+        end = until(lambda s: any(i.get("mode") == "interrupt" and i["status"] == "completed"
+                                  for i in s["inputs"]), "interrupt-and-send delivered")
+        held = [r for r in end["runs"] if r["subject"] == subject and r["text"] == "hold send"]
+        assert held and all(r["status"] == "completed" for r in held), held
+        frames = [json.loads(line) for line in (project / "frames").read_text().splitlines()]
+        texts = [e["text"].rpartition("Current request:\n")[2] for e in frames if "text" in e]
+        assert texts[-2:] == ["hold send", "review now"], frames
+        assert "interrupt" in frames[-2], frames
+        bottom("i insert", keys=["Escape"])
+
+        # d. n starts a conversation in the selected directory, not a console turn.
+        bottom("c settings", keys=["C-h"])
+        editor = select("n", f"New conversation in {project}", "INSERT")
+        show("d: editor", editor)
+        type_text("second synthetic line")
+        d["run"]("send-keys", "-t", d["pane"], "Enter")
+        created = until(lambda s: len([x for x in s["subjects"] if x.get("cwd") == str(project)]) == 2,
+                        "second conversation")
+        assert not any("second synthetic line" in x.get("text", "") for x in created["exchanges"]), \
+            created["exchanges"]
+        opened = screen("second synthetic line", "received")
+        show("d: opened conversation", opened)
+
+    # e. Turning delegation off while a delegated job runs. The executor holds
+    # its job until the test releases it, like the held job of
+    # tests/conversation-delegation.test.ts.
+    def held_executor(home):
+        release = json.dumps(str(home / "release"))
+        hold = ("process.stdin.on('data',d=>{const go=()=>require('node:fs').existsSync(" + release
+                + ")?console.log('evidence '+d):setTimeout(go,50);go()})")
+        return {"architect": {"adapter": "claude"},
+                "executors": {"a": {"command": shutil.which("node"), "args": ["-e", hold]}}}
+
+    with daemon_pane("aeolus-switch-", "claude", claude_fixture(), held_executor) as d:
+        api, until, screen, select = d["api"], d["until"], d["screen"], d["select"]
+        (d["home"] / "config/delegation.yaml").write_text(delegation)
+        # The scripted architect stages this job through the assignment tool.
+        # Its review then has nothing more to propose.
+        task = 'fixture-graph {"category":"code","task":"held fixture job"}'
+        created = api("projects/create", text=task, cwd=str(d["project"]))
+        subject = created["subjectId"]
+        parent = until(lambda s: any(r.get("parent") and r["status"] == "running" for r in s["runs"]),
+                       "delegated job running")
+        parent = next(r for r in parent["runs"] if not r.get("parent"))
+        assert parent["status"] == "delegated", parent
+        screen("Subjects", "Running 1", "x stop", keys=["Space", "e"])
+        select("c", "Conversation settings", "Delegation   On")
+        overlay = screen("Delegation   Off", "Running jobs finish first", keys=["Space"])
+        until(lambda s: s["subjects"][0].get("delegation") == "off", "delegation off")
+        show("e: overlay off with a running job", overlay)
+        # The 30-cell panel takes the short form of the tag.
+        tree = screen("Delegation off · finishing", keys=["Escape"], absent=("Conversation settings",))
+        show("e: Subjects panel while the job finishes", tree)
+        transcript = screen("Delegation turned off. 1 running job(s) will finish", keys=["Enter"])
+        show("e: conversation transcript", transcript)
+        (d["home"] / "release").touch()
+        done = until(lambda s: next(r for r in s["runs"] if r["id"] == parent["id"])["status"]
+                     not in ("delegated", "running"), "parent settled", timeout=30)
+        runs = {r["id"]: r for r in done["runs"]}
+        assert runs[parent["id"]]["status"] == "completed", runs[parent["id"]]
+        assert [r["status"] for r in done["runs"] if r.get("parent") == parent["id"]] == ["completed"], runs
+        assert len(done["runs"]) == 2, runs
+        assert not [n for n in done["inbox"] if n["kind"] in ("question", "confirmation")], done["inbox"]
+        assert done["subjects"][0]["delegation"] == "off"
+        reviewed = screen("Running 0", "Delegation turned off.", absent=("Reviewing", "Delegating"))
+        show("e: transcript after the review", reviewed)
+        tree = screen("Delegation off", keys=["Escape"], absent=("finishing", "Preview"))
+        show("e: Subjects panel after the review", tree)
+
+def test_stop_hints():
+    # A disposable socket serves one running subject and records writes.
+    # The bottom row must follow focus, and x must arm before it stops.
+    snapshot = {
+        "throughSeq": 1, "quotaEnabled": False, "mainstage": True, "inbox": [],
+        "exchanges": [], "inputs": [], "entries": [], "features": {"send": ["queue"]},
+        "subjects": [{"id": "s1", "title": "Build", "adapter": "codex"}],
+        "runs": [{"id": "r1", "subject": "s1", "status": "running", "attempt": "a1"}],
+    }
+    with loopback_pane("aeolus-stop-", snapshot) as (screen, writes):
+        def bottom(*labels, keys=()):
+            return screen(*labels, keys=keys, last=True)
+
+        bottom("NORMAL  Draft", "●", "i insert · Space menu")
+        bottom("Reader", "i insert · Space menu · q quit", keys=["C-k"])
+        print(bottom("Subjects", "Enter open · x stop · q close · Space menu",
+                     keys=["Space", "e"]))
+        print(bottom("Press x again to stop Build", "x again to stop · Esc cancel",
+                     keys=["x"]))
+        bottom("Subjects", "Enter open · x stop", keys=["Escape"])
+        assert "Press x" not in bottom("Subjects")
+        assert writes == [], writes
+        bottom("Reader", "X stop · i insert · Enter details · p pin · Esc close",
+               keys=["Enter"])
+        bottom("Draft", "Ctrl+X stop · i insert", keys=["C-j"])
+        bottom("Stopping · Build", keys=["C-x"])
+        assert [w[0] for w in writes] == ["/v1/runs/r1/cancel"], writes
+
+
+def test_settings_hints():
+    # The daemon offers conversation settings and explicit creation. The
+    # bottom row lists c and n; the overlay ignores other keys and one
+    # Space sends exactly one configure request.
+    snapshot = {
+        "throughSeq": 1, "quotaEnabled": False, "mainstage": True, "inbox": [],
+        "exchanges": [], "inputs": [], "entries": [],
+        "features": {"subjects": ["configure"]}, "delegationAvailable": True,
+        "profiles": [{"adapter": "codex", "levels": []}],
+        "subjects": [{"id": "s1", "title": "Build", "adapter": "codex", "cwd": "/work/build"}],
+        "runs": [],
+    }
+    with loopback_pane("aeolus-settings-", snapshot) as (screen, writes):
+        row = screen("Subjects", "Enter open · c settings · n new here · q close",
+                     keys=["Space", "e"], last=True)
+        print(row)
+        overlay = screen("Conversation settings", "Delegation   On",
+                         "Space toggle · Esc close", keys=["c"])
+        print("\n".join(l for l in overlay.splitlines() if "│" in l and "Delegation" in l))
+        screen("Conversation settings", keys=["x", "j", "z"])
+        assert writes == [], writes
+        overlay = screen("Delegation   Saving…", keys=["Space"])
+        assert len(writes) == 1, writes
+        path, body = writes[0]
+        assert path == "/v1/subjects/s1/configure", writes
+        assert body["delegation"] == "off" and set(body) == {"requestId", "delegation"}, body
+        uuid.UUID(body["requestId"])
+        screen("Subjects", keys=["Escape"], absent=("Conversation settings",))
+        assert len(writes) == 1, writes
+        # n pins the console draft to the selected directory.
+        screen("New conversation in /work/build", "INSERT", keys=["n"])
+        assert len(writes) == 1, writes
+
+
 if __name__ == "__main__":
+    test_stop_hints()
+    test_settings_hints()
+    test_daemon_routes()
     test_handoff()
     test_attention()
     test_open_session()

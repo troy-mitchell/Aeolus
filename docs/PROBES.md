@@ -171,6 +171,26 @@ requires tmux. Rebuild the debug binary before running them.
   user's clipboard.
 - The pane test starts a separate tmux server on a temporary socket. It
   checks movement between three panes with each sidebar open and closed.
+  Against a loopback snapshot with one running subject it reads the hint
+  bar in the draft, reader and Subjects panel. It arms `x`, cancels with
+  Esc without a request, then checks one cancel from Ctrl+X.
+  Against a snapshot that offers settings and creation it reads the
+  `c settings` and `n new here` hints, opens the settings overlay, checks
+  that other keys send nothing and that one Space sends one configure
+  request, then pins a new conversation draft with `n`.
+  The same keys then run against the real daemon in a disposable home,
+  with fixture architects, a loopback router and a fixture executor.
+  It reads the hint bar in Subjects, the conversation view and INSERT.
+  The settings overlay shows Not configured without assignments. After
+  delegation.yaml gains one category, Space stores `delegation: "off"`.
+  The Subjects row shows the tag. A second Space removes the field.
+  It stops held turns with `x` twice in Subjects and in the Inbox, and
+  with Ctrl+X on an empty draft. It checks for the cancelled run. With
+  text, Ctrl+X still interrupts and delivers the text. `n` creates a
+  second conversation in the same directory without a console exchange.
+  A held delegated job shows the `finishing` tag and the daemon's
+  "Delegation turned off." line. After its release the review completes
+  without a question. The test prints the pane captures.
   A second server hosts a scripted busy client and the built terminal.
   One test checks the pane location and requires fresh manual approval
   when the client writes on exit. It then looks up the managed session

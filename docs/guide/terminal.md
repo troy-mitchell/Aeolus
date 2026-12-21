@@ -4,6 +4,9 @@ Run `./bin/aeolus` from the source checkout. The console and new subjects
 open in NORMAL mode with both sidebars closed. Press Space to display
 the shortcut menu in the lower-right corner. It stays open until you
 choose an available action or press Esc. Press `Space h` for help.
+The right side of the bottom row lists the keys that work in the focused
+pane. It changes with the focus, the mode and the selected run. When the
+row is narrow, the least important hints are dropped first.
 
 ## Start and follow work
 
@@ -212,6 +215,8 @@ See [recovery](maintenance.md#session-removal) for details.
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
 | `H` / `L` | Move between pinned tabs and the main console. |
 | `Space b d` | Close the current pinned tab. Its work continues. |
+| `c` in Subjects (daemon offers it) | [Configure the selected conversation](#configure-a-conversation). |
+| `n` in Subjects (daemon offers it) | [Start another conversation in the same directory](#start-another-conversation-in-the-same-directory). |
 
 Return to NORMAL mode before using shortcuts. Pin or dismiss the preview
 before opening a sidebar. Ctrl+H and Ctrl+L move between visible panes.
@@ -399,8 +404,10 @@ when you want to leave the job alone or the shortcut is unavailable.
 The draft shows the available shortcuts. Claude Code, Codex and Antigravity support
 native interrupts. Antigravity requires a single outstanding prompt and
 waits for confirmed cancellation. Older workers may lack that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
-for sending. An unavailable key does nothing, including in the console,
-over a selection or in an overlay. Use End or NORMAL `$` to move to the
+for sending. With a completely empty draft, Ctrl+X instead
+[stops the run](#stop-a-run). An unavailable key does nothing, including
+in the console, over a selection, with a whitespace-only draft or in an
+overlay. Use End or NORMAL `$` to move to the
 end of the line.
 
 You can close the terminal while a message waits. The daemon starts held
@@ -427,6 +434,27 @@ different question.
 See the [terminal reference](../specs/05-tui.md) for more motions and
 clipboard behavior, or the [CLI guide](cli.md) for scripted operations.
 
+### Stop a run
+
+Stopping cancels the architect's work, a delegated run with its executor,
+a whole batch, a waiting question or a quota wait. The bottom row shows
+the stop key whenever the selected conversation has something to stop.
+
+| Where | Key |
+| --- | --- |
+| Subjects panel | `x` on the selected subject, then `x` again to confirm |
+| Inbox, Running group | `x` on the selected conversation, then `x` again |
+| Open conversation, NORMAL | `X` stops at once |
+| Open conversation, empty draft | Ctrl+X stops at once, in NORMAL or INSERT |
+
+After the first `x` the bottom row shows **x again to stop · Esc cancel**.
+Any other key, a refresh that changes the selection or a new attempt of
+that run cancels the confirmation. Press `x` again to confirm the run now
+selected. A draft containing text, even only spaces, keeps Ctrl+X for
+[interrupting](#send-during-a-project-turn). A run that needs review is
+not stopped. Open it and press `Space r` first. Closing a tab or the
+terminal never stops a run.
+
 While a subject shows `Waiting for quota`, open it and press Enter for
 the next scheduled check. Press `X` to cancel the wait. Aeolus keeps
 drafts unsent until the [wait ends](configuration.md#when-all-architects-are-exhausted).
@@ -440,6 +468,38 @@ route and model, then the admitted platform and actual model. Emergency
 capacity and recovery trials appear separately from any selector note.
 Use [Usage](executor-routing.md#inspect-usage) to check the account
 and platform status.
+
+### Configure a conversation
+
+Select a subject in the Subjects panel and press `c` to open
+**Conversation settings**. Space or Enter switches **Delegation** and
+saves the change at once. Esc or `q` closes the dialog. Other keys do
+nothing. The value changes after the daemon accepts it. `Saving…`
+appears until then. If the daemon refuses, its message appears and
+the value stays. After a connection failure, press Space again to retry
+the same change.
+
+With delegation on, the architect may delegate according to
+`delegation.yaml`. With delegation off, the architect does all work
+itself from its next step. If jobs are already delegated when you turn it
+off, running jobs finish, jobs that have not started are withdrawn, and
+the architect takes over afterwards. The Subjects panel marks the
+conversation **Delegation off**, followed by **jobs finishing** while that
+work is still in flight. Without assignments in `delegation.yaml` the
+switch reads **Not configured** and cannot be turned on. The key and its
+hint appear only when the daemon supports conversation settings.
+
+### Start another conversation in the same directory
+
+To start a second conversation in a directory that already has one,
+select that subject in the Subjects panel and press `n`. The console
+draft opens in INSERT with the title **New conversation in** and the
+directory. Type the first request and press Enter. Aeolus creates the
+conversation in that directory directly, without console routing, and
+opens it. This works even when the console model is disabled. If the
+console draft already has text, Aeolus leaves it alone and asks you to
+send or clear it first. Press Esc on the empty draft to return to an
+ordinary console request. Ctrl+X and Ctrl+E do not apply to this draft.
 
 ## Follow an architect step
 

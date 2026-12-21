@@ -21,7 +21,26 @@ fn quota_timeout(path: &str) -> Duration {
         20
     })
 }
+/// Why a request failed. A rejection is the daemon's answer. A transport
+/// failure leaves the outcome unknown, so a retry must reuse its identity.
+#[derive(Debug, PartialEq)]
+pub enum Failure {
+    Rejected(String),
+    Transport(String),
+}
 pub fn call(path: &str, body: Option<Value>) -> Result<Value, String> {
+    request(path, body).map_err(|e| match e {
+        Failure::Rejected(e) | Failure::Transport(e) => e,
+    })
+}
+pub fn request(path: &str, body: Option<Value>) -> Result<Value, Failure> {
+    let v = exchange(path, body).map_err(Failure::Transport)?;
+    if let Some(e) = v["error"].as_str() {
+        return Err(Failure::Rejected(e.to_owned()));
+    }
+    Ok(v)
+}
+fn exchange(path: &str, body: Option<Value>) -> Result<Value, String> {
     let mut s = connect().map_err(|e| e.to_string())?;
     if path.starts_with("quota") {
         s.set_read_timeout(Some(quota_timeout(path)))
@@ -34,9 +53,6 @@ pub fn call(path: &str, body: Option<Value>) -> Result<Value, String> {
     s.read_to_string(&mut text).map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(text.split_once("\r\n\r\n").ok_or("No response")?.1)
         .map_err(|e| e.to_string())?;
-    if let Some(e) = v["error"].as_str() {
-        return Err(e.to_owned());
-    }
     Ok(v)
 }
 fn stream(tx: &Sender<Value>) -> Option<()> {
