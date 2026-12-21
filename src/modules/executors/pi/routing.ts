@@ -28,7 +28,7 @@ type Extension = {
     name: string,
     callback: (
       event: Event,
-      ctx: { model?: { provider: string; id: string } },
+      ctx: { model?: { provider: string; id: string; api?: string } },
     ) => unknown,
   ): void;
 };
@@ -149,6 +149,44 @@ export function observation(file: string): ExecutorObservation | undefined {
   }
 }
 
+// Pi includes a default token count even for custom models with no declared
+// output limit. Only omit optional fields on known wire formats. Messages
+// needs Pi's model maximum, including any remaining-context adjustment.
+function responseBudget(
+  payload: Record<string, unknown>,
+  api: string | undefined,
+  check: boolean,
+) {
+  function field(owner: unknown, key: string) {
+    if (!owner || typeof owner !== "object" || Array.isArray(owner)) return;
+    const data = owner as Record<string, unknown>;
+    if (check) {
+      if (typeof data[key] === "number") data[key] = Math.min(16, data[key]);
+    } else delete data[key];
+  }
+  if (check || api === "openai-completions") {
+    field(payload, "max_tokens");
+    field(payload, "max_completion_tokens");
+  }
+  if (
+    check ||
+    api === "openai-responses" ||
+    api === "azure-openai-responses" ||
+    api === "openai-codex-responses"
+  )
+    field(payload, "max_output_tokens");
+  if (check || api === "google-generative-ai" || api === "google-vertex") {
+    field(payload.config, "maxOutputTokens");
+    field(payload.generationConfig, "maxOutputTokens");
+  }
+  if (check || api === "google-interactions")
+    field(payload.generation_config, "max_output_tokens");
+  if (check || api === "mistral-conversations") field(payload, "maxTokens");
+  if (check || api === "pi-messages") field(payload.options, "maxTokens");
+  if (check) field(payload.inferenceConfig, "maxTokens");
+  return payload;
+}
+
 export default function routed(pi: Extension) {
   pi.registerFlag("aeolus-target", {
     type: "string",
@@ -197,26 +235,9 @@ export default function routed(pi: Extension) {
       process.exit(78);
     requests++;
     result = status = retryAt = code = undefined;
-    if (pi.getFlag("aeolus-check") === "once") {
-      if (requests > 1) process.exit(78);
-      const payload = event.payload;
-      if (payload) {
-        for (const name of [
-          "max_completion_tokens",
-          "max_tokens",
-          "max_output_tokens",
-        ]) {
-          if (typeof payload[name] === "number")
-            payload[name] = Math.min(16, payload[name]);
-        }
-        if (
-          payload.generationConfig &&
-          typeof payload.generationConfig === "object"
-        )
-          Object.assign(payload.generationConfig, { maxOutputTokens: 16 });
-        return payload;
-      }
-    }
+    const check = pi.getFlag("aeolus-check") === "once";
+    if (check && requests > 1) process.exit(78);
+    if (event.payload) return responseBudget(event.payload, model?.api, check);
   });
   pi.on("tool_execution_start", () => {
     effects = true;

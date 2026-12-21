@@ -95,7 +95,7 @@ export function daemonServices(cfg: Config): Service[] {
             const { Handoffs } = await import("../modules/handoff/index.ts");
             return (dispatcher.handoffs = new Handoffs(architects));
           },
-          { optional: true },
+          { optional: true, stop: (handoff) => handoff.scans.stop() },
         ),
       );
   }

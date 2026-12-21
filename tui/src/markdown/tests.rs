@@ -298,6 +298,18 @@ fn table_handles_escaped_pipe_in_cell() {
 }
 
 #[test]
+fn inline_mask_in_report_tables_keeps_the_literal_pipe() {
+    let theme = Theme::default();
+    let md = "| 字段 | 掩码 | 结果 |\n|---|---|---|\n| 控制 | `START \\| READY` | 正常 |";
+    let lines = logical(md, 80, &theme);
+    assert_within_width(&lines, 80);
+    let body = text(&lines).join("\n");
+    assert!(body.contains("START | READY"), "{body}");
+    assert!(body.contains("正常"));
+    assert!(!body.contains("\\|"));
+}
+
+#[test]
 fn table_falls_back_to_list_at_narrow_width() {
     let theme = Theme::default();
     let md = "\

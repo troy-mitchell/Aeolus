@@ -41,8 +41,16 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     read?: Invocation["read"];
   };
   let child: ChildProcessWithoutNullStreams;
+  let workspace: { cwd: string; key: string } | undefined;
+  let baseline: string | undefined;
   try {
     if (cancelled()) throw Error("cancelled");
+    if (spec.executor && spec.compareWorkspace) {
+      const cwd = process.cwd();
+      workspace = { cwd, key: cwd };
+      baseline = fingerprint(workspace);
+      if (cancelled()) throw Error("cancelled");
+    }
     invocation = spec.executor
       ? {
           bin: spec.executor.command,
@@ -85,6 +93,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   let incomplete = false,
     settledTool = false;
   let outcome: Outcome | undefined;
+  let terminal: (() => Update) | undefined;
   let conflict = false;
   let proposalReply = false;
   let limitRejected = false;
@@ -274,6 +283,12 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     });
   }
   function handle(event: Update) {
+    if (event.type === "drain") {
+      if (terminal || outcome) conflict = true;
+      else terminal = event.finish;
+      closeInput();
+      return;
+    }
     if (event.type === "activity") {
       activity.emit(event.event);
       return;
@@ -405,7 +420,6 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   clearInterval(check);
   process.off("SIGTERM", cancel);
   await drained;
-  activity.close();
   function groupAlive() {
     if (!pid) return false;
     try {
@@ -423,9 +437,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     for (let n = 0; n < 40 && groupAlive(); n++) await delay(50);
   }
   const alive = groupAlive();
-  // A failed generation is retryable only for a separately authorized
-  // review. Never infer lack of effects from silence or a clean process exit.
+  if (terminal && !conflict && code === 0 && !alive && !stopped && !cancelled())
+    handle(terminal());
+  activity.close();
+  // Completed tools can be handed off with their evidence. Only a separately
+  // authorized review without any effects can be retried before work.
   let beforeWork = false;
+  let quotaCheckAt: number | undefined;
   if (
     !spec.executor &&
     code === 0 &&
@@ -439,8 +457,6 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     !outcome.exhausted &&
     !limitRejected &&
     !incomplete &&
-    !evidenceBytes &&
-    !settledTool &&
     !openTools.size &&
     !replies.length &&
     !proposalReply &&
@@ -450,10 +466,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     last[0] === spec.commandId &&
     receipts[spec.commandId] === "interrupted"
   ) {
-    try {
-      beforeWork = invocation.failedBeforeWork?.() === true;
-    } catch {
-      // Absent or inaccessible evidence leaves automatic recovery disabled.
+    if (spec.trackQuota !== false) quotaCheckAt = outcome.quotaCheckAt;
+    if (!evidenceBytes && !settledTool) {
+      try {
+        beforeWork = invocation.failedBeforeWork?.() === true;
+      } catch {
+        // Absent or inaccessible evidence leaves automatic recovery disabled.
+      }
     }
   }
   invocation.dispose?.();
@@ -616,17 +635,18 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     (outcome.issue === "generation_failed" || outcome.issue === "output_limit")
   )
     done.issue = outcome.issue;
-  if (
-    beforeWork &&
-    done.issue === "generation_failed" &&
-    !unconfirmed &&
-    !done.exhausted
-  )
-    done.beforeWork = true;
+  if (done.issue === "generation_failed" && !unconfirmed && !done.exhausted) {
+    if (beforeWork) done.beforeWork = true;
+    if (quotaCheckAt) done.quotaCheckAt = quotaCheckAt;
+  }
   if (error && outcome?.result && outcome.result !== error && !spec.executor)
     replies.push({ commandIds: last, text: outcome.result });
   if (replies.length) done.replies = replies;
   if (evidenceBytes) done.evidenceBytes = evidenceBytes;
+  if (workspace && baseline && !alive && !unconfirmed && !cancelled()) {
+    const final = fingerprint(workspace);
+    if (final) done.workspaceChanged = final !== baseline;
+  }
   publish(".done", done);
 }
 

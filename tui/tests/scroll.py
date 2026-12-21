@@ -16,6 +16,21 @@ import time
 now = time.monotonic
 
 
+def long_report():
+    # Exercise long wrapped rows, escaped cell separators, wide glyphs and
+    # style changes. Vary adjacent lines so the terminal has to repaint.
+    table = ("| Part | Mask | Result |\n| --- | --- | --- |\n"
+             "| Input | `READY \\| START` | 正常 |\n\n")
+    word = "逐行阅读长段落需要保留光标位置与表格样式"
+    paragraphs = [
+        f"### Section {i}\n\n" + table +
+        "".join(f"**{j}** {word[j:]}{word[:j]} {i} " for j in range(len(word)))
+        for i in range(12)
+    ]
+    return "\n\n".join(paragraphs) + "\n\n" + "".join(
+        f"{i} {word[i % len(word):]}{word[:i % len(word)]} " for i in range(450))
+
+
 def snapshot():
     entries = []
     for subject, count in [("main", 35), ("s", 75)]:
@@ -24,7 +39,8 @@ def snapshot():
                     "| Part | Result |\n| --- | --- |\n| A | Ready |\n\n"
                     + "Short paragraph. " * 18 + "\n\n```rs\nfn main() {}\n```\n")
             entries.append(dict(subject=subject, id=f"{subject}{i}", role="Architect",
-                                run="r", text=body * 3))
+                                architect="Example", run="r",
+                                text=long_report() if i == count - 1 else body * 3))
     return json.dumps(dict(throughSeq=1, entries=entries, inbox=[], inputs=[],
                            subjects=[dict(id="s", title="Synthetic")],
                            exchanges=[dict(id="x", text="Inspect", status="done",
@@ -57,14 +73,19 @@ def measure(fd, label):
         assert b"Preview" in output or b"Esc close" in output
     os.write(fd, b"G")
     drain(.25)
+    # Move the cursor to the viewport edge before taking samples. Cursor
+    # changes within a stationary view do not measure scrolling cost.
+    os.write(fd, b"k" * 48)
+    drain(.3)
     samples = []
+    sizes = []
     for _ in range(20):
         start = now()
         os.write(fd, b"k")
         assert select.select([fd], [], [], 2)[0], "missing cursor response"
-        os.read(fd, 65536)
+        first = os.read(fd, 65536)
         samples.append(1000 * (now() - start))
-        drain(.012)
+        sizes.append(len(first) + len(drain(.012)))
     start = now()
     for i in range(30):
         drain(max(0, start + i / 60 - now()))
@@ -77,7 +98,8 @@ def measure(fd, label):
             last = now()
     assert last > sent
     print(f"{label}: median {statistics.median(samples):.1f} ms, "
-          f"p95 {sorted(samples)[18]:.1f} ms, tail {(last-sent)*1000:.1f} ms")
+          f"p95 {sorted(samples)[18]:.1f} ms, tail {(last-sent)*1000:.1f} ms, "
+          f"median frame {statistics.median(sizes):.0f} bytes")
 
 
 if __name__ == "__main__":

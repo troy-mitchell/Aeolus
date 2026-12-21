@@ -2,6 +2,8 @@ import type { WorkProfile } from "./profile.ts";
 import type { Run } from "../core/db.ts";
 
 export type ExecutorConfig = { adapter?: string; [key: string]: unknown };
+export const complexities = ["routine", "standard", "complex"] as const;
+export type Complexity = (typeof complexities)[number];
 export type ExecutorTarget = {
   platform: string;
   model: string;
@@ -13,6 +15,7 @@ export type RoutedAssignment = {
   route: string;
   model: string;
   fallbackModels: string[];
+  maxComplexity?: Complexity;
   revision: string;
 };
 export type ExecutorDecision = {
@@ -62,6 +65,8 @@ export interface ExecutorModule {
   // The adapter writes the attempt's activity file itself.
   activity?: boolean;
   validateModel?(id: string, effort?: string): void;
+  // Ordered from least to most intensive. Absence rules out adaptive effort.
+  effortLevels?: readonly string[];
   validate(options: ExecutorConfig): void;
   // Optional local proof of the exact private log used for an interrupted
   // continuation. Never return its path or contents.

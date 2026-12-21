@@ -15,6 +15,7 @@ architect quota, console models and client protocols outside this module.
 - A confirmed diagnostic stop returns for review even if a late refusal
   arrives. Never silently reselect a platform for a continuation.
 - Resolve effort on the chosen platform and logical model. Preserve the policy digest and binding for legacy strings and keep health scoped to the native model.
+- Validate ordered effort ranges with the adapter and reapply the category ceiling at admission. Check every fallback and pin native revisions.
 - Scope health by platform and native model. Ignore late probes. Only
   explicit inference mode may schedule a model request, with normal
   reservations.

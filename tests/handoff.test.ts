@@ -128,9 +128,11 @@ for (const [label, enabled, input, availability] of [
     const request = await create(input);
     const snapshot = await done(
       request.runId,
-      availability === false ? "waiting_quota" : "failed",
+      availability !== true ? "waiting_quota" : "failed",
     );
     assert.equal(snapshot.subjects[0].adapter, "claude");
+    if (availability === null)
+      assert.equal(snapshot.runs[0].quotaWait.availability, "unknown");
     assert(!existsSync(cwd + "/codex-calls"));
   });
 

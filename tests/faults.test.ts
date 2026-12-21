@@ -824,7 +824,7 @@ const { prepare: packetFor, adopt } =
 const { history: workHistory } =
   await import("../src/modules/sessions/work.ts");
 const { Handoffs } = await import("../src/modules/handoff/index.ts");
-test("handoff waits for the probe, respects cancellation and fails closed on lookup errors", async (t) => {
+test("a legacy quota receipt survives a failed lookup without admitting a writer", async (t) => {
   const { db, s, r, d, close } = fixture();
   t.after(close);
   const h = new Handoffs();
@@ -844,11 +844,30 @@ test("handoff waits for the probe, respects cancellation and fails closed on loo
   assert.equal(prepare(), false);
   h.prune([{ ...r, status: "cancelled" }]);
   await flush();
-  assert.throws(prepare, /unknown/);
+  assert.equal(prepare(), false);
+  const wait = db.run(r.id);
+  assert.equal(wait.status, "waiting_quota");
+  assert.equal(wait.quotaWait?.availability, "unknown");
+  assert(wait.exhaustedAt);
   assert.equal(probe.mock.callCount(), 1);
   h.prune([r]);
   await flush();
-  assert.throws(prepare, /unknown/);
+  assert.equal(prepare(), false);
+  assert.equal(probe.mock.callCount(), 1);
+  t.mock.method(Date, "now", () => wait.exhaustedAt! + 61000);
+  assert.throws(
+    () =>
+      h.prepare(db, d.cfg, d.quotas, s, {
+        ...wait,
+        exhaustedAt: undefined,
+      }),
+    /expired/,
+  );
+  const restored = new Handoffs();
+  assert(!restored.prepare(db, d.cfg, d.quotas, s, db.run(r.id)));
+  d.action("/v1/runs/" + r.id + "/cancel", {});
+  await flush();
+  assert.equal(db.run(r.id).status, "cancelled");
   assert.equal(db.subject(s.id).adapter, "claude");
 });
 

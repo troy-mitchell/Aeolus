@@ -843,7 +843,18 @@ pub(crate) fn executor_label(r: &Value) -> String {
     if let Some(cat) = r["category"].as_str().filter(|c| !c.is_empty()) {
         parts.push(sanitize(cat));
     }
+    if let Some(level) = r["executorTarget"]["effort"].as_str() {
+        parts.push(sanitize(level));
+    }
     parts.join(" · ")
+}
+fn recovery_action(r: &Value) -> Option<&'static str> {
+    match r["interruption"]["recovery"]["action"].as_str() {
+        Some("review") => Some(tr("Architect review")),
+        Some("narrow") => Some(tr("Smaller checkpoint")),
+        Some("take_over") => Some(tr("Architect takeover")),
+        _ => None,
+    }
 }
 fn stop_label(cause: &str) -> String {
     match cause {
@@ -1072,6 +1083,9 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
                 let cause =
                     stop_label(r["interruption"]["cause"].as_str().unwrap_or("interrupted"));
                 parts.push(format!("{loc0} ({cause})", loc0 = tr("Interrupted")));
+                if let Some(action) = recovery_action(r) {
+                    parts.push(action.into());
+                }
                 if let Some(t) = elapsed_text {
                     parts.push(t);
                 }
@@ -1207,6 +1221,30 @@ pub(crate) fn activity_detail_lines(
     max_items: usize,
     indent: &str,
 ) {
+    let mut tags = Vec::new();
+    if let Some(level) = r["executorTarget"]["effort"].as_str() {
+        tags.push(format!("{} {}", tr("Effort"), sanitize(level)));
+    }
+    if let Some(tier) = match r["complexity"].as_str() {
+        Some("routine") => Some(tr("Routine")),
+        Some("standard") => Some(tr("Standard")),
+        Some("complex") => Some(tr("Complex")),
+        _ => None,
+    } {
+        tags.push(tier.into());
+    }
+    if let Some(job) = r["recoveryOf"].as_str() {
+        tags.push(format!(
+            "{} {}",
+            tr("Follows job"),
+            sanitize(job).chars().take(8).collect::<String>()
+        ));
+    }
+    if !tags.is_empty() {
+        lines.push(Line::from(
+            format!("{indent}{}", tags.join(" · ")).fg(MUTED),
+        ));
+    }
     let timing = &r["activity"]["timing"];
     if let Some(count) = timing["requests"].as_u64() {
         let duration = |key: &str| {
@@ -1290,10 +1328,26 @@ pub(crate) fn activity_detail_lines(
             )
             .fg(MUTED),
         ));
-        for (key, label) in [("cacheRead", tr("Cache read")), ("output", tr("Output"))] {
+        for (key, label) in [
+            ("cacheRead", tr("Cache read")),
+            ("output", tr("Output")),
+            ("reasoning", tr("Reasoning used")),
+        ] {
             if let Some(tokens) = metrics[key].as_u64() {
                 lines.push(Line::from(
                     format!("{indent}{label} {tokens} {term0}", term0 = tr("tokens")).fg(MUTED),
+                ));
+            }
+        }
+    }
+    if r["activity"]["gap"] != true {
+        for (key, label) in [
+            ("output", tr("Last response output")),
+            ("reasoning", tr("Last response reasoning")),
+        ] {
+            if let Some(n) = timing["lastUsage"][key].as_u64() {
+                lines.push(Line::from(
+                    format!("{indent}{label} {n} {}", tr("tokens")).fg(MUTED),
                 ));
             }
         }
@@ -1388,6 +1442,16 @@ pub(crate) fn activity_detail_lines(
         lines.push(Line::from(
             format!("{indent}{}", parts.join(" · ")).fg(DANGER),
         ));
+        if let Some(action) = recovery_action(r) {
+            let change = match r["interruption"]["recovery"]["change"].as_str() {
+                Some("changed") => Some(tr("Workspace changed")),
+                Some("unchanged") => Some(tr("No workspace change")),
+                Some("unknown") => Some(tr("Workspace comparison unavailable")),
+                _ => None,
+            };
+            let note = change.map(|s| format!(" · {s}")).unwrap_or_default();
+            lines.push(Line::from(format!("{indent}{action}{note}").fg(WARN)));
+        }
     }
     if let Some((text, color)) = retry_line(r) {
         lines.push(Line::from(format!("{indent}{text}").fg(color)));

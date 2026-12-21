@@ -119,6 +119,7 @@ function settlePacket(
     );
 }
 interface Collaboration {
+  answered?(db: Store, run: Run, cfg: Config, revision: string): void;
   reviewBatch?(db: Store, parent: Run, out: Outcome, cfg: Config): boolean;
   prepare(r: Run, cfg: Config): string | undefined;
   resumeCategory?(db: Store, parent: Run, cfg: Config): string | null;
@@ -480,6 +481,13 @@ export class Dispatcher {
       // Keep the question recoverable until the native CLI accepts the reply.
       r.notify ||= notify;
       r.answerTo = withdraw(this.db, r.id);
+      if (this.routing && !discussion)
+        this.collaboration?.answered?.(
+          this.db,
+          r,
+          this.cfg,
+          this.routing.revision,
+        );
       this.db.event("run.answer_queued", r.id);
       this.db.put("runs", r);
     } else if (
@@ -675,6 +683,7 @@ export class Dispatcher {
         }
         s = execution(origin, r);
         if (held.some((key) => overlaps(key, s.key))) {
+          this.handoffs?.scans.discard(r.id);
           blocked(this.db, r, "workspace");
           continue;
         }
@@ -682,6 +691,7 @@ export class Dispatcher {
         const planned = this.db.run(r.id);
         if (
           planned.status === "running" ||
+          this.handoffs?.scans.has(planned) ||
           (planned.status === "queued" && planned.handoffPending)
         ) {
           held.push(s.key);
@@ -948,6 +958,7 @@ export class Dispatcher {
         : undefined;
     const spec: Spec = {
       commandId: a.id,
+      compareWorkspace: r.parent && r.recoveryOf ? true : undefined,
       work: r.parent ? undefined : work,
       refreshWork: !!(
         a.resume &&
@@ -986,7 +997,17 @@ export class Dispatcher {
               ? this.collaboration?.resumeCategory?.(this.db, r, this.cfg)
               : undefined,
             categories:
-              instructions && r.policy ? Object.keys(r.policy.targets) : [],
+              instructions &&
+              r.policy &&
+              !(
+                r.reviewPlan === "take_over" &&
+                !r.group &&
+                r.child &&
+                this.db.run(r.child).interruption?.recovery?.action ===
+                  "take_over"
+              )
+                ? Object.keys(r.policy.targets)
+                : [],
             jobId: id(),
           }
         : undefined,
@@ -1105,7 +1126,7 @@ export class Dispatcher {
     )
       return;
     const out = read<Outcome>(path + ".done");
-    const quota = read<Quota>(path + ".quota");
+    let quota = read<Quota>(path + ".quota");
     if (quota && !r.parent)
       this.quotas?.observe(this.db.subject(r.subject).adapter, quota);
     // A lost attempt may publish a final result after the first reconciliation.
@@ -1228,6 +1249,41 @@ export class Dispatcher {
         );
       }
       if (!out) return;
+      if (
+        out.quotaCheckAt &&
+        out.quotaCheckAt >= a.started &&
+        out.issue === "generation_failed" &&
+        out.error &&
+        !out.exhausted &&
+        !out.unconfirmed &&
+        !r.parent &&
+        !r.cancel &&
+        r.status === "running" &&
+        !s.firstResume &&
+        !unresolved &&
+        receipt === "interrupted" &&
+        a.nativeSession &&
+        a.nativeSession === out.nativeSession &&
+        !a.activity?.gap &&
+        !a.activity?.overflow &&
+        this.cfg.architect.autoHandoff &&
+        this.handoffs &&
+        this.quotas
+      ) {
+        const proof = this.handoffs.confirmExhaustion(
+          this.db,
+          this.cfg,
+          this.quotas,
+          s,
+          a.id,
+          out.quotaCheckAt,
+        );
+        if (proof === "checking") return;
+        if (proof) {
+          out.exhausted = true;
+          quota = proof;
+        }
+      }
       if (
         (out.exhausted || r.parent) &&
         this.recovery.childGroupAlive(read(path + ".pid"))
@@ -1545,6 +1601,7 @@ export class Dispatcher {
         if (r.parent)
           r.interruption = this.recovery.interruption(r, {
             error: out.error,
+            workspaceChanged: out.workspaceChanged,
             report: out.result,
             established:
               out.issue === "launch_failed" ? "not_started" : undefined,

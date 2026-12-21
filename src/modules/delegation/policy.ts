@@ -4,8 +4,13 @@ import { parse } from "yaml";
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { home, type Config } from "../../core/config.ts";
-import type { Run } from "../../core/db.ts";
-import { capture, configuration } from "../executor-routing/config.ts";
+import type { Run, Store } from "../../core/db.ts";
+import {
+  beforeRanges,
+  capture,
+  configuration,
+} from "../executor-routing/config.ts";
+import { digest } from "../executor-routing/state.ts";
 import { supervisionPolicy } from "../../contracts/supervision.ts";
 
 const fixed = `# Delegation rules
@@ -72,7 +77,7 @@ function parsePolicy(text: string, cfg: Config) {
       item,
       fixedAlias
         ? ["scope", "executor"]
-        : ["scope", "model", "route", "fallbackModels"],
+        : ["scope", "model", "route", "fallbackModels", "maxComplexity"],
       category,
     );
     if (
@@ -105,7 +110,9 @@ function parsePolicy(text: string, cfg: Config) {
     routing,
     policy: {
       required: requireDelegation,
-      ...(concurrency === undefined ? {} : { concurrency: limits(concurrency) }),
+      ...(concurrency === undefined
+        ? {}
+        : { concurrency: limits(concurrency) }),
       // Stored only when configured. Older records use the defaults.
       ...(supervision === undefined
         ? {}
@@ -124,6 +131,121 @@ export function loadPolicy(cfg: Config) {
   const file = join(cfg.dir, "delegation.yaml");
   return parsePolicy(existsSync(file) ? readFileSync(file, "utf8") : "{}", cfg);
 }
+// A missing child pointer alone does not establish a first assignment.
+// Check the architect's settled question and the durable job history.
+function firstAssignment(db: Store, r: Run, revision: string) {
+  const route = Object.values(r.policy!.targets).find(
+    (target) => typeof target !== "string",
+  );
+  if (
+    !route ||
+    route.revision === revision ||
+    !r.attempt ||
+    !r.generation ||
+    !r.session ||
+    r.history?.length ||
+    r.recoveries ||
+    db.db
+      .prepare(
+        "SELECT 1 FROM runs WHERE json_extract(body,'$.parent')=? LIMIT 1",
+      )
+      .get(r.id)
+  )
+    return;
+  const subject = db.subject(r.subject);
+  const attempt = db.get<{
+    run: string;
+    generation?: string;
+    nativeSession?: string;
+    finished?: number;
+    executor?: string;
+  }>("attempts", r.attempt);
+  if (
+    attempt.finished &&
+    !attempt.executor &&
+    attempt.run === r.id &&
+    attempt.generation === r.generation &&
+    attempt.nativeSession === r.session &&
+    subject.generation === r.generation &&
+    subject.session === r.session
+  )
+    return route.revision;
+}
+
+// A reply before delegation or after a settled interruption is a boundary
+// for fresh work. Existing jobs and bindings retain their original policy.
+export function answered(db: Store, r: Run, cfg: Config, revision: string) {
+  if (
+    !r.policy ||
+    r.parent ||
+    r.group ||
+    r.review ||
+    r.reviewPlan ||
+    r.cancel ||
+    r.discussion ||
+    r.status !== "queued" ||
+    !r.answerId ||
+    !r.questionId
+  )
+    return;
+  let current, previous;
+  try {
+    if (!r.child) {
+      previous = firstAssignment(db, r, revision);
+      if (!previous) return;
+    } else {
+      const child = db.run(r.child);
+      if (
+        child.parent !== r.id ||
+        child.subject !== r.subject ||
+        child.cancel ||
+        child.status !== "failed" ||
+        !child.attempt ||
+        child.member ||
+        child.interruption?.established !== "receipt" ||
+        child.interruption.unknownEffects ||
+        child.interruption.attempt !== child.attempt ||
+        !child.executorRoute ||
+        child.executorRoute.revision === revision
+      )
+        return;
+      const subject = db.subject(r.subject);
+      const attempt = db.get<{
+        run: string;
+        finished?: number;
+        executor?: string;
+      }>("attempts", child.attempt);
+      if (
+        !attempt.finished ||
+        attempt.run !== child.id ||
+        attempt.executor !== child.executor ||
+        child.interruption.generation !== subject.generation ||
+        child.interruption.workspace !== subject.key
+      )
+        return;
+      previous = child.executorRoute.revision;
+    }
+    current = loadPolicy(cfg);
+  } catch {
+    // A missing record or a bad edit must not block delivery of an answer.
+    return;
+  }
+  const { policy, routing } = current;
+  if (digest(routing) !== revision || beforeRanges(routing) !== previous)
+    return;
+  const legacy = structuredClone(policy);
+  let added = false;
+  for (const target of Object.values(legacy.targets)) {
+    if (typeof target === "string") continue;
+    added ||= !!target.maxComplexity;
+    delete target.maxComplexity;
+    target.revision = previous;
+  }
+  if (!added || JSON.stringify(legacy) !== JSON.stringify(r.policy)) return;
+  r.policy = policy;
+  db.event("delegation.effort_enabled", r.id);
+}
+
 export function preparePolicy(r: Run, cfg: Config) {
   r.policy ??= loadPolicy(cfg).policy;
   if (!r.policy.instructions) return;

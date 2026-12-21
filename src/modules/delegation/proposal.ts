@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Batch, Limits } from "../../contracts/parallel.ts";
 import { defaults } from "../../contracts/parallel.ts";
+import { complexities } from "../../contracts/executor.ts";
 import { duration, minute } from "../../contracts/supervision.ts";
 
 // A bare label cannot describe both an action and its target. Segment
@@ -34,6 +35,13 @@ const name = z.string().regex(/^[a-zA-Z][\w.-]{0,47}$/);
 const unique = (names: string[]) => names.length === new Set(names).size;
 const names = z.array(name).max(16).refine(unique).optional();
 
+export const complexity = z
+  .enum(complexities)
+  .optional()
+  .describe(
+    "Rate only the remaining work. Use routine for running checks, ordinary tests or mechanical edits, standard for bounded implementation, complex for difficult invariants, concurrency or public contracts. Local policy caps effort. A native revision keeps its level.",
+  );
+
 // Keep cross-field validation separate: the MCP SDK extracts a JSON schema
 // from this object, while the consumer checks the graph again on restart.
 export function schema(categories: string[]) {
@@ -56,6 +64,7 @@ export function schema(categories: string[]) {
         z.strictObject({
           name,
           category: z.enum(categories),
+          complexity,
           task: z
             .string()
             .trim()

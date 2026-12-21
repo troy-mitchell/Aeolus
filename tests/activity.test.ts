@@ -880,22 +880,29 @@ test("Pi usage is numeric, scoped to one request, restart safe and never progres
       handlers.set(name, cb);
     },
   });
-  function sample(totalTokens: number, cacheRead?: number) {
+  function sample(totalTokens: number, cacheRead?: number, reasoning?: number) {
     handlers.get("before_provider_request")!({}, {});
     handlers.get("message_end")!(
       {
         message: {
           role: "assistant",
           stopReason: "toolUse",
-          usage: { totalTokens, cacheRead, output: 5, raw: "private" },
+          usage: {
+            totalTokens,
+            cacheRead,
+            output: 5,
+            reasoning,
+            raw: "private",
+          },
         },
       },
       {},
     );
   }
-  sample(200, 50);
+  sample(200, 50, 0);
   const first = ingest(file, undefined, 0, Date.now()).activity;
-  sample(100, 70);
+  assert.deepEqual(first.timing?.lastUsage, { output: 5, reasoning: 0 });
+  sample(100, 70, 5);
   sample(-1, 2);
   handlers.get("session_shutdown")!({}, {});
   const a = ingest(
@@ -910,7 +917,9 @@ test("Pi usage is numeric, scoped to one request, restart safe and never progres
     peak: 200,
     cacheRead: 120,
     output: 10,
+    reasoning: 5,
   });
+  assert.equal(a.timing?.lastUsage, undefined);
   assert.equal(a.lastProgressAt, undefined);
   assert.equal(a.gap, undefined);
   assert(!readFileSync(file, "utf8").includes("private"));
@@ -920,6 +929,10 @@ test("Pi usage is numeric, scoped to one request, restart safe and never progres
     {},
     { context: 1, raw: "x" },
     { context: 1, output: -1 },
+    { context: 1, reasoning: -1 },
+    { context: 1, reasoning: "5" },
+    { context: 1, reasoning: 1_000_000_001 },
+    { context: 1, reasoning: { text: "private" } },
     { context: 1.5 },
     { context: { toString: null } },
   ]) {
@@ -1025,4 +1038,28 @@ test("Bash output timestamps do not advance effective progress or expose command
   assert.equal(a.open[0].outputAt, t0 + 10);
   assert.equal(a.lastProgressAt, undefined);
   assert.equal(a.completed, 0);
+});
+
+test("the last truncated response has its own counts even with incomplete aggregate coverage", () => {
+  const a = emptyActivity();
+  const send = (r: Partial<ActivityRecord> & Pick<ActivityRecord, "kind">) =>
+    apply(a, rec({ ...r, seq: a.seq + 1 }), t0, t0 + 15000);
+  send({ kind: "request.started" });
+  send({ kind: "request.usage", tokens: { context: 40, output: 7 } });
+  send({ kind: "request.started" });
+  assert.equal(a.timing?.lastUsage, undefined);
+  send({
+    kind: "request.usage",
+    tokens: { context: 400, output: 300, reasoning: 300 },
+  });
+  send({ kind: "request.failed", error: "output_limit" });
+  const timing = summary(a).timing!;
+  assert.equal(timing.tokens?.output, 307);
+  assert.equal(timing.tokens?.reasoning, undefined);
+  assert.deepEqual(timing.lastUsage, { output: 300, reasoning: 300 });
+  assert.equal(a.lastProgressAt, undefined);
+  send({ kind: "request.started" });
+  send({ kind: "request.failed", error: "output_limit" });
+  assert.equal(summary(a).timing?.lastUsage, undefined);
+  assert.equal(a.gap, undefined);
 });

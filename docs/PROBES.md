@@ -126,8 +126,9 @@ The Python tests require Linux and Python 3.11 or later. The pane test also
 requires tmux. Rebuild the debug binary before running them.
 
 - The scroll probe uses an isolated snapshot and a 183 by 42 PTY. It
-  measures key-to-first-output latency and time to the last output after a
-  60 Hz navigation burst in the console, preview and pinned reader. Compare
+  scrolls a long, wide-character report at the viewport edge and measures
+  bytes per frame, key-to-first-output latency and time to the last output
+  after a 60 Hz burst in the console, preview and pinned reader. Compare
   builds on the same host. CI checks progress without a machine-specific
   timing threshold. Pass a release executable for production numbers.
 - Rust tests inspect rendered cells, selection boundaries, task ordering,
@@ -262,6 +263,11 @@ Run `node --test tests/agy.test.ts tests/agy-quota.test.ts` offline.
 These fixtures drive ACP, simulate lost input receipts and exercise model
 selection, profile isolation, quota waits and session resume. The PTY
 test checks both groups alongside the independent Claude Code card.
+
+Run `node --test tests/review-recovery.test.ts` for late terminal writes.
+The fixture commits an error step after ACP ends the turn and stdin closes.
+Check that no answer or finding is published before the client exits. A
+completed tool remains visible even when the final generation fails.
 
 For a control-only check with an installed CLI, review the
 [setup](guide/configuration.md#antigravity-cli) and use a disposable

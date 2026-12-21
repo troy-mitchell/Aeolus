@@ -172,7 +172,7 @@ test("the guide's five scopes preserve model order and use only their own fallba
   }
 });
 
-function stage(doc: object = standard) {
+function stage(doc: object = standard, initialTier?: Run["complexity"]) {
   const id = crypto.randomUUID(),
     cwd = root + "/" + id;
   mkdirSync(cwd);
@@ -195,16 +195,20 @@ function stage(doc: object = standard) {
   const dispatcher = testDispatcher(db, cfg);
   dispatcher.collaboration = collaboration;
   dispatcher.routing = service;
-  const send = (text: string, resume = false) => {
+  const send = (
+    text: string,
+    resume = false,
+    complexity?: Run["complexity"],
+  ) => {
     collaboration.delegate(
       db,
       parent,
-      { category: "code", task: text, resume },
+      { category: "code", task: text, resume, complexity },
       cfg,
     );
     return db.run(parent.child!);
   };
-  const child = send("first");
+  const child = send("first", false, initialTier);
   const prepare = (r: Run, attempt = "trial") =>
     db.tx(() => service.prepare(subject, r, attempt));
   return {
@@ -783,4 +787,387 @@ test("an empty account waits through restart, wakes on a manual refresh, and can
     f.jobs(),
     "fixture/one develop fixture\nfixture/two-more verify fixture\n",
   );
+});
+
+function adaptive(maxComplexity = "complex") {
+  return {
+    ...standard,
+    platforms: {
+      primary: {
+        executor: "first",
+        models: {
+          native: {
+            id: "one",
+            effort: "high",
+            effortRange: { min: "low", standard: "high", max: "xhigh" },
+          },
+          backup: {
+            id: "spare",
+            effortRange: { min: "high", standard: "high", max: "max" },
+          },
+        },
+      },
+      secondary: {
+        executor: "second",
+        models: {
+          native: {
+            id: "two",
+            effortRange: { min: "low", standard: "medium", max: "high" },
+          },
+          other: "other",
+        },
+      },
+    },
+    assignments: {
+      ...assignments,
+      code: { ...assignments.code, maxComplexity },
+    },
+  };
+}
+
+test("validate effort ranges on every reachable platform and prevent native overrides", () => {
+  const valid = adaptive();
+  assert.doesNotMatch(
+    parse(valid).instructions,
+    /effortRange|maxComplexity|xhigh/,
+  );
+  for (const bad of [
+    { min: "high", standard: "low", max: "max" },
+    { min: "high", standard: "max", max: "low" },
+    { min: "low", standard: "high", max: "medium" },
+    { min: "unknown", standard: "high", max: "max" },
+    { min: "low", standard: "high", max: 1 },
+    { min: "low", standard: "medium", max: "medium" },
+    { min: "low", standard: "high", max: "max", other: "high" },
+    { min: "low", max: "high" },
+    null,
+  ]) {
+    const doc = adaptive();
+    Object.assign(doc.platforms.primary.models.native, { effortRange: bad });
+    assert.throws(() => parse(doc));
+  }
+  for (const model of [
+    valid.platforms.primary.models.backup,
+    valid.platforms.secondary.models.native,
+  ]) {
+    const range = model.effortRange;
+    Object.assign(model, { effortRange: undefined });
+    assert.throws(() => parse(valid), /every target/);
+    model.effortRange = range;
+  }
+  assert.throws(() => parse(adaptive("max")));
+  assert.throws(() =>
+    parse({
+      ...valid,
+      assignments: {
+        other: { executor: "first", scope: "Fixed", maxComplexity: "complex" },
+      },
+    }),
+  );
+});
+
+test("cap serial difficulty locally, resolve each fallback separately and pin revisions after a reload", () => {
+  db.db.exec("DELETE FROM executor_state");
+  for (const [max, requested, expected, levels] of [
+    ["complex", "routine", "routine", ["low", "low", "high"]],
+    ["complex", undefined, "standard", ["high", "medium", "high"]],
+    ["complex", "complex", "complex", ["xhigh", "high", "max"]],
+    ["standard", "complex", "standard", ["high", "medium", "high"]],
+    ["routine", "complex", "routine", ["low", "low", "high"]],
+    ["routine", undefined, "routine", ["low", "low", "high"]],
+  ] as const) {
+    const doc = adaptive(max);
+    const { child, parent, service, prepare, policy, send, s } = stage(
+      doc,
+      requested,
+    );
+    const list = (r: Run) =>
+      candidates(policy, service.budgets, r, service.health).map(
+        (c) => c.effort,
+      );
+    assert.equal(child.complexity, expected);
+    assert.equal(db.run(child.id).complexity, expected);
+    assert.deepEqual(list(child), levels);
+    assert.throws(
+      () => list({ ...child, complexity: "bad" as any }),
+      /complexity/,
+    );
+    if (max === "routine")
+      assert.deepEqual(list({ ...child, complexity: "complex" }), levels);
+    assert.deepEqual(
+      list({ ...child, member: { verificationOnly: true } as Run["member"] }),
+      ["low", "low", "high"],
+    );
+    child.executorDeclines = [
+      { platform: "primary", modelId: "one" },
+      { platform: "secondary", modelId: "two" },
+    ];
+    assert(prepare(child));
+    assert.equal(child.executorTarget?.effort, levels[2]);
+    db.put("runs", { ...child, status: "completed" });
+    const resume = send(
+      "revise the return",
+      true,
+      requested === "complex" ? "routine" : "complex",
+    );
+    assert.equal(resume.complexity, expected);
+    assert.equal(parent.child, resume.id);
+    assert.deepEqual(list(resume), [levels[2]]);
+    service.stop();
+    const reload = new ExecutorRouting(db, cfg, loadPolicy(cfg).routing);
+    const queued = db.run(resume.id);
+    assert(db.tx(() => reload.prepare(s, queued, "again")));
+    assert.equal(queued.executorTarget?.effort, levels[2]);
+    assert.equal(queued.executorSession, child.executorSession);
+    reload.stop();
+    doc.platforms.primary.models.backup.effortRange.max = "xhigh";
+    const changed = stage(doc);
+    assert.throws(() => changed.prepare(resume), /routing changed/);
+    changed.service.stop();
+    db.db.exec("DELETE FROM executor_state");
+  }
+});
+
+const beforeEffort = {
+  ...standard,
+  platforms: {
+    primary: {
+      executor: "first",
+      models: { native: { id: "one", effort: "high" }, backup: "spare" },
+    },
+    secondary: {
+      executor: "second",
+      models: { native: "two", other: "other" },
+    },
+  },
+};
+
+test("a question before the first delegation can adopt only compatible effort additions on reply", () => {
+  for (const mode of [
+    "compatible",
+    "rotated",
+    "in flight",
+    "prior job",
+    "changed scope",
+    "discussion",
+    "history",
+  ]) {
+    const next = adaptive("routine");
+    if (mode === "changed scope") next.assignments.code.scope = "Different";
+    const { s, service, dispatcher } = stage(next);
+    try {
+      s.generation = crypto.randomUUID();
+      db.put("subjects", s);
+      const r = db.run(db.enqueue(s, "await clarification").runId);
+      r.status = "waiting";
+      r.session = s.session;
+      r.generation = s.generation;
+      r.attempt = crypto.randomUUID();
+      r.policy = parse(beforeEffort);
+      r.question = "Which check?";
+      r.questionId = crypto.randomUUID();
+      if (mode === "history") r.history = ["earlier assignment"];
+      db.put("runs", r);
+      db.put("attempts", {
+        id: r.attempt,
+        run: r.id,
+        generation: s.generation,
+        nativeSession: mode === "rotated" ? "other" : s.session,
+        finished: mode === "in flight" ? undefined : Date.now(),
+      });
+      if (mode === "prior job")
+        db.put("runs", {
+          id: crypto.randomUUID(),
+          parent: r.id,
+          subject: s.id,
+          status: "failed",
+        });
+      const path = "/v1/runs/" + r.id + "/answer";
+      dispatcher.action(path, {
+        questionId: r.questionId,
+        text: "Run checks",
+        ...(mode === "discussion" && { mode: "clarify" }),
+      });
+      const queued = db.run(r.id);
+      assert.equal(queued.answer, "Run checks");
+      assert.equal(queued.session, r.session);
+      assert.equal(queued.generation, r.generation);
+      if (mode === "compatible") {
+        queued.status = "running";
+        collaboration.delegate(
+          db,
+          queued,
+          { category: "code", task: "Run checks", complexity: "complex" },
+          cfg,
+          service.revision,
+        );
+        const job = db.run(queued.child!);
+        assert.equal(job.complexity, "routine");
+        assert(!job.recoveryOf);
+        assert(db.tx(() => service.prepare(s, job, crypto.randomUUID())));
+        assert.equal(job.executorTarget?.effort, "low");
+      } else
+        assert.deepEqual(
+          queued.policy,
+          JSON.parse(JSON.stringify(r.policy)),
+          mode,
+        );
+    } finally {
+      service.stop();
+    }
+  }
+});
+
+test("only a confirmed answer after a drained failure adopts effort-only additions for fresh jobs", () => {
+  for (const mode of [
+    "compatible",
+    "changed scope",
+    "changed priority",
+    "changed model",
+    "stale daemon",
+    "bad file",
+    "active",
+    "uncertain",
+    "other checkout",
+    "missing attempt",
+    "user stop",
+  ]) {
+    const next = adaptive("routine");
+    const { parent, child, s, prepare, service, dispatcher } =
+      stage(beforeEffort);
+    const attempt = crypto.randomUUID();
+    assert(prepare(child, attempt));
+    const binding = child.executorBinding;
+    child.status = "failed";
+    child.attempt = attempt;
+    child.issue = "output_limit";
+    child.interruption = {
+      attempt,
+      cause: "output_limit",
+      eligible: true,
+      error: "incomplete",
+      workspace: mode === "other checkout" ? "other" : s.key,
+      generation: s.generation,
+      unknownEffects: mode === "uncertain",
+      established: mode === "user stop" ? "user" : "receipt",
+    };
+    db.put("runs", child);
+    if (mode !== "missing attempt")
+      db.put("attempts", {
+        id: attempt,
+        run: child.id,
+        executor: child.executor,
+        finished: mode === "active" ? undefined : Date.now(),
+      });
+    parent.status = "waiting";
+    parent.questionId = crypto.randomUUID();
+    parent.question = "Review remaining work";
+    parent.recoveries = 3;
+    db.put("runs", parent);
+    if (mode === "changed scope") next.assignments.code.scope = "Other work";
+    if (mode === "changed priority") {
+      next.routes = structuredClone(next.routes);
+      next.routes.normal.priority.reverse();
+    }
+    if (mode === "changed model")
+      next.platforms.primary.models.native.id = "new";
+    const current = stage(next);
+    if (mode !== "stale daemon") dispatcher.routing = current.service;
+    if (mode === "bad file") writeFileSync(dir + "/delegation.yaml", "bad: [");
+    const path = "/v1/runs/" + parent.id + "/answer";
+    assert.throws(() =>
+      dispatcher.action(path, {
+        questionId: crypto.randomUUID(),
+        text: "stale",
+      }),
+    );
+    assert.equal(db.run(parent.id).status, "waiting");
+    db.tx(() =>
+      dispatcher.action(path, {
+        questionId: parent.questionId,
+        text: "check existing edits",
+      }),
+    );
+    const queued = db.run(parent.id);
+    assert.equal(queued.status, "queued");
+    assert.equal(queued.answer, "check existing edits");
+    assert.equal(queued.policy!.instructions, parent.policy!.instructions);
+    assert.equal(db.run(child.id).executorBinding, binding);
+    assert.equal(db.run(child.id).executorRoute!.revision, service.revision);
+    if (mode === "compatible") {
+      assert.equal(collaboration.resumeCategory(db, queued, cfg), null);
+      queued.status = "running";
+      collaboration.delegate(
+        db,
+        queued,
+        {
+          category: "code",
+          task: "Run the remaining checks",
+          complexity: "complex",
+        },
+        cfg,
+        current.service.revision,
+      );
+      const fresh = db.run(queued.child!);
+      assert.notEqual(fresh.id, child.id);
+      assert.equal(fresh.executorRoute?.revision, current.service.revision);
+      assert.equal(fresh.complexity, "routine");
+      assert(
+        db.tx(() => current.service.prepare(s, fresh, crypto.randomUUID())),
+      );
+      assert.equal(fresh.executorTarget?.effort, "low");
+      assert.notEqual(fresh.executorSession, child.executorSession);
+    } else
+      assert.deepEqual(
+        queued.policy,
+        JSON.parse(JSON.stringify(parent.policy)),
+        mode,
+      );
+    current.service.stop();
+    service.stop();
+  }
+});
+
+test("a reviewed fresh checkpoint drops to the minimum and an identical replay cannot launch", () => {
+  for (const duplicate of [false, true]) {
+    const { child, parent, service, prepare, send } = stage(
+      adaptive(),
+      "complex",
+    );
+    assert(prepare(child));
+    assert.equal(child.executorTarget?.effort, "xhigh");
+    child.interruption = {
+      cause: "output_limit",
+      established: "receipt",
+      error: "stopped",
+      unknownEffects: false,
+      eligible: true,
+      workspace: "w",
+    };
+    db.put("runs", { ...child, status: "failed" });
+    parent.status = "running";
+    parent.attempt = "review";
+    const chosen = send(
+      duplicate ? child.text : "Check the remaining file",
+      false,
+      "complex",
+    );
+    if (duplicate) {
+      assert.equal(chosen.id, child.id);
+      assert.equal(parent.status, "queued");
+      assert(!parent.question);
+      assert.equal(parent.reviewPlan, "take_over");
+      assert.equal(
+        JSON.parse(parent.review!).interruption.recovery.action,
+        "take_over",
+      );
+    } else {
+      assert.equal(chosen.recoveryOf, child.id);
+      assert.equal(chosen.complexity, "routine");
+      assert(prepare(chosen));
+      assert.equal(chosen.executorTarget?.effort, "low");
+      assert.notEqual(chosen.executorSession, child.executorSession);
+    }
+    service.stop();
+  }
 });

@@ -10,6 +10,7 @@ per configured executor alias.
 - Leave the user's personal Pi directory and the executor profile unchanged by configuration loading.
 - Read provider evidence from the attempt-local shutdown hook. Never infer a refusal from output text, a lost connection or a partial stream.
 - Treat a final output limit as an interruption for both fixed and routed jobs. Keep the deliberately capped service check separate from task completion.
+- Omit optional task output caps only on recognized wire formats. Preserve mandatory fields and private settings. Check the request body and the probe separately.
 - Load the activity extension for fixed and routed launches. It writes tool names, fixed labels, identifiers and validated repetition flags only, never arguments, output or prompts. Keep it independent of the routing extension and its model guard.
 - Run opt-in checks without project resources, tools or session storage. Preserve the private profile and disable automatic retries.
 - Keep session files scoped to delegated work. Check profile identity before revision.

@@ -5,6 +5,7 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 
 - Keep Space pending until a valid action or Esc. Invalid keys and elapsed time must not dismiss it.
 - Keep Ctrl+K and Ctrl+J distinct from ordinary movement and submission. Stop j at the last transcript line.
+- Preserve a scrolled viewport across draft focus and incoming replies in the console, previews and pinned tabs. Follow new text only from the tail.
 - Move horizontally only to an open pane. Pass through to tmux at the edge.
 - Keep preview, pin, H/L navigation and Space b d independent of run lifetime.
 - Limit visual selection and text objects to the intended message. Preserve yy and yi( behavior.

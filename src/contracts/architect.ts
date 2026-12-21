@@ -41,6 +41,8 @@ export type Spec = {
   model?: string;
   effort?: string;
   executor?: Launch;
+  // Observe a recovery attempt outside the daemon's writer transaction.
+  compareWorkspace?: true;
   instructions?: string;
   session: string;
   resume: boolean;
@@ -51,9 +53,14 @@ export type Spec = {
   previousUsage?: Record<string, number>;
 };
 export type Outcome = {
+  // Advisory only. Missing on older workers and incomplete inspections.
+  workspaceChanged?: boolean;
   // An interrupted generation. Optional native proof, rechecked by the
   // worker after process drain. Never sufficient to replay a user request.
   beforeWork?: true;
+  // Native generation failure time (Unix ms). Allows an independent quota
+  // lookup after confirmed delivery. Never proof of exhaustion on its own.
+  quotaCheckAt?: number;
   // UTF-8 byte length of native observation frames expected at worker exit.
   evidenceBytes?: number;
   resumeDeclined?: true;
@@ -75,6 +82,7 @@ export type Outcome = {
     batch?: import("./parallel.ts").Batch;
     serialReason?: SerialReason;
     category: string;
+    complexity?: import("./executor.ts").Complexity;
     task: string;
     resume?: boolean;
     jobId?: string;
@@ -89,6 +97,9 @@ export type Outcome = {
 export type Receipt =
   "queued" | "started" | "completed" | "interrupted" | "unknown" | "rejected";
 export type Update =
+  // Close the native input stream now. Publish receipts and the final reply
+  // only after a clean exit, when the client's session writes have settled.
+  | { type: "drain"; finish(): Update }
   | { type: "activity"; event: Omit<ActivityRecord, "v" | "seq" | "at"> }
   | { type: "observation"; event: Observation }
   | {

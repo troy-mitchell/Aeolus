@@ -209,3 +209,109 @@ test("a minimal inference check caps supported payloads and refuses additional r
     });
   }
 });
+
+test("fixed and routed tasks omit only optional counts on each supported wire format", () => {
+  const cases: [string, object, object][] = [
+    ["openai-completions", { max_tokens: 16384 }, {}],
+    ["openai-completions", { max_completion_tokens: 50000 }, {}],
+    ...[
+      "openai-responses",
+      "azure-openai-responses",
+      "openai-codex-responses",
+    ].map((api): [string, object, object] => [
+      api,
+      { max_output_tokens: 16384 },
+      {},
+    ]),
+    [
+      "google-generative-ai",
+      { config: { maxOutputTokens: 8192, temperature: 0.5 } },
+      { config: { temperature: 0.5 } },
+    ],
+    [
+      "google-vertex",
+      { generationConfig: { maxOutputTokens: 8192 } },
+      { generationConfig: {} },
+    ],
+    [
+      "google-interactions",
+      { generation_config: { max_output_tokens: 512 } },
+      { generation_config: {} },
+    ],
+    ["mistral-conversations", { maxTokens: 1024 }, {}],
+    [
+      "pi-messages",
+      { options: { maxTokens: 2048, reasoning: "high" } },
+      { options: { reasoning: "high" } },
+    ],
+    ["anthropic-messages", { max_tokens: 128000 }, { max_tokens: 128000 }],
+    [
+      "bedrock-converse-stream",
+      { inferenceConfig: { maxTokens: 4096 } },
+      { inferenceConfig: { maxTokens: 4096 } },
+    ],
+    ["other-api", { max_tokens: 512 }, { max_tokens: 512 }],
+  ];
+  for (const fixed of [true, false])
+    for (const [api, fields, expected] of cases) {
+      routed({
+        registerFlag() {},
+        getFlag(name) {
+          return fixed
+            ? name === "aeolus-fixed-observation"
+              ? "file"
+              : undefined
+            : name === "aeolus-target"
+              ? "p/m"
+              : undefined;
+        },
+        on(name, fn) {
+          if (name !== "before_provider_request") return;
+          for (let i = 0; i < 2; i++) {
+            const common = {
+              model: "m",
+              messages: [{ content: "max_tokens" }],
+              reasoning_effort: "low",
+              tools: [{ max_tokens: 45 }],
+            };
+            const payload = { ...common, ...structuredClone(fields) };
+            assert.deepEqual(
+              fn({ payload }, { model: { provider: "p", id: "m", api } }),
+              { ...common, ...expected },
+              api,
+            );
+          }
+        },
+      });
+    }
+});
+
+test("probe caps nested fields without raising smaller budgets or removing counts", () => {
+  for (const [owner, key] of [
+    ["config", "maxOutputTokens"],
+    ["inferenceConfig", "maxTokens"],
+    ["options", "maxTokens"],
+    ["generation_config", "max_output_tokens"],
+  ]) {
+    for (const n of [8, 1000]) {
+      routed({
+        registerFlag() {},
+        getFlag(name) {
+          return name === "aeolus-check"
+            ? "once"
+            : name === "aeolus-target"
+              ? "p/m"
+              : undefined;
+        },
+        on(name, fn) {
+          if (name !== "before_provider_request") return;
+          const payload = { [owner]: { [key]: n } };
+          assert.deepEqual(
+            fn({ payload }, { model: { id: "m", provider: "p" } }),
+            { [owner]: { [key]: Math.min(16, n) } },
+          );
+        },
+      });
+    }
+  }
+});

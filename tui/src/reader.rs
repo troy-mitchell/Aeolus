@@ -534,11 +534,19 @@ impl Reader {
     fn viewport_top(&mut self, height: usize, focused: bool) -> usize {
         let total = *self.starts.last().unwrap_or(&0);
         let tail = total.saturating_sub(height);
-        if !focused {
-            return tail;
-        }
         let (r, c) = self.cursor;
         let cursor_y = self.starts[r] + self.rows[r].wraps.partition_point(|&v| v <= c) - 1;
+        if !focused {
+            // Keep a scrolled transcript anchored while writing. Follow new
+            // replies only from the tail, including on return to the reader.
+            if let Viewport::Scrolled(top) = self.viewport {
+                return top.min(tail);
+            }
+            if cursor_y < tail && self.anchor.is_none() {
+                self.cursor = self.end();
+            }
+            return tail;
+        }
         let top = match self.viewport {
             Viewport::Scrolled(row) => row.min(tail),
             _ => tail,
@@ -599,22 +607,42 @@ impl Reader {
                     .find(|s| !s.content.is_empty())
                     .is_some_and(|s| s.content.starts_with(' ')),
             );
-            let mut offset = row.bytes[row.wraps[skip]] + margin;
-            let mut chars = line.spans.iter().flat_map(|span| {
-                let prefix = offset.min(span.content.len());
-                offset -= prefix;
-                span.content[prefix..]
-                    .graphemes(true)
-                    .map(move |g| (g, line.style.patch(span.style)))
-            });
+            let mut spans = line.spans.iter();
+            let mut span_end = 0;
+            let mut base = line.style;
             for (part, &start) in row.wraps.iter().enumerate().skip(skip) {
                 let end = row.wraps.get(part + 1).copied().unwrap_or(row.len());
                 if y >= top + height {
                     return;
                 }
-                let mut spans = vec![Span::raw(if active { "▎" } else { " " }).fg(ACCENT)];
-                for (col, g) in (start..end).zip(chars.by_ref()) {
-                    let (symbol, mut style) = g;
+                // Use the same grapheme boundaries as movement and copying.
+                // Rebuilding a widget per glyph would segment and measure the
+                // entire viewport again on every cursor motion.
+                let rect = Rect::new(area.x, area.y + (y - top) as u16, area.width, 1);
+                let buf = f.buffer_mut();
+                if active {
+                    buf.set_style(rect, Style::default().bg(SELECT));
+                }
+                buf[(rect.x, rect.y)]
+                    .set_symbol(if active { "▎" } else { " " })
+                    .set_fg(ACCENT);
+                let mut x = rect.x + 1;
+                for col in start..end {
+                    let offset = row.bytes[col] + margin;
+                    while span_end <= offset {
+                        let Some(span) = spans.next() else { break };
+                        span_end += span.content.len();
+                        base = line.style.patch(span.style);
+                    }
+                    let symbol = row.at(col);
+                    let width = symbol.width() as u16;
+                    if width == 0 || symbol.chars().any(char::is_control) {
+                        continue;
+                    }
+                    if width > rect.right().saturating_sub(x) {
+                        break;
+                    }
+                    let mut style = base;
                     if Some((i, col)) == cursor {
                         style = style.bg(CURSOR).fg(Color::Rgb(0x1a, 0x1b, 0x26));
                     } else if selection.is_some_and(|(a, b)| a <= (i, col) && (i, col) <= b) {
@@ -622,16 +650,15 @@ impl Reader {
                     } else if active {
                         style = style.bg(SELECT);
                     }
-                    spans.push(Span::styled(symbol, style));
+                    buf[(x, rect.y)].set_symbol(symbol).set_style(style);
+                    for hidden in x + 1..x + width {
+                        buf[(hidden, rect.y)].reset();
+                    }
+                    x += width;
                 }
-                if row.len() == 0 && cursor == Some((i, 0)) {
-                    spans.push(" ".bg(CURSOR));
+                if x < rect.right() && row.len() == 0 && cursor == Some((i, 0)) {
+                    buf[(x, rect.y)].set_symbol(" ").set_bg(CURSOR);
                 }
-                let rect = Rect::new(area.x, area.y + (y - top) as u16, area.width, 1);
-                if active {
-                    f.buffer_mut().set_style(rect, Style::default().bg(SELECT));
-                }
-                f.render_widget(Line::from(spans), rect);
                 y += 1;
             }
         }
@@ -662,6 +689,39 @@ fn indexed_view_starts_inside_a_styled_wide_row() {
     assert_eq!(b[(1, 0)].symbol(), "表");
     assert_eq!(b[(1, 1)].symbol(), "t");
     assert_eq!(b[(1, 1)].fg, Color::Red);
+}
+
+#[test]
+fn wrapped_wide_selection_uses_the_same_clusters_for_styles_and_copy() {
+    let mut reader = Reader::default();
+    let lines = vec![Line::from(vec![
+        Span::raw(" "),
+        "界".red(),
+        "a".green(),
+        "\u{301}b".blue(),
+        "终".yellow(),
+    ])];
+    reader.sync(&lines, &vec![(0, Message::Entry(0))], 4);
+    reader.cursor = (0, 0);
+    reader.key(Char('v'));
+    reader.key(Char('j'));
+    let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(5, 2)).unwrap();
+    t.draw(|f| reader.paint(f, f.area(), &lines, true)).unwrap();
+    let b = t.backend().buffer();
+    assert_eq!(b[(1, 0)].symbol(), "界");
+    assert_eq!(b[(1, 0)].bg, ACCENT);
+    assert_eq!(b[(2, 0)].symbol(), " ");
+    assert_eq!(b[(3, 0)].symbol(), "a\u{301}");
+    assert_eq!(b[(4, 0)].symbol(), "b");
+    assert_eq!(b[(1, 1)].symbol(), "终");
+    assert_eq!(b[(1, 1)].bg, CURSOR);
+    assert!(matches!(reader.key(Char('y')),Action::Copy(s) if s=="界a\u{301}b终"));
+    t.draw(|f| reader.paint(f, f.area(), &lines, false))
+        .unwrap();
+    let b = t.backend().buffer();
+    assert_eq!(b[(3, 0)].fg, Color::Green);
+    assert_eq!(b[(4, 0)].fg, Color::Blue);
+    assert_eq!(b[(1, 1)].fg, Color::Yellow);
 }
 
 #[test]

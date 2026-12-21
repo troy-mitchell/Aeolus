@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resumeAllowed } from "./bridge.ts";
 import { z } from "zod";
-import { proposal, schema, taskDescription } from "./proposal.ts";
+import { complexity, proposal, schema, taskDescription } from "./proposal.ts";
 import { sampleHistory } from "../sessions/metrics.ts";
 import {
   planningTarget,
@@ -298,6 +298,7 @@ export function delegationServer(tool: DelegationTool) {
           decision(tool),
         inputSchema: z.strictObject({
           category: z.enum(tool.categories),
+          complexity,
           ...(tool.planning && {
             serialReason: z
               .enum(serialReasons)

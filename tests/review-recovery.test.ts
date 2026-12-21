@@ -96,6 +96,8 @@ test("worker checks native steps after exit and withholds proof on effects, a st
   for (const scenario of [
     "empty",
     "late",
+    "late-tool",
+    "open",
     "tool",
     "staged",
     "declined",
@@ -119,9 +121,11 @@ test("worker checks native steps after exit and withholds proof on effects, a st
     const script = acp(
       session,
       [
-        scenario === "tool"
+        scenario.endsWith("tool")
           ? 'update({sessionUpdate:"tool_call",kind:"read",toolCallId:"t"});update({sessionUpdate:"tool_call_update",kind:"read",toolCallId:"t",status:"completed"});'
-          : "",
+          : scenario === "open"
+            ? 'update({sessionUpdate:"tool_call",kind:"read",toolCallId:"t"});'
+            : "",
         scenario === "staged" || scenario === "declined"
           ? "fs.writeFileSync(" +
             JSON.stringify(
@@ -132,14 +136,22 @@ test("worker checks native steps after exit and withholds proof on effects, a st
         "function terminal(){const db=new (require('node:sqlite').DatabaseSync)(" +
           JSON.stringify(file) +
           ");db.exec('INSERT INTO steps VALUES (0,14,3),(1," +
-          (scenario === "prior-response" ? 15 : 101) +
+          (scenario === "prior-response"
+            ? 15
+            : scenario === "late-tool"
+              ? 132
+              : 101) +
           ",3),(2,17,3)');db.close();}",
-        scenario === "late"
+        scenario.startsWith("late")
           ? 'process.stdin.on("end",terminal);'
           : scenario === "no-native"
             ? ""
             : "terminal();",
-        'chunk("⚠ FAILURE (code ' + error + '): confidential");',
+        scenario.startsWith("late")
+          ? 'chunk("⚠ confidential");result({stopReason:"end_turn",usage:{outputTokens:' +
+            (scenario === "late-tool" ? 1200 : 0) +
+            "}});return;"
+          : 'chunk("⚠ FAILURE (code ' + error + '): confidential");',
       ].join("\n"),
     );
     const spec = {
@@ -162,12 +174,21 @@ test("worker checks native steps after exit and withholds proof on effects, a st
     const out: Outcome = JSON.parse(readFileSync(path + ".done", "utf8"));
     assert.equal(out.issue, "generation_failed", scenario);
     assert.equal(
+      !!out.quotaCheckAt,
+      !["open", "staged", "declined", "no-native"].includes(scenario),
+      scenario,
+    );
+    assert.equal(
       out.beforeWork,
       ["empty", "late"].includes(scenario) ? true : undefined,
       scenario,
     );
     assert(!out.delegate && !out.exhausted && !out.unconfirmed);
     assert(!JSON.stringify(out).includes("confidential"));
+    if (existsSync(path + ".work"))
+      assert(!readFileSync(path + ".work", "utf8").includes("confidential"));
+    if (scenario === "late-tool")
+      assert.deepEqual(out.usage, { output_tokens: 1200 });
     assert.deepEqual(JSON.parse(readFileSync(path + ".inputs", "utf8")), {
       [commandId]: "interrupted",
     });

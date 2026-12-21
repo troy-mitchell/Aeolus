@@ -352,6 +352,61 @@ test("legacy role labels are translated without renaming user-defined subject ti
   }
 });
 
+test("a historical escaped report reads as Markdown in both transcripts without rewriting storage", async () => {
+  const { finish } = await import("../src/modules/sessions/index.ts");
+  const db = new Store();
+  try {
+    db.db.exec("BEGIN");
+    const s: Subject = {
+      id: id(),
+      title: "You",
+      session: id(),
+      turns: 1,
+      resume: true,
+      adapter: "agy",
+      ...workspace(root + "/project"),
+    };
+    db.create(s);
+    const body = "## Report\n\n| A \\| B | C |\n" + "长段落。".repeat(1000);
+    const raw = JSON.stringify({ report: body, summary: "short" }).replace(
+      "\\\\|",
+      "\\|",
+    );
+    const r = db.run(db.enqueue(s, raw, true).runId);
+    r.architect = s.adapter;
+    db.entry(
+      s.id,
+      { role: "Example", architect: s.adapter, kind: "status" },
+      raw,
+      r.id,
+    );
+    db.entry(s.id, { role: "You", architect: s.adapter }, raw, r.id, id());
+    finish(db, r, "completed", raw);
+    const snapshot = db.snapshot();
+    const entries = snapshot.entries.filter((e) => e.run === r.id);
+    assert.deepEqual(
+      entries.filter((e) => e.text === body).map((e) => e.subject),
+      [s.id, "main"],
+    );
+    assert(entries.filter((e) => e.text === raw).length >= 3);
+    assert.equal(snapshot.runs.find((v) => v.id === r.id)?.result, body);
+    assert.equal(
+      snapshot.inbox.find((i) => i.source === r.id)?.text,
+      body.slice(0, 320),
+    );
+    assert.equal(db.run(r.id).result, raw);
+    assert(
+      db
+        .all<{ run?: string; text: string }>("entries")
+        .filter((e) => e.run === r.id)
+        .every((e) => e.text === raw),
+    );
+  } finally {
+    db.db.exec("ROLLBACK; DELETE FROM owner");
+    db.db.close();
+  }
+});
+
 test("legacy child provenance requires the linked subject, role and recorded payload", () => {
   const db = new Store();
   try {

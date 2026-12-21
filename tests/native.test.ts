@@ -877,6 +877,33 @@ test("the optional architect summary never replaces or executes the visible repo
   }
 });
 
+test("only a complete display report tolerates Markdown escapes outside JSON", async () => {
+  const { decode } = await import("../src/modules/architects/protocol.ts");
+  const body =
+    "## 表格\n\n| A | B |\n|---|---|\n| \`a \\| b\` | x \\* y |\n" +
+    'A "quote", \\\\server, a literal \\n and {"question":"example"}';
+  const encoded = JSON.stringify({ summary: "  总结  ", report: body });
+  const broken = encoded.replaceAll("\\\\|", "\\|").replaceAll("\\\\*", "\\*");
+  assert.notEqual(broken, encoded);
+  for (const text of [encoded, broken, "  " + broken + " \n"])
+    assert.deepEqual(decode(text), { result: body, summary: "总结" });
+  assert.deepEqual(decode(broken.replace("总结", "🦀".repeat(321))), {
+    result: body,
+  });
+  for (const text of [
+    '{"question":"read \\| write"}',
+    '{"delegate":{"task":"read \\| write"}}',
+    '{"report":"a \\| b","summary":"ok","question":"more"}',
+    '{"report":"a \\| b","summary":"ok","summary":"again"}',
+    '{"report":"a \\q b","summary":"ok"}',
+    '{"report":"a \\| b","summary":"ok"',
+    "example " + broken,
+    "~~~json\n" + broken + "\n~~~",
+    broken.replace("总结", "\\u12Q5"),
+  ])
+    assert.deepEqual(decode(text), { result: text });
+});
+
 function claudeControl(t: TestContext) {
   const s = spec();
   const cli = architect(s);

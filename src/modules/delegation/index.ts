@@ -4,13 +4,15 @@ import { repeated } from "./progress.ts";
 import { executors } from "../executors/index.ts";
 import type { Run, Store } from "../../core/db.ts";
 import { home, id, type Config } from "../../core/config.ts";
-import { loadPolicy, preparePolicy } from "./policy.ts";
+import { answered, loadPolicy, preparePolicy } from "./policy.ts";
+import { taskTier } from "../executor-routing/selection.ts";
 import type { Outcome } from "../../contracts/architect.ts";
 import { validateDelegation } from "./bridge.ts";
 import { record } from "../sessions/work.ts";
 import { finish } from "../sessions/index.ts";
 
 import { continuable } from "../recovery/index.ts";
+import { recoverySource } from "../recovery/strategy.ts";
 import { fingerprint } from "../recovery/workspace.ts";
 
 // Advertise only the latest compatible session. This is a snapshot, so
@@ -37,7 +39,9 @@ function matchingCategory(db: Store, parent: Run, child: Run, cfg: Config) {
     if (target !== executor || child.executorRoute) return null;
   } else if (
     !child.executorTarget ||
-    child.executorRoute?.revision !== target.revision
+    !child.executorRoute ||
+    child.executorRoute.revision !== target.revision ||
+    child.executorRoute.maxComplexity !== target.maxComplexity
   )
     return null;
 
@@ -140,6 +144,7 @@ function refreshUnstarted(
 }
 
 export const collaboration = {
+  answered,
   resumeCategory(db: Store, parent: Run, cfg: Config) {
     if (parent.group || !parent.child || parent.reviewPlan === "take_over") return null;
     try {
@@ -193,8 +198,9 @@ export const collaboration = {
       targets && Object.hasOwn(targets, task.category)
         ? targets[task.category]
         : undefined;
-    const previous =
-      task.resume && parent.child ? db.run(parent.child) : undefined;
+    const last = parent.child ? db.run(parent.child) : undefined;
+    const previous = task.resume ? last : undefined;
+    const prior = recoverySource(parent, last, task.category);
     const route = typeof target === "object" ? target : undefined;
     const executor = typeof target === "string" ? target : previous?.executor;
     const key = JSON.stringify([
@@ -319,6 +325,14 @@ export const collaboration = {
       serialReason: task.serialReason,
       executor,
       executorRoute: route,
+      recoveryOf: prior?.id,
+      complexity: previous
+        ? previous.complexity
+        : taskTier(
+            route,
+            task.complexity,
+            prior?.interruption?.cause === "output_limit",
+          ),
       executorTarget: route && previous?.executorTarget,
       executorBinding: binding && executors.queuedBinding(binding, resumeFrom),
       executorSession: adapter?.resumable

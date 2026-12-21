@@ -44,7 +44,9 @@ function restart() {
   db.db.close();
   db = new Store();
 }
-function setup() {
+function setup(
+  target: NonNullable<Run["policy"]>["targets"][string] = "builder",
+) {
   const id = uuid(),
     cwd = root + "/" + id;
   mkdirSync(cwd);
@@ -70,7 +72,7 @@ function setup() {
     p.policy = {
       required: true,
       instructions: "policy",
-      targets: { code: "builder" },
+      targets: { code: target },
     };
     db.put("runs", p);
     return p;
@@ -697,4 +699,87 @@ test("seed 7439: capacity, named resources, account pressure and matching review
     }
     assert(!f.parent().group);
   }
+});
+
+test("only the job's own tier and local ceiling survive batch admission and restart", () => {
+  const f = setup({
+    route: "pool",
+    model: "small",
+    fallbackModels: [],
+    revision: "test",
+    maxComplexity: "standard",
+  });
+  const jobs = f.issue([
+    { ...task("verify"), verificationOnly: true, complexity: "complex" },
+    { ...task("change"), complexity: "complex" },
+    { ...task("simple"), complexity: "routine" },
+    task("omitted"),
+  ]);
+  assert.deepEqual(
+    jobs.map((r) => r.complexity),
+    ["routine", "standard", "routine", "standard"],
+  );
+  restart();
+  assert.deepEqual(
+    jobs.map((r) => db.run(r.id).complexity),
+    ["routine", "standard", "routine", "standard"],
+  );
+  f.settle(jobs[0]);
+  const revised = f.decide(jobs[0], "revise", [
+    { ...task("focused"), complexity: "complex" },
+  ]);
+  const next = revised.find((j) => j.member?.replaces === jobs[0].id)!;
+  assert.equal(next.member?.verificationOnly, true);
+  assert.equal(next.complexity, "routine");
+});
+
+test("a failed batch replacement narrows independently and returns a decision-only review after restart", () => {
+  const f = setup({
+    route: "pool",
+    model: "m",
+    fallbackModels: [],
+    revision: "v",
+    maxComplexity: "complex",
+  });
+  const [left, right] = f.issue([
+    { ...task("a"), complexity: "complex" },
+    task("b"),
+  ]);
+  const fail = (r: Run) => {
+    db.put("runs", {
+      ...r,
+      interruption: {
+        cause: "output_limit",
+        established: "receipt",
+        error: "stopped",
+        workspace: "w",
+        eligible: false,
+        unknownEffects: false,
+      },
+    });
+    f.settle(r, "failed");
+  };
+  fail(left);
+  f.settle(right);
+  const jobs = f.decide(left, "revise", [
+    { ...task("smaller"), complexity: "complex" },
+  ]);
+  const revised = jobs.find((j) => j.member?.replaces === left.id)!;
+  assert.equal(revised.complexity, "routine");
+  assert.equal(revised.recoveryOf, left.id);
+  assert.equal(f.parent().group?.reviewing, right.id);
+  fail(revised);
+  assert(!f.parent().reviewPlan);
+  restart();
+  f.decide(right);
+  assert.equal(f.parent().group?.reviewing, revised.id);
+  assert.equal(f.parent().reviewPlan, "take_over");
+  assert.equal(
+    JSON.parse(f.parent().review!).interruption.recovery.action,
+    "take_over",
+  );
+  assert.equal(db.run(right.id).member?.review, "accepted");
+  f.decide(revised, "reject");
+  assert(!f.parent().group);
+  assert(!f.parent().question);
 });

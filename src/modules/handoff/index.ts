@@ -1,5 +1,6 @@
 import { architectModel, type Config } from "../../core/config.ts";
 import { pause, verify } from "./wait.ts";
+import { Scans } from "./scans.ts";
 import { Architects } from "../architects/index.ts";
 import type { Store, Subject, Run } from "../../core/db.ts";
 import { targetModel } from "../sessions/bindings.ts";
@@ -22,12 +23,18 @@ export function order(cfg: Config, enabled: string[], incumbent: string) {
 // A probe only updates quota evidence. All decisions are repeated on the
 // dispatcher tick that acquires the workspace and commits the next attempt.
 export class Handoffs {
+  readonly scans = new Scans();
   private catalog: Architects;
   constructor(catalog = new Architects()) {
     this.catalog = catalog;
   }
   private checks = new Map<string, Set<string>>();
+  private failures = new Map<string, { complete: boolean }>();
   prune(active: Run[]) {
+    this.scans.prune(active);
+    for (const attempt of this.failures.keys())
+      if (!active.some((r) => r.attempt === attempt && r.status === "running"))
+        this.failures.delete(attempt);
     for (const key of this.checks.keys())
       if (
         !active.some(
@@ -72,7 +79,35 @@ export class Handoffs {
       targetModel(db, cfg, s, name),
     );
   }
+  // Keep the writer until the independent check settles. The callback
+  // cannot change a run. The next tick rechecks ownership and cancellation.
+  confirmExhaustion(
+    db: Store,
+    cfg: Config,
+    quotas: Quotas,
+    s: Subject,
+    attempt: string,
+    at: number,
+  ): Quota | "checking" | undefined {
+    if (!this.catalog.get(s.adapter).concurrentQuota) return;
+    const check = this.failures.get(attempt);
+    if (!check) {
+      const pending = { complete: false };
+      this.failures.set(attempt, pending);
+      void quotas
+        .afterFailure(cfg, s.adapter, at)
+        .catch(() => {})
+        .finally(() => {
+          pending.complete = true;
+        });
+      return "checking";
+    }
+    if (!check.complete) return "checking";
+    const sample = quotas.current(s.adapter, this.group(db, cfg, s, s.adapter));
+    if (sample.checkedAt >= at && sample.state === "exhausted") return sample;
+  }
   ready(db: Store, cfg: Config, quotas: Quotas, enabled: string[], r: Run) {
+    if (this.scans.has(r)) return true;
     if ((r.quotaWait?.workspaceRetryAt ?? 0) > Date.now()) return false;
     const s = db.subject(r.subject);
     return (
@@ -98,24 +133,38 @@ export class Handoffs {
     const from = s.adapter;
     if (r.handoffPending) {
       const evidence = read<Quota>(base(r) + ".quota");
-      if (
-        !r.exhaustedAt &&
-        (!evidence ||
-          evidence.state !== "exhausted" ||
-          Date.now() - evidence.checkedAt > 60000)
-      )
-        throw Error("Quota evidence expired. Inspect the failed attempt.");
+      if (!r.exhaustedAt) {
+        // Older attempts recorded only a worker receipt. Validate it once
+        // before an asynchronous lookup or durable wait can outlive it.
+        const now = Date.now();
+        if (
+          evidence?.state !== "exhausted" ||
+          !Number.isSafeInteger(evidence.checkedAt) ||
+          evidence.checkedAt > now ||
+          now - evidence.checkedAt > 60000
+        )
+          throw Error("Quota evidence expired. Inspect the failed attempt.");
+        r.exhaustedAt = evidence.checkedAt;
+        r.exhaustedCredit = evidence.creditLimit;
+        db.put("runs", r);
+      }
       if (evidence?.state === "exhausted") quotas.record(from, evidence);
-      else
+      // The independent query already persisted each model family's gate.
+      // Replaying its timestamp as an account-wide denial would lose scope.
+      else if (!this.catalog.get(from).quotaGroup)
         quotas.record(from, {
           state: "exhausted",
-          checkedAt: r.exhaustedAt!,
+          checkedAt: r.exhaustedAt,
           creditLimit: r.exhaustedCredit,
           windows: [],
         });
     }
     const enabled = this.catalog.enabled(cfg).map((a) => a.id);
     const group = (name: string) => this.group(db, cfg, s, name);
+    if (!r.quotaWait && this.scans.has(r)) {
+      pause(db, s, r, quotas, enabled, group, this.scans);
+      return false;
+    }
     const credit = quotas.credit(from, group(from));
     const blocked = quotas.blocked(from, group(from));
     const candidates = order(cfg, enabled, from);
@@ -145,7 +194,7 @@ export class Handoffs {
       const state = quotas.current(to, family).state;
       if (to === from && !blocked && (direct || state === "available")) {
         this.checks.delete(r.id);
-        if (!verify(db, s, r)) return false;
+        if (!verify(db, s, r, this.scans)) return false;
         r.handoffPending = undefined;
         return true;
       }
@@ -159,7 +208,7 @@ export class Handoffs {
         continue;
       }
       this.checks.delete(r.id);
-      if (!verify(db, s, r)) return false;
+      if (!verify(db, s, r, this.scans)) return false;
       db.tx(() => {
         const session = s.session;
         adopt(db, s);
@@ -207,12 +256,13 @@ export class Handoffs {
     }
     this.checks.delete(r.id);
     if (
-      (!r.attempt && !r.handoffPending) ||
+      !r.attempt ||
+      r.handoffPending ||
       r.quotaWait ||
       credit ||
       enabled.every((name) => quotas.blocked(name, group(name)))
     ) {
-      pause(db, s, r, quotas, enabled, group);
+      pause(db, s, r, quotas, enabled, group, this.scans);
       return false;
     }
     throw Error("Architect availability unknown. No handoff.");

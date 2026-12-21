@@ -108,6 +108,12 @@ another continues. A serial assignment can also show **Waiting for
 worker slot** or **Waiting for account slot**. A project waiting only
 for admission stays out of **Running** until work starts.
 
+The executor card shows the selected model and effort when available.
+Interrupted jobs show the cause and recovery action. A follow-up links
+back by short job ID. Tap the header to compare observed output and
+reasoning counts for the attempt and its last response. Counts can
+overlap. A gap hides the latest response counters.
+
 **Workers** shows the running count against the lower global or project
 ceiling. **Peak** shows the highest observed worker count for that turn.
 Tap the architect header to check the global, project and account limits.

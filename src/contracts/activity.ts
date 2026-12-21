@@ -14,6 +14,8 @@ export type TokenSample = {
   context: number;
   cacheRead?: number;
   output?: number;
+  // May already be included in output. Never sum the two.
+  reasoning?: number;
 };
 
 export function validSample(value: unknown): value is TokenSample {
@@ -26,7 +28,7 @@ export function validSample(value: unknown): value is TokenSample {
     value.context > 0 &&
     Object.entries(value).every(
       ([key, n]) =>
-        ["context", "cacheRead", "output"].includes(key) &&
+        ["context", "cacheRead", "output", "reasoning"].includes(key) &&
         typeof n === "number" &&
         Number.isSafeInteger(n) &&
         n >= 0 &&
@@ -83,6 +85,7 @@ export type ActivityTail = {
 // Elapsed intervals between observed events, never a billing measure.
 type Timing = {
   tokens?: TokenSample & { peak: number; samples: number };
+  lastUsage?: Pick<TokenSample, "output" | "reasoning">;
   requests: number;
   modelMs: number;
   toolMs: number;

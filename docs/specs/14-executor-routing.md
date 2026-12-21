@@ -44,6 +44,25 @@ revision and executor binding. Preserve the previous identities for
 string IDs and entries with no effort. Health and recovery probes stay
 scoped to the platform and native model, independent of task effort.
 
+An adaptive assignment has a local `maxComplexity`. Validate the ordered
+effort range against the adapter on every reachable platform and model.
+Include ranges in the route digest. Bound a proposed complexity to the
+assignment ceiling at collection and again at admission. Use the standard
+tier when omitted. Verification-only batch jobs take the minimum.
+Persist the effective tier on the job and the concrete effort on the
+selected target. Keep both on native revision. Legacy assignments without
+a ceiling retain their fixed setting. See [task tiers](../guide/executor-routing.md#bound-effort-by-task).
+
+For an existing waiting parent, accept an effort-only upgrade on a
+confirmed user answer before its first delegation or after a settled
+serial interruption. For a first delegation, verify the finished
+architect attempt, session, generation and absence of prior jobs. Compare the
+loaded daemon revision with disk. Removing only ranges and category
+ceilings must reproduce the captured policy and previous route digest.
+Never rebind a child, adopt an executor session from another revision
+or change a pending group. An invalid configuration leaves the snapshot
+intact and the answer deliverable.
+
 ## Observations and accounting
 
 Account readers validate observations before they enter the routing cache.

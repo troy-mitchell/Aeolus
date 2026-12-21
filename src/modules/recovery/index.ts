@@ -1,5 +1,6 @@
 import { receive } from "./group.ts";
-import { identity, id } from "../../core/config.ts";
+import { identity } from "../../core/config.ts";
+import { reviewInterruption } from "./strategy.ts";
 import type { Run, Store } from "../../core/db.ts";
 import { finish } from "../sessions/index.ts";
 import { excerpt } from "../../contracts/work.ts";
@@ -82,10 +83,6 @@ export function continuable(db: Store, previous: Run, native?: string) {
   );
 }
 
-// Unsuccessful children in a row before Aeolus asks the user instead of
-// returning the evidence to the architect again.
-const recoveryLimit = 3;
-
 // Build the evidence for a child that failed after its worker settled.
 // `alive` means a child process group outlived the worker.
 export function interruption(
@@ -93,6 +90,7 @@ export function interruption(
   evidence: {
     error: string;
     report?: string;
+    workspaceChanged?: boolean;
     unconfirmed?: boolean;
     activity?: AttemptActivity;
     workspace: string;
@@ -125,6 +123,16 @@ export function interruption(
       (!!a?.session && !session));
   return {
     cause,
+    recovery: {
+      action: cause === "output_limit" ? "narrow" : "review",
+      change: child.recoveryOf
+        ? evidence.workspaceChanged === true
+          ? "changed"
+          : evidence.workspaceChanged === false
+            ? "unchanged"
+            : "unknown"
+        : undefined,
+    },
     established: evidence.established ?? "receipt",
     error: excerpt(evidence.error, 300),
     operations: a && {
@@ -160,9 +168,13 @@ export function interruption(
 
 export function collect(db: Store, child: Run) {
   const parent = db.run(child.parent!);
-  if (parent.group) return receive(db,parent,child);
+  if (parent.group) return receive(db, parent, child);
   if (parent.status !== "delegated" || parent.child !== child.id) return;
-  if (child.status === "uncertain") return;
+  if (
+    parent.subject !== child.subject ||
+    !["completed", "failed", "cancelled"].includes(child.status)
+  )
+    return;
   if (parent.cancel || child.cancel || child.status === "cancelled")
     return finish(db, parent, "cancelled", "Delegation cancelled");
   parent.reviewPlan = child.interrupt?.plan;
@@ -189,57 +201,10 @@ export function collect(db: Store, child: Run) {
     return;
   }
   parent.recoveries = (parent.recoveries ?? 0) + 1;
-  // The dispatcher holds uncertain work until the stop is confirmed.
-  if (parent.recoveries >= recoveryLimit) {
-    parent.questionId = id();
-    parent.question =
-      "The delegated " +
-      (child.category ?? "") +
-      " job stopped without a report " +
-      parent.recoveries +
-      " times in a row. Last cause: " +
-      excerpt(child.result ?? "unknown", 300) +
-      "\nGive guidance for the remaining work or cancel.";
-    finish(
-      db,
-      parent,
-      "waiting",
-      parent.question,
-      undefined,
-      undefined,
-      "daemon",
-    );
-    return;
-  }
-  const stop =
-    child.interruption ??
-    interruption(child, {
-      error: child.result ?? "Executor stopped",
-      workspace: db.subject(child.subject).key,
-      resumable: false,
-    });
-  if (!child.interruption) {
-    child.interruption = stop;
-    db.put("runs", child);
-  }
-  parent.review = JSON.stringify({
-    category: child.category,
-    resumable: stop.eligible,
-    toolReview:
-      child.activity?.repeatedFailures || child.activity?.repeatedWrites
-        ? true
-        : undefined,
-    task: excerpt(child.text, 32000),
-    interruption: {
-      cause: stop.cause,
-      established: stop.established,
-      error: stop.error,
-      operations: stop.operations,
-      unknownEffects: stop.unknownEffects,
-    },
-    report: stop.report,
+  child.interruption ??= interruption(child, {
+    error: child.result ?? "Executor stopped",
+    workspace: db.subject(child.subject).key,
+    resumable: false,
   });
-  parent.status = "queued";
-  db.put("runs", parent);
-  db.event("delegation.interruption_queued", parent.id);
+  reviewInterruption(db, parent, child);
 }

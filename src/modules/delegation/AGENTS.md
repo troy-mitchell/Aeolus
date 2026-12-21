@@ -6,6 +6,7 @@ serial assignment or a validated dependency graph for the worker. The parent arc
 - Combine fixed guidance with validated categories and configured aliases. Capture routed models and route revision without exposing the platform policy. Preserve the explicit required-delegation override for minor work.
 - The architect must read the design and applicable project instructions and locate the owning subsystem before delegating. Keep optional verification guidance outside the native binding fingerprint. Check both native prompts and the MCP task description when changing these duties.
 - Keep complexity decisions in the architect's interpretation of configured scopes. Do not hardcode category names, provider preferences or keyword routing.
+- Accept only a task complexity proposal. Apply the local ceiling for serial and batch jobs. Keep native effort out of tool arguments.
 - The architect specifies observable acceptance criteria and reviews whether tests catch faults. The executor implements and runs the checks. Verify the assignment, executor input and review packet separately.
 - Keep prompt policy distinct from native tool permissions. Do not edit global client files.
 - Offer only assigned categories. Reject client overrides of executor, directory or identity.

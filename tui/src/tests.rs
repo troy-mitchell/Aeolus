@@ -811,7 +811,7 @@ fn draft_shows_the_latest_reply_before_reader_focus() {
 }
 
 #[test]
-fn a_single_visible_row_follows_the_tail_without_moving_the_reader() {
+fn a_single_visible_row_stays_on_the_scrolled_line_in_the_draft() {
     let mut a = app(json!({"entries":[{"subject":"main","role":"You","text":"first\nlast"}]}));
     let mut t = Terminal::new(TestBackend::new(32, 8)).unwrap();
     ctrl(&mut a, 'k');
@@ -821,7 +821,8 @@ fn a_single_visible_row_follows_the_tail_without_moving_the_reader() {
     assert_eq!(t.backend().buffer()[(2, 2)].symbol(), "f");
     ctrl(&mut a, 'j');
     t.draw(|f| view::render(f, &a)).unwrap();
-    assert_eq!(t.backend().buffer()[(2, 2)].symbol(), "l");
+    assert_eq!(t.backend().buffer()[(2, 2)].symbol(), "f");
+    assert_ne!(t.backend().buffer()[(2, 2)].bg, crate::theme::CURSOR);
     ctrl(&mut a, 'k');
     t.draw(|f| view::render(f, &a)).unwrap();
     assert_eq!(t.backend().buffer()[(2, 2)].bg, crate::theme::CURSOR);
@@ -868,6 +869,85 @@ fn transcript_wraps_stay_put_across_focus_changes_and_resize() {
             ctrl(&mut a, 'k');
             assert_eq!(draft, rows(&a), "{mode} at width {width}");
         }
+    }
+}
+
+#[test]
+fn scrolled_text_stays_in_place_while_typing_and_receiving_new_replies() {
+    for mode in ["console", "preview", "pinned"] {
+        let subject = if mode == "console" { "main" } else { "s" };
+        let history = (0..85)
+            .map(|i| format!("row{i:02} wrapped 界面 🦀 {}", "x".repeat(44)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut a = app(json!({"subjects":[{"id":"s","title":"Project"}],
+            "entries":[{"id":"old","subject":subject,"role":"You","text":history}]}));
+        if mode == "console" {
+            ctrl(&mut a, 'k');
+        } else {
+            a.open("s".into());
+            if mode == "pinned" {
+                press(&mut a, Char('p'));
+            }
+        }
+        let lines = |a: &App, width: u16| {
+            let mut t = Terminal::new(TestBackend::new(width, 22)).unwrap();
+            t.draw(|f| view::render(f, a)).unwrap();
+            t.backend()
+                .buffer()
+                .content
+                .chunks_exact(width as usize)
+                .map(|row| {
+                    row.iter()
+                        .map(|cell| cell.symbol())
+                        .collect::<String>()
+                        .replace('▎', " ")
+                })
+                .filter(|s| s.contains("row"))
+                .collect::<Vec<_>>()
+        };
+        lines(&a, 59);
+        keys(&mut a, "gg");
+        for _ in 0..30 {
+            press(&mut a, Char('j'));
+        }
+        let before = lines(&a, 59);
+        assert!(
+            !before.is_empty()
+                && !before
+                    .iter()
+                    .any(|s| s.contains("row84") || s.contains("row00")),
+            "{mode}: {before:?}"
+        );
+        ctrl(&mut a, 'j');
+        assert_eq!(a.focus, Focus::Input);
+        assert_eq!(before, lines(&a, 59), "{mode}");
+        press(&mut a, Char('i'));
+        a.paste("draft");
+        a.data["entries"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"new","subject":subject,"role":"Architect","text":"NEW_REPLY"}));
+        a.revision += 1;
+        assert_eq!(before, lines(&a, 59), "{mode}");
+        ctrl(&mut a, 'k');
+        assert_eq!(before, lines(&a, 59), "{mode}");
+        for w in [95, 43, 70] {
+            let next = lines(&a, w);
+            ctrl(&mut a, 'j');
+            assert_eq!(next, lines(&a, w));
+            ctrl(&mut a, 'k');
+            assert_eq!(next, lines(&a, w));
+        }
+        keys(&mut a, "G");
+        assert!(screen(&a, 100).contains("NEW_REPLY"));
+        ctrl(&mut a, 'j');
+        assert_eq!(a.editor().lines(), ["draft"]);
+        a.data["entries"].as_array_mut().unwrap().push(json!({"id":"fresh","subject":subject,"role":"Architect","text":"next  \n".repeat(70)+"FOLLOW_TAIL"}));
+        a.revision += 1;
+        assert!(screen(&a, 100).contains("FOLLOW_TAIL"));
+        ctrl(&mut a, 'k');
+        assert!(screen(&a, 100).contains("FOLLOW_TAIL"));
     }
 }
 
@@ -3142,6 +3222,31 @@ fn project_reads_require_the_foreground_and_the_original_mirror_identity() {
 }
 
 #[test]
+fn focusing_a_scrolled_draft_never_reads_the_hidden_tail() {
+    let mut a = console_receipts();
+    let long = json!("visible row  \n".repeat(90));
+    a.data["entries"][0]["text"] = long.clone();
+    a.data["exchanges"][0]["answer"] = long;
+    ctrl(&mut a, 'k');
+    screen(&a, 80);
+    keys(&mut a, "gg");
+    screen(&a, 80);
+    ctrl(&mut a, 'j');
+    let text = screen(&a, 80);
+    assert!(text.contains("Report") && !text.contains("Secondanswer"));
+    dwell(&mut a);
+    // The project mirror at the top remains readable while typing.
+    assert_eq!(a.take_read().unwrap().0, "inbox/mirror/read");
+    assert!(a.take_read().is_none());
+    ctrl(&mut a, 'k');
+    keys(&mut a, "G");
+    assert!(screen(&a, 80).contains("Secondanswer"));
+    dwell(&mut a);
+    assert_eq!(a.take_read().unwrap().0, "inbox/v/read");
+    assert!(a.take_read().is_none());
+}
+
+#[test]
 fn read_a_long_reply_across_overlapping_viewports_but_never_by_jumping_to_the_end() {
     let mut a = console_receipts();
     a.data["inbox"].as_array_mut().unwrap().truncate(1);
@@ -4415,6 +4520,52 @@ fn activity_times_distinguish_requests_tools_and_waits() {
     assert_eq!(lines[0].to_string(), "Context 120 · peak 450");
     assert_eq!(lines[1].to_string(), "Cache read 1400 tokens");
     assert_eq!(lines[2].to_string(), "Tool calls 7 · failed 2");
+}
+
+#[test]
+fn interrupted_cards_show_the_selected_effort_and_observed_recovery_evidence() {
+    let a = App::default();
+    let mut r = json!({
+        "executor":"worker","category":"checks","complexity":"routine","recoveryOf":"12345678-rest",
+        "executorTarget":{"platform":"pool","model":"fallback","effort":"high"},
+        "status":"failed","interruption":{"cause":"output_limit","established":"receipt","recovery":{"action":"take_over","change":"unchanged"}},
+        "activity":{"timing":{"tokens":{"context":55,"peak":80,"output":30,"reasoning":21},"lastUsage":{"output":20,"reasoning":20}}}
+    });
+    let details = |r: &Value| {
+        let mut lines = Vec::new();
+        crate::transcript::activity_detail_lines(&mut lines, &a, r, 6, "");
+        lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(crate::transcript::executor_label(&r).ends_with("checks · high"));
+    let log = details(&r);
+    for label in [
+        "Effort high · Routine",
+        "Follows job 12345678",
+        "Architect takeover · No workspace change",
+        "Reasoning used 21 tokens",
+        "Last response output 20 tokens",
+        "Last response reasoning 20 tokens",
+    ] {
+        assert!(log.contains(label), "{log}");
+    }
+    assert!(!log.contains("rest"));
+    r["interruption"]["recovery"]["action"] = json!("narrow");
+    r["activity"]["gap"] = json!(true);
+    assert!(!details(&r).contains("Last response"));
+    crate::i18n::select(Some("zh-CN"));
+    let log = details(&r);
+    crate::i18n::select(None);
+    assert!(
+        log.contains("思考强度 high · 常规") && log.contains("缩小任务范围"),
+        "{log}"
+    );
+    let old = details(&json!({"interruption":{"cause":"output_limit"}}));
+    assert!(old.contains("Output limit"));
+    assert!(!old.contains("Effort") && !old.contains("takeover") && !old.contains("tokens"));
 }
 
 #[test]

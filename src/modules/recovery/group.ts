@@ -3,6 +3,7 @@ import { excerpt } from "../../contracts/work.ts";
 import { reviewContext } from "../../contracts/activity.ts";
 import { finish } from "../sessions/index.ts";
 import { record } from "../sessions/work.ts";
+import { recoveryPlan } from "./strategy.ts";
 
 export const settled = (r: Run) =>
   r.status === "completed" || r.status === "failed" || r.status === "cancelled";
@@ -27,6 +28,7 @@ export function groupReport(child: Run) {
     task: excerpt(child.text, 32000),
     interruption: stop && {
       cause: stop.cause,
+      recovery: stop.recovery,
       established: stop.established,
       error: stop.error,
       operations: stop.operations,
@@ -91,8 +93,8 @@ export function advanceGroup(db: Store, parent: Run) {
     parent.child = child.id;
     child.member!.review = "reviewing";
     parent.status = "queued";
+    parent.reviewPlan = recoveryPlan(db, child);
     parent.review = groupReport(child);
-    parent.reviewPlan = child.interrupt?.plan;
     db.put("runs", child);
     db.event("delegation.review_queued", parent.id);
   } else if (!group.reviewing) {

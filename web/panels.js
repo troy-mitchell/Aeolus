@@ -470,6 +470,7 @@ function jobInfo(section, run, ctx) {
   if (actions.childElementCount) section.append(actions);
 }
 export function status(run) {
+  if (run.status === "failed" && run.interruption) return tr("Interrupted");
   if (run.cancel && ["running", "delegated"].includes(run.status))
     return tr("Cancelling");
   if (run.directing) return tr("Architect deciding");
@@ -498,6 +499,69 @@ export function status(run) {
     }[run.status] || run.status
   );
 }
+function executionInfo(node, run, details = false) {
+  const target = run.executorTarget;
+  if (target?.modelId) node.append(row(tr("Model"), small(target.modelId)));
+  const tier = new Map([
+    ["routine", tr("Routine")],
+    ["standard", tr("Standard")],
+    ["complex", tr("Complex")],
+  ]).get(run.complexity);
+  if (target?.effort || tier)
+    node.append(
+      row(
+        target?.effort ? tr("Effort") : tr("Task complexity"),
+        small([target?.effort, tier].filter(Boolean).join(" · ")),
+      ),
+    );
+  if (run.recoveryOf)
+    node.append(row(tr("Follows job"), small(run.recoveryOf.slice(0, 8))));
+  const stop = run.interruption;
+  if (stop) {
+    const reason =
+      stop.cause === "output_limit" ? tr("Output limit") : stop.cause;
+    node.append(
+      row(
+        tr("Interrupted"),
+        small(
+          [reason, stop.unknownEffects && tr("unknown effects")]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      ),
+    );
+    const action = new Map([
+      ["review", tr("Architect review")],
+      ["narrow", tr("Smaller checkpoint")],
+      ["take_over", tr("Architect takeover")],
+    ]).get(stop.recovery?.action);
+    const change = new Map([
+      ["changed", tr("Workspace changed")],
+      ["unchanged", tr("No workspace change")],
+      ["unknown", tr("Workspace comparison unavailable")],
+    ]).get(stop.recovery?.change);
+    if (action)
+      node.append(small([action, change].filter(Boolean).join(" · ")));
+  }
+  if (!details) return;
+  const a = run.activity,
+    t = a?.timing;
+  if (!t) return;
+  const count = (label, value) => {
+    if (Number.isSafeInteger(value) && value >= 0)
+      node.append(row(label, small(number(value) + " " + tr("tokens"))));
+  };
+  if (a.gap) node.append(small(tr("Activity incomplete · gap recorded")));
+  count(tr("Context"), t.tokens?.context);
+  count(tr("Cache read"), t.tokens?.cacheRead);
+  count(tr("Output"), t.tokens?.output);
+  count(tr("Reasoning used"), t.tokens?.reasoning);
+  if (!a.gap) {
+    count(tr("Last response output"), t.lastUsage?.output);
+    count(tr("Last response reasoning"), t.lastUsage?.reasoning);
+  }
+}
+
 export function activity(run, ctx) {
   const { state, api, current, title, submit } = ctx;
   const p = state.subjects.find((s) => s.id === run.subject);
@@ -512,6 +576,7 @@ export function activity(run, ctx) {
     head.append(clock);
   }
   const section = el("article", "job", head, workerSummary(run));
+  if (run.parent) executionInfo(section, run);
   if (run.group)
     section.append(row(tr("Open jobs"), small(number(run.group.jobs.length))));
   if (run.member) jobInfo(section, run, ctx);
@@ -590,6 +655,7 @@ export function activity(run, ctx) {
       small(run.category),
       small(run.id),
     );
+    if (run.parent) executionInfo(d, run, true);
     const limits = run.parallel?.limits;
     if (limits) {
       d.append(

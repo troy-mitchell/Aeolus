@@ -326,7 +326,11 @@ share a screen update. Moving past the last line keeps focus in the reader. Pres
 end of the selection, and press `y` to copy. Use `yy` to copy a line or
 `yi(` to copy the contents of a pair of parentheses.
 
-Press Ctrl+J to focus the draft in NORMAL mode. Press `i`, `a`, or Ctrl+J
+Press Ctrl+J to focus the draft in NORMAL mode. A scrolled conversation
+stays in place while you type, even when a new reply arrives. Ctrl+K
+returns to the same lines. Use `G` in the reader to follow the latest
+replies again. This works in the console, previews and pinned tabs.
+Press `i`, `a`, or Ctrl+J
 again to start typing. Alt+Enter inserts a newline. Enter submits the
 message. Esc leaves INSERT mode. If Ctrl+J sends the message unexpectedly,
 check that the terminal sends line feed for Ctrl+J and carriage return
@@ -456,6 +460,13 @@ calls once, including waits inside commands. `between` measures intervals
 outside both, such as retry delays. Totals run from the first observed
 request through the latest event. A live step has its own clock.
 A gap freezes the totals and marks them partial.
+
+The executor card shows the selected effort when the route specifies it.
+Expand the card or open `Space f` to see the bounded complexity, previous
+job reference and recovery action. A response limit can interrupt work
+even when the worker exits successfully. Compare the latest response's
+output and reasoning counts with the attempt totals. These counters can
+overlap. Missing observations stay blank.
 
 Pi also reports two counts in job details. **Repeated failures** counts
 another failure with identical tool inputs, even after an intervening read.

@@ -80,6 +80,12 @@ report, absolute UTC check times, diagnostic decisions and bounded tool
 history. `Space f` shows the same bounded activity details on demand and
 marks cached state as stale while offline.
 
+Show the admitted effort on the card and its effective task tier in
+details. A recovery can name the preceding job, planned action and
+workspace comparison. Display only reported usage, with last-response
+counts separate from totals. Suppress last-response counts on a gap.
+Omit absent fields for older workers.
+
 Keep executor waits distinct from architect quota waits. Show the pending
 route, model and retry time in run details. Once admitted, show the native
 target, emergency use and recovery trials even when a local selector
@@ -166,8 +172,10 @@ the reader locates it. A mirrored result retains its original address.
 Ctrl+K focuses the transcript. The highlighted line and cursor mark the
 current position. Moving down at the last line keeps focus in the reader.
 The reader operates on rendered text, including wrapped Markdown lines.
-The transcript follows the latest reply while the draft has focus.
-Returning to the reader restores the reading position. Both views use
+Keep a scrolled viewport anchored when the draft gains focus, while
+typing and on incoming replies. An unseen transcript or one already at
+the tail follows the latest reply. Returning to the reader preserves
+the visible text and keeps the cursor on screen. Both views use
 the same line breaks, and copying a line omits soft wraps.
 
 | Keys | Action |

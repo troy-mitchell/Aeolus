@@ -1,6 +1,16 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  readdirSync,
+  realpathSync,
+} from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import type { Subject } from "../../core/db.ts";
 
@@ -22,13 +32,43 @@ export function revision(s: Subject) {
   }
 }
 
-// A wait relinquishes the writer claim. Compare revision, index, dirty path
-// metadata and checkout identity before automatic recovery. Never read file
-// contents, follow project symlinks or persist filenames in the wait state.
-export function fingerprint(s: Pick<Subject, "cwd" | "key">) {
+// A copied linked worktree may have no repository. Only a regular, bounded
+// Git administrative pointer with a missing target proves this. Never fall
+// back on a Git error, a permission failure or an unsupported marker.
+function orphaned(path: string) {
+  const fd = openSync(
+    join(path, ".git"),
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1 || st.size > 4096) return false;
+    const data = Buffer.alloc(st.size + 1);
+    if (readSync(fd, data, 0, data.length, 0) !== st.size) return false;
+    const target = /^gitdir: ([^\0\r\n\ufffd]+)\r?\n?$/u.exec(
+      data.toString("utf8", 0, st.size),
+    )?.[1];
+    if (!target) return false;
+    // Let the OS resolve parent components just as it would for the gitfile.
+    const gitDir = isAbsolute(target) ? target : path + "/" + target;
+    return !lstatSync(gitDir, { throwIfNoEntry: false });
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// Compare revision, index, dirty path metadata and checkout identity.
+// Never read project file contents, follow directory symlinks or persist
+// filenames. The larger budget is only for an isolated quota wait worker.
+export function fingerprint(
+  s: Pick<Subject, "cwd" | "key">,
+  budget: "default" | "quick" | "extended" = "default",
+) {
   const hash = createHash("sha256");
-  const deadline = performance.now() + 1500;
-  let remaining = 12000;
+  const extended = budget === "extended";
+  const deadline =
+    performance.now() + (extended ? 30000 : budget === "quick" ? 150 : 1500);
+  let remaining = extended ? 500000 : 12000;
   const metadata = (path: string) => {
     if (--remaining < 0 || performance.now() > deadline)
       throw Error("Workspace too large");
@@ -50,11 +90,18 @@ export function fingerprint(s: Pick<Subject, "cwd" | "key">) {
     if (marker) {
       if (!marker.isDirectory() && !marker.isFile())
         throw Error("Unsafe Git marker");
-      return checkout(path, nested);
+      if (!extended || path === s.key || !marker.isFile() || !orphaned(path))
+        return checkout(path, nested);
+      // Include the marker itself and every file in the archived subtree.
+      // A restored repository will take the normal checkout path instead.
+      hash.update("orphaned gitfile");
     }
     for (const name of readdirSync(path).sort()) {
+      if (name.includes("\ufffd")) throw Error("Invalid filename");
       const file = join(path, name);
-      if (metadata(file)?.isDirectory()) directory(file);
+      const info = metadata(file);
+      if (!info) throw Error("Directory changed");
+      if (info.isDirectory()) directory(file);
     }
   }
   function checkout(rootPath: string, nested: boolean) {

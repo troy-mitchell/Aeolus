@@ -54,6 +54,8 @@ export function metrics(runs: Run[]) {
       samples: u?.samples,
       cacheRead: u?.cacheRead,
       output: u?.output,
+      reasoning: u?.reasoning,
+      reasoningSamples: u?.reasoning !== undefined ? u.samples : undefined,
     }))
       if (n !== undefined) row.totals[name] = (row.totals[name] ?? 0) + n;
   }

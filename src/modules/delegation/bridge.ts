@@ -1,4 +1,5 @@
 import { serialReasons } from "../../contracts/parallel.ts";
+import { complexities } from "../../contracts/executor.ts";
 import { proposal, taskDescription } from "./proposal.ts";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
@@ -51,6 +52,7 @@ export function staged(tool: DelegationTool): NonNullable<Outcome["delegate"]> {
     resume,
     checkAfter,
     ...(value.serialReason && { serialReason: value.serialReason }),
+    ...(value.complexity && { complexity: value.complexity }),
     jobId: tool.jobId,
   };
 }
@@ -61,6 +63,16 @@ export function validateDelegation(value: NonNullable<Outcome["delegate"]>) {
   const { category, task, resume, checkAfter, jobId, serialReason } = value;
   if (
     (serialReason !== undefined && !serialReasons.includes(serialReason)) ||
+    (value.complexity !== undefined &&
+      !complexities.includes(value.complexity)) ||
+    [
+      "effort",
+      "effortRange",
+      "maxComplexity",
+      "executor",
+      "model",
+      "executorTarget",
+    ].some((key) => Object.hasOwn(value, key)) ||
     typeof category !== "string" ||
     !category ||
     typeof task !== "string" ||

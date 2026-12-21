@@ -116,7 +116,13 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(input==="wait8h")requestTask={category:"code",task:input+" fixture",checkAfter:"8h"}
  if(input==="bad-loop"||input==="bad-resume")requestTask={category:"code",task:input}
  if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-resume"')&&input.includes('"resumable":true'))requestTask={category:"code",task:"finish the remaining work",resume:true}
- if(input.startsWith("The delegated job was interrupted")&&input.includes('"task":"bad-loop'))requestTask={category:"code",task:JSON.parse(input.slice(input.indexOf("\n")+1)).task+"+"}
+ if(input.startsWith("The delegated job was interrupted before")&&input.includes('"task":"bad-loop'))requestTask={category:"code",task:JSON.parse(input.slice(input.indexOf("\n")+1)).task+"+"}
+ if(input.includes("Take over this review yourself") && input.includes("bad-loop")){
+   const server=JSON.parse(process.argv[process.argv.indexOf("--mcp-config")+1]).mcpServers.aeolus;
+   const tool=JSON.parse(server.args.at(-1));
+   if(tool.categories.length || tool.batch || tool.resumeCategory)throw Error("Reassignment available during recovery");
+   result="Existing changes inspected under the assignment policy.";
+ }
  if(input.includes("A repeated assignment was withheld") || (input.startsWith("Review ") && input.includes("repeat")))requestTask={category:"code",task:"repeat fixture"}
  if(!requestTask && input.startsWith("Review ") && input.includes("develop fixture"))requestTask={category:"tests",task:"verify fixture"}
  if(requestTask){

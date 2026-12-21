@@ -30,6 +30,12 @@ availability flag. The `architects` array lists enabled adapter IDs. Snapshot
 runs omit the assignment policy. Treat all responses as private because
 they can include project text.
 
+Browser snapshots and cursor updates expose the delegated job's bounded
+`complexity` and predecessor ID (`recoveryOf`) when present. The browser
+receives only `cause`, `unknownEffects` and the recovery action and change
+indicator from `interruption`. Native continuation proofs, raw errors and
+partial reports stay out of that object.
+
 All quota responses can include `executorAccounts` with observations and
 allowances and `executorPlatforms` with platform and model health. Each
 section appears only when configured. Polling reads the daemon's executor
