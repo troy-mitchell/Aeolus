@@ -10,7 +10,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { setImmediate as flush } from "node:timers/promises";
+import {
+  setImmediate as flush,
+  setTimeout as delay,
+} from "node:timers/promises";
 import { setup, calls } from "./fixture.ts";
 import type { Run, Subject } from "../src/core/db.ts";
 import type { Config } from "../src/core/config.ts";
@@ -459,6 +462,122 @@ test("restart can reconcile a pending exhaustion without a worker quota file", (
   d.action("/v1/runs/" + r.id + "/cancel", {});
   assert.equal(db.run(r.id).status, "cancelled");
 });
+
+test("the extended inspection covers archived gitfiles and refuses unsafe markers", () => {
+  const s = subject();
+  const dir = s.cwd + "/archive";
+  mkdirSync(dir);
+  writeFileSync(dir + "/.git", "gitdir: ../missing\n");
+  assert.equal(fingerprint(s), undefined);
+  const mark = fingerprint(s, "extended");
+  assert(mark);
+  assert.equal(fingerprint(s, "extended"), mark);
+  writeFileSync(dir + "/nested", "edit");
+  assert.notEqual(fingerprint(s, "extended"), mark);
+  mkdirSync(s.cwd + "/missing");
+  assert.equal(fingerprint(s, "extended"), undefined);
+  writeFileSync(dir + "/.git", "invalid");
+  assert.equal(fingerprint(s, "extended"), undefined);
+  rmSync(dir + "/.git");
+  symlinkSync("nested", dir + "/.git");
+  assert.equal(fingerprint(s, "extended"), undefined);
+  writeFileSync(s.cwd + "/.git", "gitdir: ../absent");
+  assert.equal(fingerprint(s, "extended"), undefined);
+});
+
+test("an extended scan bounds a large ordinary tree without dropping late entries", () => {
+  const s = subject();
+  for (let i = 0; i < 12001; i++) writeFileSync(s.cwd + "/" + i, "");
+  assert.equal(fingerprint(s), undefined);
+  const mark = fingerprint(s, "extended");
+  assert(mark);
+  writeFileSync(s.cwd + "/9999", "changed");
+  assert.notEqual(fingerprint(s, "extended"), mark);
+});
+
+for (const mode of ["match", "changed", "cancel", "overlap"] as const)
+  test(
+    "background quota inspection rechecks admission after restart: " + mode,
+    async (t) => {
+      let db = new Store();
+      const s = subject();
+      mkdirSync(s.cwd + "/archive");
+      writeFileSync(s.cwd + "/archive/.git", "gitdir: ../missing");
+      db.create(s);
+      const { runId } = db.enqueue(s, "work");
+      let d = testDispatcher(db, cfg);
+      function stop() {
+        d.handoffs.scans.stop();
+        db.db.exec("DELETE FROM owner");
+        db.db.close();
+      }
+      t.after(stop);
+      const run = () => db.run(runId);
+      const waitFor = async (done: () => boolean) => {
+        for (let i = 0; i < 500 && !done(); i++) {
+          await delay(10);
+          d.tick();
+        }
+        assert(done());
+      };
+      d.quotas.record("claude", {
+        state: "exhausted",
+        checkedAt: Date.now(),
+        windows: [],
+      });
+      d.tick();
+      assert(d.handoffs.scans.has(run()));
+      assert.equal(run().status, "queued");
+      await waitFor(() => run().status === "waiting_quota");
+      const mark = run().quotaWait?.workspace;
+      assert.match(mark!, /^extended:[0-9a-f]{64}$/);
+      stop();
+      db = new Store();
+      d = testDispatcher(db, cfg);
+      const starts: string[] = [];
+      t.mock.method(d, "start", (r: Run, owner: Subject) => {
+        if (!d.handoffs.prepare(db, cfg, d.quotas, owner, r)) return;
+        starts.push(r.id);
+        db.put("runs", { ...r, status: "completed" });
+      });
+      if (mode === "changed") writeFileSync(s.cwd + "/archive/new", "edited");
+      d.quotas.record("claude", {
+        state: "available",
+        checkedAt: Date.now(),
+        windows: [],
+      });
+      d.tick();
+      assert(d.handoffs.scans.has(run()));
+      assert.equal(run().quotaWait?.workspace, mark);
+      if (mode === "cancel") d.action("/v1/runs/" + runId + "/cancel", {});
+      if (mode === "overlap") {
+        const other = subject(s.cwd);
+        db.create(other);
+        const writer = db.run(db.enqueue(other, "other").runId);
+        db.put("runs", {
+          ...writer,
+          status: "uncertain",
+          issue: "worker_lost",
+        });
+        d.tick();
+        assert(!d.handoffs.scans.has(run()));
+        writeFileSync(s.cwd + "/archive/other", "changed");
+        db.put("runs", { ...writer, status: "completed" });
+      }
+      await waitFor(() => run().status !== "waiting_quota");
+      d.tick();
+      assert.equal(
+        run().status,
+        mode === "match"
+          ? "completed"
+          : mode === "cancel"
+            ? "cancelled"
+            : "waiting",
+      );
+      assert.deepEqual(starts, mode === "match" ? [runId] : []);
+      assert(!d.handoffs.scans.has(run()));
+    },
+  );
 
 test("workspace inspection stops at the time limit", (t) => {
   const s = subject();

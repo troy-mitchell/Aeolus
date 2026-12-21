@@ -105,7 +105,17 @@ baseline the architect retries once after five seconds. Restart preserves
 the deadline. Missing baselines and real differences require confirmation.
 Older daemons may ask again when comparing a previous directory digest.
 
-The check is bounded to 12,000 entries, one MiB of Git status and a short
-local time limit. A mismatch, an unsupported nested repository or a failed
-check requires a new user decision. Even a matching fingerprint cannot
-prove the absence of external effects or prevent edits after verification.
+The initial check allows 12,000 entries and 150 ms. If it cannot finish,
+up to two background workers can inspect 500,000 entries each within
+30 seconds. Git status remains bounded to one MiB per checkout. The
+dispatcher admits no competing writer during a check. It discards a result
+on cancellation, loss of ownership or a different attempt. A stored
+extended digest requires another extended check, including after restart.
+
+A nested copy of a worktree can have a regular Git pointer whose target
+no longer exists. The extended check includes the pointer and the entire
+copied directory as ordinary metadata. A restored link changes the result.
+The project root, malformed markers, symlink markers and Git failures
+otherwise retain the normal checks. A mismatch or incomplete inspection
+requires a new user decision. Even matching fingerprints cannot prove the
+absence of external effects or prevent edits after verification.

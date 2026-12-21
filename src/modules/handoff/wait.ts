@@ -5,6 +5,7 @@ import type { Store, Subject, Run } from "../../core/db.ts";
 import { fingerprint } from "../recovery/workspace.ts";
 import { record } from "../sessions/work.ts";
 import type { Quotas } from "../quota/index.ts";
+import { pending, type Scans } from "./scans.ts";
 
 export function pause(
   db: Store,
@@ -13,6 +14,7 @@ export function pause(
   quotas: Quotas,
   enabled: string[],
   group?: (name: string) => string | undefined,
+  scans?: Scans,
 ) {
   const unknown = enabled.filter(
     (name) => !quotas.blocked(name, group?.(name)),
@@ -32,6 +34,7 @@ export function pause(
     }),
   );
   if (r.quotaWait) {
+    scans?.discard(r.id);
     if (
       r.quotaWait.checkAt !== checkAt ||
       r.quotaWait.availability !== availability
@@ -43,9 +46,11 @@ export function pause(
     }
     return;
   }
+  const workspace = scans ? scans.read(s, r) : fingerprint(s);
+  if (workspace === pending) return;
   const since = Date.now();
   r.status = "waiting_quota";
-  r.quotaWait = { since, checkAt, availability, workspace: fingerprint(s) };
+  r.quotaWait = { since, checkAt, availability, workspace };
   r.progress = undefined;
   db.put("runs", r);
   const waiting =
@@ -79,11 +84,13 @@ export function pause(
 
 // A missing baseline cannot establish that an idle workspace is unchanged.
 // Ask through the ordinary question flow, preserving pending user wording.
-export function verify(db: Store, s: Subject, r: Run) {
+export function verify(db: Store, s: Subject, r: Run, scans?: Scans) {
   if (!r.quotaWait) return true;
   const wait = r.quotaWait;
   if ((wait.workspaceRetryAt ?? 0) > Date.now()) return false;
-  const observed = wait.workspace && fingerprint(s);
+  const observed =
+    wait.workspace && (scans ? scans.read(s, r) : fingerprint(s));
+  if (observed === pending) return false;
   if (wait.workspace && !observed && !wait.workspaceRetryAt) {
     // Keep the original proof. A transient read failure cannot replace it.
     wait.checkAt = wait.workspaceRetryAt = Date.now() + 5000;

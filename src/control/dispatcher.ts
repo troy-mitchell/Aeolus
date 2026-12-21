@@ -683,6 +683,7 @@ export class Dispatcher {
         }
         s = execution(origin, r);
         if (held.some((key) => overlaps(key, s.key))) {
+          this.handoffs?.scans.discard(r.id);
           blocked(this.db, r, "workspace");
           continue;
         }
@@ -690,6 +691,7 @@ export class Dispatcher {
         const planned = this.db.run(r.id);
         if (
           planned.status === "running" ||
+          this.handoffs?.scans.has(planned) ||
           (planned.status === "queued" && planned.handoffPending)
         ) {
           held.push(s.key);

@@ -14,7 +14,7 @@ ownership with [control](../../control/AGENTS.md) before releasing work.
 - Queue one review of a confirmed interruption. Keep uncertainty,
   cancellation, a user-approved stop and pre-launch failure distinct.
   Require matching session evidence before a remaining-work continuation.
-- Bound workspace inspection after a quota wait. Use Git status at checkout boundaries under a plain directory. If either observation remains incomplete or the workspace changed, ask the user before resuming.
+- Bound workspace inspection after a quota wait. Use Git status at checkout boundaries under a plain directory. Keep extended scans off the daemon thread and include every entry of an archived directory with a missing Git pointer target. If either observation remains incomplete or the workspace changed, ask the user before resuming.
 
 ## Verification
 
