@@ -305,7 +305,9 @@ export async function prepare(
   const plan = parsePlan(input);
   const { dir, file, changes } = start;
   const raw = structuredClone(start.raw);
-  if (!raw.architect && !plan.architect)
+  // A legacy console can already be using the configured default adapter
+  // implicitly. Keep that binding when updating an unrelated section.
+  if (!raw.architect && !plan.architect && !start.existing.models?.fast)
     throw Error("Choose an architect before completing setup.");
   if (plan.architect) {
     const a = plan.architect;

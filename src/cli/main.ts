@@ -26,7 +26,7 @@ function call(path: string, b?: object) {
       },
     );
     req.on("error", reject);
-    if (path === "health" || path === "daemon/stop")
+    if (path === "health" || path === "daemon/stop" || path === "web/status")
       req.setTimeout(3000, () =>
         req.destroy(Error("Daemon request timed out")),
       );
@@ -83,6 +83,32 @@ async function restart() {
 }
 
 async function main() {
+  if (
+    (cmd === "--help" || cmd === "-h" || cmd === "help") &&
+    target === undefined
+  ) {
+    console.log(`Aeolus · one console across projects
+
+Getting started
+  aeolus                          Start the terminal or resume setup
+  aeolus setup [architect|console|executor|delegation|web|language]
+  aeolus setup --from FILE|- [--check]
+  aeolus doctor [--json]
+  aeolus web status [--json] | web enable [IP:PORT] | web disable
+  aeolus pi status [--json] | pi check PATH [--json]
+  aeolus pi login ALIAS [--no-browser|--api-key] | pi auth ALIAS [--json]
+
+Work
+  aeolus daemon [start|stop|restart|status]
+  aeolus status | metrics [handoff] | quota
+  aeolus ask TEXT | send ID TEXT | rotate ID
+  aeolus answer RUN TEXT | cancel RUN | resolve RUN --confirmed-stopped
+
+Installation
+  aeolus install pi | update [pi|--with-pi] | rollback | uninstall --yes
+  aeolus --version`);
+    return;
+  }
   if (cmd === "setup") {
     const { setup } = await import("./setup/index.ts");
     return setup(process.argv.slice(3));
@@ -93,7 +119,15 @@ async function main() {
   }
   if (cmd === "doctor") {
     const { doctor } = await import("./doctor.ts");
-    return doctor(process.argv.slice(3), () => call("health"));
+    return doctor(
+      process.argv.slice(3),
+      () => call("health"),
+      () => call("web/status"),
+    );
+  }
+  if (cmd === "web") {
+    const { webCommand } = await import("./web.ts");
+    return webCommand(process.argv.slice(3), () => call("web/status"));
   }
   if (cmd === "pi") {
     const { piCommand } = await import("./pi.ts");
@@ -191,7 +225,7 @@ async function main() {
       return call(`runs/${target}/resolve`, { confirmStopped: true });
   }
   throw Error(
-    "usage: aeolus [--version|-V|setup|install pi|update|rollback|uninstall --yes|doctor [--json]|pi status|pi check PATH|pi auth ALIAS|pi login ALIAS|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
+    "usage: aeolus [--version|-V|setup|install pi|update|rollback|uninstall --yes|doctor [--json]|pi status|pi check PATH|pi auth ALIAS|pi login ALIAS|web status|web enable [IP:PORT]|web disable|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
   );
 }
 try {

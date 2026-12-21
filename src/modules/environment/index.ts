@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Issue, Readiness } from "../../contracts/environment.ts";
 import { home, type Config } from "../../core/config.ts";
+import { readWebToken } from "../../core/web-token.ts";
 import { Architects } from "../architects/index.ts";
 import { modelIssue } from "../models/index.ts";
 import { loadPolicy } from "../delegation/policy.ts";
@@ -125,17 +126,26 @@ export function readiness(cfg: Config, state = home): Readiness {
         false,
       ),
     );
-  if (cfg.web?.enabled)
+  if (cfg.web?.enabled) {
+    let issue: Issue | undefined;
+    const file = join(state, "web.token");
+    if (!privatePath(file, false)) issue = "permissions";
+    else
+      try {
+        readWebToken(file);
+      } catch {
+        issue = "invalid";
+      }
     checks.push(
       check(
         "web",
-        privatePath(join(state, "web.token"), false)
-          ? undefined
-          : "permissions",
-        "Protect web.token (0600)",
+        issue,
+        issue === "invalid"
+          ? "Replace web.token when stopped"
+          : "Protect web.token (0600)",
       ),
     );
-  else checks.push(check("web", "disabled", "aeolus setup web", false));
+  } else checks.push(check("web", "disabled", "aeolus setup web", false));
   return { ready: !checks.some((c) => c.level === "required"), checks };
 }
 

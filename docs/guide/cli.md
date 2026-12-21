@@ -1,5 +1,9 @@
 # Command-line guide
 
+Run `aeolus --help` for the command list and [setup](setup.md) for the
+first start. Use `aeolus web status` to compare active and saved browser
+settings. See [browser access](web.md) for enabling or disabling it.
+
 Run `aeolus doctor` for local setup checks, or `aeolus doctor --json`
 for the same checks with stable IDs and issue codes. The command also
 works before the first daemon start. It returns 1 for missing requirements,

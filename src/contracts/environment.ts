@@ -17,3 +17,7 @@ export type Check = {
   action?: string;
 };
 export type Readiness = { ready: boolean; checks: Check[] };
+// Local administration only. Browser diagnostics contain no addresses.
+export type WebStatus =
+  | { enabled: false }
+  | { enabled: true; listen: string; authentication: "token" | "trusted" };

@@ -2,7 +2,8 @@ import { config } from "../core/config.ts";
 import { installed } from "../core/commands.ts";
 import { packaged } from "../core/runtime.ts";
 import { versionInfo } from "../core/version.ts";
-import type { Readiness } from "../contracts/environment.ts";
+import type { Readiness, WebStatus } from "../contracts/environment.ts";
+import { activeWeb, checkWeb } from "./web.ts";
 import {
   invalidConfiguration,
   readiness,
@@ -11,12 +12,15 @@ import {
 export async function doctor(
   args: string[],
   health: () => Promise<ReturnType<typeof versionInfo>>,
+  web: () => Promise<WebStatus>,
 ) {
   if (args.length > 1 || (args.length && args[0] !== "--json"))
     throw Error("usage: aeolus doctor [--json]");
   let result: Readiness;
   try {
-    result = readiness(config());
+    const cfg = config();
+    result = readiness(cfg);
+    checkWeb(result, cfg, await activeWeb(web));
   } catch {
     result = invalidConfiguration();
   }

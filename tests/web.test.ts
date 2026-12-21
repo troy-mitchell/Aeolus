@@ -52,6 +52,8 @@ test(
       "content-type": "application/json",
     };
     const get = (path: string) => fetch(origin + path, { headers });
+    assert.equal((await get("/v1/web/status")).status,404);
+    assert.deepEqual(await f.api("web/status"),{enabled:true,listen,authentication:"token"});
     assert.equal((await fetch(origin + "/v1/snapshot")).status, 401);
     assert.equal(
       (
