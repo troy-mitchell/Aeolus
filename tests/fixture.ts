@@ -103,6 +103,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  let result="ok "+input
  if(input.includes("long-report"))result=JSON.stringify({report:"Full review "+"x".repeat(5000)+" end of review",summary:"Two fixes recommended."})
  if(input==="select")result=JSON.stringify({question:"Which targets?",choices:["Library","Terminal","Worker"],multiple:true})
+ if(input.startsWith("Review with choices"))result="Review complete.\n\n"+"All checks passed. ".repeat(24).trim()+"\n\n"+JSON.stringify({question:"Which target?\nSelect one.",choices:["Library","Terminal","Worker"],custom:true})
  if(input.startsWith("Offer a decision in "))result=JSON.stringify({question:"Enable tracing?",choices:["Yes","No"],custom:true})
  if(input==="ask")result=JSON.stringify({question:"which?"})
  let requestTask,slow=input==="slow"||input==="slow-develop"

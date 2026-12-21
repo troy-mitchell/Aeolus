@@ -514,6 +514,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (outcome.error && outcome.error === outcome.result)
       outcome.error = "Architect failed before delegation was confirmed.";
     outcome.result = outcome.question ?? "";
+    outcome.questionContext = undefined;
     outcome.summary = undefined;
     if (
       !existsSync(spec.tool.file) &&

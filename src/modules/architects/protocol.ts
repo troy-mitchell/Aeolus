@@ -1,7 +1,7 @@
 import { assignmentPolicy } from "../../contracts/parallel.ts";
 import type { WorkProfile } from "../../contracts/profile.ts";
 import { workInstructions } from "../profiles/index.ts";
-import { parseQuestion } from "../../contracts/question.ts";
+import { parseQuestion, trailingQuestion } from "../../contracts/question.ts";
 import { recoverReport, report } from "../../contracts/report.ts";
 import { summaryLimit, type Outcome } from "../../contracts/architect.ts";
 
@@ -70,7 +70,10 @@ export function decode(result: string): Outcome {
   try {
     value = JSON.parse(result);
   } catch {
-    return recoverReport(result) ?? { result };
+    const recovered = recoverReport(result);
+    if (recovered) return recovered;
+    const prompt = trailingQuestion(result);
+    return prompt ? { result: prompt.question, ...prompt } : { result };
   }
   if (!value || typeof value !== "object") return { result };
   const answer = report(value);
