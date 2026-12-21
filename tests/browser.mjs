@@ -64,6 +64,65 @@ try {
     );
     await click("Connect");
     await page.waitForSelector("#workspace:not([hidden])");
+    // Build the actual card against a synthetic snapshot. No live executor
+    // or provider is needed for a specific interruption and usage record.
+    const recoveryCard = async (chinese) => {
+      const compact = await page.evaluate(async () => {
+        const { activity } = await import("/panels.js");
+        const run = {
+          id: "sample",
+          attempt: "attempt",
+          parent: "parent",
+          subject: "project",
+          executor: "worker",
+          status: "failed",
+          text: "Check the remaining files",
+          category: "checks",
+          complexity: "routine",
+          recoveryOf: "12345678-rest",
+          executorTarget: { modelId: "sample-model", effort: "high" },
+          interruption: {
+            cause: "output_limit",
+            recovery: { action: "take_over", change: "unchanged" },
+          },
+          activity: {
+            timing: {
+              modelMs: 3100,
+              toolMs: 200,
+              tokens: { context: 145, output: 90, reasoning: 70 },
+              lastUsage: { output: 40, reasoning: 40 },
+            },
+          },
+        };
+        const ctx = {
+          state: { subjects: [] },
+          title: () => "Test project",
+          current: () => ({ runs: [run] }),
+          api: async () => ({ attempt: "attempt", tail: [] }),
+        };
+        const card = activity(run, ctx);
+        card.querySelector("button.activity").click();
+        return card.textContent;
+      });
+      assert.match(compact, chinese ? /架构师接手/ : /Architect takeover/);
+      assert.match(compact, /high/);
+      assert(!compact.includes("12345678-rest"));
+      const d = page.locator("dialog[open]").last();
+      const last = d
+        .locator(".row")
+        .filter({
+          hasText: chinese ? "末次响应推理" : "Last response reasoning",
+        });
+      assert.equal(
+        await last.locator("small").innerText(),
+        chinese ? "40 令牌" : "40 tokens",
+      );
+      assert(await d.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await check(chinese ? "recovery-dark" : "recovery");
+      await page.keyboard.press("Escape");
+      await d.waitFor({ state: "detached" });
+    };
+    await recoveryCard(false);
     if (width < 760) await click("Projects");
     if (width < 760)
       await page
@@ -297,6 +356,7 @@ try {
     await page.getByLabel("Language").selectOption("zh-CN");
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");
     await check("dark");
+    await recoveryCard(true);
     await page.reload();
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");
     await click("设置");

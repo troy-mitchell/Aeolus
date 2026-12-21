@@ -4523,6 +4523,52 @@ fn activity_times_distinguish_requests_tools_and_waits() {
 }
 
 #[test]
+fn interrupted_cards_show_the_selected_effort_and_observed_recovery_evidence() {
+    let a = App::default();
+    let mut r = json!({
+        "executor":"worker","category":"checks","complexity":"routine","recoveryOf":"12345678-rest",
+        "executorTarget":{"platform":"pool","model":"fallback","effort":"high"},
+        "status":"failed","interruption":{"cause":"output_limit","established":"receipt","recovery":{"action":"take_over","change":"unchanged"}},
+        "activity":{"timing":{"tokens":{"context":55,"peak":80,"output":30,"reasoning":21},"lastUsage":{"output":20,"reasoning":20}}}
+    });
+    let details = |r: &Value| {
+        let mut lines = Vec::new();
+        crate::transcript::activity_detail_lines(&mut lines, &a, r, 6, "");
+        lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(crate::transcript::executor_label(&r).ends_with("checks · high"));
+    let log = details(&r);
+    for label in [
+        "Effort high · Routine",
+        "Follows job 12345678",
+        "Architect takeover · No workspace change",
+        "Reasoning used 21 tokens",
+        "Last response output 20 tokens",
+        "Last response reasoning 20 tokens",
+    ] {
+        assert!(log.contains(label), "{log}");
+    }
+    assert!(!log.contains("rest"));
+    r["interruption"]["recovery"]["action"] = json!("narrow");
+    r["activity"]["gap"] = json!(true);
+    assert!(!details(&r).contains("Last response"));
+    crate::i18n::select(Some("zh-CN"));
+    let log = details(&r);
+    crate::i18n::select(None);
+    assert!(
+        log.contains("思考强度 high · 常规") && log.contains("缩小任务范围"),
+        "{log}"
+    );
+    let old = details(&json!({"interruption":{"cause":"output_limit"}}));
+    assert!(old.contains("Output limit"));
+    assert!(!old.contains("Effort") && !old.contains("takeover") && !old.contains("tokens"));
+}
+
+#[test]
 fn activity_repetitions_are_counts_only() {
     let mut lines = Vec::new();
     let a = App::default();

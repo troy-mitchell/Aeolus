@@ -80,6 +80,12 @@ report, absolute UTC check times, diagnostic decisions and bounded tool
 history. `Space f` shows the same bounded activity details on demand and
 marks cached state as stale while offline.
 
+Show the admitted effort on the card and its effective task tier in
+details. A recovery can name the preceding job, planned action and
+workspace comparison. Display only reported usage, with last-response
+counts separate from totals. Suppress last-response counts on a gap.
+Omit absent fields for older workers.
+
 Keep executor waits distinct from architect quota waits. Show the pending
 route, model and retry time in run details. Once admitted, show the native
 target, emergency use and recovery trials even when a local selector

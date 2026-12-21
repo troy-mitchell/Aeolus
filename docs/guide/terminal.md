@@ -461,6 +461,13 @@ outside both, such as retry delays. Totals run from the first observed
 request through the latest event. A live step has its own clock.
 A gap freezes the totals and marks them partial.
 
+The executor card shows the selected effort when the route specifies it.
+Expand the card or open `Space f` to see the bounded complexity, previous
+job reference and recovery action. A response limit can interrupt work
+even when the worker exits successfully. Compare the latest response's
+output and reasoning counts with the attempt totals. These counters can
+overlap. Missing observations stay blank.
+
 Pi also reports two counts in job details. **Repeated failures** counts
 another failure with identical tool inputs, even after an intervening read.
 For writes and edits, the same error on the same file also counts if the
