@@ -332,6 +332,82 @@ test("automatic handoff checks an idle Agy binding before launching a depleted m
   await f.until((v) => v.runs[0].status === "cancelled");
 });
 
+function namespaces() {
+  return (
+    existsSync("/usr/bin/bwrap") &&
+    spawnSync("/usr/bin/bwrap", ["--ro-bind", "/", "/", "--", "/bin/true"])
+      .status === 0
+  );
+}
+
+test("a late ACP error after a transfer checks the bound pool, waits across restart and continues once on recovery", async (t) => {
+  if (!namespaces())
+    return t.skip("Linux user namespaces and Bubblewrap required");
+  const f = await setup({
+    architect: {
+      adapter: "codex",
+      enabled: ["codex", "agy"],
+      models: { agy: gemini },
+      autoHandoff: true,
+    },
+  });
+  t.after(f.close);
+  for (const [name, script] of [
+    ["agy", "agy-terminal"],
+    ["codex", "codex"],
+  ]) {
+    writeFileSync(
+      join(f.dir, name),
+      "#!" +
+        process.execPath +
+        "\n" +
+        readFileSync("tests/fixtures/" + script + ".cjs", "utf8"),
+      { mode: 0o700 },
+    );
+  }
+  const data = usage();
+  data.command.data.groups[1].buckets[0].remaining_fraction = 0.9;
+  writeFileSync(join(f.dir, "initial"), JSON.stringify(data));
+  data.command.data.groups[0].buckets[0].remaining_fraction = 0;
+  writeFileSync(join(f.dir, "limited"), JSON.stringify(data));
+  assert.equal((await f.api("quota")).agy.state, "available");
+  const { runId, subjectId } = await f.follow("codex-limit");
+  const snap = await f.until(
+    (s) => s.runs[0]?.status === "waiting_quota" || s.runs[0]?.ended,
+  );
+  const turn = snap.runs[0];
+  assert.equal(turn.status, "waiting_quota", turn.result);
+  assert.equal(turn.id, runId);
+  assert.equal(turn.handoff.to, "agy");
+  assert(!JSON.stringify(snap).includes("private generation diagnostic"));
+  assert.equal(
+    readFileSync(join(f.dir, "client.log"), "utf8"),
+    "available\nprompt\ncommit\ndenied\n",
+  );
+  await f.restart();
+  assert.equal((await f.api()).runs[0].status, "waiting_quota");
+  const q = await f.api("quota");
+  assert.equal(q.agy.state, "exhausted");
+  assert.equal(q.agy.groups[1].state, "available");
+  const done = await f.until((s) => s.runs[0]?.status === "completed");
+  assert.equal(done.runs.length, 1);
+  assert.equal(done.runs[0].subject, subjectId);
+  assert.equal(done.subjects[0].adapter, "codex");
+  const sent = readFileSync(join(f.cwd, "codex-inputs"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0], "codex-limit");
+  assert.match(sent[1], /Continue the interrupted request/);
+  assert.match(sent[1], /Agy tool/);
+  assert(!sent[1].includes("private generation diagnostic"));
+  assert.equal(
+    readFileSync(join(f.dir, "client.log"), "utf8").split("prompt").length,
+    2,
+  );
+});
+
 test("usage cannot launch personal tools or change native state, while project sessions remain writable", async (t) => {
   const user = mkdtempSync(join(root, "profile-"));
   const old = process.env.PATH;
@@ -376,11 +452,7 @@ test("usage cannot launch personal tools or change native state, while project s
   assert.throws(cli, /profile/i);
   assert.equal((await readAgy(settings())).state, "unknown");
   process.env.HOME = user;
-  if (
-    !existsSync("/usr/bin/bwrap") ||
-    spawnSync("/usr/bin/bwrap", ["--ro-bind", "/", "/", "--", "/bin/true"])
-      .status !== 0
-  )
+  if (!namespaces())
     return t.skip("Linux user namespaces and Bubblewrap required");
   const q = await readAgy(settings());
   assert.equal(q.groups?.length, 2);
