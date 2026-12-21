@@ -188,7 +188,7 @@ fn main() -> std::io::Result<()> {
             if redraw {
                 terminal.draw(|f| {
                     app.narrow = f.area().width < 100;
-                    view::render(f, &app)
+                    view::render_frame(f, &app)
                 })?;
                 frame = frame.wrapping_add(1);
                 if !app.has_reads() {

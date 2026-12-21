@@ -125,12 +125,21 @@ python3 tui/tests/scroll.py tui/target/debug/aeolus-tui
 The Python tests require Linux and Python 3.11 or later. The pane test also
 requires tmux. Rebuild the debug binary before running them.
 
-- The scroll probe uses an isolated snapshot and a 183 by 42 PTY. It
-  scrolls a long, wide-character report at the viewport edge and measures
-  bytes per frame, key-to-first-output latency and time to the last output
-  after a 60 Hz burst in the console, preview and pinned reader. Compare
-  builds on the same host. CI checks progress without a machine-specific
-  timing threshold. Pass a release executable for production numbers.
+- The scroll probe compares ordinary replies and mixed Markdown with
+  wide characters, inline styles and tables in a 183 by 42 PTY. It moves
+  past both edges of the console, preview and pinned reader. Check time
+  to first output, complete frame latency, bytes per frame and time to
+  the last output after a 60 Hz burst. Use a release executable and
+  compare builds on the same host. These timings exclude network transit
+  and display refresh. CI checks region moves and margin restoration
+  without a host-specific latency threshold.
+- With tmux installed the scroll probe also compares styled pane contents
+  under region scrolling and the ordinary cell diff. Both runs use
+  isolated sockets and the same synthetic messages. Check the edges of
+  the preview where the background contains double-width characters.
+  For a remote session, also measure the bytes leaving the multiplexer.
+  When wide glyphs change alignment on either side of a preview, a
+  multiplexer may otherwise retransmit the full line.
 - Rust tests inspect rendered cells, selection boundaries, task ordering,
   inactive controls, timeouts, and transport errors.
 - The terminal test drives the binary through a pseudoterminal. It checks

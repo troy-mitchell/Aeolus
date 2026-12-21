@@ -54,7 +54,7 @@ pub struct Reader {
     starts: Vec<usize>,
     messages: Vec<usize>,
     bodies: Vec<(usize, usize, usize)>,
-    painted_top: usize,
+    pub(crate) painted_top: usize,
     cursor: Pos,
     anchor: Option<Pos>,
     linewise: bool,

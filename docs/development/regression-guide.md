@@ -35,6 +35,14 @@ and verify the exact question address in the [PTY test](../../tui/tests/terminal
 Check full and clipped mirrors, scrolling across a long message, quick
 jumps and foreground changes in the [reader tests](../../tui/src/tests.rs).
 
+For slow scrolling, compare ordinary and mixed content at the viewport
+edge. Capture the complete frame and the final output after a burst.
+Check upward and downward motion with static panels and a preview over
+wide text. When a preview closes, check that a double-width glyph
+offset by one column leaves no highlighted space in the sidebar.
+Compare the resulting styled cells against the fallback in
+the [scroll probe](../../tui/tests/scroll.py).
+
 ## Console and inference
 
 | Failure mechanism | Required observation | Check |

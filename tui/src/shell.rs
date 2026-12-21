@@ -310,21 +310,32 @@ impl App {
             2
         }
     }
-    pub fn tree(&self) -> Vec<String> {
-        let mut ids: Vec<_> = items(&self.data["subjects"])
-            .iter()
-            .rev()
-            .filter_map(|s| s["id"].as_str().map(String::from))
-            .collect();
-        if self
+    pub(crate) fn subject_ids(&self) -> impl Iterator<Item = &str> {
+        let main = self
             .inbox()
             .iter()
             .any(|i| i["subject"] == "main" && i["muted"] != true)
-        {
-            ids.insert(0, "main".into());
+            .then_some("main");
+        main.into_iter().chain(
+            items(&self.data["subjects"])
+                .iter()
+                .rev()
+                .filter_map(|s| s["id"].as_str()),
+        )
+    }
+    pub(crate) fn subject_groups(&self) -> [Vec<&str>; 3] {
+        let mut groups: [Vec<&str>; 3] = Default::default();
+        for id in self.subject_ids() {
+            groups[self.group(id)].push(id);
         }
-        ids.sort_by_key(|id| self.group(id));
-        ids
+        groups
+    }
+    pub fn tree(&self) -> Vec<String> {
+        self.subject_groups()
+            .into_iter()
+            .flatten()
+            .map(String::from)
+            .collect()
     }
     fn focus(&mut self, focus: Focus) {
         self.draft_mut().reader.get_mut().cancel();

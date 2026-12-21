@@ -10,6 +10,7 @@ child modules. Check [Markdown](src/markdown/AGENTS.md) for layout changes.
 - Use explicit reader and editor transitions. Keep the current message and grapheme cursor visible in console, preview and pinned views.
 - Keep input responsive while awaiting snapshots, quota and reconnects.
 - Keep glyph batching in the terminal backend after the cell diff. Preserve wide-cell positions, style boundaries, selection and copy semantics.
+- Keep scroll regions inside terminal presentation. Restore margins and compare the entire resulting screen, including stationary columns alongside a preview. Verify styled cells against the ordinary diff.
 - Closing a tab or the terminal cannot cancel its project run. Restore terminal modes on exit.
 - Preserve the public [key map](../docs/guide/terminal.md) and update help with every binding change.
 - Take entry provenance from the daemon's typed `kind`. Never infer it from

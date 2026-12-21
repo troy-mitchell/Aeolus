@@ -11,6 +11,24 @@ use ratatui::{
     prelude::*,
     widgets::{Block, Clear, Paragraph, Wrap},
 };
+use unicode_width::UnicodeWidthStr;
+
+// A wide background glyph can straddle the left edge of an overlay.
+// Keeping its leading cell would make the diff skip the first border
+// cell and leave a hole when that row scrolls past a different glyph.
+fn clear_overlay(f: &mut Frame, rect: Rect) {
+    let visible = rect.intersection(f.area());
+    if !visible.is_empty() && visible.left() > f.area().left() {
+        for y in visible.top()..visible.bottom() {
+            let cell = &mut f.buffer_mut()[(visible.left() - 1, y)];
+            if cell.symbol().width() > 1 {
+                cell.set_symbol(" ");
+            }
+        }
+    }
+    f.render_widget(Clear, rect);
+}
+
 fn panel(label: &str, active: bool) -> Block<'static> {
     panel_frame(active).title(format!(" {label} "))
 }
@@ -87,7 +105,7 @@ pub(crate) struct TranscriptFrame {
     key: LayoutKey,
     lines: Vec<Line<'static>>,
 }
-fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
+fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> (Rect, usize) {
     let id = draft.id.as_str();
     let cwd = if id == "main" {
         None
@@ -192,6 +210,7 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) {
             app.visible_reply(entry, inner.width);
         }
     }
+    (inner, reader.painted_top)
 }
 fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
     let name = if let Some((path, body)) = draft
@@ -266,17 +285,19 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
     f.render_widget(b, area);
     f.render_widget(&draft.text, inner);
 }
-fn tree(f: &mut Frame, app: &App, rect: Rect, ids: &[String], counts: [usize; 3], active: bool) {
+fn tree(f: &mut Frame, app: &App, rect: Rect, active: bool) {
     let mut tree = vec![];
     let mut sel = 0;
+    let groups = app.subject_groups();
+    let mut index = 0;
     for (n, name) in [tr("Needs you"), tr("Running"), tr("Idle")]
         .iter()
         .enumerate()
     {
         tree.push(Line::from(
-            format!(" ▾ {name} {}", counts[n]).fg([DANGER, WARN, MUTED][n]),
+            format!(" ▾ {name} {}", groups[n].len()).fg([DANGER, WARN, MUTED][n]),
         ));
-        for (i, id) in ids.iter().enumerate().filter(|(_, id)| app.group(id) == n) {
+        for &id in &groups[n] {
             let (needs, unread) = app.counts(Some(id));
             let mark = if needs > 0 {
                 format!("? {needs}")
@@ -300,12 +321,13 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, ids: &[String], counts: [usize; 3]
             .pop()
             .unwrap_or_default();
             let t = format!(" {mark} {title}{suffix}");
-            tree.push(Line::from(if i == app.selected {
+            tree.push(Line::from(if index == app.selected {
                 sel = tree.len();
                 t.bg(SELECT).bold()
             } else {
                 t.fg(FG)
             }));
+            index += 1;
             if let Some(r) = app.active(id)
                 && !app.running(id)
             {
@@ -320,7 +342,7 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, ids: &[String], counts: [usize; 3]
             }
         }
     }
-    f.render_widget(Clear, rect);
+    clear_overlay(f, rect);
     f.render_widget(
         Paragraph::new(tree)
             .block(if active && app.supports_disposition() {
@@ -332,7 +354,7 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, ids: &[String], counts: [usize; 3]
         rect,
     )
 }
-fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) {
+fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) -> (Rect, usize) {
     let w = ((area.width as u32 * 85 / 100) as u16)
         .max(80)
         .min(area.width.saturating_sub(2));
@@ -343,15 +365,16 @@ fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) {
     let hint = tr(" p pin · Esc close ");
     let b = panel(tr("Preview"), true).title(Line::from(hint).right_aligned());
     let inner = b.inner(rect);
-    f.render_widget(Clear, rect);
+    clear_overlay(f, rect);
     f.render_widget(b, rect);
     let [body, input] = Layout::vertical([
         Constraint::Min(2),
         Constraint::Length(app.editor().lines().len().clamp(1, 6) as u16 + 2),
     ])
     .areas(inner);
-    reader(f, app, d, body, app.focus == Focus::Read);
+    let viewport = reader(f, app, d, body, app.focus == Focus::Read);
     editor(f, app, d, input, true);
+    viewport
 }
 fn menus(f: &mut Frame, app: &App, middle: Rect) {
     if app.prompt.is_some() {
@@ -503,7 +526,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
         }
         (tr(app.overlay.as_str()), middle.inner(Margin::new(3, 1)))
     };
-    f.render_widget(Clear, r);
+    clear_overlay(f, r);
     f.render_widget(
         Paragraph::new(lines)
             .block(panel(label, true))
@@ -512,6 +535,17 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
     );
 }
 pub fn render(f: &mut Frame, app: &App) {
+    render_frame(f, app);
+}
+
+/// The unobscured reader and the first visual row it actually painted.
+pub struct ReaderViewport {
+    pub subject: String,
+    pub area: Rect,
+    pub top: usize,
+}
+
+pub fn render_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
     app.viewed.borrow_mut().clear();
     app.begin_frame();
     let area = f.area();
@@ -523,7 +557,6 @@ pub fn render(f: &mut Frame, app: &App) {
         Constraint::Length(1),
     ])
     .areas(area);
-    let ids = app.tree();
     let (needs, unread) = app.counts(None);
     header(
         f,
@@ -532,13 +565,9 @@ pub fn render(f: &mut Frame, app: &App) {
         [
             needs,
             unread,
-            ids.iter().filter(|id| app.running(id)).count(),
+            app.subject_ids().filter(|id| app.running(id)).count(),
         ],
     );
-    let mut counts = [0; 3];
-    for id in &ids {
-        counts[app.group(id)] += 1;
-    }
     let base = app.preview.is_none();
     let compact = middle.width < 100;
     let right = if app.feed {
@@ -553,7 +582,7 @@ pub fn render(f: &mut Frame, app: &App) {
         Constraint::Length(right),
     ])
     .areas(middle);
-    reader(f, app, pinned, center, base && app.focus == Focus::Read);
+    let mut viewport = reader(f, app, pinned, center, base && app.focus == Focus::Read);
     if app.feed {
         activity::render(f, app, feed, base && app.focus == Focus::Feed)
     }
@@ -563,11 +592,11 @@ pub fn render(f: &mut Frame, app: &App) {
         } else {
             Rect::new(middle.x, middle.y, middle.width.min(34), middle.height)
         };
-        tree(f, app, rect, &ids, counts, base && app.focus == Focus::Tree)
+        tree(f, app, rect, base && app.focus == Focus::Tree)
     }
     editor(f, app, pinned, input, base);
     if let Some(d) = &app.preview {
-        preview(f, app, d, area)
+        viewport = preview(f, app, d, area);
     }
     let reading = app.focus == Focus::Read;
     let reader = app.draft().reader.borrow();
@@ -604,4 +633,15 @@ pub fn render(f: &mut Frame, app: &App) {
         status,
     );
     menus(f, app, middle);
+    (reading
+        && app.overlay.is_empty()
+        && app.shortcuts.is_none()
+        && app.prompt.is_none()
+        && app.recovery.is_none()
+        && !viewport.0.is_empty())
+    .then(|| ReaderViewport {
+        subject: app.current().to_owned(),
+        area: viewport.0,
+        top: viewport.1,
+    })
 }

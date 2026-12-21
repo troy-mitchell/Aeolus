@@ -760,7 +760,7 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
         width,
         height,
     );
-    f.render_widget(Clear, r);
+    clear_overlay(f, r);
     let title = if !app.online && app.quota.is_some() {
         tr("Usage · Offline · last snapshot")
     } else {
