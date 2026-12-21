@@ -45,7 +45,10 @@ export const agy: ArchitectAdapter = {
     let write: (frame: string) => void, emit: (update: Update) => void;
     let sessionId = "";
     const stream = output();
-    let terminalStep: ReturnType<typeof observeTurn> | undefined;
+    // Resuming the native client may open the store before the first prompt.
+    let terminalStep = spec.resume
+      ? observeTurn(spec.session, true)
+      : undefined;
     let checkFailure = false;
     let truncated = false;
     const pending = new Map<string, string>();
@@ -88,7 +91,8 @@ export const agy: ArchitectAdapter = {
     }
     function prompt(id: string, text: string) {
       if (!pending.size) {
-        terminalStep = observeTurn(sessionId, spec.resume || seq > 0);
+        if (seq > 0 || !terminalStep)
+          terminalStep = observeTurn(sessionId, seq > 0);
         truncated = false;
       }
       const key = "prompt:" + seq++;
@@ -253,6 +257,12 @@ export const agy: ArchitectAdapter = {
       // Steers join the same turn. Each has a distinct RPC response, and
       // the visible answer must follow the last non-rejected input.
       if (pending.size) return;
+      // ACP end_turn can precede the commit of the terminal native step.
+      // Never publish a provisional finding, receipt or tool proposal.
+      phase = "done";
+      return { type: "drain", finish };
+    }
+    function finish(): Update {
       const { text, context, usage, publish } = stream.final(
         [...inputs.values()].at(-1)!,
       );
@@ -272,7 +282,6 @@ export const agy: ArchitectAdapter = {
           !usage?.output_tokens &&
           !usage?.reasoning_output_tokens &&
           !["401", "402", "403", "429"].includes(code ?? "");
-        phase = "done";
         const commandIds = [...inputs.keys()];
         for (const id of commandIds) receipt(id, "interrupted");
         return {
@@ -294,7 +303,6 @@ export const agy: ArchitectAdapter = {
       }
       if (!text.trim()) return uncertain();
       publish();
-      phase = "done";
       const commandIds = [...inputs.keys()];
       for (const id of commandIds) receipt(id, "completed");
       const outcome: Outcome = {

@@ -93,6 +93,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   let incomplete = false,
     settledTool = false;
   let outcome: Outcome | undefined;
+  let terminal: (() => Update) | undefined;
   let conflict = false;
   let proposalReply = false;
   let limitRejected = false;
@@ -282,6 +283,12 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     });
   }
   function handle(event: Update) {
+    if (event.type === "drain") {
+      if (terminal || outcome) conflict = true;
+      else terminal = event.finish;
+      closeInput();
+      return;
+    }
     if (event.type === "activity") {
       activity.emit(event.event);
       return;
@@ -413,7 +420,6 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   clearInterval(check);
   process.off("SIGTERM", cancel);
   await drained;
-  activity.close();
   function groupAlive() {
     if (!pid) return false;
     try {
@@ -431,6 +437,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     for (let n = 0; n < 40 && groupAlive(); n++) await delay(50);
   }
   const alive = groupAlive();
+  if (terminal && !conflict && code === 0 && !alive && !stopped && !cancelled())
+    handle(terminal());
+  activity.close();
   // A failed generation is retryable only for a separately authorized
   // review. Never infer lack of effects from silence or a clean process exit.
   let beforeWork = false;

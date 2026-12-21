@@ -49,8 +49,9 @@ function client(extra: Partial<Spec> = {}) {
     (e) => events.push(e),
   );
   sent.push(JSON.parse(cli.input(spec.commandId, spec.prompt)));
-  function read(frame: object) {
-    const e = cli.read(JSON.stringify({ jsonrpc: "2.0", ...frame }));
+  function read(frame: object, defer = false) {
+    const update = cli.read(JSON.stringify({ jsonrpc: "2.0", ...frame }));
+    const e = update?.type === "drain" && !defer ? update.finish() : update;
     if (e) events.push(e);
     return e;
   }
@@ -912,6 +913,24 @@ test("only new terminal evidence from the selected native conversation counts", 
   assert.equal(changed.issue, "generation_failed");
   assert(!JSON.stringify(changed).includes("localized"));
   assert.equal(run("", [14, 17]).issue, "generation_failed");
+  for (const type of [17, 15]) {
+    const c = client({ resume: true });
+    c.result(init);
+    c.result(opened);
+    step(14);
+    c.chunk(warning);
+    const drain = c.read({ id: c.sent.at(-1).id, result: end }, true);
+    assert(drain?.type === "drain");
+    assert.deepEqual(c.receipts(), []);
+    assert(!c.events.some((event) => event.type === "observation"));
+    step(type);
+    const reply = drain.finish();
+    assert(reply.type === "reply");
+    assert.equal(reply.outcome.result, type === 15 ? warning : "");
+    assert.deepEqual(c.receipts(), [
+      ["first", type === 15 ? "completed" : "interrupted"],
+    ]);
+  }
   const withTool = observeTurn(sessionId, true);
   step(14);
   step(132);

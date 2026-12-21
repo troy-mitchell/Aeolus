@@ -263,6 +263,11 @@ These fixtures drive ACP, simulate lost input receipts and exercise model
 selection, profile isolation, quota waits and session resume. The PTY
 test checks both groups alongside the independent Claude Code card.
 
+Run `node --test tests/review-recovery.test.ts` for late terminal writes.
+The fixture commits an error step after ACP ends the turn and stdin closes.
+Check that no answer or finding is published before the client exits. A
+completed tool remains visible even when the final generation fails.
+
 For a control-only check with an installed CLI, review the
 [setup](guide/configuration.md#antigravity-cli) and use a disposable
 daemon configured with only `agy` enabled. Run `./bin/aeolus quota`.

@@ -94,6 +94,9 @@ export type Outcome = {
 export type Receipt =
   "queued" | "started" | "completed" | "interrupted" | "unknown" | "rejected";
 export type Update =
+  // Close the native input stream now. Publish receipts and the final reply
+  // only after a clean exit, when the client's session writes have settled.
+  | { type: "drain"; finish(): Update }
   | { type: "activity"; event: Omit<ActivityRecord, "v" | "seq" | "at"> }
   | { type: "observation"; event: Observation }
   | {
