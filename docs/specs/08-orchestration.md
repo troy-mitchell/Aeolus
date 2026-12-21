@@ -123,6 +123,35 @@ Duplicate detection compares category and task after
 trimming and collapsing whitespace. Cancelling a delegated parent also
 targets its current child. Cancellation cannot roll back external effects.
 
+## Conversation delegation switch
+
+The delegation module owns a per-subject switch. The
+[configure command](07-event-delivery.md#conversation-settings) stores it
+whatever is running, and it takes effect at the next architect attempt of
+that subject. The run keeps its captured policy and the native binding key
+ignores the switch. Each attempt uses one of the
+[three launch cases](06-execution-policy.md#conversation-switch).
+
+Running children continue and return for review. While off, a serial or
+interrupted review has no assignment tool. A pending batch review can only
+accept or reject the returned job with `jobs: []`. The architect does the
+remaining work itself.
+
+The transaction that turns the switch off also ends every child that never
+launched. It uses the cancellation path for a queued run, releasing held
+turns and a pending executor selection, but the child fails with a
+`not_started` interruption instead of a cancellation, so the parent is
+reviewed rather than cancelled. Serial collection and batch return queue
+that review as usual. When work is in flight the subject receives one
+`Delegation` status entry with the counts.
+
+An attempt that started before the switch keeps its tool process. A marker
+file beside its outbox, written after commit, makes the tool decline new
+work mid-turn. A proposal staged anyway starts no child at collection: a
+batch run is corrected to a decision, and any other run continues itself
+with a direction for its next attempt. Cancellation, a pending discussion
+and the takeover question keep priority over this handling.
+
 ## Executor protocol
 
 An adapter can opt in to the [work profile](02-capability-hub.md#agent-profiles)

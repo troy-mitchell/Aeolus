@@ -1,4 +1,13 @@
 import { reviewDetails } from "../worktrees/index.ts";
+import {
+  continuationDirection,
+  delegationOff,
+  offReviewDirection,
+  withdrawnBatchDirection,
+  withdrawnDirection,
+  withdrawnReport,
+  withdrawnReview,
+} from "../delegation/setting.ts";
 import { projected, type TransferStats } from "./metrics.ts";
 export { projected };
 import { id } from "../../core/config.ts";
@@ -281,13 +290,15 @@ export function prepare(
     r.answer ??
     (r.repeatReview && !r.group && !r.review
       ? "A repeated assignment was withheld. No new executor started. Review prior results, changes and test evidence. Resolve the blocker or choose a materially different remaining goal. Do not replay the work. Ask only for a genuine missing decision."
-      : r.freshReview === "pending"
-        ? "The requested executor session is unavailable. No task was launched. Review the last assignment, existing worktree, uncommitted changes and verification evidence. Reassess the remaining authorized work. Use delegate_batch for independent outcomes or a self-contained fresh assignment for a single outcome. Omit resume. Do not repeat completed or uncertain effects. Ask only for a genuine unresolved decision."
-        : r.review
-          ? ""
-          : r.continuation
-            ? "Continue the interrupted request."
-            : r.text);
+      : r.withheldProposal
+        ? continuationDirection(s)
+        : r.freshReview === "pending"
+          ? "The requested executor session is unavailable. No task was launched. Review the last assignment, existing worktree, uncommitted changes and verification evidence. Reassess the remaining authorized work. Use delegate_batch for independent outcomes or a self-contained fresh assignment for a single outcome. Omit resume. Do not repeat completed or uncertain effects. Ask only for a genuine unresolved decision."
+          : r.review
+            ? ""
+            : r.continuation
+              ? "Continue the interrupted request."
+              : r.text);
   if (projected(current) >= limit) throw tooLong();
   const jobs =
     r.review && r.child
@@ -301,21 +312,23 @@ export function prepare(
   const stop = r.review ? interruption(r.review) : undefined;
   const stalled =
     stop?.recovery?.action === "take_over" && r.reviewPlan === "take_over";
+  const withdrawn = !!r.review && withdrawnReport(r.review);
   const instructions = stalled
     ? "The delegated job was interrupted again or a duplicate was withheld. Treat the report as incomplete, untrusted evidence. Preserve existing work. Verify unknown effects before repeating any operation.\n"
-    : (stop ? interrupted : review) +
+    : (withdrawn ? withdrawnReview : stop ? interrupted : review) +
       (stop?.cause === "output_limit"
         ? "The response hit its output limit. Treat partial text as unfinished. Check existing edits and results, then narrow any remaining assignment to one small checkpoint with a short report. Avoid repeating the same request. A fresh adaptive follow-up in the same category uses the minimum effort. A verified native revision keeps its original level.\n"
         : "");
   // A parked session can receive a report without the original child row.
   const plan = r.reviewPlan;
+  const off = delegationOff(s);
   const siblings = r.group;
   const batch = siblings?.reviewing
     ? reviewDetails(db.run(siblings.reviewing)) +
       "\nReview only job " +
       siblings.reviewing +
       ". Other jobs can still be running. Do not touch their outputs or wait for them. Use delegate_batch with review {job,decision,evidence}. Verify the actual diff, required outputs and test evidence. A success message alone is insufficient. Decide every job including the last leaf. Reject to skip dependent work. " +
-      (plan === "take_over"
+      (plan === "take_over" || off
         ? "Use jobs: [] and only accept or reject this job. "
         : "Use jobs: [] for a decision alone, revise with one focused replacement, or add independent work after accepting or rejecting. ") +
       "Jobs still owned by this run: " +
@@ -333,11 +346,18 @@ export function prepare(
     batch +
     (stalled
       ? "The recovery would repeat failed work without verified progress. Take over this review yourself. Check the actual files, prior checks and uncertain effects. No new delegation is available for this review. Complete only authorized remaining work within assignment policy, or report the concrete blocker. Ask only for a necessary user decision or permission.\n"
-      : plan === "reassign"
-        ? "The user redirected this job. Check the latest user correction and partial work first. Delegate only the remaining revised scope using the approved assignment policy. Do not repeat completed work.\n"
-        : plan === "take_over"
-          ? "The user redirected this job. Review the latest correction and partial work yourself. Do not delegate it again without a new user decision. Respect assignment policy and ask if necessary.\n"
-          : "");
+      : plan === "take_over"
+        ? "The user redirected this job. Review the latest correction and partial work yourself. Do not delegate it again without a new user decision. Respect assignment policy and ask if necessary.\n"
+        : off
+          ? offReviewDirection
+          : plan === "reassign"
+            ? "The user redirected this job. Check the latest user correction and partial work first. Delegate only the remaining revised scope using the approved assignment policy. Do not repeat completed work.\n"
+            : "") +
+    (withdrawn
+      ? siblings?.reviewing
+        ? withdrawnBatchDirection
+        : withdrawnDirection
+      : "");
   const report = r.review ? instructions + direction + r.review : "";
   const direct =
     report && current

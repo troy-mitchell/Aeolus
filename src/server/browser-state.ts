@@ -11,6 +11,7 @@ function project(d: Dispatcher) {
     profiles,
     quotaEnabled,
     mainstage,
+    delegationAvailable,
     subjects,
     entries,
     runs,
@@ -25,6 +26,7 @@ function project(d: Dispatcher) {
     profiles,
     quotaEnabled,
     mainstage,
+    delegationAvailable,
     subjects: subjects.map(
       ({
         id,
@@ -34,6 +36,7 @@ function project(d: Dispatcher) {
         model,
         effortPreference,
         rotatePending,
+        delegation,
       }) => ({
         id,
         title,
@@ -42,6 +45,7 @@ function project(d: Dispatcher) {
         model,
         effortPreference,
         rotatePending,
+        delegation,
       }),
     ),
     entries: entries.map(({ routing, ...entry }) => entry),

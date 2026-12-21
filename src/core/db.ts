@@ -30,6 +30,9 @@ export type Subject = {
   key: string;
   rotatePending?: boolean;
   rotateTarget?: string;
+  // Per-conversation switch owned by the delegation module. Only "off" is
+  // ever written; a missing or other value follows delegation.yaml.
+  delegation?: "off";
 } & Binding;
 export type Binding = {
   profile?: string;
@@ -145,6 +148,10 @@ export type Run = {
   };
   continuation?: boolean;
   freshReview?: "pending" | "used";
+  // Set with continuation when the conversation's delegation switch
+  // withheld a proposal. Owned by the delegation module's continuation
+  // direction; cleared when the next attempt's result is handled.
+  withheldProposal?: true;
   answerId?: string;
   answerAt?: number;
   answerTo?: string;
@@ -769,6 +776,7 @@ export class Store {
         inbox: ["ignore", "restore"],
         send: ["queue", "interrupt"],
         jobs: ["amend", "redirect", "cancel"],
+        subjects: ["configure"],
       },
       inbox: notices.map(({ action, ...item }) => {
         const report = reports.get(item.source);
@@ -797,7 +805,12 @@ export class Store {
           x.candidates = x.candidates.filter((id) => keys.has(id));
         return x;
       }),
-      subjects,
+      // Report the delegation switch only when it is effectively off.
+      subjects: subjects.map((s): Subject =>
+        !Object.hasOwn(s, "delegation") || s.delegation === "off"
+          ? s
+          : { ...s, delegation: undefined },
+      ),
       inputs,
       runs: runs.map(
         ({
@@ -807,6 +820,7 @@ export class Store {
           delegationEvidence,
           repeatReview,
           freshReview,
+          withheldProposal,
           reviewRetry,
           queuedTurns,
           answerReceipt,

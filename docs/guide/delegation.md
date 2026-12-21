@@ -135,6 +135,41 @@ To choose by model across platforms, see [executor routing](executor-routing.md#
 For separate coding, test, verification and documentation preferences, see
 [the five-scope example](executor-routing.md#split-assignments-by-responsibility).
 
+## Turn delegation off for one conversation
+
+A conversation can stop delegating while `delegation.yaml` stays as it is.
+Send `POST /v1/subjects/<id>/configure` with
+`{"requestId":"...","delegation":"off"}`, and `"inherit"` to follow the
+policy again. See the [local API](../specs/07-event-delivery.md#conversation-settings).
+
+While delegation is off, the architect receives a short notice instead of
+the delegation rules and has no assignment tool. It investigates,
+implements and runs the relevant checks itself. The setting overrides
+`requireDelegation: true` for this conversation only. Other conversations
+and the file are unchanged.
+
+You can turn delegation off at any moment, including while the architect
+is working or jobs are delegated. The conversation keeps going without
+your help:
+
+- An architect step that is already running keeps its tools, but an
+  assignment it tries from then on is declined with a direction to do the
+  work itself. If it had already staged an assignment, Aeolus starts no
+  job and continues the same run with a direction to do that work itself.
+- Jobs that never started, such as jobs waiting for a free slot, are
+  withdrawn. Their result reads "Withdrawn before it started". Nothing ran
+  for them, and the architect is told to do their task itself.
+- Jobs that are already running finish normally. Their review records only
+  the decision for the returned job and no new assignment or revision.
+- When delegated work is in flight, the conversation shows one status line
+  with the number of running and withdrawn jobs.
+
+The architect completes any remaining work itself. Turning delegation back
+on does not restart withdrawn jobs. The architect can delegate again from
+its next step. A continuation that has not started yet is told that
+delegation is available again and may propose its assignment again. The
+setting survives a daemon restart.
+
 ## What the architect checks
 
 Before handing off work, the architect reads the relevant design documents,
