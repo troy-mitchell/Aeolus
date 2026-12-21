@@ -39,6 +39,7 @@ import {
   decision,
   inbox,
   activity,
+  refreshSubagents,
   usage,
 } from "./panels.js";
 
@@ -121,7 +122,10 @@ function start(token) {
       online = true;
       login.hidden = true;
       workspace.hidden = false;
-      if (changed) draw(first);
+      if (changed) {
+        draw(first);
+        refreshSubagents(state);
+      }
     },
     () => {
       if (online) {

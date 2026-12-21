@@ -54,6 +54,27 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const system=fs.readFileSync(args[args.indexOf("--append-system-prompt-file")+1],"utf8");
  fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args,system})+"\n")
  state("started")
+ if(/^fixture-native-\d+$/.test(input)){
+  const send = row=>log({session_id,...row})
+  const tools = ["explore","reviewer","<untrusted>","worker"].map((subagent_type,i)=>({
+   type:"tool_use",name:"Agent",id:"agent"+i,input:{subagent_type,prompt:"private example"}
+  }))
+  send({type:"assistant",message:{content:tools}})
+  const task=(i,fields)=>send({type:"system",subtype:fields.status?"task_notification":"task_progress",tool_use_id:tools[i].id,task_id:"hidden"+i,...fields})
+  task(0,{last_tool_name:"Read",usage:{tool_uses:3,total_tokens:11085}})
+  task(1,{status:"completed",usage:{total_tokens:0}})
+  task(2,{status:"failed"})
+  task(3,{last_tool_name:"Bash",usage:{tool_uses:1}})
+  const release=()=>{
+   if(!fs.existsSync(process.env.HOME+"/"+input))return setTimeout(release,50)
+   task(0,{status:"completed",usage:{tool_uses:4,total_tokens:21007}})
+   task(3,{status:"stopped"})
+   send({type:"user",message:{content:tools.map(tool=>({type:"tool_result",tool_use_id:tool.id}))}})
+   send({type:"result",uuid,result:"Verified",user_message_uuids:[uuid],usage:{output_tokens:7}})
+   state("completed")
+  }
+  return release()
+ }
  if(input==="api-throttle"){
   log({type:"assistant",session_id,error:"rate_limit",message:{model:"<synthetic>",content:[]}})
   log({type:"result",is_error:true,terminal_reason:"api_error",user_message_uuids:[uuid],result:"HTTP 429"})

@@ -19,6 +19,7 @@
   "Worker": "执行",
   "General": "通用",
   "Stopped": "已停止",
+  "Started": "已开始",
   "Unconfirmed": "未确认",
   "Reading": "读取中",
   "Editing": "编辑中",

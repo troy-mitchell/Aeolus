@@ -189,6 +189,69 @@ try {
       (s) => s.title === "Reader " + width,
     );
     assert(project);
+    // Feed the browser through the real worker and snapshot stream so
+    // live updates can't be replaced by an unrelated synthetic dialog.
+    const gate = "fixture-native-" + width;
+    const native = await f.api("subjects/" + project.id + "/send", {
+      text: gate,
+    });
+    const list = page.locator('[data-native-run="' + native.runId + '"]');
+    await list.getByText("Subagents 4").waitFor();
+    await list.getByText("11,085 tokens").waitFor();
+    assert.doesNotMatch(
+      await list.innerText(),
+      /untrusted|private|hidden|Delegating|Workers/,
+    );
+    await list.locator("..").locator("button.activity").click();
+    const dialog = page.locator("dialog[open]").last();
+    const rows = dialog.locator(".native-child");
+    await rows.nth(3).waitFor();
+    assert.equal(await rows.count(), 4);
+    assert.match(await rows.nth(0).innerText(), /Reading.*11,085 tokens/s);
+    assert.match(await rows.nth(1).innerText(), /Completed.*0 tokens/s);
+    assert.match(await rows.nth(2).innerText(), /Failed.*— tokens/s);
+    await dialog.getByText("Completed 0 · Failed 0").waitFor();
+    assert.ok(
+      await rows.evaluateAll((nodes) =>
+        nodes.every(
+          (n) => n.scrollWidth <= n.clientWidth && n.offsetHeight <= 32,
+        ),
+      ),
+    );
+    assert.ok(
+      await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+    await check("native");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await check("native-dark");
+    await page.emulateMedia({ colorScheme: "light" });
+    writeFileSync(f.dir + "/" + gate, "");
+    await dialog.getByText("21,007 tokens").waitFor();
+    await dialog.getByText("Stopped").waitFor();
+    await dialog
+      .locator(".attempt-status")
+      .filter({ hasText: "Completed" })
+      .waitFor();
+    await dialog.getByText("Completed 4 · Failed 0").waitFor();
+    const done = await f.until((s) =>
+      s.runs.some((r) => r.id === native.runId && r.status === "completed"),
+    );
+    const parent = done.runs.find((r) => r.id === native.runId);
+    assert.equal(parent.activity.subagents.items.length, 4);
+    assert(!done.runs.some((r) => r.parent === native.runId));
+    assert.equal(
+      await page.evaluate(async (id) => {
+        const { refreshSubagents } = await import("/panels.js");
+        refreshSubagents({
+          runs: [{ id, attempt: "replacement", status: "running" }],
+        });
+        return document.querySelectorAll("dialog[open] .native-child").length;
+      }, native.runId),
+      0,
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await page.inputValue(".composer textarea"), "local draft");
     const assignment = await f.api("subjects/" + project.id + "/send", {
       text:
         "fixture-graph " +
@@ -366,6 +429,24 @@ try {
     await page.getByLabel("Language").selectOption("zh-CN");
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");
     await check("dark");
+    const translated = await page.evaluate(async (activityData) => {
+      const { activity } = await import("/panels.js");
+      const run = {
+        id: "sample",
+        subject: "project",
+        status: "completed",
+        activity: activityData,
+      };
+      const ctx = { state: { subjects: [] } };
+      return [
+        activity(run, ctx).textContent,
+        activity({ ...run, parent: "other" }, ctx).querySelectorAll(
+          ".native-child",
+        ).length,
+      ];
+    }, parent.activity);
+    assert.match(translated[0], /子代理 4.*已完成.*21,007 令牌/s);
+    assert.equal(translated[1], 0);
     await recoveryCard(true);
     await page.reload();
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");

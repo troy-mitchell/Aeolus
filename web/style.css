@@ -444,6 +444,45 @@ a {
 .job {
   max-width: 100%;
 }
+.subagents {
+  container-type: inline-size;
+  margin: 10px 0;
+  padding: 8px 0;
+  border-block: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.subagents > .row {
+  margin: 0 0 6px;
+}
+.native-child {
+  display: grid;
+  grid-template-columns: 3ch auto 1fr auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 3px 0;
+  white-space: nowrap;
+}
+.native-child b {
+  color: var(--muted);
+  font-weight: 500;
+}
+.native-child .current {
+  color: var(--accent);
+}
+.native-child > :not(:last-child) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (max-width: 27rem) {
+  .native-child {
+    grid-template-columns: 3ch minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .native-child small:first-of-type {
+    display: none;
+  }
+}
 .worker-counts {
   display: flex;
   flex-wrap: wrap;
