@@ -1141,6 +1141,16 @@ export class Dispatcher {
           }
         : undefined,
       trackQuota: !!this.quotas,
+      previousAgentSlots:
+        !r.parent &&
+        r.attempt &&
+        r.continuation &&
+        r.exhaustedAt &&
+        s.resume &&
+        r.session === s.session &&
+        r.architect === s.adapter
+          ? read<Outcome>(base(r) + ".done")?.agentSlots
+          : undefined,
       preferNativeWait:
         !r.parent &&
         this.quotas &&

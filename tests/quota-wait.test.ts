@@ -102,6 +102,43 @@ test("a confirmed interruption after work parks once without publishing a provid
   assert.doesNotMatch(sent[1].input, /Private diagnostic|window-interrupted/);
 });
 
+test("restart and quota recovery preserve native child slots without replaying completed work", async (t) => {
+  const { follow, api, until, cwd, close, restart } = await setup(settings);
+  t.after(close);
+  const { runId } = await follow("window-helpers");
+  const parked = await until((s) => s.runs[0]?.status === "waiting_quota");
+  const rows = (s: any) =>
+    s.runs[0].activity.subagents.items.map((i: any) => [
+      i.slot,
+      i.status,
+      i.resumed,
+      i.tokens,
+    ]);
+  assert.deepEqual(rows(parked), [
+    [1, "completed", undefined, 10],
+    [2, "unknown", undefined, 20],
+    [3, "unknown", undefined, 30],
+  ]);
+  await restart();
+  assert.equal((await api("runs/" + runId)).status, "waiting_quota");
+  await api("quota");
+  const end = await until((s) => s.runs[0]?.status === "completed");
+  assert.deepEqual(rows(end), [
+    [2, "completed", true, 20],
+    [3, "completed", true, 30],
+  ]);
+  assert.equal(end.runs[0].id, runId);
+  assert.equal(end.runs[0].result, "Reviewed remaining children");
+  assert.doesNotMatch(
+    JSON.stringify([parked, end]),
+    /private-helper|agentSlots/,
+  );
+  const sent = calls(cwd);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].session_id, sent[1].session_id);
+  assert.doesNotMatch(sent[1].input, /private-helper|window-helpers/);
+});
+
 for (const cancel of [false, true])
   test(
     "live native quota wait retains the worker across restart and " +

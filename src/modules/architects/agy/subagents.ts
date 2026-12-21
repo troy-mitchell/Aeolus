@@ -66,17 +66,41 @@ export function agyAgents(agents: NativeAgents) {
     const receipts = event.rawOutput?.subagents;
     // A text result may contain arbitrary model output. Only structured,
     // addressed results can advance a row. A management query may reorder
-    // the children and must never create new ones.
+    // children or rediscover one from this binding, never invent a child.
     if (!Array.isArray(receipts) || receipts.length > maxSubagents) return;
     if (group && !linked.has(call) && receipts.length === group.length) {
       const ids = receipts.map((r) => r?.conversationId);
       if (!ids.every(nativeHandle) || new Set(ids).size !== ids.length) return;
       if (ids.some((id) => children.has(id))) return;
-      for (const [i, id] of ids.entries()) children.set(id, group[i]);
+      for (const [i, id] of ids.entries()) {
+        children.set(id, group[i]);
+        agents.link(group[i], id);
+      }
       linked.add(call);
     }
     for (const receipt of receipts) {
-      const key = children.get(receipt?.conversationId);
+      const id = receipt?.conversationId;
+      if (!nativeHandle(id)) continue;
+      if (
+        !group &&
+        !children.has(id) &&
+        event.status === "completed" &&
+        agents.previousSlot(id) &&
+        status(receipt.status)
+      ) {
+        const resumed = crypto.randomUUID();
+        const row = agents.start(
+          resumed,
+          undefined,
+          id,
+          status(receipt.status),
+        );
+        if (!row) continue;
+        children.set(id, resumed);
+        if (receipt.status === "running")
+          agents.update(resumed, { resumed: true });
+      }
+      const key = children.get(id);
       if (!key || (group && !group.includes(key))) continue;
       agents.update(key, {
         status: status(receipt.status),

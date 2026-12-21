@@ -35,11 +35,25 @@ It never changes a parent answer, acknowledgement, context size or usage.
 An adapter can report native children regardless of whether Aeolus
 executor jobs are enabled.
 
+After a quota interruption the private worker receipt can retain a
+bounded array of child ID digests in slot order. Pass it only to the next
+attempt resuming the same run, adapter and native session. Match slots as
+children reappear, even out of order. No matching row means no evidence
+of activity. These hints never authorize execution or become model input.
+The native client owns child transcripts and decides which can resume.
+
 Claude Code starts a row for an `Agent` or `Task` call. Match task events
 using the tool call and task IDs. Accept task progress, updates and final
 notifications, and the associated tool result. An asynchronous launch
 receipt leaves the child running. Nested tools can change its displayed
 step. A shell task, a foreign session and unrelated messages cannot.
+
+On session restore, a local agent stopped as `unfinished_at_resume` is
+unconfirmed. Ignore its empty, unaddressed zero-turn result. Correlate
+`SendMessage` with a new local agent run or a successful native revival
+receipt. Message delivery alone does not prove revival. Use the original
+slot, clear the previous run's counters and reject stale completion
+events. A missing or expired transcript requires review of partial work.
 
 Codex identifies children with `subAgentActivity`, receivers of a
 `spawnAgent` collaboration call, or a spawned thread with an explicit

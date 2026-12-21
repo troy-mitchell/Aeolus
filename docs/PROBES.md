@@ -270,6 +270,17 @@ instruction files have been read.
 
 ## Native CLI compatibility
 
+Run `node probes/native-quota.ts` with `claude` on `PATH` in a
+disposable environment with only loopback access. The real client runs
+with full tool permissions, a temporary home and a placeholder key.
+A synthetic endpoint limits a background request once, then checks that
+the same child finishes on the client's retry. A second case stops the
+client after a child runs a local `printf`. It resumes the parent and
+requests `SendMessage` to the original child. The probe checks the
+prior tool result in the resumed child request, the new instruction,
+the child row and the parent reply. This checks the installed protocol,
+not live model choices or how long a provider will retain a session.
+
 Run `node probes/interrupt.ts` with both `claude` and `codex` on `PATH`.
 Use a disposable environment with only loopback network access. The probe
 runs real clients with full tool permissions in temporary homes. Local HTTP

@@ -39,6 +39,8 @@ export type Spec = {
   trackQuota?: boolean;
   // The scheduler has no alternative architect for this attempt.
   preferNativeWait?: true;
+  // Private display hints from the same run and native binding only.
+  previousAgentSlots?: (string | null)[];
   delegation?: boolean;
   model?: string;
   effort?: string;
@@ -55,6 +57,8 @@ export type Spec = {
   previousUsage?: Record<string, number>;
 };
 export type Outcome = {
+  // Indexed digests, never native identifiers. Kept in the worker receipt.
+  agentSlots?: (string | null)[];
   // Advisory only. Missing on older workers and incomplete inspections.
   workspaceChanged?: boolean;
   // An interrupted generation. Optional native proof, rechecked by the
@@ -132,6 +136,7 @@ export interface Invocation {
   args: string[];
   // Adapter defaults for this process only. Preserve operator overrides.
   defaults?: Record<string, string>;
+  agentSlots?(): (string | null)[] | undefined;
   // Native diagnostics may contain credentials or private server data.
   privateStderr?: boolean;
   // Private launch data sent on file descriptors 3 and up, in order.

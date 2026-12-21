@@ -44,7 +44,7 @@ export const agy: ArchitectAdapter = {
       "init";
     let write: (frame: string) => void, emit: (update: Update) => void;
     let sessionId = "";
-    const stream = output();
+    const stream = output(spec.previousAgentSlots);
     // Resuming the native client may open the store before the first prompt.
     let terminalStep = spec.resume
       ? observeTurn(spec.session, true)
@@ -322,6 +322,7 @@ export const agy: ArchitectAdapter = {
       ]),
       cancel: "SIGTERM",
       privateStderr: true,
+      agentSlots: stream.agentSlots,
       failedBeforeWork() {
         return checkFailure && terminalStep?.() === "before_work";
       },

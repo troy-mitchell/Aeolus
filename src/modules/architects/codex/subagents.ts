@@ -56,7 +56,7 @@ export function codexAgents(agents: NativeAgents) {
     if (
       !nativeHandle(id) ||
       id === owner ||
-      !agents.start(id, nativeRole(role))
+      !agents.start(id, nativeRole(role), id)
     )
       return;
     if (!children.has(id)) children.set(id, {});
@@ -92,15 +92,23 @@ export function codexAgents(agents: NativeAgents) {
     if (!done || !item.agentsStates || typeof item.agentsStates !== "object")
       return;
     for (const id of receivers) {
-      if (!children.has(id) || !Object.hasOwn(item.agentsStates, id)) continue;
+      if (
+        !nativeHandle(id) ||
+        id === owner ||
+        !Object.hasOwn(item.agentsStates, id)
+      )
+        continue;
       const status = state(item.agentsStates[id]?.status);
       if (!status) continue;
       const resume =
         status === "running" &&
         item.status === "completed" &&
         ["resumeAgent", "followupTask", "sendInput"].includes(item.tool);
+      if (resume && !children.has(id) && agents.previousSlot(id))
+        attach(id, owner);
+      if (!children.has(id)) continue;
       if (resume) children.set(id, {});
-      agents.update(id, { status }, resume);
+      agents.update(id, { status, ...(resume && { resumed: true }) }, resume);
     }
   }
   return {

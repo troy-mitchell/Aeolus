@@ -692,6 +692,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     replies.push({ commandIds: last, text: outcome.result });
   if (replies.length) done.replies = replies;
   if (evidenceBytes) done.evidenceBytes = evidenceBytes;
+  if (done.exhausted || done.quotaCheckAt)
+    done.agentSlots = invocation.agentSlots?.();
   if (workspace && baseline && !alive && !unconfirmed && !cancelled()) {
     const final = fingerprint(workspace);
     if (final) done.workspaceChanged = final !== baseline;

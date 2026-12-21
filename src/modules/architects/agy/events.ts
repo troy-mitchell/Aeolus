@@ -1,8 +1,8 @@
 import { observations } from "../observations.ts";
 import { agyAgents } from "./subagents.ts";
 
-export function output() {
-  const work = observations();
+export function output(previous?: (string | null)[]) {
+  const work = observations(previous);
   const subagents = agyAgents(work.agents);
   let message = "",
     messageId: unknown,
@@ -17,6 +17,7 @@ export function output() {
   }
   return {
     bind: work.bind,
+    agentSlots: work.agents.snapshot,
     discard() {
       subagents.reset();
       work.abandon();

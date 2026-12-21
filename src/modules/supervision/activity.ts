@@ -109,8 +109,11 @@ export function apply(
       }
       const index = group.items.findIndex((v) => v.slot === record.slot);
       const row = { ...record, at };
-      if (index < 0) group.items.push(row);
-      else group.items[index] = row;
+      if (index < 0) {
+        group.items.push(row);
+        // Recovered children can reappear in any order.
+        group.items.sort((a, b) => a.slot - b.slot);
+      } else group.items[index] = row;
       // Child activity is visible, but cannot acknowledge a parent
       // operation, change retry policy or advance an executor deadline.
       break;

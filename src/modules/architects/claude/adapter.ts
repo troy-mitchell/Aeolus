@@ -21,6 +21,7 @@ const nativeTools = new Set([
   "WebSearch",
   "Agent",
   "Task",
+  "SendMessage",
   "TodoWrite",
   "Skill",
   "AskUserQuestion",
@@ -83,8 +84,11 @@ export const claude: ArchitectAdapter = {
     if (spec.work?.mcp) args.push(spec.work.mcp);
     if (spec.model) args.push("--model", spec.model);
     if (spec.effort) args.push("--effort", spec.effort);
-    const work = observations();
-    const subagents = claudeAgents(work.agents);
+    const work = observations(spec.previousAgentSlots);
+    const subagents = claudeAgents(
+      work.agents,
+      spec.resume ? spec.session : undefined,
+    );
     const control = controls(spec.session, work.abandon);
     let active = false;
     let refusal: ReturnType<typeof claudeQuota> | undefined;
@@ -100,6 +104,7 @@ export const claude: ArchitectAdapter = {
     let context: number | undefined;
     return {
       bin: "claude",
+      agentSlots: work.agents.snapshot,
       defaults: spec.preferNativeWait
         ? { CLAUDE_CODE_RETRY_WATCHDOG: "1" }
         : undefined,
@@ -230,12 +235,11 @@ export const claude: ArchitectAdapter = {
                   part.name,
                 ),
                 {
-                  tool:
-                    part.name === "Agent" || part.name === "Task"
-                      ? "subagent"
-                      : part.name === "Glob"
-                        ? "find"
-                        : part.name.toLowerCase(),
+                  tool: ["Agent", "Task", "SendMessage"].includes(part.name)
+                    ? "subagent"
+                    : part.name === "Glob"
+                      ? "find"
+                      : part.name.toLowerCase(),
                   command: part.input?.command,
                 },
               );
@@ -263,6 +267,17 @@ export const claude: ArchitectAdapter = {
           }
         }
         if (e.type !== "result") return;
+        // A restored background task can emit a zero-turn notification
+        // before the user's command starts. It owns no reply or usage.
+        if (
+          e.origin?.kind === "task-notification" &&
+          !e.is_error &&
+          e.num_turns === 0 &&
+          !e.result &&
+          !e.user_message_uuid &&
+          !e.user_message_uuids?.length
+        )
+          return;
         const key = e.result_index ?? e.uuid;
         if (key !== undefined) {
           if (seen.has(key)) return;

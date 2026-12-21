@@ -8,18 +8,21 @@ import {
 } from "../src/contracts/activity.ts";
 import { maxSubagents } from "../src/contracts/subagents.ts";
 import { nativeAgents } from "../src/modules/architects/subagents.ts";
+import { agyAgents } from "../src/modules/architects/agy/subagents.ts";
+import { codexAgents } from "../src/modules/architects/codex/subagents.ts";
 import { activityWriter } from "../src/modules/supervision/writer.ts";
 import { apply, track } from "../src/modules/supervision/activity.ts";
 import { architect, type Update } from "../src/modules/architects/index.ts";
 import { offNotice } from "../src/modules/delegation/setting.ts";
 import { setup } from "./fixture.ts";
 
-function harness(adapter: string) {
+function harness(adapter: string, previousAgentSlots?: (string | null)[]) {
   const session = crypto.randomUUID();
   const client = architect({
     adapter,
     session,
-    resume: false,
+    resume: !!previousAgentSlots,
+    previousAgentSlots,
     commandId: "one",
     prompt: "Task",
     instructions: offNotice,
@@ -474,6 +477,7 @@ test("child activity only accepts bounded metadata in its own record", () => {
   const parse = (subagent: unknown, kind = "subagent.update") =>
     parseActivity(JSON.stringify({ v: 1, at: 4, seq: 3, kind, subagent }));
   assert(parse(data));
+  assert(parse({ ...data, resumed: true }));
   assert(parse({ ...data, tokens: 0, tools: 4 }));
   assert(parse({ truncated: true }));
   assert(!parse(data, "message.completed"));
@@ -485,6 +489,8 @@ test("child activity only accepts bounded metadata in its own record", () => {
     {},
     { ...data, truncated: true },
     { ...data, name: "private" },
+    { ...data, resumed: "private" },
+    { ...data, resumed: false },
     { ...data, step: "bash -c private" },
     { ...data, role: "private" },
     { ...data, status: "finished" },
@@ -646,4 +652,237 @@ test("subagents survive restart without changing executor counts or activity tai
     !many.activity.subagents!.items.some((row) => row.status === "running"),
   );
   assert(!many.activity.gap);
+});
+
+function priorAgents() {
+  const old = nativeAgents(() => {});
+  old.start("first", "worker", "private-first");
+  old.start("second", "review", "private-second");
+  const data = old.snapshot()!;
+  assert.equal(data.length, 2);
+  assert.doesNotMatch(JSON.stringify(data), /private/);
+  return data;
+}
+
+test("Claude only reopens a recovered task on native revival evidence", (t) => {
+  const { client, session, events, feed, updates } = harness(
+    "claude",
+    priorAgents(),
+  );
+  t.after(() => client.dispose?.());
+  const task_id = "private-second";
+  const send = (f: object) => feed({ session_id: session, ...f });
+  const interrupted = {
+    type: "system",
+    subtype: "task_notification",
+    status: "stopped",
+    task_type: "local_agent",
+    reason: "unfinished_at_resume",
+    task_id,
+    description: "private",
+  };
+  const tool = (id: string) =>
+    send({
+      type: "assistant",
+      message: {
+        content: [
+          {
+            type: "tool_use",
+            id,
+            name: "SendMessage",
+            input: { to: task_id, message: "private" },
+          },
+        ],
+      },
+    });
+  const receipt = (id: string, result: object, err = false) =>
+    send({
+      type: "user",
+      message: {
+        content: [{ type: "tool_result", tool_use_id: id, is_error: err }],
+      },
+      tool_use_result: result,
+    });
+  send({ ...interrupted, session_id: "foreign" });
+  send({ ...interrupted, task_type: "local_bash" });
+  send({ ...interrupted, parent_tool_use_id: "nested" });
+  send({ ...interrupted, reason: "other" });
+  assert.deepEqual(updates(), []);
+  send(interrupted);
+  send(interrupted);
+  const orphan = {
+    type: "result",
+    origin: { kind: "task-notification" },
+    num_turns: 0,
+    result: "",
+    usage: { output_tokens: 333 },
+  };
+  assert.equal(send(orphan), undefined);
+  assert.equal(updates().length, 1);
+  assert.equal(updates()[0].slot, 2);
+  assert.equal(updates()[0].status, "unknown");
+  const proof = {
+    success: true,
+    resumedAgentId: task_id,
+    revivedAgentId: task_id,
+  };
+  receipt("not-called", proof);
+  tool("refused");
+  receipt("refused", proof, true);
+  tool("ambiguous");
+  receipt("ambiguous", { ...proof, revivedAgentId: "other" });
+  tool("delivered");
+  receipt("delivered", { success: true });
+  tool("message");
+  assert.equal(updates().length, 1);
+  const frame = {
+    type: "system",
+    task_id,
+    tool_use_id: "message",
+    run_id: "new",
+    task_type: "local_agent",
+  };
+  send({ ...frame, subtype: "task_started", subagent_type: "reviewer" });
+  receipt("message", { ...proof, status: "completed" });
+  assert.equal(updates().at(-1)?.status, "running");
+  assert.equal(updates().at(-1)?.role, "review");
+  assert.equal(updates().at(-1)?.resumed, true);
+  send({
+    ...frame,
+    subtype: "task_progress",
+    usage: { total_tokens: 211, tool_uses: 2 },
+    last_tool_name: "Grep",
+  });
+  const count = updates().length;
+  const done = { ...frame, subtype: "task_notification", status: "completed" };
+  send({ ...done, run_id: "old" });
+  send({ ...done, tool_use_id: "old" });
+  send({ ...done, tool_use_id: undefined, run_id: undefined });
+  send(interrupted);
+  assert.equal(updates().length, count);
+  assert.equal(updates().at(-1)?.step, "search");
+  send(done);
+  assert.equal(updates().at(-1)?.tokens, 211);
+  assert.equal(updates().at(-1)?.status, "completed");
+  tool("again");
+  receipt("again", proof);
+  assert.equal(updates().at(-1)?.status, "running");
+  assert.equal(updates().at(-1)?.tokens, undefined);
+  send({
+    ...frame,
+    subtype: "task_started",
+    tool_use_id: "again",
+    run_id: "next",
+  });
+  send(done);
+  assert.equal(updates().at(-1)?.status, "running");
+  send({
+    ...done,
+    tool_use_id: "again",
+    run_id: "next",
+    usage: { total_tokens: 31 },
+  });
+  assert.equal(updates().at(-1)?.tokens, 31);
+  assert.equal(updates().at(-1)?.status, "completed");
+  assert(updates().every((row) => row.slot === 2));
+  assert.doesNotMatch(JSON.stringify(events), /private/);
+  const parent = send({
+    ...orphan,
+    user_message_uuids: ["one"],
+    usage: { output_tokens: 7 },
+  });
+  assert(parent?.type === "reply");
+  assert.deepEqual(parent.outcome.usage, { output_tokens: 7 });
+});
+
+test("native slot hints reserve bounded rows and never launch a child", () => {
+  const slots = priorAgents();
+  const agents = nativeAgents(() => {}, slots);
+  assert.equal(agents.start("fresh")?.slot, 3);
+  assert.equal(agents.start("old", undefined, "private-second")?.slot, 2);
+  assert.equal(agents.start("another", undefined, "private-first")?.slot, 1);
+  assert.equal(agents.start("next")?.slot, 4);
+  assert.deepEqual(agents.snapshot(), slots);
+  for (const invalid of [
+    Array(maxSubagents + 1).fill(slots[0]),
+    ["malformed", null],
+  ]) {
+    const other = nativeAgents(() => {}, invalid);
+    assert.equal(other.snapshot(), undefined);
+    assert.equal(other.start("fresh")?.slot, 1);
+  }
+});
+
+test("Codex and AGY recover only known child handles on structured receipts", () => {
+  for (const adapter of ["codex", "agy"]) {
+    const events: Update[] = [];
+    const agents = nativeAgents((e) => events.push(e), priorAgents());
+    const id = "private-second";
+    if (adapter === "codex") {
+      const client = codexAgents(agents);
+      const receive = (status: string) =>
+        client.read(
+          "item/completed",
+          {
+            threadId: "owner",
+            turnId: "current",
+            item: {
+              type: "collabAgentToolCall",
+              tool: "resumeAgent",
+              senderThreadId: "owner",
+              receiverThreadIds: [id, "foreign"],
+              status,
+              agentsStates: {
+                [id]: { status: "running" },
+                foreign: { status: "running" },
+              },
+            },
+          },
+          "owner",
+          "current",
+        );
+      receive("failed");
+      assert.equal(events.length, 0);
+      receive("completed");
+      client.read(
+        "turn/completed",
+        { threadId: id, turn: { id: "next", status: "completed" } },
+        "owner",
+        "current",
+      );
+    } else {
+      const client = agyAgents(agents);
+      const query = (toolCallId: string, status: string, child: string) => {
+        client.read({
+          toolCallId,
+          sessionUpdate: "tool_call",
+          name: "manage_subagents",
+        });
+        client.read({
+          toolCallId,
+          sessionUpdate: "tool_call_update",
+          status,
+          rawOutput: {
+            subagents: [
+              { conversationId: "foreign", status: child },
+              { conversationId: id, status: child },
+            ],
+          },
+        });
+      };
+      query("one", "failed", "running");
+      assert.equal(events.length, 0);
+      query("two", "completed", "running");
+      query("three", "completed", "completed");
+    }
+    const rows = events.flatMap((e) =>
+      e.type === "activity" && e.event.subagent && "slot" in e.event.subagent
+        ? [e.event.subagent]
+        : [],
+    );
+    assert(rows.every((r) => r.slot === 2));
+    assert.equal(rows.at(-1)?.status, "completed", adapter);
+    assert.equal(rows.at(-1)?.resumed, true);
+    assert.doesNotMatch(JSON.stringify(events), /private|foreign/);
+  }
 });

@@ -54,7 +54,7 @@ export const codex: ArchitectAdapter = {
       turn = "",
       message = "";
     let usage: Outcome["usage"], context: number | undefined;
-    const work = observations();
+    const work = observations(spec.previousAgentSlots);
     const subagents = codexAgents(work.agents);
     const totals = { ...spec.previousUsage };
     const consumed = new Set<string>(),
@@ -180,6 +180,7 @@ export const codex: ArchitectAdapter = {
     }
     return {
       ...(spec.work ? codexLaunch(args) : { bin: "codex", args }),
+      agentSlots: work.agents.snapshot,
       cancel: "SIGTERM",
       dispose: clear,
       bind(send, notify) {

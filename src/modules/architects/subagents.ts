@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Update } from "../../contracts/architect.ts";
 import {
   counter,
@@ -36,14 +37,42 @@ export function nativeRole(value: unknown): Subagent["role"] {
 // One tracker per invocation, independent of the Aeolus delegation switch.
 // Publish absolute samples, never deltas. A notification and a tool result
 // can describe the same child, including when one of them omits usage.
-export function nativeAgents(emit: (event: Update) => void) {
+export function nativeAgents(
+  emit: (event: Update) => void,
+  previous?: (string | null)[],
+) {
   const rows = new Map<string, Subagent>();
+  // Match a newly observed native child without copying its private handle
+  // into activity, the work ledger or a model prompt. A match only affects
+  // the row number. It cannot authorize a launch, resume or completion.
+  const slots =
+    Array.isArray(previous) && previous.length <= maxSubagents
+      ? previous.map((x) =>
+          typeof x === "string" && /^[a-f0-9]{64}$/.test(x) ? x : null,
+        )
+      : [];
+  const used = new Set<number>();
+  const digest = (id: string) => createHash("sha256").update(id).digest("hex");
+  function previousSlot(handle: unknown) {
+    return nativeHandle(handle) ? slots.indexOf(digest(handle)) + 1 : 0;
+  }
+  function link(key: unknown, handle: unknown) {
+    const row = get(key);
+    if (!row || !nativeHandle(handle)) return;
+    const old = previousSlot(handle);
+    if (old && old !== row.slot) return;
+    slots[row.slot - 1] = digest(handle);
+  }
   let truncated = false;
   const publish = (subagent: SubagentUpdate) =>
     emit({ type: "activity", event: { kind: "subagent.update", subagent } });
   const get = (id: unknown) => (nativeHandle(id) ? rows.get(id) : undefined);
 
-  function update(id: unknown, change: Change, restart = false) {
+  function update(
+    id: unknown,
+    change: Change,
+    restart: boolean | "new-run" = false,
+  ) {
     const before = get(id);
     if (!before || !nativeHandle(id)) return;
     const status =
@@ -52,6 +81,7 @@ export function nativeAgents(emit: (event: Update) => void) {
         : before.status;
     const after: Subagent = {
       slot: before.slot,
+      ...((before.resumed || change.resumed) && { resumed: true }),
       status,
       role: change.role ?? before.role,
       step:
@@ -63,7 +93,7 @@ export function nativeAgents(emit: (event: Update) => void) {
     };
     for (const key of ["tokens", "tools"] as const) {
       const value = counter(change[key]);
-      const old = before[key];
+      const old = restart === "new-run" ? undefined : before[key];
       if (value !== undefined || old !== undefined)
         after[key] = Math.max(value ?? 0, old ?? 0);
     }
@@ -71,7 +101,12 @@ export function nativeAgents(emit: (event: Update) => void) {
     rows.set(id, after);
     publish(after);
   }
-  function start(id: unknown, role?: Subagent["role"]) {
+  function start(
+    id: unknown,
+    role?: Subagent["role"],
+    handle?: unknown,
+    status: Subagent["status"] = "running",
+  ) {
     if (!nativeHandle(id)) return;
     if (rows.has(id)) {
       if (role) update(id, { role });
@@ -82,8 +117,25 @@ export function nativeAgents(emit: (event: Update) => void) {
       truncated = true;
       return;
     }
-    const row: Subagent = { slot: rows.size + 1, status: "running", role };
+    const preferred = previousSlot(handle);
+    let slot = preferred && !used.has(preferred) ? preferred : 0;
+    if (!slot) {
+      let first = 0;
+      for (let n = 1; n <= maxSubagents; n++) {
+        if (used.has(n)) continue;
+        first ||= n;
+        if (!slots[n - 1]) {
+          slot = n;
+          break;
+        }
+      }
+      slot ||= first;
+    }
+    used.add(slot);
+    const row: Subagent = { slot, status, role };
     rows.set(id, row);
+    if (slot <= slots.length) slots[slot - 1] = null;
+    link(id, handle);
     publish(row);
     return row;
   }
@@ -91,7 +143,12 @@ export function nativeAgents(emit: (event: Update) => void) {
     for (const [id, row] of rows)
       if (row.status === "running") update(id, { status: "unknown" });
   }
-  return { get, start, update, abandon };
+  function snapshot() {
+    return slots.some(Boolean)
+      ? Array.from(slots, (x) => x ?? null)
+      : undefined;
+  }
+  return { get, start, update, abandon, link, previousSlot, snapshot };
 }
 
 export type NativeAgents = ReturnType<typeof nativeAgents>;
