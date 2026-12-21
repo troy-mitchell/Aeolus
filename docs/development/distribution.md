@@ -6,7 +6,7 @@ gzip and binutils. Docker is needed for the isolated smoke test.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
-rustup component add rustfmt rust-docs
+rustup component add rustfmt
 rustup target add x86_64-unknown-linux-musl
 out=$(mktemp -d)
 scripts/distribution/build.sh "$out"

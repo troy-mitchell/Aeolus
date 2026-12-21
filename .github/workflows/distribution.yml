@@ -42,8 +42,10 @@ jobs:
           echo "$prefix/node_modules/.bin" >> "$GITHUB_PATH"
           pnpm install --frozen-lockfile --ignore-scripts
           export RUSTUP_TOOLCHAIN=1.100.1
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-update --no-self-update \
-            --component rustfmt,rust-docs --target x86_64-unknown-linux-musl
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-update --no-self-update
+          # --no-update skips requested targets on a preinstalled toolchain.
+          rustup component add rustfmt
+          rustup target add x86_64-unknown-linux-musl
           echo "RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
           rustfmt --edition 2024 --check scripts/distribution/launcher.rs
       - name: Build Linux archives
