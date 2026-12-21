@@ -41,8 +41,16 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     read?: Invocation["read"];
   };
   let child: ChildProcessWithoutNullStreams;
+  let workspace: { cwd: string; key: string } | undefined;
+  let baseline: string | undefined;
   try {
     if (cancelled()) throw Error("cancelled");
+    if (spec.executor && spec.compareWorkspace) {
+      const cwd = process.cwd();
+      workspace = { cwd, key: cwd };
+      baseline = fingerprint(workspace);
+      if (cancelled()) throw Error("cancelled");
+    }
     invocation = spec.executor
       ? {
           bin: spec.executor.command,
@@ -627,6 +635,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     replies.push({ commandIds: last, text: outcome.result });
   if (replies.length) done.replies = replies;
   if (evidenceBytes) done.evidenceBytes = evidenceBytes;
+  if (workspace && baseline && !alive && !unconfirmed && !cancelled()) {
+    const final = fingerprint(workspace);
+    if (final) done.workspaceChanged = final !== baseline;
+  }
   publish(".done", done);
 }
 

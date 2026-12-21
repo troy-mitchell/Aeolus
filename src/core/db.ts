@@ -232,6 +232,8 @@ export type Run = {
   };
   // Evidence about a delegated child that stopped without a report.
   interruption?: Interruption;
+  // Failed predecessor of a remaining-work job. Grants no session access.
+  recoveryOf?: string;
   // Consecutive unsuccessful children of this parent since the last report.
   recoveries?: number;
   history?: string[];
@@ -914,6 +916,7 @@ export class Store {
             },
             interruption: interruption && {
               cause: interruption.cause,
+              recovery: interruption.recovery,
               established: interruption.established,
               operations: interruption.operations,
               unknownEffects: interruption.unknownEffects,

@@ -377,7 +377,7 @@ test("turning off delegation still collects a running child and blocks further a
   assert(tool.waitAttempt);
   assert.match(launches[1].system, /report_wait/);
 });
-test("the third consecutive failed child asks the user once instead of another review", async (t) => {
+test("an unproductive retry returns to the architect without another job or a quota-style question", async (t) => {
   const { follow, until, dir, cwd, close } = await setup({ executors });
   t.after(close);
   writeFileSync(dir + "/config/delegation.yaml", yaml);
@@ -388,23 +388,20 @@ test("the third consecutive failed child asks the user once instead of another r
     ),
   );
   const parent = done.runs.find((r: any) => r.id === a.runId);
-  assert.equal(parent.status, "waiting");
-  assert.equal(parent.recoveries, 3);
-  assert(
-    done.entries.some(
-      (e: any) =>
-        e.run === parent.id &&
-        e.text === parent.question &&
-        e.role === "Aeolus",
-    ),
-  );
-  assert.match(parent.question, /stopped without a report 3 times in a row/);
-  assert.equal(done.inbox.filter((i: any) => i.kind === "question").length, 1);
-  // One delegation and two interruption reviews. No third review.
-  assert.equal(calls(cwd).length, 3);
+  assert.equal(parent.status, "completed", parent.question);
+  assert.equal(parent.recoveries, 2);
+  assert.equal(done.inbox.filter((i: any) => i.kind === "question").length, 0);
+  const jobs = done.runs.filter((r: any) => r.parent === parent.id);
+  assert.equal(jobs.length, 2);
+  const last = jobs.find((r: any) => r.recoveryOf);
+  assert.equal(last.interruption.recovery.action, "take_over");
+  const log = calls(cwd);
+  assert.equal(log.length, 3);
+  assert.match(log[2].input, /Take over this review yourself/);
+  assert.doesNotMatch(log[2].input, /The user redirected/);
   assert.equal(
     readFileSync(cwd + "/jobs", "utf8"),
-    "a:bad-loop\na:bad-loop+\na:bad-loop++\n",
+    "a:bad-loop\na:bad-loop+\n",
   );
 });
 

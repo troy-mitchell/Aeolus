@@ -41,6 +41,8 @@ export type Spec = {
   model?: string;
   effort?: string;
   executor?: Launch;
+  // Observe a recovery attempt outside the daemon's writer transaction.
+  compareWorkspace?: true;
   instructions?: string;
   session: string;
   resume: boolean;
@@ -51,6 +53,8 @@ export type Spec = {
   previousUsage?: Record<string, number>;
 };
 export type Outcome = {
+  // Advisory only. Missing on older workers and incomplete inspections.
+  workspaceChanged?: boolean;
   // An interrupted generation. Optional native proof, rechecked by the
   // worker after process drain. Never sufficient to replay a user request.
   beforeWork?: true;

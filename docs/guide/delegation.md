@@ -427,9 +427,17 @@ partial report and any gaps once the writer has stopped. It checks the
 workspace before deciding what remains. If the process might still be
 writing, verify it has stopped before releasing the workspace.
 
-In serial delegation, three consecutive jobs that stop without a report
-require your decision. A completed job resets the failure count. There
-is no cap on successful assignments. In a batch, the architect
+An interruption count alone never requires your decision. After a
+truncated response, check existing changes and results first. The
+architect can assign one smaller remaining checkpoint. A fresh adaptive
+job in the same category uses the minimum effort. Resuming a native
+session preserves its original effort.
+
+If a recovery repeats the failure on the same target without reliable
+evidence of changed files, the architect takes over the review. It can
+finish work within policy or explain the blocker. Only a genuine decision
+or permission needs user input. A changed file alone cannot establish
+success. In a batch, the architect
 reviews each returned job separately. Cancelling one job leaves its
 siblings active. See [recovery](../specs/15-execution-supervision.md#recovery).
 

@@ -7,6 +7,7 @@ import type { Outcome } from "../../contracts/architect.ts";
 import { minute, duration } from "../../contracts/supervision.ts";
 import { executors } from "../executors/index.ts";
 import { taskTier } from "../executor-routing/selection.ts";
+import { recoverySource } from "../recovery/strategy.ts";
 import { record } from "../sessions/work.ts";
 import { finish } from "../sessions/index.ts";
 import { advanceGroup, closeReview, groupReport } from "../recovery/group.ts";
@@ -113,6 +114,7 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
     const verificationOnly =
       revise?.member?.verificationOnly || job.verificationOnly || undefined;
     const route = typeof target === "object" ? target : undefined;
+    const prior = recoverySource(parent, revise, job.category);
     const resources = [
       ...new Set(
         [...(job.resources ?? []), ...(revise?.member?.resources ?? [])].map(
@@ -130,7 +132,12 @@ function prepare(db: Store, parent: Run, receipt: Receipt, cfg: Config) {
       category: job.category,
       executor,
       executorRoute: route,
-      complexity: taskTier(route, job.complexity, verificationOnly),
+      recoveryOf: prior?.id,
+      complexity: taskTier(
+        route,
+        job.complexity,
+        verificationOnly || prior?.interruption?.cause === "output_limit",
+      ),
       executorBinding:
         executor && options
           ? executors.binding(executor, options, home)

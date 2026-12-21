@@ -1050,3 +1050,47 @@ test("only a confirmed answer after a drained failure adopts effort-only additio
     service.stop();
   }
 });
+
+test("a reviewed fresh checkpoint drops to the minimum and an identical replay cannot launch", () => {
+  for (const duplicate of [false, true]) {
+    const { child, parent, service, prepare, send } = stage(
+      adaptive(),
+      "complex",
+    );
+    assert(prepare(child));
+    assert.equal(child.executorTarget?.effort, "xhigh");
+    child.interruption = {
+      cause: "output_limit",
+      established: "receipt",
+      error: "stopped",
+      unknownEffects: false,
+      eligible: true,
+      workspace: "w",
+    };
+    db.put("runs", { ...child, status: "failed" });
+    parent.status = "running";
+    parent.attempt = "review";
+    const chosen = send(
+      duplicate ? child.text : "Check the remaining file",
+      false,
+      "complex",
+    );
+    if (duplicate) {
+      assert.equal(chosen.id, child.id);
+      assert.equal(parent.status, "queued");
+      assert(!parent.question);
+      assert.equal(parent.reviewPlan, "take_over");
+      assert.equal(
+        JSON.parse(parent.review!).interruption.recovery.action,
+        "take_over",
+      );
+    } else {
+      assert.equal(chosen.recoveryOf, child.id);
+      assert.equal(chosen.complexity, "routine");
+      assert(prepare(chosen));
+      assert.equal(chosen.executorTarget?.effort, "low");
+      assert.notEqual(chosen.executorSession, child.executorSession);
+    }
+    service.stop();
+  }
+});

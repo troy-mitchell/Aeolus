@@ -21,14 +21,14 @@ export type Candidate = ExecutorTarget & {
 export function taskTier(
   assignment: RoutedAssignment | undefined,
   requested?: Complexity,
-  verificationOnly = false,
+  minimumOnly = false,
 ): Complexity | undefined {
   const max = assignment?.maxComplexity;
   if (!max) return;
   const limit = complexities.indexOf(max);
   const rank = complexities.indexOf(requested ?? "standard");
   if (limit < 0 || rank < 0) throw Error("Invalid assignment complexity");
-  return verificationOnly ? "routine" : complexities[Math.min(limit, rank)];
+  return minimumOnly ? "routine" : complexities[Math.min(limit, rank)];
 }
 
 function matches(run: Run, target: ExecutorTarget, executor: string) {

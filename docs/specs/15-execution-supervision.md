@@ -425,7 +425,22 @@ Cancelling the parent drains the whole batch.
 | `uncertain` | Unchanged: the user confirms the stop. The review follows. |
 | `cancelled` or parent cancellation | Cancelled. No review. |
 | Explicit initial refusal on a routed platform | Existing fallback rules |
-| Third consecutive unsuccessful child | One specific question from Aeolus. No further automatic review. |
+| Repeated interruption on a stalled recovery | Architect takeover. No assignment tool on a serial review. Only a decision on the affected job during a batch review. |
+
+The consecutive failure count is diagnostic. A newly proposed serial
+follow-up in the same category or an explicit batch replacement records
+its failed predecessor. Following an output limit, resolve a fresh
+adaptive checkpoint at the minimum tier. Preserve the exact binding
+on native continuation. Never retry the write automatically.
+
+Only recovery workers compare a bounded metadata fingerprint at launch
+and after drain. Record a change indicator without paths or file contents.
+For the same category, executor, routing revision, native target and
+failure cause, require both a changed workspace and completed operations
+with known effects to justify another checkpoint. Otherwise the architect
+takes over. A verbatim serial replay of the failure also
+returns to review. Changed files are advisory and confer no permission.
+An explicit user direction, cancellation and uncertainty keep precedence.
 
 `Run.interruption` records the cause, how the stop was established, a
 summary of completed, failed and open operations, the
@@ -537,7 +552,7 @@ terminal never infers provenance from labels or text.
 | --- | --- | --- | --- |
 | `delegation.yaml` `supervision` | New optional section | This release. Older releases reject the unknown field. | This release |
 | `config.json` `timeoutMs` omitted | Meaning change: no implicit limit | Any | Any |
-| Run and attempt JSON fields (`supervision`, `activity`, `interruption`, `interrupt`, `recoveries`) | Additive | v0.1.4 ignores them | v0.1.4 preserves unknown JSON fields on whole-record updates but does not honor them |
+| Run and attempt JSON fields (`supervision`, `activity`, `interruption`, `interrupt`, `recoveries`, `recoveryOf`) | Additive | v0.1.4 ignores them | v0.1.4 preserves unknown JSON fields on whole-record updates but does not honor them |
 | Turn history timestamp, attempt activity index and architect `timeoutMs` | Additive | Earlier schema 7 readers omit the history label | Earlier schema 7 writers preserve the timestamp and maintain the index |
 | Inbox `muted`, entry `kind` | Additive | v0.1.4 shows muted items normally | v0.1.4 |
 | Worker spec without `timeoutMs` | Additive | Same-release worker | Daemon |

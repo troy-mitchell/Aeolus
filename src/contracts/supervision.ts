@@ -105,6 +105,11 @@ export type Interruption = {
   report?: string;
   // Delivery or activity evidence is incomplete.
   unknownEffects: boolean;
+  // A review decision, never permission to replay a write.
+  recovery?: {
+    action: "review" | "narrow" | "take_over";
+    change?: "changed" | "unchanged" | "unknown";
+  };
   // The native session the executor reported, if any.
   session?: string;
   workspace: string;

@@ -117,8 +117,9 @@ turn can stage a fresh serial assignment or a batch of independent jobs.
 It never authorizes replay of an uncertain operation.
 
 After a confirmed failure the parent receives one [interruption review](15-execution-supervision.md#recovery)
-including partial work and unknown effects. The third consecutive
-failure or a missing assignment pauses for input. Duplicate detection compares category and task after
+including partial work and unknown effects. A missing assignment pauses
+for input. Repeated interruptions return to the architect for diagnosis.
+Duplicate detection compares category and task after
 trimming and collapsing whitespace. Cancelling a delegated parent also
 targets its current child. Cancellation cannot roll back external effects.
 

@@ -3,6 +3,7 @@ import type { Run, Store } from "../../core/db.ts";
 import { id } from "../../core/config.ts";
 import { fingerprint } from "../recovery/workspace.ts";
 import { finish } from "../sessions/index.ts";
+import { recoverySource, reviewInterruption } from "../recovery/strategy.ts";
 
 // Similar wording alone says very little about progress. Require the same
 // concrete report and workspace on both sides of a revision. Distinguish
@@ -87,6 +88,28 @@ export function repeated(
   if (!suspect) {
     parent.repeatReview = undefined;
     return false;
+  }
+  if (
+    last &&
+    recoverySource(parent, last, category) &&
+    last.interruption &&
+    parent.status === "running" &&
+    parent.attempt &&
+    !parent.parent &&
+    !parent.cancel &&
+    !parent.group &&
+    !parent.repeatReview
+  ) {
+    // Do not execute the same failed assignment, even when re-proposed
+    // verbatim. Return the evidence to a review with no assignment tool.
+    last.interruption.recovery = {
+      ...last.interruption.recovery,
+      action: "take_over",
+    };
+    last.interruption.eligible = false;
+    parent.repeatReview = true;
+    reviewInterruption(db, parent, last);
+    return true;
   }
   if (
     last &&

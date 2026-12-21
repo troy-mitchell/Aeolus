@@ -956,6 +956,7 @@ export class Dispatcher {
         : undefined;
     const spec: Spec = {
       commandId: a.id,
+      compareWorkspace: r.parent && r.recoveryOf ? true : undefined,
       work: r.parent ? undefined : work,
       refreshWork: !!(
         a.resume &&
@@ -994,7 +995,17 @@ export class Dispatcher {
               ? this.collaboration?.resumeCategory?.(this.db, r, this.cfg)
               : undefined,
             categories:
-              instructions && r.policy ? Object.keys(r.policy.targets) : [],
+              instructions &&
+              r.policy &&
+              !(
+                r.reviewPlan === "take_over" &&
+                !r.group &&
+                r.child &&
+                this.db.run(r.child).interruption?.recovery?.action ===
+                  "take_over"
+              )
+                ? Object.keys(r.policy.targets)
+                : [],
             jobId: id(),
           }
         : undefined,
@@ -1553,6 +1564,7 @@ export class Dispatcher {
         if (r.parent)
           r.interruption = this.recovery.interruption(r, {
             error: out.error,
+            workspaceChanged: out.workspaceChanged,
             report: out.result,
             established:
               out.issue === "launch_failed" ? "not_started" : undefined,
