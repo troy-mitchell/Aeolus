@@ -222,7 +222,11 @@ in narrow previews and pinned tabs.
 [CI](../../.github/workflows/ci.yml) runs on pull requests, pushes to main,
 manual dispatch and calls from the [release workflow](../../.github/workflows/release.yml).
 Runtime checks types, the Cordis lifecycle and Node
-coverage. Terminal runs Rust formatting, Clippy and tests, builds the debug
+coverage. Runtime checks out history and tags so the conversation
+delegation test can exercise the actual `v0.1.5` writer. It checks the
+switch, withheld continuation, withdrawal evidence and refusal to open
+batch databases. A local checkout without that tag reports a skip.
+Terminal runs Rust formatting, Clippy and tests, builds the debug
 binary and drives it through a PTY and tmux. Both install the daemon's
 dependencies from the lockfile. Neither suite needs a model login.
 
