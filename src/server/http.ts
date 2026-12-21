@@ -5,6 +5,7 @@ import { createServer, type RequestListener } from "node:http";
 import type { Dispatcher } from "../control/dispatcher.ts";
 import { createHash } from "node:crypto";
 import type { WebStatus } from "../contracts/environment.ts";
+import { readiness } from "../modules/environment/index.ts";
 export function api(d: Dispatcher, web?: () => WebStatus) {
   return createServer(application(d, true, web));
 }
@@ -63,6 +64,8 @@ export function application(d: Dispatcher, local = false, web?: () => WebStatus)
               : undefined,
           });
         }
+        if (url === "/v1/environment")
+          return json(readiness(d.cfg));
         if (local && url === "/v1/web/status")
           return json(web?.() ?? {enabled: false});
         if (local && url === "/v1/metrics/handoff")

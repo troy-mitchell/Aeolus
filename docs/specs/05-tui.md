@@ -8,6 +8,12 @@ The header shows the TUI build version when there is room next to the tabs
 and counters. A `-dirty` suffix indicates tracked changes at build time.
 Press `Space h` for the build revision and license, even when offline.
 
+A daemon offering `features.environment` with `requiresConsole` requires
+the main console for explicit creation and idle project messages too.
+Keep the draft and its recipient when setup is missing. Existing replies
+and active turns keep their own input rules. Older daemons can still
+offer direct creation independently.
+
 When another client detaches a subject or removes it, discard the
 corresponding preview, pins and cached editors. Return to the console in
 NORMAL if the active editor disappeared. Keep other drafts intact.

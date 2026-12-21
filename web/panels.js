@@ -13,7 +13,60 @@ import {
 } from "./render.js";
 import { duration, remaining, timeRows, jobAction } from "./model.js";
 
-export function settings({ api, preferences, redraw, logout }) {
+function checks(api) {
+  const card = el("article", "readiness");
+  const summary = el("summary", "", tr("Checking local settings…"));
+  const body = el("div", "");
+  const section = el("details", "", summary, body);
+  card.append(section);
+  const roles = {
+    fast: tr("Fast model"),
+    architect: tr("Architect"),
+    executor: tr("Executor"),
+    delegation: tr("Delegation"),
+    web: tr("Web UI"),
+    pi: "Pi",
+    state: tr("State directory"),
+  };
+  const issues = {
+    disabled: tr("Off"),
+    missing: tr("Not installed"),
+    sandbox: tr("Sandbox unavailable"),
+    profile: tr("Check profile"),
+    credential: tr("Credential missing"),
+    unconfigured: tr("Not configured"),
+    permissions: tr("Check permissions"),
+    invalid: tr("Invalid settings"),
+    unused: tr("Not assigned"),
+    unavailable: tr("Unavailable"),
+  };
+  api("environment")
+    .then(({ ready, checks }) => {
+      summary.textContent = ready
+        ? tr("Local requirements met")
+        : tr("Setup required");
+      section.open = !ready;
+      for (const check of checks) {
+        const [role, alias] = check.id.split(".");
+        const title = [roles[role] ?? role, alias].filter(Boolean).join(" · ");
+        const status = check.issue
+          ? (issues[check.issue] ?? check.issue)
+          : tr("Ready");
+        const value = small(status);
+        if (check.level === "required") value.className = "error";
+        body.append(row(el("span", "", title), value));
+        if (check.action) body.append(el("code", "", tr(check.action)));
+      }
+      body.append(small(tr("These checks do not verify sign-in or quota.")));
+    })
+    .catch(() => {
+      summary.textContent = tr("Checks unavailable");
+      body.replaceChildren(small("aeolus doctor"));
+    });
+  return card;
+}
+
+export function settings({ state, api, preferences, redraw, logout }) {
   const change = (key) => (value) => {
     localStorage.setItem("aeolus." + key, value);
     redraw();
@@ -23,6 +76,8 @@ export function settings({ api, preferences, redraw, logout }) {
     .then((info) => {
       const repo = el("a", "", tr("Source repository"));
       repo.href = "https://github.com/TroyMitchell911/Aeolus";
+      if (!info.dirty && /^[a-f0-9]{7,40}$/.test(info.commit))
+        repo.href += "/tree/" + info.commit;
       repo.target = "_blank";
       repo.rel = "noopener noreferrer";
       about.append(
@@ -77,12 +132,23 @@ export function settings({ api, preferences, redraw, logout }) {
         ),
       ),
     ),
+    ...(state?.features?.environment?.includes("checks")
+      ? [heading(tr("Environment")), checks(api)]
+      : []),
     heading(tr("About")),
     about,
     ...(logout ? [btn(tr("Sign out"), logout)] : []),
   ];
 }
 export function newProject({ state, submit, open }) {
+  if (
+    state.mainstage === false &&
+    state.features?.environment?.includes("requiresConsole")
+  )
+    return dialog(
+      tr("Setup required"),
+      small(tr("Console disabled · Run aeolus setup console")),
+    );
   const cwd = el("input", ""),
     title = el("input", ""),
     text = el("textarea", ""),

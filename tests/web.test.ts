@@ -52,8 +52,21 @@ test(
       "content-type": "application/json",
     };
     const get = (path: string) => fetch(origin + path, { headers });
-    assert.equal((await get("/v1/web/status")).status,404);
-    assert.deepEqual(await f.api("web/status"),{enabled:true,listen,authentication:"token"});
+    assert.equal((await get("/v1/web/status")).status, 404);
+    assert.deepEqual(await f.api("web/status"), {
+      enabled: true,
+      listen,
+      authentication: "token",
+    });
+    assert.equal((await fetch(origin + "/v1/environment")).status, 401);
+    const checks = (await (await get("/v1/environment")).json()) as any;
+    assert.deepEqual(checks, await f.api("environment"));
+    assert(
+      checks.ready &&
+        checks.checks.some((c: any) => c.id === "fast" && c.level === "ok"),
+    );
+    for (const secret of [token, f.dir, listen, "127.0.0.1", "private"])
+      assert(!JSON.stringify(checks).includes(secret));
     assert.equal((await fetch(origin + "/v1/snapshot")).status, 401);
     assert.equal(
       (

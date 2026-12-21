@@ -708,10 +708,18 @@ impl App {
             return Err(tr("Offline. Draft kept.").into());
         }
         let created = self.creation_recipient().is_some();
-        if self.current() == "main" && self.data["mainstage"] == false && !created {
-            return Err(
-                tr("Console disabled · Configure models.fast and enable the console").into(),
-            );
+        if self.data["mainstage"] == false {
+            let (path, _) = self.recipient();
+            let requires_console = items(&self.data["features"]["environment"])
+                .iter()
+                .any(|v| v == "requiresConsole");
+            let fresh = self.draft().retry.is_none()
+                && self.job_target().is_none()
+                && (path == "projects/create"
+                    || (path.starts_with("subjects/") && self.active(self.current()).is_none()));
+            if path == "mainstage/send" || (requires_console && fresh) {
+                return Err(tr("Console disabled · Run aeolus setup console").into());
+            }
         }
         let (path, body) = self.request_mode(mode)?;
         self.save()?;

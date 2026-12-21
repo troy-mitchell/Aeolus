@@ -490,9 +490,7 @@ function feed(force) {
         small(
           state.mainstage
             ? tr("What would you like to work on?")
-            : tr(
-                "Console disabled · Configure models.fast and enable the console",
-              ),
+            : tr("Console disabled · Run aeolus setup console"),
         ),
         btn(tr("New project"), () => newProject(context()), "add"),
       ),
@@ -647,7 +645,14 @@ function controls() {
       btn(mode === "queue" ? tr("Queue") : tr("Interrupt"), () => send(mode)),
     );
   const sendButton = btn(tr("Send"), () => send(""), "send", "round primary");
-  sendButton.disabled = !online || (!sub && !state.mainstage);
+  const blocked =
+    !state.mainstage &&
+    (!sub ||
+      (state.features?.environment?.includes("requiresConsole") &&
+        !run &&
+        !question));
+  if (blocked) controls.push(small(tr("Setup required")));
+  sendButton.disabled = !online || !!blocked;
   controls.push(sendButton);
   recipient.replaceChildren(...controls);
 }

@@ -10,6 +10,11 @@ row is narrow, the least important hints are dropped first.
 
 ## Start and follow work
 
+If the console is disabled, run `aeolus setup console` in a shell and
+check `aeolus doctor`. Restart the daemon when idle. The terminal keeps
+drafts for new projects and idle conversations while setup is incomplete.
+Use the inbox for questions attached to an existing turn.
+
 Press `i` in the console and send a request with the project path.
 The [console](configuration.md#configure-the-main-console) routes the request
 to a matching subject. If none fits and the directory is clear, it creates

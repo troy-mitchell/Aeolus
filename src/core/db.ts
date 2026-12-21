@@ -781,6 +781,7 @@ export class Store {
         send: ["queue", "interrupt"],
         jobs: ["amend", "redirect", "cancel"],
         subjects: ["configure"],
+        environment: ["checks", "requiresConsole"],
       },
       inbox: notices.map(({ action, ...item }) => {
         const report = reports.get(item.source);

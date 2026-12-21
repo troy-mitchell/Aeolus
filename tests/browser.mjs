@@ -108,11 +108,9 @@ try {
       assert.match(compact, /high/);
       assert(!compact.includes("12345678-rest"));
       const d = page.locator("dialog[open]").last();
-      const last = d
-        .locator(".row")
-        .filter({
-          hasText: chinese ? "末次响应推理" : "Last response reasoning",
-        });
+      const last = d.locator(".row").filter({
+        hasText: chinese ? "末次响应推理" : "Last response reasoning",
+      });
       assert.equal(
         await last.locator("small").innerText(),
         chinese ? "40 令牌" : "40 tokens",
@@ -422,7 +420,55 @@ try {
     await check("usage");
     await click("Settings");
     await page.waitForSelector("article a");
+    await page.getByText("Local requirements met", { exact: true }).click();
+    await page
+      .locator(".readiness")
+      .getByText("Fast model", { exact: true })
+      .waitFor();
+    await page
+      .locator(".readiness")
+      .getByText("Architect · claude", { exact: true })
+      .waitFor();
+    assert(!(await page.textContent(".readiness")).includes(f.dir));
+    await check("environment");
+    await page.locator(".readiness summary").click();
     await check("settings");
+    assert(
+      await page.evaluate(async () => {
+        const { settings, newProject } = await import("/panels.js");
+        const state = {
+          features: { environment: ["checks", "requiresConsole"] },
+          mainstage: false,
+        };
+        const nodes = settings({
+          state,
+          preferences: {},
+          api: async () => ({
+            ready: false,
+            checks: [
+              {
+                id: "fast",
+                level: "required",
+                issue: "unconfigured",
+                action: "aeolus setup console",
+              },
+            ],
+          }),
+        });
+        await Promise.resolve();
+        const details = nodes
+          .find((node) => node.matches(".readiness"))
+          .querySelector("details");
+        const dialog = newProject({ state });
+        const ok =
+          details.open &&
+          details.textContent.includes("aeolus setup console") &&
+          dialog.textContent.includes("aeolus setup console") &&
+          !dialog.querySelector("textarea");
+        dialog.close();
+        return ok;
+      }),
+    );
     await click("Open source license");
     assert.equal(
       await page.textContent(".license"),
@@ -432,6 +478,7 @@ try {
     await page.getByLabel("Appearance").selectOption("dark");
     await page.getByLabel("Language").selectOption("zh-CN");
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");
+    await page.getByText("本机条件已满足", { exact: true }).waitFor();
     await check("dark");
     const translated = await page.evaluate(async (activityData) => {
       const { activity } = await import("/panels.js");

@@ -4,6 +4,11 @@ The desktop and phone views share the terminal's daemon. Closing a browser
 leaves work running. Open **Projects** on a phone to find a conversation,
 or pick one from the sidebar on a desktop.
 
+Open **Settings → Environment** to see the running daemon's local checks
+for Fast, architects and optional executors. Expand the summary to see
+repair commands. The checks never start an inference or refresh a login.
+Use `aeolus doctor` on the host to check settings for the next start.
+
 ## Start on loopback
 
 The Linux release includes the Web UI. After [setup](setup.md), run
