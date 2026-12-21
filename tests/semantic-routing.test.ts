@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { test } from "node:test";
 import { call, consoleFixture, project } from "./console-fixture.ts";
@@ -62,6 +63,15 @@ test("a topic beyond the most recent turns can resume from a direct subject disc
   });
   const subject = create(f.db, "Previous design", "Review the tablet layout");
   routed(f, subject, "Review the tablet layout");
+  // The direct discussion goes through normal new-work admission.
+  // Supply the local prerequisite independently of installed model CLIs.
+  const original = process.env.PATH;
+  writeFileSync(f.cfg.dir + "/claude", "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  process.env.PATH = f.cfg.dir;
+  t.after(() => {
+    if (original === undefined) delete process.env.PATH;
+    else process.env.PATH = original;
+  });
   const direct = "Fix duplicate notification delivery after retries";
   const { runId } = f.dispatcher.action(
     "/v1/subjects/" + subject.id + "/send",
