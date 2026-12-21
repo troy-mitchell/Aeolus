@@ -24,6 +24,7 @@ import { interruptReview, reviewReady } from "../modules/recovery/review.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import { requirements } from "../modules/environment/index.ts";
+import { noAssignments } from "../modules/delegation/setting.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
 import type { Quotas, Quota } from "../modules/quota/index.ts";
 import type { ExecutorRouting } from "../modules/executor-routing/index.ts";
@@ -1004,8 +1005,8 @@ export class Dispatcher {
           s,
           r.group?.reviewing,
         );
-    const instructions = gated ? gated.instructions : policy;
-    const delegation = gated ? gated.delegation : !!this.collaboration;
+    let instructions = gated ? gated.instructions : policy;
+    let delegation = gated ? gated.delegation : !!this.collaboration;
     const offer = gated ? gated.offer : policy ? "policy" : undefined;
     const a: Attempt = {
       id: attempt,
@@ -1057,21 +1058,33 @@ export class Dispatcher {
       this.db.put("subjects", s);
       r.generation = a.generation = s.generation;
       a.resume = s.resume;
-      const guidance =
+      let guidance =
         client.instructions?.(instructions, delegation, work) ??
         instructions ??
         "";
-      // An older binding has no revision even if the user has no work file.
-      a.workRevision = createHash("sha256").update(guidance).digest("hex");
-      const budget =
-        (this.cfg.contextWindow ?? 64000) * 0.85 -
-        this.sessions.projected(guidance);
+      const limit = (this.cfg.contextWindow ?? 64000) * 0.85;
+      const budget = limit - this.sessions.projected(guidance);
       if (r.group?.reviewing && !r.review)
         r.review = groupReport(this.db.run(r.group.reviewing));
       const prepared = this.sessions.prepare(this.db, s, r, a.id, budget);
       a.packet = prepared.packet;
       a.request = prepared.source;
       prompt = prepared.prompt;
+      // Optional hints must never displace the request, project rules or
+      // continuity evidence. A mandatory policy or switch takes precedence.
+      if (!instructions && !offer && !r.discussion && !r.review) {
+        const suggested = client.instructions?.(noAssignments, false, work);
+        if (
+          suggested &&
+          this.sessions.projected(suggested) + this.sessions.projected(prompt) < limit
+        ) {
+          instructions = noAssignments;
+          delegation = false;
+          guidance = suggested;
+        }
+      }
+      // An older binding has no revision even if the user has no work file.
+      a.workRevision = createHash("sha256").update(guidance).digest("hex");
     }
     const evidence =
       a.packet && a.packet.mode !== "direct"

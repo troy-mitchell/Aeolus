@@ -257,6 +257,8 @@ test("preflight failures keep the original pending question and never launch an 
   );
   assert.equal(calls(cwd).length, 1);
   assert.equal(calls(cwd)[0].secret, false);
+  assert.doesNotMatch(calls(cwd)[0].system, /No Aeolus assignments/);
+  assert.match(calls(cwd)[0].system, /AGENTS.md/);
   await api("runs/" + a.runId + "/answer", { questionId: q, text: "yes" });
   await until((s) => s.runs[0].status === "completed");
 });

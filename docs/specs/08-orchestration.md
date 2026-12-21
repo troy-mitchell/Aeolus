@@ -41,6 +41,11 @@ captured policy. The field is optional under the existing schema. Readers
 that ignore or drop it retain the reduced instructions and targets and may
 rotate the native binding on the next turn.
 
+When there are no assignments, the architect may receive a short native
+subagent hint. Add it only if the request, mandatory project instructions
+and continuity evidence already fit with space left. An explicit switch or
+review instruction always takes precedence.
+
 Serial and batch workers share global, overlapping project and account
 limits. Count a running or uncertain attempt once, including launches
 earlier in the same scheduling pass. Check a routed target before
