@@ -1,13 +1,17 @@
 use crate::i18n::tr;
 mod control;
+mod create;
 mod drafts;
 mod inbox;
 mod jobs;
+mod settings;
 mod usage;
 use crate::daemon;
+pub(crate) use create::creation_dir;
 use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyEventKind, KeyModifiers as M};
 use ratatui_textarea::{CursorMove, TextArea};
 use serde_json::{Value, json};
+pub(crate) use settings::{Delegation, OVERLAY as SETTINGS};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 pub(crate) use usage::UsageTarget;
@@ -90,6 +94,7 @@ pub struct App {
     pub(crate) prompt: Option<inbox::Prompt>,
     pub(crate) recovery: Option<(String, Value, Value)>,
     pub(crate) pending_stop: Option<control::PendingStop>,
+    pub(crate) settings: Option<settings::Settings>,
     pub info: String,
     pub(crate) quota: Option<Value>,
     pub(crate) quota_error: Option<String>,
@@ -198,6 +203,7 @@ impl App {
         }
         self.finish_disposition();
         self.check_pending_stop();
+        self.check_settings();
     }
     pub fn draft(&self) -> &Draft {
         self.preview
@@ -444,6 +450,9 @@ impl App {
                 .is_some_and(|(path, _)| path.starts_with("inbox/"))
     }
     fn recipient(&self) -> (String, Value) {
+        if let Some(recipient) = self.creation_recipient() {
+            return recipient;
+        }
         let id = self.current();
         // A draft started from an inbox question answers it while it is open.
         if let Some((path, body)) = &self.draft().recipient
@@ -538,6 +547,13 @@ impl App {
                 .ok_or_else(|| tr("Job changed or mode unavailable. Draft kept.").to_owned())?;
             return self.bind_request(address);
         }
+        // An explicit new conversation has no send modes and no other route.
+        if let Some(recipient) = self.creation_recipient() {
+            if mode.is_some() {
+                return Err(tr("Send mode unavailable. Draft kept.").into());
+            }
+            return self.bind_request(recipient);
+        }
         if self.uncertain().is_some() {
             return Err(tr("Needs review. Draft kept. Press Esc then Space r.").into());
         }
@@ -631,7 +647,8 @@ impl App {
         if !self.online {
             return Err(tr("Offline. Draft kept.").into());
         }
-        if self.current() == "main" && self.data["mainstage"] == false {
+        let created = self.creation_recipient().is_some();
+        if self.current() == "main" && self.data["mainstage"] == false && !created {
             return Err(
                 tr("Console disabled · Configure models.fast and enable the console").into(),
             );
@@ -663,6 +680,9 @@ impl App {
         .into();
         self.draft_mut().reader = Default::default();
         self.revision = self.revision.wrapping_add(1);
+        if created && let Some(id) = out["subjectId"].as_str() {
+            self.open(id.to_owned());
+        }
         Ok(())
     }
     fn edit(&mut self, action: impl FnOnce(&mut TextArea<'static>)) {
@@ -671,12 +691,11 @@ impl App {
         let draft = self.draft_mut();
         action(&mut draft.text);
         if draft.text.lines().iter().all(String::is_empty) {
-            // Replacing all text must not silently turn a clarification into consent.
-            if !draft
-                .recipient
-                .as_ref()
-                .is_some_and(|(path, body)| path.starts_with("inbox/") && body["mode"].is_string())
-            {
+            // Replacing all text must not silently turn a clarification into
+            // consent, or a new conversation into a console request.
+            if !draft.recipient.as_ref().is_some_and(|(path, body)| {
+                (path.starts_with("inbox/") && body["mode"].is_string()) || path == create::ROUTE
+            }) {
                 draft.recipient = None;
             }
             draft.retry = None;
@@ -923,6 +942,10 @@ impl App {
                 self.usage_key(k.code);
                 return false;
             }
+            if self.overlay == settings::OVERLAY {
+                self.settings_key(k);
+                return false;
+            }
             if self.overlay == "Inbox" {
                 if k.code == Char('x')
                     && k.modifiers.is_empty()
@@ -1075,6 +1098,16 @@ impl App {
             Char('x') if self.focus == Focus::Tree => {
                 if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
                     self.tree_stop(armed);
+                }
+            }
+            Char('c') if self.focus == Focus::Tree => {
+                if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
+                    self.open_settings();
+                }
+            }
+            Char('n') if self.focus == Focus::Tree => {
+                if k.modifiers.is_empty() && k.kind == KeyEventKind::Press {
+                    self.new_here();
                 }
             }
             Char('i' | 'a') => {

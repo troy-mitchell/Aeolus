@@ -113,6 +113,7 @@ the system and links to the component specifications. See the
 - [x] [Turn delegation off](docs/guide/delegation.md#turn-delegation-off-for-one-conversation) for one conversation, also while its jobs are running.
 - [ ] Offer the conversation's delegation switch in the browser.
 - [x] [Stop a run](docs/guide/terminal.md#stop-a-run) from the subject list, the inbox or an empty draft.
+- [x] [Configure a conversation](docs/guide/terminal.md#configure-a-conversation) and [start another](docs/guide/terminal.md#start-another-conversation-in-the-same-directory) in the same directory.
 
 ### Architect support
 

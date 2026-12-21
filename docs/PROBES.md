@@ -174,6 +174,10 @@ requires tmux. Rebuild the debug binary before running them.
   Against a loopback snapshot with one running subject it reads the hint
   bar in the draft, reader and Subjects panel. It arms `x`, cancels with
   Esc without a request, then checks one cancel from Ctrl+X.
+  Against a snapshot that offers settings and creation it reads the
+  `c settings` and `n new here` hints, opens the settings overlay, checks
+  that other keys send nothing and that one Space sends one configure
+  request, then pins a new conversation draft with `n`.
   A second server hosts a scripted busy client and the built terminal.
   One test checks the pane location and requires fresh manual approval
   when the client writes on exit. It then looks up the managed session

@@ -215,6 +215,8 @@ See [recovery](maintenance.md#session-removal) for details.
 | `p` / Esc | Pin a preview as a tab or dismiss it. |
 | `H` / `L` | Move between pinned tabs and the main console. |
 | `Space b d` | Close the current pinned tab. Its work continues. |
+| `c` in Subjects (daemon offers it) | [Configure the selected conversation](#configure-a-conversation). |
+| `n` in Subjects (daemon offers it) | [Start another conversation in the same directory](#start-another-conversation-in-the-same-directory). |
 
 Return to NORMAL mode before using shortcuts. Pin or dismiss the preview
 before opening a sidebar. Ctrl+H and Ctrl+L move between visible panes.
@@ -466,6 +468,38 @@ route and model, then the admitted platform and actual model. Emergency
 capacity and recovery trials appear separately from any selector note.
 Use [Usage](executor-routing.md#inspect-usage) to check the account
 and platform status.
+
+### Configure a conversation
+
+Select a subject in the Subjects panel and press `c` to open
+**Conversation settings**. Space or Enter switches **Delegation** and
+saves the change at once. Esc or `q` closes the dialog. Other keys do
+nothing. The value changes after the daemon accepts it. `Saving…`
+appears until then. If the daemon refuses, its message appears and
+the value stays. After a connection failure, press Space again to retry
+the same change.
+
+With delegation on, the architect may delegate according to
+`delegation.yaml`. With delegation off, the architect does all work
+itself from its next step. If jobs are already delegated when you turn it
+off, running jobs finish, jobs that have not started are withdrawn, and
+the architect takes over afterwards. The Subjects panel marks the
+conversation **Delegation off**, followed by **jobs finishing** while that
+work is still in flight. Without assignments in `delegation.yaml` the
+switch reads **Not configured** and cannot be turned on. The key and its
+hint appear only when the daemon supports conversation settings.
+
+### Start another conversation in the same directory
+
+To start a second conversation in a directory that already has one,
+select that subject in the Subjects panel and press `n`. The console
+draft opens in INSERT with the title **New conversation in** and the
+directory. Type the first request and press Enter. Aeolus creates the
+conversation in that directory directly, without console routing, and
+opens it. This works even when the console model is disabled. If the
+console draft already has text, Aeolus leaves it alone and asks you to
+send or clear it first. Press Esc on the empty draft to return to an
+ordinary console request. Ctrl+X and Ctrl+E do not apply to this draft.
 
 ## Follow an architect step
 

@@ -1,4 +1,5 @@
 """Real pane navigation and session discovery. Build the debug binary first."""
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -329,20 +330,16 @@ else:
                     process.wait(timeout=5)
 
 
-def test_stop_hints():
-    # A disposable socket serves one running subject and records writes.
-    # The bottom row must follow focus, and x must arm before it stops.
-    with tempfile.TemporaryDirectory(prefix="aeolus-stop-", dir="/tmp") as tmp:
+@contextlib.contextmanager
+def loopback_pane(prefix, snapshot):
+    """Run the built terminal in a private tmux server against a disposable
+    socket that serves `snapshot` and records every POST as (path, body)."""
+    with tempfile.TemporaryDirectory(prefix=prefix, dir="/tmp") as tmp:
         path = tmp + "/fixture.sock"
         env = dict(HOME=tmp, PATH=os.environ["PATH"], TERM="xterm-256color",
                    SHELL="/bin/sh", LC_ALL="C.UTF-8", AEOLUS_HOME=tmp + "/state",
                    AEOLUS_SOCKET=path)
-        snapshot = json.dumps({
-            "throughSeq": 1, "quotaEnabled": False, "mainstage": True, "inbox": [],
-            "exchanges": [], "inputs": [], "entries": [], "features": {"send": ["queue"]},
-            "subjects": [{"id": "s1", "title": "Build", "adapter": "codex"}],
-            "runs": [{"id": "r1", "subject": "s1", "status": "running", "attempt": "a1"}],
-        }).encode()
+        snapshot = json.dumps(snapshot).encode()
         writes = []
         stop = threading.Event()
         server = socket.socket(socket.AF_UNIX)
@@ -359,15 +356,21 @@ def test_stop_hints():
                     if not part:
                         return
                     request += part
-                first = request.split(b"\r\n", 1)[0].decode()
+                head, body = request.split(b"\r\n\r\n", 1)
+                first = head.split(b"\r\n", 1)[0].decode()
                 if "/v1/events/stream" in first:
                     conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n: connected\n\n")
                     stop.wait()
                     return
-                body = snapshot if "GET /v1/snapshot" in first else b'{"ok":true}'
+                length = int(re.search(rb"Content-Length: (\d+)", head).group(1)) \
+                    if b"Content-Length" in head else 0
+                while len(body) < length:
+                    body += conn.recv(4096)
+                answer = snapshot if "GET /v1/snapshot" in first else b'{"ok":true}'
                 if first.startswith("POST"):
-                    writes.append(first.split()[1])
-                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+                    writes.append((first.split()[1], json.loads(body or b"null")))
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(answer)
+                             + answer)
 
         def serve():
             while not stop.is_set():
@@ -386,40 +389,95 @@ def test_stop_hints():
         pane = run("-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}",
                    "-x", "120", "-y", "30", "exec " + shlex.quote(str(BIN)))
 
-        def bottom(*labels, keys=()):
+        def screen(*labels, keys=(), last=False, absent=()):
             if keys:
                 run("send-keys", "-t", pane, *keys)
             deadline = time.monotonic() + 5
+            text = ""
             while time.monotonic() < deadline:
-                row = (run("capture-pane", "-p", "-t", pane).splitlines() or [""])[-1]
-                if all(label in row for label in labels):
-                    return row
+                text = run("capture-pane", "-p", "-t", pane)
+                if last:
+                    text = (text.splitlines() or [""])[-1]
+                if all(label in text for label in labels) \
+                        and not any(label in text for label in absent):
+                    return text
                 time.sleep(0.03)
-            raise AssertionError((labels, row))
+            raise AssertionError((labels, text))
 
         try:
-            bottom("NORMAL  Draft", "●", "i insert · Space menu")
-            bottom("Reader", "i insert · Space menu · q quit", keys=["C-k"])
-            print(bottom("Subjects", "Enter open · x stop · q close · Space menu",
-                         keys=["Space", "e"]))
-            print(bottom("Press x again to stop Build", "x again to stop · Esc cancel",
-                         keys=["x"]))
-            bottom("Subjects", "Enter open · x stop", keys=["Escape"])
-            assert "Press x" not in bottom("Subjects")
-            assert writes == [], writes
-            bottom("Reader", "X stop · i insert · Enter details · p pin · Esc close",
-                   keys=["Enter"])
-            bottom("Draft", "Ctrl+X stop · i insert", keys=["C-j"])
-            bottom("Stopping · Build", keys=["C-x"])
-            assert writes == ["/v1/runs/r1/cancel"], writes
+            yield screen, writes
         finally:
             subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
             stop.set()
             server.close()
 
 
+def test_stop_hints():
+    # A disposable socket serves one running subject and records writes.
+    # The bottom row must follow focus, and x must arm before it stops.
+    snapshot = {
+        "throughSeq": 1, "quotaEnabled": False, "mainstage": True, "inbox": [],
+        "exchanges": [], "inputs": [], "entries": [], "features": {"send": ["queue"]},
+        "subjects": [{"id": "s1", "title": "Build", "adapter": "codex"}],
+        "runs": [{"id": "r1", "subject": "s1", "status": "running", "attempt": "a1"}],
+    }
+    with loopback_pane("aeolus-stop-", snapshot) as (screen, writes):
+        def bottom(*labels, keys=()):
+            return screen(*labels, keys=keys, last=True)
+
+        bottom("NORMAL  Draft", "●", "i insert · Space menu")
+        bottom("Reader", "i insert · Space menu · q quit", keys=["C-k"])
+        print(bottom("Subjects", "Enter open · x stop · q close · Space menu",
+                     keys=["Space", "e"]))
+        print(bottom("Press x again to stop Build", "x again to stop · Esc cancel",
+                     keys=["x"]))
+        bottom("Subjects", "Enter open · x stop", keys=["Escape"])
+        assert "Press x" not in bottom("Subjects")
+        assert writes == [], writes
+        bottom("Reader", "X stop · i insert · Enter details · p pin · Esc close",
+               keys=["Enter"])
+        bottom("Draft", "Ctrl+X stop · i insert", keys=["C-j"])
+        bottom("Stopping · Build", keys=["C-x"])
+        assert [w[0] for w in writes] == ["/v1/runs/r1/cancel"], writes
+
+
+def test_settings_hints():
+    # The daemon offers conversation settings and explicit creation. The
+    # bottom row lists c and n; the overlay ignores other keys and one
+    # Space sends exactly one configure request.
+    snapshot = {
+        "throughSeq": 1, "quotaEnabled": False, "mainstage": True, "inbox": [],
+        "exchanges": [], "inputs": [], "entries": [],
+        "features": {"subjects": ["configure"]}, "delegationAvailable": True,
+        "profiles": [{"adapter": "codex", "levels": []}],
+        "subjects": [{"id": "s1", "title": "Build", "adapter": "codex", "cwd": "/work/build"}],
+        "runs": [],
+    }
+    with loopback_pane("aeolus-settings-", snapshot) as (screen, writes):
+        row = screen("Subjects", "Enter open · c settings · n new here · q close",
+                     keys=["Space", "e"], last=True)
+        print(row)
+        overlay = screen("Conversation settings", "Delegation   On",
+                         "Space toggle · Esc close", keys=["c"])
+        print("\n".join(l for l in overlay.splitlines() if "│" in l and "Delegation" in l))
+        screen("Conversation settings", keys=["x", "j", "z"])
+        assert writes == [], writes
+        overlay = screen("Delegation   Saving…", keys=["Space"])
+        assert len(writes) == 1, writes
+        path, body = writes[0]
+        assert path == "/v1/subjects/s1/configure", writes
+        assert body["delegation"] == "off" and set(body) == {"requestId", "delegation"}, body
+        uuid.UUID(body["requestId"])
+        screen("Subjects", keys=["Escape"], absent=("Conversation settings",))
+        assert len(writes) == 1, writes
+        # n pins the console draft to the selected directory.
+        screen("New conversation in /work/build", "INSERT", keys=["n"])
+        assert len(writes) == 1, writes
+
+
 if __name__ == "__main__":
     test_stop_hints()
+    test_settings_hints()
     test_handoff()
     test_attention()
     test_open_session()

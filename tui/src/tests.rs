@@ -5324,6 +5324,9 @@ fn loopback(name: &str) -> Option<Vec<(String, Value)>> {
     let finished = done.clone();
     let worker = std::thread::spawn(move || {
         let mut requests = vec![];
+        // `mark/drop` closes the next connection without an answer and
+        // `mark/reject` makes the daemon refuse the next request.
+        let mut next = "";
         loop {
             let mut stream = match socket.accept() {
                 Ok((stream, _)) => stream,
@@ -5351,8 +5354,22 @@ fn loopback(name: &str) -> Option<Vec<(String, Value)>> {
                     );
                 }
             };
-            let response = if route.contains("broken") {
+            let planned = std::mem::take(&mut next);
+            if let Some(plan) = route.strip_prefix("mark/")
+                && matches!(plan, "drop" | "reject")
+            {
+                next = if plan == "drop" { "drop" } else { "reject" };
+            }
+            if planned == "drop" {
+                requests.push((route, body));
+                continue;
+            }
+            let response = if planned == "reject" {
+                r#"{"error":"Delegation cannot change now"}"#
+            } else if route.contains("broken") {
                 r#"{"error":"cannot cancel"}"#
+            } else if route == "projects/create" {
+                r#"{"subjectId":"made","runId":"made-run"}"#
             } else {
                 r#"{"ok":true}"#
             };
@@ -5727,6 +5744,14 @@ fn hint_bar_follows_focus_and_stop_state() {
     let row = bottom(&a, 120);
     assert!(
         row.trim_end()
+            .ends_with("Enter open · x stop · q close · Space menu"),
+        "{row}"
+    );
+    // i ignore acts only when the selected subject has a notice.
+    a.data["inbox"] = json!([{"id":"n","subject":"a","kind":"unread"}]);
+    let row = bottom(&a, 120);
+    assert!(
+        row.trim_end()
             .ends_with("Enter open · x stop · i ignore · q close · Space menu"),
         "{row}"
     );
@@ -5859,4 +5884,631 @@ fn hint_bar_follows_focus_and_stop_state() {
         wide.ends_with("Enter打开·x停止·i忽略·q关闭·Space菜单"),
         "{wide}"
     );
+}
+
+fn configurable() -> Value {
+    json!({
+      "features":{"subjects":["configure"],"inbox":["ignore","restore"]},
+      "delegationAvailable":true,
+      "profiles":[{"adapter":"codex","levels":[]}],
+      "mainstage":true,
+      "subjects":[
+        {"id":"child","title":"Child jobs","delegation":"off"},
+        {"id":"busy","title":"Busy","delegation":"off"},
+        {"id":"quiet","title":"Quiet","cwd":"/work/quiet","delegation":"off"},
+        {"id":"idle","title":"Plain","cwd":"/work/plain"}],
+      "runs":[
+        {"id":"p","subject":"busy","status":"delegated","attempt":"p1"},
+        {"id":"pc","subject":"child","status":"running","attempt":"pc1"},
+        {"id":"c","subject":"child","status":"queued","parent":"pc","attempt":"c1"}]
+    })
+}
+
+fn tree_focus(a: &mut App) {
+    // Space e toggles the panel, so an open panel takes a second press.
+    for _ in 0..2 {
+        if a.focus != Focus::Tree {
+            press(a, Char(' '));
+            press(a, Char('e'));
+        }
+    }
+    assert_eq!(a.focus, Focus::Tree);
+}
+
+/// The first `cols` cells of each rendered row, trailing blanks trimmed.
+fn columns(app: &App, width: u16, cols: u16) -> Vec<String> {
+    let mut t = Terminal::new(TestBackend::new(width, 40)).unwrap();
+    t.draw(|f| view::render(f, app)).unwrap();
+    let buffer = t.backend().buffer();
+    (0..40)
+        .map(|y| {
+            (0..cols.min(width))
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect()
+}
+
+fn rows(app: &App, width: u16) -> String {
+    columns(app, width, width).join("\n")
+}
+
+/// The row below a subject's title inside the Subjects panel borders.
+fn state_row(app: &App, width: u16, title: &str) -> String {
+    let rows = columns(app, width, 34);
+    let i = rows
+        .iter()
+        .position(|r| r.contains(&format!(" {title}")) && !r.contains('▾'))
+        .unwrap_or_else(|| panic!("{rows:#?}"));
+    rows[i + 1]
+        .chars()
+        .skip(1)
+        .take_while(|c| *c != '│')
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
+fn set_delegation(a: &mut App, id: &str, value: Option<&str>) {
+    let mut next = a.data.clone();
+    for s in next["subjects"].as_array_mut().unwrap() {
+        if s["id"] == id {
+            match value {
+                Some(v) => s["delegation"] = json!(v),
+                None => {
+                    s.as_object_mut().unwrap().remove("delegation");
+                }
+            }
+        }
+    }
+    a.update_snapshot(next);
+}
+
+const IN_FLIGHT: &str = "Delegation is off. Running jobs finish first, then the architect takes over. Jobs not yet started are withdrawn.";
+
+#[test]
+fn settings_toggle_sends_one_configure_per_press_and_never_flips_early() {
+    if let Some(requests) =
+        loopback("settings_toggle_sends_one_configure_per_press_and_never_flips_early")
+    {
+        let routes: Vec<_> = requests.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(
+            routes,
+            [
+                "mark/open",
+                "mark/ignored",
+                "mark/toggle",
+                "subjects/idle/configure",
+                "mark/back",
+                "subjects/idle/configure",
+                "mark/escape",
+                "mark/offline",
+                "mark/reject",
+                "subjects/idle/configure",
+                "mark/drop",
+                "subjects/idle/configure",
+                "subjects/idle/configure",
+                "mark/drop",
+                "subjects/idle/configure",
+                "subjects/idle/configure",
+                "mark/removed",
+                "mark/disabled",
+                "subjects/quiet/configure",
+                "mark/in-flight",
+                "subjects/busy/configure",
+                "mark/end"
+            ]
+        );
+        let bodies: Vec<_> = requests
+            .iter()
+            .filter(|(r, _)| r.ends_with("/configure"))
+            .map(|(_, b)| b.clone())
+            .collect();
+        for body in &bodies {
+            assert_eq!(body.as_object().unwrap().len(), 2, "{body}");
+            assert!(uuid::Uuid::parse_str(body["requestId"].as_str().unwrap()).is_ok());
+        }
+        let values: Vec<_> = bodies.iter().map(|b| b["delegation"].clone()).collect();
+        assert_eq!(
+            values,
+            [
+                "off", "inherit", "off", "off", "off", "off", "inherit", "inherit", "off"
+            ]
+        );
+        // A lost response is retried with exactly the same request.
+        assert_eq!(bodies[3], bodies[4]);
+        assert_ne!(bodies[2]["requestId"], bodies[3]["requestId"]);
+        // A press asking for the other value starts a new request.
+        assert_ne!(bodies[5]["requestId"], bodies[6]["requestId"]);
+        return;
+    }
+    let mut a = app(configurable());
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    assert!(bottom(&a, 160).contains("c settings"));
+    mark("open");
+    press(&mut a, Char('c'));
+    assert_eq!(a.overlay, "Conversation settings");
+    let shown = rows(&a, 120);
+    assert!(shown.contains("Delegation   On"), "{shown}");
+    assert!(shown.contains("Space toggle · Esc close"), "{shown}");
+    assert!(shown.contains("The architect may delegate according to delegation.yaml."));
+
+    mark("ignored");
+    for key in [Char('x'), Char('j'), Char('z'), Char('n'), Tab, Up] {
+        press(&mut a, key);
+        assert_eq!(a.overlay, "Conversation settings");
+    }
+    a.key(KeyEvent::new(Char(' '), KeyModifiers::ALT));
+    ctrl(&mut a, 'x');
+    assert_eq!(a.overlay, "Conversation settings");
+    assert!(a.settings.as_ref().unwrap().saving.is_none());
+
+    mark("toggle");
+    press(&mut a, Char(' '));
+    let s = a.settings.clone().unwrap();
+    assert_eq!(s.saving, Some("off"));
+    assert!(s.error.is_none());
+    assert!(!a.delegation_off("idle"), "the snapshot still says on");
+    assert!(rows(&a, 120).contains("Delegation   Saving…"));
+    set_delegation(&mut a, "idle", Some("off"));
+    assert!(a.settings.as_ref().unwrap().saving.is_none());
+    let shown = rows(&a, 120);
+    assert!(shown.contains("Delegation   Off"), "{shown}");
+    assert!(shown.contains("The architect does all work itself from its next step."));
+
+    mark("back");
+    press(&mut a, Enter);
+    assert_eq!(a.settings.as_ref().unwrap().saving, Some("inherit"));
+    set_delegation(&mut a, "idle", None);
+
+    mark("escape");
+    press(&mut a, Esc);
+    assert!(a.overlay.is_empty() && a.settings.is_none());
+    assert_eq!(a.focus, Focus::Tree);
+    assert!(a.info.is_empty(), "{}", a.info);
+
+    mark("offline");
+    press(&mut a, Char('c'));
+    a.online = false;
+    press(&mut a, Char(' '));
+    let s = a.settings.clone().unwrap();
+    assert!(s.error.as_deref().unwrap().contains("Offline"), "{s:?}");
+    assert!(s.saving.is_none());
+    a.online = true;
+
+    mark("reject");
+    press(&mut a, Char(' '));
+    let s = a.settings.clone().unwrap();
+    assert_eq!(s.error.as_deref(), Some("Delegation cannot change now"));
+    assert!(s.saving.is_none() && !a.delegation_off("idle"));
+    let shown = rows(&a, 120);
+    assert!(shown.contains("Delegation   On") && shown.contains("Delegation cannot change now"));
+
+    mark("drop");
+    press(&mut a, Char(' '));
+    let s = a.settings.clone().unwrap();
+    assert!(
+        s.error.as_deref().unwrap().starts_with("Not confirmed"),
+        "{s:?}"
+    );
+    assert!(s.saving.is_none());
+    assert!(rows(&a, 120).contains("Delegation   On"));
+    press(&mut a, Char(' '));
+    assert_eq!(a.settings.as_ref().unwrap().saving, Some("off"));
+    assert!(a.settings.as_ref().unwrap().error.is_none());
+    set_delegation(&mut a, "idle", Some("off"));
+    set_delegation(&mut a, "idle", None);
+
+    // The lost request may have applied. A later snapshot that shows the
+    // switch off makes the next press ask for the other value.
+    mark("drop");
+    press(&mut a, Char(' '));
+    set_delegation(&mut a, "idle", Some("off"));
+    press(&mut a, Char(' '));
+    assert_eq!(a.settings.as_ref().unwrap().saving, Some("inherit"));
+
+    mark("removed");
+    let mut next = a.data.clone();
+    next["subjects"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s["id"] != "idle");
+    a.update_snapshot(next);
+    assert!(a.overlay.is_empty() && a.settings.is_none());
+    press(&mut a, Char(' '));
+    press(&mut a, Esc);
+
+    mark("disabled");
+    a.data["delegationAvailable"] = json!(false);
+    a.data["subjects"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"spare","title":"Spare"}));
+    select_subject(&mut a, "spare");
+    // The removal changed the selection, so the first press only says so.
+    press(&mut a, Char('c'));
+    assert_eq!(a.info, "Subject changed. Select the item again.");
+    assert!(a.overlay.is_empty());
+    press(&mut a, Char('c'));
+    let shown = rows(&a, 120);
+    assert!(shown.contains("Delegation   Not configured"), "{shown}");
+    assert!(shown.contains("No assignments are configured in delegation.yaml."));
+    assert!(!shown.contains("Space toggle") && shown.contains("Esc close"));
+    press(&mut a, Char(' '));
+    press(&mut a, Enter);
+    assert_eq!(a.settings.clone().unwrap().error, None);
+    assert_eq!(a.settings.clone().unwrap().saving, None);
+    press(&mut a, Char('q'));
+    assert!(a.overlay.is_empty());
+    // A switch that is off can still be turned back on.
+    select_subject(&mut a, "quiet");
+    press(&mut a, Char('c'));
+    assert!(rows(&a, 120).contains("Space toggle"));
+    press(&mut a, Char(' '));
+    assert_eq!(a.settings.as_ref().unwrap().saving, Some("inherit"));
+    press(&mut a, Esc);
+    a.data["delegationAvailable"] = json!(true);
+
+    // Turning delegation off while jobs run explains the takeover, both
+    // in the overlay and after closing it.
+    mark("in-flight");
+    set_delegation(&mut a, "busy", None);
+    select_subject(&mut a, "busy");
+    press(&mut a, Char('c'));
+    press(&mut a, Char(' '));
+    assert_eq!(a.settings.as_ref().unwrap().saving, Some("off"));
+    let flat = rows(&a, 160)
+        .lines()
+        .map(|l| l.trim_matches(|c| c == ' ' || c == '│'))
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(flat.contains(IN_FLIGHT), "{flat}");
+    set_delegation(&mut a, "busy", Some("off"));
+    press(&mut a, Esc);
+    assert_eq!(a.info, IN_FLIGHT);
+    mark("end");
+}
+
+#[test]
+fn settings_are_hidden_without_the_daemon_offer() {
+    let mut data = configurable();
+    data["features"] = json!({"inbox":["ignore","restore"]});
+    let mut a = app(data);
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    assert!(!bottom(&a, 160).contains("c settings"));
+    press(&mut a, Char('c'));
+    assert!(a.overlay.is_empty() && a.settings.is_none());
+    a.overlay = "Help".into();
+    assert!(!rows(&a, 160).contains("c conversation settings"));
+    a.overlay.clear();
+    // The tag follows the subject's stored state even without the action.
+    assert!(state_row(&a, 160, "Quiet").contains("Delegation off"));
+    // An unrelated overlay never opens settings, and the console is no subject.
+    a.data["features"] = json!({"subjects":["configure"]});
+    a.data["inbox"] = json!([{"id":"q","subject":"main","kind":"question"}]);
+    select_subject(&mut a, "main");
+    assert!(!bottom(&a, 160).contains("c settings"));
+    press(&mut a, Char('c'));
+    assert!(a.settings.is_none());
+}
+
+#[test]
+fn settings_explain_jobs_in_flight_and_tag_the_subject() {
+    let mut a = app(configurable());
+    tree_focus(&mut a);
+    for (id, effect) in [
+        (
+            "idle",
+            "The architect may delegate according to delegation.yaml.",
+        ),
+        (
+            "quiet",
+            "The architect does all work itself from its next step.",
+        ),
+        ("busy", IN_FLIGHT),
+        ("child", IN_FLIGHT),
+    ] {
+        select_subject(&mut a, id);
+        press(&mut a, Char('c'));
+        // The effect line wraps inside the overlay; compare without breaks.
+        let flat = rows(&a, 160)
+            .lines()
+            .map(|l| l.trim_matches(|c| c == ' ' || c == '│'))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(flat.contains(effect), "{id}: {flat}");
+        press(&mut a, Esc);
+        assert!(a.info.is_empty(), "nothing changed, nothing to explain");
+    }
+    // The tree is 32 cells wide; the full in-flight tag needs more, so the
+    // compact form appears. Subjects that follow the policy have no tag.
+    for width in [160, 60] {
+        assert!(!state_row(&a, width, "Plain").contains("Delegation"));
+        assert_eq!(state_row(&a, width, "Quiet"), "   Delegation off");
+        for title in ["Busy", "Child jobs"] {
+            let row = state_row(&a, width, title);
+            assert!(row.contains("   Delegation off · finishing"), "{row}");
+        }
+    }
+    // A state line keeps the tag and shortens its own text first.
+    let mut next = a.data.clone();
+    next["runs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"w","subject":"quiet","status":"waiting_quota","attempt":"w1"}));
+    a.update_snapshot(next);
+    let row = state_row(&a, 160, "Quiet");
+    assert!(row.contains("   Waiting") && row.contains("…"), "{row}");
+    assert!(row.ends_with(" · Delegation off"), "{row}");
+
+    // Translated labels are measured in cells.
+    crate::i18n::select(Some("zh-CN"));
+    let zh = state_row(&a, 160, "Busy").replace(' ', "");
+    select_subject(&mut a, "busy");
+    press(&mut a, Char('c'));
+    let overlay = rows(&a, 160).replace(' ', "");
+    crate::i18n::select(None);
+    assert!(zh.contains("委派已关闭·任务收尾中"), "{zh}");
+    assert!(overlay.contains("委派关闭"), "{overlay}");
+    assert!(overlay.contains("Space切换·Esc关闭"), "{overlay}");
+}
+
+fn creating(a: &App) -> Option<Value> {
+    a.tabs[0]
+        .recipient
+        .as_ref()
+        .filter(|(path, _)| path == "projects/create")
+        .map(|(_, body)| body.clone())
+}
+
+#[test]
+fn new_here_creates_in_the_selected_directory_without_console_routing() {
+    if let Some(requests) =
+        loopback("new_here_creates_in_the_selected_directory_without_console_routing")
+    {
+        let routes: Vec<_> = requests.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(
+            routes,
+            [
+                "mark/keys",
+                "mark/create",
+                "projects/create",
+                "mark/reject",
+                "projects/create",
+                "projects/create",
+                "mark/drop",
+                "projects/create",
+                "projects/create",
+                "mark/escape",
+                "mainstage/send",
+                "mark/end"
+            ]
+        );
+        let bodies: Vec<_> = requests
+            .iter()
+            .filter(|(r, _)| r == "projects/create")
+            .map(|(_, b)| b.clone())
+            .collect();
+        for body in &bodies {
+            let mut keys: Vec<_> = body.as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            assert_eq!(keys, ["cwd", "requestId", "text"], "{body}");
+            assert_eq!(body["cwd"], "/work/plain");
+        }
+        assert_eq!(bodies[0]["text"], "Start the docs");
+        assert_ne!(bodies[0]["requestId"], bodies[1]["requestId"]);
+        // A rejected or lost request is retried with the same identity.
+        assert_eq!(bodies[1], bodies[2]);
+        assert_eq!(bodies[3], bodies[4]);
+        assert_ne!(bodies[2]["requestId"], bodies[3]["requestId"]);
+        let console = &requests[10].1;
+        assert!(console.get("cwd").is_none(), "{console}");
+        assert_eq!(console["text"], "route me");
+        return;
+    }
+    let mut data = configurable();
+    // Direct creation needs no console model.
+    data["mainstage"] = json!(false);
+    let mut a = app(data);
+    tree_focus(&mut a);
+    select_subject(&mut a, "busy");
+    assert!(!bottom(&a, 160).contains("n new here"), "no directory");
+    press(&mut a, Char('n'));
+    assert_eq!(a.focus, Focus::Tree);
+    assert!(a.tabs[0].recipient.is_none());
+
+    select_subject(&mut a, "idle");
+    let row = bottom(&a, 160);
+    assert!(
+        row.trim_end()
+            .ends_with("Enter open · c settings · n new here · q close · Space menu"),
+        "{row}"
+    );
+    // A console draft with text or another recipient stays untouched.
+    a.tabs[0].text.insert_str("keep");
+    press(&mut a, Char('n'));
+    assert_eq!(
+        a.info,
+        "Console draft is not empty. Send or clear it first."
+    );
+    assert_eq!(a.tabs[0].text.lines(), ["keep"]);
+    assert!(a.tabs[0].recipient.is_none() && a.focus == Focus::Tree);
+    a.tabs[0].text = Default::default();
+    let answer = ("inbox/q/answer".to_owned(), json!({"questionId":"q"}));
+    a.tabs[0].recipient = Some(answer.clone());
+    press(&mut a, Char('n'));
+    assert_eq!(a.tabs[0].recipient, Some(answer));
+    assert!(a.info.starts_with("Console draft is not empty"));
+    a.tabs[0].recipient = None;
+
+    press(&mut a, Char('n'));
+    assert_eq!(a.current(), "main");
+    assert!(a.inserting());
+    assert_eq!(creating(&a), Some(json!({"cwd":"/work/plain"})));
+    assert!(rows(&a, 120).contains("New conversation in /work/plain"));
+    a.paste("Start the docs");
+    assert_eq!(creating(&a), Some(json!({"cwd":"/work/plain"})));
+
+    // Send modes never reinterpret the explicit recipient.
+    mark("keys");
+    ctrl(&mut a, 'x');
+    ctrl(&mut a, 'e');
+    assert_eq!(a.editor().lines(), ["Start the docs"]);
+    assert!(a.request_mode(Some(crate::shell::SendMode::Queue)).is_err());
+    assert_eq!(creating(&a), Some(json!({"cwd":"/work/plain"})));
+
+    mark("create");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "made", "{}", a.info);
+    assert_eq!(a.tabs[0].text.lines(), [""]);
+    assert!(a.tabs[0].recipient.is_none());
+
+    mark("reject");
+    press(&mut a, Esc);
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("Second try");
+    press(&mut a, Enter);
+    assert_eq!(a.info, "Delegation cannot change now");
+    assert_eq!(a.current(), "main");
+    assert_eq!(a.editor().lines(), ["Second try"]);
+    assert!(creating(&a).is_some());
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "made");
+
+    mark("drop");
+    press(&mut a, Esc);
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("Third try");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "main");
+    assert_eq!(a.editor().lines(), ["Third try"]);
+    assert!(creating(&a).is_some());
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "made");
+
+    // Esc on the empty draft clears the recipient. The next Enter is an
+    // ordinary console request without a directory.
+    mark("escape");
+    press(&mut a, Esc);
+    a.data["mainstage"] = json!(true);
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    assert!(creating(&a).is_some());
+    // Emptying the text by editing keeps the explicit recipient.
+    a.paste("x");
+    press(&mut a, Backspace);
+    assert!(creating(&a).is_some());
+    press(&mut a, Esc);
+    assert!(a.tabs[0].recipient.is_none());
+    assert!(!rows(&a, 120).contains("New conversation in"));
+    press(&mut a, Char('i'));
+    a.paste("route me");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "main");
+    mark("end");
+}
+
+#[test]
+fn new_here_is_hidden_without_the_offer_and_titles_fit_in_cells() {
+    let mut data = configurable();
+    data.as_object_mut().unwrap().remove("profiles");
+    let mut a = app(data);
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    assert!(!bottom(&a, 160).contains("n new here"));
+    press(&mut a, Char('n'));
+    assert!(a.tabs[0].recipient.is_none() && a.focus == Focus::Tree);
+    a.overlay = "Help".into();
+    let help = rows(&a, 160);
+    assert!(
+        help.contains("Subjects   c conversation settings"),
+        "{help}"
+    );
+    assert!(!help.contains("new conversation in the same directory"));
+    a.overlay.clear();
+
+    // A long directory keeps its tail in the editor title.
+    a.data["profiles"] = json!([]);
+    let long = "/work/a-very-long-parent-directory/with-several-levels/project-name";
+    a.data["subjects"][3]["cwd"] = json!(long);
+    press(&mut a, Char('n'));
+    let title = |a: &App, width| {
+        columns(a, width, width)
+            .into_iter()
+            .find(|r| {
+                r.contains("New conversation in") || r.replace(' ', "").contains("新建会话于")
+            })
+            .unwrap()
+    };
+    let wide = title(&a, 120);
+    assert!(
+        wide.contains(&format!("New conversation in {long}")),
+        "{wide}"
+    );
+    let narrow = title(&a, 60);
+    assert!(narrow.contains("New conversation in …"), "{narrow}");
+    assert!(narrow.ends_with("project-name ╮"), "{narrow}");
+    crate::i18n::select(Some("zh-CN"));
+    let zh = title(&a, 60);
+    crate::i18n::select(None);
+    // The label is measured in cells; the shortened path still fills the row.
+    let zh = zh.replace(' ', "");
+    assert!(
+        zh.contains("新建会话于…t-directory/") && zh.ends_with("project-name╮"),
+        "{zh}"
+    );
+}
+
+#[test]
+fn a_restored_new_conversation_draft_still_creates_in_its_directory() {
+    use std::os::unix::fs::DirBuilderExt;
+    let state = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&state)
+        .unwrap();
+    let mut a = App {
+        data: configurable(),
+        online: true,
+        ..Default::default()
+    };
+    a.enable_drafts(&state);
+    a.open("main".into());
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("Survive a restart");
+    let doc: Value =
+        serde_json::from_slice(&std::fs::read(state.join("drafts/draft-main.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        doc["recipient"],
+        json!(["projects/create", {"cwd":"/work/plain"}])
+    );
+
+    let mut restored = App {
+        data: configurable(),
+        online: true,
+        ..Default::default()
+    };
+    restored.enable_drafts(&state);
+    restored.open("main".into());
+    assert_eq!(restored.editor().lines(), ["Survive a restart"]);
+    assert!(rows(&restored, 120).contains("New conversation in /work/plain"));
+    let (path, body) = restored.request().unwrap();
+    assert_eq!(path, "projects/create");
+    assert_eq!(
+        body,
+        json!({"cwd":"/work/plain","text":"Survive a restart","requestId":body["requestId"]})
+    );
+    std::fs::remove_dir_all(state).unwrap();
 }

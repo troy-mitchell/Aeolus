@@ -152,7 +152,7 @@ impl App {
         };
         self.info.clear();
     }
-    pub(super) fn tree_notices(&self, id: &str) -> Vec<&Value> {
+    pub(crate) fn tree_notices(&self, id: &str) -> Vec<&Value> {
         let mut rows: Vec<_> = self
             .inbox()
             .iter()

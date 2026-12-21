@@ -4,6 +4,10 @@ Apply these rules to ../view.rs and its child renderers. Derive visible
 state from the selected conversation, current layout and daemon snapshot.
 
 - Keep shortcut hints in the lower-right area. Reserve space for hints and status before wrapping content.
+- Draw conversation settings and the Subjects delegation tag from the
+  snapshot in settings.rs. Never show an unconfirmed value. Show a
+  directory in the editor title only for the explicit new-conversation
+  recipient.
 - Take pane hints from the single provider in hints.rs. Follow focus and state, show only keys that act now and drop the lowest priority first. Overlays keep their own hint lines.
 - Show selection and cursor across the console, floating previews and pinned tabs. Keep focus distinct from work status.
 - Report only the unobscured foreground reader's painted rows. Clear a background glyph that straddles an overlay boundary before drawing its border.

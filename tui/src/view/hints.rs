@@ -28,11 +28,17 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
         Focus::Tree => {
             let selected = app.tree().get(app.selected).cloned();
             let stop = selected.as_deref().is_some_and(|s| app.can_stop(s));
+            let notices = selected
+                .as_deref()
+                .is_some_and(|s| !app.tree_notices(s).is_empty());
+            let subject = selected.as_deref().is_some_and(|s| s != "main");
             vec![
                 (armed, tr("x again to stop · Esc cancel")),
                 (selected.is_some(), tr("Enter open")),
                 (stop && !armed, tr("x stop")),
-                (app.supports_disposition(), tr("i ignore")),
+                (app.supports_disposition() && notices, tr("i ignore")),
+                (subject && app.supports_configure(), tr("c settings")),
+                (app.new_here_dir().is_some(), tr("n new here")),
                 (true, tr("q close")),
                 (true, tr("Space menu")),
             ]
