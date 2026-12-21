@@ -833,6 +833,7 @@ test("Agy treats explicit limits and terminal diagnostics as interruptions witho
     assert.equal(reply.outcome.result, "");
     assert.equal(reply.outcome.nativeSession, sessionId);
     assert(!reply.outcome.exhausted && !reply.outcome.resumeFailure);
+    assert(!reply.outcome.quotaCheckAt);
     assert.deepEqual(c.receipts(), [["first", "interrupted"]]);
     assert(
       !c.events.some((e) => e.type === "observation" || e.type === "quota"),

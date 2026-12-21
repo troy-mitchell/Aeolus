@@ -213,6 +213,17 @@ remaining fraction establishes exhaustion for that group. Availability
 requires both windows. Without a model pin, require agreement across
 groups. Never infer exhaustion from token counts or a failed ACP call.
 
+After a session-matched native error step, a single interrupted command
+with no unresolved tools or staged decisions can request a fresh control
+read. Ignore queries started before the failure. Only confirmed exhaustion
+of the bound model's pool permits handoff. An unavailable read, an error
+string or an exhausted sibling pool cannot establish that condition.
+
+If the source is blocked and no receiver is verified, persist the wait
+even after a previous handoff. Recheck eligible bindings in priority order
+at a confirmed recovery or scheduled check. Verify the workspace and use
+the receiver's delivery cursor to resume with prior effects preserved.
+
 ## Native input and evidence
 
 The daemon freezes a record range and stores a packet identity, receiver

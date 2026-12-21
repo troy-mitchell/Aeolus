@@ -39,6 +39,7 @@ async function lookupQuota(
 }
 
 type Lookup = {
+  started: number;
   task: Promise<void>;
   superseded: boolean;
   allowBusy: boolean;
@@ -230,6 +231,13 @@ export class Quotas {
   retryAt(adapter: string, group?: string) {
     return this.gate(adapter, group)?.retryAt;
   }
+  // A balance sampled before the failure cannot explain it. Join a newer
+  // control query or let the older request drain before sharing a fresh one.
+  async afterFailure(cfg: Config, adapter: string, at: number) {
+    const pending = this.pending.get(adapter);
+    if (pending && pending.started < at) await pending.task;
+    await this.refresh(cfg, adapter);
+  }
   async refresh(
     cfg: Config,
     only?: string,
@@ -265,6 +273,7 @@ export class Quotas {
         // A new turn can supersede an idle probe. Only an independent
         // read requested alongside active work may cross that boundary.
         const lookup: Lookup = {
+          started: start,
           superseded: false,
           allowBusy: busy || required,
           task: Promise.resolve(),

@@ -440,9 +440,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   if (terminal && !conflict && code === 0 && !alive && !stopped && !cancelled())
     handle(terminal());
   activity.close();
-  // A failed generation is retryable only for a separately authorized
-  // review. Never infer lack of effects from silence or a clean process exit.
+  // Completed tools can be handed off with their evidence. Only a separately
+  // authorized review without any effects can be retried before work.
   let beforeWork = false;
+  let quotaCheckAt: number | undefined;
   if (
     !spec.executor &&
     code === 0 &&
@@ -456,8 +457,6 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     !outcome.exhausted &&
     !limitRejected &&
     !incomplete &&
-    !evidenceBytes &&
-    !settledTool &&
     !openTools.size &&
     !replies.length &&
     !proposalReply &&
@@ -467,10 +466,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     last[0] === spec.commandId &&
     receipts[spec.commandId] === "interrupted"
   ) {
-    try {
-      beforeWork = invocation.failedBeforeWork?.() === true;
-    } catch {
-      // Absent or inaccessible evidence leaves automatic recovery disabled.
+    if (spec.trackQuota !== false) quotaCheckAt = outcome.quotaCheckAt;
+    if (!evidenceBytes && !settledTool) {
+      try {
+        beforeWork = invocation.failedBeforeWork?.() === true;
+      } catch {
+        // Absent or inaccessible evidence leaves automatic recovery disabled.
+      }
     }
   }
   invocation.dispose?.();
@@ -633,13 +635,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     (outcome.issue === "generation_failed" || outcome.issue === "output_limit")
   )
     done.issue = outcome.issue;
-  if (
-    beforeWork &&
-    done.issue === "generation_failed" &&
-    !unconfirmed &&
-    !done.exhausted
-  )
-    done.beforeWork = true;
+  if (done.issue === "generation_failed" && !unconfirmed && !done.exhausted) {
+    if (beforeWork) done.beforeWork = true;
+    if (quotaCheckAt) done.quotaCheckAt = quotaCheckAt;
+  }
   if (error && outcome?.result && outcome.result !== error && !spec.executor)
     replies.push({ commandIds: last, text: outcome.result });
   if (replies.length) done.replies = replies;

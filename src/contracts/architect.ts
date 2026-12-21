@@ -58,6 +58,9 @@ export type Outcome = {
   // An interrupted generation. Optional native proof, rechecked by the
   // worker after process drain. Never sufficient to replay a user request.
   beforeWork?: true;
+  // Native generation failure time (Unix ms). Allows an independent quota
+  // lookup after confirmed delivery. Never proof of exhaustion on its own.
+  quotaCheckAt?: number;
   // UTF-8 byte length of native observation frames expected at worker exit.
   evidenceBytes?: number;
   resumeDeclined?: true;

@@ -1124,7 +1124,7 @@ export class Dispatcher {
     )
       return;
     const out = read<Outcome>(path + ".done");
-    const quota = read<Quota>(path + ".quota");
+    let quota = read<Quota>(path + ".quota");
     if (quota && !r.parent)
       this.quotas?.observe(this.db.subject(r.subject).adapter, quota);
     // A lost attempt may publish a final result after the first reconciliation.
@@ -1247,6 +1247,41 @@ export class Dispatcher {
         );
       }
       if (!out) return;
+      if (
+        out.quotaCheckAt &&
+        out.quotaCheckAt >= a.started &&
+        out.issue === "generation_failed" &&
+        out.error &&
+        !out.exhausted &&
+        !out.unconfirmed &&
+        !r.parent &&
+        !r.cancel &&
+        r.status === "running" &&
+        !s.firstResume &&
+        !unresolved &&
+        receipt === "interrupted" &&
+        a.nativeSession &&
+        a.nativeSession === out.nativeSession &&
+        !a.activity?.gap &&
+        !a.activity?.overflow &&
+        this.cfg.architect.autoHandoff &&
+        this.handoffs &&
+        this.quotas
+      ) {
+        const proof = this.handoffs.confirmExhaustion(
+          this.db,
+          this.cfg,
+          this.quotas,
+          s,
+          a.id,
+          out.quotaCheckAt,
+        );
+        if (proof === "checking") return;
+        if (proof) {
+          out.exhausted = true;
+          quota = proof;
+        }
+      }
       if (
         (out.exhausted || r.parent) &&
         this.recovery.childGroupAlive(read(path + ".pid"))

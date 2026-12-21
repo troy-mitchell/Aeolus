@@ -97,6 +97,7 @@ test("worker checks native steps after exit and withholds proof on effects, a st
     "empty",
     "late",
     "late-tool",
+    "open",
     "tool",
     "staged",
     "declined",
@@ -122,7 +123,9 @@ test("worker checks native steps after exit and withholds proof on effects, a st
       [
         scenario.endsWith("tool")
           ? 'update({sessionUpdate:"tool_call",kind:"read",toolCallId:"t"});update({sessionUpdate:"tool_call_update",kind:"read",toolCallId:"t",status:"completed"});'
-          : "",
+          : scenario === "open"
+            ? 'update({sessionUpdate:"tool_call",kind:"read",toolCallId:"t"});'
+            : "",
         scenario === "staged" || scenario === "declined"
           ? "fs.writeFileSync(" +
             JSON.stringify(
@@ -170,6 +173,11 @@ test("worker checks native steps after exit and withholds proof on effects, a st
     });
     const out: Outcome = JSON.parse(readFileSync(path + ".done", "utf8"));
     assert.equal(out.issue, "generation_failed", scenario);
+    assert.equal(
+      !!out.quotaCheckAt,
+      !["open", "staged", "declined", "no-native"].includes(scenario),
+      scenario,
+    );
     assert.equal(
       out.beforeWork,
       ["empty", "late"].includes(scenario) ? true : undefined,

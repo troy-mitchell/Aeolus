@@ -27,7 +27,11 @@ export class Handoffs {
     this.catalog = catalog;
   }
   private checks = new Map<string, Set<string>>();
+  private failures = new Map<string, { complete: boolean }>();
   prune(active: Run[]) {
+    for (const attempt of this.failures.keys())
+      if (!active.some((r) => r.attempt === attempt && r.status === "running"))
+        this.failures.delete(attempt);
     for (const key of this.checks.keys())
       if (
         !active.some(
@@ -72,6 +76,33 @@ export class Handoffs {
       targetModel(db, cfg, s, name),
     );
   }
+  // Keep the writer until the independent check settles. The callback
+  // cannot change a run. The next tick rechecks ownership and cancellation.
+  confirmExhaustion(
+    db: Store,
+    cfg: Config,
+    quotas: Quotas,
+    s: Subject,
+    attempt: string,
+    at: number,
+  ): Quota | "checking" | undefined {
+    if (!this.catalog.get(s.adapter).concurrentQuota) return;
+    const check = this.failures.get(attempt);
+    if (!check) {
+      const pending = { complete: false };
+      this.failures.set(attempt, pending);
+      void quotas
+        .afterFailure(cfg, s.adapter, at)
+        .catch(() => {})
+        .finally(() => {
+          pending.complete = true;
+        });
+      return "checking";
+    }
+    if (!check.complete) return "checking";
+    const sample = quotas.current(s.adapter, this.group(db, cfg, s, s.adapter));
+    if (sample.checkedAt >= at && sample.state === "exhausted") return sample;
+  }
   ready(db: Store, cfg: Config, quotas: Quotas, enabled: string[], r: Run) {
     if ((r.quotaWait?.workspaceRetryAt ?? 0) > Date.now()) return false;
     const s = db.subject(r.subject);
@@ -106,7 +137,9 @@ export class Handoffs {
       )
         throw Error("Quota evidence expired. Inspect the failed attempt.");
       if (evidence?.state === "exhausted") quotas.record(from, evidence);
-      else
+      // The independent query already persisted each model family's gate.
+      // Replaying its timestamp as an account-wide denial would lose scope.
+      else if (!this.catalog.get(from).quotaGroup)
         quotas.record(from, {
           state: "exhausted",
           checkedAt: r.exhaustedAt!,
@@ -207,7 +240,8 @@ export class Handoffs {
     }
     this.checks.delete(r.id);
     if (
-      (!r.attempt && !r.handoffPending) ||
+      !r.attempt ||
+      r.handoffPending ||
       r.quotaWait ||
       credit ||
       enabled.every((name) => quotas.blocked(name, group(name)))

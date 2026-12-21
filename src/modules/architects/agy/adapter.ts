@@ -268,10 +268,9 @@ export const agy: ArchitectAdapter = {
       );
       const step = terminalStep?.();
       const code = diagnostic(text);
+      const nativeError = step === "failed" || step === "before_work";
       const failed =
-        step === "failed" ||
-        step === "before_work" ||
-        (step !== "answer" && !usage?.output_tokens && !!code);
+        nativeError || (step !== "answer" && !usage?.output_tokens && !!code);
       if (failed || truncated) {
         // Only a fresh native error step can establish this. Known access,
         // payment and rate-limit diagnostics can only suppress the check.
@@ -290,6 +289,7 @@ export const agy: ArchitectAdapter = {
           outcome: {
             result: "",
             issue: failed ? "generation_failed" : "output_limit",
+            quotaCheckAt: nativeError && !truncated ? Date.now() : undefined,
             error: failed
               ? "Agy generation failed" +
                 (code ? " (code " + code + ")" : "") +
