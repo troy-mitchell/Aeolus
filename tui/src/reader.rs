@@ -534,11 +534,19 @@ impl Reader {
     fn viewport_top(&mut self, height: usize, focused: bool) -> usize {
         let total = *self.starts.last().unwrap_or(&0);
         let tail = total.saturating_sub(height);
-        if !focused {
-            return tail;
-        }
         let (r, c) = self.cursor;
         let cursor_y = self.starts[r] + self.rows[r].wraps.partition_point(|&v| v <= c) - 1;
+        if !focused {
+            // Keep a scrolled transcript anchored while writing. Follow new
+            // replies only from the tail, including on return to the reader.
+            if let Viewport::Scrolled(top) = self.viewport {
+                return top.min(tail);
+            }
+            if cursor_y < tail && self.anchor.is_none() {
+                self.cursor = self.end();
+            }
+            return tail;
+        }
         let top = match self.viewport {
             Viewport::Scrolled(row) => row.min(tail),
             _ => tail,

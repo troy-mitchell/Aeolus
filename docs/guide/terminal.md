@@ -326,7 +326,11 @@ share a screen update. Moving past the last line keeps focus in the reader. Pres
 end of the selection, and press `y` to copy. Use `yy` to copy a line or
 `yi(` to copy the contents of a pair of parentheses.
 
-Press Ctrl+J to focus the draft in NORMAL mode. Press `i`, `a`, or Ctrl+J
+Press Ctrl+J to focus the draft in NORMAL mode. A scrolled conversation
+stays in place while you type, even when a new reply arrives. Ctrl+K
+returns to the same lines. Use `G` in the reader to follow the latest
+replies again. This works in the console, previews and pinned tabs.
+Press `i`, `a`, or Ctrl+J
 again to start typing. Alt+Enter inserts a newline. Enter submits the
 message. Esc leaves INSERT mode. If Ctrl+J sends the message unexpectedly,
 check that the terminal sends line feed for Ctrl+J and carriage return

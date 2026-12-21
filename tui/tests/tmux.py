@@ -158,6 +158,17 @@ def test_attention():
             for pane in [first, second]:
                 expect(pane, "Unread 0", "Console response three")
             assert not api()["inbox"]
+            # A short viewport makes the newest and oldest replies disjoint.
+            run("resize-window", "-t", first, "-x", "120", "-y", "12")
+            run("send-keys", "-t", first, "C-k", "g", "g")
+            expect(first, "Reader", "Local reply one")
+            run("send-keys", "-t", first, "C-j")
+            expect(first, "Draft", "Local reply one")
+            assert "Console response three" not in run("capture-pane", "-p", "-t", first)
+            run("send-keys", "-t", first, "C-k", "G")
+            expect(first, "Reader", "Console response three")
+            run("send-keys", "-t", first, "C-j")
+            run("resize-window", "-t", first, "-x", "120", "-y", "32")
             api("Offer targets")
             expect(first, "Needs you 1", "Which targets?")
             run("send-keys", "-t", first, "Space", "n")

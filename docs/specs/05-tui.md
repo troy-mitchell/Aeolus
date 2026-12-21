@@ -166,8 +166,10 @@ the reader locates it. A mirrored result retains its original address.
 Ctrl+K focuses the transcript. The highlighted line and cursor mark the
 current position. Moving down at the last line keeps focus in the reader.
 The reader operates on rendered text, including wrapped Markdown lines.
-The transcript follows the latest reply while the draft has focus.
-Returning to the reader restores the reading position. Both views use
+Keep a scrolled viewport anchored when the draft gains focus, while
+typing and on incoming replies. An unseen transcript or one already at
+the tail follows the latest reply. Returning to the reader preserves
+the visible text and keeps the cursor on screen. Both views use
 the same line breaks, and copying a line omits soft wraps.
 
 | Keys | Action |
