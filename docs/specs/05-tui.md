@@ -77,6 +77,14 @@ verification-only work and active resource holders. Omit unavailable
 peaks and keep a queued or uncertain worker distinct from a running one.
 A summary must not change the selected job's address.
 
+Keep native `Subagents` separate from workers and delegated job cards.
+Render the attempt's child count and one row per reported child with its
+ordinal, state or current step, and observed token count. Use known roles
+and tool counts when space permits. Never display native task names or
+infer counts from the architect's usage. Mirror live rows once at the
+last matching console dispatch, or as a project link for a direct start.
+Keep older turns compact until expanded. Use the same labels in Activity.
+
 Show `Recorded by an earlier version` when the snapshot marks a run
 with `earlierVersion`. Apply the [historical timeout rule](16-architect-turns.md#questions-and-history)
 in full details, compact cards and activity. Keep unlinked legacy entries

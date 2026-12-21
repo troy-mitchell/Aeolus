@@ -1,5 +1,8 @@
 mod parallel;
+mod subagents;
 pub(crate) use parallel::{claims, parallel_lines};
+use subagents::live_children;
+pub(crate) use subagents::subagent_lines;
 
 use crate::i18n::tr;
 use crate::{
@@ -302,11 +305,13 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         .iter()
         .filter_map(|r| Some((r["id"].as_str()?, r["subject"].as_str()?)))
         .collect();
-    // Show a live wait or serial delegation once, at the last matching dispatch.
+    // Each live update belongs to the last matching dispatch only.
     let waits: HashMap<_, _> = items(&app.data["runs"])
         .iter()
         .filter_map(|r| {
-            if !(r["parallel"].is_object() && r["group"].is_null() && r["ended"].is_null()) {
+            if !live_children(r)
+                && !(r["parallel"].is_object() && r["group"].is_null() && r["ended"].is_null())
+            {
                 external_wait(r)?;
             }
             Some((r["id"].as_str()?, r))
@@ -315,7 +320,10 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
     let last_dispatch: HashMap<_, _> = xs
         .iter()
         .enumerate()
-        .filter_map(|(i, x)| Some((x["run"].as_str()?, i)))
+        .filter_map(|(i, x)| {
+            let id = x["run"].as_str()?;
+            (owners.get(id) == Some(&x["subject"].as_str()?)).then_some((id, i))
+        })
         .collect();
     let answers: HashMap<_, _> = entries
         .iter()
@@ -422,10 +430,24 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
             if r["group"].is_null() {
                 parallel_lines(&mut lines, r, false);
             }
+            if live_children(r) {
+                subagent_lines(&mut lines, r, width, true);
+            }
         }
         render_notices(&mut lines, &mut starts, i + 1);
     }
     let runs = items(&app.data["runs"]);
+    // A project started in its own tab has no console dispatch to attach to.
+    for (index, run) in runs.iter().enumerate() {
+        if live_children(run)
+            && let (Some(id), Some(subject)) = (run["id"].as_str(), run["subject"].as_str())
+            && !last_dispatch.contains_key(id)
+        {
+            starts.push((lines.len(), Message::Card(index)));
+            lines.push(Line::from(format!(" → {}", app.title(subject)).fg(MUTED)));
+            subagent_lines(&mut lines, run, width, true);
+        }
+    }
     for parent in runs
         .iter()
         .filter(|p| p["group"].is_object() && p["parent"].is_null())
@@ -1604,7 +1626,7 @@ pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
     ));
 }
 
-fn run_details(lines: &mut Lines, app: &App, r: &Value) {
+fn run_details(lines: &mut Lines, app: &App, r: &Value, width: usize) {
     parallel_lines(lines, r, true);
     job_lines(lines, r, true);
     let (role, duration) = if let Some(parent) = r["parent"].as_str() {
@@ -1709,6 +1731,7 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
     if let Some(step) = current_step(r, now_ms()) {
         lines.push(Line::from(format!("   {step}").fg(FG)));
     }
+    subagent_lines(lines, r, width, true);
     activity_detail_lines(lines, app, r, 12, "   ");
     if r["reviewStartedAt"].is_number() {
         lines.push(Line::from(tr("   Architect review started").fg(MUTED)));
@@ -1819,7 +1842,7 @@ fn turn_identity(app: &App, r: &Value) -> (String, String) {
     (label, duration)
 }
 
-fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
+fn turn_summary(lines: &mut Lines, app: &App, r: &Value, width: usize, latest: bool) {
     if r["ended"].is_null() {
         parallel_lines(lines, r, false);
     }
@@ -1842,6 +1865,7 @@ fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
     history_label(lines, r, None);
     let now = now_ms();
     architect_progress(lines, r, now);
+    subagent_lines(lines, r, width, latest);
     if let Some(step) = current_step(r, now) {
         lines.push(Line::from(format!("   {step}").fg(FG)));
     }
@@ -2023,7 +2047,7 @@ pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) ->
         for &index in &turn.children {
             if expanded == Some(index) {
                 starts.push((lines.len(), Message::Run(index)));
-                run_details(&mut lines, app, &runs[index]);
+                run_details(&mut lines, app, &runs[index], width);
                 continue;
             }
             // An older snapshot can omit typed delegation entries.
@@ -2044,7 +2068,7 @@ pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) ->
         if let Some(index) = turn.parent {
             if expanded == Some(index) {
                 starts.push((lines.len(), Message::Run(index)));
-                run_details(&mut lines, app, &runs[index]);
+                run_details(&mut lines, app, &runs[index], width);
             } else {
                 starts.push((
                     lines.len(),
@@ -2054,7 +2078,7 @@ pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) ->
                         Message::Run(index)
                     },
                 ));
-                turn_summary(&mut lines, app, &runs[index]);
+                turn_summary(&mut lines, app, &runs[index], width, latest);
             }
         }
     }

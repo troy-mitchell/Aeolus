@@ -575,6 +575,18 @@ means the current turn has no recorded progress. Background work may
 continue without sending events. A quiet architect warning does not
 cancel the run.
 
+**Subagents** lists the architect's native helpers. The console shows the
+live list once per run. Open the conversation or `Space f` to follow each
+numbered child. The latest turn shows one line per child. On an older
+turn, press Enter to see the individual lines. A narrow pane preserves
+the state symbol and token count before the optional role and tool count.
+
+`●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.
+`—` means the client supplied no token count. Zero is a reported value.
+Some clients only report usage when a child finishes. These numbers are
+observations and may already be part of the parent's usage. A `+` after
+the count indicates that the list reached its display limit.
+
 **Finishing** means the native input channel has closed while the client
 is still running. Enter and Ctrl+X keep your draft. Ctrl+E queues it for
 the next turn. Cancelling the run discards queued turns. A rejected

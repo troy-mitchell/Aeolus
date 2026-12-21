@@ -4360,6 +4360,140 @@ fn parallel_starts_have_distinct_completion_receipts() {
 }
 
 #[test]
+fn native_subagents_follow_their_architect_in_console_preview_tab_and_activity() {
+    for pinned in [false, true] {
+        let mut a = app(json!({
+            "subjects":[{"id":"s","title":"Build","adapter":"local","delegation":"off"}],
+            "exchanges":[
+                {"id":"first","run":"run","subject":"s","text":"Prepare","status":"done"},
+                {"id":"second","run":"run","subject":"s","text":"Follow up","status":"done"}
+            ],
+            "entries":[{"id":"e","run":"run","subject":"s","role":"You","text":"Prepare"}],
+            "runs":[{"id":"run","subject":"s","status":"running","attempt":"active",
+                "activity":{"subagents":{"items":[
+                    {"slot":1,"role":"explore","step":"read","status":"running","tokens":11085,"tools":3},
+                    {"slot":2,"role":"review","status":"completed","tokens":0},
+                    {"slot":3,"status":"unknown"}
+                ]}}}]
+        }));
+        let stage = screen(&a, 120);
+        assert_eq!(stage.matches("Subagents3").count(), 1, "{stage}");
+        assert!(stage.find("Followup") < stage.find("Subagents3"));
+        assert!(stage.contains("Running1") && stage.contains("11085tokens"));
+        a.open("s".into());
+        if pinned {
+            press(&mut a, Char('p'));
+        }
+        for width in [48, 150] {
+            let text = screen(&a, width);
+            for value in [
+                "#1●",
+                "Reading",
+                "11085tokens",
+                "#2✓",
+                "0tokens",
+                "#3?",
+                "—tokens",
+            ] {
+                assert!(text.contains(value), "missing {value}: {text}");
+            }
+            assert!(!text.contains("Delegated") && !text.contains("Workers"));
+        }
+        press(&mut a, Enter);
+        let details = screen(&a, 150);
+        assert!(
+            details.contains("Explore·Reading·Tools3·11085tokens"),
+            "{details}"
+        );
+        assert!(details.contains("Review·Completed·0tokens"));
+        a.data["runs"][0]["activity"]["subagents"]["items"][0]["tokens"] = json!(11092);
+        let changed = screen(&a, 150);
+        assert!(changed.contains("11092tokens") && !changed.contains("11085tokens"));
+        if pinned {
+            press(&mut a, Char(' '));
+            press(&mut a, Char('f'));
+            let both = screen(&a, 170);
+            assert_eq!(both.matches("Subagents3").count(), 2, "{both}");
+            assert_eq!(both.matches("11092tokens").count(), 2, "{both}");
+        }
+    }
+}
+
+#[test]
+fn native_subagents_do_not_leak_across_runs_or_require_a_console_dispatch() {
+    use crate::transcript::{Message, stage, transcript};
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Build"}],
+        "runs":[
+            {"id":"old","subject":"s","status":"completed","ended":500,
+             "activity":{"subagents":{"items":[{"slot":1,"status":"completed","tokens":300}]}}},
+            {"id":"job","parent":"old","subject":"s","status":"completed","ended":400,
+             "activity":{"subagents":{"items":[{"slot":1,"status":"completed","tokens":900}]}}},
+            {"id":"new","subject":"s","status":"running","activity":{"subagents":{"items":[
+                {"slot":1,"status":"running","tokens":700}
+            ]}}}
+        ],
+        "entries":[{"id":"e","subject":"s","role":"You","run":"old","text":"Earlier"}]
+    }));
+    let (_, starts) = stage(&a, 120);
+    assert!(starts.iter().any(|(_, m)| *m == Message::Card(2)));
+    let console = screen(&a, 120);
+    assert!(console.contains("700tokens") && !console.contains("300tokens"));
+    let rows = |expanded| {
+        transcript(&a, "s", expanded, 110)
+            .0
+            .iter()
+            .map(ToString::to_string)
+            .collect::<String>()
+    };
+    assert!(!rows(None).contains("300 tokens"));
+    assert!(rows(Some(0)).contains("300 tokens"));
+    assert!(!rows(Some(1)).contains("900 tokens"));
+    a.data["runs"][2]["activity"] = Value::Null;
+    assert!(!screen(&a, 120).contains("Subagents"));
+}
+
+#[test]
+fn native_subagent_rows_fit_cells_and_ignore_untrusted_labels_in_both_languages() {
+    use crate::transcript::subagent_lines;
+    let mut r = json!({"status":"running","activity":{"subagents":{"truncated":true,"items":[
+        {"slot":1,"status":"running","step":"command","tokens":12345,"tools":200},
+        {"slot":2,"status":"stopped"},
+        {"slot":3,"status":"failed","tokens":1},
+        {"slot":4,"status":"running","role":"secret","step":"secret","tokens":"secret"}
+    ]}}});
+    for locale in [None, Some("zh-CN")] {
+        crate::i18n::select(locale);
+        for width in 1..=104 {
+            let mut lines = vec![];
+            subagent_lines(&mut lines, &r, width, true);
+            assert_eq!(lines.len(), 5);
+            assert!(
+                lines.iter().all(|l| l.width() <= width),
+                "{width}: {lines:?}"
+            );
+            assert!(lines.iter().all(|l| !l.to_string().contains("secret")));
+            if width > 30 {
+                assert!(lines[0].to_string().contains("4+"));
+                assert!(lines[1].to_string().contains("12345"));
+                assert!(lines[2].to_string().contains('■'));
+                assert!(lines[3].to_string().contains('✗'));
+                assert!(lines[4].to_string().contains('—'));
+            }
+            if locale.is_some() && width >= 55 {
+                assert!(lines[0].to_string().contains("子代理"));
+                assert!(lines[1].to_string().contains("运行命令"));
+            }
+        }
+    }
+    crate::i18n::select(None);
+    r["status"] = json!("completed");
+    let mut lines = vec![];
+    subagent_lines(&mut lines, &r, 100, true);
+    assert!(lines[1].to_string().contains("Unconfirmed"));
+}
+
+#[test]
 fn enter_expands_only_the_selected_run_and_requests_only_its_activity() {
     use crate::transcript::Message;
     for pinned in [false, true] {

@@ -69,6 +69,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         history_label(&mut lines, r, Some(inner.width));
         crate::transcript::parallel_lines(&mut lines, r, i == cursor);
         crate::transcript::architect_progress(&mut lines, r, now);
+        crate::transcript::subagent_lines(&mut lines, r, inner.width as usize, i == cursor);
         if let Some(step) = current_step(r, now) {
             lines.push(Line::from(format!("  {step}").fg(FG)));
         }
