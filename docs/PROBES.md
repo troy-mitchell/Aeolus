@@ -262,7 +262,8 @@ probe leaves native hook approval to the user. Both remove the shared
 MCP file and verify the next attempt leaves the old server stopped.
 
 Append `--nested` to each command to start in a subdirectory of a Git
-checkout. Verify the root and subdirectory instructions on the same
+checkout. Register through `projects/create` and check the working
+directory and repository key. Verify the root and subdirectory instructions on the same
 request. The Claude probe attempts a write in a sibling subtree. A
 regular file read there must leave the write blocked until the actual
 instruction files have been read.

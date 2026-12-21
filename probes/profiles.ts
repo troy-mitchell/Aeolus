@@ -48,7 +48,7 @@ const instance = await setup(
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
   },
 );
-const { dir, cwd, follow, api, until, close } = instance;
+const { dir, cwd, api, until, close } = instance;
 const hook = (file: string) =>
   JSON.stringify({
     hooks: {
@@ -150,13 +150,22 @@ env={SERVICE_FILE="${dir}/personal-started"}
       !existsSync(join(dir, marker)),
       "Unexpected idle resource " + marker,
     );
-  const first = await follow("Check the project.", adapter, start);
+  // Register through the daemon so a nested working directory keeps the
+  // repository root as its workspace key on both launch and resume.
+  const first = await api("projects/create", {
+    cwd: start,
+    profile: adapter,
+    text: "Check the project.",
+  });
   const done = await until(
     (s) =>
       s.runs[0] &&
       ["failed", "completed", "uncertain"].includes(s.runs[0].status),
   );
   assert.equal(done.runs[0].status, "completed", done.runs[0].result);
+  const registered = done.subjects.find((s: any) => s.id === first.subjectId);
+  assert.equal(registered.cwd, start);
+  assert.equal(registered.key, cwd);
   if (nested) assert(requests[0].includes("Nested project preference."));
   if (adapter === "claude") {
     assert.equal(requests.length, actions.length + 1);
