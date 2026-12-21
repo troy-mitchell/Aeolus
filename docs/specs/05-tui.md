@@ -285,9 +285,10 @@ retry. Clear the retry prompt as soon as the snapshot shows the requested
 value. The next press then starts a new change. The overlay
 closes without a request when the subject leaves the snapshot. Closing
 after turning delegation off with work in flight repeats the effect line
-in the status row. The Subjects panel tags a subject that has delegation
-off on its state row, with a shorter form at narrow widths. The run state
-on that row is shortened before the tag.
+in the status row. Replace the first padding cell of a subject title
+with an amber − while Aeolus executor jobs are off, or ◒ while previously
+delegated work is finishing. Keep the same panel width, title space,
+run state and counts. Native subagents do not alter this indicator.
 
 ### New conversation in the same directory
 

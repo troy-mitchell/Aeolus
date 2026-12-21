@@ -497,13 +497,12 @@ again. If the daemon refuses, its message appears and the value stays.
 After a connection failure, press Space to retry only while the retry
 prompt is visible. It clears when the requested value arrives.
 
-With delegation on, the architect may delegate according to
-`delegation.yaml`. With delegation off, the architect does all work
-itself from its next step. If jobs are already delegated when you turn it
-off, running jobs finish, jobs that have not started are withdrawn, and
-the architect takes over afterwards. The Subjects panel marks the
-conversation **Delegation off**, followed by **jobs finishing** while that
-work is still in flight. Without assignments in `delegation.yaml` the
+Delegation controls Aeolus executor jobs. Turning it off leaves the
+architect in charge and lets it use [native subagents](delegation.md#turn-delegation-off-for-one-conversation).
+The Subjects panel uses the first cell of the title row. An amber **−**
+means executor jobs are off. **◒** means earlier jobs are finishing.
+Unstarted jobs are withdrawn. Open conversation settings with `c` to see
+the full state. Without assignments in `delegation.yaml` the
 switch reads **Not configured** and cannot be turned on. The key and its
 hint appear only when the daemon supports conversation settings.
 

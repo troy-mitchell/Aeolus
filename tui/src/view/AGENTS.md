@@ -4,7 +4,7 @@ Apply these rules to ../view.rs and its child renderers. Derive visible
 state from the selected conversation, current layout and daemon snapshot.
 
 - Keep shortcut hints in the lower-right area. Reserve space for hints and status before wrapping content.
-- Draw conversation settings and the Subjects delegation tag from the
+- Draw conversation settings and the one-cell Subjects delegation mark from the
   snapshot in settings.rs. Never show an unconfirmed value. Show a
   directory in the editor title only for the explicit new-conversation
   recipient.

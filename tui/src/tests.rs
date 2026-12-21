@@ -6407,14 +6407,14 @@ fn rows(app: &App, width: u16) -> String {
     columns(app, width, width).join("\n")
 }
 
-/// The row below a subject's title inside the Subjects panel borders.
-fn state_row(app: &App, width: u16, title: &str) -> String {
+/// The subject title or the run state below it, without panel borders.
+fn subject_row(app: &App, width: u16, title: &str, offset: usize) -> String {
     let rows = columns(app, width, 34);
     let i = rows
         .iter()
         .position(|r| r.contains(&format!(" {title}")) && !r.contains('▾'))
         .unwrap_or_else(|| panic!("{rows:#?}"));
-    rows[i + 1]
+    rows[i + offset]
         .chars()
         .skip(1)
         .take_while(|c| *c != '│')
@@ -6534,7 +6534,7 @@ fn settings_toggle_sends_one_configure_per_press_and_never_flips_early() {
     assert!(a.settings.as_ref().unwrap().saving.is_none());
     let shown = rows(&a, 120);
     assert!(shown.contains("Delegation   Off"), "{shown}");
-    assert!(shown.contains("The architect does all work itself from its next step."));
+    assert!(shown.contains("Aeolus jobs are off. Native subagents may still run."));
 
     mark("back");
     press(&mut a, Enter);
@@ -6717,7 +6717,7 @@ fn settings_are_hidden_without_the_daemon_offer() {
     assert!(!rows(&a, 160).contains("c conversation settings"));
     a.overlay.clear();
     // The tag follows the subject's stored state even without the action.
-    assert!(state_row(&a, 160, "Quiet").contains("Delegation off"));
+    assert_eq!(subject_row(&a, 160, "Quiet", 0), "−  Quiet");
     // An unrelated overlay never opens settings, and the console is no subject.
     a.data["features"] = json!({"subjects":["configure"]});
     a.data["inbox"] = json!([{"id":"q","subject":"main","kind":"question"}]);
@@ -6738,7 +6738,7 @@ fn settings_explain_jobs_in_flight_and_tag_the_subject() {
         ),
         (
             "quiet",
-            "The architect does all work itself from its next step.",
+            "Aeolus jobs are off. Native subagents may still run.",
         ),
         ("busy", IN_FLIGHT),
         ("child", IN_FLIGHT),
@@ -6755,35 +6755,42 @@ fn settings_explain_jobs_in_flight_and_tag_the_subject() {
         press(&mut a, Esc);
         assert!(a.info.is_empty(), "nothing changed, nothing to explain");
     }
-    // The tree is 32 cells wide; the full in-flight tag needs more, so the
-    // compact form appears. Subjects that follow the policy have no tag.
+    // A single cell replaces padding. Off consumes neither another
+    // line nor title space, even when unfinished jobs are visible.
     for width in [160, 60] {
-        assert!(!state_row(&a, width, "Plain").contains("Delegation"));
-        assert_eq!(state_row(&a, width, "Quiet"), "   Delegation off");
+        assert_eq!(subject_row(&a, width, "Plain", 0), "   Plain");
+        assert_eq!(subject_row(&a, width, "Quiet", 0), "−  Quiet");
         for title in ["Busy", "Child jobs"] {
-            let row = state_row(&a, width, title);
-            assert!(row.contains("   Delegation off · finishing"), "{row}");
+            assert_eq!(subject_row(&a, width, title, 0), format!("◒● {title}"));
         }
+        assert!(!rows(&a, width).contains("Delegation off"));
+        let before = columns(&a, width, 34);
+        let mut on = app(configurable());
+        tree_focus(&mut on);
+        for id in ["busy", "child", "quiet"] {
+            set_delegation(&mut on, id, None);
+        }
+        let after = columns(&on, width, 34);
+        assert_eq!(before.join("\n").replace(['−', '◒'], " "), after.join("\n"));
     }
-    // A state line keeps the tag and shortens its own text first.
+    // A real run state still has the full row.
     let mut next = a.data.clone();
     next["runs"]
         .as_array_mut()
         .unwrap()
         .push(json!({"id":"w","subject":"quiet","status":"waiting_quota","attempt":"w1"}));
     a.update_snapshot(next);
-    let row = state_row(&a, 160, "Quiet");
-    assert!(row.contains("   Waiting") && row.contains("…"), "{row}");
-    assert!(row.ends_with(" · Delegation off"), "{row}");
+    let row = subject_row(&a, 160, "Quiet", 1);
+    assert_eq!(row, "   Waiting for quota");
 
     // Translated labels are measured in cells.
     crate::i18n::select(Some("zh-CN"));
-    let zh = state_row(&a, 160, "Busy").replace(' ', "");
+    let zh = subject_row(&a, 160, "Busy", 0).replace(' ', "");
     select_subject(&mut a, "busy");
     press(&mut a, Char('c'));
     let overlay = rows(&a, 160).replace(' ', "");
     crate::i18n::select(None);
-    assert!(zh.contains("委派已关闭·任务收尾中"), "{zh}");
+    assert!(zh.contains("◒●Busy"), "{zh}");
     assert!(overlay.contains("委派关闭"), "{overlay}");
     assert!(overlay.contains("Space切换·Esc关闭"), "{overlay}");
 }

@@ -379,7 +379,9 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, active: bool) {
                 String::new()
             };
             let width = usize::from(rect.width.saturating_sub(2));
-            let available = width.saturating_sub(mark.len() + suffix.len() + 2).max(1);
+            let available = width
+                .saturating_sub(mark.width() + suffix.width() + 2)
+                .max(1);
             let title = crate::markdown::wrap_plain_limited(
                 &crate::transcript::sanitize(app.title(id)),
                 available,
@@ -387,24 +389,25 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, active: bool) {
             )
             .pop()
             .unwrap_or_default();
-            let t = format!(" {mark} {title}{suffix}");
-            tree.push(Line::from(if index == app.selected {
+            let mut title_line = Line::from(vec![
+                settings::delegation_mark(app, id),
+                format!("{mark} {title}{suffix}").fg(FG),
+            ]);
+            if index == app.selected {
                 sel = tree.len();
-                t.bg(SELECT).bold()
-            } else {
-                t.fg(FG)
-            }));
+                title_line = title_line.bg(SELECT).bold();
+            }
+            tree.push(title_line);
             index += 1;
-            let state = app.active(id).filter(|_| !app.running(id)).map(|r| {
+            if let Some(r) = app.active(id).filter(|_| !app.running(id)) {
                 let color = if r["status"] == "uncertain" {
                     DANGER
                 } else {
                     MUTED
                 };
-                (crate::transcript::state(r).to_owned(), color)
-            });
-            if let Some(line) = settings::tree_state(state, &app.delegation_tag(id), width) {
-                tree.push(line);
+                tree.push(Line::from(
+                    format!("   {}", crate::transcript::state(r)).fg(color),
+                ));
             }
         }
     }
