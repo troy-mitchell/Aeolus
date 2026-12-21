@@ -47,6 +47,14 @@ parent. Associate steps and cumulative token usage only with that child
 thread and turn. Reuse the row on a follow-up. A completed spawn or wait
 does not establish that every receiver finished.
 
+Antigravity CLI can offer `invoke_subagent` through ACP. Each entry in
+the call's `Subagents` array starts one row. A rejected initial tool call
+starts none. A successful launch alone leaves the result unconfirmed.
+Use structured child IDs to match later `manage_subagents` receipts, even
+if their order changes. A client that supplies only text or context
+occupancy provides no child token count. Never parse text or inspect a
+child trajectory to fill in missing fields.
+
 ## A quiet step
 
 `architect.idleTimeout` in `config.json` sets the quiet interval for an

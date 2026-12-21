@@ -677,6 +677,119 @@ test("Carbon High requires an advertised model and confirmed high effort before 
   }
 });
 
+test("Agy distinguishes native batch launches from per-child receipts and context usage", () => {
+  const c = client();
+  c.result(init);
+  c.result(opened);
+  const start = {
+    sessionUpdate: "tool_call",
+    name: "invoke_subagent",
+    toolCallId: "group",
+    rawInput: {
+      Subagents: [
+        { TypeName: "review", Role: "private role", Prompt: "private task" },
+        { TypeName: "custom-private-name" },
+      ],
+    },
+    status: "in_progress",
+  };
+  const rows = () =>
+    c.events.flatMap((e) =>
+      e.type === "activity" && e.event.kind === "subagent.update"
+        ? [JSON.parse(JSON.stringify(e.event.subagent))]
+        : [],
+    );
+  c.update(start, crypto.randomUUID());
+  c.update({ ...start, name: "define_subagent" });
+  c.update({ ...start, name: undefined, title: "Run invoke_subagent" });
+  c.update({ ...start, status: "failed", rawOutput: "unknown tool" });
+  c.update({ ...start, rawInput: { Subagents: [null] } });
+  assert.deepEqual(rows(), []);
+  c.update(start);
+  c.update(start);
+  const launch = {
+    sessionUpdate: "tool_call_update",
+    toolCallId: "group",
+    status: "completed",
+    rawOutput: {
+      subagents: [{ conversationId: "a" }, { conversationId: "b" }],
+    },
+  };
+  c.update({ ...launch, rawOutput: JSON.stringify(launch.rawOutput) });
+  c.update(launch);
+  c.update({ sessionUpdate: "usage_update", used: 9900 });
+  assert.deepEqual(rows(), [
+    { slot: 1, status: "running", role: "review" },
+    { slot: 2, status: "running" },
+  ]);
+  const check = {
+    sessionUpdate: "tool_call",
+    toolCallId: "check",
+    name: "manage_subagents",
+    status: "completed",
+    rawOutput: {
+      subagents: [
+        { conversationId: "unrelated", usage: { totalTokens: 900 } },
+        { conversationId: "b", status: "failed", usage: { totalTokens: -1 } },
+        {
+          conversationId: "a",
+          status: "completed",
+          usage: { totalTokens: 37, toolUses: 2 },
+        },
+      ],
+    },
+  };
+  c.update({ ...check, name: "other" });
+  c.update(check);
+  assert.deepEqual(rows().slice(2), [
+    { slot: 2, status: "failed" },
+    { slot: 1, role: "review", status: "completed", tokens: 37, tools: 2 },
+  ]);
+  c.chunk("answer");
+  const reply = c.result({ ...end, usage: { inputTokens: 10 } });
+  assert(reply?.type === "reply");
+  assert.deepEqual(reply.outcome.usage, { input_tokens: 10 });
+  assert.equal(reply.outcome.result, "answer");
+  assert(!JSON.stringify(c.events).includes("private"));
+});
+
+test("Agy closes pending children at correction and ignores late launch receipts", () => {
+  const c = client();
+  c.result(init);
+  c.result(opened);
+  const start = {
+    sessionUpdate: "tool_call",
+    toolCallId: "call",
+    name: "invoke_subagent",
+    args: { Subagents: [{ TypeName: "self" }] },
+  };
+  c.update(start);
+  c.cli.interrupt!("next", "new");
+  c.result({ stopReason: "cancelled" }, "prompt:0");
+  const failed = { sessionUpdate: "tool_call_update", status: "failed" };
+  c.update({ ...failed, toolCallId: "call" });
+  c.update({ ...start, toolCallId: "fresh" });
+  c.update({ ...failed, toolCallId: "fresh" });
+  c.chunk("corrected");
+  c.result(end);
+  assert.deepEqual(
+    c.events.flatMap((e) =>
+      e.type === "activity" &&
+      e.event.kind === "subagent.update" &&
+      e.event.subagent &&
+      "slot" in e.event.subagent
+        ? [[e.event.subagent.slot, e.event.subagent.status]]
+        : [],
+    ),
+    [
+      [1, "running"],
+      [1, "unknown"],
+      [2, "running"],
+      [2, "failed"],
+    ],
+  );
+});
+
 test("Agy corrects only after correlated cancellation, retaining counters across corrections", () => {
   const c = client();
   c.cli.interrupt!("early", "no");
