@@ -10,6 +10,22 @@ cleanup() {
 }
 trap cleanup EXIT
 (cd "$out" && sha256sum -c SHA256SUMS)
+if [[ $(head -c64 "$out/release.txt") =~ ^[0-9]+\.[0-9]+\.[0-9]+\  ]]; then
+  # A real offline install with a blank home and no system Pi or daemon.
+  (
+    export HOME="$work/user home" PATH=/usr/bin:/bin
+    export AEOLUS_HOME="$HOME/state" AEOLUS_CONFIG="$HOME/config.json"
+    sh "$out/install.sh" --from "$out"
+    app=$HOME/.local/bin/aeolus
+    "$app" -V
+    test ! -e "$HOME/.local/lib/aeolus/pi"
+    "$app" install pi --from "$out"
+    "$app" pi status --json | grep -q '"managed"'
+    test ! -e "$HOME/.local/bin/pi"
+    test ! -e "$AEOLUS_HOME"
+    test ! -e "$AEOLUS_CONFIG"
+  )
+fi
 mkdir -m755 "$work/aeolus" "$work/pi"
 tar -xzf "$out/aeolus-linux-x86_64.tar.gz" -C "$work/aeolus"
 tar -xzf "$out/aeolus-pi-linux-x86_64.tar.gz" -C "$work/pi"

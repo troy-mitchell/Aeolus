@@ -26,6 +26,8 @@ for executable selection, pinned job compatibility, overlays and probes.
 `node --test tests/environment.test.ts tests/native-console.test.ts` checks
 that diagnosis runs no clients or inference, omits private values, and
 uses the same local prerequisites as the native Fast sandbox.
+Run `node --test tests/installation.test.ts` for upgrades, refusal of
+unsafe archives, concurrent switches, incompatible state and rollback.
 
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.

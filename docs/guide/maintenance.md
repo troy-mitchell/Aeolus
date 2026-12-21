@@ -18,6 +18,47 @@ affect it. Clean stable releases display just the program name and version
 on the command line. A source archive without Git metadata also omits the
 revision. The daemon reports unknown Git fields as `null`.
 
+## Manage an installed build
+
+The per-user installer puts the executable in `~/.local/bin`. Pass
+`--prefix /absolute/path` to use a different prefix. It uses an owned,
+non-shared bin directory. Leave space for both the incoming and current
+packages. The bootstrap requires a POSIX shell, curl, GNU tar, gzip and
+the usual Linux utilities including sha256sum. No compiler is involved.
+
+For an offline install, transfer `install.sh`, `release.txt`,
+`aeolus-linux-x86_64.tar.gz` and the optional `aeolus-pi-linux-x86_64.tar.gz`
+from the same trusted release. Verify them against its `SHA256SUMS`.
+Run `sh install.sh --from /absolute/directory`, adding `--with-pi`
+if needed. The installer verifies the archive hashes before extraction.
+For a particular release use its own installer or `--version X.Y.Z`.
+Checksums detect corrupt or mismatched downloads. Trust in the bootstrap
+and descriptor depends on the source used to obtain them.
+
+Check `aeolus status` and finish outstanding work before an update.
+Stop the daemon with `aeolus daemon stop`. Use `aeolus update` for the
+latest build, optionally with `--with-pi`, `--version X.Y.Z` or
+`--from /absolute/directory`. A new build is checked before switching
+the active link. An existing unrelated executable is preserved. A
+running daemon, unresolved work or incompatible database blocks a switch.
+If an abrupt interruption leaves a `.switch` lock in `lib/aeolus`,
+check for another installer and inspect `current` and `previous` before
+removing an abandoned empty lock directory. No command restarts the
+daemon automatically. Start it and check `aeolus daemon status`.
+
+Use `aeolus install pi` for the matching private Pi, or `aeolus update pi`
+for the latest add-on. These also accept `--from /absolute/directory`.
+The private executable stays under `lib/aeolus/pi/versions`. Existing
+aliases keep their bindings. Check `aeolus pi status` and use
+`aeolus setup executor` to select it for a new alias.
+
+`aeolus rollback` switches to the previous executable only. It refuses
+a newer database format and never restores older state. Check settings
+compatibility before downgrading. `aeolus uninstall --yes` removes the
+managed launcher and the active and previous builds after checking
+for local changes. It preserves configuration, state, private Pi,
+older archives and all other clients.
+
 ## Update a source checkout
 
 The daemon upgrades supported databases automatically when it opens

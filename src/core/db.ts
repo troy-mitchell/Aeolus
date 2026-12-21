@@ -16,6 +16,7 @@ import type { Interruption } from "../contracts/supervision.ts";
 import { delegationViews } from "./delegation.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
+import { supportedSchema } from "./schema.ts";
 import { join } from "node:path";
 import { home, id, identity, overlaps } from "./config.ts";
 export type Subject = {
@@ -432,7 +433,7 @@ export class Store {
     const version = Number(
       this.db.prepare("PRAGMA user_version").get()?.user_version,
     );
-    if (version > 12) throw Error("Database created by a newer version");
+    if (version > supportedSchema) throw Error("Database created by a newer version");
     return version;
   }
   // Old writers can strand siblings or release a dependent job early.

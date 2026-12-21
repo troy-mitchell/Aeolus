@@ -19,6 +19,7 @@ trap 'rm -rf -- "$work"' EXIT
 commit=$(git rev-parse --verify HEAD)
 epoch=$(git show -s --format=%ct HEAD)
 version=$(node -p 'require("./package.json").version')
+schema=$(node --input-type=module -e 'import {supportedSchema} from "./src/core/schema.ts";console.log(supportedSchema)')
 pi=$(node -p 'require("./scripts/distribution/pi/package.json").dependencies["@earendil-works/pi-coding-agent"]')
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
 [[ $pi =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -70,6 +71,7 @@ for component in aeolus pi; do
   if [[ $component == aeolus ]]; then
     input=$src
     cp pnpm-workspace.yaml "$dst/"
+    cp "$scripts/install.sh" "$dst/runtime/install.sh"
     node node_modules/typescript/bin/tsc -p "$scripts" --outDir "$dst/app"
     install -m755 "$CARGO_TARGET_DIR/$target/release/aeolus-tui" "$dst/runtime/"
     install -m644 tui/src/markdown/LICENSE "$dst/notices/markdown.LICENSE"
@@ -88,12 +90,23 @@ for component in aeolus pi; do
   rm -f "$dst/pnpm-lock.yaml" "$dst/pnpm-workspace.yaml"
   printf '{"name":"%s","version":"%s","type":"module","private":true}\n' \
     "$component" "$version" > "$dst/package.json"
-  printf '{"component":"%s","version":"%s","commit":"%s","pi":"%s","target":"linux-x86_64"}\n' \
-    "$component" "$version" "$commit" "$pi" > "$dst/build-info.json"
+  printf '{"component":"%s","version":"%s","commit":"%s","pi":"%s","target":"linux-x86_64","schema":%s}\n' \
+    "$component" "$version" "$commit" "$pi" "$schema" > "$dst/build-info.json"
   python3 "$scripts/tree.py" "$dst" "$work/crates.json" > "$work/files"
   tar -C "$dst" --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
     --mode='u+rwX,go+rX,go-w' --hard-dereference --no-recursion --null \
     -cf - -T "$work/files" | gzip -n -3 > "$work/$name.tar.gz"
 done
-mv "$work/"*.tar.gz "$out/"
-(cd "$out" && sha256sum ./*.tar.gz > SHA256SUMS)
+(
+  cd "$work"
+  core=aeolus-linux-x86_64.tar.gz
+  addon=aeolus-pi-linux-x86_64.tar.gz
+  digest() { sha256sum "$1" | cut -d' ' -f1; }
+  usage() { du -sk "$1" "$2" | awk '{ sum += $1 } END { print sum }'; }
+  printf '%s %s %s %s %s %s %s\n' "$version" "$commit" \
+    "$(digest "$core")" "$(digest "$addon")" "$pi" \
+    "$(usage aeolus "$core")" "$(usage pi "$addon")" > release.txt
+  sed "s/@AEOLUS_RELEASE@/$(cat release.txt)/" "$scripts/install.sh" > install.sh
+  sha256sum "$core" "$addon" release.txt install.sh > SHA256SUMS
+  mv "$core" "$addon" install.sh release.txt SHA256SUMS "$out/"
+)
