@@ -38,6 +38,7 @@ type Candidate = {
   terms?: string[];
   project?: string;
   workspaceMatch?: boolean;
+  topicMatch?: boolean;
 };
 const hints = (input: ModelRequest) =>
   JSON.parse(input.history.split("\n").at(-1)!) as {
@@ -574,4 +575,182 @@ test("a project mentioned alongside a log does not expose that project's waiting
   assert(view.candidates.some((c) => c.subjectId === s.id));
   assert.deepEqual(view.questions, []);
   assert.equal(f.db.run(runId).status, "waiting");
+});
+
+// A directory names where work happens. The sole subject bound to it is a
+// candidate, but only shared topic evidence suggests a continuation.
+function directoryFixture(t: Parameters<typeof consoleFixture>[0]) {
+  const f = consoleFixture(t, (req, exchangeId) => {
+    const [match] = hints(req).candidates.filter(
+      (c) => c.workspaceMatch && c.topicMatch !== false,
+    );
+    return match
+      ? resume(exchangeId, match.subjectId)
+      : call("dispatch_to_subject", {
+          exchangeId,
+          newTopic: { title: "Investigate", cwd: project },
+        });
+  });
+  const review = create(
+    f.db,
+    "Interface review",
+    "Compare two interface documents and list open review comments",
+  );
+  // Short words such as "in" and "and" alone do not establish a topic.
+  f.db.entry(
+    review.id,
+    "Architect",
+    "The two interface documents differ in naming and error codes. Four review comments are still open.",
+  );
+  for (const item of ["door hinges", "workshop manual", "hydraulic pump"])
+    create(f.db, "Inspection", "Review the " + item, "/elsewhere");
+  return { f, review };
+}
+
+test("a new topic that names a directory with one conversation starts another subject there", async (t) => {
+  const { f, review } = directoryFixture(t);
+  const message =
+    "In " +
+    project +
+    " find out what the ZQX-7 arbiter does and whether we need it";
+  const x = await f.ask(message);
+  assert.equal(x.kind, "dispatch", x.answer);
+  const [candidate] = hints(f.requests[0]).candidates;
+  assert.equal(candidate.subjectId, review.id);
+  assert.equal(candidate.workspaceMatch, true);
+  assert.equal(candidate.topicMatch, false);
+  assert.equal(candidate.terms, undefined);
+  assert.notEqual(x.subject, review.id);
+  assert.equal(f.db.subject(x.subject!).cwd, project);
+  const here = f.db.all<Subject>("subjects").filter((s) => s.cwd === project);
+  assert.equal(here.length, 2);
+  assert.equal(
+    f.db.all<{ subject: string }>("runs").filter((r) => r.subject === review.id)
+      .length,
+    0,
+  );
+  assert.equal(f.db.run(x.run!).text, message);
+  const prompt = f.requests[0].system;
+  assert.doesNotMatch(prompt, /use the sole matching subject/);
+  assert.match(
+    prompt,
+    /workspaceMatch .*It shows where work happens, not the topic\./,
+  );
+  assert.match(
+    prompt,
+    /topicMatch false means local search found no shared topic/,
+  );
+});
+
+test("a follow-up that names the directory of its only conversation continues it", async (t) => {
+  const { f, review } = directoryFixture(t);
+  const message =
+    "In " + project + " continue the comparison of the two interface documents";
+  const x = await f.ask(message);
+  assert.equal(x.subject, review.id, x.answer);
+  const [candidate] = hints(f.requests[0]).candidates;
+  assert.equal(candidate.workspaceMatch, true);
+  assert.equal(candidate.topicMatch, true);
+  assert(candidate.terms?.includes("interface"));
+  assert.equal(f.db.all("subjects").length, 4);
+  assert.equal(f.db.run(x.run!).text, message);
+});
+
+test("a common word shared with the only conversation in a directory is not a topic match", async (t) => {
+  const { f, review } = directoryFixture(t);
+  const x = await f.ask("Review the QZT-55 telemetry schema in " + project);
+  const [candidate] = hints(f.requests[0]).candidates;
+  assert.equal(candidate.subjectId, review.id);
+  assert.equal(candidate.topicMatch, false);
+  assert.equal(candidate.terms, undefined);
+  assert.notEqual(x.subject, review.id, x.answer);
+});
+
+test("a project label alone is not a topic match for the only conversation in a directory", async (t) => {
+  const { f, review } = directoryFixture(t);
+  await f.ask(
+    "In " + project + ", the project needs a QZT-55 telemetry schema",
+  );
+  const [candidate] = hints(f.requests[0]).candidates;
+  assert.equal(candidate.subjectId, review.id);
+  assert.equal(candidate.project, "project");
+  assert.equal(candidate.topicMatch, false);
+});
+
+test("an explicit subject ID or several subjects in a directory keep their hints", async (t) => {
+  const { f, review } = directoryFixture(t);
+  await f.ask(review.id + " what does the ZQX-7 arbiter do?");
+  const [named] = hints(f.requests[0]).candidates;
+  assert.equal(named.subjectId, review.id);
+  assert.equal(named.workspaceMatch, undefined);
+  assert.equal(named.topicMatch, undefined);
+  const arbiter = create(f.db, "Arbiter", "Explain the ZQX-7 arbiter timing");
+  const x = await f.ask(
+    "In " + project + " what does the ZQX-7 arbiter decide?",
+  );
+  assert.equal(x.subject, arbiter.id, x.answer);
+  const view = hints(f.requests.at(-1)!).candidates;
+  const flag = (id: string) => view.find((c) => c.subjectId === id)?.topicMatch;
+  assert.equal(flag(arbiter.id), true);
+  assert.equal(flag(review.id), false);
+});
+
+// A generic task verb occurs in every subject and adds no rarity. Vector
+// similarity between unrelated text in one language stays below the
+// topical floor. A follow-up shares rare terms with the subject.
+test("a Chinese request sharing only a generic verb with the only subject in a directory is not a topic match", async (t) => {
+  const f = consoleFixture(t, (_req, exchangeId) => ({
+    text: "Stopped " + exchangeId,
+  }));
+  const review = create(
+    f.db,
+    "调研两份接口文档的关系",
+    "调研两份接口文档的关系, 并列出评审意见里需要处理的事项",
+  );
+  f.db.entry(
+    review.id,
+    "Architect",
+    "两份接口文档在命名和错误码上不一致, 还有四条评审意见需要处理。",
+  );
+  create(f.db, "启动流程", "调研索引器的启动流程", "/elsewhere");
+  create(f.db, "发布说明", "调研解析器的发布说明怎么写", "/elsewhere");
+  await f.ask(
+    project +
+      ". 调研一下 ZQX-7 仲裁器是干嘛的? 对于我们这个双节点系统, 这个功能是否有必要?",
+  );
+  const [unrelated] = hints(f.requests[0]).candidates;
+  assert.equal(unrelated.subjectId, review.id);
+  assert.equal(unrelated.workspaceMatch, true);
+  assert.equal(unrelated.topicMatch, false);
+  assert.equal(unrelated.terms, undefined);
+  await f.ask(project + " 那些评审意见里还有哪些没处理?");
+  const [followUp] = hints(f.requests[1]).candidates;
+  assert.equal(followUp.subjectId, review.id);
+  assert.equal(followUp.topicMatch, true);
+  assert(followUp.terms?.includes("评审"));
+});
+
+// The accepted cost of a strict topical floor: a follow-up without topic
+// words reports no topic match. The hint does not decide. The model can
+// still continue the subject, and validation accepts it.
+test("a follow-up without shared topic words is not a topic match but can still continue the only subject", async (t) => {
+  const f = consoleFixture(t, (req, exchangeId) => {
+    const [match] = hints(req).candidates.filter((c) => c.workspaceMatch);
+    return resume(exchangeId, match.subjectId);
+  });
+  const review = create(
+    f.db,
+    "Interface review",
+    "Compare two interface documents and list open review comments",
+  );
+  for (const item of ["door hinges", "workshop manual", "hydraulic pump"])
+    create(f.db, "Inspection", "Review the " + item, "/elsewhere");
+  const message = "In " + project + " retry that, it broke last time";
+  const x = await f.ask(message);
+  const [candidate] = hints(f.requests[0]).candidates;
+  assert.equal(candidate.subjectId, review.id);
+  assert.equal(candidate.workspaceMatch, true);
+  assert.equal(candidate.topicMatch, false);
+  assert.equal(x.subject, review.id, x.answer);
+  assert.equal(f.db.run(x.run!).text, message);
 });

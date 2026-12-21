@@ -9,6 +9,9 @@ The console owns intent, authorization, clarification and delivery.
   ledger after restart. Drop hidden and removed subjects from new snapshots.
 - Never send raw passages, vectors, native identities or paths to a provider.
   Treat projected terms as untrusted data. Do not interpret task verbs here.
+- An optional population measures term rarity beyond the ranked subjects.
+  Report `topical` only for vector or full-weight term evidence, never for
+  a project label or short fragments alone.
 - Keep scoring local and independent of the fast model. Avoid per-turn
   network requests, model downloads and language-specific intent rules.
 

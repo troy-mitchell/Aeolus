@@ -100,7 +100,14 @@ answer a question or delete. Those actions retain their own
 Paths in files, traces and pasted reports do not suppress topic search.
 A literal project path can still narrow the shortlist alongside other
 paths. The `workspaceMatch` hint identifies these candidates without
-adding their absolute directories to the prompt. A mixed path match
+adding their absolute directories to the prompt. It is evidence of location
+only. Retrieval still runs for a single subject in the named directory.
+`topicMatch` reports whether local search found topical evidence for each
+such candidate. It is a hint, not a decision: a follow-up without topic
+words can report false, and the model still continues the subject when
+the request follows up on its work. It is absent when retrieval does not run, for example with
+an explicit subject ID, a pending selection or an empty ledger. A different
+topic in the same directory starts a new subject. A mixed path match
 alone cannot expose a waiting question. The [console](03-mainstage.md)
 validates the workspace separately after the model proposes a recipient.
 
@@ -115,6 +122,13 @@ unit vectors with a dot product, require stronger similarity for short
 queries, and combine this evidence with lexical overlap. A project basename
 can help rank a subject when it occurs literally in the request. Keep the
 label distinct from the topic terms. It cannot authorize a new directory.
+A match from the label alone, or from short shared fragments, is not
+topical evidence. Vector similarity alone counts only at the stricter
+short-query floor, since unrelated text in one language often scores close
+to the ranking floor. Without such a vector match or full-weight shared terms,
+`topicMatch` is false and the candidate carries no terms. When a directory
+leaves a single eligible subject, measure term rarity against all visible
+subjects so a common word cannot look distinctive.
 
 Compare each passage separately and give the latest request and reply a
 small preference. In longer discussions also compare a local summary

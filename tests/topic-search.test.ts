@@ -300,3 +300,85 @@ test("model numbers remain distinct when a shared message would fill the labels"
     "wiring",
   ]);
 });
+
+test("a wider population measures rarity without widening the results", async (t) => {
+  const index = new TopicSearch({
+    embed() {
+      return null;
+    },
+    close() {},
+  });
+  t.after(() => index.close());
+  const sole = thread("sole", "Review the interface documents");
+  const others = [
+    "door hinges",
+    "workshop manual",
+    "hydraulic pump",
+    "fan belt",
+    "radiator cap",
+    "brake pads",
+  ].map((item, i) =>
+    thread("other" + i, "Review the " + item, "General", "east"),
+  );
+  const query = "Review the telemetry schema";
+  const alone = await index.find(query, [sole], signal);
+  assert.deepEqual(
+    alone.map((m) => [m.subjectId, m.topical]),
+    [["sole", true]],
+  );
+  assert.deepEqual(await index.find(query, [sole], signal, others), []);
+  const specific = await index.find(
+    "Revise the interface documents",
+    [sole],
+    signal,
+    [sole, ...others],
+  );
+  assert.deepEqual(
+    specific.map((m) => [m.subjectId, m.topical]),
+    [["sole", true]],
+  );
+  assert(specific[0].terms.includes("interface"));
+});
+
+test("a project label alone is not topical evidence", async (t) => {
+  const index = new TopicSearch({
+    embed() {
+      return null;
+    },
+    close() {},
+  });
+  t.after(() => index.close());
+  const found = await index.find(
+    "Draft a telemetry schema for west-lab",
+    [thread("a", "Calibrate the wind tunnel", "Tests", "west-lab")],
+    signal,
+  );
+  assert.deepEqual(found, [
+    { subjectId: "a", project: "west-lab", topical: false, terms: [] },
+  ]);
+});
+
+test("short shared fragments rank a passage without making it topical", async (t) => {
+  const index = new TopicSearch({
+    embed() {
+      return null;
+    },
+    close() {},
+  });
+  t.after(() => index.close());
+  const sole = thread("sole", "Errors in naming and codes");
+  const others = [
+    thread("a", "Draft release notes", "General", "east"),
+    thread("b", "Check the startup", "General", "east"),
+  ];
+  const found = await index.find(
+    "Explain what it is in detail and why",
+    [sole],
+    signal,
+    [sole, ...others],
+  );
+  assert.deepEqual(
+    found.map((m) => [m.subjectId, m.topical]),
+    [["sole", false]],
+  );
+});
