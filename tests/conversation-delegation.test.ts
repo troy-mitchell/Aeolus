@@ -16,6 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { calls, setup } from "./fixture.ts";
 import { delegationServer } from "../src/modules/delegation/mcp.ts";
+import { loadPolicy } from "../src/modules/delegation/policy.ts";
 import {
   launchGuidance,
   offDeclined,
@@ -1029,6 +1030,34 @@ test("off then inherit while a job runs restores the policy tools for its review
       s.runs.find((r: Run) => r.id === runId).status,
     ),
   );
+});
+
+test("unreadable policy metadata and special files leave snapshots usable and recover on repair", async (t) => {
+  const f = await setup({ executors });
+  t.after(f.close);
+  const dir = f.dir + "/config";
+  const cfg = { dir, executors, architect: { adapter: "claude" } };
+  const file = dir + "/delegation.yaml";
+  const { subjectId, runId } = await f.follow("hello");
+  await f.until(settled(runId));
+  writeFileSync(file + ".valid", yaml);
+  symlinkSync(file + ".valid", file);
+  assert.equal((await f.api()).delegationAvailable, true);
+  rmSync(file);
+  symlinkSync("delegation.yaml", file);
+  assert.throws(() => loadPolicy(cfg), { code: "ELOOP" });
+  const snapshot = await f.api();
+  assert.equal(snapshot.delegationAvailable, false);
+  assert.equal(subjectOf(snapshot, subjectId).id, subjectId);
+  rmSync(file);
+  execFileSync("mkfifo", [file]);
+  assert.equal((await f.api()).delegationAvailable, false);
+  assert.throws(() => loadPolicy(cfg), /regular file/);
+  rmSync(file);
+  assert.equal(loadPolicy(cfg).policy.instructions, "");
+  assert.equal((await f.api()).delegationAvailable, false);
+  writeFileSync(file, yaml);
+  assert.equal((await f.api()).delegationAvailable, true);
 });
 
 test("availability follows the loadable policy and a disabled module refuses the switch", async (t) => {

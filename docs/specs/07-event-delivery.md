@@ -29,7 +29,10 @@ inputs, runs, transcript entries, the latest 30 events, and the `mainstage`
 availability flag. `delegationAvailable` is true when the delegation module
 is enabled and the current `delegation.yaml` loads with at least one
 assignment. It is false when the module is disabled, the file has no
-assignment or fails to load. A subject carries `delegation: "off"` only
+assignment or fails to load. A metadata error or a non-regular file leaves
+the rest of the snapshot usable. Availability is checked again on later
+reads. Launch still validates the file and reports errors. A subject
+carries `delegation: "off"` only
 while its [switch](#conversation-settings) is off. The `architects` array lists enabled adapter IDs. Snapshot
 runs omit the assignment policy. Treat all responses as private because
 they can include project text.
