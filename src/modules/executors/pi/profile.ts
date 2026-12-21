@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { entry } from "../../../core/runtime.ts";
 import type { WorkProfile } from "../../../contracts/profile.ts";
 import { projectGuidance } from "../../profiles/index.ts";
 import { projectFiles } from "./instructions.ts";
@@ -68,7 +68,7 @@ export function projectArgs(work: WorkProfile) {
   if (work.skills) args.push("--skill", work.skills);
   args.push(
     "--extension",
-    fileURLToPath(new URL("./instructions.ts", import.meta.url)),
+    entry(import.meta.url, "./instructions.ts"),
     "--aeolus-root",
     work.root,
   );

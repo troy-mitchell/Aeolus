@@ -29,7 +29,7 @@ import type { ExecutorRouting } from "../modules/executor-routing/index.ts";
 import type { Admission, ExecutorObservation } from "../contracts/executor.ts";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { nodeCommand, entry } from "../core/runtime.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import {
   architectModel,
@@ -892,8 +892,8 @@ export class Dispatcher {
     }
     for (const name of this.cfg.models?.secretNames ?? []) delete env[name];
     const worker = spawn(
-      process.execPath,
-      [fileURLToPath(new URL("./worker.ts", import.meta.url)), base(r)],
+      nodeCommand,
+      [entry(import.meta.url, "./worker.ts"), base(r)],
       { cwd: s.cwd, detached: true, stdio: ["pipe", "ignore", "ignore"], env },
     );
     worker.on("error", () => {});

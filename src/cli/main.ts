@@ -1,5 +1,7 @@
+import { nodeCommand, entry, packaged, sourceRoot } from "../core/runtime.ts";
 import { request } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
@@ -36,11 +38,10 @@ async function start() {
     await call("health");
     return;
   } catch {}
-  const p = spawn(
-    process.execPath,
-    [fileURLToPath(new URL("../daemon.ts", import.meta.url))],
-    { detached: true, stdio: "ignore" },
-  );
+  const p = spawn(nodeCommand, [entry(import.meta.url, "../daemon.ts")], {
+    detached: true,
+    stdio: "ignore",
+  });
   p.unref();
   for (let i = 0; i < 60; i++) {
     await wait(100);
@@ -100,20 +101,27 @@ async function main() {
     const dir = fileURLToPath(new URL("../../tui/", import.meta.url));
     if ((target && target !== "--debug") || rest.length)
       throw Error("usage: aeolus tui [--debug]");
+    if (packaged && target) throw Error("--debug requires a source checkout");
     await start();
     // Let Cargo validate the selected profile against source and lockfile.
     // Resolve its configuration in the checkout, never a launch project.
     const r = spawnSync(
-      "cargo",
-      [
-        "run",
-        ...(target === "--debug" ? [] : ["--release"]),
-        "--locked",
-        "--quiet",
-        "--manifest-path",
-        dir + "Cargo.toml",
-      ],
-      { cwd: dir, stdio: "inherit", env: { ...process.env, AEOLUS_SOCKET: socket } },
+      packaged ? join(sourceRoot, "runtime/aeolus-tui") : "cargo",
+      packaged
+        ? []
+        : [
+            "run",
+            ...(target === "--debug" ? [] : ["--release"]),
+            "--locked",
+            "--quiet",
+            "--manifest-path",
+            join(dir, "Cargo.toml"),
+          ],
+      {
+        cwd: packaged ? undefined : dir,
+        stdio: "inherit",
+        env: { ...process.env, AEOLUS_SOCKET: socket },
+      },
     );
     if (r.error) throw r.error;
     process.exitCode = r.status ?? 1;

@@ -15,6 +15,10 @@ and behavior check, not a subscription call.
 
 ## Local loop
 
+`node --test tests/distribution.test.ts` emits the runtime into a temporary
+tree. It exercises both launcher layouts, child processes, manifest
+validation and the built terminal boundary without starting a provider.
+
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.
    Verify the intended case ran. Preserve an assertion that fails on the old behavior.

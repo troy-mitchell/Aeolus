@@ -1,7 +1,11 @@
 # Command-line guide
 
-Run commands from the Aeolus source checkout. The interactive terminal
-starts the daemon automatically. Keep Cargo on PATH. The launcher uses
+For an installed Linux build, use `aeolus` wherever this guide uses
+`./bin/aeolus`. It runs the bundled terminal and runtime. The CLI and
+daemon identify the build from its manifest, even outside Git.
+
+The interactive terminal starts the daemon automatically. For a source
+checkout keep Cargo on PATH. The source launcher uses
 the locked release profile and checks for source changes on each start.
 Use `./bin/aeolus tui --debug` for a development build. For command-line use, start it explicitly.
 

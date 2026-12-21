@@ -26,7 +26,8 @@ from its entry point to the component that owns the decision.
   [Probes](probes/AGENTS.md) check integration with installed tools.
 - [Documentation](docs/AGENTS.md) connects public behavior to the specs.
   Check [the launcher](bin/AGENTS.md) and [release scripts](scripts/AGENTS.md)
-  when changing startup or version reporting.
+  when changing startup or version reporting. Keep [Linux distributions](scripts/distribution/AGENTS.md)
+  in sync with all new runtime entry points and assets.
 
 ## Preserve the architecture
 

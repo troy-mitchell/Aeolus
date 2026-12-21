@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { entry } from "../../../core/runtime.ts";
 import { projectArgs, withServers } from "./profile.ts";
 import { observation } from "./routing.ts";
 import { revision } from "./session.ts";
@@ -109,7 +109,7 @@ export const pi: ExecutorModule = {
     if (run.executorTarget || observationFile)
       args.push(
         "--extension",
-        fileURLToPath(new URL("./routing.ts", import.meta.url)),
+        entry(import.meta.url, "./routing.ts"),
       );
     if (run.executorTarget) args.push("--aeolus-target", selected);
     const effort = run.executorTarget?.effort;
@@ -125,7 +125,7 @@ export const pi: ExecutorModule = {
     if (activityFile)
       args.push(
         "--extension",
-        fileURLToPath(new URL("./activity.ts", import.meta.url)),
+        entry(import.meta.url, "./activity.ts"),
         "--aeolus-activity",
         activityFile,
       );

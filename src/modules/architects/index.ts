@@ -1,3 +1,4 @@
+import { entry } from "../../core/runtime.ts";
 import { createRequire } from "node:module";
 import { type ArchitectModule, type Spec } from "../../contracts/architect.ts";
 import type { Config } from "../../core/config.ts";
@@ -7,9 +8,9 @@ export * from "../../contracts/architect.ts";
 const load = createRequire(import.meta.url);
 type Entry = readonly [string, () => ArchitectModule, optIn?: boolean];
 const builtins: Entry[] = [
-  ["claude", () => load("./claude/index.ts").default],
-  ["codex", () => load("./codex/index.ts").default],
-  ["agy", () => load("./agy/index.ts").default, true],
+  ["claude", () => load(entry(import.meta.url, "./claude/index.ts")).default],
+  ["codex", () => load(entry(import.meta.url, "./codex/index.ts")).default],
+  ["agy", () => load(entry(import.meta.url, "./agy/index.ts")).default, true],
 ];
 
 function checkEffort(adapter: ArchitectModule, effort: string) {

@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-
-export const sourceRoot = join(import.meta.dirname, "../..");
+import { packaged, sourceRoot } from "./runtime.ts";
+export { sourceRoot };
 
 export function git(root: string, ...args: string[]) {
   // A caller may be running inside a hook for an unrelated repository.
@@ -20,6 +20,18 @@ export function versionInfo(root = sourceRoot) {
     readFileSync(join(root, "package.json"), "utf8"),
   );
   const unknown = { version, commit: null, dirty: null };
+  if (packaged && root === sourceRoot) {
+    const info = JSON.parse(
+      readFileSync(join(root, "build-info.json"), "utf8"),
+    );
+    if (
+      info.version !== version ||
+      typeof info.commit !== "string" ||
+      !/^[a-f0-9]{40}$/.test(info.commit)
+    )
+      throw Error("Invalid build metadata. Reinstall Aeolus.");
+    return { version, commit: info.commit.slice(0, 7) as string, dirty: false };
+  }
   // A source archive may itself be unpacked inside another checkout.
   if (!existsSync(join(root, ".git"))) return unknown;
   try {
