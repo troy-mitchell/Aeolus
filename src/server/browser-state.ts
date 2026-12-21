@@ -45,11 +45,23 @@ function project(d: Dispatcher) {
       }),
     ),
     entries: entries.map(({ routing, ...entry }) => entry),
-    runs: runs.map((run) =>
-      Object.fromEntries(
+    runs: runs.map((run) => {
+      const row = Object.fromEntries(
         Object.entries(run).filter(([key]) => fields.has(key)),
-      ),
-    ),
+      );
+      if (run.interruption) {
+        const { cause, unknownEffects, recovery } = run.interruption;
+        row.interruption = {
+          cause,
+          unknownEffects,
+          recovery: recovery && {
+            action: recovery.action,
+            change: recovery.change,
+          },
+        };
+      }
+      return row;
+    }),
     inputs: inputs.map(({ id, status, mode, reason }) => ({
       id,
       status,
@@ -78,7 +90,7 @@ function project(d: Dispatcher) {
   };
 }
 const fields = new Set(
-  "id subject architect parent child group member slotWait parallel serialReason resourceHolders dependencies isolation canAmend canDirectJob status text result attempt started ended activityAt activity question questionId issue cancel review reviewStartedAt executor executorTarget category interruptTimeline quotaWait quotaWaitMs externalWait blockedBy supervision directing directionTarget canInterrupt queueAfterReview inputClosed earlierVersion".split(
+  "id subject architect parent child group member slotWait parallel serialReason resourceHolders dependencies isolation canAmend canDirectJob status text result attempt started ended activityAt activity question questionId issue cancel review reviewStartedAt executor executorTarget category complexity recoveryOf interruptTimeline quotaWait quotaWaitMs externalWait blockedBy supervision directing directionTarget canInterrupt queueAfterReview inputClosed earlierVersion".split(
     " ",
   ),
 );

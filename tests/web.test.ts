@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { WebSocket } from "ws";
 import { trustedListener } from "../src/server/web.ts";
@@ -132,13 +133,76 @@ test(
     const delta = (await (await get(url)).json()) as any;
     assert.equal(delta.patch.subjects.edits[0][1].id, receipt.subjectId);
     assert.ok(!("session" in delta.patch.subjects.edits[0][1]));
+    // Seed a settled child so both the cursor and a cold browser have to
+    // render recovery evidence without receiving its private record.
+    const id = crypto.randomUUID(),
+      recoveryOf = crypto.randomUUID();
+    const summary = {
+      cause: "output_limit",
+      unknownEffects: false,
+      recovery: { action: "take_over", change: "unchanged" },
+    };
+    const db = new DatabaseSync(f.dir + "/state/state.sqlite");
+    try {
+      db.exec("PRAGMA busy_timeout=3000; BEGIN IMMEDIATE");
+      db.prepare("INSERT INTO runs VALUES(?,?)").run(
+        id,
+        JSON.stringify({
+          id,
+          subject: receipt.subjectId,
+          parent: receipt.runId,
+          status: "failed",
+          text: "fixture",
+          category: "checks",
+          complexity: "routine",
+          recoveryOf,
+          executorTarget: {
+            platform: "sample",
+            model: "test",
+            modelId: "fixture",
+            effort: "high",
+          },
+          activity: { timing: { lastUsage: { output: 72, reasoning: 40 } } },
+          interruption: {
+            ...summary,
+            established: "receipt",
+            eligible: false,
+            workspace: "private-path",
+            report: "private-report",
+            session: "private-session",
+            error: "private-error",
+          },
+          executorSession: "private-native",
+        }),
+      );
+      db.prepare("INSERT INTO events(topic,entity,at) VALUES(?,?,?)").run(
+        "run.failed",
+        id,
+        Date.now(),
+      );
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
+    const verify = (child: any) => {
+      assert.equal(child.id, id);
+      assert.equal(child.complexity, "routine");
+      assert.equal(child.executorTarget.effort, "high");
+      assert.equal(child.recoveryOf, recoveryOf);
+      assert.deepEqual(child.interruption, summary);
+      assert.equal(child.activity.timing.lastUsage.reasoning, 40);
+      assert(!JSON.stringify(child).includes("private-"));
+    };
+    const changed = (await (
+      await get("/v1/snapshot?since=" + delta.revision)
+    ).json()) as any;
+    verify(changed.patch.runs.edits.find(([, row]: any) => row.id === id)[1]);
     const closed = once(sock, "close");
     await f.restart();
     await closed;
-    assert.equal(
-      ((await (await get(url)).json()) as any).state.subjects.length,
-      1,
-    );
+    const reconnected = (await (await get(url)).json()) as any;
+    assert.equal(reconnected.state.subjects.length, 1);
+    verify(reconnected.state.runs.find((row: any) => row.id === id));
     assert.equal(readFileSync(path, "utf8").trim(), token);
   },
 );
