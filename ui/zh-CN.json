@@ -629,7 +629,7 @@
   "Settings are already up to date.": "设置已是最新。",
   "Setup checks this executable with --version and --help. Use a new private login for the alias.": "设置程序会使用 --version 和 --help 检查该程序。请为此别名单独登录。",
   "Setup paused. Active settings were not changed.": "设置已暂停，现有配置未更改。",
-  "Sign in to the private Pi alias before using it. See aeolus pi status.": "使用 Pi 前请先为该别名登录。运行 aeolus pi status 查看状态。",
+  "Sign in to the private Pi alias before using it. Run aeolus pi login ALIAS, then aeolus pi auth ALIAS.": "使用 Pi 前请先为该别名登录。运行 aeolus pi login ALIAS 登录，再用 aeolus pi auth ALIAS 检查。",
   "Standard effort": "常规思考强度",
   "This field is required.": "此项必填。",
   "Variable name": "变量名",

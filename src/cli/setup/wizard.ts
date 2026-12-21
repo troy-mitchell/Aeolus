@@ -199,7 +199,7 @@ export async function wizard(section?: string, ui = terminal()) {
         save.finish();
         if (draft.plan.executor?.adapter === "pi")
           ui.say(
-            "Sign in to the private Pi alias before using it. See aeolus pi status.",
+            "Sign in to the private Pi alias before using it. Run aeolus pi login ALIAS, then aeolus pi auth ALIAS.",
           );
         return true;
       } catch (error) {

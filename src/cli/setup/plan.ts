@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { lstatSync } from "node:fs";
+import { privateAlias, providerId } from "../../modules/executors/pi/auth.ts";
 import { dirname, isAbsolute, join } from "node:path";
 import { parseEnv } from "node:util";
 import { isDeepStrictEqual } from "node:util";
@@ -58,7 +58,7 @@ const scheme = z.strictObject({
         adapter: z.literal("pi"),
         alias: name,
         runtime: text,
-        provider: z.string().regex(/^[\w.-]+$/),
+        provider: z.string().regex(providerId),
         model: text,
       }),
       z.strictObject({
@@ -124,20 +124,6 @@ export function snapshot(file = configFile()) {
   return { file, dir, changes, raw, existing, revision: hash(saved ?? "") };
 }
 export type Setup = ReturnType<typeof snapshot>;
-
-function privateAlias(state: string, alias: string) {
-  let path = state;
-  for (const part of ["", "executors", "pi", alias]) {
-    path = join(path, part);
-    const st = lstatSync(path, { throwIfNoEntry: false });
-    if (
-      st &&
-      (!st.isDirectory() || st.uid !== process.getuid?.() || st.mode & 0o077)
-    )
-      throw Error("Use private, owned Pi profile directories (0700).");
-  }
-  return join(path, "settings.json");
-}
 
 function selectPi(selection: string) {
   if (selection === "managed") {

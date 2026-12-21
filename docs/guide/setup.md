@@ -93,7 +93,8 @@ after setting up the console.
 `runtime` accepts `managed`, `system` when exactly one Pi is found, or an
 absolute path. Setup pins the selected executable. Use a new alias to
 change a binding. Finish [private Pi login](delegation.md#use-pi-coding-agent)
-before assigning work. The personal Pi profile is never copied. For a
+before assigning work. For example, run `aeolus pi login builder`, then
+`aeolus pi auth builder`. The personal Pi profile is never copied. For a
 command executor supply `adapter: "command"`, an alias, an absolute
 `command` and an `args` array. Leave out `effortRange`.
 

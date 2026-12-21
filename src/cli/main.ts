@@ -191,7 +191,7 @@ async function main() {
       return call(`runs/${target}/resolve`, { confirmStopped: true });
   }
   throw Error(
-    "usage: aeolus [--version|-V|setup|install pi|update|rollback|uninstall --yes|doctor [--json]|pi status|pi check PATH|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
+    "usage: aeolus [--version|-V|setup|install pi|update|rollback|uninstall --yes|doctor [--json]|pi status|pi check PATH|pi auth ALIAS|pi login ALIAS|tui [--debug]|daemon [start|stop|restart|status]|status|metrics [handoff]|quota|ask TEXT|send ID TEXT|rotate ID|answer RUN TEXT|cancel RUN|resolve RUN --confirmed-stopped]",
   );
 }
 try {

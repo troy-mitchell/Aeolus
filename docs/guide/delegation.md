@@ -41,7 +41,23 @@ restore it after the pinned jobs have settled.
 }
 ```
 
-Configure each alias in its own Pi agent directory. Use the same state
+After [setup](setup.md) you can use the selected runtime directly.
+Use only trusted clients, including any wrappers and profile extensions.
+
+```sh
+aeolus pi login worker-a
+aeolus pi auth worker-a
+```
+
+For device login add `--no-browser`. For key-based providers use
+`--api-key` and enter the key at Pi's prompt. Never pass a key as an
+argument. For `aeolus pi auth ALIAS [--json]` the native check runs
+with `--no-refresh`. A `ready` result only describes local credential
+resolution. It cannot establish provider access, freshness or quota.
+The wrapper requires an owned private profile and Pi's auth subcommands.
+
+To configure a system Pi manually, use its own Pi agent directory for
+each alias. Use the same state
 root as the daemon. Replace `PROVIDER` and `MODEL_ID` with the identifiers
 for your provider.
 
@@ -63,8 +79,8 @@ Set the following fields in that directory's `settings.json`.
 
 For a custom endpoint, define the provider and its models in Pi's
 `models.json` in the same directory. Pi manages credentials in `auth.json`.
-Keep credential files private (mode 0600). Aeolus never generates or
-rewrites these files. Fixed assignments require both settings. [Routed assignments](executor-routing.md#route-an-assignment)
+Keep credential files private (mode 0600). Only the native Pi client
+handles login credentials. Fixed assignments require both settings. [Routed assignments](executor-routing.md#route-an-assignment)
 use the private provider and an exact configured model ID. Neither uses
 console model roles. Changing the selected provider, model or
 contents of `models.json` invalidates a pending execution or revision.

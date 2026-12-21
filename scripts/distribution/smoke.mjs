@@ -1,8 +1,14 @@
 // Run in an empty, read-only image with only these two archives mounted.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
 import { Architects } from "./app/modules/architects/index.js";
@@ -61,6 +67,11 @@ const [digest] = await once(worker, "message");
 assert.match(digest, /^[a-f0-9]{64}$/);
 
 const origin = "http://127.0.0.1:8769";
+// The architect is an executable placeholder for passive detection only.
+// No request is sent. Exercise the actual private Pi auth protocol.
+mkdirSync("/tmp/bin");
+symlinkSync("/aeolus/runtime/node", "/tmp/bin/claude");
+process.env.PATH = "/tmp/bin";
 writeFileSync(
   process.env.AEOLUS_CONFIG,
   JSON.stringify({
@@ -69,6 +80,36 @@ writeFileSync(
   }),
   { mode: 0o600 },
 );
+writeFileSync(
+  "/tmp/plan.json",
+  JSON.stringify({
+    architect: { adapter: "claude", enabled: ["claude"] },
+    fast: {
+      provider: "openai-compatible",
+      baseUrl: "http://127.0.0.1:1/v1",
+      model: "fixture",
+    },
+    executor: {
+      alias: "builder",
+      adapter: "pi",
+      runtime: "/pi/bin/pi",
+      provider: "openai",
+      model: "fixture",
+    },
+  }),
+);
+cli("setup", "--from", "/tmp/plan.json");
+assert.equal(JSON.parse(cli("doctor", "--json")).ready, true);
+const auth = spawnSync("./bin/aeolus", ["pi", "auth", "builder", "--json"], {
+  encoding: "utf8",
+  timeout: 25000,
+});
+assert.equal(auth.status, 1, auth.stderr);
+assert.deepEqual(JSON.parse(auth.stdout), {
+  alias: "builder",
+  status: "not_ready",
+});
+assert.equal(existsSync("/tmp/state/executors/pi/builder/auth.json"), false);
 cli("daemon", "start");
 try {
   const health = JSON.parse(cli("daemon", "status"));
