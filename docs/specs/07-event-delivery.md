@@ -272,6 +272,13 @@ or `recovered` and `gap` when evidence is incomplete. Times are Unix
 milliseconds. Activity updates emit `run.activity` at most once per second.
 The final update of an attempt includes every remaining record.
 
+An architect can report `activity.subagents.items` with a stable `slot`,
+`status` (running, completed, stopped, failed or unknown), `at` in Unix
+milliseconds and optional `role`, `step`, `tools` and `tokens`. Each total
+is the last cumulative observation for that child. Missing values are
+unknown. Never add these to parent usage. The optional `truncated` flag
+indicates that the adapter observed more than 64 children during the attempt.
+
 The optional `architect` field identifies the adapter for the latest
 attempt on a parent run and the producing adapter on a reply or console
 mirror. The stored role and project title remain unchanged.

@@ -1331,6 +1331,7 @@ export class Dispatcher {
           now,
           !!out || lost,
           beforeCheck || deadline,
+          r.parent ? "executor" : "architect",
         );
         if (update) {
           a.activity = update.activity;

@@ -125,7 +125,7 @@ is visible in both launch variants. No descriptor is inherited.
 | `v` | `1` |
 | `seq` | Positive safe integer, strictly increasing per attempt |
 | `at` | Unix milliseconds from the writer clock. Clamped to the attempt start and the daemon observation time. |
-| `kind` | `session.started`, `request.started`, `request.usage`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `overflow` |
+| `kind` | `session.started`, `request.started`, `request.usage`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `subagent.update`, `overflow` |
 | `operation` | Tool call ID or its digest, at most 128 characters, required for tool records |
 | `tool` | Built-in tool name or `tool` for other tools. Accepted input matches `[A-Za-z0-9_.:-]` up to 64 characters |
 | `label` | Optional on starts. The daemon derives fixed labels and accepts only [recognized shell summaries](16-architect-turns.md#activity-and-time) after revalidation. |
@@ -134,6 +134,18 @@ is visible in both launch variants. No descriptor is inherited.
 | `repeatedWrite` | Optional literal `true` on a `write` tool end |
 | `error` | `timeout`, `aborted`, `provider` or `other` for `request.failed` |
 | `session` | Native session ID for `session.started` |
+| `subagent` | Required only on `subagent.update` from an architect. A bounded row or `{"truncated":true}`. |
+
+Native subagents use an attempt-local slot, from 1 to 64. A change
+replaces the whole row. Preserve reported token and tool totals across
+partial updates and ignore duplicates. Store only a fixed role, phase,
+status and numeric counters. Never persist native child IDs, task
+descriptions, tool arguments, paths, messages or answers in this channel.
+Unfinished rows become `unknown` at settlement. They are not Aeolus jobs
+and do not affect assignments, billing, worker counts or tool completions.
+Older snapshots may have no rows. Older clients ignore this optional
+summary. Finish active attempts before a downgrade because an older daemon
+treats unconsumed updates of a new kind as gaps.
 
 An unconfirmed end closes the corresponding timer and records a gap
 without counting a successful or failed operation. Retain unmatched starts

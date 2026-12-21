@@ -14,12 +14,13 @@ behavior in [Claude](claude/AGENTS.md), [Codex](codex/AGENTS.md) and
 - Advertise interrupt only with native evidence. Check the control response, retained additions and exact correction count with `node probes/interrupt.ts` in loopback isolation.
 - Keep history discovery on demand and scoped to one project. Report observed activity during discovery. Recheck the selected native identity and activity before applying a user decision.
 - Pair native tool events by ID on the current session or turn. Send only validated tool names and [safe command summaries](../../../docs/specs/16-architect-turns.md#activity-and-time) to the activity writer. Keep display summaries out of work records.
+- Correlate native subagents inside the adapter. Publish only bounded roles, steps, states and observed counts through the common tracker. Child text and usage cannot become the parent reply or a second charge.
 - Normalize usage, failures and terminal evidence. Never execute arbitrary JSON in a reply.
 - Review README permissions when launch flags change.
 
 ## Verification
 
-Run `node --test tests/native.test.ts tests/modules.test.ts tests/daemon.test.ts tests/architect-activity.test.ts`.
+Run `node --test tests/subagents.test.ts tests/native.test.ts tests/modules.test.ts tests/daemon.test.ts tests/architect-activity.test.ts`.
 Verify replacement registration, session continuity, malformed frames,
 rejected follow-ups and cancellation during streaming.
 

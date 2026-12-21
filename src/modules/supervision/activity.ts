@@ -97,6 +97,21 @@ export function apply(
   };
   a.request = undefined;
   switch (r.kind) {
+    case "subagent.update": {
+      const record = r.subagent!;
+      const group = (a.subagents ??= { items: [] });
+      if ("truncated" in record) {
+        group.truncated = true;
+        break;
+      }
+      const index = group.items.findIndex((v) => v.slot === record.slot);
+      const row = { ...record, at };
+      if (index < 0) group.items.push(row);
+      else group.items[index] = row;
+      // Child activity is visible, but cannot acknowledge a parent
+      // operation, change retry policy or advance an executor deadline.
+      break;
+    }
     case "session.started":
       if (a.session && r.session && a.session !== r.session) gap(a, now);
       a.session ??= r.session;
@@ -212,6 +227,7 @@ export function ingest(
   now: number,
   budget = 64 * 1024,
   final = false,
+  source: "executor" | "architect" = "executor",
 ) {
   const a: AttemptActivity = previous
     ? structuredClone(previous)
@@ -287,7 +303,10 @@ export function ingest(
         break;
       }
       const record = line && parseActivity(line);
-      if (!record) {
+      if (
+        !record ||
+        (record.kind === "subagent.update" && source !== "architect")
+      ) {
         gap(a, now);
         result.transition = true;
         continue;
@@ -332,6 +351,7 @@ export function track(
   now: number,
   final = false,
   reconcile = false,
+  source: "executor" | "architect" = "executor",
 ) {
   if (
     !final &&
@@ -347,7 +367,17 @@ export function track(
     now,
     final || reconcile ? activityLimits.file : undefined,
     final,
+    source,
   );
+  if (source === "architect" && final) {
+    // A clean parent exit does not attest to a background child's result.
+    for (const row of result.activity.subagents?.items ?? []) {
+      if (row.status !== "running") continue;
+      row.status = "unknown";
+      delete row.step;
+      result.changed = true;
+    }
+  }
   if (!result.changed) return;
   const progress = result.progress;
   const a = result.activity;
