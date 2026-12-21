@@ -3,6 +3,8 @@ import { execFile } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -15,6 +17,35 @@ import { promisify } from "node:util";
 import { entry, nodeCommand, packaged } from "../src/core/runtime.ts";
 
 const exec = promisify(execFile);
+test(
+  "packaging refuses unrelated files and corrupt cached inputs before extraction",
+  {
+    skip:
+      process.platform !== "linux" || process.arch !== "x64"
+        ? "Linux x86_64 only"
+        : false,
+  },
+  async (t) => {
+    const tmp = mkdtempSync(join(tmpdir(), "ae build-"));
+    t.after(() => rmSync(tmp, { recursive: true, force: true }));
+    const out = join(tmp, "artifacts");
+    const build = (path: string) =>
+      exec("scripts/distribution/build.sh", [path], {
+        env: { ...process.env, AEOLUS_BUILD_CACHE: tmp },
+      });
+    for (const line of readFileSync("scripts/distribution/inputs.tsv", "utf8")
+      .trim()
+      .split("\n")) {
+      if (line.startsWith("#")) continue;
+      const [, name] = line.split(/\s+/);
+      writeFileSync(join(tmp, name), "corrupt");
+    }
+    await assert.rejects(build(tmp), /must be empty/);
+    await assert.rejects(build(out), /checksum did NOT match/);
+    assert.deepEqual(readdirSync(out), []);
+  },
+);
+
 test("entry points follow the parent module, including paths with spaces", () => {
   assert.equal(packaged, false);
   assert.equal(nodeCommand, process.execPath);

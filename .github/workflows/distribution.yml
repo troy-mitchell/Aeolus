@@ -1,0 +1,39 @@
+name: Linux distribution
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare locked build tools
+        run: |
+          prefix="$RUNNER_TEMP/aeolus-tools"
+          npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund pnpm@12.15.0
+          export PATH="$prefix/node_modules/.bin:$PATH"
+          echo "$prefix/node_modules/.bin" >> "$GITHUB_PATH"
+          pnpm install --frozen-lockfile --ignore-scripts
+          rustup target add x86_64-unknown-linux-musl
+          rustfmt --edition 2024 --check scripts/distribution/launcher.rs
+      - name: Build Linux archives
+        run: |
+          git diff --exit-code HEAD
+          scripts/distribution/build.sh "$RUNNER_TEMP/dist"
+      - name: Exercise the archives without a host runtime
+        run: scripts/distribution/smoke.sh "$RUNNER_TEMP/dist"

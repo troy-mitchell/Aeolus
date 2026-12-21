@@ -18,6 +18,9 @@ and behavior check, not a subscription call.
 `node --test tests/distribution.test.ts` emits the runtime into a temporary
 tree. It exercises both launcher layouts, child processes, manifest
 validation and the built terminal boundary without starting a provider.
+The [Linux distribution job](distribution.md) tests the actual archives
+in a PTY and an empty container. Recheck it when changing assets, runtime
+dependencies, the Pi CLI contract or any child process.
 
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.
