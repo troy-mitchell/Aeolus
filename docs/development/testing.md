@@ -184,6 +184,13 @@ copy selection and timeout labels. For client changes also run
 [the isolated native probes](../PROBES.md#native-cli-compatibility). Verify
 receipt IDs, pending input, actual tool exit and the number of requests.
 
+Run `node --test tests/subagents.test.ts tests/agy.test.ts` for native
+subagents. Exercise overlapping tasks, late receipts, missing usage,
+session isolation, interruption and restart. Check that the parent reply
+and counts remain independent. In the Rust suite, `native_subagent` covers
+both languages, the console, project readers and Activity. Rebuild before
+running the PTY checks. Use isolated live checks only with approval.
+
 ## Execution supervision
 
 Run `node --test tests/activity.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts`.
@@ -326,6 +333,8 @@ on both a fresh database and an existing schema 11 graph. See the
 ### Web client
 
 Runtime discovers the browser model, catalog and HTTP transport tests.
+The browser script checks native child rows at phone and desktop widths
+and removes stale progress when an attempt changes.
 The browser script also compares worker counts, limits and resource
 owners, amends a dependency, reconnects and cancels only the selected job
 with a sibling still running. With

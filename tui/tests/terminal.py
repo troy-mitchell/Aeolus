@@ -707,7 +707,11 @@ def delegation_cards(home):
             {"id": "older", "subject": "s1", "status": "completed", "started": now_ms - 1_500_000, "ended": now_ms - 500_000},
             {"id": "past", "subject": "s1", "parent": "older", "status": "failed", "executor": "old-builder",
              "started": now_ms - 1_450_000, "ended": now_ms - 550_000, "earlierVersion": True, "issue": "timeout"},
-            {"id": "p1", "subject": "s1", "status": "completed", "started": now_ms - 120_000, "ended": now_ms - 10_000},
+            {"id": "p1", "subject": "s1", "status": "completed", "started": now_ms - 120_000, "ended": now_ms - 10_000,
+             "activity": {"subagents": {"items": [
+                 {"slot": 1, "role": "explore", "status": "completed", "tokens": 1407},
+                 {"slot": 2, "status": "unknown"},
+             ]}}},
             {
                 "id": "c1", "subject": "s1", "parent": "p1", "status": "completed", "attempt": "a1",
                 "executor": "pi", "category": "verification",
@@ -814,7 +818,8 @@ def delegation_cards(home):
         send(" e")
         expect("Device check")
         send("\r")  # The newly opened tree already has focus.
-        compact = expect("pi · primary/code · verification", "Summary complete.")
+        compact = expect("pi · primary/code · verification", "Summary complete.",
+                         "Subagents 2", "1407 tokens", "— tokens")
         assert b"ASSIGNMENT_MARKER" not in compact
         assert b"REPORT_MARKER" not in compact
         # Narrow preview keeps card readable.
@@ -822,7 +827,7 @@ def delegation_cards(home):
         termios.tcsetwinsize(master, (24, 48))
         # openpty does not make the subprocess the foreground process group.
         ui.send_signal(signal.SIGWINCH)
-        narrow = expect("Device check", "Completed", "Summary complete.")
+        narrow = expect("Device check", "Completed", "Summary complete.", "Subagents 2", "1407 tokens")
         assert b"ASSIGNMENT_MARKER" not in narrow and b"REPORT_MARKER" not in narrow
         buf.clear()
         termios.tcsetwinsize(master, (28, 100))
@@ -833,9 +838,9 @@ def delegation_cards(home):
         expect("Activity", "Running command (failed)")
         assert activity_hits, "expected activity detail fetch"
         send(" f")  # Close Activity panel
-        send("\r")  # Enter toggles details -> exposes full report & inspection decision
+        send("GK\r")  # Select the job immediately before the final reply.
         expect("REPORT_MARKER", "Last inspection: defer")
-        send("gg")
+        send("ggJ\r")  # Switch directly to the earlier job.
         previous = expect("Check earlier build", "Executor old-builder",
                           "Recorded by an earlier version", "15-minute limit no longer applies", "Run device check")
         assert previous.index(b"Check earlier build") < previous.index(b"Executor old-builder")

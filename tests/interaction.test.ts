@@ -70,6 +70,124 @@ test("question options are bounded, unambiguous and backward compatible", () => 
   );
 });
 
+test("a trailing architect question keeps the review outside the question and form", () => {
+  const context = "## Review\n\n- Passed {a, b}\n- 阅读完毕。";
+  const question = 'Use "A" or {B}?\nChoose a target.';
+  const choices = ["A", 'B } \\"', "Both"];
+  for (const separator of ["\n", "\n\n", "\r\n\r\n"]) {
+    const json = JSON.stringify(
+      { choices, custom: true, question, multiple: true },
+      null,
+      2,
+    );
+    const out = decode(context + separator + json + "\n");
+    assert.equal(out.question, question);
+    assert.equal(out.questionContext, context);
+    assert.deepEqual(out.form, { choices, custom: true, multiple: true });
+    assert.equal(out.delegate, undefined);
+    assert.equal(out.error, undefined);
+  }
+  const free = decode("Checks passed.\n\n" + JSON.stringify({ question }));
+  assert.equal(free.question, question);
+  assert.equal(free.form, undefined);
+  assert.equal(decode(JSON.stringify({ question })).questionContext, undefined);
+  const example = '```json\n{"question":"Example?"}\n```\n\nTests passed.';
+  const withCode = decode(example + "\n\n" + JSON.stringify({ question }));
+  assert.equal(withCode.question, question);
+  assert.equal(withCode.questionContext, example);
+});
+
+test("quoted, ambiguous and malformed trailing questions stay inert", () => {
+  const prefix = "Review complete.\n\n";
+  const json = '{"question":"Which?","choices":["A","B"]}';
+  for (const text of [
+    "Inline " + json,
+    prefix + "> " + json,
+    prefix + "    " + json,
+    prefix + "```json\n" + json + "\n```",
+    prefix + "~~~~json\n" + json,
+    prefix + "```json\n" + json,
+    prefix + json + "\nMore text",
+    prefix + json + "\n\n" + json,
+    prefix + '{"delegate":{"task":"do it"}}\n' + json,
+    prefix + '{"report":"example","summary":"short"}\n' + json,
+    prefix + "[\n" + json,
+    prefix + '{"nested":\n' + json,
+    prefix + json.slice(0, -1),
+    prefix + '{"question":"bad \\| escape"}',
+    prefix + '{"question":"first","question":"other"}',
+    prefix + '{"question":"first","\\u0071uestion":"other"}',
+    prefix +
+      '{"choices":["a","b"],"custom":false,"question":"?","custom":true}',
+    prefix + '{"question":"?","choices":["A","A"]}',
+    prefix + '{"question":"?","custom":true}',
+    prefix + '{"question":"?","delegate":{"category":"code","task":"change"}}',
+    prefix + '{"question":"?","summary":"hidden"}',
+    prefix + JSON.stringify({ question: "x".repeat(4097) }),
+  ])
+    assert.deepEqual(decode(text), { result: text });
+  const report = prefix + json;
+  assert.deepEqual(decode(JSON.stringify({ report, summary: "Example" })), {
+    result: report,
+    summary: "Example",
+  });
+});
+
+test("a review and its trailing choice wait once, mirror once and resume after restart", async (t) => {
+  const service = await router();
+  t.after(service.close);
+  const f = await setup({ models: service.models });
+  t.after(f.close);
+  await f.api("mainstage/send", { text: "Review with choices in " + f.cwd });
+  const view = await f.until((v) =>
+    v.inbox.some((i: any) => i.kind === "question" || i.kind === "unread"),
+  );
+  const [run] = view.runs;
+  assert.equal(run.status, "waiting");
+  assert.equal(run.question, "Which target?\nSelect one.");
+  const [notice] = view.inbox;
+  assert.equal(view.inbox.length, 1);
+  assert.equal(notice.kind, "question");
+  assert.equal(notice.text, run.question);
+  assert.equal(notice.questionId, run.questionId);
+  assert(run.questionId);
+  assert.deepEqual(notice.form, {
+    choices: ["Library", "Terminal", "Worker"],
+    custom: true,
+  });
+  const context =
+    "Review complete.\n\n" + "All checks passed. ".repeat(24).trim();
+  for (const subject of [run.subject, "main"]) {
+    const replies = view.entries.filter(
+      (e: any) => e.subject === subject && e.run === run.id && e.architect,
+    );
+    assert.deepEqual(
+      replies.map((e: any) => e.text),
+      [context, run.question],
+    );
+    assert.equal(replies[1].id, notice.id);
+    assert.notEqual(replies[0].id, notice.id);
+    if (subject === "main") assert.equal(replies[0].routing, null);
+  }
+  await f.restart();
+  assert.deepEqual((await f.api()).inbox, [notice]);
+  const path = "inbox/" + notice.id + "/answer";
+  await assert.rejects(
+    f.api(path, { questionId: run.questionId, choices: [5] }),
+  );
+  await f.api(path, { questionId: run.questionId, choices: [1] });
+  const done = await f.until((v) => v.runs[0].status === "completed");
+  assert.equal(done.runs.length, 1);
+  assert(!done.inbox.some((i: any) => i.questionId));
+  await assert.rejects(
+    f.api(path, { questionId: run.questionId, text: "Again" }),
+  );
+  const sent = calls(f.cwd);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].input, "Terminal");
+  assert.equal(sent[1].session_id, sent[0].session_id);
+});
+
 test("two clients race a choice after restart and only the original question consumes it", async (t) => {
   const { follow, api, until, close, cwd, restart } = await setup();
   t.after(close);

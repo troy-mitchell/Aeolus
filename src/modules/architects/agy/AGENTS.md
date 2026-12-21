@@ -7,6 +7,7 @@ Own the ACP session and the independent account usage command.
 - Separate ACP delivery from generation success. Close input and let the client exit before settling the final receipt. Read only bounded, session-matched step metadata. Never copy private trajectory payloads or infer session loss or quota exhaustion from a diagnostic.
 - Keep personal MCP registrations out of both paths. Preserve writable project sessions and discard quota probe writes.
 - Keep the Gemini and Claude/GPT windows separate. Context occupancy cannot establish exhaustion.
+- Match native child batches to ACP tool calls. A launch is not a child result. Keep unstructured output and context usage out of subagent rows.
 - Review the [trust boundary](../../../../docs/ARCHITECTURE.md#trust-boundary) when changing permissions.
 
 Run `node --test tests/agy.test.ts tests/agy-quota.test.ts`. Follow the

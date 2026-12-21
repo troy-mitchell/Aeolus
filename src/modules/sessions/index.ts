@@ -9,6 +9,45 @@ export { adopt };
 export { prepare, projected, type Packet } from "./packet.ts";
 import type { EntryKind, Run, Store, Subject } from "../../core/db.ts";
 
+// Save the review in the same transaction as the question. Only the
+// question owns the inbox notice, answer address and console routing turn.
+export function questionContext(
+  db: Store,
+  r: Run,
+  s: Subject,
+  text: string,
+  commandIds?: string[],
+) {
+  const architect = r.architect ?? s.adapter;
+  record(db, r, {
+    source: (r.attempt ?? r.id) + ":question-context",
+    kind: "report",
+    origin: architect,
+    text,
+    owner: r.generation,
+    outcome: "reported",
+  });
+  const key = db.entry(
+    s.id,
+    { role: "Architect", architect },
+    text,
+    r.id,
+    undefined,
+    commandIds,
+  );
+  if (r.notify)
+    db.entry(
+      "main",
+      { role: s.title, architect },
+      text,
+      r.id,
+      undefined,
+      commandIds,
+      null,
+      key,
+    );
+}
+
 export function finish(
   db: Store,
   r: Run,

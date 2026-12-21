@@ -3,6 +3,7 @@ import { activityLimits, displayTool } from "../../contracts/activity.ts";
 import { commandSummary } from "../../contracts/command-summary.ts";
 import { excerpt, type Observation } from "../../contracts/work.ts";
 import type { Update } from "../../contracts/architect.ts";
+import { nativeAgents } from "./subagents.ts";
 
 // Never copy an entire native frame, command, reasoning block or tool result.
 export function observations() {
@@ -10,15 +11,18 @@ export function observations() {
   // native ID containing user data never reaches the activity file.
   const open = new Map<string, string>();
   let notify: ((event: Update) => void) | undefined;
+  const agents = nativeAgents((update) => notify?.(update));
   function send(event: Observation) {
     notify?.({ type: "observation", event });
   }
   return {
+    agents,
     bind(emit: (event: Update) => void) {
       notify = emit;
     },
     active: () => open.size > 0,
     abandon() {
+      agents.abandon();
       for (const [operation, tool] of open)
         notify?.({
           type: "activity",

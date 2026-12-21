@@ -76,6 +76,8 @@ export type Outcome = {
   usage?: unknown;
   context?: number;
   question?: string;
+  // Optional review preceding this question. It has no answer address.
+  questionContext?: string;
   form?: Form;
   delegate?: {
     // An empty serial category and task make a batch invalid to old daemons.

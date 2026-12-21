@@ -187,7 +187,19 @@ fn native_receipts_and_delegation() {
     }
     press(&mut a, Enter);
     let s = screen(&a, 90);
-    assert!(s.contains("Timeunknown") && s.contains("Usageunknown") && s.contains("234"));
+    assert!(s.contains("Timeunknown") && s.contains("Usageunknown") && !s.contains("234"));
+    // An older unlinked child still has its own details when it becomes the active card.
+    a.data["runs"][0]["child"] = json!("child");
+    let _ = screen(&a, 90);
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
+    press(&mut a, Enter);
+    let child = screen(&a, 90);
+    assert!(child.contains("234") && !child.contains("Usageunknown"));
 }
 
 #[test]
@@ -359,7 +371,7 @@ fn terminal_reports_failures_unconfirmed_inputs_and_active_cancellation() {
     }
     a.open("other".into());
     assert!(screen(&a, 120).contains("Answer"));
-    a.draft_mut().details = true;
+    a.draft_mut().expanded = Some("5".into());
     assert!(screen(&a, 120).contains("Waiting"));
     a.open("one".into());
     press(&mut a, Enter);
@@ -1123,7 +1135,7 @@ fn main_reader_highlights_message_grapheme_cursor_and_visual_selection() {
     assert_eq!(b[(2, 3)].symbol(), "🦀");
     assert_eq!(b[(2, 3)].bg, crate::theme::CURSOR);
     assert_eq!(b[(1, 2)].symbol(), "▎");
-    assert_eq!(b[(1, 2)].fg, crate::theme::ACCENT);
+    assert_eq!(b[(1, 2)].fg, crate::theme::OK);
     assert_eq!(b[(1, 3)].symbol(), "▎");
     assert_eq!(b[(12, 2)].bg, ratatui::style::Color::Reset);
     assert_eq!(b[(4, 3)].bg, ratatui::style::Color::Reset);
@@ -1180,7 +1192,22 @@ fn reader_focus_uses_the_margin_and_heading_without_repainting_the_body() {
             let code = find("code");
             let bold = find("bold");
             assert_eq!(active.content[role - 1].symbol(), "▎");
-            assert_eq!(active.content[role - 1].fg, ACCENT);
+            assert_eq!(active.content[role - 1].fg, OK);
+            for (raw, expected) in [
+                ("#3Ab05f", Color::Rgb(58, 176, 95)),
+                ("#+12345", OK),
+                ("中文", OK),
+            ] {
+                a.data["messageMarkerColor"] = json!(raw);
+                let changed = draw(&mut t, &a);
+                for (old, new) in active.content.iter().zip(&changed.content) {
+                    if old.symbol() == "▎" {
+                        assert_eq!(new.fg, expected);
+                    } else {
+                        assert_eq!(new, old);
+                    }
+                }
+            }
             assert_eq!(active.content[body - 1].symbol(), "▎");
             assert_eq!(active.content[role].fg, ACCENT);
             assert!(active.content[role].modifier.contains(Modifier::BOLD));
@@ -1342,7 +1369,7 @@ fn main_copy_scrolls_cursor_into_view_and_tracks_only_the_current_message() {
             })
             .unwrap();
         assert_eq!(row[1].symbol(), "▎");
-        assert_eq!(row[1].fg, crate::theme::ACCENT);
+        assert_eq!(row[1].fg, crate::theme::OK);
         assert_eq!(row[20].bg, ratatui::style::Color::Reset);
         keys(&mut a, "yy");
         assert_eq!(a.clipboard.take().as_deref(), Some(want));
@@ -1667,7 +1694,7 @@ fn enter_displays_one_muted_cursor_in_preview_and_pinned_readers() {
     assert_eq!(a.clipboard.take().as_deref(), Some("answer"));
     press(&mut a, Enter);
     verify(&a, "B");
-    assert!(a.draft().details);
+    assert_eq!(a.draft().expanded.as_deref(), Some("r"));
 }
 
 #[test]
@@ -1747,6 +1774,13 @@ fn details_show_the_next_inactivity_check_and_an_unavailable_inspection() {
         json!({"attempt":"a","checkAt":now + 8 * 3_600_000 - 1,"checkReason":"planned"}),
     ));
     a.open("s".into());
+    let _ = screen(&a, 120);
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
     press(&mut a, Enter);
     assert!(screen(&a, 120).contains("Nextplannedcheckin8h"));
     a.data = run(
@@ -1823,6 +1857,13 @@ fn delegation_keeps_one_activity_row_and_exposes_child_recovery_and_review() {
     assert!(feed.contains("Buildstep") && !feed.contains("Stalequestion"));
     assert!(feed.contains("Needsreview") && feed.contains("Missingreceipt"));
     a.open("s".into());
+    let _ = screen(&a, 140);
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
     press(&mut a, Enter);
     let details = screen(&a, 140);
     assert!(details.contains("Executorworker·code·parentroot") && details.contains("Spacer"));
@@ -1884,7 +1925,7 @@ fn wrapped_text_objects_and_visual_line_navigation() {
     for c in "Gk0fz".chars() {
         reader.key(Char(c));
         terminal
-            .draw(|f| reader.paint(f, f.area(), &lines, true))
+            .draw(|f| reader.paint(f, f.area(), &lines, true, crate::theme::OK))
             .unwrap();
     }
 }
@@ -3036,6 +3077,12 @@ fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_e
     assert!(settled.contains("Allcheckspassed."), "{settled}");
     assert!(!settled.contains("ASSIGNMENT_TAIL_MARKER"), "{settled}");
     assert!(!settled.contains("REPORT_TAIL_MARKER"), "{settled}");
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
     // Enter reveals full assignment, full report, UTC timestamps, inspection decision and tool tail.
     press(&mut a, Enter);
     assert_eq!(a.poll_activity(), vec![("c".into(), 5)]);
@@ -3050,8 +3097,8 @@ fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_e
             ]
         })),
     );
-    assert!(a.draft().details);
-    let (detail_lines, _) = crate::transcript::transcript(&a, "s", true, 100);
+    assert_eq!(a.draft().expanded.as_deref(), Some("c"));
+    let (detail_lines, _) = crate::transcript::transcript(&a, "s", Some(1), 100);
     let detail_text: String = detail_lines
         .iter()
         .map(ToString::to_string)
@@ -3066,7 +3113,7 @@ fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_e
     assert!(detail_text.contains("Activity history truncated or incomplete"));
     // Running supervision details include the exact absolute UTC deadline.
     a.data["runs"][1]["status"] = json!("running");
-    let (running_details, _) = crate::transcript::transcript(&a, "s", true, 100);
+    let (running_details, _) = crate::transcript::transcript(&a, "s", Some(1), 100);
     let running_text: String = running_details
         .iter()
         .map(ToString::to_string)
@@ -3081,7 +3128,7 @@ fn delegated_cards_collapse_assignments_and_reports_and_expose_full_details_on_e
     a.data["throughSeq"] = json!(6);
     assert_eq!(a.poll_activity(), vec![("c".into(), 6)]);
     a.receive_activity("c".into(), 6, Err("not found".into()));
-    let (missing_details, _) = crate::transcript::transcript(&a, "s", true, 100);
+    let (missing_details, _) = crate::transcript::transcript(&a, "s", Some(1), 100);
     let missing_text: String = missing_details
         .iter()
         .map(ToString::to_string)
@@ -3195,7 +3242,7 @@ fn activity_app() -> App {
         "runs":[{"id":"c","subject":"s","parent":"p","status":"running","attempt":"a1"}]
     }));
     a.open("s".into());
-    a.draft_mut().details = true;
+    a.draft_mut().expanded = Some("c".into());
     a
 }
 
@@ -3304,15 +3351,15 @@ fn history_is_available_when_visiting_earlier_child_details() {
         .collect::<Vec<_>>();
     let mut a = app(json!({"runs": runs,"subjects":[{"id":"s","title":"Build"}]}));
     a.open("s".into());
-    a.draft_mut().details = true;
-    assert_eq!(a.poll_activity().len(), 4);
+    assert!(a.poll_activity().is_empty());
     let _ = screen(&a, 96);
     assert!(
         a.draft()
             .reader
             .borrow_mut()
-            .locate(crate::transcript::Message::Run(0))
+            .locate(crate::transcript::Message::Card(0))
     );
+    press(&mut a, Enter);
     assert_eq!(a.poll_activity(), vec![("c0".into(), 0)]);
 }
 
@@ -3889,6 +3936,12 @@ fn older_child_stays_above_the_next_request() {
             "{frame}"
         );
     }
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Card(1))
+    );
     press(&mut a, Enter);
     let text = screen(&a, 120);
     let (first, second) = text.split_once("after").unwrap();
@@ -3973,7 +4026,7 @@ fn architect_details_follow_the_attempt_at_narrow_and_wide_sizes() {
     a.feed = true;
     assert_eq!(a.poll_activity(), vec![("job".into(), 21)]);
     a.receive_activity("job".into(),21,Ok(json!({"run":"job","attempt":"first","tail":[{"kind":"tool.ended","label":"cargo test","outcome":"succeeded"}]})));
-    a.draft_mut().details = true;
+    a.draft_mut().expanded = Some("job".into());
     for width in [64, 148] {
         let text = screen(&a, width);
         assert!(text.contains("cargotest"), "{text}");
@@ -4250,6 +4303,253 @@ fn send_receipts_and_queued_answers_change_in_place_at_two_widths() {
 }
 
 #[test]
+fn console_enter_follows_the_selected_dispatch_or_mirrored_entry() {
+    use crate::transcript::Message;
+    for (from, to) in [
+        (Message::Prompt(0), 0),
+        (Message::Entry(2), 1),
+        (Message::Entry(3), 0),
+    ] {
+        let mut a = app(json!({
+            "subjects":[{"id":"s","title":"Shared"},{"id":"other","title":"Shared"}],
+            "runs":[{"id":"first","subject":"s","status":"completed"},{"id":"second","subject":"other","status":"running"}],
+            "exchanges":[{"id":"x1","subject":"s","run":"first","text":"Start","status":"done"},
+                         {"id":"x2","subject":"other","run":"second","text":"Start","status":"done"}],
+            "entries":[
+                {"id":"u","subject":"s","run":"first","role":"You","text":"Start"},
+                {"id":"a","subject":"s","run":"first","role":"Architect","text":"Answer"},
+                {"id":"a","subject":"main","run":"first","role":"Shared","text":"Answer"},
+                {"id":"c","subject":"main","run":"x1","role":"Console","text":"Dispatched"}
+            ]
+        }));
+        ctrl(&mut a, 'k');
+        screen(&a, 130);
+        assert!(a.draft().reader.borrow_mut().locate(from));
+        press(&mut a, Enter);
+        assert_eq!(a.current(), "s");
+        screen(&a, 130);
+        assert_eq!(
+            a.draft().reader.borrow().message(),
+            Some(Message::Entry(to))
+        );
+    }
+}
+
+#[test]
+fn parallel_starts_have_distinct_completion_receipts() {
+    let mut a = app(json!({}));
+    a.activity.insert(
+        "r".into(),
+        json!({"tail":[
+            {"kind":"tool.started","seq":1,"label":"Bash"},
+            {"kind":"tool.started","seq":2,"label":"Bash"},
+            {"kind":"tool.ended","seq":3,"label":"Bash","startedSeq":2,"outcome":"succeeded"}
+        ]}),
+    );
+    for status in ["running", "completed"] {
+        let mut lines = vec![];
+        let r = json!({"id":"r","status":status});
+        crate::transcript::activity_detail_lines(&mut lines, &a, &r, 6, "");
+        let txt = lines.iter().map(ToString::to_string).collect::<String>();
+        assert_eq!(
+            txt.matches("… Bash").count(),
+            usize::from(status == "running")
+        );
+        assert_eq!(txt.matches("✓ Bash").count(), 1);
+    }
+}
+
+#[test]
+fn native_subagents_follow_their_architect_in_console_preview_tab_and_activity() {
+    for pinned in [false, true] {
+        let mut a = app(json!({
+            "subjects":[{"id":"s","title":"Build","adapter":"local","delegation":"off"}],
+            "exchanges":[
+                {"id":"first","run":"run","subject":"s","text":"Prepare","status":"done"},
+                {"id":"second","run":"run","subject":"s","text":"Follow up","status":"done"}
+            ],
+            "entries":[{"id":"e","run":"run","subject":"s","role":"You","text":"Prepare"}],
+            "runs":[{"id":"run","subject":"s","status":"running","attempt":"active",
+                "activity":{"subagents":{"items":[
+                    {"slot":1,"role":"explore","step":"read","status":"running","tokens":11085,"tools":3},
+                    {"slot":2,"role":"review","status":"completed","tokens":0},
+                    {"slot":3,"status":"unknown"}
+                ]}}}]
+        }));
+        let stage = screen(&a, 120);
+        assert_eq!(stage.matches("Subagents3").count(), 1, "{stage}");
+        assert!(stage.find("Followup") < stage.find("Subagents3"));
+        assert!(stage.contains("Running1") && stage.contains("11085tokens"));
+        a.open("s".into());
+        if pinned {
+            press(&mut a, Char('p'));
+        }
+        for width in [48, 150] {
+            let text = screen(&a, width);
+            for value in [
+                "#1●",
+                "Reading",
+                "11085tokens",
+                "#2✓",
+                "0tokens",
+                "#3?",
+                "—tokens",
+            ] {
+                assert!(text.contains(value), "missing {value}: {text}");
+            }
+            assert!(!text.contains("Delegated") && !text.contains("Workers"));
+        }
+        press(&mut a, Enter);
+        let details = screen(&a, 150);
+        assert!(
+            details.contains("Explore·Reading·Tools3·11085tokens"),
+            "{details}"
+        );
+        assert!(details.contains("Review·Completed·0tokens"));
+        a.data["runs"][0]["activity"]["subagents"]["items"][0]["tokens"] = json!(11092);
+        let changed = screen(&a, 150);
+        assert!(changed.contains("11092tokens") && !changed.contains("11085tokens"));
+        if pinned {
+            press(&mut a, Char(' '));
+            press(&mut a, Char('f'));
+            let both = screen(&a, 170);
+            assert_eq!(both.matches("Subagents3").count(), 2, "{both}");
+            assert_eq!(both.matches("11092tokens").count(), 2, "{both}");
+        }
+    }
+}
+
+#[test]
+fn native_subagents_do_not_leak_across_runs_or_require_a_console_dispatch() {
+    use crate::transcript::{Message, stage, transcript};
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Build"}],
+        "runs":[
+            {"id":"old","subject":"s","status":"completed","ended":500,
+             "activity":{"subagents":{"items":[{"slot":1,"status":"completed","tokens":300}]}}},
+            {"id":"job","parent":"old","subject":"s","status":"completed","ended":400,
+             "activity":{"subagents":{"items":[{"slot":1,"status":"completed","tokens":900}]}}},
+            {"id":"new","subject":"s","status":"running","activity":{"subagents":{"items":[
+                {"slot":1,"status":"running","tokens":700}
+            ]}}}
+        ],
+        "entries":[{"id":"e","subject":"s","role":"You","run":"old","text":"Earlier"}]
+    }));
+    let (_, starts) = stage(&a, 120);
+    assert!(starts.iter().any(|(_, m)| *m == Message::Card(2)));
+    let console = screen(&a, 120);
+    assert!(console.contains("700tokens") && !console.contains("300tokens"));
+    let rows = |expanded| {
+        transcript(&a, "s", expanded, 110)
+            .0
+            .iter()
+            .map(ToString::to_string)
+            .collect::<String>()
+    };
+    assert!(!rows(None).contains("300 tokens"));
+    assert!(rows(Some(0)).contains("300 tokens"));
+    assert!(!rows(Some(1)).contains("900 tokens"));
+    a.data["runs"][2]["activity"] = Value::Null;
+    assert!(!screen(&a, 120).contains("Subagents"));
+}
+
+#[test]
+fn native_subagent_rows_fit_cells_and_ignore_untrusted_labels_in_both_languages() {
+    use crate::transcript::subagent_lines;
+    let mut r = json!({"status":"running","activity":{"subagents":{"truncated":true,"items":[
+        {"slot":1,"status":"running","step":"command","tokens":12345,"tools":200},
+        {"slot":2,"status":"stopped"},
+        {"slot":3,"status":"failed","tokens":1},
+        {"slot":4,"status":"running","role":"secret","step":"secret","tokens":"secret"}
+    ]}}});
+    for locale in [None, Some("zh-CN")] {
+        crate::i18n::select(locale);
+        let running = json!({"status":"running","activity":{"current":{"tool":"subagent","label":"Subagent","at":100}}});
+        let step = crate::transcript::current_step(&running, 1100).unwrap();
+        assert_eq!(step.matches(crate::i18n::tr("Subagent")).count(), 1);
+        for width in 1..=104 {
+            let mut lines = vec![];
+            subagent_lines(&mut lines, &r, width, true);
+            assert_eq!(lines.len(), 5);
+            assert!(
+                lines.iter().all(|l| l.width() <= width),
+                "{width}: {lines:?}"
+            );
+            assert!(lines.iter().all(|l| !l.to_string().contains("secret")));
+            if width > 30 {
+                assert!(lines[0].to_string().contains("4+"));
+                assert!(lines[1].to_string().contains("12345"));
+                assert!(lines[2].to_string().contains('■'));
+                assert!(lines[3].to_string().contains('✗'));
+                assert!(lines[4].to_string().contains('—'));
+            }
+            if locale.is_some() && width >= 55 {
+                assert!(lines[0].to_string().contains("子代理"));
+                assert!(lines[1].to_string().contains("运行命令"));
+            }
+        }
+    }
+    crate::i18n::select(None);
+    r["status"] = json!("completed");
+    let mut lines = vec![];
+    subagent_lines(&mut lines, &r, 100, true);
+    assert!(lines[1].to_string().contains("Unconfirmed"));
+}
+
+#[test]
+fn enter_expands_only_the_selected_run_and_requests_only_its_activity() {
+    use crate::transcript::Message;
+    for pinned in [false, true] {
+        let mut a = app(json!({
+            "throughSeq":7,
+            "subjects":[{"id":"s","title":"Review","adapter":"claude"}],
+            "runs":[
+                {"id":"old","subject":"s","status":"completed","started":500,"ended":1000,
+                    "attempt":"a","activity":{"completed":2},"usage":{"tokens":42}},
+                {"id":"new","subject":"s","status":"running","started":1500,
+                    "attempt":"b","activity":{"completed":1},"usage":{"tokens":77}}
+            ],
+            "entries":[
+                {"id":"e1","subject":"s","role":"You","run":"old","text":"First request"},
+                {"id":"e2","subject":"s","role":"Architect","run":"old","text":"First answer"},
+                {"id":"e3","subject":"s","role":"You","run":"new","text":"Second request"}
+            ]
+        }));
+        a.open("s".into());
+        if pinned {
+            press(&mut a, Char('p'));
+        }
+        let _ = screen(&a, 140);
+        assert!(a.draft().reader.borrow_mut().locate(Message::Entry(2)));
+        press(&mut a, Enter);
+        let text = screen(&a, 140);
+        assert_eq!(text.matches("Usage").count(), 1, "{text}");
+        assert!(text.contains(r#"Usage{"tokens":77}"#), "{text}");
+        assert!(text.find("Secondrequest") < text.find("Usage"), "{text}");
+        assert_eq!(a.poll_activity(), vec![("new".into(), 7)]);
+        assert!(a.draft().reader.borrow_mut().locate(Message::Entry(1)));
+        press(&mut a, Enter);
+        let earlier = screen(&a, 140);
+        assert_eq!(earlier.matches("Usage").count(), 1, "{earlier}");
+        assert!(earlier.contains(r#"Usage{"tokens":42}"#), "{earlier}");
+        assert!(
+            earlier.find("Usage") < earlier.find("Secondrequest"),
+            "{earlier}"
+        );
+        assert_eq!(a.poll_activity(), vec![("old".into(), 7)]);
+        a.receive_activity(
+            "new".into(),
+            7,
+            Ok(json!({"run":"new","attempt":"b",
+            "tail":[{"kind":"tool.ended","label":"Other timeline"}]})),
+        );
+        assert!(!screen(&a, 140).contains("Othertimeline"));
+        press(&mut a, Enter);
+        assert!(!screen(&a, 140).contains("Usage"));
+    }
+}
+
+#[test]
 fn grouped_turns_keep_late_reports_receipts_and_reader_addresses() {
     use crate::transcript::{Message, transcript};
     let a = app(json!({
@@ -4282,8 +4582,8 @@ fn grouped_turns_keep_late_reports_receipts_and_reader_addresses() {
         ]
     }));
     for width in [28, 120] {
-        for details in [false, true] {
-            let (lines, starts) = transcript(&a, "s", details, width);
+        for expanded in [None, Some(1), Some(2), Some(3), Some(4)] {
+            let (lines, starts) = transcript(&a, "s", expanded, width);
             let text = lines
                 .iter()
                 .map(ToString::to_string)
@@ -4314,40 +4614,48 @@ fn grouped_turns_keep_late_reports_receipts_and_reader_addresses() {
                 assert!(!first.contains(fragment), "{text}");
             }
             assert!(!text.contains("foreign"), "{text}");
-            for fragment in [
-                "Full assignment",
-                "Late report",
-                "Late check",
-                "Old failure",
-                "Usage unknown",
-            ] {
-                assert_eq!(first.contains(fragment), details, "{text}");
+            for fragment in ["Full assignment", "Late report", "Old failure"] {
+                assert_eq!(first.contains(fragment), expanded == Some(3), "{text}");
             }
+            assert_eq!(first.contains("Late check"), expanded == Some(4), "{text}");
+            assert_eq!(
+                text.matches("Usage unknown").count(),
+                usize::from(expanded.is_some()),
+                "{text}"
+            );
             let addresses = starts.iter().map(|(_, m)| *m).collect::<Vec<_>>();
             assert!(addresses.contains(&Message::Input(0)));
             assert!(addresses.contains(&Message::Entry(4)));
             assert!(addresses.contains(&Message::Entry(8)));
             assert!(!addresses.contains(&Message::Input(1)));
-            if details {
-                assert!(addresses.windows(5).any(|w| w
-                    == [
-                        Message::Input(0),
-                        Message::Run(1),
-                        Message::Run(3),
-                        Message::Run(4),
-                        Message::Entry(4)
-                    ]));
-                assert!(addresses.last() == Some(&Message::Run(2)));
-            } else {
-                assert_eq!(
-                    addresses
-                        .iter()
-                        .filter(|&&m| matches!(m, Message::Card(_)))
-                        .count(),
+            assert_eq!(
+                addresses
+                    .iter()
+                    .filter(|&&m| matches!(m, Message::Card(_)))
+                    .count(),
+                if matches!(expanded, Some(3 | 4)) {
+                    1
+                } else {
                     2
-                );
-                assert!(addresses.last() == Some(&Message::Summary));
+                }
+            );
+            for index in [3, 4] {
+                let job = if expanded == Some(index) {
+                    Message::Run(index)
+                } else {
+                    Message::Card(index)
+                };
+                let at = |message| addresses.iter().position(|m| *m == message).unwrap();
+                assert!(at(Message::Input(0)) < at(job) && at(job) < at(Message::Entry(4)));
             }
+            assert!(
+                addresses.last()
+                    == Some(if expanded == Some(2) {
+                        &Message::Run(2)
+                    } else {
+                        &Message::Summary
+                    })
+            );
         }
     }
 }
@@ -4425,7 +4733,7 @@ fn earlier_version_timeout_explanation_requires_explicit_history_evidence() {
         }));
         a.open("s".into());
         for details in [false, true] {
-            a.draft_mut().details = details;
+            a.draft_mut().expanded = details.then(|| "old".into());
             for width in [58, 125] {
                 let text = screen(&a, width);
                 assert_eq!(
@@ -5086,7 +5394,7 @@ fn interrupt_cards_split_confirmed_commands_and_replace_the_preview() {
     a.data["runs"][0]["started"] = json!(1000);
     a.data["runs"][0]["interruptTimeline"] = json!({"attempt":"worker","segments":[{"id":"fix","started":1327000}],"preview":{"id":"fix","at":1330000,"text":"Use the mirror"}});
     let render = |a: &App, width| {
-        transcript(a, "s", false, width)
+        transcript(a, "s", None, width)
             .0
             .into_iter()
             .map(|l| l.to_string())
@@ -5113,6 +5421,13 @@ fn interrupt_cards_split_confirmed_commands_and_replace_the_preview() {
     assert_eq!(text.matches("Use the mirror").count(), 1);
     assert!(!text.contains("Reply preview"));
     assert!(text.contains("fix · Completed · 3s"));
+    let details = transcript(&a, "s", Some(0), 80)
+        .0
+        .iter()
+        .map(ToString::to_string)
+        .collect::<String>();
+    assert!(details.contains("fix · Completed · Time 3s"), "{details}");
+    assert!(details.contains("Total run time 22m 11s"), "{details}");
 }
 
 #[test]
@@ -5138,7 +5453,7 @@ fn elapsed_cards_keep_seconds_across_minutes_hours_and_days() {
      "runs":[{"id":"parent","subject":"s","status":"delegated","started":1000,"ended":7263000}]}),
     );
     for details in [false, true] {
-        let text = transcript(&a, "s", details, 120)
+        let text = transcript(&a, "s", details.then_some(0), 120)
             .0
             .into_iter()
             .map(|l| l.to_string())
@@ -5160,8 +5475,8 @@ fn architect_progress_distinguishes_activity_and_current_turn() {
         "runs":[{"id":"parent","subject":"s","status":"running","started":now-900000,
             "attempt":"a","activityAt":now,"activity":{"lastActivityAt":now,"lastProgressAt":now-750000}}]}),
     );
-    let render = |a: &App, details, width| {
-        transcript(a, "s", details, width)
+    let render = |a: &App, details: bool, width| {
+        transcript(a, "s", details.then_some(0), width)
             .0
             .into_iter()
             .map(|l| l.to_string())
@@ -5230,8 +5545,8 @@ fn external_wait_cards_are_current_and_linked_once() {
     assert_eq!(state(&a.data["runs"][0]), "Waiting externally");
     for width in [52, 118] {
         for lines in [
-            transcript(&a, "s", true, width).0,
-            transcript(&a, "s", false, width).0,
+            transcript(&a, "s", Some(0), width).0,
+            transcript(&a, "s", None, width).0,
             stage(&a, width).0,
         ] {
             let text = lines
@@ -5428,6 +5743,12 @@ fn worker_counts_and_resource_holders_stay_with_their_batch() {
             "{frame}"
         );
     }
+    assert!(
+        a.draft()
+            .reader
+            .borrow_mut()
+            .locate(crate::transcript::Message::Summary)
+    );
     press(&mut a, Enter);
     let frame = screen(&a, 120);
     assert!(
@@ -6223,14 +6544,14 @@ fn rows(app: &App, width: u16) -> String {
     columns(app, width, width).join("\n")
 }
 
-/// The row below a subject's title inside the Subjects panel borders.
-fn state_row(app: &App, width: u16, title: &str) -> String {
+/// The subject title or the run state below it, without panel borders.
+fn subject_row(app: &App, width: u16, title: &str, offset: usize) -> String {
     let rows = columns(app, width, 34);
     let i = rows
         .iter()
         .position(|r| r.contains(&format!(" {title}")) && !r.contains('▾'))
         .unwrap_or_else(|| panic!("{rows:#?}"));
-    rows[i + 1]
+    rows[i + offset]
         .chars()
         .skip(1)
         .take_while(|c| *c != '│')
@@ -6350,7 +6671,7 @@ fn settings_toggle_sends_one_configure_per_press_and_never_flips_early() {
     assert!(a.settings.as_ref().unwrap().saving.is_none());
     let shown = rows(&a, 120);
     assert!(shown.contains("Delegation   Off"), "{shown}");
-    assert!(shown.contains("The architect does all work itself from its next step."));
+    assert!(shown.contains("Aeolus jobs are off. Native subagents may still run."));
 
     mark("back");
     press(&mut a, Enter);
@@ -6533,7 +6854,7 @@ fn settings_are_hidden_without_the_daemon_offer() {
     assert!(!rows(&a, 160).contains("c conversation settings"));
     a.overlay.clear();
     // The tag follows the subject's stored state even without the action.
-    assert!(state_row(&a, 160, "Quiet").contains("Delegation off"));
+    assert_eq!(subject_row(&a, 160, "Quiet", 0), "−  Quiet");
     // An unrelated overlay never opens settings, and the console is no subject.
     a.data["features"] = json!({"subjects":["configure"]});
     a.data["inbox"] = json!([{"id":"q","subject":"main","kind":"question"}]);
@@ -6554,7 +6875,7 @@ fn settings_explain_jobs_in_flight_and_tag_the_subject() {
         ),
         (
             "quiet",
-            "The architect does all work itself from its next step.",
+            "Aeolus jobs are off. Native subagents may still run.",
         ),
         ("busy", IN_FLIGHT),
         ("child", IN_FLIGHT),
@@ -6571,35 +6892,42 @@ fn settings_explain_jobs_in_flight_and_tag_the_subject() {
         press(&mut a, Esc);
         assert!(a.info.is_empty(), "nothing changed, nothing to explain");
     }
-    // The tree is 32 cells wide; the full in-flight tag needs more, so the
-    // compact form appears. Subjects that follow the policy have no tag.
+    // A single cell replaces padding. Off consumes neither another
+    // line nor title space, even when unfinished jobs are visible.
     for width in [160, 60] {
-        assert!(!state_row(&a, width, "Plain").contains("Delegation"));
-        assert_eq!(state_row(&a, width, "Quiet"), "   Delegation off");
+        assert_eq!(subject_row(&a, width, "Plain", 0), "   Plain");
+        assert_eq!(subject_row(&a, width, "Quiet", 0), "−  Quiet");
         for title in ["Busy", "Child jobs"] {
-            let row = state_row(&a, width, title);
-            assert!(row.contains("   Delegation off · finishing"), "{row}");
+            assert_eq!(subject_row(&a, width, title, 0), format!("◒● {title}"));
         }
+        assert!(!rows(&a, width).contains("Delegation off"));
+        let before = columns(&a, width, 34);
+        let mut on = app(configurable());
+        tree_focus(&mut on);
+        for id in ["busy", "child", "quiet"] {
+            set_delegation(&mut on, id, None);
+        }
+        let after = columns(&on, width, 34);
+        assert_eq!(before.join("\n").replace(['−', '◒'], " "), after.join("\n"));
     }
-    // A state line keeps the tag and shortens its own text first.
+    // A real run state still has the full row.
     let mut next = a.data.clone();
     next["runs"]
         .as_array_mut()
         .unwrap()
         .push(json!({"id":"w","subject":"quiet","status":"waiting_quota","attempt":"w1"}));
     a.update_snapshot(next);
-    let row = state_row(&a, 160, "Quiet");
-    assert!(row.contains("   Waiting") && row.contains("…"), "{row}");
-    assert!(row.ends_with(" · Delegation off"), "{row}");
+    let row = subject_row(&a, 160, "Quiet", 1);
+    assert_eq!(row, "   Waiting for quota");
 
     // Translated labels are measured in cells.
     crate::i18n::select(Some("zh-CN"));
-    let zh = state_row(&a, 160, "Busy").replace(' ', "");
+    let zh = subject_row(&a, 160, "Busy", 0).replace(' ', "");
     select_subject(&mut a, "busy");
     press(&mut a, Char('c'));
     let overlay = rows(&a, 160).replace(' ', "");
     crate::i18n::select(None);
-    assert!(zh.contains("委派已关闭·任务收尾中"), "{zh}");
+    assert!(zh.contains("◒●Busy"), "{zh}");
     assert!(overlay.contains("委派关闭"), "{overlay}");
     assert!(overlay.contains("Space切换·Esc关闭"), "{overlay}");
 }

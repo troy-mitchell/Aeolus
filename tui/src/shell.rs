@@ -1,6 +1,7 @@
 use crate::i18n::tr;
 mod control;
 mod create;
+mod details;
 mod drafts;
 mod inbox;
 mod jobs;
@@ -53,7 +54,10 @@ impl SendMode {
 pub struct Draft {
     pub id: String,
     pub(crate) reader: std::cell::RefCell<crate::reader::Reader>,
-    pub details: bool,
+    // Persist an ID across refreshes. Snapshot indices are local to one layout.
+    pending_message: Option<details::PendingMessage>,
+    pub(crate) expanded: Option<String>,
+    pub(crate) reveal_details: std::cell::Cell<bool>,
     pub(crate) seek: std::cell::RefCell<Option<String>>,
     pub text: TextArea<'static>,
     // Pin the recipient while typing, even when another client answers a question.
@@ -217,6 +221,14 @@ impl App {
             .any(|key| self.data[*key] != next[*key])
         {
             self.revision = self.revision.wrapping_add(1);
+        }
+        for draft in self
+            .tabs
+            .iter_mut()
+            .chain(&mut self.preview)
+            .chain(self.parked.values_mut())
+        {
+            draft.observe_message(&next);
         }
         self.data = next;
         let tree = self.tree();
@@ -712,6 +724,8 @@ impl App {
         }
         let draft = self.draft_mut();
         draft.text = TextArea::default();
+        draft.expanded = None;
+        draft.reveal_details.set(false);
         draft.retry = None;
         draft.recipient = None;
         let cleanup = self.save();
@@ -726,6 +740,8 @@ impl App {
             _ => tr("Accepted"),
         }
         .into();
+        let pending = details::PendingMessage::new(&out, self.current(), &self.data);
+        self.draft_mut().pending_message = pending;
         self.draft_mut().reader = Default::default();
         self.revision = self.revision.wrapping_add(1);
         if created {
@@ -821,30 +837,14 @@ impl App {
             return Vec::new();
         }
         let mut targets = Vec::new();
-        let current = self.current().to_owned();
-        if self.draft().details && current != "main" {
-            use crate::transcript::Message;
-            let runs = items(&self.data["runs"]);
-            let selected = match self.draft().reader.borrow().message() {
-                Some(Message::Run(i)) => runs.get(i),
-                Some(Message::Entry(i)) => items(&self.data["entries"])
-                    .get(i)
-                    .and_then(|e| runs.iter().find(|r| r["id"] == e["run"])),
-                _ => None,
-            };
-            // Bound automatic requests even in a long conversation. Navigating
-            // to an earlier assignment or detail row loads that job as well.
-            let recent = runs.iter().rev().filter(|r| {
-                r["subject"] == current && (r["parent"].is_string() || r["activity"].is_object())
-            });
-            for r in recent.take(4).chain(selected.filter(|r| {
-                r["subject"] == current && (r["parent"].is_string() || r["activity"].is_object())
-            })) {
-                if let Some(id) = r["id"].as_str()
-                    && !targets.iter().any(|t| t == id)
-                {
-                    targets.push(id.to_owned());
-                }
+        if let Some(index) = self.draft().expanded_index(&self.data) {
+            let run = &self.data["runs"][index];
+            if (run["parent"].is_string()
+                || run["activity"].is_object()
+                || run["attempt"].is_string())
+                && let Some(id) = run["id"].as_str()
+            {
+                targets.push(id.to_owned());
             }
         }
         if self.feed {
@@ -1207,27 +1207,8 @@ impl App {
                 self.selected = self.selected.saturating_sub(1)
             }
             Enter if self.focus == Focus::Tree => self.tree_action(false),
-            Enter if self.current() == "main" => {
-                let card = match self.draft().reader.borrow().message() {
-                    Some(crate::transcript::Message::Card(i)) => items(&self.data["runs"])
-                        .get(i)
-                        .and_then(|job| job["subject"].as_str())
-                        .map(str::to_owned),
-                    _ => None,
-                };
-                if let Some(id) = card {
-                    self.open(id);
-                    return false;
-                }
-                if let Some(id) = items(&self.data["exchanges"])
-                    .iter()
-                    .rev()
-                    .find_map(|x| x["subject"].as_str())
-                {
-                    self.open(id.to_owned())
-                }
-            }
-            Enter => self.draft_mut().details = !self.draft().details,
+            Enter if self.current() == "main" => self.open_linked_message(),
+            Enter => self.toggle_details(),
             Char('X') if self.current() != "main" => self.stop_current(),
             Char('R') if self.current() != "main" => {
                 self.info = daemon::call(

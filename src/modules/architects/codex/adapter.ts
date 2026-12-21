@@ -2,6 +2,7 @@ import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
 import { codexLaunch, threadConfig } from "./profile.ts";
 import { codexQuota } from "./quota.ts";
+import { codexAgents } from "./subagents.ts";
 import { createHash } from "node:crypto";
 import type {
   ArchitectAdapter,
@@ -54,6 +55,7 @@ export const codex: ArchitectAdapter = {
       message = "";
     let usage: Outcome["usage"], context: number | undefined;
     const work = observations();
+    const subagents = codexAgents(work.agents);
     const totals = { ...spec.previousUsage };
     const consumed = new Set<string>(),
       awaiting = new Set<string>(),
@@ -382,11 +384,14 @@ export const codex: ArchitectAdapter = {
           return;
         }
         const p = e.params;
-        if (phase !== "active" || p?.threadId !== session) return;
+        if (phase !== "active") return;
+        subagents.read(e.method, p, session, turn);
+        if (p?.threadId !== session) return;
         if (e.method === "turn/completed" && p.turn?.id === turn) {
           if (control && p.turn.status === "interrupted") {
             if (control.stopped) return;
             control.stopped = true;
+            subagents.reset();
             work.abandon();
             for (const id of accepted.splice(0)) receipt(id, "interrupted");
             correct();
@@ -414,6 +419,7 @@ export const codex: ArchitectAdapter = {
         }
         if (p.turnId !== turn) return;
         const item = p.item;
+        if (item?.type === "subAgentActivity") return;
         if (e.method === "turn/plan/updated" && Array.isArray(p.plan))
           work.statement(
             "plan",
@@ -474,7 +480,9 @@ export const codex: ArchitectAdapter = {
                   ? "bash"
                   : item.type === "fileChange"
                     ? "edit"
-                    : "tool",
+                    : item.type === "collabAgentToolCall"
+                      ? "subagent"
+                      : "tool",
               command: item.command,
             },
           );

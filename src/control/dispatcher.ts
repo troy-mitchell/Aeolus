@@ -1331,6 +1331,7 @@ export class Dispatcher {
           now,
           !!out || lost,
           beforeCheck || deadline,
+          r.parent ? "executor" : "architect",
         );
         if (update) {
           a.activity = update.activity;
@@ -1742,7 +1743,9 @@ export class Dispatcher {
         r.questionId = id();
         const explanation = out.delegate
           ? "Delegation withheld during discussion."
-          : out.question || out.result;
+          : [out.questionContext, out.question || out.result]
+              .filter(Boolean)
+              .join("\n\n");
         return this.sessions.finish(
           this.db,
           r,
@@ -1821,6 +1824,14 @@ export class Dispatcher {
         return;
       }
       if (!r.parent && out.question) {
+        if (out.questionContext)
+          this.sessions.questionContext(
+            this.db,
+            r,
+            s,
+            out.questionContext,
+            out.commandIds,
+          );
         r.questionId = id();
         r.question = out.question;
         r.form = out.form;

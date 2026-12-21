@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { controls } from "./controls.ts";
+import { claudeAgents } from "./subagents.ts";
 import { projectSettings } from "./instructions.ts";
 import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
@@ -80,6 +81,7 @@ export const claude: ArchitectAdapter = {
     if (spec.model) args.push("--model", spec.model);
     if (spec.effort) args.push("--effort", spec.effort);
     const work = observations();
+    const subagents = claudeAgents(work.agents);
     const control = controls(spec.session, work.abandon);
     let active = false;
     let refusal: ReturnType<typeof claudeQuota> | undefined;
@@ -125,6 +127,10 @@ export const claude: ArchitectAdapter = {
           return;
         }
         if (!e || (e.session_id && e.session_id !== spec.session)) return;
+        subagents(e);
+        // Nested frames cannot acknowledge input, publish a parent result
+        // or change the architect's counters.
+        if (e.parent_tool_use_id) return;
         if (control.read(e)) return;
         if (e.type === "rate_limit_event") {
           const quota = claudeQuota(e.rate_limit_info, spec.model);
@@ -148,7 +154,6 @@ export const claude: ArchitectAdapter = {
         // Its synthetic API failure is not a finding or a successful reply.
         if (
           e.type === "assistant" &&
-          !e.parent_tool_use_id &&
           e.message?.model === "<synthetic>" &&
           e.error === "rate_limit"
         ) {
@@ -157,14 +162,11 @@ export const claude: ArchitectAdapter = {
           return;
         }
         // Never pair a stale refusal with an error after new model work.
-        if (
-          !e.parent_tool_use_id &&
-          (e.type === "assistant" || e.type === "user")
-        ) {
+        if (e.type === "assistant" || e.type === "user") {
           syntheticLimit = false;
           refusal = undefined;
         }
-        if (!e.parent_tool_use_id && Array.isArray(e.message?.content)) {
+        if (Array.isArray(e.message?.content)) {
           for (const part of e.message.content) {
             if (e.type === "assistant" && part?.type === "text")
               work.statement("finding", e.uuid ?? e.message.id, part.text);
@@ -184,7 +186,12 @@ export const claude: ArchitectAdapter = {
                   part.name,
                 ),
                 {
-                  tool: part.name === "Glob" ? "find" : part.name.toLowerCase(),
+                  tool:
+                    part.name === "Agent" || part.name === "Task"
+                      ? "subagent"
+                      : part.name === "Glob"
+                        ? "find"
+                        : part.name.toLowerCase(),
                   command: part.input?.command,
                 },
               );
@@ -196,7 +203,7 @@ export const claude: ArchitectAdapter = {
               );
           }
         }
-        if (e.type === "assistant" && !e.parent_tool_use_id) {
+        if (e.type === "assistant") {
           const u = e.message?.usage;
           if (Number.isFinite(u?.input_tokens))
             context =

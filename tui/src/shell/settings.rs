@@ -127,22 +127,7 @@ impl App {
             (true, _) if self.delegated_in_flight(id) => tr(
                 "Delegation is off. Running jobs finish first, then the architect takes over. Jobs not yet started are withdrawn.",
             ),
-            (true, _) => tr("The architect does all work itself from its next step."),
-        }
-    }
-
-    /// The Subjects panel tag for a subject with delegation turned off,
-    /// longest form first. Empty when delegation follows the policy.
-    pub(crate) fn delegation_tag(&self, id: &str) -> Vec<&'static str> {
-        if !self.delegation_off(id) {
-            vec![]
-        } else if self.delegated_in_flight(id) {
-            vec![
-                tr("Delegation off · jobs finishing"),
-                tr("Delegation off · finishing"),
-            ]
-        } else {
-            vec![tr("Delegation off")]
+            (true, _) => tr("Aeolus jobs are off. Native subagents may still run."),
         }
     }
 

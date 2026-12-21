@@ -617,13 +617,13 @@ def test_daemon_routes():
         overlay = screen("Delegation   Off", keys=["Space"])
         until(lambda s: s["subjects"][0].get("delegation") == "off", "delegation off")
         show("b: overlay off", overlay)
-        tree = screen("Delegation off", keys=["Escape"], absent=("Conversation settings",))
+        tree = screen("−  ", keys=["Escape"], absent=("Conversation settings", "Delegation off"))
         show("b: Subjects panel after Esc", tree)
         select("c", "Delegation   Off")
         overlay = screen("Delegation   On", keys=["Space"])
         until(lambda s: "delegation" not in s["subjects"][0], "delegation inherit")
         show("b: overlay back on", overlay)
-        screen("Subjects", keys=["Escape"], absent=("Conversation settings", "Delegation off"))
+        screen("Subjects", keys=["Escape"], absent=("Conversation settings", "−  "))
 
         # c. Stop from the Subjects panel, the Inbox and Ctrl+X on an empty draft.
         # The router fixture has named the conversation by now.
@@ -718,8 +718,8 @@ def test_daemon_routes():
         overlay = screen("Delegation   Off", "Running jobs finish first", keys=["Space"])
         until(lambda s: s["subjects"][0].get("delegation") == "off", "delegation off")
         show("e: overlay off with a running job", overlay)
-        # The 30-cell panel takes the short form of the tag.
-        tree = screen("Delegation off · finishing", keys=["Escape"], absent=("Conversation settings",))
+        # The marker shares a row with the running indicator.
+        tree = screen("◒● ", keys=["Escape"], absent=("Conversation settings","Delegation off"))
         show("e: Subjects panel while the job finishes", tree)
         transcript = screen("Delegation turned off. 1 running job(s) will finish", keys=["Enter"])
         show("e: conversation transcript", transcript)
@@ -734,7 +734,7 @@ def test_daemon_routes():
         assert done["subjects"][0]["delegation"] == "off"
         reviewed = screen("Running 0", "Delegation turned off.", absent=("Reviewing", "Delegating"))
         show("e: transcript after the review", reviewed)
-        tree = screen("Delegation off", keys=["Escape"], absent=("finishing", "Preview"))
+        tree = screen("−  ", keys=["Escape"], absent=("◒● ", "Preview", "Delegation off"))
         show("e: Subjects panel after the review", tree)
 
 def test_stop_hints():

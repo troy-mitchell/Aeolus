@@ -1,5 +1,8 @@
 mod parallel;
+mod subagents;
 pub(crate) use parallel::{claims, parallel_lines};
+use subagents::live_children;
+pub(crate) use subagents::subagent_lines;
 
 use crate::i18n::tr;
 use crate::{
@@ -263,7 +266,7 @@ fn entry(lines: &mut Lines, app: &App, e: &Value, width: usize) {
     );
     lines.push(Line::default());
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Message {
     Prompt(usize),
     Entry(usize),
@@ -302,11 +305,13 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
         .iter()
         .filter_map(|r| Some((r["id"].as_str()?, r["subject"].as_str()?)))
         .collect();
-    // Show a live wait or serial delegation once, at the last matching dispatch.
+    // Each live update belongs to the last matching dispatch only.
     let waits: HashMap<_, _> = items(&app.data["runs"])
         .iter()
         .filter_map(|r| {
-            if !(r["parallel"].is_object() && r["group"].is_null() && r["ended"].is_null()) {
+            if !live_children(r)
+                && !(r["parallel"].is_object() && r["group"].is_null() && r["ended"].is_null())
+            {
                 external_wait(r)?;
             }
             Some((r["id"].as_str()?, r))
@@ -315,7 +320,10 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
     let last_dispatch: HashMap<_, _> = xs
         .iter()
         .enumerate()
-        .filter_map(|(i, x)| Some((x["run"].as_str()?, i)))
+        .filter_map(|(i, x)| {
+            let id = x["run"].as_str()?;
+            (owners.get(id) == Some(&x["subject"].as_str()?)).then_some((id, i))
+        })
         .collect();
     let answers: HashMap<_, _> = entries
         .iter()
@@ -422,10 +430,24 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
             if r["group"].is_null() {
                 parallel_lines(&mut lines, r, false);
             }
+            if live_children(r) {
+                subagent_lines(&mut lines, r, width, true);
+            }
         }
         render_notices(&mut lines, &mut starts, i + 1);
     }
     let runs = items(&app.data["runs"]);
+    // A project started in its own tab has no console dispatch to attach to.
+    for (index, run) in runs.iter().enumerate() {
+        if live_children(run)
+            && let (Some(id), Some(subject)) = (run["id"].as_str(), run["subject"].as_str())
+            && !last_dispatch.contains_key(id)
+        {
+            starts.push((lines.len(), Message::Card(index)));
+            lines.push(Line::from(format!(" → {}", app.title(subject)).fg(MUTED)));
+            subagent_lines(&mut lines, run, width, true);
+        }
+    }
     for parent in runs
         .iter()
         .filter(|p| p["group"].is_object() && p["parent"].is_null())
@@ -784,7 +806,8 @@ pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
             term0 = tr("Waiting for model")
         ));
     }
-    let label = sanitize(current["label"].as_str()?);
+    current["label"].as_str()?;
+    let label = tool_label(current);
     let name = match current["tool"].as_str() {
         Some("bash") => "Bash",
         Some("read") => "Read",
@@ -793,6 +816,7 @@ pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
         Some("grep") => "Grep",
         Some("find") => "Find",
         Some("ls") => "Ls",
+        Some("subagent") => tr("Subagent"),
         _ => tr("Tool"),
     };
     let age = current["at"]
@@ -1213,6 +1237,13 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
     lines.push(Line::default());
 }
 
+fn tool_label(row: &Value) -> String {
+    if row["tool"] == "subagent" {
+        return tr("Subagent").to_owned();
+    }
+    sanitize(row["label"].as_str().unwrap_or(tr("Running tool")))
+}
+
 // Render inspection, interruption and bounded tool history lines for details / Space f.
 pub(crate) fn activity_detail_lines(
     lines: &mut Lines,
@@ -1470,12 +1501,20 @@ pub(crate) fn activity_detail_lines(
     }
     if let Some(view) = app.activity.get(run_id) {
         let tail = items(&view["tail"]);
+        let closed: HashSet<_> = tail
+            .iter()
+            .filter_map(|row| row["startedSeq"].as_u64())
+            .collect();
         let shown: Vec<_> = tail
             .iter()
             .filter(|row| {
+                if row["kind"] == "tool.started" {
+                    return r["status"] == "running"
+                        && !row["seq"].as_u64().is_some_and(|seq| closed.contains(&seq));
+                }
                 matches!(
                     row["kind"].as_str(),
-                    Some("tool.started" | "tool.ended" | "request.failed" | "gap" | "overflow")
+                    Some("tool.ended" | "request.failed" | "gap" | "overflow")
                 )
             })
             .collect();
@@ -1491,28 +1530,12 @@ pub(crate) fn activity_detail_lines(
         }
         for row in shown.iter().skip(omitted) {
             let (text, color) = match row["kind"].as_str() {
-                Some("tool.started") => (
-                    format!(
-                        "… {}",
-                        sanitize(row["label"].as_str().unwrap_or(tr("Running tool")))
-                    ),
-                    MUTED,
-                ),
+                Some("tool.started") => (format!("… {}", tool_label(row)), MUTED),
                 Some("tool.ended") if row["outcome"] == "failed" => (
-                    format!(
-                        "✗ {} ({term0})",
-                        sanitize(row["label"].as_str().unwrap_or(tr("Running tool"))),
-                        term0 = tr("failed")
-                    ),
+                    format!("✗ {} ({term0})", tool_label(row), term0 = tr("failed")),
                     DANGER,
                 ),
-                Some("tool.ended") => (
-                    format!(
-                        "✓ {}",
-                        sanitize(row["label"].as_str().unwrap_or(tr("Running tool")))
-                    ),
-                    OK,
-                ),
+                Some("tool.ended") => (format!("✓ {}", tool_label(row)), OK),
                 Some("request.failed") => (
                     format!(
                         "{term0} ({})",
@@ -1596,10 +1619,10 @@ pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
     ));
 }
 
-fn run_details(lines: &mut Lines, app: &App, r: &Value) {
+fn run_details(lines: &mut Lines, app: &App, r: &Value, width: usize) {
     parallel_lines(lines, r, true);
     job_lines(lines, r, true);
-    let role = if let Some(parent) = r["parent"].as_str() {
+    let (role, duration) = if let Some(parent) = r["parent"].as_str() {
         let owner = match (r["executor"].as_str(), &r["executorRoute"]) {
             (Some(alias), _) => format!("{loc0} {alias}", loc0 = tr("Executor")),
             (_, route) if route.is_object() => format!(
@@ -1610,14 +1633,17 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
             ),
             _ => tr("Executor ?").into(),
         };
-        format!(
-            "  ↳ {owner} · {} · {term0} {:.8}",
-            r["category"].as_str().unwrap_or("?"),
-            parent,
-            term0 = tr("parent")
+        (
+            format!(
+                "  ↳ {owner} · {} · {term0} {:.8}",
+                r["category"].as_str().unwrap_or("?"),
+                parent,
+                term0 = tr("parent")
+            ),
+            elapsed(r),
         )
     } else {
-        architect_label(app, r)
+        turn_identity(app, r)
     };
     let usage = if r["usage"].is_null() {
         tr("unknown").into()
@@ -1628,12 +1654,17 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
         format!(
             " {role} · {} · {term0} {} · {term1} {usage}",
             state(r),
-            elapsed(r),
+            duration,
             term0 = tr("Time"),
             term1 = tr("Usage")
         )
         .fg(MUTED),
     ));
+    if r["parent"].is_null() && !segments(r).is_empty() {
+        lines.push(Line::from(
+            format!("   {} {}", tr("Total run time"), elapsed(r)).fg(MUTED),
+        ));
+    }
     history_label(lines, r, None);
     if let Some(platform) = r["executorTarget"]["platform"].as_str() {
         let target = &r["executorTarget"];
@@ -1693,6 +1724,7 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value) {
     if let Some(step) = current_step(r, now_ms()) {
         lines.push(Line::from(format!("   {step}").fg(FG)));
     }
+    subagent_lines(lines, r, width, true);
     activity_detail_lines(lines, app, r, 12, "   ");
     if r["reviewStartedAt"].is_number() {
         lines.push(Line::from(tr("   Architect review started").fg(MUTED)));
@@ -1776,15 +1808,9 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
     lines.push(Line::default());
 }
 
-fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
-    if r["ended"].is_null() {
-        parallel_lines(lines, r, false);
-    }
-    if let Some(jobs) = r["group"]["jobs"].as_array() {
-        lines.push(Line::from(
-            format!("  {} · {}", tr("Open jobs"), jobs.len()).fg(ACCENT),
-        ));
-    }
+// A confirmed interruption changes the visible command and its clock
+// even though the daemon keeps the architect run.
+fn turn_identity(app: &App, r: &Value) -> (String, String) {
     let correction = segments(r).last();
     let label = correction
         .and_then(|s| s["id"].as_str())
@@ -1806,6 +1832,19 @@ fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
             span_precise(end.saturating_sub(started))
         })
         .unwrap_or_else(|| elapsed(r));
+    (label, duration)
+}
+
+fn turn_summary(lines: &mut Lines, app: &App, r: &Value, width: usize, latest: bool) {
+    if r["ended"].is_null() {
+        parallel_lines(lines, r, false);
+    }
+    if let Some(jobs) = r["group"]["jobs"].as_array() {
+        lines.push(Line::from(
+            format!("  {} · {}", tr("Open jobs"), jobs.len()).fg(ACCENT),
+        ));
+    }
+    let (label, duration) = turn_identity(app, r);
     lines.push(Line::from(
         format!(
             " ▸ {} · {} · {} · {term0}",
@@ -1819,6 +1858,7 @@ fn turn_summary(lines: &mut Lines, app: &App, r: &Value) {
     history_label(lines, r, None);
     let now = now_ms();
     architect_progress(lines, r, now);
+    subagent_lines(lines, r, width, latest);
     if let Some(step) = current_step(r, now) {
         lines.push(Line::from(format!("   {step}").fg(FG)));
     }
@@ -1928,7 +1968,7 @@ fn turns(app: &App, id: &str, inputs: &[&Value]) -> Vec<Turn> {
     turns
 }
 
-pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, Starts) {
+pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) -> (Lines, Starts) {
     let mut starts = vec![];
     let mut lines = vec![];
     let inputs: Vec<_> = items(&app.data["inputs"])
@@ -1950,20 +1990,23 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
             let e = &entries[index];
             // Collapse only typed assignments and reports. Never infer a
             // child from the message's author or its contents.
-            if !details && matches!(e["kind"].as_str(), Some("assignment" | "job_result")) {
+            if matches!(e["kind"].as_str(), Some("assignment" | "job_result")) {
                 if let Some(&i) = e["run"].as_str().and_then(|key| children.get(key)) {
-                    if latest && rendered.insert(i) {
-                        starts.push((lines.len(), Message::Card(i)));
-                        card(&mut lines, app, &runs[i], width, false);
+                    if expanded != Some(i) {
+                        if latest && rendered.insert(i) {
+                            starts.push((lines.len(), Message::Card(i)));
+                            card(&mut lines, app, &runs[i], width, false);
+                        }
+                        continue;
                     }
+                } else {
+                    starts.push((lines.len(), Message::Entry(index)));
+                    lines.push(Line::from(
+                        tr("  Delegated job · Enter for details").fg(MUTED),
+                    ));
+                    lines.push(Line::default());
                     continue;
                 }
-                starts.push((lines.len(), Message::Entry(index)));
-                lines.push(Line::from(
-                    tr("  Delegated job · Enter for details").fg(MUTED),
-                ));
-                lines.push(Line::default());
-                continue;
             }
             if let (Some(parent), Some(i)) = (turn.parent, receipt) {
                 interrupted_card(&mut lines, app, &runs[parent], inputs[i]);
@@ -1994,30 +2037,32 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
             });
             entry(&mut lines, app, &temporary, width);
         }
-        if details {
-            for index in turn.parent.into_iter().chain(turn.children.iter().copied()) {
+        for &index in &turn.children {
+            if expanded == Some(index) {
                 starts.push((lines.len(), Message::Run(index)));
-                run_details(&mut lines, app, &runs[index]);
+                run_details(&mut lines, app, &runs[index], width);
+                continue;
             }
-        } else {
-            for &index in &turn.children {
-                // An older snapshot can omit typed delegation entries.
-                // Only the active child represents the current delegation.
-                let child = &runs[index];
-                if !rendered.contains(&index)
-                    && (!latest
-                        || child["earlierVersion"] == true
-                        || turn.parent.is_some_and(|p| {
-                            child["id"].is_string()
-                                && (runs[p]["child"] == child["id"]
-                                    || items(&runs[p]["group"]["jobs"]).contains(&child["id"]))
-                        }))
-                {
-                    starts.push((lines.len(), Message::Card(index)));
-                    card(&mut lines, app, &runs[index], width, !latest);
-                }
+            // An older snapshot can omit typed delegation entries.
+            let child = &runs[index];
+            if !rendered.contains(&index)
+                && (!latest
+                    || child["earlierVersion"] == true
+                    || turn.parent.is_none_or(|p| {
+                        child["id"].is_string()
+                            && (runs[p]["child"] == child["id"]
+                                || items(&runs[p]["group"]["jobs"]).contains(&child["id"]))
+                    }))
+            {
+                starts.push((lines.len(), Message::Card(index)));
+                card(&mut lines, app, &runs[index], width, !latest);
             }
-            if let Some(index) = turn.parent {
+        }
+        if let Some(index) = turn.parent {
+            if expanded == Some(index) {
+                starts.push((lines.len(), Message::Run(index)));
+                run_details(&mut lines, app, &runs[index], width);
+            } else {
                 starts.push((
                     lines.len(),
                     if latest {
@@ -2026,7 +2071,7 @@ pub fn transcript(app: &App, id: &str, details: bool, width: usize) -> (Lines, S
                         Message::Run(index)
                     },
                 ));
-                turn_summary(&mut lines, app, &runs[index]);
+                turn_summary(&mut lines, app, &runs[index], width, latest);
             }
         }
     }

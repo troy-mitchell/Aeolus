@@ -16,7 +16,8 @@ to a matching subject. If none fits and the directory is clear, it creates
 a subject and starts work with the configured architect. You can include
 a review link alongside the directory. The architect receives the link
 with the request.
-After dispatch, press Ctrl+K and Enter to open the latest linked subject.
+After dispatch, press Ctrl+K and Enter to open the selected message's
+project. Select an earlier dispatch or mirrored reply to revisit that turn.
 
 ```text
 Review "~/projects/example app" and explain how it loads settings.
@@ -270,6 +271,14 @@ Activity and delivery receipts stay out of the inbox.
 
 ## Answer a question
 
+When an architect ends a review with a question, the review appears
+first. Open the question below it with Enter or find it in `Space n`.
+Both views address the same decision, even after a restart.
+
+An older **Completed** reply can also show a question and numbered
+choices. Those choices are part of the transcript. To continue, send
+your decision in words in the original project.
+
 You can ask for an explanation or add a reference in the console. If a
 project question accepts text, review the suggested reply in `Space n`.
 Check the project, question and original wording. Choosing a directory
@@ -329,8 +338,8 @@ see **Verify answer delivery**, check the original session before you retry.
 
 From the regular draft, press Ctrl+K to focus the transcript. Move with
 `h j k l` or the arrow keys.
-A blue bar follows the current message, even when its heading scrolls
-out of view. Its heading is bold. The cursor marks one character and
+A green bar follows the current message even when its heading scrolls
+out of view. You can [change its color](configuration.md#message-marker). Its heading is bold. The cursor marks one character and
 visual selection highlights the text you choose.
 Use uppercase `J` and `K` in NORMAL mode to jump to the next or previous
 visible message or card in the console, a preview or a pinned tab. The
@@ -488,13 +497,12 @@ again. If the daemon refuses, its message appears and the value stays.
 After a connection failure, press Space to retry only while the retry
 prompt is visible. It clears when the requested value arrives.
 
-With delegation on, the architect may delegate according to
-`delegation.yaml`. With delegation off, the architect does all work
-itself from its next step. If jobs are already delegated when you turn it
-off, running jobs finish, jobs that have not started are withdrawn, and
-the architect takes over afterwards. The Subjects panel marks the
-conversation **Delegation off**, followed by **jobs finishing** while that
-work is still in flight. Without assignments in `delegation.yaml` the
+Delegation controls Aeolus executor jobs. Turning it off leaves the
+architect in charge and lets it use [native subagents](delegation.md#turn-delegation-off-for-one-conversation).
+The Subjects panel uses the first cell of the title row. An amber **−**
+means executor jobs are off. **◒** means earlier jobs are finishing.
+Unstarted jobs are withdrawn. Open conversation settings with `c` to see
+the full state. Without assignments in `delegation.yaml` the
 switch reads **Not configured** and cannot be turned on. The key and its
 hint appear only when the daemon supports conversation settings.
 
@@ -549,9 +557,11 @@ A rewrite can be intentional. Neither signal stops or replays work.
 
 A turn includes your request, follow-ups, replies and any delegated
 jobs. Finished turns start collapsed. Focus the subject reader with
-Ctrl+K and press Enter to see each run and its jobs under that turn's
-messages. An earlier failure stays above the next request. The bottom
-card belongs to the newest turn. Press Enter again to collapse details.
+Ctrl+K. Move to your message, the reply or a job card with `J` or `K`.
+Enter expands just the associated run. Select a different message and
+press Enter to switch, or press Enter on the same run to collapse.
+The bottom card belongs to the newest turn. While a message is queued,
+its execution details become available once it has a run of its own.
 
 **Recorded by an earlier version** marks older runs without structured
 activity or supervision. A historical timeout with no recorded limit
@@ -564,6 +574,18 @@ can update **Last activity** without advancing this clock. **Unknown**
 means the current turn has no recorded progress. Background work may
 continue without sending events. A quiet architect warning does not
 cancel the run.
+
+**Subagents** lists the architect's native helpers. The console shows the
+live list once per run. Open the conversation or `Space f` to follow each
+numbered child. The latest turn shows one line per child. On an older
+turn, press Enter to see the individual lines. A narrow pane preserves
+the state symbol and token count before the optional role and tool count.
+
+`●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.
+`—` means the client supplied no token count. Zero is a reported value.
+Some clients only report usage when a child finishes. These numbers are
+observations and may already be part of the parent's usage. A `+` after
+the count indicates that the list reached its display limit.
 
 **Finishing** means the native input channel has closed while the client
 is still running. Enter and Ctrl+X keep your draft. Ctrl+E queues it for
@@ -593,8 +615,8 @@ request. A timeout appears separately. **Retrying** requires a new request
 and **Recovered** requires a completed tool or reply. These indicators do
 not change supervision deadlines or trigger a resend.
 
-Focus the subject reader with Ctrl+K and press Enter to expand the
-recorded assignment, original report, diagnostic decisions and UTC check
+Focus the subject reader with Ctrl+K, select the job card and press
+Enter to expand the recorded assignment, original report, diagnostic decisions and UTC check
 times. Move to an older job's details to load its available tool history.
 Use the reader to select and copy report text even when the activity
 panel is too narrow. Press Enter again to return to the compact view.

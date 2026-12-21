@@ -60,10 +60,14 @@ demand from the selected activity row or an expanded turn.
 
 ## Project history
 
-Group each subject's entries by run and link children by parent ID. In
-the expanded reader, show the parent and its children directly below
-that turn's entries, including late reports and input receipts. Keep
-finished turns compact by default. Only the newest turn has a summary at
+Group each subject's entries by run and link children by parent ID.
+Enter expands one run per reader. Resolve an entry, input receipt or
+job card within its subject. Keep every other run compact. Fetch only
+the selected run's activity and any separately visible Activity row.
+Hold the selected run ID across snapshots, and reject responses from
+an older attempt. A send clears the expansion. Enter at the tail before
+the receipt appears follows the acknowledged message. A held or rejected
+input has no execution to expand. Only the newest turn has a summary at
 the bottom. A child waiting for quota keeps its own executor label.
 Preserve snapshot indices as reader addresses across regrouping.
 
@@ -72,6 +76,14 @@ once per live turn and in expanded details. Label serial constraints,
 verification-only work and active resource holders. Omit unavailable
 peaks and keep a queued or uncertain worker distinct from a running one.
 A summary must not change the selected job's address.
+
+Keep native `Subagents` separate from workers and delegated job cards.
+Render the attempt's child count and one row per reported child with its
+ordinal, state or current step, and observed token count. Use known roles
+and tool counts when space permits. Never display native task names or
+infer counts from the architect's usage. Mirror live rows once at the
+last matching console dispatch, or as a project link for a direct start.
+Keep older turns compact until expanded. Use the same labels in Activity.
 
 Show `Recorded by an earlier version` when the snapshot marks a run
 with `earlierVersion`. Apply the [historical timeout rule](16-architect-turns.md#questions-and-history)
@@ -177,7 +189,7 @@ the reader locates it. A mirrored result retains its original address.
 ## Reading and copying
 
 Ctrl+K from the draft returns to the transcript unless the user came
-from a sidebar. Mark the current message with a blue bar
+from a sidebar. Mark the current message with a configurable green bar
 in its existing margin and emphasize its heading. Preserve status colors,
 body styles and empty space. Only the cursor and an explicit selection
 add backgrounds to the text. Moving down at the last line keeps focus
@@ -281,9 +293,10 @@ retry. Clear the retry prompt as soon as the snapshot shows the requested
 value. The next press then starts a new change. The overlay
 closes without a request when the subject leaves the snapshot. Closing
 after turning delegation off with work in flight repeats the effect line
-in the status row. The Subjects panel tags a subject that has delegation
-off on its state row, with a shorter form at narrow widths. The run state
-on that row is shortened before the tag.
+in the status row. Replace the first padding cell of a subject title
+with an amber − while Aeolus executor jobs are off, or ◒ while previously
+delegated work is finishing. Keep the same panel width, title space,
+run state and counts. Native subagents do not alter this indicator.
 
 ### New conversation in the same directory
 
@@ -355,8 +368,9 @@ for live and held input. Show pending answers by run state. Project answers foll
 Keep the text on rejection or uncertain delivery.
 
 Send a request with a project path from the console to start work. After
-dispatch, press Enter in the console reader to open the latest linked
-subject. Use `R` to request session rotation and `X` to request cancellation
+dispatch, press Enter in the console reader to open the selected linked
+subject. Follow the exchange or mirrored entry ID, including older
+messages. An unlinked reply cannot select a different topic. Use `R` to request session rotation and `X` to request cancellation
 for the selected task.
 Esc dismisses a preview. Use Ctrl+C to quit the client. See
 [recovery](01-runtime-and-control.md#recovery) if the daemon disconnects

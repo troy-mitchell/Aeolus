@@ -1,4 +1,9 @@
 import { commandSummary } from "./command-summary.ts";
+import {
+  validSubagent,
+  type SubagentUpdate,
+  type Subagents,
+} from "./subagents.ts";
 
 // Tool activity crosses a private, attempt-local file. Every record is
 // untrusted input even when a local extension produced it.
@@ -43,11 +48,13 @@ export function reviewContext(requests: number, peak = 0) {
 }
 
 export type ActivityRecord = {
+  subagent?: SubagentUpdate;
   tokens?: TokenSample;
   v: 1;
   seq: number;
   at: number;
   kind:
+    | "subagent.update"
     | "session.started"
     | "request.started"
     | "request.usage"
@@ -73,6 +80,8 @@ export type ActivityRecord = {
 // A display row retained for the activity view. It never contains
 // arguments, output, prompts or paths.
 export type ActivityTail = {
+  // Pair the end with a start inside this attempt without exposing a tool ID.
+  startedSeq?: number;
   seq: number;
   at: number;
   kind: ActivityRecord["kind"] | "gap";
@@ -94,6 +103,7 @@ type Timing = {
 
 // Owned by the dispatcher on the attempt record.
 export type AttemptActivity = {
+  subagents?: Subagents;
   v: 1;
   offset: number;
   fileId?: string;
@@ -137,6 +147,7 @@ export type AttemptActivity = {
 
 // Safe projection on the run record for snapshots.
 export type RunActivity = {
+  subagents?: Subagents;
   current?: { tool: string; label: string; at: number };
   operations: number;
   repeatedFailures?: number;
@@ -153,6 +164,7 @@ export type RunActivity = {
 };
 
 const kinds = new Set<string>([
+  "subagent.update",
   "request.usage",
   "session.started",
   "request.started",
@@ -166,6 +178,7 @@ const kinds = new Set<string>([
   "overflow",
 ]);
 const fields = new Set([
+  "subagent",
   "commandClass",
   "tokens",
   "v",
@@ -205,6 +218,7 @@ const labels: Record<string, string> = {
   grep: "Searching files",
   find: "Searching files",
   ls: "Listing files",
+  subagent: "Subagent",
 };
 // An unknown extension name is arbitrary user data, even if it looks like
 // an identifier. Only these built-in names may appear in a display.
@@ -242,6 +256,12 @@ export function parseActivity(line: string): ActivityRecord | undefined {
     !Number.isSafeInteger(data.at) ||
     data.at < 1 ||
     !kinds.has(data.kind)
+  )
+    return;
+  if (
+    data.kind === "subagent.update"
+      ? !validSubagent(data.subagent)
+      : data.subagent !== undefined
   )
     return;
   if (
@@ -326,6 +346,7 @@ export function emptyActivity(): AttemptActivity {
 export function summary(a: AttemptActivity): RunActivity {
   const current = a.open.at(-1);
   return {
+    ...(a.subagents && { subagents: structuredClone(a.subagents) }),
     current: current && {
       tool: displayTool(current.tool),
       label: activityLabel(current.tool, current.label),

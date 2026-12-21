@@ -17,7 +17,7 @@ const switches = ["quota", "mainstage", "delegation"] as const;
 export type Priority = "high" | "medium" | "low";
 export type Config = {
   web?: { enabled: boolean; listen: string };
-  ui?: { language: "en" | "zh-CN" };
+  ui?: { language?: "en" | "zh-CN"; messageMarkerColor?: string };
   modules?: Partial<Record<(typeof switches)[number], { enabled: boolean }>>;
   architect: {
     adapter: string;
@@ -94,10 +94,22 @@ export function config(file = configFile()): Config {
   if (
     raw.ui !== undefined &&
     (!raw.ui ||
-      !["en", "zh-CN"].includes(raw.ui.language) ||
-      Object.keys(raw.ui).length !== 1)
+      typeof raw.ui !== "object" ||
+      Array.isArray(raw.ui) ||
+      !Object.keys(raw.ui).length ||
+      Object.keys(raw.ui).some(
+        (key) => !["language", "messageMarkerColor"].includes(key),
+      ) ||
+      (raw.ui.language !== undefined &&
+        !["en", "zh-CN"].includes(raw.ui.language)))
   )
-    throw Error("Invalid UI language");
+    throw Error("Invalid UI language or setting");
+  const marker = raw.ui?.messageMarkerColor;
+  if (
+    marker !== undefined &&
+    (typeof marker !== "string" || !/^#[0-9a-fA-F]{6}$/.test(marker))
+  )
+    throw Error("Invalid ui.messageMarkerColor. Expected #RRGGBB");
   const web = raw.web;
   if (web !== undefined) {
     const address =

@@ -8,16 +8,22 @@ import type { Run, Store, Subject } from "../../core/db.ts";
 // The switch never changes a run's captured policy or the native binding key.
 // It is applied at each architect attempt as replacement guidance and tools.
 
+// Ordinary work keeps the native client's capabilities. Decision-only
+// batch reviews and user restrictions still take precedence.
+const nativeWork =
+  "You remain the architect. Own the design, interfaces, task split, integration, review and final verification. Actively use available native subagents for focused, independent work. Give each a clear scope and acceptance check. Parallelize disjoint work, avoid competing writes and verify the results yourself. Use the client's default reasoning effort for each subagent. Omit model and effort overrides. Respect user and project restrictions. If native subagents are unavailable or the task is trivial, proceed directly.";
+
 // Neither notice may start with the generated "# Delegation rules" heading.
 export const offNotice =
-  "Delegation is off for this conversation by the user's setting. This replaces any earlier delegation rules in this conversation, including required delegation. Do all work yourself: investigation, implementation and the relevant checks. No assignment tool is available. If the user asks you to delegate, say that delegation is off in this conversation's settings.";
+  "Only Aeolus executor delegation is off for this conversation. This replaces earlier Aeolus delegation instructions, including mandatory assignments and previous Aeolus guidance to work alone. Do not request Aeolus assignments. " +
+  nativeWork;
 export const offReviewNotice =
-  "Delegation is off for this conversation by the user's setting. Review only the returned job. No new assignment or revision is available. Leave other jobs to their own reviews.";
+  "Aeolus executor delegation is off. Review only the returned job. No new assignment or revision is available. Leave other jobs to their own reviews.";
 export const offReviewDirection =
-  "The user turned delegation off for this conversation. Review this result yourself. No new assignment or revision is available. Check only this job while a batch remains open.\n";
+  "The user turned off Aeolus executor assignments. Own this review. Do not propose a new assignment or revision. Check only this job while a batch remains open.\n";
 // Replies of the assignment tool after the switch turned off mid-turn.
 export const offDeclined =
-  "Delegation was turned off for this conversation by the user. Do this work yourself now, including the relevant checks. Do not ask the user to turn delegation on.";
+  offNotice + " Continue the work now. Do not ask to re-enable assignments.";
 export const offReviewDeclined =
   "Delegation was turned off for this conversation by the user. Record only the decision for this job with jobs: []. Leave other jobs to their own reviews.";
 // The correction for a batch review proposal that still carries jobs.
@@ -25,7 +31,7 @@ export const offReviewCorrection =
   "Delegation is off for this conversation. Record only the decision for this job with jobs: [].";
 // The next attempt's direction after a withheld proposal.
 export const withheldOff =
-  "Delegation is off for this conversation. Your proposed assignment was not started. Do that work yourself now, including the relevant checks.";
+  "Your proposed assignment was not started. Continue its work now, using available native subagents at default effort for independent parts.";
 export const withheldOn =
   "Delegation is available again. Your earlier proposed assignment was not started. Propose it again if it is still appropriate.";
 // The result of a delegated job withdrawn before its first launch.
@@ -34,7 +40,7 @@ export const withdrawnResult =
 export const withdrawnReview =
   "The delegated job was withdrawn before it started because the user turned delegation off for this conversation. Nothing ran, so it has no effects to inspect.\n";
 export const withdrawnDirection =
-  "Do this job's task yourself now, including the relevant checks.\n";
+  "Take over this task now. Use available native subagents at default effort for independent parts and verify the outcome.\n";
 export const withdrawnBatchDirection =
   "This job was withdrawn before it started. Inspect prior evidence to avoid repeating work. Complete only this task yourself and run the relevant checks. Reject the empty worker result with jobs: [] and evidence. Set review.completedByArchitect to true only if you completed and verified the task. Otherwise omit it and report the blocker. Dependent tasks will be skipped.\n";
 

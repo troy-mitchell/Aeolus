@@ -116,7 +116,7 @@ fn main() -> std::io::Result<()> {
             if clock.elapsed() >= Duration::from_secs(1)
                 && (matches!(app.overlay.as_str(), "Architect quota" | "Inbox")
                     || app.feed
-                    || app.draft().details
+                    || app.draft().details_open()
                     || app.active(app.current()).is_some())
             {
                 redraw = true;
@@ -173,7 +173,7 @@ fn main() -> std::io::Result<()> {
             }
             while let Ok((run_id, seq, result)) = activity_rx.try_recv() {
                 app.receive_activity(run_id, seq, result);
-                redraw |= app.feed || app.draft().details;
+                redraw |= app.feed || app.draft().details_open();
             }
             if let Some(direction) = app.pane_move.take()
                 && let Err(e) = select_pane(direction)

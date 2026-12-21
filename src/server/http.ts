@@ -143,6 +143,7 @@ export function snapshot(d: Dispatcher) {
     ),
     architects: d.architects,
     language: d.cfg.ui?.language ?? "en",
+    messageMarkerColor: d.cfg.ui?.messageMarkerColor,
     profiles: d.profiles(),
     quotaEnabled:
       !!d.quotas || !!d.routing?.accounts?.enabled || !!d.routing?.hasPlatforms,

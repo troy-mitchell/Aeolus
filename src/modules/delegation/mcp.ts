@@ -179,7 +179,7 @@ export function delegationServer(tool: DelegationTool) {
   // A rejected proposal must not reserve the outbox. Record only the fact
   // of rejection so an uncorrected acknowledgement cannot claim a launch.
   // A decline by the conversation switch is not recorded: it directs the
-  // architect to do the work itself, so its final reply is a report.
+  // architect to continue without an Aeolus job. Its reply is a report.
   function decline(reason: string, unavailable = false, record = true) {
     if (record)
       writeFileSync(

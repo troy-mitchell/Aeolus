@@ -1,4 +1,5 @@
 import { summaryLimit } from "./architect.ts";
+import { trailingQuestion } from "./question.ts";
 
 export function report(value: unknown) {
   if (
@@ -40,4 +41,19 @@ export function recoverReport(text: string) {
   } catch {
     return;
   }
+}
+
+// The snapshot may improve the presentation of a completed reply. Return
+// text only, never a form or an answer address for the old decision.
+export function historicalReport(text: string) {
+  const report = recoverReport(text);
+  if (report) return report.result;
+  const prompt = trailingQuestion(text);
+  if (!prompt) return;
+  const labels = prompt.form?.choices.map(
+    (label, i) => `${i + 1}. ${label.replace(/[\\`*_\[\]<>|~]/gu, "\\$&")}`,
+  );
+  return [prompt.questionContext, prompt.question, labels?.join("\n")]
+    .filter(Boolean)
+    .join("\n\n");
 }

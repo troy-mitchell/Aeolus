@@ -4,7 +4,7 @@ Apply these rules to ../view.rs and its child renderers. Derive visible
 state from the selected conversation, current layout and daemon snapshot.
 
 - Keep shortcut hints in the lower-right area. Reserve space for hints and status before wrapping content.
-- Draw conversation settings and the Subjects delegation tag from the
+- Draw conversation settings and the one-cell Subjects delegation mark from the
   snapshot in settings.rs. Never show an unconfirmed value. Show a
   directory in the editor title only for the explicit new-conversation
   recipient.
@@ -23,6 +23,7 @@ state from the selected conversation, current layout and daemon snapshot.
   explicitly. Never turn missing data into a zero balance.
 - Preserve cached values during refresh. Hide disabled actions and handle missing or stale data.
 - Keep the producing architect visible in both transcripts. Derive running tool time from its start and refresh locally. Reject an activity response for a replaced attempt.
+- Show native subagents from the parent snapshot separately from executor jobs. Fit one child per line and preserve unknown usage.
 - Show one compact card per delegated child. Keep the full assignment,
   report and bounded tool history in details loaded on demand. Mark cached
   details stale while offline and drop activity from an earlier attempt.

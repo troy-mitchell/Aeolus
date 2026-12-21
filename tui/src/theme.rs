@@ -8,6 +8,18 @@ pub const OK: Color = Color::Rgb(0x9e, 0xce, 0x6a);
 pub const WARN: Color = Color::Rgb(0xe0, 0xaf, 0x68);
 pub const DANGER: Color = Color::Rgb(0xf7, 0x76, 0x8e);
 
+/// A missing or malformed preference from another daemon keeps the default.
+pub(crate) fn message_marker(value: Option<&str>) -> Color {
+    let Some(hex) = value
+        .and_then(|s| s.strip_prefix('#'))
+        .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    else {
+        return OK;
+    };
+    let rgb = u32::from_str_radix(hex, 16).unwrap();
+    Color::Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
 pub struct Theme {
     pub fg: Color,
     pub muted: Color,

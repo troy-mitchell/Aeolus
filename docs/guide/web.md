@@ -114,6 +114,12 @@ back by short job ID. Tap the header to compare observed output and
 reasoning counts for the attempt and its last response. Counts can
 overlap. A gap hides the latest response counters.
 
+**Subagents** shows native helpers under the architect on the conversation
+card and in Activity. Each row gives the child's number, current operation
+or state and its latest reported token count. `—` means no count was
+reported. On small screens the interface hides the role and tool count
+first. Native helpers have no separate Aeolus job controls.
+
 **Workers** shows the running count against the lower global or project
 ceiling. **Peak** shows the highest observed worker count for that turn.
 Tap the architect header to check the global, project and account limits.

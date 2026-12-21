@@ -26,7 +26,9 @@ when Git metadata is unavailable.
 
 A snapshot includes `throughSeq`, the pending `inbox`, exchanges, subjects,
 inputs, runs, transcript entries, the latest 30 events, and the `mainstage`
-availability flag. `delegationAvailable` is true when the delegation module
+availability flag. The optional `messageMarkerColor` is a six-digit
+`#RRGGBB` value for the terminal reader margin. Missing or invalid values
+use the default green. `delegationAvailable` is true when the delegation module
 is enabled and the current `delegation.yaml` loads with at least one
 assignment. It is false when the module is disabled, the file has no
 assignment or fails to load. A metadata error or a non-regular file leaves
@@ -269,6 +271,15 @@ label and start, the number of open operations, `lastActivityAt`,
 or `recovered` and `gap` when evidence is incomplete. Times are Unix
 milliseconds. Activity updates emit `run.activity` at most once per second.
 The final update of an attempt includes every remaining record.
+
+An architect can report `activity.subagents.items` with a stable `slot`,
+`status` (running, completed, stopped, failed or unknown), `at` in Unix
+milliseconds and optional `role`, `step`, `tools` and `tokens`. Each total
+is the last cumulative observation for that child. Missing values are
+unknown. Never add these to parent usage. The optional `truncated` flag
+indicates that the adapter observed more than 64 children during the attempt.
+An agent tool operation on the parent uses the safe label `Subagent`.
+Child updates leave any concurrent parent request and usage sample open.
 
 The optional `architect` field identifies the adapter for the latest
 attempt on a parent run and the producing adapter on a reply or console

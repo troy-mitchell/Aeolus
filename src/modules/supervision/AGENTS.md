@@ -10,6 +10,7 @@ records, clocks and limits.
   Only a distinct completed operation or message advances progress.
 - Mark a gap for a malformed line, skipped sequence, shrunk file or
   overflow. A gap never means completion or permission to retry.
+- Accept native subagent rows only on architect attempts. Keep them out of executor scheduling, progress decisions and continuity records.
 - Keep reads bounded per tick. Persist only the summary and a short tail.
   Keep raw activity out of transcripts, work records and model input.
   Only the bounded inspection packet can include safe activity summaries.
@@ -35,7 +36,7 @@ records, clocks and limits.
 
 ## Verification
 
-Run `node --test tests/activity.test.ts tests/architect-activity.test.ts tests/architect-stall.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts tests/inspection.test.ts`
+Run `node --test tests/subagents.test.ts tests/activity.test.ts tests/architect-activity.test.ts tests/architect-stall.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts tests/inspection.test.ts`
 and the dispatcher cases in `tests/execution-reliability.test.ts`. Run
 `node probes/long-execution.ts` to confirm a healthy job outlives the
 former 15-minute limit in real time. For the native extension run

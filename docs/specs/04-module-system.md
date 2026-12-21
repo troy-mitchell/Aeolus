@@ -300,6 +300,19 @@ and resumes the waiting run with the selected labels or custom text.
 {"question":"What should I check?","choices":["Library","Terminal"],"multiple":true,"custom":true}
 ```
 
+If a review precedes the question, Aeolus accepts one complete question
+object on a new line at the end of the reply. It validates the entire
+object with the same limits and rejects duplicate fields in this form.
+The review appears before the question in the project transcript and
+any console mirror. Only the question owns a reminder and answer ID.
+Keep JSON examples in fenced code blocks. Quoted or indented examples,
+competing objects and broken trailing JSON remain ordinary text.
+
+For older completed replies with the same trailing object, snapshots
+show the review, question and numbered choices as text. The original
+records and routing history stay intact. Reading history never creates
+an answer address, reopens work or schedules a retry.
+
 ## Delegation tool
 
 Each project architect receives an attempt-local Aeolus stdio MCP server.

@@ -10,6 +10,7 @@ This adapter runs project work with bypassPermissions.
 - Correlate follow-up receipts with the submitted command. A final reply alone cannot acknowledge an input.
 - Match interrupt acknowledgements by request ID. Retire only the command UUIDs named by a matching cancellation or terminal abort. Preserve usage from a matched abort and keep unrelated errors visible.
 - Pair synthetic limit errors with structured denials in either order. Keep receipt and process settlement in the worker.
+- Match task notifications to a local Agent or Task call. Nested messages cannot acknowledge parent input or supply a parent answer.
 - Deduplicate usage and preserve the meaning of partial rate-limit events.
 - Check both directory and session IDs in local history. Treat project slugs as non-unique. List open clients and refuse a selected session while another client holds it. Terminal hints never authorize a resume.
 - Restrict confirmed deletion to the verified transcript. Never use project purge or worktree removal.
@@ -17,7 +18,7 @@ This adapter runs project work with bypassPermissions.
 
 ## Verification
 
-Run `node --test tests/native.test.ts tests/quota.test.ts tests/daemon.test.ts`.
+Run `node --test tests/subagents.test.ts tests/native.test.ts tests/quota.test.ts tests/daemon.test.ts`.
 Check malformed controls, foreign session events, repeated usage and
 rejected input while the original turn continues.
 

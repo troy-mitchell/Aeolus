@@ -158,8 +158,9 @@ requires tmux. Rebuild the debug binary before running them.
   It drives Enter and Ctrl+E on a blocked Codex fixture, closes the
   terminal, then uses Ctrl+X in a second client. Check the exact three
   input frames recorded by the fixture and two completed project turns.
-  In a separate history fixture, expand details and move to the top. Check
-  that the old executor and timeout notice precede the next request.
+  In a separate history fixture, select and expand one job, then switch
+  to an older job. Check that its executor and timeout notice precede
+  the next request and that other reports stay folded.
   The console smoke test starts with a quoted directory and a review
   link. Check that one subject receives the complete request.
   A loopback New API site and a local command populate Usage. Check
@@ -261,7 +262,8 @@ probe leaves native hook approval to the user. Both remove the shared
 MCP file and verify the next attempt leaves the old server stopped.
 
 Append `--nested` to each command to start in a subdirectory of a Git
-checkout. Verify the root and subdirectory instructions on the same
+checkout. Register through `projects/create` and check the working
+directory and repository key. Verify the root and subdirectory instructions on the same
 request. The Claude probe attempts a write in a sibling subtree. A
 regular file read there must leave the write blocked until the actual
 instruction files have been read.

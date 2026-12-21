@@ -28,6 +28,33 @@ Identify architect cards, roles and console mirrors by the subject's
 adapter, for example `Architect-Claude` or `Architect-Codex`. Include the
 short run ID on cards. Keep executor alias, platform and model separate.
 
+### Native subagent evidence
+
+Child activity belongs to [one architect attempt](07-event-delivery.md#run-diagnostics).
+It never changes a parent answer, acknowledgement, context size or usage.
+An adapter can report native children regardless of whether Aeolus
+executor jobs are enabled.
+
+Claude Code starts a row for an `Agent` or `Task` call. Match task events
+using the tool call and task IDs. Accept task progress, updates and final
+notifications, and the associated tool result. An asynchronous launch
+receipt leaves the child running. Nested tools can change its displayed
+step. A shell task, a foreign session and unrelated messages cannot.
+
+Codex identifies children with `subAgentActivity`, receivers of a
+`spawnAgent` collaboration call, or a spawned thread with an explicit
+parent. Associate steps and cumulative token usage only with that child
+thread and turn. Reuse the row on a follow-up. A completed spawn or wait
+does not establish that every receiver finished.
+
+Antigravity CLI can offer `invoke_subagent` through ACP. Each entry in
+the call's `Subagents` array starts one row. A rejected initial tool call
+starts none. A successful launch alone leaves the result unconfirmed.
+Use structured child IDs to match later `manage_subagents` receipts, even
+if their order changes. A client that supplies only text or context
+occupancy provides no child token count. Never parse text or inspect a
+child trajectory to fill in missing fields.
+
 ## A quiet step
 
 `architect.idleTimeout` in `config.json` sets the quiet interval for an
@@ -129,8 +156,9 @@ Preserve any ignored reminder. Reconcile a completed worker before this
 check. A routing proposal cannot answer on behalf of the user.
 
 Group each run with the entries of its turn and the children linked by
-parent ID. Collapse finished turns by default. In expanded history only
-the newest turn belongs at the bottom. Preserve navigation and full text.
+parent ID. Collapse finished turns by default. Only the run selected
+with Enter expands. A job has its own card and report. Keep older details
+with the original turn, and preserve navigation and full text.
 
 On the first successful start with turn history, record the time in the
 [ownership transaction](01-runtime-and-control.md). Label a run

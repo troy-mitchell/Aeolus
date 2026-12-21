@@ -3,6 +3,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { calls, setup } from "./fixture.ts";
 
+test("the optional message marker survives restart independently of language", async (t) => {
+  const { api, close, dir, restart } = await setup({
+    ui: { messageMarkerColor: "#09ffE3" },
+  });
+  t.after(close);
+  const view = await api();
+  assert.equal(view.messageMarkerColor, "#09ffE3");
+  assert.equal(view.language, "en");
+  writeFileSync(dir + "/config/config.json", '{"ui":{"language":"zh-CN"}}');
+  await restart();
+  const restored = await api();
+  assert.equal(restored.language, "zh-CN");
+  assert(!("messageMarkerColor" in restored));
+});
+
 test("native input keeps one run across restart and defers rotation until idle", async (t) => {
   const { follow, api, until, restart, close, cwd } = await setup();
   t.after(close);

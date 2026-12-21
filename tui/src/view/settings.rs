@@ -8,7 +8,6 @@ use ratatui::{
     prelude::*,
     widgets::{Paragraph, Wrap},
 };
-use unicode_width::UnicodeWidthStr;
 
 pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
     let Some(s) = &app.settings else {
@@ -43,6 +42,8 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
         Line::from(vec![
             format!("{}   ", tr("Delegation")).fg(FG),
             value.fg(color).bold(),
+            Span::raw(" "),
+            delegation_mark(app, &s.subject),
         ]),
         Line::from(app.delegation_effect(&s.subject, off).fg(MUTED)),
     ];
@@ -56,66 +57,14 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
     );
 }
 
-/// The row under a subject: its run state, then the delegation tag in the
-/// longest form that fits. At narrow widths the state is shortened or
-/// dropped before the tag.
-pub(super) fn tree_state(
-    state: Option<(String, Color)>,
-    tags: &[&str],
-    width: usize,
-) -> Option<Line<'static>> {
-    const INDENT: &str = "   ";
-    const GAP: &str = " · ";
-    // The state keeps a few cells or makes room for the tag.
-    const STATE: usize = 6;
-    let room = width.saturating_sub(INDENT.width());
-    let mut spans = vec![Span::raw(INDENT)];
-    let Some(last) = tags.last() else {
-        let (state, color) = state?;
-        spans.push(state.fg(color));
-        return Some(Line::from(spans));
-    };
-    let tag = tags
-        .iter()
-        .find(|t| t.width() <= room)
-        .map_or_else(|| head_cells(last, room), |t| (*t).to_owned());
-    let rest = room.saturating_sub(tag.width() + GAP.width());
-    if let Some((state, color)) = state.filter(|(s, _)| rest >= STATE.min(s.width())) {
-        spans.push(head_cells(&state, rest).fg(color));
-        spans.push(GAP.fg(MUTED));
+/// Use the title's first padding cell, leaving the state row and
+/// notification counters independent of the delegation preference.
+pub(super) fn delegation_mark(app: &App, id: &str) -> Span<'static> {
+    if !app.delegation_off(id) {
+        Span::raw(" ")
+    } else if app.delegated_in_flight(id) {
+        "◒".fg(WARN).bold()
+    } else {
+        "−".fg(WARN).bold()
     }
-    spans.push(tag.fg(WARN));
-    Some(Line::from(spans))
-}
-
-#[test]
-fn the_tag_takes_the_longest_form_that_fits_and_the_state_yields_first() {
-    let text = |state: Option<&str>, width| {
-        tree_state(
-            state.map(|s| (s.to_owned(), MUTED)),
-            &[
-                "Delegation off · jobs finishing",
-                "Delegation off · finishing",
-            ],
-            width,
-        )
-        .unwrap()
-        .to_string()
-    };
-    assert_eq!(text(None, 40), "   Delegation off · jobs finishing");
-    assert_eq!(text(None, 30), "   Delegation off · finishing");
-    assert_eq!(text(None, 12), "   Delegati…");
-    assert_eq!(
-        text(Some("Waiting for quota"), 60),
-        "   Waiting for quota · Delegation off · jobs finishing"
-    );
-    assert_eq!(
-        text(Some("Waiting for quota"), 44),
-        "   Waitin… · Delegation off · jobs finishing"
-    );
-    assert_eq!(
-        text(Some("Waiting for quota"), 34),
-        "   Delegation off · jobs finishing"
-    );
-    assert_eq!(tree_state(None, &[], 30), None);
 }
