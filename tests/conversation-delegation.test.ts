@@ -250,12 +250,20 @@ test("configure validates, stores the switch once and replays a request ID", asy
   assert(!("delegation" in subjectOf(s, subjectId)));
   assert.equal(s.delegationAvailable, true);
 
-  assert.deepEqual(await configure(f, subjectId, "off"), { subjectId });
-  assert.equal(subjectOf(await f.api(), subjectId).delegation, "off");
+  const off = await configure(f, subjectId, "off");
+  assert.equal(off.subjectId, subjectId);
+  assert(off.throughSeq > s.throughSeq);
+  s = await f.api();
+  assert(s.throughSeq >= off.throughSeq);
+  assert.equal(subjectOf(s, subjectId).delegation, "off");
   assert.equal(count(), 1);
-  assert.deepEqual(await configure(f, subjectId, "off"), { subjectId });
+  const same = await configure(f, subjectId, "off");
+  assert.equal(same.subjectId, subjectId);
+  assert(same.throughSeq >= off.throughSeq);
   assert.equal(count(), 1);
-  assert.deepEqual(await configure(f, subjectId, "inherit"), { subjectId });
+  const on = await configure(f, subjectId, "inherit");
+  assert.equal(on.subjectId, subjectId);
+  assert(on.throughSeq > same.throughSeq);
   assert(!("delegation" in subjectOf(await f.api(), subjectId)));
   assert.equal(count(), 2);
   await configure(f, subjectId, "inherit");
@@ -307,7 +315,9 @@ test("configure validates, stores the switch once and replays a request ID", asy
     delegation: "off",
   });
   assert.deepEqual(replay, first);
-  assert(!subjectOf(await f.api(), subjectId).delegation);
+  s = await f.api();
+  assert(replay.throughSeq < s.throughSeq);
+  assert(!subjectOf(s, subjectId).delegation);
   assert.equal(count(), 4);
   await assert.rejects(
     f.api("subjects/" + subjectId + "/configure", {

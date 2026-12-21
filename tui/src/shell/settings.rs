@@ -24,11 +24,46 @@ pub(crate) struct Settings {
     pub error: Option<String>,
     /// An accepted value the snapshot does not show yet.
     pub saving: Option<&'static str>,
+    /// First snapshot that can confirm or supersede the accepted value.
+    saving_through: Option<u64>,
     /// A request whose response was lost: (value, requestId). The next
     /// press asking for the same value reuses it.
     retry: Option<(&'static str, String)>,
     /// Delegation was turned off by this overlay.
     turned_off: bool,
+}
+
+impl Settings {
+    fn observe(&mut self, off: bool, through: Option<u64>) {
+        if let Some(value) = self.saving {
+            let matches = (value == OFF) == off;
+            // Older daemons omit the receipt cursor. In that case only the
+            // requested value can confirm a change.
+            if !self
+                .saving_through
+                .zip(through)
+                .map_or(matches, |(accepted, seen)| seen >= accepted)
+            {
+                return;
+            }
+            self.saving = None;
+            self.saving_through = None;
+            self.turned_off = matches && off;
+            if !matches {
+                self.error = Some(tr("Delegation changed again. Showing the latest value.").into());
+            }
+        } else if self
+            .retry
+            .as_ref()
+            .is_some_and(|(value, _)| (*value == OFF) == off)
+        {
+            // A lost response may still have committed. The next press now
+            // toggles the observed value, so stop offering a retry.
+            self.retry = None;
+            self.error = None;
+            self.turned_off = off;
+        }
+    }
 }
 
 /// What the overlay and the Subjects panel show for one subject.
@@ -117,9 +152,10 @@ impl App {
             .map_or_else(|| self.delegation_off(&s.subject), |v| v == OFF)
     }
 
-    /// Toggling is disabled while no assignments exist, unless it is off.
+    /// Wait for the accepted change before offering the opposite action.
     pub(crate) fn settings_enabled(&self, s: &Settings) -> bool {
-        self.settings_off(s) || self.delegation(&s.subject) != Delegation::Unavailable
+        s.saving.is_none()
+            && (self.settings_off(s) || self.delegation(&s.subject) != Delegation::Unavailable)
     }
 
     pub(super) fn open_settings(&mut self) {
@@ -194,9 +230,13 @@ impl App {
             &format!("subjects/{}/configure", s.subject),
             Some(json!({"requestId": id, "delegation": value})),
         ) {
-            Ok(_) => {
-                s.turned_off = value == OFF;
-                s.saving = (self.delegation_off(&s.subject) != (value == OFF)).then_some(value);
+            Ok(receipt) => {
+                s.saving = Some(value);
+                s.saving_through = receipt["throughSeq"].as_u64();
+                s.observe(
+                    self.delegation_off(&s.subject),
+                    self.data["throughSeq"].as_u64(),
+                );
             }
             Err(Failure::Rejected(e)) => s.error = Some(e),
             Err(Failure::Transport(e)) => {
@@ -223,10 +263,8 @@ impl App {
             return;
         }
         let off = self.delegation_off(&s.subject);
-        if let Some(s) = self.settings.as_mut()
-            && s.saving.is_some_and(|v| (v == OFF) == off)
-        {
-            s.saving = None;
+        if let Some(s) = self.settings.as_mut() {
+            s.observe(off, self.data["throughSeq"].as_u64());
         }
     }
 }

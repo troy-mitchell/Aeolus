@@ -544,6 +544,7 @@
   "Delegation off · jobs finishing": "委派已关闭 · 任务收尾中",
   "Delegation off · finishing": "委派已关闭 · 收尾中",
   "Delegation off": "委派已关闭",
+  "Delegation changed again. Showing the latest value.": "委派设置又有更改，已显示最新值。",
   "Not confirmed. Press Space to retry the same change.": "未确认。按 Space 重试同一更改。",
   "Console draft is not empty. Send or clear it first.": "主台草稿不为空。请先发送或清空。",
   " Space toggle · Esc close ": " Space 切换 · Esc 关闭 ",

@@ -5366,6 +5366,8 @@ fn loopback(name: &str) -> Option<Vec<(String, Value)>> {
             }
             let response = if planned == "reject" {
                 r#"{"error":"Delegation cannot change now"}"#
+            } else if route == "subjects/sequenced/configure" {
+                r#"{"subjectId":"sequenced","throughSeq":12}"#
             } else if route.contains("broken") {
                 r#"{"error":"cannot cancel"}"#
             } else if route == "projects/create" {
@@ -6093,7 +6095,12 @@ fn settings_toggle_sends_one_configure_per_press_and_never_flips_early() {
     assert_eq!(s.saving, Some("off"));
     assert!(s.error.is_none());
     assert!(!a.delegation_off("idle"), "the snapshot still says on");
-    assert!(rows(&a, 120).contains("Delegation   Saving…"));
+    let saving = rows(&a, 120);
+    assert!(saving.contains("Delegation   Saving…"));
+    assert!(!saving.contains("Space toggle"));
+    press(&mut a, Enter);
+    press(&mut a, Char(' '));
+    assert_eq!(a.settings.as_ref(), Some(&s));
     set_delegation(&mut a, "idle", Some("off"));
     assert!(a.settings.as_ref().unwrap().saving.is_none());
     let shown = rows(&a, 120);
@@ -6147,7 +6154,12 @@ fn settings_toggle_sends_one_configure_per_press_and_never_flips_early() {
     // switch off makes the next press ask for the other value.
     mark("drop");
     press(&mut a, Char(' '));
+    set_delegation(&mut a, "idle", None);
+    assert!(rows(&a, 120).contains("Not confirmed"));
     set_delegation(&mut a, "idle", Some("off"));
+    let confirmed = rows(&a, 120);
+    assert!(confirmed.contains("Delegation   Off") && !confirmed.contains("Not confirmed"));
+    assert!(a.settings.as_ref().unwrap().error.is_none());
     press(&mut a, Char(' '));
     assert_eq!(a.settings.as_ref().unwrap().saving, Some("inherit"));
 
@@ -6211,6 +6223,55 @@ fn settings_toggle_sends_one_configure_per_press_and_never_flips_early() {
     press(&mut a, Esc);
     assert_eq!(a.info, IN_FLIGHT);
     mark("end");
+}
+
+#[test]
+fn settings_wait_for_the_receipt_cursor_and_reconcile_later_writes() {
+    if let Some(requests) =
+        loopback("settings_wait_for_the_receipt_cursor_and_reconcile_later_writes")
+    {
+        assert_eq!(requests.len(), 3);
+        assert!(
+            requests
+                .iter()
+                .all(|(route, body)| route == "subjects/sequenced/configure"
+                    && body["delegation"] == "off")
+        );
+        return;
+    }
+    for (initial, latest, off) in [(10, 12, true), (10, 13, false), (14, 14, false)] {
+        let mut data = configurable();
+        data["subjects"] = json!([{"id":"sequenced","title":"Switch"}]);
+        data["throughSeq"] = json!(initial);
+        let mut a = app(data);
+        tree_focus(&mut a);
+        select_subject(&mut a, "sequenced");
+        press(&mut a, Char('c'));
+        press(&mut a, Enter);
+        if initial < 12 {
+            // A snapshot already in flight can even show the desired value.
+            let mut early = a.data.clone();
+            early["throughSeq"] = json!(11);
+            early["subjects"][0]["delegation"] = json!("off");
+            a.update_snapshot(early);
+            assert_eq!(a.settings.as_ref().unwrap().saving, Some("off"));
+            press(&mut a, Enter);
+            let mut next = a.data.clone();
+            next["throughSeq"] = json!(latest);
+            if !off {
+                next["subjects"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("delegation");
+            }
+            a.update_snapshot(next);
+        }
+        let s = a.settings.as_ref().unwrap();
+        assert!(s.saving.is_none() && a.settings_enabled(s));
+        assert_eq!(a.settings_off(s), off);
+        assert_eq!(s.error.is_some(), !off);
+        assert_eq!(rows(&a, 120).contains("Delegation changed again"), !off);
+    }
 }
 
 #[test]

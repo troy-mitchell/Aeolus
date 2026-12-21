@@ -190,7 +190,9 @@ to turn delegation off for that conversation, and `"inherit"` to follow
 `delegation`. Any other field or value returns HTTP 409 with
 `Unknown conversation setting`. The subject must exist and be attached.
 A disabled delegation module returns `Delegation module disabled or
-unavailable`. The receipt is `{"subjectId":"..."}`.
+unavailable`. The receipt includes `subjectId` and the `throughSeq` at
+which the value took effect. Replaying a request returns its original
+receipt, even if another client has since changed the setting.
 
 Repeating the current value succeeds without a change. A change stores the
 subject and publishes one `subject.configured` event with the subject ID.

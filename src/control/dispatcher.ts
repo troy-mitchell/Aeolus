@@ -265,7 +265,7 @@ export class Dispatcher {
             plan.summary,
           );
       }
-      return { subjectId: s.id };
+      return { subjectId: s.id, throughSeq: this.db.seq() };
     }
     if (!create && ("profile" in b || "level" in b))
       throw Error("Session settings cannot be overridden");

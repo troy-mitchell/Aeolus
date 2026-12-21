@@ -261,11 +261,13 @@ over.
 Space or Enter sends one `subjects/{id}/configure` with `requestId` and
 `delegation` (`off` or `inherit`). Esc or `q` closes it. Every other key
 is ignored and leaves the overlay open. Send nothing while offline. The
-value changes only from the snapshot: an accepted request shows
-`Saving…` until the snapshot reports it. A daemon rejection shows its
-text and keeps the value. A lost response keeps the request; the next
-press that asks for the same value resends the same `requestId` and
-body, and a press for the other value starts a new request. The overlay
+overlay shows `Saving…` and ignores further toggles until a snapshot
+reaches the receipt's `throughSeq`. Display that snapshot's value even
+if another client has changed it again. With older receipts, wait for
+the requested value. A daemon rejection shows its text and keeps the
+value. After a lost response, reuse the same `requestId` and body on
+retry. Clear the retry prompt as soon as the snapshot shows the requested
+value. The next press then starts a new change. The overlay
 closes without a request when the subject leaves the snapshot. Closing
 after turning delegation off with work in flight repeats the effect line
 in the status row. The Subjects panel tags a subject that has delegation

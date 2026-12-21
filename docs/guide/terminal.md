@@ -474,10 +474,10 @@ and platform status.
 Select a subject in the Subjects panel and press `c` to open
 **Conversation settings**. Space or Enter switches **Delegation** and
 saves the change at once. Esc or `q` closes the dialog. Other keys do
-nothing. The value changes after the daemon accepts it. `Saving…`
-appears until then. If the daemon refuses, its message appears and
-the value stays. After a connection failure, press Space again to retry
-the same change.
+nothing. While `Saving…` appears, wait for the new value before toggling
+again. If the daemon refuses, its message appears and the value stays.
+After a connection failure, press Space to retry only while the retry
+prompt is visible. It clears when the requested value arrives.
 
 With delegation on, the architect may delegate according to
 `delegation.yaml`. With delegation off, the architect does all work
