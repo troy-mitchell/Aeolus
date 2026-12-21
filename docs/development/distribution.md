@@ -5,7 +5,8 @@ Build on an x86_64 Linux host with the development dependencies, Rust's
 gzip and binutils. Docker is needed for the isolated smoke test.
 
 ```sh
-pnpm install --frozen-lockfile
+pnpm install --frozen-lockfile --ignore-scripts
+rustup component add rustfmt rust-docs
 rustup target add x86_64-unknown-linux-musl
 out=$(mktemp -d)
 scripts/distribution/build.sh "$out"
@@ -41,3 +42,25 @@ native modules, Pi help, vector table, worker, daemon lifecycle, Web UI
 assets, authorization boundary and license. It performs no live inference.
 Project tools, native architect CLIs, credentials and optional sandbox
 support still belong to the user.
+
+## Stable release assets
+
+The [release workflow](git-workflow.md#publish-a-stable-release) calls the
+same read-only build on the tag. Only that caller asks for an artifact.
+It passes the upload ID and the SHA-256 of `SHA256SUMS` to the publish
+job. The job has no checkout. It checks the fixed file list, hashes, tag,
+commit, installer descriptor and signed notes before uploading any files.
+It never executes the incoming installer. The tag signs the annotation
+and identifies the source commit. The checksums cover the release files
+and are not a separate maintainer signature.
+
+| File | Purpose |
+| --- | --- |
+| `aeolus-linux-x86_64.tar.gz` | CLI, daemon, TUI, browser and runtime |
+| `aeolus-pi-linux-x86_64.tar.gz` | Optional private Pi and runtime |
+| `install.sh` | Bootstrap pinned to this version and both archive hashes |
+| `release.txt` | Version, commit, both hashes, Pi version and two space estimates in KiB |
+| `SHA256SUMS` | Checksums for the other four files |
+
+See [maintenance](../guide/maintenance.md) for offline installation,
+upgrades and rollback. No additional Aeolus source bundle is built.

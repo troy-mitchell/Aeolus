@@ -282,7 +282,11 @@ Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
 suite includes these cases. They execute the workflow commands with
 temporary repositories and a local GitHub CLI stub. Check the stable tag
 filter, version fields, main ancestry, signature results, unchanged tag
-identity and preservation of Markdown headings.
+identity and preservation of Markdown headings. Test the five fixed asset
+names, the digest passed between jobs, mismatched versions and commits,
+incorrect installer pins, missing archives, symlinks and extra files.
+Run the [Linux distribution checks](distribution.md) on an x86_64 host
+with Docker. Keep the publish job free of repository and archive code.
 
 For a full rehearsal, use an isolated clone with a matching `origin/main`,
 an annotated stable tag and an act push event with `created: true`.

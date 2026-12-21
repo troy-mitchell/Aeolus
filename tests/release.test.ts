@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -7,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +21,14 @@ function workflow(name: string) {
 }
 
 const ci = workflow("ci");
+const dist = workflow("distribution");
+const assets = [
+  "aeolus-linux-x86_64.tar.gz",
+  "aeolus-pi-linux-x86_64.tar.gz",
+  "release.txt",
+  "install.sh",
+  "SHA256SUMS",
+];
 const release = workflow("release");
 const { prepare, publish } = release.jobs;
 const check = prepare.steps.find(
@@ -45,17 +55,56 @@ test("only new stable tags can publish after both read-only CI suites", () => {
     needs: "prepare",
     uses: "./.github/workflows/ci.yml",
   });
-  assert.deepEqual(publish.needs, ["prepare", "ci"]);
+  assert.deepEqual(release.jobs.distribution, {
+    needs: "prepare",
+    uses: "./.github/workflows/distribution.yml",
+    with: { upload: true },
+  });
+  assert.deepEqual(publish.needs, ["prepare", "ci", "distribution"]);
   assert.equal(publish.if, undefined);
-  for (const flow of [ci, release]) {
+  for (const flow of [ci, dist, release]) {
     assert.deepEqual(flow.permissions, { contents: "read" });
     for (const job of Object.values(flow.jobs) as { permissions?: unknown }[]) {
       if (job !== publish) assert.equal(job.permissions, undefined);
     }
   }
   assert.deepEqual(publish.permissions, { contents: "write" });
-  assert.equal(publish.steps.length, 1);
-  assert.ok(publish.steps[0].run);
+  assert.equal(publish.steps.length, 2);
+  assert.ok(publish.steps[1].run);
+});
+
+test("only the release caller requests the exact tested distribution artifact", () => {
+  assert.deepEqual(dist.on.push, { branches: ["main"] });
+  assert.ok("pull_request" in dist.on && "workflow_dispatch" in dist.on);
+  assert.deepEqual(dist.on.workflow_call.inputs.upload, {
+    type: "boolean",
+    default: false,
+  });
+  const { steps, outputs } = dist.jobs.package;
+  const upload = steps.at(-1);
+  const download = publish.steps[0];
+  assert.equal(steps.at(-2).id, "verify");
+  assert.match(steps.at(-2).run, /distribution\/smoke\.sh/);
+  assert.equal(upload.if, "inputs.upload");
+  assert.match(upload.uses, /^actions\/upload-artifact@[a-f0-9]{40}$/);
+  assert.equal(upload.with["if-no-files-found"], "error");
+  assert.equal(outputs.artifact, "${{ steps.upload.outputs.artifact-id }}");
+  assert.equal(outputs.checksum, "${{ steps.verify.outputs.checksum }}");
+  for (const key of ["artifact", "checksum"])
+    assert.equal(
+      dist.on.workflow_call.outputs[key].value,
+      "${{ jobs.package.outputs." + key + " }}",
+    );
+  assert.match(download.uses, /^actions\/download-artifact@[a-f0-9]{40}$/);
+  assert.equal(
+    download.with["artifact-ids"],
+    "${{ needs.distribution.outputs.artifact }}",
+  );
+  assert.equal(download.with["digest-mismatch"], "error");
+  assert.equal(
+    publish.steps[1].env.CHECKSUM,
+    "${{ needs.distribution.outputs.checksum }}",
+  );
 });
 
 function fixture(t: TestContext) {
@@ -99,6 +148,40 @@ function fixture(t: TestContext) {
   writeFileSync(file("notes.md"), notes);
   git("tag", "-a", "--cleanup=verbatim", tag, "-F", "notes.md");
   const object = git("rev-parse", tag);
+  mkdirSync(file("dist"));
+  const asset = (name: string) => file("dist/" + name);
+  const hash = (name: string) =>
+    createHash("sha256")
+      .update(readFileSync(asset(name)))
+      .digest("hex");
+  writeFileSync(asset(assets[0]), "app");
+  writeFileSync(asset(assets[1]), "pi");
+  const descriptor = [
+    tag.slice(1),
+    commit,
+    hash(assets[0]),
+    hash(assets[1]),
+    "1.9.1",
+    "234",
+    "123",
+  ].join(" ");
+  writeFileSync(asset("release.txt"), descriptor + "\n");
+  writeFileSync(
+    asset("install.sh"),
+    "  pinned='" + descriptor + "'\ntouch unexpected\n",
+    { mode: 0o700 },
+  );
+  const seal = () => {
+    writeFileSync(
+      asset("SHA256SUMS"),
+      assets
+        .slice(0, 4)
+        .map((name) => hash(name) + "  " + name + "\n")
+        .join(""),
+    );
+    return hash("SHA256SUMS");
+  };
+  const checksum = seal();
   const preflight = (name = tag, sha = commit) =>
     run(check.run, {
       GITHUB_REF: "refs/tags/" + name,
@@ -113,10 +196,10 @@ function fixture(t: TestContext) {
     `#!/bin/bash
 set -eu
 case "$1 $2" in
-  "api repos/example/project/git/tags/$TAG_OBJECT") cat response.json ;;
+  "api repos/example/project/git/tags/$TAG_OBJECT") cat "$HOME/response.json" ;;
   "api repos/example/project/git/ref/tags/$GITHUB_REF_NAME") echo "$LIVE_TAG" ;;
   "release view") test "$EXISTS" = yes ;;
-  "release create") printf '%s\\n' "$@" > created ;;
+  "release create") test "$PWD" = "$HOME/dist" && printf '%s\\n' "$@" > "$HOME/created" ;;
   *) exit 64 ;;
 esac
 `,
@@ -132,9 +215,9 @@ esac
       payload: git("cat-file", "tag", object) + "\n",
     },
   };
-  const create = (live = object, exists = "no") => {
+  const create = (live = object, exists = "no", digest = checksum) => {
     writeFileSync(file("response.json"), JSON.stringify(response));
-    return run(publish.steps[0].run, {
+    return run(publish.steps[1].run, {
       GITHUB_REF_NAME: tag,
       GITHUB_REPOSITORY: "example/project",
       RUNNER_TEMP: cwd,
@@ -142,9 +225,21 @@ esac
       TAG_OBJECT: object,
       LIVE_TAG: live,
       EXISTS: exists,
+      CHECKSUM: digest,
     });
   };
-  return { file, git, commit, object, preflight, create, response };
+  return {
+    file,
+    git,
+    commit,
+    object,
+    preflight,
+    create,
+    response,
+    asset,
+    seal,
+    descriptor,
+  };
 }
 
 test("release preserves signed Markdown as data and publishes the tested tag", (t) => {
@@ -169,9 +264,49 @@ test("release preserves signed Markdown as data and publishes the tested tag", (
     "--notes-file",
     file("release.md"),
     "--latest",
+    ...assets,
   ]);
   assert.equal(readFileSync(file("release.md"), "utf8"), notes);
   assert.ok(!existsSync(file("unexpected")));
+  assert.ok(!existsSync(file("dist/unexpected")));
+});
+
+test("publish rejects replaced, missing, extra and linked assets without executing them", (t) => {
+  const { file, asset, create, seal, descriptor, commit } = fixture(t);
+  for (const wrong of [
+    descriptor.replace(tag.slice(1), "1.2.3"),
+    descriptor.replace(commit, "f".repeat(40)),
+    descriptor.replace(" 234 ", " 0 "),
+    descriptor + "\ntrailing",
+    descriptor
+      .split(" ")
+      .map((v, i) => (i === 3 ? "0".repeat(64) : v))
+      .join(" "),
+  ]) {
+    writeFileSync(asset("release.txt"), wrong + "\n");
+    assert.match(
+      create(undefined, "no", seal()).stdout,
+      /descriptor does not match/,
+    );
+  }
+  writeFileSync(asset("release.txt"), descriptor + "\n");
+  writeFileSync(asset("install.sh"), "touch unexpected\n", { mode: 0o700 });
+  assert.match(
+    create(undefined, "no", seal()).stdout,
+    /targets another release/,
+  );
+  assert.match(create().stdout, /Unexpected checksums/);
+  const after = seal();
+  writeFileSync(asset(assets[1]), "changed archive");
+  assert.match(create(undefined, "no", after).stdout, /changed after testing/);
+  rmSync(asset(assets[0]));
+  assert.match(create().stdout, /Unexpected release files/);
+  symlinkSync(asset(assets[1]), asset(assets[0]));
+  assert.match(create().stdout, /Missing or invalid asset/);
+  writeFileSync(asset(".hidden"), "secret");
+  assert.match(create().stdout, /Unexpected release files/);
+  assert.ok(!existsSync(file("created")));
+  assert.ok(!existsSync(asset("unexpected")));
 });
 
 test("release refuses lightweight, prerelease, off-main and mismatched tags", (t) => {

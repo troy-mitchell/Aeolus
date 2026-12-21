@@ -14,6 +14,7 @@ import { Worker } from "node:worker_threads";
 import { Architects } from "./app/modules/architects/index.js";
 import { openTable } from "./app/modules/topics/table.js";
 
+mkdirSync(process.env.HOME, { mode: 0o700 });
 const run = (bin, ...args) =>
   execFileSync(bin, args, { encoding: "utf8", timeout: 20000 }).trim();
 const cli = (...args) => run("./bin/aeolus", ...args);
@@ -142,6 +143,10 @@ try {
     headers: { authorization: "Bearer " + token },
   });
   assert.deepEqual(await response.json(), health);
+  const environment = await fetch(origin + "/v1/environment", {
+    headers: { authorization: "Bearer " + token },
+  });
+  assert.equal((await environment.json()).ready, true);
   assert.ok(Array.isArray(JSON.parse(cli("status")).runs));
 } finally {
   assert.equal(JSON.parse(cli("daemon", "stop")).stopping, true);

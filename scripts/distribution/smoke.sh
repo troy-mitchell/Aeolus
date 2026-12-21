@@ -48,7 +48,7 @@ image=$(tar -cf - -T /dev/null | docker import -)
 docker run --rm --network none --read-only --user 12001:12001 \
   --tmpfs /tmp:exec,nosuid,nodev,mode=1777 \
   -v "$work/aeolus:/aeolus:ro,z" -v "$work/pi:/pi:ro,z" \
-  -w /aeolus -e PATH=/empty -e HOME=/tmp -e AEOLUS_HOME=/tmp/state \
-  -e AEOLUS_CONFIG=/tmp/config.json -e EXPECTED_COMMIT="$(git rev-parse HEAD)" \
+  -w /aeolus -e PATH=/empty -e HOME=/tmp/home -e AEOLUS_HOME=/tmp/state \
+  -e AEOLUS_CONFIG=/tmp/home/config.json -e EXPECTED_COMMIT="$(git rev-parse HEAD)" \
   -e EXPECTED_VERSION="$(node -p 'require("./package.json").version')" \
   -i "$image" /aeolus/runtime/node --input-type=module <scripts/distribution/smoke.mjs
