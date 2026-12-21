@@ -5,6 +5,7 @@ state from the selected conversation, current layout and daemon snapshot.
 
 - Keep shortcut hints in the lower-right area. Reserve space for hints and status before wrapping content.
 - Show selection and cursor across the console, floating previews and pinned tabs. Keep focus distinct from work status.
+- Report only the unobscured foreground reader's painted rows. Clear a background glyph that straddles an overlay boundary before drawing its border.
 - Keep activity readable at subject level and put delivery details in the matching view.
 - Render pending answers and held turns once. Keep send hints in sync with the current worker and explain unavailable native interrupts in help.
 - Build usage frames from the daemon list. Keep observation age with its adapter or account and reserve a separate shortcut row. Preserve grouping when counters overflow the screen.

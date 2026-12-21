@@ -1,11 +1,8 @@
-use super::{App, panel};
+use super::{App, clear_overlay, panel};
 use crate::i18n::tr;
 use crate::shell::items;
 use crate::theme::*;
-use ratatui::{
-    prelude::*,
-    widgets::{Clear, Paragraph},
-};
+use ratatui::{prelude::*, widgets::Paragraph};
 
 pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
     let rect = middle.centered(Constraint::Max(92), Constraint::Max(30));
@@ -40,7 +37,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
         MUTED
     }));
     let inner = block.inner(rect);
-    f.render_widget(Clear, rect);
+    clear_overlay(f, rect);
     f.render_widget(block, rect);
     let rows = app.inbox_rows();
     let selected = app.inbox_index(&rows);
@@ -200,7 +197,7 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
     };
     let block = panel(title, true);
     let inner = block.inner(rect);
-    f.render_widget(Clear, rect);
+    clear_overlay(f, rect);
     f.render_widget(block, rect);
     p.seen.set(false);
     if !p.current(app) {

@@ -3124,6 +3124,67 @@ fn attention_app() -> App {
 }
 
 #[test]
+fn visible_reader_region_follows_the_foreground_and_ignores_covered_content() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Project","cwd":"/project"}],
+        "exchanges":[{"id":"x","status":"done","kind":"dispatch","subject":"s"}],
+        "runs":[{"id":"r","subject":"s","status":"completed"}],
+        "entries":[
+            {"id":"m","subject":"main","role":"Architect","run":"r","text":"a long line ".repeat(500)},
+            {"id":"p","subject":"s","role":"Architect","run":"r","text":"另一行 wide ".repeat(500)}
+        ]
+    }));
+    let mut t = Terminal::new(TestBackend::new(142, 30)).unwrap();
+    let mut draw = |a: &App| {
+        let mut result = None;
+        t.draw(|f| result = view::render_frame(f, a)).unwrap();
+        result
+    };
+    assert!(draw(&a).is_none());
+    ctrl(&mut a, 'k');
+    let console = draw(&a).unwrap();
+    assert_eq!(console.subject, "main");
+    for _ in 0..console.area.height {
+        press(&mut a, Up);
+    }
+    assert_eq!(draw(&a).unwrap().top + 1, console.top);
+    keys(&mut a, " h");
+    assert!(draw(&a).is_none());
+    press(&mut a, Esc);
+    press(&mut a, Enter);
+    let preview = draw(&a).unwrap();
+    assert_eq!(preview.subject, "s");
+    assert!(preview.area.width < console.area.width);
+    press(&mut a, Char('p'));
+    let pinned = draw(&a).unwrap();
+    assert_eq!(pinned.subject, "s");
+    assert_eq!(pinned.area.width, console.area.width);
+    assert!(pinned.area.height < console.area.height);
+    ctrl(&mut a, 'j');
+    assert!(draw(&a).is_none());
+}
+
+#[test]
+fn reading_keeps_subject_order_and_independent_counts_with_the_tree_closed() {
+    let mut a = attention_app();
+    a.data["inbox"].as_array_mut().unwrap().push(
+        json!({"id":"open","subject":"r","kind":"question","questionId":"confirm","text":"Confirm?"}),
+    );
+    for open in [false, true, false] {
+        a.tree_open = open;
+        assert_eq!(a.tree(), ["r", "s", "main"]);
+        let frame = screen(&a, 145);
+        assert!(
+            frame.contains("Needsyou2") && frame.contains("Unread3") && frame.contains("Running1")
+        );
+        assert_eq!(frame.contains("Subjects"), open);
+        if open {
+            assert!(frame.find("Worker").unwrap() < frame.find("Library").unwrap());
+        }
+    }
+}
+
+#[test]
 fn attention_groups_decisions_first_and_keeps_muted_waits_out_of_running() {
     let mut a = attention_app();
     keys(&mut a, " e");
