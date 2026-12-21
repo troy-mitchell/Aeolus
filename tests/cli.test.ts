@@ -32,7 +32,13 @@ test("CLI sends explicit targets and preserves the original message", async (t) 
                 failed: 1,
                 timing: {
                   requests: 1,
-                  tokens: { samples: 1, peak: 41, cacheRead: 9, output: 4 },
+                  tokens: {
+                    samples: 1,
+                    peak: 41,
+                    cacheRead: 9,
+                    output: 4,
+                    reasoning: 3,
+                  },
                 },
               },
             },
@@ -103,6 +109,8 @@ test("CLI sends explicit targets and preserves the original message", async (t) 
       samples: 1,
       cacheRead: 9,
       output: 4,
+      reasoning: 3,
+      reasoningSamples: 1,
     },
   });
   assert.deepEqual(groups[3].totals, {});

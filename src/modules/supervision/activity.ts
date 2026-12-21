@@ -48,21 +48,27 @@ function measure(a: AttemptActivity, r: ActivityRecord, at: number) {
   if (r.kind === "request.usage" && r.tokens && a.timing && a.request) {
     const previous = a.timing.tokens;
     const { context } = r.tokens;
-    const sum = (key: "cacheRead" | "output") => {
+    const sum = (key: "cacheRead" | "output" | "reasoning") => {
       const n = r.tokens?.[key];
       if (n === undefined || (previous && previous[key] === undefined)) return;
       return (previous?.[key] ?? 0) + n;
     };
+    const reasoning = sum("reasoning");
+    const { output, reasoning: current } = r.tokens;
+    if (output !== undefined || current !== undefined)
+      a.timing.lastUsage = { output, reasoning: current };
     a.timing.tokens = {
       context,
       peak: Math.max(previous?.peak ?? 0, context),
       samples: (previous?.samples ?? 0) + 1,
       cacheRead: sum("cacheRead"),
       output: sum("output"),
+      ...(reasoning !== undefined && { reasoning }),
     };
   }
   if (r.kind === "request.started") {
     a.timing ??= { requests: 0, modelMs: 0, toolMs: 0, betweenMs: 0 };
+    delete a.timing.lastUsage;
     a.timing.requests++;
   }
 }

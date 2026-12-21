@@ -19,7 +19,9 @@ executor alias and routed model ID. Fixed profiles omit the model when
 the snapshot does not identify it. Totals cover observed events only.
 `partialJobs` counts incomplete observations. Expand a card or open
 `Space f` to see request timing, tool outcomes, last and peak response
-size and cache reads where available. Token counts include repeated
+size and cache reads where available. Optional `reasoning` counts have
+their own `reasoningSamples` coverage. The output count can already
+include reasoning. Never add the two. Token counts include repeated
 context and cannot establish individual subscription charges.
 
 Use `./bin/aeolus metrics handoff` for the latest 100 recorded checkpoint

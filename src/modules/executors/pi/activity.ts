@@ -131,6 +131,7 @@ export default function activity(pi: Extension) {
       context: usage?.totalTokens,
       ...(usage?.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
       ...(usage?.output !== undefined ? { output: usage.output } : {}),
+      ...(usage?.reasoning !== undefined ? { reasoning: usage.reasoning } : {}),
     };
     if (validSample(tokens)) {
       peak = Math.max(peak, tokens.context);
