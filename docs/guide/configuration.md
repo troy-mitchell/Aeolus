@@ -385,8 +385,9 @@ as needed. Unknown availability does not authorize a switch. A reset time
 schedules a check. Only a newer positive observation clears exhaustion,
 including after daemon restart.
 
-If a transfer needs confirmation before the first attempt, the same run
-can wait for availability without holding the workspace. Window updates
+If a transfer needs confirmation before the first attempt or after a
+confirmed quota interruption, the same run can wait for availability
+without holding the workspace. Window updates
 alone cannot confirm permission. Even a busy candidate can be checked
 through a separate read-only channel. Aeolus retries after one minute,
 doubling the interval up to 15 minutes. Check installation, login and

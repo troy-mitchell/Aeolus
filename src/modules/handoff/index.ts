@@ -133,20 +133,28 @@ export class Handoffs {
     const from = s.adapter;
     if (r.handoffPending) {
       const evidence = read<Quota>(base(r) + ".quota");
-      if (
-        !r.exhaustedAt &&
-        (!evidence ||
-          evidence.state !== "exhausted" ||
-          Date.now() - evidence.checkedAt > 60000)
-      )
-        throw Error("Quota evidence expired. Inspect the failed attempt.");
+      if (!r.exhaustedAt) {
+        // Older attempts recorded only a worker receipt. Validate it once
+        // before an asynchronous lookup or durable wait can outlive it.
+        const now = Date.now();
+        if (
+          evidence?.state !== "exhausted" ||
+          !Number.isSafeInteger(evidence.checkedAt) ||
+          evidence.checkedAt > now ||
+          now - evidence.checkedAt > 60000
+        )
+          throw Error("Quota evidence expired. Inspect the failed attempt.");
+        r.exhaustedAt = evidence.checkedAt;
+        r.exhaustedCredit = evidence.creditLimit;
+        db.put("runs", r);
+      }
       if (evidence?.state === "exhausted") quotas.record(from, evidence);
       // The independent query already persisted each model family's gate.
       // Replaying its timestamp as an account-wide denial would lose scope.
       else if (!this.catalog.get(from).quotaGroup)
         quotas.record(from, {
           state: "exhausted",
-          checkedAt: r.exhaustedAt!,
+          checkedAt: r.exhaustedAt,
           creditLimit: r.exhaustedCredit,
           windows: [],
         });
