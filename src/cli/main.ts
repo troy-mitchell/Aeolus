@@ -1,38 +1,12 @@
 import { nodeCommand, entry, packaged, sourceRoot } from "../core/runtime.ts";
-import { request } from "node:http";
+import { call } from "./client.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
-import { socket, id, identity, config } from "../core/config.ts";
+import { socket, identity, config } from "../core/config.ts";
 const [cmd = "tui", target, ...rest] = process.argv.slice(2);
-function call(path: string, b?: object) {
-  return new Promise<any>((resolve, reject) => {
-    const req = request(
-      { socketPath: socket, path: "/v1/" + path, method: b ? "POST" : "GET" },
-      (res) => {
-        let data = "";
-        res.setEncoding("utf8");
-        res.on("data", (s) => (data += s));
-        res.on("end", () => {
-          try {
-            const out = JSON.parse(data);
-            out.error ? reject(Error(out.error)) : resolve(out);
-          } catch (e) {
-            reject(e);
-          }
-        });
-      },
-    );
-    req.on("error", reject);
-    if (path === "health" || path === "daemon/stop" || path === "web/status")
-      req.setTimeout(3000, () =>
-        req.destroy(Error("Daemon request timed out")),
-      );
-    req.end(b ? JSON.stringify({ ...b, requestId: id() }) : undefined);
-  });
-}
 async function start() {
   try {
     await call("health");
@@ -119,15 +93,11 @@ Installation
   }
   if (cmd === "doctor") {
     const { doctor } = await import("./doctor.ts");
-    return doctor(
-      process.argv.slice(3),
-      () => call("health"),
-      () => call("web/status"),
-    );
+    return doctor(process.argv.slice(3), () => call("health"));
   }
   if (cmd === "web") {
     const { webCommand } = await import("./web.ts");
-    return webCommand(process.argv.slice(3), () => call("web/status"));
+    return webCommand(process.argv.slice(3));
   }
   if (cmd === "pi") {
     const { piCommand } = await import("./pi.ts");

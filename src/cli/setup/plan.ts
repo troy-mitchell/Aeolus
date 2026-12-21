@@ -19,6 +19,7 @@ import {
 import { compile } from "../../modules/delegation/policy.ts";
 import { checkPi, managedPi } from "../../modules/executors/pi/binary.ts";
 import { pi } from "../../modules/executors/pi/index.ts";
+import { validateListener } from "../listener.ts";
 import { Changes } from "./files.ts";
 
 const text = z
@@ -358,6 +359,7 @@ export async function prepare(
     throw Error(
       "Setup incomplete: " + block.id + " " + block.issue + ". " + block.action,
     );
+  if (plan.web?.enabled) await validateListener(cfg, state);
   if (cfg.modules?.delegation?.enabled !== false) {
     const path = join(dir, "delegation.yaml");
     const original = changes.read(path);

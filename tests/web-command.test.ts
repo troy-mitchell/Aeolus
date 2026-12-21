@@ -49,6 +49,10 @@ test("web commands distinguish pending settings, private listener and disabled s
     /Invalid configuration/,
   );
   assert.match(cli(1, "web", "enable", listen), /occupied/);
+  const plan = f.dir + "/web-plan.json";
+  writeFileSync(plan, JSON.stringify({ web: { enabled: true, listen } }));
+  assert.match(cli(1, "setup", "--from", plan, "--check"), /occupied/);
+  assert.match(cli(1, "setup", "--from", plan), /occupied/);
   assert.equal(readFileSync(file, "utf8"), original);
   writeFileSync(
     file,
@@ -64,6 +68,8 @@ test("web commands distinguish pending settings, private listener and disabled s
   writeFileSync(file, original);
   guard.close();
   await once(guard, "close");
+  cli(0, "setup", "--from", plan, "--check");
+  assert.equal(readFileSync(file, "utf8"), original);
   cli(0, "web", "enable", listen);
   assert.equal(status().restartRequired, true);
   assert.equal(existsSync(tokenFile), false);
@@ -78,6 +84,7 @@ test("web commands distinguish pending settings, private listener and disabled s
   assert(!cli(0, "web", "status").includes(token));
   assert(!cli(0, "doctor", "--json").includes(token));
   cli(0, "web", "enable", listen);
+  assert.match(cli(0, "setup", "--from", plan), /up to date/);
   // Disabling a service remains possible after the Fast configuration is lost.
   writeFileSync(
     file,
@@ -104,6 +111,11 @@ test("enable and doctor reject a malformed token without replacing it", async (t
   const error = cli(1, "web", "enable");
   assert.match(error, /Invalid web.token/);
   assert(!error.includes("private-value"));
+  const plan = f.dir + "/web-plan.json";
+  writeFileSync(plan, JSON.stringify({ web: { enabled: true } }));
+  const preview = cli(1, "setup", "--from", plan, "--check");
+  assert.match(preview, /Invalid web.token/);
+  assert(!preview.includes("private-value"));
   const file = f.dir + "/config/config.json";
   writeFileSync(
     file,

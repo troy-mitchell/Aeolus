@@ -19,9 +19,11 @@ leave the current listener and token alone.
 
 `aeolus web status [--json]` compares the saved configuration with the
 running daemon, including its current authentication mode. An older
-daemon can report an unknown state. `aeolus doctor` can detect a
-conflicting IPv4 listener on Linux when procfs is available. The address
-is only reserved when the daemon starts.
+daemon can report an unknown state. Setup (including `--check`),
+`aeolus web enable` and `aeolus doctor` check the existing token file
+and can detect a conflicting IPv4 listener on Linux when procfs is
+available. You can keep a port already used by the current daemon.
+The address is only reserved when the daemon starts.
 
 For a source checkout install the locked dependencies. You can also edit
 these keys in the configuration directly.
