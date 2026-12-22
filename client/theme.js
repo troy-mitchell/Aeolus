@@ -19,6 +19,9 @@ export const light = {
   amber: "#a25b07",
   red: "#bc3b3a",
   orange: "#c45632",
+  bubble: "#eff2f7",
+  veil: "#0f10135e",
+  shade: "#16161c1e",
 };
 export const dark = {
   bg: "#131314",
@@ -39,4 +42,7 @@ export const dark = {
   amber: "#edb668",
   red: "#f78d88",
   orange: "#eb8867",
+  bubble: "#272b33",
+  veil: "#0f10135e",
+  shade: "#00000055",
 };

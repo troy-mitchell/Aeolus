@@ -100,26 +100,39 @@ Keychain and opens the console directly the next time.
 ## Change the connection
 
 If the saved daemon does not answer when the app starts, select **Edit
-connection**. A refused token opens the same form. The new values replace
-the saved ones only after the daemon has accepted them.
+connection**. A refused token opens the same form. **Settings → Connection**
+changes a working connection. The new values replace the saved ones only
+after the daemon has accepted them. **Sign out** removes the token from the
+app. Drafts stay on the phone and return with the same address and port.
 
 A lost phone still holds the token. iOS can keep it in the Keychain even
 after the app is removed. [Replace `web.token`](web.md#start-on-loopback)
 to revoke it, and enter the new token on your other devices.
+
+## Find your way
+
+The button on the left of the header opens your projects, the one on the
+right the current work. A swipe from either side does the same. A tap beside
+the panel or a swipe back closes it. On Android the back action closes what
+is open, then returns to the console, then leaves the app. A tablet or a
+phone on its side can show the panels permanently.
+
+**Settings** also holds the appearance and the language. The app follows the
+phone's light or dark mode and the daemon's language until you choose.
 
 ## Use the console
 
 The console shows the same messages as the terminal and the browser. A
 message from another client appears by itself. **Response not confirmed**
 means that the daemon may or may not have received your message. Send the
-unchanged text again. The daemon records it once, as long as the app has
-not been closed in between.
+unchanged text again. The daemon records it once, even if the app has been
+closed in between. An unsent draft also stays.
 
 The app closes its connection in the background and reads the current state
 when you return. It sends no notifications.
 
-<!-- GAP: describe project conversations, activity, the inbox and settings,
-     including a change of a working connection, when the app shows them. -->
+<!-- GAP: describe activity details, the inbox, usage, search and conversation
+     settings when the app shows them. -->
 > [!NOTE]
-> This guide does not describe other screens yet. Project conversations,
-> activity, the inbox and settings are not in the app.
+> Activity details, the inbox, usage, search, new projects and conversation
+> settings are not in the app yet. Use the browser or the terminal for them.

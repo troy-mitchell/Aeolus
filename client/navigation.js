@@ -170,7 +170,7 @@ export function sidebar(state, page, id) {
           : notice.questionId
             ? "question"
             : "alert",
-        text: notice.text?.replace(/\s+/g, " ").trim() || unread,
+        text: notice.text?.replace(/\s+/g, " ").trim() || (unread ?? ""),
       },
       delegation: delegation ? { label: delegation, finishing } : undefined,
       status: run && {

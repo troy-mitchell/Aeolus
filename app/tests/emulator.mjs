@@ -51,6 +51,17 @@ async function tap(name) {
   const { x, y } = await field(name);
   shell("input", "tap", String(x), String(y));
 }
+async function gone(name, seconds = 10) {
+  const end = Date.now() + seconds * 1000;
+  while (Date.now() < end) {
+    const list = nodes();
+    if (list.length && !list.some((n) => n["resource-id"] === name)) return;
+    await wait(250);
+  }
+  capture("failure");
+  assert.fail("Still on screen: " + name);
+}
+const back = () => shell("input", "keyevent", "4");
 async function type(name, value) {
   await tap(name);
   await wait(500);
@@ -74,11 +85,17 @@ const listen = await freeAddress();
 const port = listen.split(":")[1];
 const heads = [],
   open = new Set();
-let token;
+let token,
+  lose = false;
 const proxy = createServer((peer) => {
   const upstream = connect(Number(port), "127.0.0.1");
   open.add(peer);
   peer.on("data", (data) => {
+    // The daemon gets the command and the app never hears about it.
+    if (lose && data.includes("POST ")) {
+      upstream.unpipe(peer);
+      upstream.once("data", () => peer.destroy());
+    }
     for (const [head, method, path] of data
       .toString("latin1")
       .matchAll(/^(GET|POST) (\S+) HTTP\/1\.1\r\n[\s\S]*?\r\n\r\n/gm)) {
@@ -165,13 +182,97 @@ try {
   assert.equal(heads.filter((h) => h.method === "POST").length, 1);
   step("the daemon recorded one message from one POST");
 
+  // Android's own back gesture takes the outermost part of the edge.
+  const density = Number(shell("wm", "density").match(/\d+/)[0]) / 160;
+  const wide = shell("wm", "size").match(/(\d+)x/)[1] / density;
+  const swipe = (...points) =>
+    shell("input", "swipe", ...points.map((n) => Math.round(n * density)), 200);
+  swipe(200, 400, 390, 400);
+  await wait(1000);
+  await gone("panel-left");
+  swipe(50, 400, 300, 400);
+  await field("settings-link");
+  capture("6-drawer");
+  swipe(300, 400, 40, 400);
+  await gone("settings-link");
+  swipe(wide - 45, 400, 100, 400);
+  await field("panel-right");
+  swipe(100, 400, wide - 45, 400);
+  await gone("panel-right");
+  await tap("projects");
+  await tap("settings-link");
+  await tap("theme-dark");
+  await tap("more");
+  await field("close");
+  capture("7-sheet");
+  back();
+  await gone("close");
+  await field("theme-dark");
+  back();
+  await gone("theme-dark");
+  await field("draft");
+  step("back closes a sheet, then leaves the settings for the console");
+
+  // Android starts the screen again in the same process for a new size.
+  await type("draft", "Kept draft");
+  // Only the second restart showed an old screen taking the back action away.
+  try {
+    for (const scale of ["1.3", "2.0"]) {
+      shell("settings", "put", "system", "font_scale", scale);
+      await wait(2000);
+      await find("draft", (n) => n.text === "Kept draft");
+      await tap("projects");
+      await field("settings-link");
+      capture("8-larger-text-" + scale);
+      back();
+      await gone("settings-link");
+      await find("draft", (n) => n.text === "Kept draft");
+    }
+  } finally {
+    shell("settings", "put", "system", "font_scale", "1.0");
+  }
+  await wait(2000);
+  step("a larger font keeps the draft and the back action");
+
   shell("am", "force-stop", id);
   assert.equal(shell("pidof", id, "||", "true").trim(), "");
   launch();
   await status("Connected");
   await text("Console response from the app");
-  capture("6-relaunched");
-  step("a new process connects without setup");
+  await find("draft", (n) => n.text === "Kept draft");
+  capture("9-relaunched");
+  step("a new process connects without setup and keeps the draft");
+
+  await tap("projects");
+  await tap("settings-link");
+  await tap("sign-out");
+  await field("token");
+  shell("am", "force-stop", id);
+  launch();
+  await type("host", "127.0.0.1");
+  await type("port", port);
+  await type("token", token);
+  await tap("connect");
+  await status("Connected");
+  await find("draft", (n) => n.text === "Kept draft");
+  step("signing out forgets the token and keeps the daemon's draft");
+
+  lose = true;
+  await type("draft", "Local reply sent twice");
+  await tap("send");
+  await text("Response not confirmed");
+  capture("10-unconfirmed");
+  shell("am", "force-stop", id);
+  lose = false;
+  launch();
+  await find("draft", (n) => n.text === "Local reply sent twice");
+  await tap("send");
+  await find(
+    "empty draft",
+    (n) => n.text === "What would you like to work on?",
+  );
+  assert.equal((await exchanges("Local reply sent twice")).length, 1);
+  step("a new process repeats an unconfirmed send without a second message");
 
   shell("am", "force-stop", id);
   adb("reverse", "--remove", "tcp:" + port);
@@ -180,7 +281,7 @@ try {
     n.text?.startsWith("Connection fail"),
   );
   await field("edit");
-  capture("7-unreachable");
+  capture("11-unreachable");
   adb("reverse", "tcp:" + port, "tcp:" + proxy.address().port);
   await status("Connected");
   step("an unreachable daemon keeps the saved connection and is retried");
@@ -189,7 +290,7 @@ try {
   await f.api("mainstage/send", { text: "Local reply after restart" });
   await text("Console response after restart");
   await status("Connected");
-  capture("8-daemon-restarted");
+  capture("12-daemon-restarted");
   step("the app recovers after a daemon restart");
 
   assert(open.size > 0);
@@ -210,7 +311,7 @@ try {
   assert(paths.includes("/events"));
   await f.api("mainstage/send", { text: "Local reply resumed" });
   await text("Console response resumed");
-  capture("9-foreground");
+  capture("13-foreground");
   step("the foreground reads the snapshot, then resumes the stream");
 
   const origin = "http://" + listen;

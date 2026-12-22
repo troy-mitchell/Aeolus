@@ -72,7 +72,7 @@
   pointer-events: none;
   z-index: 1;
   opacity: 0;
-  background: #0f10135e;
+  background: var(--veil);
   transition: opacity 220ms ease;
 }
 .covered .veil {

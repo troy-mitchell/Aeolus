@@ -1,3 +1,4 @@
+const { light } = require("../client/theme.js");
 const { version } = require("../package.json");
 const { mobileVersion } = require("./version.js");
 
@@ -8,12 +9,16 @@ module.exports = {
   name: "Aeolus",
   slug: "aeolus",
   version,
-  platforms: ["android", "ios"],
+  // The shared components also run in a browser. Only tests export that.
+  platforms: ["android", "ios", "web"],
+  web: { bundler: "metro", output: "single" },
   orientation: "default",
+  userInterfaceStyle: "automatic",
   android: {
     package: id,
     versionCode: code,
     allowBackup: false,
+    backgroundColor: light.bg,
     blockedPermissions: [
       "android.permission.SYSTEM_ALERT_WINDOW",
       "android.permission.VIBRATE",
@@ -26,7 +31,6 @@ module.exports = {
     version: release,
     buildNumber: String(code),
     supportsTablet: true,
-    userInterfaceStyle: "light",
     infoPlist: {
       // The listener serves plain HTTP on numeric private addresses. This
       // replaces the template's NSAllowsLocalNetworking on purpose: its
@@ -37,18 +41,19 @@ module.exports = {
   },
   plugins: [
     ["expo-secure-store", { faceIDPermission: false }],
+    // The app colors the buttons itself. No scrim behind them.
+    ["expo-navigation-bar", { enforceContrast: false }],
     [
       "expo-build-properties",
       {
         android: {
           usesCleartextTraffic: true,
-          // The screens have one light theme. Match the system bar icons.
-          useDayNightTheme: false,
           // One arm64 phone and the x86_64 emulator.
           buildArchs: ["arm64-v8a", "x86_64"],
         },
       },
     ],
+    "./plugins/window.js",
     "./plugins/signing.js",
   ],
 };
