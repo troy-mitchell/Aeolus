@@ -111,24 +111,18 @@ fn progress(
     }
     if folded {
         super::takeover(lines, run);
+        super::progress::latest(lines, run, width);
         if let Some(wait) = wait_status(run, now) {
             lines.push(Line::from(format!("   {wait}").fg(WARN)));
         }
     } else {
-        architect_progress(lines, run, now);
+        architect_progress(lines, run, now, width);
         if let Some(step) = current_step(run, now) {
             lines.push(Line::from(format!("   {step}").fg(FG)));
         }
     }
     if live_children(run) {
-        if folded {
-            let count = items(&run["activity"]["subagents"]["items"]).len();
-            lines.push(Line::from(
-                format!("   {} {count}", tr("Subagents")).fg(ACCENT),
-            ));
-        } else {
-            subagent_lines(lines, run, width, true);
-        }
+        super::subagents::list(lines, run, width, !folded);
     }
     if !jobs.is_empty() || run["parallel"]["total"].as_u64().unwrap_or(0) > 0 {
         parallel_lines(lines, run, false);

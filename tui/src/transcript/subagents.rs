@@ -1,4 +1,7 @@
-use super::Lines;
+use super::{
+    Lines, now_ms,
+    progress::{caption, fit},
+};
 use crate::{i18n::tr, shell::items, theme::*};
 use ratatui::prelude::*;
 use serde_json::Value;
@@ -45,9 +48,40 @@ fn phase(row: &Value, live: bool) -> (&'static str, &'static str, Color) {
     }
 }
 
+// Token ticks must not prolong a stale caption. The attached observation
+// time is independent of the last tool or count and belongs to this child.
+fn description(row: &Value, live: bool, step: &str, now: u64) -> String {
+    let title = caption(&row["title"], 80);
+    if !live || row["status"] != "running" {
+        return title.map_or_else(|| step.into(), |t| format!("{step} · {t}"));
+    }
+    for key in ["summary", "progress"] {
+        let field = &row[key];
+        if let Some(at) = field["at"].as_u64()
+            && at > 0
+            && at <= now.saturating_add(5_000)
+            && now.saturating_sub(at) < 120_000
+            && let Some(text) = caption(&field["text"], 120)
+        {
+            return text.into();
+        }
+    }
+    let action = if row["step"] == "command" {
+        caption(&row["action"], 120)
+    } else {
+        None
+    };
+    let label = action.unwrap_or(step);
+    match title {
+        Some(t) if row["step"].is_null() || t == label => t.into(),
+        Some(t) => format!("{t} · {label}"),
+        None => label.into(),
+    }
+}
+
 // Use one physical row per child, including in the narrow Activity pane.
 // Drop optional columns before shortening the status or the token count.
-fn child(row: &Value, live: bool, width: usize) -> Option<Line<'static>> {
+fn child(row: &Value, live: bool, width: usize, now: u64) -> Option<Line<'static>> {
     let slot = row["slot"].as_u64().filter(|s| (1..=64).contains(s))?;
     let (mark, step, color) = phase(row, live);
     let count = row["tokens"]
@@ -55,8 +89,28 @@ fn child(row: &Value, live: bool, width: usize) -> Option<Line<'static>> {
         .map_or_else(|| "—".into(), |n| n.to_string());
     let label = format!("  #{slot} {mark}");
     let tokens = format!(" · {count} {}", tr("tokens"));
-    let mut summary = format!(" {step}");
     let available = width.saturating_sub(label.width() + tokens.width());
+    let mut text = description(row, live, step, now);
+    if mark != "●" && text.width() + 1 > available && available < step.width() + 9 {
+        text = step.to_owned();
+    }
+    let mut summary = format!(" {text}");
+    if summary.width() > available {
+        // Prefer a readable caption to the literal unit in very narrow panes.
+        if available < 10 {
+            let prefix = format!("#{slot} {mark} ");
+            let suffix = format!(" · {count}");
+            let space = width.saturating_sub(prefix.width() + suffix.width());
+            if space >= 3 {
+                return Some(Line::from(vec![
+                    prefix.fg(color),
+                    fit(&text, space).fg(FG),
+                    suffix.fg(MUTED),
+                ]));
+            }
+        }
+        summary = fit(&summary, available);
+    }
     if row["resumed"] == true {
         let resumed = format!(" {} ·{summary}", tr("Resumed"));
         if resumed.width() <= available {
@@ -76,13 +130,6 @@ fn child(row: &Value, live: bool, width: usize) -> Option<Line<'static>> {
             summary.push_str(&tools);
         }
     }
-    if summary.width() > available {
-        let compact = format!("#{slot} {mark} {step} · {count}");
-        if compact.width() <= width {
-            return Some(Line::from(compact.fg(color)));
-        }
-        summary.clear();
-    }
     if label.width() + tokens.width() > width {
         let compact = format!("#{slot} {mark} {count}");
         let text = if compact.width() <= width {
@@ -100,6 +147,10 @@ fn child(row: &Value, live: bool, width: usize) -> Option<Line<'static>> {
 }
 
 pub(crate) fn subagent_lines(lines: &mut Lines, run: &Value, width: usize, details: bool) {
+    list(lines, run, width, details || live_children(run));
+}
+
+pub(super) fn list(lines: &mut Lines, run: &Value, width: usize, show_rows: bool) {
     if !run["parent"].is_null() {
         return;
     }
@@ -131,11 +182,12 @@ pub(crate) fn subagent_lines(lines: &mut Lines, run: &Value, width: usize, detai
         title = format!("{count}{more}").chars().take(width).collect();
     }
     lines.push(Line::from(title.fg(ACCENT)));
-    if details || live {
+    if show_rows {
+        let now = now_ms();
         lines.extend(
             rows.iter()
                 .take(count)
-                .filter_map(|row| child(row, live, width)),
+                .filter_map(|row| child(row, live, width, now)),
         );
     }
 }

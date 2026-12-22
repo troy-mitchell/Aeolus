@@ -4531,6 +4531,68 @@ fn native_subagents_do_not_leak_across_runs_or_require_a_console_dispatch() {
 }
 
 #[test]
+fn native_subagent_captions_follow_evidence_age_and_physical_cell_limits() {
+    use crate::transcript::{now_ms, subagent_lines};
+    let now = now_ms();
+    let mut r = json!({"status":"running","activity":{"subagents":{"items":[{
+        "slot":1,"status":"running","step":"command","tokens":0,"tools":4,
+        "title":"Check races","action":"cargo test …","summary":{"text":"Comparing traces","at":now},
+        "progress":{"text":"Checking a snapshot","at":now}
+    }]}}});
+    let row = |r: &Value, width| {
+        let mut lines = vec![];
+        subagent_lines(&mut lines, r, width, true);
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines.iter().all(|l| l.width() <= width),
+            "{width} {lines:?}"
+        );
+        lines[1].to_string()
+    };
+    let text = row(&r, 110);
+    assert!(
+        text.contains("Comparing traces")
+            && !text.contains("Checking a snapshot")
+            && !text.contains("cargo test")
+    );
+    r["activity"]["subagents"]["items"][0]["summary"]["at"] = json!(now - 120_000);
+    r["activity"]["subagents"]["items"][0]["at"] = json!(now);
+    assert!(row(&r, 110).contains("Checking a snapshot"));
+    for value in [
+        json!("line\nhidden"),
+        json!("bad\u{202e}txt"),
+        json!(false),
+        json!("p".repeat(121)),
+        json!("raw\u{1b}[31m"),
+    ] {
+        r["activity"]["subagents"]["items"][0]["progress"]["text"] = value;
+        assert!(row(&r, 110).contains("Check races · cargo test …"));
+    }
+    r["activity"]["subagents"]["items"][0]["action"] = Value::Null;
+    assert!(row(&r, 110).contains("Check races · Running command"));
+    r["activity"]["subagents"]["items"][0]["title"] = Value::Null;
+    r["activity"]["subagents"]["items"][0]["step"] = json!("search");
+    assert!(row(&r, 110).contains("Searching"));
+    r["activity"]["subagents"]["items"][0]["step"] = Value::Null;
+    assert!(row(&r, 110).contains("Running"));
+    r["activity"]["subagents"]["items"][0]["summary"] =
+        json!({"at":now,"text":"复核🦀e\u{301}".repeat(18)});
+    for width in 1..=148 {
+        let text = row(&r, width);
+        if width >= 24 {
+            assert!(
+                text.contains("复核") && text.contains('0'),
+                "{width} {text}"
+            );
+        }
+    }
+    r["activity"]["subagents"]["items"][0]["status"] = json!("completed");
+    r["activity"]["subagents"]["items"][0]["title"] = json!("Check races");
+    let text = row(&r, 100);
+    assert!(text.contains("Completed · Check races") && !text.contains("复核"));
+}
+
+#[test]
 fn native_subagent_rows_fit_cells_and_ignore_untrusted_labels_in_both_languages() {
     use crate::transcript::subagent_lines;
     let mut r = json!({"status":"running","activity":{"subagents":{"truncated":true,"items":[
@@ -4847,6 +4909,25 @@ fn grouped_turns_keep_the_architect_on_the_parent_during_a_child_quota_wait() {
         "{frame}"
     );
     assert!(!frame.contains("Architect-Claudejob"), "{frame}");
+}
+
+#[test]
+fn activity_shows_captions_even_when_a_timestamp_would_consume_the_pane() {
+    let mut a = app(json!({"subjects":[{"id":"s","title":"Run"}],
+    "runs":[{"id":"r","attempt":"one","subject":"s","status":"running","takeover":"resumed",
+        "activity":{"latest":{"at":1000,"seq":2,"kind":"progress","text":"Checking the pending receipts"}}}]}));
+    a.feed = true;
+    a.activity.insert(
+        "r".into(),
+        json!({"run":"r","attempt":"one","tail":[],
+       "notes":[{"seq":1,"at":1000,"kind":"summary","text":"Client summary"}]}),
+    );
+    let text = screen(&a, 164).replace('│', "");
+    assert!(
+        text.contains("Clientsummary") && text.contains("Architectresumed"),
+        "{text}"
+    );
+    assert!(!text.contains("00:00:01UTC"), "{text}");
 }
 
 #[test]
@@ -7408,6 +7489,142 @@ fn timeline_app() -> App {
     a.focus = Focus::Read;
     a.revision = 1;
     a
+}
+
+#[test]
+fn architect_updates_stay_with_a_live_review_across_folds_preview_and_pin() {
+    let now = crate::transcript::now_ms();
+    for pin in [false, true] {
+        let mut a = timeline_app();
+        let r = &mut a.data["runs"][0];
+        r["status"] = json!("running");
+        r["attempt"] = json!("a1");
+        r["reviewing"] = json!(true);
+        r["started"] = json!(now - 10_000);
+        r["activity"] = json!({
+            "lastProgressAt":now-1000,"latest":{"at":now,"seq":40,"kind":"progress","text":"Review first result"},
+            "current":{"label":"git status","tool":"bash","at":now},
+            "subagents":{"items":[{"slot":1,"status":"completed","tokens":7},
+             {"slot":2,"status":"running","step":"search","tokens":99,"summary":{"at":now,"text":"Checking tests"}}]}
+        });
+        let stage = screen(&a, 150);
+        assert!(
+            stage.contains("Reviewfirstresult") && stage.contains("Subagents2·Running1"),
+            "{stage}"
+        );
+        assert!(!stage.contains("Checkingtests"));
+        keys(&mut a, "ggz");
+        let stage = screen(&a, 150);
+        assert_eq!(stage.matches("Checkingtests").count(), 1, "{stage}");
+        a.open("s".into());
+        if pin {
+            press(&mut a, Char('p'));
+        }
+        let text = screen(&a, 150);
+        assert!(
+            text.contains("Reviewing")
+                && text.contains("Checkingtests")
+                && text.contains("99tokens"),
+            "{text}"
+        );
+        assert!(text.find("gitstatus").unwrap() < text.find("Checkingtests").unwrap());
+        let mut newer = a.data.clone();
+        newer["throughSeq"] = json!(2);
+        newer["runs"][0]["activity"]["latest"] =
+            json!({"at":now,"seq":41,"kind":"plan","text":"Check remaining work"});
+        newer["runs"][0]["activity"]["subagents"]["items"][1]["tokens"] = json!(100);
+        a.update_snapshot(newer);
+        let fresh = screen(&a, 150);
+        assert!(
+            fresh.contains("Checkremainingwork")
+                && fresh.contains("100tokens")
+                && !fresh.contains("Reviewfirstresult"),
+            "{fresh}"
+        );
+        press(&mut a, Enter);
+        assert_eq!(a.poll_activity(), vec![("old".to_owned(), 2)]);
+        assert!(screen(&a, 150).contains("Checkingtests"));
+        let mut next = a.data.clone();
+        next["throughSeq"] = json!(3);
+        next["runs"][0]["attempt"] = json!("a2");
+        next["runs"][0]["activity"] = json!({});
+        a.update_snapshot(next);
+        a.receive_activity(
+            "old".into(),
+            2,
+            Ok(json!({"run":"old","attempt":"a1","tail":[],
+            "notes":[{"kind":"progress","text":"Stale update","seq":2,"at":now}]})),
+        );
+        assert_eq!(a.poll_activity(), vec![("old".to_owned(), 3)]);
+        let text = screen(&a, 150);
+        assert!(
+            !text.contains("Staleupdate")
+                && !text.contains("Checkremainingwork")
+                && !text.contains("Checkingtests")
+        );
+    }
+}
+
+#[test]
+fn architect_history_merges_public_events_with_tools_by_sequence_and_keeps_separate_limits() {
+    let mut a = app(json!({"subjects":[{"id":"s"}],"runs":[
+         {"id":"p","subject":"s","status":"running","attempt":"a","activity":{}}
+    ]}));
+    a.open("s".into());
+    a.draft_mut().expanded = Some("p".into());
+    let r = json!({"id":"p","subject":"s","status":"running","attempt":"a","activity":{}});
+    let render = |a: &App, r: &Value, n| {
+        let mut lines = Vec::new();
+        crate::transcript::activity_detail_lines(&mut lines, a, r, n, "");
+        lines
+            .iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(a.poll_activity(), vec![("p".to_owned(), 0)]);
+    a.receive_activity(
+        "p".into(),
+        0,
+        Ok(json!({"run":"p","attempt":"a","notesTruncated":true,
+        "tail":[{"seq":2,"at":5000,"kind":"tool.started","label":"Read"},
+            {"seq":3,"at":4000,"kind":"tool.ended","label":"Read","startedSeq":2},
+            {"seq":7,"at":1000,"kind":"tool.started","label":"Build"}],
+        "notes":[{"seq":1,"at":6000,"kind":"plan","text":"Inspect build"},
+            {"seq":4,"at":3000,"kind":"child","status":"completed","slot":1},
+            {"seq":5,"at":3000,"kind":"continued"},
+            {"seq":6,"at":2000,"kind":"summary","text":"Ready for build"},
+            {"seq":8,"at":2000,"kind":"thinking","text":"private"},
+            {"seq":9,"at":2000,"kind":"progress","text":"bad\u{1b}control"}]})),
+    );
+    let text = render(&a, &r, 12);
+    let mut rest = text.as_str();
+    for marker in [
+        "truncated or incomplete",
+        "00:00:06 UTC · Plan · Inspect build",
+        "✓ Read",
+        "Subagent #1 · Completed",
+        "Architect started another tool",
+        "Reasoning summary · Ready for build",
+        "… Build",
+    ] {
+        rest = rest
+            .split_once(marker)
+            .unwrap_or_else(|| panic!("missing {marker} in {text}"))
+            .1;
+    }
+    assert!(!text.contains("… Read") && !text.contains("private") && !text.contains("control"));
+    let mut worker = r.clone();
+    worker["parent"] = json!("owner");
+    assert!(!render(&a, &worker, 12).contains("Inspect build"));
+    let tail: Vec<_> = (10..48)
+        .map(|i| json!({"seq":i,"kind":"tool.ended","label":"Shell"}))
+        .collect();
+    a.activity.get_mut("p").unwrap()["tail"] = json!(tail);
+    let text = render(&a, &r, 12);
+    assert_eq!(text.matches("✓ Shell").count(), 12);
+    assert!(text.contains("Ready for build"));
+    assert_eq!(render(&a, &r, 6).matches("✓ Shell").count(), 6);
 }
 
 #[test]

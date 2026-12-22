@@ -10,6 +10,39 @@ use crate::{
     },
 };
 use ratatui::{prelude::*, widgets::Paragraph};
+// Paragraph clips long lines in the fixed-width panel. Give selected
+// progress and history two rows each, while keeping each child on one.
+fn append_wrapped(
+    lines: &mut Vec<Line<'static>>,
+    width: u16,
+    render: impl FnOnce(&mut Vec<Line<'static>>),
+) {
+    let mut extra = Vec::new();
+    render(&mut extra);
+    let width = usize::from(width);
+    for line in extra {
+        if line.width() <= width {
+            lines.push(line);
+            continue;
+        }
+        let style = line.spans.last().map(|s| s.style).unwrap_or_default();
+        let text = line.to_string();
+        let available = width.saturating_sub(2);
+        let mut parts = markdown::wrap_plain_limited(text.trim(), available, 3);
+        if parts.len() > 2 {
+            parts.truncate(2);
+            if let Some(last) = parts.last_mut() {
+                *last = crate::transcript::fit(&format!("{last}…"), available);
+            }
+        }
+        lines.extend(
+            parts
+                .into_iter()
+                .map(|s| Line::styled(format!("  {s}"), style)),
+        );
+    }
+}
+
 pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
     let id = &app.tabs[app.tab].id;
     let title = if id == "main" {
@@ -31,13 +64,14 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         lines.push(Line::from(tr(" No activity").fg(MUTED)))
     }
     let mut selected = 0;
+    let mut bottom = 0;
     let cursor = selection(&rows, app.feed_target.as_deref());
     let now = now_ms();
     for (i, row) in rows.iter().enumerate() {
         let r = row.run;
         let highlight = active && i == cursor;
-        if highlight {
-            selected = lines.len()
+        if i == cursor {
+            selected = lines.len();
         }
         // Keep the parent row stable while its current child owns execution.
         let latest_child = row.child(&app.data);
@@ -68,13 +102,17 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         ));
         history_label(&mut lines, r, Some(inner.width));
         crate::transcript::parallel_lines(&mut lines, r, i == cursor);
-        crate::transcript::architect_progress(&mut lines, r, now);
+        append_wrapped(&mut lines, inner.width, |lines| {
+            crate::transcript::architect_progress(lines, r, now, usize::MAX);
+            if let Some(step) = current_step(r, now) {
+                lines.push(Line::from(format!("  {step}").fg(FG)));
+            }
+        });
         crate::transcript::subagent_lines(&mut lines, r, inner.width as usize, i == cursor);
-        if let Some(step) = current_step(r, now) {
-            lines.push(Line::from(format!("  {step}").fg(FG)));
-        }
         if i == cursor && r["activity"].is_object() {
-            activity_detail_lines(&mut lines, app, r, 6, "  ");
+            append_wrapped(&mut lines, inner.width, |lines| {
+                activity_detail_lines(lines, app, r, 6, "  ")
+            });
         }
         if let Some(jobs) = r["group"]["jobs"].as_array() {
             for job in crate::shell::items(&app.data["runs"]).iter().filter(|j| {
@@ -141,10 +179,14 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
                 lines.push(Line::from(tr("  Truncated · Enter for details").fg(MUTED)));
             }
         }
+        if i == cursor && active {
+            bottom = lines.len();
+        }
         lines.push(Line::default());
     }
+    let offset = bottom.saturating_sub(inner.height as usize).min(selected);
     f.render_widget(
-        Paragraph::new(lines).scroll(((selected as u16 + 3).saturating_sub(inner.height), 0)),
+        Paragraph::new(lines).scroll((u16::try_from(offset).unwrap_or(u16::MAX), 0)),
         inner,
     );
 }

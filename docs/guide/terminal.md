@@ -601,11 +601,23 @@ means the current turn has no recorded progress. Background work may
 continue without sending events. A quiet architect warning does not
 cancel the run.
 
+While the architect works, look above its subagents for the last public
+update and current tool. Enter in the project reader shows the selected
+attempt’s public statements, plan steps, client-provided reasoning
+summaries and child events alongside tool history. Times use UTC.
+A child can finish while others continue. Look for a later architect
+update or tool start to see when the parent acted again. A completion
+alone says nothing about review. Private reasoning stays hidden.
+
 **Subagents** lists the architect's native helpers. The console shows the
 live list once per run. Open the conversation or `Space f` to follow each
 numbered child. The latest turn shows one line per child. On an older
 turn, press Enter to see the individual lines. A narrow pane preserves
 the state symbol and token count before the optional role and tool count.
+The caption uses a live client summary or public progress update for
+up to two minutes. Otherwise it shows the task title with a safe operation
+when available, then a tool category such as Reading, then Running.
+[Optional Claude summaries](configuration.md) can consume extra usage.
 
 `●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.
 `Resumed` or `↻` marks a child the client has continued. A restored

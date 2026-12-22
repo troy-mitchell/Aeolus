@@ -1,4 +1,6 @@
 mod parallel;
+mod progress;
+pub(crate) use progress::fit;
 mod subagents;
 pub(crate) mod timeline;
 pub(crate) use parallel::{claims, parallel_lines};
@@ -455,6 +457,10 @@ fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
                 parallel_lines(&mut lines, r, false);
             }
             if live_children(r) {
+                progress::latest(&mut lines, r, width);
+                if let Some(step) = current_step(r, now) {
+                    lines.push(Line::from(format!("   {step}").fg(FG)));
+                }
                 subagent_lines(&mut lines, r, width, true);
             }
         }
@@ -470,6 +476,10 @@ fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
             starts.push((lines.len(), Message::Card(index)));
             lines.push(Line::from(format!(" → {}", app.title(subject)).fg(MUTED)));
             wait_lines(&mut lines, run, now, true);
+            progress::latest(&mut lines, run, width);
+            if let Some(step) = current_step(run, now) {
+                lines.push(Line::from(format!("   {step}").fg(FG)));
+            }
             subagent_lines(&mut lines, run, width, true);
         }
     }
@@ -1556,56 +1566,7 @@ pub(crate) fn activity_detail_lines(
         ));
     }
     if let Some(view) = app.activity.get(run_id) {
-        let tail = items(&view["tail"]);
-        let closed: HashSet<_> = tail
-            .iter()
-            .filter_map(|row| row["startedSeq"].as_u64())
-            .collect();
-        let shown: Vec<_> = tail
-            .iter()
-            .filter(|row| {
-                if row["kind"] == "tool.started" {
-                    return r["status"] == "running"
-                        && !row["seq"].as_u64().is_some_and(|seq| closed.contains(&seq));
-                }
-                matches!(
-                    row["kind"].as_str(),
-                    Some("tool.ended" | "request.failed" | "gap" | "overflow")
-                )
-            })
-            .collect();
-        let omitted = shown.len().saturating_sub(max_items);
-        if omitted > 0 || view["summary"]["gap"] == true || r["activity"]["gap"] == true {
-            lines.push(Line::from(
-                format!(
-                    "{indent}{loc0}",
-                    loc0 = tr("Activity history truncated or incomplete")
-                )
-                .fg(WARN),
-            ));
-        }
-        for row in shown.iter().skip(omitted) {
-            let (text, color) = match row["kind"].as_str() {
-                Some("tool.started") => (format!("… {}", tool_label(row)), MUTED),
-                Some("tool.ended") if row["outcome"] == "failed" => (
-                    format!("✗ {} ({term0})", tool_label(row), term0 = tr("failed")),
-                    DANGER,
-                ),
-                Some("tool.ended") => (format!("✓ {}", tool_label(row)), OK),
-                Some("request.failed") => (
-                    format!(
-                        "{term0} ({})",
-                        stop_label(row["error"].as_str().unwrap_or("other")),
-                        term0 = tr("Request failed")
-                    ),
-                    WARN,
-                ),
-                Some("overflow") => (tr("Activity limit reached (records omitted)").into(), WARN),
-                Some("gap") => (tr("Activity gap recorded").into(), WARN),
-                _ => continue,
-            };
-            lines.push(Line::from(format!("{indent}{text}").fg(color)));
-        }
+        progress::history(lines, r, view, max_items, indent);
     } else if let Some(err) = app.activity_error.get(run_id) {
         lines.push(Line::from(
             format!(
@@ -1661,12 +1622,13 @@ fn takeover(lines: &mut Lines, r: &Value) {
     ));
 }
 
-pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
+pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64, width: usize) {
     takeover(lines, r);
     if r["parent"].is_string() || r["status"] != "running" || !r["ended"].is_null() {
         return;
     }
     wait_lines(lines, r, now, false);
+    progress::latest(lines, r, width);
     if r["inputClosed"] == true {
         lines.push(Line::from(
             tr("   Input closed · Ctrl+E queues the next turn").fg(WARN),
@@ -1795,7 +1757,9 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value, width: usize) {
     if let Some(check) = supervision(r, true) {
         lines.push(Line::from(format!("   {check}").fg(MUTED)));
     }
-    if let Some(step) = current_step(r, now_ms()) {
+    let now = now_ms();
+    architect_progress(lines, r, now, width);
+    if let Some(step) = current_step(r, now) {
         lines.push(Line::from(format!("   {step}").fg(FG)));
     }
     subagent_lines(lines, r, width, true);
@@ -1839,7 +1803,6 @@ fn run_details(lines: &mut Lines, app: &App, r: &Value, width: usize) {
             ));
         }
     }
-    architect_progress(lines, r, now_ms());
     if let Some(at) = r["activityAt"].as_u64()
         && r["ended"].is_null()
     {
@@ -1931,11 +1894,11 @@ fn turn_summary(lines: &mut Lines, app: &App, r: &Value, width: usize, latest: b
     ));
     history_label(lines, r, None);
     let now = now_ms();
-    architect_progress(lines, r, now);
-    subagent_lines(lines, r, width, latest);
+    architect_progress(lines, r, now, width);
     if let Some(step) = current_step(r, now) {
         lines.push(Line::from(format!("   {step}").fg(FG)));
     }
+    subagent_lines(lines, r, width, latest);
     if r["activity"]["gap"] == true {
         lines.push(Line::from(
             tr("   Activity incomplete · gap recorded").fg(WARN),
