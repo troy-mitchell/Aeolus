@@ -62,7 +62,7 @@ and its inputs for execution and delivery outcomes. See the
 
 | State | Meaning | Next action |
 | --- | --- | --- |
-| `queued` | The dispatcher has work to start. | Wait for an available workspace. |
+| `queued` | The dispatcher has work to start. | Check the pending session, dependencies or resource limits. |
 | `running` | A worker attempt has been recorded. | Observe receipts, progress, and the final outcome. |
 | `waiting_quota` | All eligible architects are blocked or preflight needs confirmation. The workspace is free. | Wait for fresh availability, refresh eligible clients, or cancel. |
 | `waiting` | A question blocks further work. | Answer the current question or cancel. |

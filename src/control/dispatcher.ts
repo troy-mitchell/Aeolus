@@ -39,11 +39,11 @@ import {
   id,
   home,
   identity,
-  overlaps,
   workspace,
   type Config,
 } from "../core/config.ts";
 import { queueAfterReview, Store, type Subject, type Run } from "../core/db.ts";
+import { claim, conflict } from "../core/workspace.ts";
 import {
   Architects,
   type Outcome,
@@ -732,9 +732,7 @@ export class Dispatcher {
     const writers = active.filter(
       (r) => r.status === "running" || r.status === "uncertain",
     );
-    const held = writers.map(
-      (r) => execution(this.db.subject(r.subject), r).key,
-    );
+    const held = writers.map((r) => claim(this.db.subject(r.subject), r));
     for (const snapshot of active) {
       const r =
         snapshot.member || snapshot.group ? this.db.run(snapshot.id) : snapshot;
@@ -777,11 +775,9 @@ export class Dispatcher {
       let s = execution(origin, r);
       const previous = r.attempt;
       try {
-        if (
-          r.source &&
-          !r.checkout &&
-          held.some((key) => overlaps(key, origin.key))
-        ) {
+        const candidate = claim(origin, r);
+        if (held.some((w) => conflict(w, candidate))) {
+          this.handoffs?.scans.discard(r.id);
           blocked(this.db, r, "workspace");
           continue;
         }
@@ -790,8 +786,11 @@ export class Dispatcher {
           continue;
         }
         s = execution(origin, r);
-        if (held.some((key) => overlaps(key, s.key))) {
-          this.handoffs?.scans.discard(r.id);
+        if (
+          r.source &&
+          !candidate.isolated &&
+          held.some((w) => conflict(w, claim(origin, r)))
+        ) {
           blocked(this.db, r, "workspace");
           continue;
         }
@@ -802,15 +801,13 @@ export class Dispatcher {
           this.handoffs?.scans.has(planned) ||
           (planned.status === "queued" && planned.handoffPending)
         ) {
-          held.push(s.key);
+          held.push(claim(this.db.subject(r.subject), planned));
           writers.push(planned);
         }
       } catch (e) {
         this.db.tx(() => {
           const stored = this.db.run(r.id);
           if (stored.attempt !== previous) {
-            held.push(s.key);
-            writers.push(stored);
             const pending = this.db.db
               .prepare("SELECT body FROM attempts WHERE id=?")
               .get(stored.attempt!);
@@ -823,6 +820,9 @@ export class Dispatcher {
               );
             stored.issue = "launch_failed";
             this.sessions.finish(this.db, stored, "uncertain", String(e));
+            const lost = this.db.run(r.id);
+            held.push(claim(this.db.subject(r.subject), lost));
+            writers.push(lost);
           } else if (stored.answer) this.rejectAnswer(stored, String(e));
           else {
             if (stored.parent) {

@@ -144,11 +144,15 @@ test("answers consume a single question, cancellation and manual rotation", asyn
   assert.notEqual((await api()).subjects[0].session, v.subjects[0].session);
   const c = await follow("block");
   await until((s) => s.runs[2].progress);
-  const d = await follow("queued behind workspace");
-  const blocked = await api();
-  assert.deepEqual(blocked.runs[3].blockedBy, [c.runId]);
-  assert(blocked.runs[2].activityAt >= blocked.runs[2].started);
+  const d = await follow("block");
+  const concurrent = await until((s) => s.runs[3].progress);
+  assert.equal(concurrent.runs[2].status, "running");
+  assert.equal(concurrent.runs[3].status, "running");
+  assert.notEqual(concurrent.runs[2].attempt, concurrent.runs[3].attempt);
+  assert(concurrent.runs[2].activityAt >= concurrent.runs[2].started);
   await api("runs/" + d.runId + "/cancel", {});
+  await until((s) => s.runs[3].status === "cancelled");
+  assert.equal((await api()).runs[2].status, "running");
   await api("runs/" + c.runId + "/cancel", {});
   await until((s) =>
     s.runs.slice(2).every((r: any) => r.status === "cancelled"),

@@ -178,7 +178,7 @@ a run can wait for quota without holding a workspace.
 | `src/modules/supervision` | Architect and executor activity, deadlines and restricted executor inspection | [Execution supervision](specs/15-execution-supervision.md) |
 | `src/modules/delegation/mcp.ts` | Per-attempt MCP tool | [Tool protocol](specs/04-module-system.md#delegation-tool) |
 | `src/modules/delegation/index.ts` | Child scheduling and parent review | [Orchestration](specs/08-orchestration.md) |
-| `src/core/config.ts`, `src/control/dispatcher.ts` | Canonical paths and writer exclusion | [Workspaces](specs/09-workspaces.md) |
+| `src/core/config.ts`, `src/core/workspace.ts`, `src/control/dispatcher.ts` | Canonical paths, independent sessions and writer claims | [Workspaces](specs/09-workspaces.md) |
 
 ## Browser and terminal clients
 

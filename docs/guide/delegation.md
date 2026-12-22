@@ -315,8 +315,9 @@ wait while the check runs. A private check can run without a claim.
 
 Verification jobs report their revision and results without editing or
 committing source. Aeolus refuses a changed verification tip in a managed
-checkout. In a plain workspace the ordinary writer lock and architect's
-review still apply. The tool does not sandbox arbitrary commands.
+checkout. In a plain workspace the conversation serializes its own jobs.
+Other conversations can edit the same files. The architect must still
+review the result. The tool does not sandbox arbitrary commands.
 
 Each return requires an explicit review. Check the actual files, diff and
 test results before accepting. If an output is missing, request a focused

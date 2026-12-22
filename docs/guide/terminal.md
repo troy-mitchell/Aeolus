@@ -528,6 +528,12 @@ console draft already has text, Aeolus leaves it alone and asks you to
 send or clear it first. Press Esc on the empty draft to return to an
 ordinary console request. Ctrl+X and Ctrl+E do not apply to this draft.
 
+Separate conversations can work in the same directory at once. They have
+independent histories and share files, the Git index and build outputs.
+Assign different areas or use separate worktrees when edits overlap.
+Stopping one conversation leaves the others running. See
+[workspace coordination](../specs/09-workspaces.md#coordinate-writers).
+
 ## Follow an architect step
 
 A subject card names its client and short run ID. For example,

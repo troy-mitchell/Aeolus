@@ -18,7 +18,8 @@ import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
 import { supportedSchema } from "./schema.ts";
 import { join } from "node:path";
-import { home, id, identity, overlaps } from "./config.ts";
+import { home, id, identity } from "./config.ts";
+import { claim, conflict } from "./workspace.ts";
 export type Subject = {
   id: string;
   title: string;
@@ -681,7 +682,7 @@ export class Store {
       allSubjects.filter((s) => s.detached).map((s) => s.id),
     );
     const subjects = allSubjects.filter((s) => !s.detached);
-    const keys = new Map(subjects.map((s) => [s.id, s.key]));
+    const owners = new Map(subjects.map((s) => [s.id, s]));
     const allRuns = this.all<Run>("runs");
     const runs = allRuns.filter((r) => !detached.has(r.subject));
     // Repair only completed architect output in this snapshot. Preserve the
@@ -708,9 +709,12 @@ export class Store {
     );
     const titles = new Map(subjects.map((s) => [s.id, s.title]));
     const labels = new Map(runs.map((r) => [r.id, titles.get(r.subject)]));
-    const writers = runs.filter(
-      (r) => r.status === "running" || r.status === "uncertain",
-    );
+    const writers = runs.flatMap((r) => {
+      const owner = owners.get(r.subject);
+      return owner && (r.status === "running" || r.status === "uncertain")
+        ? [claim(owner, r)]
+        : [];
+    });
     const childRuns = new Map(
       runs.filter((r) => r.parent).map((r) => [r.id, r]),
     );
@@ -809,7 +813,7 @@ export class Store {
           delete x.inputId;
         }
         if (x.candidates)
-          x.candidates = x.candidates.filter((id) => keys.has(id));
+          x.candidates = x.candidates.filter((id) => owners.has(id));
         return x;
       }),
       // Report the delegation switch only when it is effectively off.
@@ -976,13 +980,20 @@ export class Store {
             resumeFrom: resumeFrom && { job: resumeFrom.job },
           };
           if (run.status !== "queued") return run;
-          const key = checkout?.directory ?? keys.get(run.subject)!;
-          const blockedBy = writers
-            .filter((w) =>
-              overlaps(key, w.checkout?.directory ?? keys.get(w.subject)!),
-            )
-            .map((w) => w.id);
-          return { ...run, blockedBy };
+          const owner = owners.get(run.subject);
+          if (!owner) return run;
+          const candidate = claim(owner, { ...fields, source, checkout });
+          const blockers = writers.flatMap((writer) => {
+            const reason = conflict(writer, candidate);
+            return reason ? [{ id: writer.id, reason }] : [];
+          });
+          return {
+            ...run,
+            blockedBy: blockers.map((w) => w.id),
+            blockedReason:
+              blockers.find((w) => w.reason === "uncertain")?.reason ??
+              blockers[0]?.reason,
+          };
         },
       ),
       entries: orderedAnswers(this.all<Entry>("entries").concat(pending))

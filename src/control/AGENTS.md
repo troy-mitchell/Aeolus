@@ -5,7 +5,9 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 
 - Resolve the work profile for each native launch. Keep scoped resources out of durable records and release per-attempt files after exit.
 - Check console and architect readiness for new user work inside command deduplication. Preserve recovery, active inputs, answers, cancellation and existing receipts when configuration changes.
-- Serialize writers in overlapping workspaces. Allow unrelated workspaces to progress.
+- Allow distinct conversations in the same workspace to run together.
+  Share claim checks with snapshots. Keep native owners, uncertain writers,
+  managed checkouts and overlapping jobs of one conversation exclusive.
 - Apply the same worker, project and account limits to serial and batch assignments. Require reviewed batch dependencies before starting a member. Keep uncertain attempts charged and scoped cancellations bound to the original child.
 - Record observed worker overlap at admission. Keep uncertainty, quota waits and review time out of running counts. Never use a diagnostic peak to admit jobs.
 - Keep executor selection and quota waits outside the writer claim. Commit the selection, reservation and attempt together before launch.

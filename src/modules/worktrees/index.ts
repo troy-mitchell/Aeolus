@@ -224,7 +224,7 @@ export function reviewDetails(r: Run) {
   if (!c && r.source)
     return "No verified checkout could be allocated. Inspect the failure before replanning.";
   if (!c)
-    return "Job used the original workspace under the serial writer lock.";
+    return "Job used the original workspace. Other conversations may also have edited it.";
   return (
     "Isolated job " +
     JSON.stringify({

@@ -25,7 +25,7 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
   architect can review a result and request another handoff.
 - Optional [executor routing](guide/executor-routing.md) with local account
   readers, shared allowances, model fallbacks and service recovery.
-- Independent project work where workspace keys do not conflict.
+- Concurrent conversations in one checkout or separate workspaces.
 
 ## Current limits
 
@@ -33,8 +33,8 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
 | --- | --- |
 | Install on another architecture | Build from source with the appropriate host dependencies. |
 | Change the architect during a task | [Opt-in transfers](guide/configuration.md#automatic-quota-handoff) require fresh evidence and a safe boundary. |
-| Edit the same checkout in parallel | Aeolus serializes writers with overlapping workspace keys. |
-| Run several delegated tasks for one parent | The parent hands off one task at a time. |
+| Edit the same checkout in parallel | Distinct sessions share files. Coordinate edits, the Git index and shared outputs. |
+| Run several delegated tasks for one parent | [Batch delegation](specs/08-orchestration.md#batch-handoff) preserves dependencies and resource claims. |
 | Add a new architect | Implement and register an adapter in the source tree. |
 | Recover an ambiguous external action | Check the process and project state before deciding whether to retry. |
 

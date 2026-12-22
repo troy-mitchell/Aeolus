@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Run, Subject } from "../src/core/db.ts";
-test("overlapping writes stay exclusive, launch failures retain a claim, expired workers require review", async (t) => {
+test("an uncertain launch still holds its workspace and expired workers require review", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "ae-life-"));
   process.env.AEOLUS_HOME = join(dir, "private");
   process.env.AEOLUS_CONFIG = join(dir, "config", "config.json");
@@ -44,6 +44,10 @@ test("overlapping writes stay exclusive, launch failures retain a claim, expired
   d.tick();
   assert.equal(db.run(first.runId).status, "uncertain");
   assert.equal(db.run(second.runId).status, "queued");
+  const blocked = db.snapshot().runs[1];
+  assert("blockedBy" in blocked);
+  assert.deepEqual(blocked.blockedBy, [first.runId]);
+  assert.equal(blocked.blockedReason, "uncertain");
   d.action("/v1/runs/" + first.runId + "/resolve", { confirmStopped: true });
   d.tick();
   assert.equal(db.run(second.runId).status, "uncertain");

@@ -2,7 +2,7 @@
 
 The global console has no project directory. Each subject records an
 execution directory and a workspace key. The directory determines where
-the process starts. The key determines which writers may run together.
+the process starts. The key identifies shared files for coordination.
 
 ## Resolve a target
 
@@ -17,16 +17,29 @@ the directory still resolves to the recorded key.
 
 ## Coordinate writers
 
-Equal keys conflict. An ancestor key also conflicts with a descendant key.
-A running or uncertain writer reserves its workspace. Resolve ambiguous
-execution before releasing that reservation.
+Equal keys and ancestor or descendant keys overlap. Separate subjects
+can start and resume concurrently in those directories. Each owns a
+distinct native session. A user can also adopt another closed native
+session there after the normal identity and activity checks.
+
+Concurrent conversations see each other's filesystem changes. Coordinate
+file ownership, staging, branch changes, builds and device use. The daemon
+does not divide files or automatically create a worktree per conversation.
 
 | Targets | Scheduling |
 | --- | --- |
-| Two packages in one Git checkout | Serialize at the common worktree root |
-| A directory and a symlink to it | Serialize at the resolved path |
-| A non-Git directory and its subdirectory | Serialize because the keys overlap |
+| Two conversations in one checkout, including a symlink or subdirectory | Run together with the same project capacity limit for delegated jobs |
+| Separate conversations in nested ordinary directories | Run together with overlapping keys |
+| Same native session, even from different directories | One owner |
+| Overlapping jobs in one conversation | Serialize in a shared checkout |
+| Uncertain process in an overlapping workspace | Resolve its outcome before admitting a new writer |
 | Independent sibling worktrees | Eligible to run concurrently |
+
+Managed worktree allocations retain exclusive ownership. Admission and
+snapshot `blockedBy` use the same claims. The optional `blockedReason` is
+`session`, `uncertain` or `workspace`. Account limits, named resources
+and dependency reviews apply independently. Restart reconstructs ownership
+from the existing runs. No schema, policy or binding conversion is required.
 
 A [delegating parent](08-orchestration.md#serial-handoff) yields the
 workspace before its child starts. This avoids a deadlock where the parent
@@ -39,7 +52,7 @@ by project-relative name. The daemon rejects aliases, traversal and
 unregistered checkouts. An explicitly named nested repository must keep
 its common Git directory inside the subject. Missing Git metadata in the
 ordinary subject, detached HEAD and uncommitted changes use the existing
-serial lock. An explicitly named nested checkout that cannot be isolated
+serial lock within the conversation. An explicitly named nested checkout that cannot be isolated
 withholds the proposal for review. Its enclosing directory cannot stand
 in for the selected target. A changed baseline at admission returns for review.
 
@@ -108,8 +121,9 @@ Older daemons may ask again when comparing a previous directory digest.
 The initial check allows 12,000 entries and 150 ms. If it cannot finish,
 up to two background workers can inspect 500,000 entries each within
 30 seconds. Git status remains bounded to one MiB per checkout. The
-dispatcher admits no competing writer during a check. It discards a result
-on cancellation, loss of ownership or a different attempt. A stored
+dispatcher preserves the session claim during a check. Independent sessions
+can still edit shared files. It discards a result on cancellation, loss
+of ownership or a different attempt. A stored
 extended digest requires another extended check, including after restart.
 
 A nested copy of a worktree can have a regular Git pointer whose target
