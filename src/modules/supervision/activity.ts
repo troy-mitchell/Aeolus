@@ -70,12 +70,13 @@ function display(
   }
   const row = a.subagents?.items.find((i) => i.slot === slot);
   if (!row || row.status !== "running") return;
-  if (kind === "title") row.title ??= text;
-  else if (kind === "action") {
-    if (text) row.action = text;
-    else delete row.action;
-  } else if (kind === "summary" || kind === "progress")
-    row[kind] = { text, at };
+  if (kind === "title" || kind === "action") {
+    if (text) row[kind] = text;
+    else delete row[kind];
+  } else if (kind === "summary" || kind === "progress") {
+    if (text) row[kind] = { text, at };
+    else delete row[kind];
+  }
 }
 
 function gap(a: AttemptActivity, at: number) {

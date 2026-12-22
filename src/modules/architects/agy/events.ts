@@ -1,5 +1,6 @@
 import { observations } from "../observations.ts";
 import { agyAgents } from "./subagents.ts";
+import { plan } from "./child-sessions.ts";
 
 export function output(previous?: (string | null)[]) {
   const work = observations(previous);
@@ -10,7 +11,8 @@ export function output(previous?: (string | null)[]) {
     context: number | undefined;
   const usage: Record<string, number> = {};
   let offset = 0;
-  function flush() {
+  function flush(interim = false) {
+    if (interim && message) work.note("progress", message);
     if (message) work.statement("finding", messageId, message);
     message = "";
     start = offset;
@@ -26,7 +28,11 @@ export function output(previous?: (string | null)[]) {
       start = offset;
     },
     offset: () => offset,
-    update(event: any) {
+    update(event: any, root: string, source: string) {
+      if (source !== root || event?.sessionUpdate === "subagent_update") {
+        subagents.session(root, source, event);
+        return;
+      }
       switch (event?.sessionUpdate) {
         case "agent_message_chunk": {
           const chunk = event.content;
@@ -38,7 +44,8 @@ export function output(previous?: (string | null)[]) {
           break;
         }
         case "plan":
-          if (Array.isArray(event.entries))
+          if (Array.isArray(event.entries)) {
+            work.note("plan", plan(event.entries));
             work.statement(
               "plan",
               "acp",
@@ -47,11 +54,12 @@ export function output(previous?: (string | null)[]) {
                 .filter((v: unknown) => typeof v === "string")
                 .join("\n"),
             );
+          }
           break;
         case "tool_call":
         case "tool_call_update": {
           const initial = event.sessionUpdate === "tool_call";
-          if (initial) flush();
+          if (initial) flush(true);
           subagents.read(event);
           const outcome =
             event.status === "completed"

@@ -62,11 +62,16 @@ export function displayNote(
     return;
   if (slot == null && (kind === "title" || kind === "action")) return;
   if (slot != null && kind === "plan") return;
+  // A patch may explicitly withdraw a transient label.
+  if (
+    slot != null &&
+    value === "" &&
+    ["title", "progress", "action"].includes(kind)
+  )
+    return { kind, text: "", slot };
   const text =
     kind === "action"
-      ? value === "" && slot != null
-        ? ""
-        : commandSummary(value)
+      ? commandSummary(value)
       : publicLine(value, slot == null ? 200 : kind === "title" ? 80 : 120);
   if (text === undefined) return;
   return slot === undefined ? { kind, text } : { kind, text, slot };

@@ -71,7 +71,7 @@ export function nativeAgents(
 
   const captions = new Map<number, Partial<Record<NoteKind, string>>>();
   // Labels are sparse so a token tick never refreshes or recopies old text.
-  function note(id: unknown, kind: NoteKind, value: unknown) {
+  function note(id: unknown, kind: NoteKind, value: unknown, replace = false) {
     const row = get(id);
     if (!row || row.status !== "running") return;
     const previous = captions.get(row.slot) ?? {};
@@ -83,7 +83,10 @@ export function nativeAgents(
         ? displayNote("action", "", row.slot)
         : undefined);
     if (!note) return;
-    if (previous[kind] === note.text || (kind === "title" && previous.title))
+    if (
+      previous[kind] === note.text ||
+      (kind === "title" && previous.title && !replace)
+    )
       return;
     previous[kind] = note.text;
     captions.set(row.slot, previous);

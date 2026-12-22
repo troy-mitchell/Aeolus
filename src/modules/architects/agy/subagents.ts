@@ -4,6 +4,7 @@ import {
   type Subagent,
 } from "../../../contracts/subagents.ts";
 import { nativeHandle, nativeRole, type NativeAgents } from "../subagents.ts";
+import { childSessions } from "./child-sessions.ts";
 
 function status(value: unknown): Subagent["status"] | undefined {
   switch (value) {
@@ -23,6 +24,7 @@ function status(value: unknown): Subagent["status"] | undefined {
 export function agyAgents(agents: NativeAgents) {
   const calls = new Map<string, string[]>();
   const children = new Map<string, string>();
+  const sessions = childSessions(agents, children);
   const linked = new Set<string>();
   const queries = new Set<string>();
   let serial = 0;
@@ -30,14 +32,18 @@ export function agyAgents(agents: NativeAgents) {
     const call = event.toolCallId;
     if (!nativeHandle(call)) return;
     const initial = event.sessionUpdate === "tool_call";
+    // If ACP announcements came first, use them for identity. Native
+    // responses can still enrich those exact IDs with reported usage.
+    const announced = !calls.size && sessions.active();
     if (
       initial &&
-      event.name === "manage_subagents" &&
+      (event.name === "manage_subagents" ||
+        (announced && event.name === "invoke_subagent")) &&
       queries.size < maxSubagents
     )
       queries.add(call);
     let group = calls.get(call);
-    if (!group && initial && event.name === "invoke_subagent") {
+    if (!announced && !group && initial && event.name === "invoke_subagent") {
       const requests = (event.rawInput ?? event.args)?.Subagents;
       if (
         event.status === "failed" ||
@@ -75,6 +81,7 @@ export function agyAgents(agents: NativeAgents) {
       for (const [i, id] of ids.entries()) {
         children.set(id, group[i]);
         agents.link(group[i], id);
+        sessions.publish(id);
       }
       linked.add(call);
     }
@@ -103,7 +110,7 @@ export function agyAgents(agents: NativeAgents) {
       const key = children.get(id);
       if (!key || (group && !group.includes(key))) continue;
       agents.update(key, {
-        status: status(receipt.status),
+        status: sessions.hasState(id) ? undefined : status(receipt.status),
         tokens: counter(receipt.usage?.totalTokens),
         tools: counter(receipt.usage?.toolUses),
       });
@@ -111,7 +118,10 @@ export function agyAgents(agents: NativeAgents) {
   }
   return {
     read,
+    session: (root: string, source: string, event: any) =>
+      sessions.update(root, source, event, calls.size > 0),
     reset() {
+      sessions.reset();
       calls.clear();
       children.clear();
       linked.clear();

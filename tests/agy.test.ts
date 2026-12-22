@@ -56,7 +56,7 @@ function client(extra: Partial<Spec> = {}) {
     return e;
   }
   const result = (result: object, id = sent.at(-1).id) => read({ id, result });
-  const update = (update: object, session = sessionId) =>
+  const update = (update: object, session: string = sessionId) =>
     read({ method: "session/update", params: { sessionId: session, update } });
   const chunk = (text: string, session = sessionId) =>
     update(
@@ -215,8 +215,9 @@ test("Agy configures a private ACP session, selects the model and accepts only i
   assert.deepEqual(
     events
       .filter((e) => e.type === "activity")
-      .map((e) => [e.event.kind, e.event.tool]),
+      .map((e) => [e.event.kind, e.event.note?.text ?? e.event.tool]),
     [
+      ["architect.note", "Interim"],
       ["tool.started", "edit"],
       ["tool.ended", "edit"],
     ],
@@ -676,6 +677,233 @@ test("Carbon High requires an advertised model and confirmed high effort before 
     );
     if (reason !== "accepted")
       assert.deepEqual(c.receipts(), [["first", "rejected"]]);
+  }
+});
+
+test("ACP displays public interim remarks and current plans but does not publish final or private text", () => {
+  const c = client();
+  c.result(init);
+  c.result(opened);
+  assert.deepEqual(c.sent[0].params.clientCapabilities, { subagents: {} });
+  c.update({
+    sessionUpdate: "agent_thought_chunk",
+    content: { type: "text", text: "private thought" },
+  });
+  c.update({
+    sessionUpdate: "plan",
+    entries: [
+      { status: "pending", content: "private next" },
+      { status: "in_progress", content: "Check receipt" },
+    ],
+  });
+  c.chunk("Comparing ");
+  c.chunk("the two results");
+  c.update({
+    sessionUpdate: "tool_call",
+    toolCallId: "op",
+    kind: "read",
+    status: "in_progress",
+  });
+  c.update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "op",
+    status: "completed",
+  });
+  c.chunk("Final only");
+  c.update({
+    sessionUpdate: "session_message",
+    content: { type: "text", text: "private child" },
+  });
+  const reply = c.result(end);
+  assert(reply?.type === "reply" && reply.outcome.result === "Final only");
+  assert.deepEqual(
+    c.events.flatMap((e) =>
+      e.type === "activity" && e.event.note ? [e.event.note] : [],
+    ),
+    [
+      { kind: "plan", text: "Check receipt" },
+      { kind: "progress", text: "Comparing the two results" },
+    ],
+  );
+});
+
+function acpChildren() {
+  const c = client();
+  c.result(init);
+  c.result(opened);
+  const patch = (sessionId: string, payload: object, source?: string) =>
+    c.update(
+      { sessionUpdate: "subagent_update", sessionId, ...payload },
+      source,
+    );
+  const state = (state: string, stopReason?: string) => ({
+    state: { state, stopReason },
+  });
+  const tool = (toolCallId: string, kind: string, source = "a") =>
+    c.update(
+      {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        kind,
+        status: "in_progress",
+        title: "private operation",
+      },
+      source,
+    );
+  const done = (toolCallId: string, source = "a") =>
+    c.update(
+      { sessionUpdate: "tool_call_update", toolCallId, status: "completed" },
+      source,
+    );
+  const rows = () =>
+    c.events.flatMap((e) =>
+      e.type === "activity" && e.event.subagent && "slot" in e.event.subagent
+        ? [e.event.subagent]
+        : [],
+    );
+  const notes = () =>
+    c.events.flatMap((e) =>
+      e.type === "activity" && e.event.note ? [e.event.note] : [],
+    );
+  return { ...c, patch, state, tool, done, rows, notes };
+}
+
+test("ACP accepts announced nested sessions, rejects cycles and isolates tools, plans and private channels", () => {
+  const c = acpChildren();
+  c.patch("a", c.state("running"), "foreign");
+  c.patch(sessionId, c.state("running"));
+  c.tool("x", "read");
+  assert.equal(c.rows().length, 0);
+  c.patch("a", { title: "Inspect states", description: "private role" });
+  assert.equal(c.rows().at(-1)?.status, "unknown");
+  c.tool("x", "read");
+  assert.equal(c.rows().length, 1);
+  c.patch("a", c.state("running"));
+  c.patch("b", c.state("running"), "a");
+  c.patch("a", c.state("idle", "error"), "b");
+  c.patch("b", c.state("idle", "error"));
+  c.patch(sessionId, c.state("running"), "a");
+  c.tool("x", "read");
+  c.tool("x", "edit", "b");
+  c.tool("y", "search");
+  c.done("x", "b");
+  c.done("y");
+  assert.equal(c.rows().at(-1)?.step, "read");
+  c.update(
+    {
+      sessionUpdate: "plan",
+      entries: [{ content: "Check progress", status: "in_progress" }],
+    },
+    "b",
+  );
+  c.patch("a", { title: "Check states" });
+  c.patch("a", { title: null });
+  c.update({ sessionUpdate: "plan", entries: [] }, "b");
+  for (const sessionUpdate of [
+    "agent_message_chunk",
+    "agent_thought_chunk",
+    "session_message",
+    "session_message_chunk",
+    "session_info_update",
+  ])
+    c.update(
+      {
+        sessionUpdate,
+        content: { type: "text", text: "private" },
+        title: "private",
+        senderSessionId: sessionId,
+      },
+      "a",
+    );
+  c.update({ sessionUpdate: "usage_update", used: 9999 }, "a");
+  c.patch("a", c.state("requires_action"));
+  assert.equal(c.rows().at(-1)?.step, "wait");
+  c.patch("a", { state: null });
+  c.done("x");
+  assert.equal(c.rows().at(-1)?.status, "unknown");
+  c.patch("a", c.state("running"));
+  assert.equal(c.rows().at(-1)?.step, undefined);
+  c.patch("a", c.state("idle", "end_turn"));
+  c.tool("late", "edit");
+  c.patch("b", c.state("idle", "error"), "a");
+  assert.deepEqual(
+    c
+      .rows()
+      .slice(-2)
+      .map((r) => [r.slot, r.status]),
+    [
+      [1, "completed"],
+      [2, "failed"],
+    ],
+  );
+  assert.equal(
+    c.rows().some((r) => r.tokens !== undefined || r.slot > 2),
+    false,
+  );
+  assert.deepEqual(c.notes(), [
+    { kind: "title", slot: 1, text: "Inspect states" },
+    { kind: "progress", slot: 2, text: "Check progress" },
+    { kind: "title", slot: 1, text: "Check states" },
+    { kind: "title", slot: 1, text: "" },
+    { kind: "progress", slot: 2, text: "" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(c.events), /private|9999/);
+  c.chunk("Parent");
+  const reply = c.result(end);
+  assert(
+    reply?.type === "reply" &&
+      reply.outcome.result === "Parent" &&
+      reply.outcome.context === undefined,
+  );
+});
+
+test("ACP and native receipts join by ID across arrival orders, never by title or inferred usage", () => {
+  for (const order of ["batch", "announced", "linked"]) {
+    const c = acpChildren();
+    const start = () =>
+      c.update({
+        sessionUpdate: "tool_call",
+        toolCallId: "batch",
+        name: "invoke_subagent",
+        rawInput: { Subagents: [{ TypeName: "self" }, { TypeName: "self" }] },
+      });
+    const link = () =>
+      c.update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "batch",
+        status: "completed",
+        rawOutput: {
+          subagents: [
+            { conversationId: "a", usage: { totalTokens: 17 } },
+            { conversationId: "b", usage: { totalTokens: 28 } },
+          ],
+        },
+      });
+    if (order !== "announced") start();
+    if (order === "linked") link();
+    c.patch("b", { ...c.state("running"), title: "Same label" });
+    c.patch("a", { ...c.state("running"), title: "Same label" });
+    c.tool("look", "read", "b");
+    if (order === "announced") start();
+    if (order !== "linked") link();
+    const bySlot = new Map(c.rows().map((r) => [r.slot, r]));
+    assert.equal(bySlot.size, 2, order);
+    const b = [...bySlot.values()].find((r) => r.tokens === 28);
+    assert.equal(b?.step, "read", order);
+    assert.deepEqual(
+      [...bySlot.values()].map((r) => r.tokens).sort(),
+      [17, 28],
+    );
+    assert.equal(c.notes().length, 2);
+    c.patch("b", c.state("idle", "cancelled"));
+    c.patch("b", c.state("running"));
+    assert.equal(c.rows().at(-1)?.resumed, true);
+    c.cli.interrupt!("next", "new");
+    c.result({ stopReason: "cancelled" }, "prompt:0");
+    const n = c.rows().length;
+    c.patch("b", c.state("running"));
+    c.tool("look", "edit", "b");
+    assert.equal(c.rows().length, n);
   }
 });
 

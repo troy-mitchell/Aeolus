@@ -85,6 +85,21 @@ if their order changes. A client that supplies only text or context
 occupancy provides no child token count. Never parse text or inspect a
 child trajectory to fill in missing fields.
 
+Aeolus also advertises the [ACP subagents capability](https://agentclientprotocol.com/protocol/v1/subagents).
+The handshake alone provides no evidence of child activity. A
+`subagent_update` on the known parent registers a child session. When
+native batches arrive first, wait for matching conversation IDs before
+attaching ACP fields. When announcements arrive first, use those for
+identity and accept only addressed native usage. Never attach by title.
+Patches can replace or withdraw a title. An unreported state, an
+unrecognized state or an idle state without a reason is unconfirmed.
+Only an explicit running state can resume a stopped child. A child
+plan's active step and known tool kinds can supply progress. Child
+messages, private thought chunks, sender references, working directories
+and context occupancy never supply progress or parent answers. Aeolus
+does not prompt a child. Clients that omit structured child updates can
+show a running row without a caption or token count.
+
 ## A quiet step
 
 `architect.idleTimeout` in `config.json` sets the quiet interval for an
