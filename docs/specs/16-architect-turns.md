@@ -103,8 +103,12 @@ interrupted prompt's launch IDs before processing a correction.
 Patches can replace or withdraw a title. An unreported state, an
 unrecognized state or an idle state without a reason is unconfirmed.
 Only an explicit running state can resume a stopped child. A child
-plan's active step and known tool kinds can supply progress. Child
-messages, private thought chunks, sender references, working directories
+plan's active step and known tool kinds can supply progress. Match
+[tool updates](https://agentclientprotocol.com/protocol/v1/tool-calls)
+by child and open call ID. Apply changes to kind and input independently.
+Missing or null input keeps the previous safe command label. An unknown
+replacement command clears it. Child messages, private thought chunks,
+sender references, working directories
 and context occupancy never supply progress or parent answers. Aeolus
 does not prompt a child. Clients that omit structured child updates can
 show a running row without a caption or token count.

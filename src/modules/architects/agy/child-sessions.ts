@@ -42,21 +42,25 @@ export function plan(entries: unknown) {
     return entries.find((entry) => entry?.status === "in_progress")?.content;
 }
 
-function tool(event: any): Tool {
+function tool(event: any, previous?: Tool): Tool {
+  // ACP patches may change kind and input independently. Omitted and
+  // null input preserve the existing label. Keep only a safe projection.
+  const action =
+    event.rawInput == null
+      ? previous?.action
+      : commandSummary(event.rawInput.command);
   switch (event.kind) {
+    case undefined:
+    case null:
+      return { step: previous?.step ?? "tool", action };
     case "read":
-      return { step: "read" };
     case "edit":
-      return { step: "edit" };
     case "search":
-      return { step: "search" };
+      return { step: event.kind, action };
     case "execute":
-      return {
-        step: "command",
-        action: commandSummary(event.rawInput?.command),
-      };
+      return { step: "command", action };
     default:
-      return { step: "tool" };
+      return { step: "tool", action };
   }
 }
 
@@ -155,9 +159,11 @@ export function childSessions(agents: NativeAgents, keys: Map<string, string>) {
         )
           return;
         child.open.set(call, tool(event));
-      } else if (child.open.has(call) && event.kind != null)
-        child.open.set(call, tool(event));
-      else return;
+      } else {
+        const previous = child.open.get(call);
+        if (!previous || (event.kind == null && event.rawInput == null)) return;
+        child.open.set(call, tool(event, previous));
+      }
     }
     publish(source);
   }

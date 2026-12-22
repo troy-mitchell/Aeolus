@@ -768,6 +768,67 @@ function acpChildren() {
   return { ...c, patch, state, tool, done, rows, notes };
 }
 
+test("ACP applies sparse command changes only to their own live tool", () => {
+  const c = acpChildren();
+  c.patch("a", c.state("running"));
+  const update = (fields: object) =>
+    c.update(
+      { sessionUpdate: "tool_call_update", toolCallId: "process", ...fields },
+      "a",
+    );
+  const input = (command: string) => ({ rawInput: { command } });
+  const actions = () => c.notes().map((n) => [n.slot, n.kind, n.text]);
+  update({ kind: "execute", ...input("git log private") });
+  c.tool("process", "other");
+  assert.equal(c.rows().at(-1)?.step, "tool");
+  assert.deepEqual(actions(), []);
+  update(input("git status private"));
+  assert.deepEqual(actions(), []);
+  update({ kind: "execute" });
+  assert.equal(c.rows().at(-1)?.step, "command");
+  update({ kind: "execute", rawInput: null });
+  update({ kind: "execute" });
+  update({ status: "in_progress", rawOutput: { command: "git log private" } });
+  assert.deepEqual(actions(), [[1, "action", "git status …"]]);
+  c.tool("foreground", "read");
+  update(input("cargo test private"));
+  assert.equal(c.rows().at(-1)?.step, "read");
+  assert.equal(actions().length, 1);
+  c.done("foreground");
+  assert.equal(c.rows().at(-1)?.step, "command");
+  assert.deepEqual(actions().at(-1), [1, "action", "cargo test …"]);
+  update(input("unsupported private"));
+  assert.deepEqual(actions().at(-1), [1, "action", ""]);
+  update({ status: "failed" });
+  update({ kind: "execute", ...input("git log private") });
+  c.tool("process", "read");
+  assert.equal(c.rows().at(-1)?.step, undefined);
+  assert.equal(actions().length, 3);
+  assert.doesNotMatch(JSON.stringify(c.events), /private|unsupported|git log/);
+});
+
+test("ACP legacy cancellation leaves a stopped row when only a launch receipt exists", () => {
+  const c = acpChildren();
+  c.update({
+    sessionUpdate: "tool_call",
+    toolCallId: "start",
+    name: "invoke_subagent",
+    status: "in_progress",
+    rawInput: { Subagents: [{ TypeName: "Worker" }] },
+  });
+  c.update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "start",
+    status: "completed",
+    rawOutput: {
+      subagents: [{ conversationId: "child", status: "cancelled" }],
+    },
+  });
+  assert.equal(c.rows().at(-1)?.status, "stopped");
+  assert.equal(c.rows().at(-1)?.slot, 1);
+  assert.equal(c.rows().at(-1)?.role, "worker");
+});
+
 test("ACP accepts announced nested sessions, rejects cycles and isolates tools, plans and private channels", () => {
   const c = acpChildren();
   c.patch("a", c.state("running"), "foreign");
