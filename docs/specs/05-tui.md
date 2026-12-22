@@ -95,8 +95,11 @@ the selected run's activity and any separately visible Activity row.
 Hold the selected run ID across snapshots, and reject responses from
 an older attempt. A send clears the expansion. Enter at the tail before
 the receipt appears follows the acknowledged message. A held or rejected
-input has no execution to expand. Only the newest turn has a summary at
-the bottom. A child waiting for quota keeps its own executor label.
+input has no execution to expand. Only the newest turn has a live summary.
+Place held turns in queue order below that summary, child rows, previews
+and expanded details. Keep their entry addresses. On release, render the
+original message once with its new run. On cancellation, show its delivery
+failure once. A child waiting for quota keeps its own executor label.
 Preserve snapshot indices as reader addresses across regrouping.
 
 Show the daemon's [worker counts](07-event-delivery.md#run-diagnostics)

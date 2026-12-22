@@ -4778,6 +4778,82 @@ fn enter_expands_only_the_selected_run_and_requests_only_its_activity() {
 }
 
 #[test]
+fn held_turn_follows_live_work_in_short_previews_and_pinned_tabs() {
+    use crate::transcript::{Message, transcript};
+    for pinned in [false, true] {
+        let mut a = running_project();
+        press(&mut a, Esc);
+        if pinned {
+            press(&mut a, Char('p'));
+        }
+        let children: Vec<_> = (1..=12)
+            .map(|slot| json!({"slot":slot,"status":"completed","title":"Build"}))
+            .collect();
+        a.data["runs"][0]["activity"] = json!({"subagents":{"items":children}});
+        a.data["runs"][0]["inputClosed"] = json!(true);
+        a.data["runs"][0]["interimReply"] =
+            json!({"id":"report","attempt":"worker","at":1,"text":"Interim review"});
+        a.data["entries"] = json!([
+            {"id":"old","role":"You","subject":"s","run":"current","text":"start"},
+            {"id":"note","role":"You","subject":"s","run":"current","inputId":"note","text":"check startup"}
+        ]);
+        a.data["inputs"] = json!([
+            {"id":"note","subject":"s","run":"current","text":"check startup","status":"held","mode":"queue"}
+        ]);
+        let mut t = Terminal::new(TestBackend::new(100, 24)).unwrap();
+        t.draw(|f| view::render(f, &a)).unwrap();
+        let visible = t
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>()
+            .replace(' ', "");
+        assert!(visible.contains("Waitingforthisturntofinish"), "{visible}");
+        assert_eq!(visible.matches("checkstartup").count(), 1, "{visible}");
+        for expanded in [None, Some(0)] {
+            let (lines, starts) = transcript(&a, "s", expanded, 78);
+            assert_eq!(starts.last().unwrap().1, Message::Entry(1));
+            let text = lines.iter().map(ToString::to_string).collect::<String>();
+            assert_eq!(text.matches("check startup").count(), 1);
+            assert!(text.find("Interim review") < text.find("check startup"));
+        }
+        // Delivery promotes the same identity to the next turn. A cancellation
+        // instead replaces the held row with its single terminal receipt.
+        for released in [true, false] {
+            let mut data = a.data.clone();
+            data["runs"][0]["status"] = json!(if released { "completed" } else { "cancelled" });
+            if released {
+                data["runs"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"id":"next","subject":"s","status":"running","attempt":"other"}));
+                data["inputs"][0]["status"] = json!("released");
+                data["inputs"][0]["run"] = json!("next");
+                data["entries"][1]["run"] = json!("next");
+            } else {
+                data["inputs"][0]["status"] = json!("rejected");
+                data["entries"][1]["kind"] = json!("status");
+                data["entries"][1]["role"] = json!("Not delivered");
+            }
+            let (lines, _) = transcript(&app(data), "s", None, 78);
+            let text = lines.iter().map(ToString::to_string).collect::<String>();
+            assert_eq!(text.matches("check startup").count(), 1);
+            assert!(!text.contains("Waiting for this turn"));
+            assert!(text.contains(if released {
+                "Next turn"
+            } else {
+                "Not delivered"
+            }));
+            if released {
+                assert!(text.find("check startup") < text.find("Architect-Claude next"));
+            }
+        }
+    }
+}
+
+#[test]
 fn grouped_turns_keep_late_reports_receipts_and_reader_addresses() {
     use crate::transcript::{Message, transcript};
     let a = app(json!({
@@ -4876,14 +4952,14 @@ fn grouped_turns_keep_late_reports_receipts_and_reader_addresses() {
                 let at = |message| addresses.iter().position(|m| *m == message).unwrap();
                 assert!(at(Message::Input(0)) < at(job) && at(job) < at(Message::Entry(4)));
             }
-            assert!(
-                addresses.last()
-                    == Some(if expanded == Some(2) {
-                        &Message::Run(2)
-                    } else {
-                        &Message::Summary
-                    })
-            );
+            assert!(addresses.ends_with(&[
+                if expanded == Some(2) {
+                    Message::Run(2)
+                } else {
+                    Message::Summary
+                },
+                Message::Entry(8),
+            ]));
         }
     }
 }

@@ -672,7 +672,9 @@ keeps its execution status and shows **Background work** for confirmed
 background commands. **Waiting for client exit** requires a confirmed
 stop offer or an accepted stop in progress. Restarting the daemon leaves
 an existing worker's channel unchanged. Enter keeps the draft. Ctrl+E queues it
-for the next turn. When the draft says **Ctrl+X stop & send**, Ctrl+X
+for the next turn. In a preview or pinned tab, queued messages appear
+below the current activity, including expanded details. They move into
+the next turn when it starts. When the draft says **Ctrl+X stop & send**, Ctrl+X
 with text authorizes stopping the client and its process group. After
 a confirmed stop the architect resumes with your correction first.
 Earlier queued messages keep their relative order. Without this offer

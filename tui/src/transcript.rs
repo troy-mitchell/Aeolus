@@ -2005,6 +2005,11 @@ struct Turn {
     children: Vec<usize>,
     entries: Vec<(usize, Option<usize>)>,
     inputs: Vec<usize>,
+    held: Vec<(Message, usize)>,
+}
+
+fn held_turn(input: &Value) -> bool {
+    input["mode"] == "queue" && input["status"] == "held"
 }
 
 // Keep snapshot indices as reader addresses. A child, a correction or a
@@ -2077,7 +2082,13 @@ fn turns(app: &App, id: &str, inputs: &[&Value]) -> Vec<Turn> {
             .and_then(|k| owners.get(k))
             .copied()
             .unwrap_or(position);
-        turns[order].entries.push((index, receipt));
+        if let Some(i) = receipt.filter(|&i| held_turn(inputs[i])) {
+            // The queue belongs to the next turn, even when an older input
+            // record still names the worker that originally accepted it.
+            turns[order].held.push((Message::Entry(index), i));
+        } else {
+            turns[order].entries.push((index, receipt));
+        }
         position = position.max(order);
     }
     for (index, i) in inputs.iter().enumerate() {
@@ -2087,7 +2098,11 @@ fn turns(app: &App, id: &str, inputs: &[&Value]) -> Vec<Turn> {
                 .and_then(|k| owners.get(k))
                 .copied()
                 .unwrap_or(position);
-            turns[order].inputs.push(index);
+            if held_turn(i) {
+                turns[order].held.push((Message::Input(index), index));
+            } else {
+                turns[order].inputs.push(index);
+            }
         }
     }
     turns
@@ -2201,6 +2216,12 @@ pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) ->
                 ));
                 turn_summary(&mut lines, app, &runs[index], width, latest);
             }
+        }
+        // Keep the next request below even a tall live card or open details.
+        // Promotion and cancellation reuse the same entry in normal history.
+        for &(address, index) in &turn.held {
+            starts.push((lines.len(), address));
+            input_message(&mut lines, inputs[index]);
         }
     }
     if app.active(id).is_some_and(|r| r["status"] == "uncertain") {
