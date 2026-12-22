@@ -246,6 +246,7 @@ try {
   await tap("projects");
   await tap("settings-link");
   await tap("sign-out");
+  await tap("confirm");
   await field("token");
   shell("am", "force-stop", id);
   launch();

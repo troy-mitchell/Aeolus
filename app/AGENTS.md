@@ -103,7 +103,8 @@ node app/tests/web.mjs /absolute/gallery /absolute/screenshots
 `tests/web.mjs` operates the components in Chromium under the listener's
 content security policy and fails on any violation or warning. `serveExport`
 in `tests/serve.mjs` also puts an export of the app in front of a fixture
-daemon. Check gestures, the keyboard and the system bars on a device.
+daemon. `tests/settings.mjs` operates the setup and the settings that way.
+Check gestures, the keyboard and the system bars on a device.
 `uiautomator` finds nothing on a screen that changes every second. Set the
 global `transition_animation_scale` to 0, which is Android's reduced motion,
 to stop the spinners. A running `Elapsed` still blocks it, so open such a
