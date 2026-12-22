@@ -13,6 +13,9 @@ fail() { echo "$*" >&2; exit 1; }
 [[ $# == 2 && $2 == /* && ($1 == device || $1 == simulator) ]] ||
   fail 'usage: build-ios.sh device|simulator /absolute/output'
 [[ $(uname -s) == Darwin ]] || fail 'macOS with Xcode required'
+# Devices use arm64. A simulator runs the architecture of its host.
+arch=arm64
+[[ $1 == device ]] || arch=$(uname -m)
 [[ -d node_modules/expo ]] || fail 'Install the dependencies in app/ first'
 target=$1
 out=$2
@@ -37,8 +40,8 @@ verify() {
   local app=$1 plist=$1/Info.plist
   read_plist() { plutil -extract "$1" raw -o - "$plist"; }
   [[ -x $app/Aeolus ]] || fail 'Missing executable'
-  [[ $(lipo -archs "$app/Aeolus") == arm64 ]] ||
-    fail "Expected an arm64 binary, found $(lipo -archs "$app/Aeolus")"
+  [[ $(lipo -archs "$app/Aeolus") == "$arch" ]] ||
+    fail "Expected an $arch binary, found $(lipo -archs "$app/Aeolus")"
   [[ -s $app/main.jsbundle ]] || fail 'Missing JavaScript bundle'
   [[ $(read_plist CFBundleIdentifier) == io.github.troymitchell911.aeolus ]] ||
     fail 'Unexpected bundle identifier'
@@ -56,7 +59,7 @@ verify() {
 build() {
   xcodebuild -workspace ios/Aeolus.xcworkspace -scheme Aeolus \
     -configuration Release -derivedDataPath "$work/derived" \
-    -quiet ARCHS=arm64 ONLY_ACTIVE_ARCH=YES "$@"
+    -quiet ARCHS="$arch" ONLY_ACTIVE_ARCH=YES "$@"
 }
 
 if [[ $target == device ]]; then
