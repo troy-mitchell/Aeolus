@@ -724,10 +724,15 @@ def test_daemon_routes():
         overlay = screen("Delegation   Off", "Running jobs finish first", keys=["Space"])
         until(lambda s: s["subjects"][0].get("delegation") == "off", "delegation off")
         show("e: overlay off with a running job", overlay)
-        # The marker shares a row with the running indicator.
-        tree = screen("◒● ", keys=["Escape"], absent=("Conversation settings","Delegation off"))
+        # Only the project tree uses a compact marker. The adjacent
+        # console and preview report the remaining work on the live card.
+        receipt = "Delegation turned off. 1 job was in progress."
+        finishing = "Delegation off · Finishing executor jobs 1"
+        tree = screen("◒● ", finishing, keys=["Escape"], absent=("Conversation settings",))
+        subjects = "\n".join(line.split("││", 1)[0] for line in tree.splitlines() if "││" in line)
+        assert "◒● " in subjects and "Delegation off" not in subjects, subjects
         show("e: Subjects panel while the job finishes", tree)
-        transcript = screen("Delegation turned off. 1 running job(s) will finish", keys=["Enter"])
+        transcript = screen(receipt, finishing, keys=["Enter"])
         show("e: conversation transcript", transcript)
         (d["home"] / "release").touch()
         done = until(lambda s: next(r for r in s["runs"] if r["id"] == parent["id"])["status"]
@@ -738,7 +743,8 @@ def test_daemon_routes():
         assert len(done["runs"]) == 2, runs
         assert not [n for n in done["inbox"] if n["kind"] in ("question", "confirmation")], done["inbox"]
         assert done["subjects"][0]["delegation"] == "off"
-        reviewed = screen("Running 0", "Delegation turned off.", absent=("Reviewing", "Delegating"))
+        reviewed = screen("Running 0", receipt, absent=("Reviewing", "Delegating", finishing))
+        assert reviewed.count(receipt) == 1, reviewed
         show("e: transcript after the review", reviewed)
         tree = screen("−  ", keys=["Escape"], absent=("◒● ", "Preview", "Delegation off"))
         show("e: Subjects panel after the review", tree)

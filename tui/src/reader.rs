@@ -290,7 +290,7 @@ impl Reader {
         } else {
             self.cancel();
             self.cursor = if follow_summary {
-                self.jump_end()
+                self.row_end(self.bottom())
             } else {
                 self.end()
             };
@@ -338,20 +338,6 @@ impl Reader {
             .unwrap_or_else(|| self.bottom());
         self.row_end(r)
     }
-    fn jump_end(&self) -> Pos {
-        let last = self.bottom();
-        // A single collapsed heading has no detail rows. Keep the last
-        // reply selected in that case, as for an ordinary completed turn.
-        if self
-            .rows
-            .get(last)
-            .is_some_and(|row| row.message == Message::Summary && row.offset > 0)
-        {
-            self.row_end(last)
-        } else {
-            self.end()
-        }
-    }
     fn row_end(&self, r: usize) -> Pos {
         (
             r,
@@ -363,9 +349,13 @@ impl Reader {
         )
     }
     fn bottom(&self) -> usize {
+        // G, j and Down share the same last selectable line. A single
+        // collapsed heading leaves the reply available to yy. Additional
+        // card rows must remain reachable even in a narrow preview.
         self.rows
             .iter()
-            .rposition(|r| !r.text.is_empty())
+            .rposition(|r| !r.text.is_empty() && (r.message != Message::Summary || r.offset > 0))
+            .or_else(|| self.rows.iter().rposition(|r| !r.text.is_empty()))
             .unwrap_or_default()
     }
     fn selection(&self) -> Option<(Pos, Pos)> {
@@ -593,7 +583,7 @@ impl Reader {
             Char('0') | Home => self.cursor.1 = 0,
             Char('$') | End => self.cursor.1 = row.last(),
             Char('G') => {
-                self.cursor = self.jump_end();
+                self.cursor = self.row_end(self.bottom());
                 self.viewport = Viewport::Tail;
             }
             Char('w' | 'b' | 'e') => {
@@ -667,7 +657,11 @@ impl Reader {
         }
         // A tall or newly extended summary may hide the last reply. At
         // the tail keep the cursor visible without pulling history back.
-        if cursor_y < tail && self.following() && self.cursor == self.end() {
+        if cursor_y < tail
+            && self.following()
+            && self.cursor == self.end()
+            && self.cursor.0 < self.bottom()
+        {
             self.cursor = self.row_end(self.bottom());
             self.viewport = Viewport::Tail;
             return tail;
@@ -922,6 +916,34 @@ fn jump_between_visible_messages_skips_wraps_and_preserves_selection() {
     reader.key(Char('J'));
     reader.key(Char('J'));
     assert_eq!(reader.cursor, (502, 0));
+}
+
+#[test]
+fn a_collapsed_heading_keeps_the_last_reply_selected_for_copy() {
+    let mut reader = Reader::default();
+    let mut lines = vec![
+        Line::from(" You"),
+        Line::from(" Latest reply"),
+        Line::default(),
+        Line::from(" Completed · Enter to expand"),
+    ];
+    let marks = vec![(0, Message::Entry(0)), (3, Message::Summary)];
+    for width in [8, 80] {
+        reader.sync(&lines, &marks, width);
+        for key in [Char('G'), Char('j'), Char('j'), Down, Char('y')] {
+            reader.key(key);
+        }
+        assert!(matches!(reader.key(Char('y')), Action::Copy(s) if s == "Latest reply"));
+        assert_eq!(reader.message(), Some(Message::Entry(0)));
+        lines.push(Line::from(" Checking results"));
+        reader.sync(&lines, &marks, width);
+        reader.key(Char('G'));
+        reader.viewport_top(4, true);
+        assert_eq!(reader.message(), Some(Message::Summary));
+        lines.pop();
+        reader.sync(&lines, &marks, width);
+        assert_eq!(reader.message(), Some(Message::Entry(0)));
+    }
 }
 
 #[test]

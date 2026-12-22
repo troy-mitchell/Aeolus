@@ -362,7 +362,9 @@ wheel events sent by the terminal follow the same bounds. `G` reaches
 the last visible line, including live architect and subagent progress. Consecutive reader motions can
 share a screen update. Moving past the last line keeps focus in the reader. Press `v`, move to the
 end of the selection, and press `y` to copy. Use `yy` to copy a line or
-`yi(` to copy the contents of a pair of parentheses.
+`yi(` to copy the contents of a pair of parentheses. With a single
+collapsed status heading, `G`, `j` and Down stop on the final reply.
+When there are additional progress rows, you can reach the last one.
 
 Press Ctrl+J to focus the draft in NORMAL mode. A scrolled conversation
 stays in place while you type, even when a new reply arrives. Ctrl+K
