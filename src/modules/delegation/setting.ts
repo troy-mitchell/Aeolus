@@ -137,12 +137,12 @@ export function switchSummary(running: number, withdrawn: number) {
   return (
     "Delegation turned off. " +
     [
-      running && running + " running job(s) will finish",
-      withdrawn && withdrawn + " job(s) not yet started were withdrawn",
+      running && `${running} ${running === 1 ? "job was" : "jobs were"} in progress`,
+      withdrawn && `${withdrawn} unstarted ${withdrawn === 1 ? "job was" : "jobs were"} withdrawn`,
     ]
       .filter(Boolean)
       .join(", ") +
-    ". The architect takes over afterwards."
+    "."
   );
 }
 // Older switch receipts predate the typed flag. Only the daemon can

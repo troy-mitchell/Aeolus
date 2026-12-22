@@ -676,6 +676,9 @@ pub fn state(r: &Value) -> &'static str {
             _ => {}
         }
     }
+    let review = r["reviewing"]
+        .as_bool()
+        .unwrap_or_else(|| r["review"].is_string());
     match r["status"].as_str() {
         Some("queued" | "waiting_quota") if r["slotWait"] == "account" => {
             tr("Waiting for account slot")
@@ -684,10 +687,10 @@ pub fn state(r: &Value) -> &'static str {
             tr("Waiting for worker slot")
         }
         Some("queued") if !items(&r["blockedBy"]).is_empty() => tr("Waiting for workspace"),
-        Some("queued") if r["review"].is_string() => tr("Review queued"),
+        Some("queued") if review => tr("Review queued"),
         Some("running") if preview(r).is_some() => tr("Reply ready · finishing"),
         Some("running") if r["inputClosed"] == true => tr("Finishing"),
-        Some("running") if r["review"].is_string() => tr("Reviewing"),
+        Some("running") if review => tr("Reviewing"),
         Some("queued") => tr("Queued"),
         Some("running") => tr("Running"),
         Some("delegated") => tr("Delegating"),
@@ -1641,7 +1644,25 @@ pub(crate) fn history_label(lines: &mut Lines, r: &Value, panel_width: Option<u1
     }
 }
 
+fn takeover(lines: &mut Lines, r: &Value) {
+    let text = match r["takeover"].as_str() {
+        Some("finishing") => format!(
+            "{} {}",
+            tr("Finishing executor jobs"),
+            r["parallel"]["running"].as_u64().unwrap_or_default()
+        ),
+        Some("pending") => tr("Takeover pending").to_owned(),
+        Some("review") => tr("Executor review").to_owned(),
+        Some("resumed") => tr("Architect resumed").to_owned(),
+        _ => return,
+    };
+    lines.push(Line::from(
+        format!("   {} · {text}", tr("Delegation off")).fg(MUTED),
+    ));
+}
+
 pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64) {
+    takeover(lines, r);
     if r["parent"].is_string() || r["status"] != "running" || !r["ended"].is_null() {
         return;
     }

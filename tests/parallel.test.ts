@@ -910,3 +910,46 @@ test("a failed batch replacement narrows independently and returns a decision-on
   assert(!f.parent().group);
   assert(!f.parent().question);
 });
+
+test("switching off while two jobs return separates decisions from the aggregate handback", () => {
+  const f = setup();
+  const [a, b] = f.issue([task("first"), task("second")]);
+  const view = () => db.snapshot().runs.find((row) => row.id === f.run)!;
+  const subject = db.subject(f.parent().subject);
+  for (const child of [a, b]) {
+    child.status = "running";
+    child.attempt = uuid();
+    db.put("runs", child);
+  }
+  assert.equal(view().takeover, undefined);
+  subject.delegation = "off";
+  db.put("subjects", subject);
+  assert.equal(view().takeover, "finishing");
+  assert.equal(view().parallel?.running, 2);
+  f.settle(b);
+  assert.equal(view().parallel?.running, 1);
+  assert.equal(view().reviewing, true);
+  assert.equal(view().takeover, "finishing");
+  f.settle(a);
+  restart();
+  assert.equal(view().takeover, "review");
+  assert.equal(view().child, b.id);
+  f.decide(b);
+  assert.equal(view().child, a.id);
+  assert.equal(view().reviewing, true);
+  f.decide(a);
+  assert.ok(f.parent().review);
+  assert.equal(view().reviewing, false);
+  assert.equal(view().takeover, "pending");
+  f.start();
+  assert.equal(view().takeover, "resumed");
+  subject.delegation = undefined;
+  db.put("subjects", subject);
+  assert.equal(view().takeover, undefined);
+  subject.delegation = "off";
+  db.put("subjects", subject);
+  db.put("runs", { ...f.parent(), cancel: true });
+  assert.equal(view().takeover, undefined);
+  db.put("runs", { ...f.parent(), cancel: undefined, status: "completed", ended: Date.now() });
+  assert.equal(view().takeover, undefined);
+});

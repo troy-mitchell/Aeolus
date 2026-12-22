@@ -278,12 +278,15 @@ export class Dispatcher {
         queueMicrotask(() => this.markSwitch(s.id));
         const plan = c.withdrawal?.(this.db, s);
         for (const job of plan?.jobs ?? []) this.withdraw(job, plan!.result);
-        if (plan?.summary)
+        if (plan?.summary) {
+          const owner = this.db.active().find((r) => !r.parent && r.subject === s.id);
           this.db.entry(
             s.id,
             { role: "Delegation", kind: "status" },
             plan.summary,
+            owner?.id,
           );
+        }
       }
       return { subjectId: s.id, throughSeq: this.db.seq() };
     }

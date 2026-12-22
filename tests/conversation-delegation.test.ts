@@ -195,15 +195,15 @@ test("the switch guidance never reuses the rewritten policy heading", () => {
   assert.equal(switchSummary(0, 0), undefined);
   assert.equal(
     switchSummary(1, 0),
-    "Delegation turned off. 1 running job(s) will finish. The architect takes over afterwards.",
+    "Delegation turned off. 1 job was in progress.",
   );
   assert.equal(
     switchSummary(0, 2),
-    "Delegation turned off. 2 job(s) not yet started were withdrawn. The architect takes over afterwards.",
+    "Delegation turned off. 2 unstarted jobs were withdrawn.",
   );
   assert.equal(
     switchSummary(1, 2),
-    "Delegation turned off. 1 running job(s) will finish, 2 job(s) not yet started were withdrawn. The architect takes over afterwards.",
+    "Delegation turned off. 1 job was in progress, 2 unstarted jobs were withdrawn.",
   );
 });
 
@@ -501,6 +501,8 @@ test("a running serial job finishes after the switch and its review has no assig
   );
   const done = await f.until(settled(runId));
   const parent = done.runs.find((r: Run) => r.id === runId);
+  assert.equal(parent.takeover, undefined);
+  assert.equal(done.entries.find((e: any) => e.role === "Delegation")?.run, runId);
   assert.equal(done.runs[1].status, "completed");
   assert.match(done.runs[1].result, /^evidence develop fixture/);
   const [, review] = calls(f.cwd);

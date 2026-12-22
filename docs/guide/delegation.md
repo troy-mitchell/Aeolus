@@ -218,8 +218,10 @@ your help:
   those results first, then takes over withdrawn tasks in dependency
   order. It confirms each task separately with evidence. A failed or
   unconfirmed prerequisite blocks its dependents. Independent work continues.
-- When delegated work is in flight, the conversation shows one status line
-  with the number of running and withdrawn jobs.
+- The switch receipt records how many jobs were in progress or withdrawn
+  when you changed the setting. The live card counts jobs still running.
+  It distinguishes pending work, an executor review and the architect
+  resuming work. An aggregate handback alone does not mean a review is open.
 
 Turning delegation back
 on does not restart withdrawn jobs. The architect can delegate again from

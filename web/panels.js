@@ -577,13 +577,14 @@ export function status(run) {
     if (run.slotWait === "account") return tr("Waiting for account slot");
     if (run.slotWait === "capacity") return tr("Waiting for worker slot");
   }
-  if (run.status === "running" && run.review) return tr("Reviewing");
   if (
     run.status === "running" &&
     run.externalWait?.attempt === run.attempt &&
     run.externalWait
   )
     return tr("Waiting externally");
+  if (run.status === "running" && (run.reviewing ?? run.review))
+    return tr("Reviewing");
   return (
     {
       queued: tr("Queued"),
@@ -808,6 +809,14 @@ export function activity(run, ctx, compact = false) {
     if (!run.ended) clock.dataset.since = run.started;
     head.append(clock);
   }
+  const takeover = {
+    finishing:
+      tr("Finishing executor jobs") + " " + number(run.parallel?.running ?? 0),
+    review: tr("Executor review"),
+    pending: tr("Takeover pending"),
+    resumed: tr("Architect resumed"),
+  }[run.takeover];
+  if (takeover) head.append(small(tr("Delegation off") + " · " + takeover));
   if (compact) {
     const card = el("article", "job brief", head);
     if (

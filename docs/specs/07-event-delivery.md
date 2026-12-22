@@ -313,6 +313,11 @@ The optional `architect` field identifies the adapter for the latest
 attempt on a parent run and the producing adapter on a reply or console
 mirror. The stored role and project title remain unchanged.
 
+For an active parent, `reviewing` distinguishes a specific executor review
+from a continuation with an earlier report. With delegation off, `takeover`
+can report `finishing` (see `parallel.running`), `pending`, `review` or
+`resumed`. These computed hints never change queue or dispatch decisions.
+
 The activity endpoint returns the attempt ID, a matching executor session
 ID when available, the counters and up to 40 display records. Each record
 has a sequence number, a time, a kind and optionally a tool, a label

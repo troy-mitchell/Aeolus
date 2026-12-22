@@ -13,7 +13,7 @@ import {
   type Supervision,
 } from "../modules/supervision/schedule.ts";
 import type { Interruption } from "../contracts/supervision.ts";
-import { delegationViews } from "./delegation.ts";
+import { delegationState, delegationViews } from "./delegation.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
 import { supportedSchema } from "./schema.ts";
@@ -866,6 +866,7 @@ export class Store {
               : undefined;
           const run = {
             ...fields,
+            ...delegationState(fields, views.get(fields.id), owners.get(fields.subject)?.delegation === "off"),
             parallel: views.get(fields.id),
             resourceHolders: resourceHolders(fields),
             slotWait:

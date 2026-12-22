@@ -18,6 +18,42 @@ type Parallel = {
   serialReason?: SerialReason;
 };
 
+// A batch handback leaves instructions on the parent even after the last
+// review. Only a specific child awaiting a decision owns a review label.
+export function delegationState(
+  run: Pick<
+    Run,
+    "parent" | "review" | "child" | "group" | "cancel" | "status" | "ended"
+  >,
+  jobs: Parallel | undefined,
+  off: boolean,
+) {
+  if (
+    run.parent ||
+    run.cancel ||
+    run.ended != null ||
+    !["running", "queued", "delegated", "waiting_quota"].includes(run.status)
+  )
+    return {};
+  const reviewing =
+    run.review !== undefined
+      ? !!run.child && (!run.group || run.group.reviewing === run.child)
+      : undefined;
+  const takeover =
+    !off || !jobs
+      ? undefined
+      : jobs.running
+        ? "finishing"
+        : jobs.uncertain || jobs.queued || jobs.quota
+          ? "pending"
+          : reviewing || jobs.reviews
+            ? "review"
+            : run.status === "running"
+              ? "resumed"
+              : "pending";
+  return { reviewing, takeover };
+}
+
 // Snapshot projection only. Count admitted workers and uncertain claims
 // separately. Never infer overlap from a job's first and last timestamps:
 // retries, quota waits and reviews can all fall between those timestamps.

@@ -110,6 +110,7 @@ fn progress(
         ));
     }
     if folded {
+        super::takeover(lines, run);
         if let Some(wait) = wait_status(run, now) {
             lines.push(Line::from(format!("   {wait}").fg(WARN)));
         }

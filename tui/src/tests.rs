@@ -7596,3 +7596,22 @@ fn a_live_summary_after_a_delegation_notice_opens_the_correct_turn() {
         assert!(screen(&a, 60).contains("991234"));
     }
 }
+
+#[test]
+fn aggregate_takeover_never_labels_ordinary_work_as_an_executor_review() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Build","delegation":"off"}],
+        "runs":[{"id":"p","subject":"s","status":"running","review":"old report",
+            "reviewing":true,"takeover":"finishing","parallel":{"running":1}}]
+    }));
+    a.open("s".into());
+    let before = screen(&a, 120);
+    assert!(before.contains("Reviewing") && before.contains("Finishingexecutorjobs1"));
+    a.data["runs"][0]["reviewing"] = json!(false);
+    a.data["runs"][0]["takeover"] = json!("resumed");
+    let after = screen(&a, 120);
+    assert!(!after.contains("Reviewing"));
+    assert!(after.contains("Architectresumed"));
+    press(&mut a, Enter);
+    assert!(screen(&a, 120).contains("Architectresumed"));
+}
