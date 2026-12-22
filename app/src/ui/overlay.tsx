@@ -47,7 +47,7 @@ type Layer = {
 };
 
 const layers = store<Layer[]>([]);
-const messages = store<{ text: string } | undefined>(undefined);
+const messages = store<{ text: string; above: boolean } | undefined>(undefined);
 
 function put(layer: Layer) {
   const list = layers.get();
@@ -131,8 +131,11 @@ export function confirm(question: {
   });
 }
 
-/** A short message that disappears by itself. A newer one replaces it. */
-export const toast = (text: string) => messages.set({ text });
+/**
+ * A short message that disappears by itself. A newer one replaces it. It
+ * keeps clear of the composer, or of the fields of an open sheet.
+ */
+export const toast = (text: string) => messages.set({ text, above: covered() });
 
 /** True while something covers the screen, for example to pause read receipts. */
 export const useCovered = () =>
@@ -330,6 +333,7 @@ const LayerView = memo(function LayerView(props: {
 
 function Toast() {
   const themedStyles = useStyles();
+  const { top } = useSafeAreaInsets();
   const bottom = useBottom();
   const message = useSyncExternalStore(
     messages.subscribe,
@@ -350,7 +354,10 @@ function Toast() {
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.message, { bottom: bottom + 128 }]}
+      style={[
+        styles.message,
+        shown.above ? { top: top + 10 } : { bottom: bottom + 128 },
+      ]}
     >
       <Animated.View
         style={{

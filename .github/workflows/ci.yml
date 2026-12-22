@@ -43,7 +43,6 @@ jobs:
           echo "$prefix/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install daemon dependencies
-        if: matrix.suite != 'App'
         run: pnpm install --frozen-lockfile
 
       - name: Check the mobile app
@@ -58,6 +57,23 @@ jobs:
             sudo apt-get install -y shellcheck
           fi
           shellcheck scripts/*.sh
+
+      - name: Operate the mobile app in a browser
+        if: matrix.suite == 'App'
+        run: |
+          export CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome)}"
+          test -x "$CHROME_BIN"
+          out="$RUNNER_TEMP/aeolus-app"
+          mkdir -p "$out/screenshots"
+          cd app
+          EXPO_PUBLIC_AEOLUS_GALLERY=1 node_modules/.bin/expo export \
+            --platform web --output-dir "$out/gallery"
+          node_modules/.bin/expo export --platform web --output-dir "$out/app"
+          cd ..
+          node app/tests/web.mjs "$out/gallery" "$out/screenshots"
+          for scenario in settings activity; do
+            node "app/tests/$scenario.mjs" "$out/app" "$out/screenshots"
+          done
 
       - name: Prepare sandbox fixtures
         if: matrix.suite == 'Runtime'

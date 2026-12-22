@@ -48,7 +48,8 @@ export async function serveExport(dir, daemon) {
       });
       return res.end(file.body);
     }
-    if (!daemon || !req.url.startsWith("/v1/")) return res.writeHead(404).end();
+    if (!daemon || !/^\/(v1\/|license$|lucide-)/.test(req.url))
+      return res.writeHead(404).end();
     const [host, port] = daemon.split(":");
     const headers = { ...req.headers, host: daemon };
     if (headers.origin) headers.origin = "http://" + daemon;

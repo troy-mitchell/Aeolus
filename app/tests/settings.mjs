@@ -450,18 +450,18 @@ async function settings(served, listen, token, f, names) {
   await (await popup).close();
   assert.match(visited[0], /^https:\/\/github\.com\/TroyMitchell911\/Aeolus/);
 
+  const files = [];
+  s.page.on("request", (request) => {
+    if (/license/.test(request.url())) files.push(request.allHeaders());
+  });
+  const restore = await s.route("/license", (route) =>
+    route.fulfill({ status: 404 }),
+  );
   await item("license").click();
   await text(tr("unavailable")).waitFor();
   await item("close").click();
   await s.gone(item("close"));
-  // The daemon serves these. The export's test server does not.
-  const files = [];
-  for (const path of ["/license", "/lucide-license.txt"])
-    await s.route(path, async (route) => {
-      files.push(await route.request().allHeaders());
-      const answer = await fetch(`http://${listen}${path}`);
-      await route.fulfill({ body: await answer.text() });
-    });
+  await restore();
   for (const [id, start] of [
     // The file breaks the line within this sentence.
     ["license", "a free, copyleft license for software and other kinds of"],
@@ -475,7 +475,9 @@ async function settings(served, listen, token, f, names) {
     await s.gone(item("close"));
   }
   // They are public, so the token stays out.
-  assert(files.every((headers) => !headers.authorization));
+  assert.equal(files.length, 3);
+  for (const headers of await Promise.all(files))
+    assert.equal(headers.authorization, undefined);
   step(`${name}: about names the daemon, its source and the licenses`);
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),
