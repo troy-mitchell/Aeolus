@@ -10,7 +10,7 @@ Console compaction has a separate lifecycle.
 - Keep detached bindings reserved for their owner. Recheck active work and native identity before applying a confirmed change.
 - Allow an independent native session in an active directory. Reject an
   ID already observed by a live attempt even before binding confirmation.
-- Resolve per-client models only for new bindings. Preserve explicit native defaults and the legacy missing-field rule across selection and rotation.
+- Preserve native identity independently of model settings. Resolve the configured model on each launch, including parked and legacy sessions. Retain the in-flight selection for post-failure checks across restart.
 - Resume by default. Defer manual rotation of the selected binding until the subject is idle.
 - Archive the old native identity and rebuild bounded context from stored evidence.
 - Derive milestones from original evidence. Keep history search and exact reads under the same frozen ceiling. Never promote a reported check to a verified result.

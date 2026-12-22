@@ -81,8 +81,10 @@ token again. Keep the variable out of shell profiles and service settings.
 
 ## Work with conversations
 
-- **Console** sends requests to the configured fast model. It also shows
-  direct project messages in submission order. Each request keeps its
+- **Console** sends requests to the configured fast model. **Console · Received**
+  confirms receipt. **Console · Processing…** stays with the request until
+  the console responds. Project progress appears after dispatch. The console
+  also shows direct project messages in submission order. Each request keeps its
   replies and progress, even when a newer request finishes first.
   Direct project turns start folded. Use **Expand turn** or **Fold turn**
   to change one turn in this tab. Select the project name to open the
@@ -90,9 +92,11 @@ token again. Keep the variable out of shell profiles and service settings.
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
-  message. Choose a configured architect and its bound model. Choose a
+  message. Select an architect to see its configured model. Choose a
   supported reasoning level or keep the configured default. Later sends
-  cannot override the model. The actions menu can request session rotation.
+  cannot override the model. The project list shows the running model or
+  the [next configured model](configuration.md#per-architect-models) when
+  idle. The actions menu can request session rotation.
   Multiple conversations can run in the same checkout. The project editor
   shows the number of other active conversations sharing that workspace.
   Coordinate edits to shared files or use separate worktrees.

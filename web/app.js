@@ -431,6 +431,13 @@ function excerpt(text) {
     (text.length > prefix.length ? "…" : "")
   );
 }
+function consoleReceipt(stage) {
+  if (stage === "queued") return tr("Console · Received");
+  if (stage === "running") return tr("Console · Processing…");
+  if (stage === "interrupted") return tr("Interrupted");
+  if (stage === "failed") return tr("Failed");
+  return stage && stage !== "done" ? tr(stage) : "";
+}
 function item(e) {
   const mine = e.role === "You" && !e.architect && !e.mirror,
     input = state.inputs.find((i) => i.id === e.inputId);
@@ -454,11 +461,7 @@ function item(e) {
           sending: tr("Sending"),
           queued: tr("CLI queued"),
         }[input.status] || input.status
-      : e.stage === "interrupted"
-        ? tr("Interrupted")
-        : e.stage && e.stage !== "done"
-          ? tr(e.stage)
-          : "";
+      : consoleReceipt(e.stage);
   const box = el(
     "section",
     e.folded ? "message folded" : mine ? "mine message" : "message",

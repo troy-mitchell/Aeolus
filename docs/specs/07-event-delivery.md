@@ -142,6 +142,12 @@ Events describe changes. The recent list in a snapshot is only a preview.
 Starting the stream from the snapshot cursor recovers changes that occurred
 between the two requests.
 
+When the console starts processing a queued exchange, it commits the
+`running` status and an `exchange.started` event together before inference.
+The entity is the exchange ID. A client can observe that change even when
+there are no active project runs. The next snapshot may already contain
+the answer. Always render the snapshot's current status.
+
 See [architect turns](16-architect-turns.md#delivery-while-running) for
 how native delivery evidence differs from a command receipt.
 
@@ -353,8 +359,11 @@ A direct client can POST to `/v1/projects/create` with a request ID, absolute
 lists enabled profiles with their configured models and supported levels.
 A level preference applies to this subject on that adapter only. An older
 daemon ignores this optional preference and uses its configured effort.
-The stored model and session identity keep their existing meaning. Existing
-send routes still reject changes to bindings.
+The subject's `model` in the snapshot reflects the launch selection
+while an architect is running or its exit is uncertain. An idle enabled
+architect shows its configured model for the next turn. Producing a
+snapshot cannot change the stored selection or session identity.
+Send routes still reject changes to bindings.
 
 The receipt includes `subjectId`, `runId` and the commit cursor `throughSeq`.
 A snapshot before this cursor cannot establish removal. The original cursor

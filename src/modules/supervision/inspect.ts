@@ -3,10 +3,9 @@
 // no project session and no access to the running executor. The daemon
 // validates the proposal and the supervisor applies it at most once.
 import { z } from "zod";
-import type { Config } from "../../core/config.ts";
+import { architectModel, type Config } from "../../core/config.ts";
 import type { Store } from "../../core/db.ts";
 import { resolveModel } from "../../core/models.ts";
-import { boundModel } from "../sessions/bindings.ts";
 import type { Architects } from "../architects/index.ts";
 import type { NativeSettings, Inference } from "../../contracts/model.ts";
 import {
@@ -254,7 +253,7 @@ export function inspector(
     if (!provider) throw Error("The architect client cannot inspect jobs");
     if (subject.profile && subject.profile !== client.sessions?.profile())
       throw Error("Architect profile changed");
-    const model = boundModel(subject, cfg);
+    const model = architectModel(cfg, subject.adapter);
     if (
       blocked(subject.adapter, (client.quotaGroup ?? client.creditKey)?.(model))
     )

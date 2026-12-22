@@ -36,8 +36,8 @@ export type Config = {
   executors: Record<string, Executor>;
   dir: string;
 };
-// Only new bindings and the account overview consult per-adapter defaults.
-// Existing sessions resolve their stored model in sessions/bindings.ts.
+// Resolve each launch independently of the native session's history.
+// An omitted model leaves selection to the client, including on resume.
 export function architectModel(cfg: Config, adapter: string) {
   const a = cfg.architect;
   if (a?.models && Object.hasOwn(a.models, adapter)) return a.models[adapter];

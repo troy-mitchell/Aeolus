@@ -352,9 +352,8 @@ test("failed deferred rotation restores the selected binding and keeps a legacy 
   }
 });
 
-test("new subjects pin configured models while parked, native and legacy bindings survive restart", async () => {
-  const { targetModel, boundModel } =
-    await import("../src/modules/sessions/bindings.ts");
+test("stored model selections remain historical across parking, restart and rotation", async () => {
+  const { snapshot } = await import("../src/server/http.ts");
   const cfg = config();
   cfg.architect.models = { claude: "new-default", codex: "new-secondary" };
   let db = new Store();
@@ -369,7 +368,6 @@ test("new subjects pin configured models while parked, native and legacy binding
     }
     const pinned = create();
     assert.equal(pinned.model, "new-default");
-    assert.equal(targetModel(db, cfg, pinned, "codex"), "new-secondary");
     delete cfg.architect.models.claude;
     const native = create();
     assert.equal(native.model, null);
@@ -384,29 +382,29 @@ test("new subjects pin configured models while parked, native and legacy binding
     db = new Store();
     cfg.architect.model = "changed";
     cfg.architect.models = { claude: "changed", codex: "changed-secondary" };
-    for (const original of [pinned, native, legacy]) {
+    const restarted = testDispatcher(db, cfg);
+    for (const [original, saved] of [
+      [pinned, "new-default"],
+      [native, null],
+      [legacy, undefined],
+    ] as const) {
       const subject = db.subject(original.id);
-      const expected =
-        original === pinned
-          ? "new-default"
-          : original === native
-            ? undefined
-            : "changed";
-      assert.equal(boundModel(subject, cfg), undefined);
-      assert.equal(targetModel(db, cfg, subject, "claude"), expected);
-      assert.equal(db.subject(original.id).adapter, "codex");
+      const shown = () =>
+        snapshot(restarted).subjects.find((x) => x.id === subject.id)!.model;
+      assert.equal(shown(), "changed-secondary");
+      assert.equal(db.subject(subject.id).model, null);
       select(db, subject, "claude", "ignored");
-      assert.equal(boundModel(subject, cfg), expected);
+      assert.equal(subject.model, saved);
+      assert.equal(shown(), "changed");
       rotate(db, subject);
-      assert.equal(boundModel(subject, cfg), expected);
-      assert.equal(targetModel(db, cfg, subject, "codex"), undefined);
-      if (original === legacy) {
-        delete cfg.architect.model;
-        assert.equal(boundModel(subject, cfg), undefined);
-        cfg.architect.adapter = "codex";
-        assert.equal(boundModel(subject, cfg), undefined);
-      }
+      assert.equal(shown(), "changed");
+      assert.equal(db.subject(subject.id).model, saved);
     }
+    delete cfg.architect.models.claude;
+    cfg.architect.model = "single";
+    assert(snapshot(restarted).subjects.every((s) => s.model === "single"));
+    cfg.architect.adapter = "codex";
+    assert(snapshot(restarted).subjects.every((s) => s.model === null));
   } finally {
     close(db);
   }

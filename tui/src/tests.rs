@@ -55,7 +55,7 @@ fn main_preserves_input_order_and_event_position() {
     }));
     let s = screen(&a, 120);
     assert!(!s.contains("/hidden") && !s.contains("private"));
-    assert!(s.contains("Running") && s.contains("answerB"));
+    assert!(s.contains("Console·Processing…") && s.contains("answerB"));
     assert_eq!(s.matches("promptA").count(), 1);
     a.paste(" continue\n follow-up ");
     let (path, body) = a.request().unwrap();
@@ -7648,6 +7648,47 @@ fn console_imports_can_start_with_an_architect_and_open_without_a_run() {
     assert_eq!(a.current(), "s");
     screen(&a, 114);
     assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(0)));
+}
+
+#[test]
+fn console_progress_tracks_the_exchange_without_an_architect_or_unrelated_update() {
+    for width in [48, 115] {
+        let mut a = app(json!({
+            "throughSeq":1,
+            "exchanges":[{"id":"x","text":"Explain the estimate","status":"queued"}],
+            "entries":[{"id":"q","role":"You","subject":"main","run":"x","text":"Explain the estimate"}],
+            "timeline":[{"exchange":0,"entries":[]}],
+            "runs":[]
+        }));
+        let received = screen(&a, width);
+        assert!(received.contains("Console·Received") && !received.contains("Queued"));
+        let queued = a.data.clone();
+        let mut next = queued.clone();
+        next["throughSeq"] = json!(2);
+        next["exchanges"][0]["status"] = json!("running");
+        a.update_snapshot(next.clone());
+        a.update_snapshot(queued);
+        let active = screen(&a, width);
+        assert!(active.contains("Console·Processing…") && !active.contains("Received"));
+        assert!(!active.contains("Architect") && !active.contains("Running1"));
+        a.console_folds.insert("exchange:x".into());
+        next["language"] = json!("zh-CN");
+        a.update_snapshot(next.clone());
+        let folded = screen(&a, width);
+        assert!(folded.contains("主台·处理中…") && folded.contains("▸"));
+        next["throughSeq"] = json!(3);
+        next["language"] = json!("en");
+        next["exchanges"][0]["status"] = json!("done");
+        next["exchanges"][0]["kind"] = json!("direct");
+        next["entries"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"a","role":"Console","subject":"main","run":"x","text":"Result"}));
+        next["timeline"][0]["entries"] = json!([1]);
+        a.update_snapshot(next);
+        let done = screen(&a, width);
+        assert!(done.contains("Result") && !done.contains("Processing"));
+    }
 }
 
 #[test]

@@ -161,6 +161,7 @@ for (const cancel of [false, true])
       assert.equal(run.status, "running");
       assert.equal(run.quotaWait, undefined);
       assert.equal(readFileSync(cwd + "/watchdog", "utf8"), "1");
+      assert.equal(readFileSync(cwd + "/ceiling", "utf8"), "0");
       assert.equal(run.activity.subagents.items[0].status, "running");
       await restart();
       const recovered = await api("runs/" + runId);
@@ -185,7 +186,7 @@ for (const cancel of [false, true])
     },
   );
 
-for (const [label, architect, watchdog] of [
+for (const [label, architect, watchdog, ceiling] of [
   [
     "another architect",
     { ...settings.architect, enabled: ["claude", "codex"] },
@@ -196,12 +197,16 @@ for (const [label, architect, watchdog] of [
     { ...settings.architect, autoHandoff: false },
     undefined,
   ],
-  ["operator preference", settings.architect, "0"],
+  ["operator preference", settings.architect, "0", "45000"],
 ] as const)
   test("native retry defaults respect " + label, async (t) => {
     const f = await setup(
       { architect },
-      { PATH: process.env.PATH, CLAUDE_CODE_RETRY_WATCHDOG: watchdog },
+      {
+        PATH: process.env.PATH,
+        CLAUDE_CODE_RETRY_WATCHDOG: watchdog,
+        CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: ceiling,
+      },
     );
     t.after(f.close);
     await f.follow("native-settings");
@@ -210,6 +215,7 @@ for (const [label, architect, watchdog] of [
       readFileSync(f.cwd + "/watchdog", "utf8"),
       watchdog ?? "unset",
     );
+    assert.equal(readFileSync(f.cwd + "/ceiling", "utf8"), ceiling ?? "0");
   });
 
 test("a quota lookup completing after cancellation cannot resurrect a parked run", async (t) => {

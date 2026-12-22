@@ -1186,6 +1186,8 @@ test(
       assert.equal(olderContract.parseActivity(frame), undefined);
       db.put("runs", { id: "native", subject: "s", status: "running", text: "Check",
         attempt: "held", nativeQuotaRetryAt: 70000, activity });
+      db.put("runs", { id: "reconcile", subject: "s", status: "queued", text: "Original command",
+        continuation: true, nativeReview: "pending" });
       const interruption = { established: "not_started", withdrawn: true };
       db.put("runs", { id: "child", parent: "r", subject: "s", status: "failed",
         text: "Review", interruption });
@@ -1199,6 +1201,10 @@ test(
       const prompt = packet.prepare(o, o.subject("s"), o.run("r"), "a", 100000).prompt;
       const r = o.run("r"); r.activityAt = 1; o.put("runs", r);
       const native = o.run("native"); native.activityAt = 3; o.put("runs", native);
+      const check = o.run("reconcile"); check.activityAt = 4; o.put("runs", check);
+      const legacyReview = packet.prepare(o, o.subject("s"), check, "b", 100000).prompt;
+      assert.match(legacyReview, /Continue the interrupted request/);
+      assert(!legacyReview.includes("Original command"));
       const held = o.get("attempts", "held");
       assert.deepEqual(held.activity.notes, [latest]);
       held.activity.persistedAt = 21;
@@ -1211,6 +1217,9 @@ test(
       db = new now.Store();
       assert.equal(db.run("prior").nativeQuotaRetryAt, undefined);
       assert.equal(db.run("native").activityAt, 3);
+      assert.equal(db.run("reconcile").activityAt, 4);
+      assert.equal(db.run("reconcile").nativeReview, "pending");
+      assert.equal(db.run("reconcile").continuation, true);
       assert.equal(db.run("native").nativeQuotaRetryAt, 70000);
       assert.deepEqual(db.run("native").activity, JSON.parse(JSON.stringify(activity)));
       assert.deepEqual(db.get("attempts","held").activity, { ...attempt, persistedAt: 21 });

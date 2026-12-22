@@ -124,8 +124,10 @@ For [Antigravity](../PROBES.md#antigravity-cli), run the ACP and grouped
 quota fixtures. Exercise a default client and two fallbacks. Count native
 prompts and check model, effort and session on the first and resumed turns.
 Test conflicting settings, disabled clients, adoption, explicit native defaults
-and older records missing the model field. Check that a changed default cannot transfer a block
-between models, including a parked binding after restart.
+and older records missing the model field. Restart during active work
+with a new model configured. Check the active worker and failed request
+against their original selection. Check idle, resumed and parked sessions
+against the new setting. Never transfer a block between models.
 Run the [native probes](../PROBES.md#continuity-observations) separately
 when client versions change. The PTY script also exercises a wait,
 a retained draft and cancellation.

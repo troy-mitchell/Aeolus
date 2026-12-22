@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import assert from "node:assert/strict";
-export async function router() {
+export async function router(beforeReply?: (text: string) => Promise<void>) {
   const requests: any[] = [];
   const server = createServer(async (req, res) => {
     let raw = "";
@@ -13,6 +13,7 @@ export async function router() {
       data.messages[0].content,
     )?.[1];
     const text = data.messages.at(-1).content[0].text;
+    if (exchangeId && beforeReply) await beforeReply(text);
     const cwd = text.split('"')[1] ?? text.split(" ").at(-1);
     // Script only the provider response. The daemon still validates the tool
     // arguments and owns all state changes, including the selected client ID.
@@ -153,4 +154,10 @@ export async function router() {
     },
   };
 }
-if (import.meta.main) console.log(JSON.stringify((await router()).models));
+if (import.meta.main) {
+  const hold = process.argv[2];
+  const service = await router(async (text) => {
+    if (hold && text === hold) await once(process.stdin, "data");
+  });
+  console.log(JSON.stringify(service.models));
+}

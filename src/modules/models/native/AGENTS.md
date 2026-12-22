@@ -8,7 +8,7 @@ console role separate from the project architect adapters.
 - Preserve the sandbox, restricted client options and environment filtering. Fail closed when prerequisites are missing.
 - Keep project contents, personal history, tools and configuration out of requests.
 - Keep console model pins strict. An isolated architect inspection can
-  use the client's native default only for an unpinned binding. Verify the
+  use the client's native default only when the current configuration omits a model. Verify the
   reported model and reject actions or an unexpected client response.
 - Keep system prompts off command lines. Reserve input file descriptors before allocating sandbox masks.
 - Pass the current request separately from untrusted history. Decode only the expected result.

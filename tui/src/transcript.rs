@@ -301,6 +301,19 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
     (lines, starts)
 }
 
+fn exchange_status(x: &Value) -> Option<&'static str> {
+    match (x["kind"].as_str(), x["status"].as_str()) {
+        (Some("failed"), _) | (_, Some("failed")) => Some(tr("Failed")),
+        (Some("interrupted"), _) | (_, Some("interrupted")) => Some(tr("Interrupted")),
+        (_, Some("queued")) => Some(tr("Console · Received")),
+        (_, Some("running")) => Some(tr("Console · Processing…")),
+        (_, Some("unknown" | "uncertain")) => Some(tr("Needs review")),
+        (_, Some("waiting")) => Some(tr("Waiting for reply")),
+        (_, Some("waiting_quota")) => Some(tr("Waiting for quota")),
+        _ => None,
+    }
+}
+
 // Preserve the older wire format when only the terminal has been upgraded.
 fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
     let mut starts = vec![];
@@ -428,20 +441,7 @@ fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
                 entry(&mut lines, app, e, width);
             }
         }
-        let state = match x["kind"]
-            .as_str()
-            .filter(|s| matches!(*s, "failed" | "interrupted"))
-            .or(x["status"].as_str())
-        {
-            Some("done" | "completed") => None,
-            Some("failed") => Some("Failed"),
-            Some("interrupted") => Some("Interrupted"),
-            Some("unknown" | "uncertain") => Some("Needs review"),
-            Some("waiting") => Some("Waiting for reply"),
-            Some("waiting_quota") => Some("Waiting for quota"),
-            _ => Some("◐ Running"),
-        };
-        if let Some(label) = state {
+        if let Some(label) = exchange_status(x) {
             lines.push(Line::from(format!(" {label}").fg(WARN)));
         }
         if let Some(subject) = x["subject"].as_str() {

@@ -38,12 +38,39 @@ function state(status: unknown): Subagent["status"] | undefined {
 
 // A child keeps its task ID across SendMessage, but every restarted run
 // has a new tool call and run ID. Never let an older run settle its successor.
-type Child = { key: string; call?: string; run?: string; resumed?: boolean };
-export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
+type Child = {
+  key: string;
+  call?: string;
+  run?: string;
+  resumed?: boolean;
+  lifecycle?: "running" | "returned" | "closed";
+};
+export function claudeAgents(
+  agents: NativeAgents,
+  resumedSession?: string,
+  background?: (active: boolean) => void,
+) {
   const tasks = new Map<string, Child>();
   const calls = new Map<string, string>();
   const messages = new Set<string>();
   const seenMessages = new Set<string>();
+
+  // Only native launch receipts and terminal frames control the channel.
+  // Rows, captions, tool arguments and stale progress are display evidence.
+  function running() {
+    return [...tasks.values()].some((task) => task.lifecycle === "running");
+  }
+  function transition(child: Child, launch: boolean, ended: boolean) {
+    if (ended) {
+      if (child.lifecycle === "running") {
+        child.lifecycle = "returned";
+        if (!running()) background?.(false);
+      } else child.lifecycle ??= "closed";
+    } else if (launch && !child.lifecycle) {
+      child.lifecycle = "running";
+      background?.(true);
+    }
+  }
 
   function link(task: unknown, call: unknown, run?: unknown) {
     if (task == null)
@@ -99,12 +126,14 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
     messages.delete(call);
     if (prior?.call) calls.delete(prior.call);
     calls.set(call, task);
-    tasks.set(task, {
+    const next = {
       key,
       call,
       run: nativeHandle(run) ? run : undefined,
       resumed: true,
-    });
+    };
+    tasks.set(task, next);
+    transition(next, true, false);
     agents.update(
       key,
       {
@@ -117,7 +146,7 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
     );
   }
 
-  return (event: any) => {
+  function read(event: any) {
     if (event.type === "system") {
       if (event.parent_tool_use_id) return;
       const { task_id: task, tool_use_id: call, run_id: run } = event;
@@ -136,7 +165,7 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
           return;
         const key = crypto.randomUUID();
         if (agents.start(key, nativeRole(event.subagent_type), task, "unknown"))
-          tasks.set(task, { key });
+          tasks.set(task, { key, lifecycle: "closed" });
         return;
       }
       if (
@@ -160,6 +189,16 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
       if (!id) return;
       const info = event.subtype === "task_updated" ? event.patch : event;
       if (!info) return;
+      const child = tasks.get(task);
+      if (child)
+        transition(
+          child,
+          event.subtype === "task_started" &&
+            event.task_type === "local_agent" &&
+            event.is_backgrounded === true,
+          ["task_notification", "task_updated"].includes(event.subtype) &&
+            !!state(info.status),
+        );
       const tool = step(info.last_tool_name);
       agents.update(id, {
         status: state(info.status),
@@ -237,6 +276,13 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
         if (tasks.get(calls.get(call) ?? "")?.resumed) continue;
         const id = link(result?.agentId ?? calls.get(call), call);
         if (!id) continue;
+        const child = tasks.get(calls.get(call) ?? "");
+        if (child)
+          transition(
+            child,
+            result?.status === "async_launched",
+            part.is_error === true || !!state(result?.status),
+          );
         agents.update(id, {
           status: part.is_error === true ? "failed" : state(result?.status),
           role: nativeRole(result?.agentType),
@@ -245,5 +291,22 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
         });
       }
     }
-  };
+  }
+
+  return Object.assign(read, {
+    // A notification review has no user command UUID. Retain its native
+    // run ID only until the next reply for interrupt correlation.
+    interruptible() {
+      const current = [...tasks.values()].filter(
+        (child) =>
+          child.lifecycle === "running" || child.lifecycle === "returned",
+      );
+      if (current.length)
+        return new Set(current.map((child) => child.run).filter(nativeHandle));
+    },
+    answered() {
+      for (const child of tasks.values())
+        if (child.lifecycle === "returned") child.lifecycle = "closed";
+    },
+  });
 }

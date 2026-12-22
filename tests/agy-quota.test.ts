@@ -227,7 +227,7 @@ test("Agy control calls omit model secrets and fail closed on errors, cancellati
   assert.equal((await readAgy(cfg, 5000, c.signal)).state, "unknown");
 });
 
-test("a mixed Agy snapshot confines durable blocks, retries and handoff to each bound or parked model", async () => {
+test("a mixed Agy snapshot applies durable blocks to the current launch model for active and parked sessions", async () => {
   const { Store } = await import("../src/core/db.ts");
   const { Handoffs } = await import("../src/modules/handoff/index.ts");
   const { agyUsage } = await import("../src/modules/architects/agy/quota.ts");
@@ -262,9 +262,11 @@ test("a mixed Agy snapshot confines durable blocks, retries and handoff to each 
       db.create(s);
       return { s, r: db.run(db.enqueue(s, "next").runId) };
     };
-    const first = seed(gemini);
+    cfg.architect.model = gemini;
+    const first = seed(opus);
     assert(handoffs.prepare(db, cfg, q, first.s, first.r));
     assert.equal(first.s.adapter, "agy");
+    cfg.architect.model = opus;
     const second = seed(opus),
       original = second.s.session;
     assert(handoffs.prepare(db, cfg, q, second.s, second.r));
@@ -289,7 +291,9 @@ test("a mixed Agy snapshot confines durable blocks, retries and handoff to each 
     cfg.architect.priorities = { agy: "high" };
     q.record("agy", { ...sample, checkedAt: sample.checkedAt + 2 });
     assert(handoffs.prepare(db, cfg, q, second.s, second.r));
-    assert.equal(second.s.adapter, "claude");
+    assert.deepEqual([second.s.adapter, second.s.session], ["agy", original]);
+    assert(q.blocked("agy", "3p"));
+    assert.equal(q.current("agy", "gemini").state, "available");
     data.command.data.groups[1].buckets[0].remaining_fraction = 0.2;
     q.record("agy", { ...agyUsage(data), checkedAt: sample.checkedAt + 3 });
     assert(handoffs.prepare(db, cfg, q, second.s, second.r));
@@ -301,6 +305,38 @@ test("a mixed Agy snapshot confines durable blocks, retries and handoff to each 
   } finally {
     close();
   }
+});
+
+test("failure confirmation checks the running model even after the configured pool changes", async (t) => {
+  const { Handoffs } = await import("../src/modules/handoff/index.ts");
+  const { agyUsage } = await import("../src/modules/architects/agy/quota.ts");
+  const handoffs = new Handoffs();
+  const cfg = settings(gemini);
+  const quotas = new Quotas();
+  const sample = agyUsage(usage());
+  quotas.record("agy", sample);
+  t.mock.method(quotas, "afterFailure", async () => sample);
+  const s = {
+    id: "s",
+    cwd: root,
+    key: root,
+    title: "test",
+    session: "thread",
+    adapter: "agy",
+    resume: true,
+    turns: 1,
+    model: opus,
+  };
+  const check = () =>
+    handoffs.confirmExhaustion(cfg, quotas, s, "attempt", sample.checkedAt);
+  assert.equal(check(), "checking");
+  await new Promise((resolve) => setImmediate(resolve));
+  const blocked = check();
+  assert(blocked && blocked !== "checking");
+  assert.equal(blocked.state, "exhausted");
+  s.model = gemini;
+  cfg.architect.model = opus;
+  assert.equal(check(), undefined);
 });
 
 test("automatic handoff checks an idle Agy binding before launching a depleted model and waits across restart", async (t) => {
@@ -506,7 +542,7 @@ test("resets expire only the affected pool and incomplete or conflicting buckets
   );
 });
 
-test("priority transfers use Carbon only with Gemini capacity and resume the parked binding with a delta", async (t) => {
+test("priority transfers resume the parked session with a delta and check the newly configured model pool", async (t) => {
   const carbon = "gemini-4-carbon-high";
   const cfg = {
     models: fixtureModels,
@@ -554,7 +590,7 @@ test("priority transfers use Carbon only with Gemini capacity and resume the par
       'fs.appendFileSync("acp",line+"\\n");',
       "const reply=result=>send({id,result});",
       'if(method==="initialize")return reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}},_meta:{antigravity:{systemPrompt:{append:true}}}}});',
-      'if(method==="session/new"||method==="session/resume")return reply({sessionId,models:{availableModels:[{modelId:"gemini-4-carbon-high"}]}});',
+      'if(method==="session/new"||method==="session/resume")return reply({sessionId,models:{availableModels:[{modelId:"gemini-4-carbon-high"},{modelId:"claude-example-high"}]}});',
       'if(method==="session/set_model")return reply({modelId:p.modelId});',
       'if(method==="session/set_config_option")return reply({configOptions:[{id:p.configId,currentValue:p.value}]});',
       'if(method!=="session/prompt"||p.sessionId!==sessionId)process.exit(3);',
@@ -628,10 +664,10 @@ test("priority transfers use Carbon only with Gemini capacity and resume the par
   cfg.architect.models.agy = "claude-example-high";
   writeFileSync(join(dir, "config/config.json"), JSON.stringify(cfg));
   await f.restart();
-  // The overview follows the new pin. This subject still needs Gemini.
+  // Both overview and preflight now use the configured third-party pool.
   const q = await api("quota");
   assert.equal(q.agy.state, "exhausted");
-  await refresh(false, false, false);
+  await refresh(false, false, true);
   await send("last-marker");
   const waiting = await until((s) => s.runs.at(-1).status === "waiting_quota");
   assert.equal(waiting.subjects[0].adapter, "claude");
@@ -640,11 +676,11 @@ test("priority transfers use Carbon only with Gemini capacity and resume the par
       .filter((e) => e.method === method)
       .map((e) => e.params);
   assert.equal(frames("session/prompt").length, 1);
-  await refresh(false, false, true);
+  await refresh(false, false, false);
   const last = (await done()).subjects[0];
   assert.deepEqual(
     [last.session, last.generation, last.model],
-    [native, third.generation, carbon],
+    [native, third.generation, cfg.architect.models.agy],
   );
   assert.equal(lines("codex-calls").length, 1);
   assert.equal(frames("session/new").length, 1);
@@ -654,7 +690,7 @@ test("priority transfers use Carbon only with Gemini capacity and resume the par
   );
   assert.deepEqual(
     frames("session/set_model").map((p) => p.modelId),
-    [carbon, carbon],
+    [carbon, cfg.architect.models.agy],
   );
   assert.deepEqual(
     frames("session/set_config_option").map((p) => [p.configId, p.value]),

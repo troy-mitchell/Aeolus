@@ -5,6 +5,7 @@ import type { Update } from "../../../contracts/architect.ts";
 export function controls(
   session: string,
   abandon: (keepChildren: boolean) => void,
+  background: () => Set<string> | undefined,
 ) {
   const sent = new Set<string>();
   const running = new Set<string>();
@@ -12,6 +13,7 @@ export function controls(
   const apiFailures = new Set<string>();
   const cancellations = new Set<string>();
   const expired = new Set<string>();
+  let interruptedRuns: Set<string> | undefined;
   let write: (frame: string) => void, emit: (event: Update) => void;
   let pending:
     | {
@@ -19,6 +21,7 @@ export function controls(
         prompt: string;
         request: string;
         previous: Set<string>;
+        runs?: Set<string>;
         accepted: boolean;
         timeout: NodeJS.Timeout;
       }
@@ -94,7 +97,8 @@ export function controls(
       emit = notify;
     },
     interrupt(id: string, prompt: string) {
-      if (pending || !running.size || expired.size) {
+      const runs = background();
+      if (pending || (!running.size && !runs) || expired.size) {
         emit({ type: "receipt", id, state: "rejected" });
         return;
       }
@@ -105,6 +109,7 @@ export function controls(
         prompt,
         request,
         previous: new Set(running),
+        runs,
         accepted: false,
         timeout,
       };
@@ -127,6 +132,7 @@ export function controls(
           if (reply.subtype !== "success" || reply.error) reject();
           else {
             pending.accepted = true;
+            interruptedRuns = pending.runs;
             clearTimeout(pending.timeout);
             write(input(pending.id, pending.prompt));
             if ([...pending.previous].every((id) => !running.has(id))) clear();
@@ -181,14 +187,26 @@ export function controls(
     },
     interrupted(event: any) {
       const ids = event.user_message_uuids;
-      const interrupted =
+      const aborted =
         event.is_error === true &&
         [
           "aborted_tools",
           "aborted_streaming",
           "interrupted",
           "aborted",
-        ].includes(event.terminal_reason) &&
+        ].includes(event.terminal_reason);
+      // An interrupted native review can return an abort after the
+      // control ACK. It owns no user command to retire.
+      const review =
+        aborted &&
+        event.origin?.kind === "task-notification" &&
+        !event.user_message_uuid &&
+        (ids === undefined || (Array.isArray(ids) && ids.length === 0)) &&
+        interruptedRuns?.delete(event.origin.runId);
+      if (review) return true;
+      if (!aborted) interruptedRuns = undefined;
+      const interrupted =
+        aborted &&
         Array.isArray(ids) &&
         ids.length > 0 &&
         ids.every(

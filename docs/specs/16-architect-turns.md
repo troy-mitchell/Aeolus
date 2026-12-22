@@ -35,7 +35,7 @@ It never changes a parent answer, acknowledgement, context size or usage.
 An adapter can report native children regardless of whether Aeolus
 executor jobs are enabled.
 
-After a quota interruption the private worker receipt can retain a
+After a quota interruption or unreviewed exit the private worker receipt can retain a
 bounded array of child ID digests in slot order. Pass it only to the next
 attempt resuming the same run, adapter and native session. Match slots as
 children reappear, even out of order. No matching row means no evidence
@@ -61,6 +61,31 @@ slot, clear the previous run's counters and reject stale completion
 events. If a revival receipt arrives first, bind the next run through
 its call ID before accepting a run-only notification. A missing or
 expired transcript requires review of partial work.
+
+Only a matched native background start, asynchronous launch result or
+confirmed revival can keep the worker's input channel open across a
+reply. Foreground calls, model requests, progress rows and counts alone
+cannot. The last matching return allows a final review. If the client
+goes quiet after that return, the worker can send EOF after 15 seconds
+to drain a client waiting for input. New tasks, review work, outstanding
+commands and a reported native retry prevent this drain. EOF never
+terminates a process or releases the workspace. A new background wave
+can start during the review.
+
+A user can append or request an interrupt while only native work remains.
+A correlated control success permits one correction. A notification
+review can abort without a user command ID. Match it to a native run
+covered by the interrupt. Never revoke a completed command. Store
+distinct reviews with no command IDs separately in continuity history.
+
+If the client exits before the last review, keep interim reports as
+history. Mark the receipt as an error even for a clean exit. Only a
+confirmed primary command and a drained process group can queue a single
+review in the same run. Keep the binding, pending executor obligations
+and held turns. Send a reconciliation instruction without submitting
+the original input again. On a repeated interruption ask for guidance.
+Cancellation, timeout, unconfirmed input, open tools, conflicting
+proposals and quota failures cannot authorize this continuation.
 
 An API failure ends the parent request. Keep accepting matching child
 receipts until the stream drains. A later architect response to a task

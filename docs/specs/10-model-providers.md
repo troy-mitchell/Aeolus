@@ -92,9 +92,9 @@ Console exchange or history compaction
 
 The native providers also answer [job inspections](15-execution-supervision.md#read-only-inspection)
 through a separate service with a 120-second deadline. An inspection uses
-the subject's own architect client, not a console role. A pinned binding
-must report that model. An unpinned binding may use the client's
-default, which must still report a model. Console roles always require a
+the subject's own architect client and current model configuration.
+The response must identify the requested model. Without an override,
+the client can select its default and must report a model. Console roles always require a
 full model ID.
 
 Keep the provider interface in `src/contracts/` and built-ins under

@@ -160,11 +160,13 @@ and restore a compatible configuration or remove the map. Keep the same
 enabled clients if the older version supports them. Check the database
 version separately before starting the older daemon.
 
-Model pins reuse the existing binding format. In a disposable upgrade test,
-the previous daemon refused the new setting before writing the database.
-After removing the map, an unrelated edit by the previous writer preserved
-the parked session, model and delivery cursor through two restarts.
-Removing the setting changes future bindings only.
+Model selection reuses the existing binding field. A launch records the
+requested model or `null` for client selection. Idle conversations use
+the current configuration for their next launch. No bulk rewrite is
+needed. A previous writer preserved the parked session, model and
+delivery cursor through two restarts after removal of the map. Older
+daemons can resume with that last saved model instead of applying a
+configuration change. Check model availability before switching back.
 
 ## Database versions and downgrades
 
@@ -260,6 +262,13 @@ remain readable. Batches keep their existing schema 11 or 12 requirement.
 Older development builds can ignore the optional `completedByArchitect`
 evidence and process pending reviews in arrival order. Finish or cancel
 active batches before changing to one of those builds.
+
+A native background review uses the existing continuation flag and an
+optional `nativeReview` run field. A v0.1.5 writer preserves the marker
+during an unrelated write. It supplies only the generic continuation
+instruction when launching work. It treats an unreviewed worker exit as
+a failure. Finish or cancel these reviews before downgrading. A worker
+that was already running keeps its original protocol until it exits.
 
 The development version keeps schema 7 for individual reminder visibility.
 Older clients can show an ignored decision as pending. The original

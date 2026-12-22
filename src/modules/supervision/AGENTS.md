@@ -26,7 +26,7 @@ records, clocks and limits.
 - Claim an inspection for the exact attempt, progress sequence and check
   revision in one transaction. Run it outside transactions. Apply a reply
   only while that claim is current. Never guess a lost reply.
-- Resolve the current architect binding before inspection. Keep tools,
+- Resolve the current architect binding and configured model before inspection or advice. Keep tools,
   project files, live sessions and console roles out of the call. Reject
   unvalidated replies and back off if the restricted client is unavailable.
 - Recheck receipt ownership, progress and the binding before accepting a

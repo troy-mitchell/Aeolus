@@ -190,14 +190,7 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
             if let Some(cmd) = input(x) {
                 lines.push(Line::from(format!("   {}", receipt(cmd)).fg(WARN)));
             }
-            let status = match (x["kind"].as_str(), x["status"].as_str()) {
-                (Some("failed"), _) => Some(tr("Failed")),
-                (Some("interrupted"), _) => Some(tr("Interrupted")),
-                (_, Some("queued")) => Some(tr("Queued")),
-                (_, Some("running")) => Some(tr("Running")),
-                _ => None,
-            };
-            if let Some(label) = status {
+            if let Some(label) = exchange_status(x) {
                 lines.push(Line::from(format!("   {label}").fg(WARN)));
             }
         }

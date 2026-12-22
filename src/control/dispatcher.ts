@@ -22,7 +22,7 @@ import { execution, launchable } from "../modules/worktrees/index.ts";
 import { Scratch } from "./scratch.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
-import { interruptReview, reviewReady } from "../modules/recovery/review.ts";
+import { interruptReview, nativeReview, reviewReady } from "../modules/recovery/review.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import { requirements } from "../modules/environment/index.ts";
@@ -59,7 +59,6 @@ import {
   syncTimeline,
 } from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
-import { boundModel } from "../modules/sessions/bindings.ts";
 import type * as Sessions from "../modules/sessions/index.ts";
 import type * as Recovery from "../modules/recovery/index.ts";
 import { activityView, track } from "../modules/supervision/activity.ts";
@@ -745,13 +744,7 @@ export class Dispatcher {
           !this.handoffs ||
           !this.quotas ||
           !this.cfg.architect.autoHandoff ||
-          !this.handoffs.ready(
-            this.db,
-            this.cfg,
-            this.quotas,
-            this.architects,
-            r,
-          )
+          !this.handoffs.ready(this.cfg, this.quotas, this.architects, r)
         )
           continue;
       } else if (
@@ -1067,6 +1060,9 @@ export class Dispatcher {
         s.profile = profile;
       }
       s.sessionKey = sessionKey;
+      // Freeze the model with the attempt. A restarted daemon can observe
+      // the old worker while a different model is configured for the next.
+      s.model = architectModel(this.cfg, s.adapter) ?? null;
       this.db.put("subjects", s);
       r.generation = a.generation = s.generation;
       a.resume = s.resume;
@@ -1189,7 +1185,7 @@ export class Dispatcher {
         !r.parent &&
         r.attempt &&
         r.continuation &&
-        r.exhaustedAt &&
+        (r.exhaustedAt || r.nativeReview === "pending") &&
         s.resume &&
         r.session === s.session &&
         r.architect === s.adapter
@@ -1215,7 +1211,7 @@ export class Dispatcher {
         : s.effortPreference?.adapter === s.adapter
           ? s.effortPreference.level
           : this.cfg.architect.efforts?.[s.adapter],
-      model: boundModel(s, this.cfg),
+      model: r.parent ? undefined : (s.model ?? undefined),
       executor,
       session: s.session,
       resume: s.resume,
@@ -1225,6 +1221,7 @@ export class Dispatcher {
     };
     this.db.tx(() => {
       if (r.freshReview === "pending") r.freshReview = "used";
+      if (r.nativeReview === "pending") r.nativeReview = "used";
       r.started ??= a.started;
       r.activityAt = a.started;
       r.issue = undefined;
@@ -1491,7 +1488,6 @@ export class Dispatcher {
         this.quotas
       ) {
         const proof = this.handoffs.confirmExhaustion(
-          this.db,
           this.cfg,
           this.quotas,
           s,
@@ -1505,7 +1501,7 @@ export class Dispatcher {
         }
       }
       if (
-        (out.exhausted || r.parent) &&
+        (out.exhausted || out.nativeReview || r.parent) &&
         this.recovery.childGroupAlive(read(path + ".pid"))
       ) {
         out.issue = "process_alive";
@@ -1603,6 +1599,7 @@ export class Dispatcher {
         !r.parent &&
         a.resume &&
         !s.firstResume &&
+        !r.nativeReview &&
         out.resumeFailure &&
         !r.cancel &&
         !out.unconfirmed &&
@@ -1632,9 +1629,10 @@ export class Dispatcher {
         s.nativeUsage = out.totals ?? s.nativeUsage;
         this.db.put("subjects", s);
       }
-      for (const reply of out.replies ?? []) {
+      for (const [index, reply] of (out.replies ?? []).entries()) {
+        // Several independent task reviews can share an empty command list.
         record(this.db, r, {
-          source: a.id + ":reply:" + reply.commandIds.join(","),
+          source: a.id + ":reply:" + (reply.commandIds.join(",") || "background:" + index),
           kind: "report",
           origin: s.adapter,
           text: reply.text,
@@ -1774,6 +1772,26 @@ export class Dispatcher {
               : "Verify answer delivery",
           a.id,
         );
+      if (
+        out.nativeReview === true &&
+        out.error &&
+        !out.exhausted &&
+        !out.question &&
+        !out.delegate &&
+        !out.issue &&
+        !r.parent &&
+        !r.discussion &&
+        !r.cancel &&
+        !r.interrupt &&
+        r.status === "running" &&
+        confirmed &&
+        a.packet?.status === "confirmed" &&
+        receipt === "completed"
+      ) {
+        r.form = undefined;
+        r.question = r.questionId = undefined;
+        return nativeReview(this.db, r, s);
+      }
       const pending =
         r.discussion && r.question
           ? { question: r.question, form: r.form }

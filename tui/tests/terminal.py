@@ -135,7 +135,8 @@ def smoke(home, tmux=False, codex=False, handoff=False, quota_wait=False, site=N
     project.mkdir()
     stub = home / ("codex" if codex else "claude")
     stub.write_text(f"#!{NODE if codex else sys.executable}\n" + (CODEX if codex else STUB))
-    router = subprocess.Popen([NODE, ROOT / "tests/router-fixture.ts"], stdout=subprocess.PIPE)
+    router = subprocess.Popen([NODE, ROOT / "tests/router-fixture.ts", "Local reply covered"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     models = json.loads(router.stdout.readline())
     config = home / ".config/aeolus/config.json"
     config.parent.mkdir(parents=True, mode=0o700)
@@ -293,6 +294,9 @@ dest.write_bytes(sys.stdin.buffer.read())
             # A real focus event can arrive while the terminal still draws
             # new messages. Check the durable ID before returning focus.
             send("\x1b[OiLocal reply covered\r")
+            expect("Processing")
+            router.stdin.write(b"release\n")
+            router.stdin.flush()
             expect("Console response covered")
             def console_status():
                 return json.loads(subprocess.check_output(

@@ -350,9 +350,9 @@ Observed with Claude Code 2.1.310, Codex CLI 0.177.3 and Pi 1.9.1.
 
 The adapter reuses the console's [local sandbox](10-model-providers.md#local-sandbox)
 directly. It does not go through the console, its history or its model
-roles. The inspector uses the current binding's client, login profile and
-pinned model. A binding that selected the native default keeps that
-choice. A changed profile, known quota block or unsupported adapter makes
+roles. The inspector uses the current binding's client and login profile.
+It resolves the configured model at inspection time and checks its quota
+group. A changed profile, known quota block or unsupported adapter makes
 inspection unavailable. There is no fallback to another provider. A later
 review can resume the original native session.
 
