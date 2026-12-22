@@ -55,6 +55,64 @@ function captions(events: Update[]) {
   );
 }
 
+test("Claude falls back to tool kinds when public metadata is missing or unsafe", (t) => {
+  const { client, feed, events, updates } = harness("claude");
+  t.after(() => client.dispose?.());
+  feed({
+    type: "assistant",
+    message: {
+      content: [
+        {
+          type: "tool_use",
+          name: "Task",
+          id: "task-call",
+          input: { subagent_type: "Planner", description: "/private/path" },
+        },
+      ],
+    },
+  });
+  const signal = {
+    type: "system",
+    task_type: "local_agent",
+    task_id: "task",
+    tool_use_id: "task-call",
+  };
+  assert.equal(updates().at(-1)?.role, "plan");
+  for (const [name, step] of [
+    ["Read", "read"],
+    ["Edit", "edit"],
+    ["Write", "write"],
+    ["Grep", "search"],
+    ["NotebookEdit", "edit"],
+    ["WebSearch", "search"],
+    ["private-tool", "tool"],
+  ]) {
+    feed({
+      ...signal,
+      subtype: "task_progress",
+      last_tool_name: name,
+      summary: "/private/file",
+    });
+    assert.equal(updates().at(-1)?.step, step);
+  }
+  feed({
+    ...signal,
+    subtype: "task_notification",
+    status: "cancelled",
+    summary: "private result",
+  });
+  feed({
+    ...signal,
+    subtype: "task_progress",
+    last_tool_name: "Read",
+    summary: "private stale",
+  });
+  assert.equal(updates().at(-1)?.status, "stopped");
+  assert.equal(updates().at(-1)?.step, undefined);
+  assert.deepEqual(captions(events), []);
+  assert.doesNotMatch(JSON.stringify(updates()), /private/);
+});
+
 test("Claude only requests paid captions on opt-in and keeps the command lane independent", (t) => {
   for (const enabled of [false, true]) {
     const { client, sent, feed, session, events } = harness(
@@ -1315,6 +1373,64 @@ test("a delayed unaddressed Claude run cannot settle a newer SendMessage revival
   tool("follow", "SendMessage");
   receipt("follow");
   assert.equal(updates().at(-1)?.status, "completed");
+  assert.doesNotMatch(JSON.stringify(events), /private/);
+});
+
+test("Codex classifies fallback tools and distinguishes interrupted from missing receivers", () => {
+  const events: Update[] = [];
+  const agents = nativeAgents((e) => events.push(e));
+  const listener = codexAgents(agents);
+  const parent = (item: object) =>
+    listener.read(
+      "item/completed",
+      { threadId: "root", turnId: "t", item },
+      "root",
+      "t",
+    );
+  const call = {
+    type: "collabAgentToolCall",
+    senderThreadId: "root",
+    receiverThreadIds: ["a", "b"],
+    status: "completed",
+  };
+  parent({ ...call, tool: "spawnAgent", id: "spawn" });
+  for (const [type, step] of [
+    ["webSearch", "search"],
+    ["dynamicToolCall", "tool"],
+    ["mcpToolCall", "tool"],
+  ]) {
+    for (const method of ["item/started", "item/completed"]) {
+      listener.read(
+        method,
+        {
+          threadId: "a",
+          turnId: "work",
+          item: {
+            id: type,
+            type,
+            query: "private",
+            arguments: { message: "private" },
+          },
+        },
+        "root",
+        "t",
+      );
+      assert.equal(
+        agents.get("a")?.step,
+        method === "item/started" ? step : undefined,
+      );
+      assert.equal(agents.get("b")?.step, undefined);
+    }
+  }
+  parent({
+    ...call,
+    tool: "wait",
+    id: "wait",
+    agentsStates: { a: { status: "interrupted" }, b: { status: "notFound" } },
+  });
+  assert.equal(agents.get("a")?.status, "stopped");
+  assert.equal(agents.get("b")?.status, "unknown");
+  assert.deepEqual(captions(events), []);
   assert.doesNotMatch(JSON.stringify(events), /private/);
 });
 
