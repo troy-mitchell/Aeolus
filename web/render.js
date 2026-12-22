@@ -1,6 +1,7 @@
 import { icon } from "./icons.js";
 export { icon };
 import { lexer } from "./marked.js";
+import { markdown as parse } from "../client/markdown.js";
 import { language as setLanguage, tr, translations } from "../client/text.js";
 export { date, number, tr } from "../client/text.js";
 await fetch("/zh-CN.json")
@@ -107,50 +108,44 @@ export async function copy(text) {
     ta.remove();
   }
 }
-// Render Markdown tokens as a limited DOM vocabulary. No HTML, remote
-// media, event attributes or automatic requests from untrusted input.
-function tokens(list, depth = 0) {
-  if (depth > 18) return [el("pre", "", list.map((t) => t.raw).join(""))];
-  return list.map((t) => {
-    const nested = () =>
-      t.tokens ? tokens(t.tokens, depth + 1) : [t.text ?? t.raw];
-    switch (t.type) {
-      case "space":
-        return "";
+// Draw the shared tree as a limited DOM vocabulary.
+const draw = (nodes) =>
+  nodes.map((node) => {
+    if (typeof node === "string") return node;
+    const { type, text } = node;
+    const children = node.children ? draw(node.children) : [];
+    switch (type) {
       case "code":
         return el(
           "div",
           "code",
-          btn(tr("Copy"), () => copy(t.text), "copy", "round"),
-          el("pre", "", t.text),
+          btn(tr("Copy"), () => copy(text), "copy", "round"),
+          el("pre", "", text),
         );
       case "codespan":
-        return el("code", "", t.text);
+        return el("code", "", text);
+      case "plain":
+        return el("pre", "", text);
       case "heading":
-        return el("h" + Math.min(6, t.depth + 2), "", ...nested());
-      case "blockquote":
-      case "em":
-      case "strong":
-      case "del":
-        return el(t.type, "", ...nested());
+        return el("h" + Math.min(6, node.depth + 2), "", ...children);
       case "paragraph":
-        return el("p", "", ...nested());
-      case "hr":
-      case "br":
-        return el(t.type, "");
-      case "list":
-        return el(
-          t.ordered ? "ol" : "ul",
+        return el("p", "", ...children);
+      case "list": {
+        const list = el(
+          node.ordered ? "ol" : "ul",
           "",
-          ...t.items.map((x) =>
+          ...node.items.map(({ checked, children }) =>
             el(
               "li",
               "",
-              x.task ? (x.checked ? "☑ " : "☐ ") : "",
-              ...tokens(x.tokens, depth + 1),
+              checked === undefined ? "" : checked ? "☑ " : "☐ ",
+              ...draw(children),
             ),
           ),
         );
+        if (node.start !== 1) list.start = node.start;
+        return list;
+      }
       case "table":
         return el(
           "div",
@@ -158,41 +153,27 @@ function tokens(list, depth = 0) {
           el(
             "table",
             "",
-            ...[t.header, ...t.rows].map((r, i) =>
+            ...node.rows.map((row, i) =>
               el(
                 "tr",
                 "",
-                ...r.map((c) =>
-                  el(i ? "td" : "th", "", ...tokens(c.tokens, depth + 1)),
-                ),
+                ...row.map((cell) => el(i ? "td" : "th", "", ...draw(cell))),
               ),
             ),
           ),
         );
       case "link": {
-        const a = el("a", "", ...nested());
-        if (/^https?:\/\//i.test(t.href)) {
-          a.href = t.href;
+        const a = el("a", "", ...children);
+        if (node.href) {
+          a.href = node.href;
           a.rel = "noopener noreferrer";
           a.target = "_blank";
         }
         return a;
       }
-      case "text":
-        return el("span", "", ...nested());
       default:
-        return t.raw;
+        return el(type, "", ...children);
     }
   });
-}
-export function markdown(text) {
-  try {
-    return el(
-      "div",
-      "markdown",
-      ...tokens(lexer(text, { breaks: true, gfm: true })),
-    );
-  } catch {
-    return el("pre", "", text);
-  }
-}
+export const markdown = (text) =>
+  el("div", "markdown", ...draw(parse(lexer, text)));

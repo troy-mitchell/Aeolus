@@ -124,7 +124,7 @@ function message(state, id, e, key) {
       ? tr("Architect")
       : id === "main" && e.run && state.runs.some((r) => r.id === e.run)
         ? e.role
-        : tr(e.role);
+        : tr(e.role ?? "");
   const name = mine
     ? tr("You")
     : actor && agentName(actor) !== actor
