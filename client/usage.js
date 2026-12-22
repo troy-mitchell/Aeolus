@@ -75,6 +75,37 @@ export function quotaPath(target) {
   return "quota" + (target === "all" ? "" : "?" + target);
 }
 
+/**
+ * Usage as one connection reads it, one request at a time. An open usage page
+ * checks on its own when it opens and again whenever a check is `due`, but
+ * only while the client is connected and visible. Send the path from `begin`
+ * and settle it with the answer, or with nothing if the request failed.
+ */
+export function quotaReader() {
+  /** @type {{ quota: Quota, pending: string }} */
+  let view = { quota: {}, pending: "" };
+  let asked = 0;
+  return {
+    /** What `usage()` needs. It is another object after each change. */
+    view: () => view,
+    /**
+     * @param {string} target See `quotaPath()`
+     * @returns {string | undefined} Nothing while another request runs
+     */
+    begin(target, now = Date.now()) {
+      if (view.pending) return;
+      view = { ...view, pending: target };
+      asked = now;
+      return quotaPath(target);
+    },
+    /** @param {Quota} [quota] A failed request keeps the last answer. */
+    settle(quota) {
+      view = { quota: quota ?? view.quota, pending: "" };
+    },
+    due: (now = Date.now()) => !view.pending && now - asked > 30000,
+  };
+}
+
 // Neither a small balance nor light use rounds to an endpoint.
 /** @param {number} ratio */
 function percent(ratio) {
@@ -265,8 +296,8 @@ export function usage(state, quota, pending = "", now = Date.now()) {
         key: "account=" + q.id,
         title: q.id,
         refresh: refresh("account=" + q.id, q.checkedAt),
-        notes: [q.billing, q.failed && tr("Refresh failed")].filter(
-          (text) => !!text,
+        notes: [q.billing, q.failed && tr("Refresh failed")].flatMap(
+          (text) => text || [],
         ),
         meters: [
           ...(q.budgets ?? []).map((b, i) => budget(b, "budget:" + i)),
