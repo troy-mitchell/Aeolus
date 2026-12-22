@@ -29,6 +29,8 @@ import {
   jobAction,
   quietReview,
   backgroundCommands,
+  inputClosed,
+  waitingForClientExit,
 } from "./model.js";
 
 function checks(api, onIssue) {
@@ -714,14 +716,11 @@ export function status(run) {
     run.status === "running" &&
     !run.parent &&
     run.attempt &&
-    run.interimReply?.attempt === run.attempt &&
+    (inputClosed(run) || run.interimReply?.attempt === run.attempt) &&
     backgroundCommands(run)
   )
     return tr("Background work");
-  if (run.status === "running" && !run.parent && run.inputClosed === true)
-    return backgroundCommands(run)
-      ? tr("Background work")
-      : tr("Waiting for client exit");
+  if (waitingForClientExit(run)) return tr("Waiting for client exit");
   if (run.status === "running" && (run.reviewing ?? run.review))
     return tr("Reviewing");
   return (

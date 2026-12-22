@@ -18,6 +18,7 @@ import {
   attention,
   jobs,
   active,
+  inputClosed,
   modes,
   sendBody,
   messages,
@@ -681,7 +682,8 @@ function editor() {
       draft.value.trim() &&
       draft.selectionStart === draft.selectionEnd
     ) {
-      const offered = modes(state, active(state, id));
+      const run = active(state, id);
+      const offered = modes(state, run);
       const mode =
         e.key === "x"
           ? offered.includes("stopAndSend")
@@ -691,12 +693,22 @@ function editor() {
       if (offered.includes(mode)) {
         e.preventDefault();
         send(mode);
+      } else if (inputClosed(run)) {
+        e.preventDefault();
+        closedNotice(run);
       }
     }
   };
   controlsKey = null;
   recipient = row();
   composer.replaceChildren(draft, recipient);
+}
+function closedNotice(run) {
+  flash(
+    modes(state, run).includes("queue")
+      ? tr("Input closed. Draft kept. Ctrl+E queues the next turn.")
+      : tr("Input closed"),
+  );
 }
 function controls() {
   const sub = state.subjects.find((s) => s.id === id),
@@ -710,6 +722,7 @@ function controls() {
     (i) => i.subject === id && i.questionId && !i.muted,
   );
   const offered = modes(state, run);
+  const closed = inputClosed(run) && !question;
   const key = JSON.stringify([
     id,
     sub?.adapter,
@@ -722,6 +735,7 @@ function controls() {
     effort,
     question,
     offered,
+    closed,
     online,
     state.mainstage,
     state.features?.environment,
@@ -730,8 +744,11 @@ function controls() {
   ]);
   if (controlsKey === key) return;
   controlsKey = key;
-  draft.placeholder =
-    id === "main"
+  draft.placeholder = closed
+    ? offered.includes("queue")
+      ? tr("Input closed · Ctrl+E queue")
+      : tr("Input closed")
+    : id === "main"
       ? tr("Ask anything across your projects…")
       : tr("Message") + " " + title(id) + "…";
   draft.setAttribute("aria-label", tr("Message"));
@@ -774,7 +791,7 @@ function controls() {
         !run &&
         !question));
   if (blocked) controls.push(small(tr("Setup required")));
-  sendButton.disabled = !online || !!blocked;
+  sendButton.disabled = !online || !!blocked || closed;
   controls.push(sendButton);
   recipient.replaceChildren(...controls);
 }
@@ -806,6 +823,10 @@ async function send(mode) {
   }
   if (mode && !modes(state, run).includes(mode)) return;
   const answer = question && id !== "main" && !mode;
+  if (!mode && !answer && inputClosed(run)) {
+    closedNotice(run);
+    return;
+  }
   const path = answer
     ? "inbox/" + question.id + "/answer"
     : id === "main"

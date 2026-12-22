@@ -102,7 +102,8 @@ reply. Foreground calls, model requests, progress rows and counts alone
 cannot. The last matching return allows a final review. If the client
 goes quiet after that return, the worker can send EOF after 15 seconds
 to drain a client waiting for input. New tasks, review work, outstanding
-commands and a reported native retry prevent this drain. EOF never
+commands, foreground tools already open at the last return and a
+reported native retry prevent this drain. EOF never
 terminates a process or releases the workspace. A new background wave
 can start during the review.
 
@@ -209,6 +210,10 @@ closes native input. Older interrupt-capable workers may have a completed
 receipt and no remaining socket. Advertise `inputClosed` in either case.
 Withhold `canInterrupt` and keep late live input in the editor. Only
 the terminal receipt can settle the run and release queued turns.
+Keep execution and input availability separate. A closed channel alone
+cannot change Running or Reviewing into Waiting for client exit. Use that
+label for a matching stop offer or a stop in progress. Keep explicit
+waits, background commands and confirmed reply previews distinct.
 
 Advertise `canStopAndSend` only for an owned, closed architect with
 confirmed input and an ordinary, nonempty public reply. The worker

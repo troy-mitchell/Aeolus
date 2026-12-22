@@ -202,7 +202,8 @@ test("a quiet architect is shown on Running only, without hiding any other notic
   const before = browser("");
   tick(10000);
   const [item] = notices();
-  assert.match(item.text, /Waiting for client exit/);
+  assert.match(item.text, /No observable architect activity/);
+  assert.doesNotMatch(item.text, /Waiting for client exit/);
   const snapshot = f.db.snapshot();
   assert.equal(snapshot.runs[0].inputClosed, true);
   assert.equal(snapshot.runs[0].status, "running");

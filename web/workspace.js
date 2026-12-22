@@ -1,6 +1,8 @@
 import {
   backgroundCommands,
   duration,
+  inputClosed,
+  waitingForClientExit,
   jobs,
   workspaceGroups,
 } from "./model.js";
@@ -136,7 +138,7 @@ function progressText(run) {
       run.externalWait.reason + " · " + date(run.externalWait.deadline, true)
     );
   const count = backgroundCommands(run);
-  if (run.inputClosed || count)
+  if (count || waitingForClientExit(run))
     return [
       status(run),
       count && tr("Background commands") + " " + number(count),
@@ -173,7 +175,13 @@ function liveCard(run, ctx, inspect) {
   );
   if (run.started) clock.dataset.since = String(run.started);
   line.append(agentIcon(task), el("b", "truncate", name), clock);
-  const sub = [agentName(task), s?.model].filter(Boolean).join(" · ");
+  const sub = [
+    inputClosed(run) && tr("Input closed"),
+    agentName(task),
+    s?.model,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const card = el(
     "section",
     "live-card",
@@ -567,6 +575,7 @@ export function mountWorkspace(root, actions) {
           s?.adapter,
           s?.model,
           status(r),
+          inputClosed(r),
           progressText(r),
           r.activity?.subagents,
           jobs(state, r).map((job) => [

@@ -147,7 +147,7 @@ export class Supervisor {
         text = `No observable activity for ${age}. The client last reported ${count} background ${noun}`;
         advice = "Check the background work.";
       } else if (r.inputClosed === a.id) {
-        text = "Waiting for client exit. No observable activity for " + age;
+        text = "No observable architect activity for " + age;
         advice = "The input channel is closed. Check for background work.";
       } else {
         text = "No observable architect activity or open tool for " + age;

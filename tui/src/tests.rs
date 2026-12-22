@@ -5284,10 +5284,7 @@ fn quiet_architect_review_stays_with_running_and_opens_the_addressed_entry() {
     keys(&mut a, " n");
     assert_eq!(a.inbox_group(), 2);
     let view = screen(&a, 150);
-    assert!(
-        view.contains("Quiet·Waitingforclientexit·Service"),
-        "{view}"
-    );
+    assert!(view.contains("Quiet·Running·Service"), "{view}");
     assert!(a.take_read().is_none());
     press(&mut a, Enter);
     assert_eq!(a.current(), "s");
@@ -5659,6 +5656,46 @@ fn usage_focus_changes_only_the_panel_border() {
                 assert_ne!(buffer.content[pos + 4].bg, SELECT);
             }
         }
+    }
+}
+
+#[test]
+fn closed_input_alone_never_implies_client_exit() {
+    use crate::transcript::{architect_progress, state};
+    let mut run = json!({
+        "id":"work","subject":"s","attempt":"worker","status":"running","inputClosed":true,
+        "activity":{"current":{"tool":"bash","label":"Build","at":1000},"lastProgressAt":1000}
+    });
+    assert_eq!(state(&run), "Running");
+    for width in [42, 120] {
+        let mut lines = Vec::new();
+        architect_progress(&mut lines, &run, 31000, width);
+        let text = lines
+            .into_iter()
+            .map(|line| line.to_string())
+            .collect::<String>();
+        assert!(text.contains("Input closed") && text.contains("Ctrl+E"));
+        assert!(!text.contains("Ctrl+X") && !text.contains("Waiting for client exit"));
+    }
+    run["activity"] = json!({});
+    run["reviewing"] = json!(true);
+    assert_eq!(state(&run), "Reviewing");
+    run["canStopAndSend"] = json!(true);
+    assert_eq!(state(&run), "Waiting for client exit");
+    run["canStopAndSend"] = json!(false);
+    run["stoppingForInput"] = json!(true);
+    assert_eq!(state(&run), "Waiting for client exit");
+    for (key, value) in [
+        ("parent", json!("other")),
+        ("attempt", Value::Null),
+        ("cancel", json!(true)),
+        ("ended", json!(10000)),
+        ("status", json!("completed")),
+        ("inputClosed", json!(false)),
+    ] {
+        let mut stale = run.clone();
+        stale[key] = value;
+        assert_ne!(state(&stale), "Waiting for client exit");
     }
 }
 

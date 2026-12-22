@@ -99,7 +99,34 @@ export async function activityScenarios(page) {
     );
     for (const button of groups[2].querySelectorAll("button")) button.click();
     check(clicked.join("|") === "s/w|inbox/w/read", "addressed reminder");
-    check(status(closed) === "Waiting for client exit", "closed input");
+    check(
+      status({ ...closed, reviewing: false }) === "Running",
+      "closed input is independent of work",
+    );
+    check(status(closed) === "Reviewing", "active review");
+    for (const key of ["canStopAndSend", "stoppingForInput"]) {
+      const draining = { ...closed, activity: {}, [key]: true };
+      check(
+        status(draining) === "Waiting for client exit",
+        "confirmed exit wait",
+      );
+      for (const change of [
+        { inputClosed: false },
+        { attempt: null },
+        { parent: "executor" },
+        { ended: now },
+        { cancel: true },
+        { status: "completed" },
+      ])
+        check(
+          status({ ...draining, ...change }) !== "Waiting for client exit",
+          "stale exit",
+        );
+    }
+    check(
+      activity(closed, ctx).textContent.includes("Input closed"),
+      "separate input notice",
+    );
     const shell = { ...closed, activity: { backgroundCommands: 2 } };
     check(status(shell) === "Background work", "confirmed command");
     for (const brief of [true, false]) {

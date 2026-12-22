@@ -326,6 +326,18 @@ export async function workspaceScenarios(browser, listen, settle) {
     // old Stop and send event. Closing the drawer must retain this draft.
     await tap("Checkout retries");
     await get(".composer textarea").fill("one correction");
+    state.runs.at(-1).inputClosed = true;
+    publish();
+    const live = get(".live-card").first();
+    await live.getByText(/Input closed/).waitFor();
+    assert.equal(
+      await live.locator("p").textContent(),
+      "Reviewing the follow-up",
+    );
+    assert(await button("Send").isDisabled());
+    await page.keyboard.press("Enter");
+    assert.equal(await page.inputValue(".composer textarea"), "one correction");
+    assert.deepEqual(writes, []);
     Object.assign(state.runs.at(-1), {
       inputClosed: true,
       canStopAndSend: true,

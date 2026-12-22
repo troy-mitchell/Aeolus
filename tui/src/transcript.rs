@@ -762,7 +762,14 @@ pub fn state(r: &Value) -> &'static str {
         {
             tr("Background work")
         }
-        Some("running") if r["inputClosed"] == true => tr("Waiting for client exit"),
+        // EOF alone can coexist with active work, especially after a daemon upgrade.
+        Some("running")
+            if active_architect(r)
+                && r["inputClosed"] == true
+                && (r["canStopAndSend"] == true || r["stoppingForInput"] == true) =>
+        {
+            tr("Waiting for client exit")
+        }
         Some("running") if review => tr("Reviewing"),
         Some("queued") => tr("Queued"),
         Some("running") => tr("Running"),

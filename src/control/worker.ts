@@ -390,7 +390,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (pending()) return;
     if (!background || outcome.error || conflict || terminalRefusal)
       return closeInput();
-    if (background === "returned") {
+    if (background === "returned" && !openTools.size) {
+      // A foreground tool can predate the final background return. Its
+      // start could not have cleared a drain timer that did not yet exist.
       // Some clients deliver a final task notification without another
       // reply and wait for EOF. Allow a review to start first. This only
       // drains stdin, never stops a process or releases the workspace.

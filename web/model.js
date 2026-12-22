@@ -237,6 +237,15 @@ function activeArchitect(run) {
     !!run.attempt
   );
 }
+export function inputClosed(run) {
+  return activeArchitect(run) && run.inputClosed === true;
+}
+export function waitingForClientExit(run) {
+  return (
+    inputClosed(run) &&
+    (run.canStopAndSend === true || run.stoppingForInput === true)
+  );
+}
 export function backgroundCommands(run) {
   const count = run?.activity?.backgroundCommands;
   if (

@@ -1,5 +1,10 @@
 import { el, row, small, tr, date, number, btn } from "./render.js";
-import { backgroundCommands, duration, quietReview } from "./model.js";
+import {
+  backgroundCommands,
+  duration,
+  inputClosed,
+  quietReview,
+} from "./model.js";
 
 function plain(value, limit) {
   if (
@@ -325,6 +330,7 @@ function renderLive(box, run) {
     if (retry) box.append(retry);
     const warning = quietReview(run);
     if (warning) box.append(small(tr("Quiet") + " · " + warning.text));
+    if (inputClosed(run)) box.append(small(tr("Input closed")));
     const count = backgroundCommands(run);
     if (count)
       box.append(small(tr("Background commands") + " " + number(count)));

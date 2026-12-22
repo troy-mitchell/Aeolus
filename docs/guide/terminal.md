@@ -666,9 +666,12 @@ available. Check the next response before assuming the command stopped.
 A declared external wait supplies its own deadline. A background command
 by itself supplies no deadline.
 
-If the client closes its input while a command is still outstanding,
-the card shows **Background work**. Without a confirmed count, it shows
-**Waiting for client exit**. Enter keeps the draft. Ctrl+E queues it
+**Input closed** describes message delivery. A client can still run tools,
+review results or start new work after it stops taking input. The card
+keeps its execution status and shows **Background work** for confirmed
+background commands. **Waiting for client exit** requires a confirmed
+stop offer or an accepted stop in progress. Restarting the daemon leaves
+an existing worker's channel unchanged. Enter keeps the draft. Ctrl+E queues it
 for the next turn. When the draft says **Ctrl+X stop & send**, Ctrl+X
 with text authorizes stopping the client and its process group. After
 a confirmed stop the architect resumes with your correction first.
