@@ -290,9 +290,13 @@ and sudo. Run these commands from the checkout root.
 ```sh
 actionlint .github/workflows/*.yml
 act push -W .github/workflows/ci.yml --container-daemon-socket - \
+  --container-options --init \
   -P "ubuntu-latest=${RUNNER_IMAGE:?Set the local runner image}"
 ```
 
+The init process collects orphaned children, as on a real host. Without it a
+killed helper stays a zombie, and a turn that waits for its process group is
+never confirmed.
 For an image built locally, add `--pull=false`. Append `--matrix suite:Runtime`,
 `--matrix suite:Terminal` or `--matrix suite:App` to isolate a failure.
 Check the test summary for skipped cases. A simple read-only bind can
@@ -409,6 +413,19 @@ export AEOLUS_ANDROID_TEST_KEYSTORE_PASSWORD AEOLUS_ANDROID_TEST_KEY_PASSWORD
 app/scripts/build-android.sh /absolute/output
 ANDROID_SERIAL=emulator-5580 node app/tests/emulator.mjs \
   /absolute/output/aeolus-android-test.apk /absolute/screenshots
+```
+
+Draw the components without a device through react-native-web. The gallery
+shows each of them in every state. `app/tests/web.mjs` opens its export in
+Chromium at phone and desktop widths and in both themes, operates the
+drawers, sheets and questions, and fails on any warning or violation of the
+listener's content security policy. Look at the screenshots.
+
+```sh
+(cd app && EXPO_PUBLIC_AEOLUS_GALLERY=1 node_modules/.bin/expo export \
+  --platform web --output-dir /absolute/gallery)
+CHROME_BIN="$(command -v google-chrome)" node app/tests/web.mjs \
+  /absolute/gallery /absolute/screenshots
 ```
 
 The emulator scenario installs the release build and starts a fixture

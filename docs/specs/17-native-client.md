@@ -45,15 +45,25 @@ with a list of connections, although this version uses exactly one.
 - Close the socket in the background. On return read the snapshot before
   resuming the stream. Drafts and unconfirmed sends keep their request ID
   across process death.
+- Keep drafts and unconfirmed sends in the app's private storage under the
+  daemon's origin. Changing the connection or signing out drops the old
+  state from the screen and leaves them for the same daemon.
 
 ## Interaction
 
 The phone layout follows the browser at phone width: a header with the
 project drawer on the left and activity on the right, sheets for dialogs
 and a composer above the keyboard. The system back action closes the
-topmost sheet, then a drawer, then returns to the console. Wide screens
-show the side panels permanently. Render untrusted Markdown as native text
-nodes. Open only `http` and `https` links, in the system browser.
+topmost sheet, then a drawer, then returns to the console, then leaves the
+app. A swipe from the edge opens a drawer and a swipe back closes it. A swipe
+down closes a sheet. The left panel stays open from 800 points of width and
+the right one from 1110. Render untrusted Markdown as native text nodes. Open
+only `http` and `https` links, in the system browser.
+
+The device stores the appearance (system, light or dark) and the language.
+The language follows the daemon until the user chooses one. Text follows the
+system font size and movement the reduced motion setting. Both platforms use
+their own fonts.
 
 ## Builds
 
@@ -73,5 +83,7 @@ different key.
 
 The browser moves to the shared components only when they pass the existing
 browser suite at phone and desktop widths. Until then a visual change needs
-both clients. The daemon keeps serving static files under the same content
+both clients. The app's components already run under react-native-web, and
+`app/tests/web.mjs` checks them against the listener's content security
+policy. The daemon keeps serving static files under the same content
 security policy. The terminal shares the API and translations only.

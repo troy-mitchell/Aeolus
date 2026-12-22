@@ -127,6 +127,8 @@ export function delegationSwitch(id) {
   }
 
   return {
+    /** Where to post the request from `begin`. */
+    path: "subjects/" + id + "/configure",
     observe,
     /** @param {State} state @param {boolean} online */
     describe(state, online) {

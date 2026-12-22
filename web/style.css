@@ -29,7 +29,10 @@
   --amber: light-dark(#a25b07, #edb668);
   --red: light-dark(#bc3b3a, #f78d88);
   --orange: light-dark(#c45632, #eb8867);
-  --shadow: 0 10px 46px light-dark(#16161c1e, #0005);
+  --bubble: light-dark(#eff2f7, #272b33);
+  --veil: light-dark(#0f10135e, #0f10135e);
+  --shade: light-dark(#16161c1e, #0005);
+  --shadow: 0 10px 46px var(--shade);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   font:
     14px/1.5 Geist,
@@ -519,7 +522,7 @@ main {
   font-size: 11px;
 }
 .bubble {
-  background: light-dark(#eff2f7, #272b33);
+  background: var(--bubble);
   color: var(--ink);
   padding: 10px 16px;
   border-radius: 16px;

@@ -108,6 +108,7 @@ test("a press sends one request and never flips the value early", () => {
     effect: MAY,
     note: undefined,
   });
+  assert.equal(view.path, "subjects/idle/configure");
   assert.deepEqual(view.press(state), {
     requestId: "request-1",
     delegation: "off",
