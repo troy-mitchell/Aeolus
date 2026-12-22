@@ -766,7 +766,9 @@ pub fn state(r: &Value) -> &'static str {
         Some("running")
             if active_architect(r)
                 && r["inputClosed"] == true
-                && (r["canStopAndSend"] == true || r["stoppingForInput"] == true) =>
+                && (r["canStopAndSend"] == true
+                    || r["stoppingForInput"] == true
+                    || r["endingForInput"] == true) =>
         {
             tr("Waiting for client exit")
         }
@@ -1723,8 +1725,12 @@ pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64, width: 
     if r["inputClosed"] == true {
         let hint = if r["stoppingForInput"] == true {
             tr("   Stopping client · correction held until exit")
+        } else if r["endingForInput"] == true {
+            tr("   Ending turn · message held until exit")
         } else if r["canStopAndSend"] == true {
             tr("   Input closed · Ctrl+X stop & send · Ctrl+E queue")
+        } else if r["canEndAndSend"] == true {
+            tr("   Input closed · Ctrl+X end turn & send · Ctrl+E queue")
         } else {
             tr("   Input closed · Ctrl+E queues the next turn")
         };

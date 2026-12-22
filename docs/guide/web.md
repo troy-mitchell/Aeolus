@@ -162,8 +162,11 @@ token again. Keep the variable out of shell profiles and service settings.
   input and **Stop and send** appears, that action or Ctrl+X authorizes
   stopping the client and its process group. The correction runs first
   after a confirmed exit. If a question arrives during shutdown, answer
-  it separately. The correction stays queued. Older workers may only
-  offer **Queue**, which leaves the client running. With **Input closed**,
+  it separately. The correction stays queued. **End turn and send** appears
+  when stopping could lose unfinished work. After a confirmation it
+  [cancels the turn with its background work](terminal.md#end-a-turn-that-no-longer-reads-messages)
+  and runs your message next. A queued message offers **End turn and send
+  now** instead of a new draft. **Queue** leaves the client running. With **Input closed**,
   ordinary Send is disabled and Enter preserves the draft. The activity
   panel keeps showing current work separately from input availability.
   Once a correction starts, its activity card uses a fresh timer. The

@@ -561,6 +561,67 @@ test("closed clients require an explicit stop offer tied to the displayed writer
   assert.deepEqual(web.modes(state, { ...offered, cancel: true }), []);
   assert.deepEqual(web.modes({}, offered), []);
 });
+test("ending a closed turn is offered only without a proven stop and releases only the first held message", () => {
+  const run = {
+    id: "r",
+    subject: "p",
+    attempt: "a",
+    status: "running",
+    inputClosed: true,
+    canEndAndSend: true,
+  };
+  const state = {
+    features: { send: ["queue", "interrupt"] },
+    inputs: [
+      { id: "sent", status: "completed" },
+      { id: "one", status: "held" },
+      { id: "two", status: "held" },
+    ],
+    entries: ["sent", "one", "two"].map((id) => ({
+      id,
+      inputId: id,
+      run: "r",
+      subject: "p",
+    })),
+  };
+  assert.deepEqual(web.modes(state, run), ["endAndSend", "queue"]);
+  assert.deepEqual(web.modes(state, { ...run, canStopAndSend: true }), [
+    "stopAndSend",
+    "queue",
+  ]);
+  assert.equal(web.releasable(state, run), "one");
+  assert.equal(web.releasable({ ...state, inputs: [] }, run), undefined);
+  assert.equal(web.waitingForClientExit(run), false);
+  const bound = {
+    mode: "endAndSend",
+    expectedRun: "r",
+    expectedAttempt: "a",
+  };
+  assert.deepEqual(web.sendBody("next", "endAndSend", run), {
+    text: "next",
+    ...bound,
+  });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(web.sendBody(undefined, "endAndSend", run))),
+    bound,
+  );
+  for (const change of [
+    { endingForInput: true },
+    { stoppingForInput: true },
+    { cancel: true },
+    { inputClosed: false },
+    { canEndAndSend: undefined },
+    { status: "delegated" },
+    { attempt: undefined },
+  ]) {
+    const stale = { ...run, ...change };
+    assert(!web.modes(state, stale).includes("endAndSend"));
+    assert.equal(web.releasable(state, stale), undefined);
+  }
+  assert.deepEqual(web.modes({ ...state, features: {} }, run), []);
+  assert.equal(web.releasable({ ...state, features: {} }, run), undefined);
+  assert(web.waitingForClientExit({ ...run, endingForInput: true }));
+});
 test("workspace groups keep notices independent from working sessions and exclude blocked jobs from running", () => {
   const subjects = [
     "shared",

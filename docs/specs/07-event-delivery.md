@@ -176,7 +176,7 @@ ID. The table lists additional body fields.
 | `/v1/inbox/:id/ignore` | The displayed `questionId` if present. Mark ordinary messages read or mute the individual reminder. |
 | `/v1/inbox/:id/restore` | The displayed `questionId` if present. Restore one muted reminder. |
 | `/v1/inbox/:id/answer` | `questionId` and one of `text`, `choices` (zero-based indices), or `decision` for a console prompt |
-| `/v1/subjects/:id/send` | `text`, optionally `mode` with `expectedRun` and `expectedAttempt` |
+| `/v1/subjects/:id/send` | `text`, optionally `mode` with `expectedRun` and `expectedAttempt`. Only `endAndSend` can omit `text`. |
 | `/v1/subjects/:id/rotate` | None |
 | `/v1/subjects/:id/configure` | `delegation` set to `off` or `inherit`. See [conversation settings](#conversation-settings). |
 | `/v1/runs/:id/answer` | `questionId` and either `text` or `choices` (zero-based indices) |
@@ -205,6 +205,14 @@ supply these fields.
   `delivery: "held"`. Show `stoppingForInput` while waiting. The worker
   signal, proof and held ID remain private. A late decision keeps the
   correction held until the run settles. Never promote on an uncertain exit.
+- `endAndSend` requires an advertised queue and `run.canEndAndSend`. It
+  cancels the closed attempt with its background work, so ask for an
+  explicit confirmation and prefer `stopAndSend` when both are offered.
+  With `text`, hold the message at the front of the queue. Without it,
+  release the oldest held turn and return its `inputId`. An empty request
+  with nothing held fails with HTTP 409. The receipt has
+  `delivery: "held"`. Show `endingForInput` while waiting. See the
+  [settlement rules](16-architect-turns.md#ending-a-closed-turn).
 - `queue` returns `delivery: "held"`. An input in state `held` has no
   worker attempt. Promotion changes it to `released` and links it to its
   new run. Follow the new run for execution. Cancellation changes held

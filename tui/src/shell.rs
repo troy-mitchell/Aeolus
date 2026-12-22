@@ -41,6 +41,7 @@ pub enum ShortcutMenu {
 pub(crate) enum SendMode {
     Interrupt,
     StopAndSend,
+    EndAndSend,
     Queue,
 }
 impl SendMode {
@@ -48,6 +49,7 @@ impl SendMode {
         match self {
             Self::Interrupt => "interrupt",
             Self::StopAndSend => "stopAndSend",
+            Self::EndAndSend => "endAndSend",
             Self::Queue => "queue",
         }
     }
@@ -622,11 +624,17 @@ impl App {
             return self.job_recipient(Some(mode)).is_some();
         }
         self.running_draft().is_some_and(|r| {
-            if mode == SendMode::StopAndSend {
+            if matches!(mode, SendMode::StopAndSend | SendMode::EndAndSend) {
+                let offer = if mode == SendMode::StopAndSend {
+                    "canStopAndSend"
+                } else {
+                    "canEndAndSend"
+                };
                 return r["status"] == "running"
                     && r["inputClosed"] == true
-                    && r["canStopAndSend"] == true
+                    && r[offer] == true
                     && r["stoppingForInput"] != true
+                    && r["endingForInput"] != true
                     && items(&self.data["features"]["send"])
                         .iter()
                         .any(|v| *v == "queue");
@@ -679,11 +687,13 @@ impl App {
             ));
         }
         let mut recipient = self.recipient();
-        if !matches!(mode, Some(SendMode::Queue | SendMode::StopAndSend))
-            && recipient.0.starts_with("subjects/")
+        if !matches!(
+            mode,
+            Some(SendMode::Queue | SendMode::StopAndSend | SendMode::EndAndSend)
+        ) && recipient.0.starts_with("subjects/")
             && self.send_target().is_some_and(|r| r["inputClosed"] == true)
         {
-            return Err(tr("Input closed. Draft kept. Ctrl+E queues the next turn.").into());
+            return Err(self.closed_notice().into());
         }
         if let Some(old) = &self.draft().recipient
             && old != &recipient
@@ -1018,7 +1028,12 @@ impl App {
                 && self.recovery.is_none()
                 && self.overlay.is_empty()
                 && self.shortcuts.is_none();
-            if open && k.code == Char('x') && self.ctrl_x_stops() {
+            if open
+                && k.code == Char('x')
+                && let Some(target) = self.end_target()
+            {
+                self.confirm_end(target, armed);
+            } else if open && k.code == Char('x') && self.ctrl_x_stops() {
                 self.stop_current();
             } else if open && self.send_keys() {
                 let mode = if k.code == Char('x') && self.supports_send(SendMode::StopAndSend) {
@@ -1035,7 +1050,7 @@ impl App {
                         .running_draft()
                         .is_some_and(|r| r["inputClosed"] == true)
                 {
-                    self.info = tr("Input closed. Draft kept. Ctrl+E queues the next turn.").into();
+                    self.info = self.closed_notice().into();
                 }
             }
             return false;
