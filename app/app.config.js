@@ -54,6 +54,7 @@ module.exports = {
       },
     ],
     "./plugins/window.js",
+    "./plugins/keys.js",
     "./plugins/signing.js",
   ],
 };
