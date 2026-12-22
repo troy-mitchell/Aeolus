@@ -22,6 +22,9 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
     let preview = app.preview.is_some();
     let online = app.online;
     let armed = app.pending_stop.is_some();
+    let ending = app.end_armed();
+    let end = (ending, tr("Ctrl+X again to end · Esc cancel"));
+    let release = app.can_release() && !ending;
     let blank = app.draft().is_blank();
     // Each row is (shown in this state, hint). Add a hint with one row.
     let rows: Vec<(bool, &'static str)> = match app.focus {
@@ -52,12 +55,18 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
             ]
         }
         Focus::Input if app.insert_mode => {
-            vec![(true, tr("Esc normal")), (true, tr("Alt+Enter newline"))]
+            vec![
+                end,
+                (!ending, tr("Esc normal")),
+                (true, tr("Alt+Enter newline")),
+            ]
         }
         Focus::Input => {
             let stop = app.ctrl_x_stops() && app.can_stop(id);
             vec![
-                (stop, tr("Ctrl+X stop")),
+                end,
+                (release, tr("Ctrl+X end turn & send held")),
+                (stop && !release && !ending, tr("Ctrl+X stop")),
                 (true, tr("i insert")),
                 (online && !blank, tr("Enter send")),
                 (preview, tr("p pin")),
@@ -86,7 +95,9 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
             ]
         }
         Focus::Read => vec![
+            end,
             (app.can_stop(id), tr("X stop")),
+            (release, tr("Ctrl+X end turn & send held")),
             (true, tr("i insert")),
             (true, tr("Enter details")),
             (preview, tr("p pin")),

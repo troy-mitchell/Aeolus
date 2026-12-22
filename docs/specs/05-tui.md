@@ -310,7 +310,9 @@ In a running subject with a nonblank INSERT draft and no selection, Enter
 appends at the next step. Ctrl+E holds the message for the next turn and
 Ctrl+X interrupts the current step to send a correction. For closed
 input, show **stop & send** only on a matching `canStopAndSend` offer
-and submit the distinct guarded mode. Keep ordinary Enter in the editor.
+and submit the distinct guarded mode. Otherwise a matching `canEndAndSend`
+offer shows **end turn & send**. It can discard unfinished work, so the
+first Ctrl+X arms and the second submits `endAndSend`. Keep ordinary Enter in the editor.
 Check `features.send` and the current worker's `canInterrupt` flag. Offer only
 supported actions in the editor and help. Consume both keys before editor and overlay
 handling. Outside these conditions, including addressed inbox replies,
@@ -331,6 +333,10 @@ which needs `Space r` first. Closing a tab or the client never stops work.
   stops with one press when the draft contains no characters and nothing
   is selected. Line breaks count as text and retain the draft recipient
   across restarts. A whitespace-only draft neither sends nor stops.
+- With a `canEndAndSend` offer and a held message, Ctrl+X on that empty
+  draft releases the oldest held message instead. Two presses send
+  `endAndSend` without text. While the turn is ending, further presses do
+  nothing. A stop would reject the message. `X` still stops the run.
 - `x` without modifiers on the selected subject in the Subjects panel, or
   on a selected row of the inbox Running group, arms a stop bound to the
   subject, run ID, status and attempt. A second `x` stops only while these
@@ -338,6 +344,8 @@ which needs `Space r` first. Closing a tab or the client never stops work.
   of focus or connection, an overlay change or a snapshot that changes the
   selection or target disarms it. Esc only disarms. A refreshed Subjects selection
   requires a new selection first.
+- Ending a turn with Ctrl+X uses the same armed state. It is also bound to
+  its purpose, sending the draft or releasing one specific held message.
 
 ### Conversation settings
 
@@ -401,7 +409,8 @@ conversation, preview or pinned tab, the stop target, an armed stop,
 advertised `features` and the connection. Show a hint only when its key
 acts in that state. Stop hints need a stop target that is not
 `uncertain` and a connection. An armed stop leads with
-**x again to stop · Esc cancel**. The status segment on the left keeps
+**x again to stop · Esc cancel** or, when ending a turn,
+**Ctrl+X again to end · Esc cancel**. The status segment on the left keeps
 priority. Hints use the remaining cells, measured after translation, and
 drop from the lowest priority without wrapping or overlapping it.
 Overlays, prompts and the Space menu keep their own hint lines and the

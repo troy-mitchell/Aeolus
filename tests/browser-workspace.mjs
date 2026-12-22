@@ -252,7 +252,7 @@ export async function workspaceScenarios(browser, listen, settle) {
   page.on("pageerror", (e) => errors.push(e.message));
   const now = Date.now(),
     state = example(now);
-  let stream;
+  let stream, posted;
   await page.routeWebSocket("**/events", (ws) => {
     stream = ws;
   });
@@ -260,7 +260,10 @@ export async function workspaceScenarios(browser, listen, settle) {
   await page.route("**/v1/**", (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname;
-    if (req.method() === "POST") writes.push(path);
+    if (req.method() === "POST") {
+      writes.push(path);
+      posted = req.postDataJSON();
+    }
     const json =
       path === "/v1/snapshot"
         ? { state, revision: String(state.throughSeq) }
@@ -427,6 +430,83 @@ export async function workspaceScenarios(browser, listen, settle) {
     assert.equal(await page.inputValue(".composer textarea"), "one correction");
     assert.deepEqual(writes, []);
     const run = state.runs.at(-1);
+    // Without a proven stop, ending the turn takes an explicit confirmation.
+    Object.assign(run, { canStopAndSend: false, canEndAndSend: true });
+    publish();
+    await stop.waitFor({ state: "detached" });
+    const end = button("End turn and send");
+    await end.waitFor();
+    assert.equal(
+      await get(".composer textarea").getAttribute("placeholder"),
+      "This client no longer accepts input · End turn and send · Queue",
+    );
+    const answer = async (choice, act) => {
+      const [dialog] = await Promise.all([
+        page.waitForEvent("dialog").then(async (d) => {
+          await d[choice]();
+          return d.message();
+        }),
+        act(),
+      ]);
+      assert.match(dialog, /current and background work stops/);
+    };
+    await shot("closed-input");
+    await answer("dismiss", () => end.click());
+    assert.equal(await page.inputValue(".composer textarea"), "one correction");
+    assert.deepEqual(writes, []);
+    await get(".composer textarea").focus();
+    await answer("accept", () => page.keyboard.press("Control+x"));
+    await page.waitForFunction(
+      () => !document.querySelector(".composer textarea").value,
+    );
+    const target = {
+      mode: "endAndSend",
+      expectedRun: run.id,
+      expectedAttempt: run.attempt,
+    };
+    const { requestId, ...body } = posted;
+    assert.deepEqual(body, { text: "one correction", ...target });
+    // A held message can go next as it is. Later ones keep their place.
+    for (const [i, text] of ["First held", "Second held"].entries()) {
+      state.inputs.push({ id: "held" + i, mode: "queue", status: "held" });
+      state.entries.push({
+        id: "held" + i,
+        inputId: "held" + i,
+        subject: "payment",
+        run: run.id,
+        role: "You",
+        text,
+      });
+    }
+    publish();
+    await get(".thread").getByText("Second held").waitFor();
+    const release = button("End turn and send now");
+    assert.equal(await release.count(), 1);
+    assert.equal(
+      await page.locator(".message", { has: release }).getAttribute("data-entry"),
+      "held0",
+    );
+    await answer("dismiss", () => release.click());
+    assert.equal(writes.length, 1);
+    await answer("accept", () => release.click());
+    await page.waitForFunction(
+      () => !sessionStorage.getItem("aeolus.retry.subjects/payment/send"),
+    );
+    assert.equal(writes.length, 2);
+    assert.notEqual(posted.requestId, requestId);
+    assert.deepEqual(posted, { requestId: posted.requestId, ...target });
+    Object.assign(run, { canEndAndSend: false, endingForInput: true });
+    publish();
+    await release.waitFor({ state: "detached" });
+    assert.equal(await end.count(), 0);
+    assert.equal(await button("Queue").count(), 1);
+    assert.equal(
+      await get(".live-card").first().locator("p").textContent(),
+      "Waiting for client exit",
+    );
+    delete run.endingForInput;
+    writes.length = state.inputs.length = 0;
+    state.entries.splice(-2);
     const previousCard = await get(
       '.thread [data-progress="checkout"]',
     ).elementHandle();

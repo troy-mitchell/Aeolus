@@ -561,10 +561,12 @@ dest.write_bytes(sys.stdin.buffer.read())
         os.close(master)
 
 
-def send_modes(home, closed=False):
+def send_modes(home, closed=False, proven=True):
     # Real terminal, daemon and detached worker with a local protocol fixture.
     adapter = "claude" if closed else "codex"
     prompt = "drain after receipt" if closed else "hold step"
+    if not proven:
+        prompt = "work after EOF"
     state = home / "state"
     project = home / "project"
     project.mkdir()
@@ -664,6 +666,35 @@ def send_modes(home, closed=False):
         finally:
             db.close()
         api("subjects/example/send", text=prompt)
+        if not proven:
+            # Work after EOF revoked the stop proof. Release the held message
+            # from an empty draft with two presses.
+            until(lambda s: s["runs"][0].get("canEndAndSend")
+                  and not s["runs"][0].get("canStopAndSend"))
+            open_project()
+            os.write(master, b"icorrect this")
+            expect("end turn & send")
+            os.write(master, b"\x05")
+            until(lambda s: s["inputs"] and s["inputs"][0]["status"] == "held")
+            # Only changed cells are redrawn, so match short stable parts.
+            os.write(master, b"i")
+            expect("& send")
+            os.write(master, b"\x18")
+            expect("Press Ctrl+X")
+            assert not api()["runs"][0].get("endingForInput")
+            os.write(master, b"\x18")
+            end = until(lambda s: len(s["runs"]) == 2 and s["runs"][1]["status"] == "completed")
+            assert [r["status"] for r in end["runs"]] == ["cancelled", "completed"]
+            assert end["runs"][0]["issue"] == "interrupted"
+            # A confirmed reply survives the ended turn exactly once.
+            assert [e["text"] for e in end["entries"]].count("Started one more check") == 1
+            frames = [json.loads(line) for line in (project / "frames").read_text().splitlines()]
+            assert [e["text"].rpartition("\nCurrent request:\n")[2] for e in frames] == [
+                prompt, "correct this"]
+            assert len({e["session_id"] for e in frames}) == 1
+            assert "--resume" in frames[1]["args"]
+            quit_ui()
+            return
         if closed:
             # The real client writer has closed. Verify both key paths and
             # ordering across the stop, original session resume and queue.
@@ -974,6 +1005,8 @@ if __name__ == "__main__":
         send_modes(Path(temp))
     with tempfile.TemporaryDirectory(prefix="aeolus-drain-", dir="/tmp") as temp:
         send_modes(Path(temp), closed=True)
+    with tempfile.TemporaryDirectory(prefix="aeolus-end-", dir="/tmp") as temp:
+        send_modes(Path(temp), closed=True, proven=False)
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-", dir="/tmp") as temp:
         disconnected(Path(temp))
         output_disconnect(Path(temp))

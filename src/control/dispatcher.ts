@@ -53,6 +53,7 @@ import {
 import {
   append,
   base,
+  endedReply,
   read,
   reconcile,
   settleQueue,
@@ -309,7 +310,10 @@ export class Dispatcher {
       key &&
       action === "send" &&
       !notify &&
-      (b.mode === "interrupt" || b.mode === "queue" || b.mode === "stopAndSend")
+      (b.mode === "interrupt" ||
+        b.mode === "queue" ||
+        b.mode === "stopAndSend" ||
+        b.mode === "endAndSend")
         ? b.mode
         : undefined;
     const text = typeof b.text === "string" && b.text.trim() ? b.text : "";
@@ -393,7 +397,9 @@ export class Dispatcher {
         } else this.sessions.rotate(this.db, s);
         return { subjectId: s.id };
       }
-      if (!text) throw Error("Enter a message");
+      // Ending a turn can release its oldest held message instead.
+      if (!text && (mode !== "endAndSend" || typeof (b.text ?? "") !== "string"))
+        throw Error("Enter a message");
       let s: Subject;
       if (!key) {
         const adapter =
@@ -675,6 +681,7 @@ export class Dispatcher {
   }
   rejectAnswer(r: Run, reason: string) {
     r.discussion = undefined;
+    r.endForInput = undefined;
     this.db.answerEntry(r, "Not delivered");
     this.sessions.finish(
       this.db,
@@ -1235,6 +1242,8 @@ export class Dispatcher {
       r.inputClosed = undefined;
       r.closedStopAttempt = undefined;
       r.stopForInput = undefined;
+      r.closedEndAttempt = undefined;
+      r.endForInput = undefined;
       r.interimReply = undefined;
       r.watchInterrupt = undefined;
       r.progress = undefined;
@@ -1316,6 +1325,8 @@ export class Dispatcher {
     r.inputClosed = current.inputClosed;
     r.closedStopAttempt = current.closedStopAttempt;
     r.stopForInput = current.stopForInput;
+    r.closedEndAttempt = current.closedEndAttempt;
+    r.endForInput = current.endForInput;
     r.watchInterrupt = current.watchInterrupt;
     const path = base(r),
       a = this.db.get<Attempt>("attempts", r.attempt!);
@@ -1355,7 +1366,17 @@ export class Dispatcher {
     // Never dispatch a replacement or apply a terminal result twice.
     if (r.status !== "running" && (!this.recovery.awaitingResult(r) || !out))
       return;
-    if (r.cancel && !out) writeFileSync(path + ".cancel", "", { mode: 0o600 });
+    // Ending a turn uses the cancellation every deployed worker honours.
+    // Keep r.cancel clear: it would reject the message that runs next.
+    const ending =
+      !!r.endForInput &&
+      r.endForInput.attempt === a.id &&
+      r.endForInput.input === r.queuedTurns?.[0] &&
+      r.inputClosed === a.id &&
+      !r.parent &&
+      !r.cancel;
+    if ((r.cancel || ending) && !out)
+      writeFileSync(path + ".cancel", "", { mode: 0o600 });
     // Signal an approved stop only after it was recorded for this attempt.
     const stopping =
       !!r.stopForInput &&
@@ -1559,7 +1580,11 @@ export class Dispatcher {
         }
       }
       if (
-        (out.exhausted || out.nativeReview || r.parent || stopping) &&
+        (out.exhausted ||
+          out.nativeReview ||
+          r.parent ||
+          stopping ||
+          ending) &&
         this.recovery.childGroupAlive(read(path + ".pid"))
       ) {
         out.issue = "process_alive";
@@ -1590,6 +1615,31 @@ export class Dispatcher {
         out.error =
           "Cannot verify the stopped session. Check the run before continuing.";
       }
+      // The worker confirms a cancelled attempt without an issue code. Any
+      // other receipt means that its own result or failure came first.
+      let ended = false;
+      if (
+        ending &&
+        out.error === "cancelled" &&
+        !out.issue &&
+        !out.unconfirmed
+      ) {
+        out.nativeSession ??= a.nativeSession;
+        const verified =
+          !unresolved &&
+          !!a.generation &&
+          (out.nativeSession ?? r.session) === r.session;
+        const reply = verified && endedReply(out);
+        ended = reply === "none" || reply === "report";
+        if (ended) out.issue = "interrupted";
+        else if (reply !== "question") {
+          out.issue = "delivery_unknown";
+          out.unconfirmed = true;
+          out.error = verified
+            ? "The client's last response was not passed on and may be a question. Check the original session before continuing."
+            : "Cannot verify the stopped session. Check the run before continuing.";
+        }
+      }
       r.issue = out.issue;
       if (r.status === "uncertain") {
         r.result = undefined;
@@ -1610,7 +1660,7 @@ export class Dispatcher {
             ? "rejected"
             : "unknown";
         settlePacket(this.db, r, a, status);
-        if (status === "unknown" && !r.cancel) out.unconfirmed = true;
+        if (status === "unknown" && !r.cancel && !ended) out.unconfirmed = true;
       } else this.db.put("attempts", a);
       if (r.parent) {
         const options = this.cfg.executors[r.executor!];
@@ -1844,6 +1894,7 @@ export class Dispatcher {
         );
       if (
         out.nativeReview === true &&
+        !ending &&
         out.error &&
         !out.exhausted &&
         !out.question &&
@@ -1894,7 +1945,11 @@ export class Dispatcher {
           s.turns++;
           s.context = out.context;
           s.seed = undefined;
-        } else if (!s.resume && r.cancel)
+        } else if (ended && !s.resume && out.nativeSession) {
+          // The interrupted request stays unconfirmed in the work history.
+          s.session = out.nativeSession;
+          s.resume = true;
+        } else if (!s.resume && (r.cancel || ended))
           this.sessions.replace(this.db, s, "Cancelled initial attempt");
         this.db.put("subjects", s);
       }
@@ -1909,6 +1964,13 @@ export class Dispatcher {
             : out.question
               ? "Cancelled"
               : out.result || "Cancelled",
+        );
+      if (ended)
+        return this.sessions.finish(
+          this.db,
+          r,
+          "cancelled",
+          "Ended with its background work to send the next message.",
         );
       if (stopping && out.issue === "interrupted" && confirmed)
         return this.sessions.finish(
@@ -2021,7 +2083,7 @@ export class Dispatcher {
         return;
       }
       if (!r.parent && out.question) {
-        r.stopForInput = undefined;
+        r.stopForInput = r.endForInput = undefined;
         if (out.questionContext)
           this.sessions.questionContext(
             this.db,

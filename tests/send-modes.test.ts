@@ -1000,3 +1000,274 @@ test("a ready result wins before the stop marker and the next turn remains order
   assert.equal(f.db.snapshot().inputs[0].status, "released");
   assert.equal(f.db.active()[0].text, "new request");
 });
+
+// Ending a turn needs no proof from the worker, only the closed writer.
+function closed(t: TestContext) {
+  const ctx = drained(t, false);
+  const send = (body: object = {}) =>
+    ctx.send({ ...target(ctx.run), mode: "endAndSend", ...body });
+  const settle = (done: object) => {
+    ctx.f.dispatcher.tick();
+    ctx.record(".done", { result: "", error: "cancelled", ...done });
+    ctx.f.dispatcher.tick();
+    return ctx.f.db.run(ctx.run.id);
+  };
+  const held = () => ctx.f.db.snapshot().inputs.map((i) => i.status);
+  return { ...ctx, send, settle, held };
+}
+
+test("only a closed top-level writer owned by this conversation can be ended", (t) => {
+  const { f, run, send, record, file, version, held } = closed(t);
+  const offered = () => f.db.snapshot().runs[0].canEndAndSend === true;
+  assert(offered());
+  const base = f.db.run(run.id);
+  const attempt = f.db.get<any>("attempts", run.attempt!);
+  for (const change of [
+    { parent: "other" },
+    { cancel: true },
+    { inputClosed: undefined },
+    { inputClosed: "earlier" },
+    { group: { jobs: [] } },
+    { direction: { id: "d", attempt: run.attempt } },
+    { interrupt: { at: 1, attempt: run.attempt, reason: "r", actor: "user" } },
+    { discussion: "clarify" },
+    { handoffPending: true },
+    { stopForInput: { attempt: run.attempt, input: "other" } },
+    { endForInput: { attempt: run.attempt, input: "other" } },
+    { session: "foreign" },
+    { status: "delegated" },
+  ]) {
+    f.db.put("runs", { ...base, ...change } as Run);
+    assert.throws(send, /unavailable|turn changed|running project/);
+  }
+  f.db.put("runs", base);
+  for (const change of [{ generation: "earlier" }, { run: "other" }]) {
+    f.db.put("attempts", { ...attempt, ...change });
+    assert.throws(send, /unavailable/);
+  }
+  f.db.put("attempts", attempt);
+  for (const suffix of [".sock", ".delegate", ".delegate.declined"]) {
+    record(suffix, {});
+    assert.throws(send, /unavailable/);
+    f.dispatcher.tick();
+    assert(!offered());
+    rmSync(file + suffix);
+  }
+  f.dispatcher.tick();
+  assert(offered());
+  assert.throws(() => send({ expectedAttempt: "old" }), /turn changed/);
+  assert.throws(() => send({ expectedRun: undefined }), /turn changed/);
+  assert.throws(() => send({ text: "  " }), /Enter a message/);
+  assert.throws(() => send({ text: 5 }), /Enter a message/);
+  assert.throws(
+    () =>
+      f.dispatcher.action(
+        "/v1/subjects/" + run.subject + "/send",
+        { ...target(run), mode: "endAndSend", text: "from the console" },
+        true,
+      ),
+    /cannot be overridden/,
+  );
+  assert.deepEqual(held(), []);
+  assert.equal(version(), 7);
+  assert(!existsSync(file + ".cancel"));
+});
+
+test("an ended turn records its intent with the held message and asks the worker only once it is stored", (t) => {
+  const { f, run, send, file, settle, held, version } = closed(t);
+  f.dispatcher.action("/v1/subjects/" + run.subject + "/send", {
+    ...target(run),
+    mode: "queue",
+    text: "earlier",
+  });
+  assert.throws(
+    () =>
+      f.db.tx(() => {
+        send();
+        throw Error("rollback");
+      }),
+    /rollback/,
+  );
+  assert.deepEqual(held(), ["held"]);
+  assert.equal(send({ text: "goes first" }).delivery, "held");
+  assert.equal(version(), 8);
+  assert(!existsSync(file + ".cancel"));
+  const shown = f.db.snapshot().runs[0] as any;
+  assert.equal(shown.endingForInput, true);
+  assert(!shown.canEndAndSend && !shown.canStopAndSend);
+  assert(!("endForInput" in shown) && !("closedEndAttempt" in shown));
+  assert.throws(() => send({ text: "again" }), /unavailable/);
+  f.restart();
+  f.dispatcher.tick();
+  assert(existsSync(file + ".cancel"));
+  assert(!f.db.run(run.id).cancel);
+  rmSync(file + ".cancel");
+  f.restart();
+  f.dispatcher.tick();
+  assert(existsSync(file + ".cancel"));
+  const end = settle({
+    result: "Interim report",
+    commandIds: [run.attempt],
+    replies: [
+      { commandIds: [run.attempt], text: "First report" },
+      { commandIds: [], text: "Interim report" },
+    ],
+  });
+  assert.equal(end.status, "cancelled");
+  const { entries, inbox, runs } = f.db.snapshot();
+  for (const text of ["First report", "Interim report"]) {
+    assert.equal(entries.filter((e) => e.text === text).length, 1);
+    assert.equal(inbox.filter((i) => i.text === text).length, 1);
+  }
+  assert.deepEqual(held(), ["held", "released"]);
+  assert.equal(runs.length, 2);
+  assert.equal(runs[1].text, "goes first");
+  assert.equal(f.db.subject(run.subject).session, run.session);
+  assert.equal(f.db.subject(run.subject).resume, true);
+});
+
+for (const [name, done, status] of [
+  ["a finished reply", { result: "finished first", error: undefined }, "completed"],
+  ["a client failure", { error: "Client crashed" }, "failed"],
+  ["an unreviewed exit", { error: "No final review", nativeReview: true }, "failed"],
+] as const)
+  test("the end of a turn yields to " + name + " and still runs the held message next", (t) => {
+    const { f, run, send, record, held } = closed(t);
+    send();
+    record(".done", { result: "", ...done });
+    f.dispatcher.observe(f.db.run(run.id));
+    assert.equal(f.db.run(run.id).status, status);
+    assert.deepEqual(held(), ["released"]);
+    assert.deepEqual(
+      f.db.active().map((r) => r.text),
+      ["new request"],
+    );
+  });
+
+for (const [name, done] of [
+  ["surviving children", { issue: "process_alive", unconfirmed: true }],
+  ["another session", { nativeSession: "foreign" }],
+  // Workers since the stop proof drop the text of a decision on cancel.
+  ["a withheld response", { commandIds: ["request"] }],
+  ["a withheld review", { replies: [{ commandIds: [], text: "Report" }] }],
+] as const)
+  test("ending a turn never releases the message after " + name, (t) => {
+    const { f, run, send, settle, held } = closed(t);
+    send();
+    assert.equal(settle(done).status, "uncertain");
+    f.restart();
+    f.dispatcher.tick();
+    assert.deepEqual(held(), ["held"]);
+    assert.equal(f.db.snapshot().runs.length, 1);
+    // A manual check releases it exactly like any other held turn.
+    const attempt = f.db.get<any>("attempts", run.attempt!);
+    f.db.put("attempts", { ...attempt, pid: undefined });
+    f.dispatcher.action("/v1/runs/" + run.id + "/resolve", {
+      confirmStopped: true,
+    });
+    assert.deepEqual(held(), ["released"]);
+    assert.equal(f.db.snapshot().runs.length, 2);
+  });
+
+test("a live process group keeps the message of an ended turn", (t) => {
+  const { f, run, send, settle, record, held } = closed(t);
+  send();
+  record(".pid", { pid: process.pid, birth: identity(process.pid) });
+  const end = settle({ result: "Report" });
+  assert.equal(end.status, "uncertain");
+  assert.equal(end.issue, "process_alive");
+  assert.deepEqual(held(), ["held"]);
+  assert.equal(f.db.snapshot().runs.length, 1);
+});
+
+test("a lost worker keeps the message until its late receipt confirms the exit", (t) => {
+  const { f, run, send, record, held } = closed(t);
+  send();
+  f.db.put("attempts", {
+    ...f.db.get<any>("attempts", run.attempt!),
+    pid: undefined,
+    started: Date.now() - 5000,
+  });
+  f.dispatcher.tick();
+  assert.equal(f.db.run(run.id).issue, "worker_lost");
+  assert.deepEqual(held(), ["held"]);
+  record(".done", { result: "", error: "cancelled" });
+  f.dispatcher.tick();
+  assert.equal(f.db.run(run.id).status, "cancelled");
+  assert.deepEqual(held(), ["released"]);
+  f.dispatcher.tick();
+  assert.equal(f.db.snapshot().runs.length, 2);
+});
+
+test("an older worker's raw decision survives the end of its turn", (t) => {
+  const { f, run, send, settle, held } = closed(t);
+  send();
+  const result = JSON.stringify({ question: "Which?", choices: ["A", "B"] });
+  const end = settle({
+    result,
+    commandIds: [run.attempt],
+    replies: [{ commandIds: [run.attempt], text: result }],
+  });
+  assert.equal(end.status, "waiting");
+  assert.equal(end.question, "Which?");
+  assert.deepEqual(end.form?.choices, ["A", "B"]);
+  assert(!end.endForInput);
+  assert.deepEqual(held(), ["held"]);
+  assert(!f.db.snapshot().entries.some((e) => e.text.includes('"question"')));
+});
+
+test("ordinary cancellation after ending a turn rejects the whole backlog", (t) => {
+  const { f, run, send, settle, held } = closed(t);
+  send();
+  f.dispatcher.action("/v1/subjects/" + run.subject + "/send", {
+    ...target(run),
+    mode: "queue",
+    text: "later",
+  });
+  f.dispatcher.tick();
+  f.dispatcher.action("/v1/runs/" + run.id + "/cancel", {});
+  assert.equal(settle({}).status, "cancelled");
+  assert.deepEqual(held(), ["rejected", "rejected"]);
+  assert.equal(f.db.active().length, 0);
+});
+
+test("ending an unconfirmed first request continues its native session without replaying it", (t) => {
+  const { f, run, send, settle, record, held } = closed(t);
+  const native = crypto.randomUUID();
+  const attempt = f.db.get<any>("attempts", run.attempt!);
+  f.db.put("attempts", {
+    ...attempt,
+    nativeSession: native,
+    packet: { generation: attempt.generation, status: "pending", through: 0 },
+  });
+  f.db.put("runs", { ...f.db.run(run.id), session: native });
+  record(".inputs", { [run.attempt!]: "started" });
+  send();
+  f.dispatcher.tick();
+  record(".inputs", { [run.attempt!]: "unknown" });
+  assert.equal(settle({}).status, "cancelled");
+  assert.deepEqual(held(), ["released"]);
+  const s = f.db.subject(run.subject);
+  assert.equal(s.session, native);
+  assert.equal(s.resume, true);
+  assert.equal(
+    f.db.get<any>("attempts", run.attempt!).packet.status,
+    "unknown",
+  );
+  assert.deepEqual(
+    f.db.active().map((r) => r.text),
+    ["new request"],
+  );
+});
+
+test("a daemon that ignores the intent releases the held message once", (t) => {
+  const { f, run, send, settle, held } = closed(t);
+  send();
+  f.dispatcher.tick();
+  // An older writer keeps or drops the unfamiliar field. Neither matters.
+  f.db.put("runs", { ...f.db.run(run.id), endForInput: undefined });
+  assert.equal(settle({}).status, "failed");
+  f.dispatcher.tick();
+  assert.deepEqual(held(), ["released"]);
+  assert.equal(f.db.snapshot().runs.length, 2);
+});

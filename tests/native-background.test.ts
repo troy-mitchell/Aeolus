@@ -842,3 +842,144 @@ test("stop after EOF resumes the original session exactly once ahead of held tur
   assert.equal(c.session_id, a.session_id);
   assert.equal(end.entries.filter((e: any) => e.text === body.text).length, 1);
 });
+
+// A worker started before the stop proof existed closes input and never
+// publishes the offer. Remove the file to leave exactly that evidence.
+async function unproven(t: TestContext, text: string) {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow(text);
+  const run = (await f.until((s) => s.runs[0]?.inputClosed)).runs[0];
+  const base = f.dir + "/state/workers/" + run.attempt;
+  rmSync(base + ".stoppable", { force: true });
+  await f.until((s) => s.runs[0].canEndAndSend && !s.runs[0].canStopAndSend);
+  const send = (body: object) =>
+    f.api("subjects/" + subjectId + "/send", {
+      expectedRun: runId,
+      expectedAttempt: run.attempt,
+      ...body,
+    });
+  return { ...f, run, base, subjectId, send };
+}
+
+for (const mode of ["helper", "stubborn helper"])
+  test(
+    "ending a turn without a stop proof delivers one message after its process group exits: " +
+      mode,
+    async (t) => {
+      const f = await unproven(t, "drain with " + mode);
+      await assert.rejects(
+        f.send({ mode: "stopAndSend", text: "correct this" }),
+        /unavailable/,
+      );
+      const body = {
+        mode: "endAndSend",
+        text: "correct this",
+        requestId: crypto.randomUUID(),
+      };
+      const receipt = await f.send(body);
+      assert.equal(receipt.delivery, "held");
+      // The signal may not have been requested yet. The new daemon owns it.
+      await f.restart();
+      assert.deepEqual(await f.send(body), receipt);
+      await assert.rejects(f.send({ ...body, text: "other" }), /conflict/);
+      const end = await f.until((s) => s.runs[1]?.status === "completed");
+      const [ended, next] = end.runs;
+      assert.equal(end.runs.length, 2);
+      assert.equal(ended.status, "cancelled");
+      assert.equal(ended.issue, "interrupted");
+      assert(!ended.cancel);
+      for (const key of [
+        "canEndAndSend",
+        "endingForInput",
+        "endForInput",
+        "closedEndAttempt",
+      ])
+        assert(!(key in ended));
+      assert.equal(next.text, body.text);
+      const [a, b, ...extra] = f.frames();
+      assert.equal(extra.length, 0);
+      // The architect learns why its background work is gone.
+      assert.match(b.text, /Ended with its background work[^]*\ncorrect this$/);
+      assert.equal(b.session_id, a.session_id);
+      assert(b.args.includes("--resume"));
+      assert.equal(b.overlap, false);
+      // The reply confirmed before the stop reaches both views once.
+      const reply = "Watching a background task";
+      assert.equal(
+        end.entries.filter((e: any) => e.text === reply).length,
+        1,
+      );
+      assert.equal(end.inbox.filter((i: any) => i.text === reply).length, 1);
+      assert.equal(
+        end.entries.filter((e: any) => e.text === body.text).length,
+        1,
+      );
+      assert.equal(
+        end.inputs.find((i: any) => i.id === receipt.inputId).status,
+        "released",
+      );
+    },
+  );
+
+test("work after EOF withdraws the stop offer but still lets the user end the turn and release the backlog in order", async (t) => {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow("work after EOF");
+  const state = await f.until(
+    ({ runs: [run] }) =>
+      run?.activity?.current && run.canEndAndSend && !run.canStopAndSend,
+  );
+  const run = state.runs[0];
+  const base = f.dir + "/state/workers/" + run.attempt;
+  assert.equal(JSON.parse(readFileSync(base + ".stoppable", "utf8")), null);
+  const send = (body: object) =>
+    f.api("subjects/" + subjectId + "/send", {
+      expectedRun: runId,
+      expectedAttempt: run.attempt,
+      ...body,
+    });
+  await assert.rejects(send({ mode: "endAndSend" }), /Enter a message/);
+  const first = await send({ mode: "queue", text: "first held" });
+  await send({ mode: "queue", text: "second held" });
+  const receipt = await send({ mode: "endAndSend" });
+  assert.equal(receipt.inputId, first.inputId);
+  assert.equal(receipt.delivery, "held");
+  const end = await f.until((s) => s.runs[2]?.status === "completed");
+  assert.equal(end.runs[0].status, "cancelled");
+  assert.deepEqual(
+    f.frames().map((x) => x.text.split("\n").at(-1)),
+    ["work after EOF", "first held", "second held"],
+  );
+  assert.equal(new Set(f.frames().map((x) => x.session_id)).size, 1);
+  assert.deepEqual(
+    end.inputs.map((i: any) => i.status),
+    ["released", "released"],
+  );
+});
+
+test("a question arriving while a turn ends keeps its choices and the held message", async (t) => {
+  const f = await unproven(t, "question on stop");
+  await f.send({ mode: "endAndSend", text: "next request" });
+  const end = await f.until((s) => s.runs[0].status !== "running");
+  const run = end.runs[0];
+  assert.equal(run.status, "waiting");
+  assert.equal(run.question, "Which?");
+  assert.deepEqual(run.form.choices, ["A", "B"]);
+  assert.equal(end.inputs[0].status, "held");
+  assert(!run.endingForInput);
+  assert.equal(
+    end.entries.filter((e: any) => e.text === "Waiting for the final check")
+      .length,
+    1,
+  );
+  await f.restart();
+  assert.equal(f.frames().length, 1);
+  await f.api("runs/" + run.id + "/answer", {
+    questionId: run.questionId,
+    choices: [0],
+  });
+  await f.until((s) => s.runs[1]?.status === "completed");
+  assert.deepEqual(
+    f.frames().map((x) => x.text),
+    ["question on stop", "A", "next request"],
+  );
+});

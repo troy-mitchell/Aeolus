@@ -104,7 +104,16 @@ export async function activityScenarios(page) {
       "closed input is independent of work",
     );
     check(status(closed) === "Reviewing", "active review");
-    for (const key of ["canStopAndSend", "stoppingForInput"]) {
+    check(
+      status({ ...closed, reviewing: false, canEndAndSend: true }) ===
+        "Running",
+      "an offer to end the turn says nothing about its work",
+    );
+    for (const key of [
+      "canStopAndSend",
+      "stoppingForInput",
+      "endingForInput",
+    ]) {
       const draining = { ...closed, activity: {}, [key]: true };
       check(
         status(draining) === "Waiting for client exit",
