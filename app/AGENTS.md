@@ -61,7 +61,9 @@ Import them from `src/ui`. The comments there describe the properties.
 
 Take colors from `themed` or `useColors`, never a literal. Give anything a
 finger hits 44 points and never a fixed height, because text grows with the
-system font scale. Animate with `move` from `motion.ts`, which respects
+system font scale. Pass a state as `aria-checked`, `aria-selected`,
+`aria-expanded`, `aria-busy` or `aria-disabled`. react-native-web ignores
+`accessibilityState`. Animate with `move` from `motion.ts`, which respects
 reduced motion. Pass a `testID` as `id`.
 
 ## Session
