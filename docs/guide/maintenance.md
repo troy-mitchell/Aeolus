@@ -372,3 +372,18 @@ both before downgrading, leaving project and provider settings in place.
 Keep the token private even while the listener is disabled. A previous
 daemon can ignore a per-subject reasoning preference. Check the configured
 effort before resuming work on an older release.
+
+The optional [remembered browser](web.md#remember-a-browser) registry
+`web.devices.json` belongs to the Web listener. Version 1 readers and
+writers support the same private file format. It is created only on
+enrollment. Earlier daemons ignore it, still support `web.token` and
+cannot authenticate device grants. An unchanged, unexpired grant works
+again after upgrading with the same listener and token. Protect backups
+as private state. Restoring an old registry can restore a revoked grant.
+Rotate the token after restoring an untrusted or stale backup.
+
+An unsafe, malformed or unsupported registry disables device enrollment
+and device login while keeping the primary token usable. Stop the
+daemon at idle and check file ownership, mode 0600 and the daemon
+version. To reset all grants, move the file to a private backup while
+stopped and start the daemon again.

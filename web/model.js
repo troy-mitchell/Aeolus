@@ -120,7 +120,8 @@ export function connection(token, render, offline, logout, loading) {
   });
   function connect(resuming = false) {
     if (closed) return;
-    socket = new WebSocket("ws://" + location.host + "/events");
+    const path = token.startsWith("device.") ? "/v1/events" : "/events";
+    socket = new WebSocket("ws://" + location.host + path);
     const current = socket;
     const arm = () => {
       clearTimeout(watch);
@@ -141,10 +142,11 @@ export function connection(token, render, offline, logout, loading) {
       else if (!initial && snapshot) render(snapshot.state);
       initial = false;
     };
-    current.onclose = () => {
+    current.onclose = (event) => {
       clearTimeout(watch);
       if (!closed) {
         offline();
+        if (event.code === 4001) void update();
         reconnect = setTimeout(() => connect(true), delay);
         delay = Math.min(10000, delay * 2);
       }

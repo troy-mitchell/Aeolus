@@ -92,9 +92,32 @@ correct the address before restarting.
 The daemon generates a random token in the private state directory. It
 survives restarts. To revoke access, stop at idle, move `web.token` to a
 private backup outside the state directory and start again. Connect with
-the new token. Do not reuse the previous credential. The browser stores
-the token and pending drafts in tab session storage. Sign out before
+the new token. Do not reuse the previous credential.
+
+## Remember a browser
+
+By default, the token stays in tab session storage. Reloading that tab or
+restarting the daemon keeps you signed in. A separate browser normally
+needs the token. Drafts and pending sends always belong to the tab.
+
+On a private device, select **Remember this device for 30 days** before
+connecting. Other tabs in that browser profile can then open the same
+address and port. The browser saves a separate device credential, split
+between site storage and an HttpOnly cookie. It needs both. The 30 days
+start when you sign in and do not extend with use. Clearing site data,
+changing the address or replacing the daemon token requires a new login.
+Only use this option on a trusted, encrypted network. Sign out before
 handing a device to anyone else.
+
+Open **Settings → General → Session** to see the device ID and expiration.
+**Sign out** revokes this browser's remembered access and signs out other
+tabs using that grant. A tab signed in separately with the main token
+keeps its own session. To revoke another device, sign in with the main
+token without remembering it, for example in a private window. Match its
+short ID and sign-in time, then select **Revoke**. Check the list after
+an offline sign-out if the browser could not confirm revocation.
+Up to 32 unexpired grants can coexist. At the limit, sign in without
+remembering the device and revoke an old grant first.
 
 ## Temporary network access
 

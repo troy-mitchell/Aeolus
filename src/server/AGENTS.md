@@ -23,3 +23,6 @@ Keep the [browser](../../web/AGENTS.md) allowlist separate from local
 process administration. Authenticate before snapshots, commands and socket
 notifications. Serve the root license verbatim. Test origin denial, cursor
 replacement, reconnects and cleanup in tests/web.test.ts.
+Keep device grants in the listener's private registry. Require both
+credential halves and check revocation on open sockets. Run
+`tests/web-devices.test.ts` for credential and file compatibility.
