@@ -211,6 +211,8 @@ until the retry time or an earlier update. Keep cancellation and explicit
 timeouts active. A retry hint can never settle a command, start a second
 writer or prove that every background task paused.
 
+The optional `nativeQuotaWindowMinutes` names the single affected
+period, independently of the client's retry clock. Clear both together.
 The hint is additive and reconstructed from the worker quota observation.
 Existing runs without it keep normal supervision. Older readers and
 writers can ignore it and may issue a quiet notice during the wait.
@@ -232,6 +234,15 @@ for display only. Do not carry them across an account change or login error.
 Availability becomes unknown and an existing block remains in force. Share one lookup per adapter with a 16-second outer limit.
 Keep partial usage by account and group on its own observation clock.
 It cannot renew availability, count as a failed read or remove a block.
+An explicitly refused subscription period can set `limited` without a
+numeric balance. Keep `usedPercent` absent in that case. When such an
+update omits another measured period with a future reset, keep it in a
+bounded display cache for that account and group. Project it as `cached`
+with its original observation time, never as decision evidence. Older
+daemons can ignore these optional fields and omit the cached row.
+Use the refused period's boundary or a short check if it is missing.
+A newly earlier check must update an existing wait. Repeated sparse
+denials cannot postpone that check. A deadline alone never clears a block.
 Reject superseded results. Ignore legacy partial-report failure counts
 once when a busy candidate needs confirmation. A confirmed alternative
 takes precedence over waiting. Without one, unresolved preflight can

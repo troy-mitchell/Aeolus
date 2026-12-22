@@ -4414,6 +4414,10 @@ fn client_retry_follows_only_the_active_architect_in_console_and_project() {
         let r = &mut a.data["runs"][0];
         assert_eq!(state(r), "Client quota wait");
         assert_eq!(wait_status(r, now).unwrap(), "Client retry in 1m 30s");
+        r["nativeQuotaWindowMinutes"] = json!(300);
+        assert_eq!(wait_status(r, now).unwrap(), "Client retry in 1m 30s · 5h");
+        r["nativeQuotaWindowMinutes"] = json!(10080);
+        assert!(wait_status(r, now).unwrap().ends_with(" · 7d"));
         assert!(wait_status(r, now + 90000).is_none());
         assert!(
             current_step(r, now + 90000)

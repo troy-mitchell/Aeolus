@@ -590,12 +590,22 @@ fn external_wait(r: &Value) -> Option<(&str, u64)> {
     Some((wait["reason"].as_str()?, wait["deadline"].as_u64()?))
 }
 
+fn retry_period(r: &Value) -> String {
+    match r["nativeQuotaWindowMinutes"].as_u64() {
+        Some(m @ 1..) if m % 1440 == 0 => format!(" · {}d", m / 1440),
+        Some(m @ 1..) if m % 60 == 0 => format!(" · {}h", m / 60),
+        Some(m @ 1..) => format!(" · {m}m"),
+        _ => String::new(),
+    }
+}
+
 pub(crate) fn wait_status(r: &Value, now: u64) -> Option<String> {
     if let Some(at) = native_retry_at(r, now) {
         return Some(format!(
-            "{} {}",
+            "{} {}{}",
             tr("Client retry in"),
-            span_precise(at - now)
+            span_precise(at - now),
+            retry_period(r)
         ));
     }
     let (reason, deadline) = external_wait(r)?;
@@ -623,7 +633,14 @@ fn wait_lines(lines: &mut Lines, r: &Value, now: u64, console: bool) {
             ));
         }
         lines.push(Line::from(
-            format!("   {} {}", tr("Client retry in"), span_precise(at - now)).fg(WARN),
+            format!(
+                "   {} {}{} · {}",
+                tr("Client retry in"),
+                span_precise(at - now),
+                retry_period(r),
+                utc_time(at)
+            )
+            .fg(WARN),
         ));
     }
     if let Some((reason, deadline)) = external_wait(r) {

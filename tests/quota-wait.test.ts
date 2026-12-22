@@ -177,6 +177,7 @@ for (const cancel of [false, true])
       );
       const run = waiting.runs[0];
       assert.equal(run.status, "running");
+      assert.equal(run.nativeQuotaWindowMinutes, 300);
       assert.equal(run.quotaWait, undefined);
       assert.equal(readFileSync(cwd + "/watchdog", "utf8"), "1");
       assert.equal(readFileSync(cwd + "/ceiling", "utf8"), "0");
@@ -191,6 +192,7 @@ for (const cancel of [false, true])
         (s) => s.runs[0]?.status === (cancel ? "cancelled" : "completed"),
       );
       assert.equal(end.runs[0].nativeQuotaRetryAt, undefined);
+      assert.equal(end.runs[0].nativeQuotaWindowMinutes, undefined);
       assert.equal(end.runs[0].attempt, run.attempt);
       if (!cancel) {
         assert.equal(end.runs[0].result, "Resumed once");

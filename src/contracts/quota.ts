@@ -12,6 +12,10 @@ export function accountScope(id: unknown) {
 
 type Window = {
   observedAt?: number;
+  // A named subscription period refused use. No measured percentage
+  // is implied. Cached rows only appear in the display projection.
+  limited?: true;
+  cached?: true;
   usedPercent?: number;
   resetsAt?: number;
   minutes?: number;

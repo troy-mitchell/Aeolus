@@ -77,6 +77,15 @@ export function clientRetry(run) {
     return at;
 }
 
+export function period(minutes) {
+  if (!Number.isSafeInteger(minutes) || minutes <= 0) return "";
+  return minutes % 1440 === 0
+    ? minutes / 1440 + "d"
+    : minutes % 60 === 0
+      ? minutes / 60 + "h"
+      : minutes + "m";
+}
+
 function retryLine(run) {
   const at = clientRetry(run);
   if (at)
@@ -84,7 +93,11 @@ function retryLine(run) {
       "div",
       "row native-retry",
       tr("Client retry at"),
-      small(date(at, true)),
+      small(
+        [date(at, true), period(run.nativeQuotaWindowMinutes)]
+          .filter(Boolean)
+          .join(" · "),
+      ),
     );
 }
 

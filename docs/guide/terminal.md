@@ -504,7 +504,9 @@ Waiting for availability means a transfer still needs confirmation.
 Check the next retry time and any sign-in or setup warning.
 
 `Client quota wait` means the current architect is still open and has
-scheduled a subscription retry. Its countdown refers to the next request.
+scheduled a subscription retry. Its countdown and UTC time refer to
+the next request. A period such as `5h` or `7d` identifies the reported
+limit. A separate period's reset does not set this countdown.
 Other native children can still make progress. If the client exits with
 a confirmed limit, Aeolus can [check availability and continue](configuration.md#when-all-architects-are-exhausted).
 

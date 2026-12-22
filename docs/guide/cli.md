@@ -183,6 +183,12 @@ One Antigravity query returns `agy.groups` with separate Gemini and
 Claude/GPT allowances. Each group has its own five-hour and seven-day
 windows. A percentage in the terminal is the amount left. The JSON
 `usedPercent` measures consumption. Unused windows can omit the reset time.
+If a named window explicitly refused use (`limited`) but supplied no
+measurement, the usage panel shows **0% left** without inventing a
+measured value in JSON. A missing reading alone stays unknown. A period
+omitted from a refusal can show its previous balance as **cached** until
+its own reset. That row keeps its original `observedAt` and cannot authorize
+a launch.
 
 The top-level `agy.state` and `agy.windows` describe the configured
 model's group. The [per-adapter pin](configuration.md#per-architect-models)

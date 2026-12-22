@@ -274,6 +274,8 @@ test("native retries require a matched usage window and never imply terminal rej
   assert.equal(event.nativeRetryAt, event.quota.checkedAt + 30000);
   assert.equal(event.quota.windows[0].resetsAt, usage_limit.resets_at);
   assert.equal(event.quota.state, "exhausted");
+  assert.equal(event.quota.windows[0].limited, true);
+  assert.equal(event.quota.windows[0].usedPercent, undefined);
   assert(!event.rejected && !event.terminalRefusal);
 });
 

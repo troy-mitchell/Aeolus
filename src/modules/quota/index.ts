@@ -10,7 +10,7 @@ import {
 } from "../../contracts/quota.ts";
 export type { Quota } from "../../contracts/quota.ts";
 
-import { combine, fresh, type Evidence } from "./samples.ts";
+import { combine, displayWindows, fresh, type Evidence } from "./samples.ts";
 
 // Native deadlines are shorter. Keep the shared slot bounded even if
 // a reader disconnects without settling its promise.
@@ -310,15 +310,27 @@ export class Quotas {
   }
   snapshot(cfg: Config) {
     return Object.fromEntries(
-      this.catalog.enabled(cfg).map(({ id, quotaGroup }) => [
-        id,
-        {
-          ...this.current(id, quotaGroup?.(architectModel(cfg, id))),
-          ...(this.values.get(id)?.credits
-            ? { creditLimits: this.values.get(id)?.credits }
-            : {}),
-        },
-      ]),
+      this.catalog.enabled(cfg).map(({ id, quotaGroup }) => {
+        const group = quotaGroup?.(architectModel(cfg, id));
+        const q = this.current(id, group);
+        const evidence = this.values.get(id);
+        return [
+          id,
+          {
+            ...q,
+            windows: displayWindows(q, this.gate(id, group)),
+            ...(q.groups
+              ? {
+                  groups: q.groups.map((g) => ({
+                    ...g,
+                    windows: displayWindows(g, evidence?.groups?.[g.id]),
+                  })),
+                }
+              : {}),
+            ...(evidence?.credits ? { creditLimits: evidence.credits } : {}),
+          },
+        ];
+      }),
     );
   }
 }

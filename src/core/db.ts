@@ -142,6 +142,7 @@ export type Run = {
   quotaWaitMs?: number;
   // Display and quiet supervision only. The live client retains its writer.
   nativeQuotaRetryAt?: number;
+  nativeQuotaWindowMinutes?: number;
   quotaWait?: {
     since: number;
     checkAt?: number;

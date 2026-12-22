@@ -7,6 +7,8 @@ type Gate = {
   // Older builds counted incomplete stream updates as failures.
   failedRead?: true;
   validUntil?: number;
+  // The panel can show a prior period without extending its decision clock.
+  cachedWindows?: Quota["windows"];
 };
 
 export type Evidence = Gate & {
@@ -39,7 +41,16 @@ function track(q: Quota, previous?: Gate): Gate {
   };
   if (q.state === "exhausted") {
     evidence.blockedAt = q.checkedAt;
-    const boundary = reset(q);
+    const limited = q.windows.filter((w) => w.limited || w.usedPercent === 100);
+    // A different period's reset cannot postpone a check for a refused
+    // window with an unknown boundary.
+    const boundary = limited.length
+      ? Math.min(
+          ...limited.map((w) =>
+            w.resetsAt ? w.resetsAt * 1000 : q.checkedAt + 60000,
+          ),
+        )
+      : reset(q);
     evidence.retryAt =
       Number.isFinite(boundary) && boundary > q.checkedAt
         ? boundary
@@ -156,13 +167,43 @@ function update(
   ) {
     return {
       sample: { ...old, state: "unknown" as const },
-      gate: track(next, gate),
+      gate: { ...track(next, gate), cachedWindows: gate?.cachedWindows },
     };
   }
   const sample = partial && old ? { ...old } : { ...next };
   if (report || during !== undefined)
     sample.windows = windows(next, old, during);
-  if (!partial) return { sample, gate: track(sample, gate) };
+  if (!partial) {
+    const decision = track(sample, gate);
+    if (report && old && next.state === "exhausted" && !next.setupRequired) {
+      const retained = new Map<number, Quota["windows"][number]>();
+      for (const w of [...(gate?.cachedWindows ?? []), ...old.windows]) {
+        if (
+          !w.minutes ||
+          !w.resetsAt ||
+          w.resetsAt * 1000 <= next.checkedAt ||
+          w.usedPercent === undefined ||
+          next.windows.some((n) => n.minutes === w.minutes)
+        )
+          continue;
+        retained.set(w.minutes, {
+          ...w,
+          observedAt: w.observedAt ?? old.checkedAt,
+        });
+      }
+      if (retained.size)
+        decision.cachedWindows = [...retained.values()].slice(-16);
+      // Repeated denials of another period cannot postpone an earlier
+      // scheduled check. A check still requires fresh positive evidence.
+      if (
+        gate?.blockedAt &&
+        old.state === "exhausted" &&
+        gate.retryAt > next.checkedAt
+      )
+        decision.retryAt = Math.min(decision.retryAt, gate.retryAt);
+    }
+    return { sample, gate: decision };
+  }
   const kept: Gate =
     old && gate
       ? {
@@ -170,12 +211,30 @@ function update(
           failures: gate.failures,
           retryAt: gate.retryAt,
           failedRead: gate.failedRead,
+          cachedWindows: gate.cachedWindows,
           validUntil: gate.validUntil ?? expiry(old),
         }
       : { blockedAt: gate?.blockedAt, failures: 0, retryAt: 0 };
   if (sample.state === "available")
     kept.retryAt = Math.min(kept.retryAt, expiry(sample));
   return { sample, gate: kept };
+}
+
+// Only the UI projection receives cached rows. They cannot participate
+// in a launch, a block, expiry or a handoff decision.
+export function displayWindows(q: Pick<Quota, "windows">, gate?: Gate) {
+  const now = Date.now();
+  const retained = gate?.cachedWindows?.filter(
+    (w) =>
+      w.resetsAt &&
+      w.resetsAt * 1000 > now &&
+      !q.windows.some((n) => n.minutes === w.minutes),
+  );
+  if (!retained?.length) return q.windows;
+  return [
+    ...q.windows,
+    ...retained.map((w) => ({ ...w, cached: true as const })),
+  ].sort((a, b) => (a.minutes ?? 0) - (b.minutes ?? 0));
 }
 
 // A missing group in a failed control response retains its own block.

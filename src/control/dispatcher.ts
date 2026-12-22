@@ -1238,6 +1238,7 @@ export class Dispatcher {
       r.watchInterrupt = undefined;
       r.progress = undefined;
       r.nativeQuotaRetryAt = undefined;
+      r.nativeQuotaWindowMinutes = undefined;
       r.activity = undefined;
       if (!r.parent) {
         r.architect = s.adapter;
@@ -1328,7 +1329,24 @@ export class Dispatcher {
     const out = read<Outcome>(path + ".done");
     const sample = read<Quota & { nativeRetryAt?: number }>(path + ".quota");
     const retryAt = sample?.nativeRetryAt;
-    if (sample) delete sample.nativeRetryAt;
+    if (sample) {
+      delete sample.nativeRetryAt;
+      // Earlier workers named the refused window only in the structured
+      // retry envelope. Never infer it from a general balance or credit gate.
+      const only = sample.windows?.length === 1 ? sample.windows[0] : undefined;
+      if (
+        sample.state === "exhausted" &&
+        !sample.creditLimit &&
+        retryAt !== undefined &&
+        Number.isSafeInteger(retryAt) &&
+        retryAt > sample.checkedAt &&
+        retryAt - sample.checkedAt <= maxNativeRetryMs &&
+        only?.minutes &&
+        only.resetsAt &&
+        only.resetsAt * 1000 > sample.checkedAt
+      )
+        only.limited = true;
+    }
     let quota = sample;
     if (quota && !r.parent)
       this.quotas?.observe(this.db.subject(r.subject).adapter, quota);
@@ -1459,8 +1477,15 @@ export class Dispatcher {
           retryAt - quota.checkedAt <= maxNativeRetryMs
             ? retryAt
             : undefined;
-        if (r.nativeQuotaRetryAt !== retry) {
+        const limited = retry && quota?.windows?.filter((w) => w.limited);
+        const minutes =
+          limited && limited.length === 1 ? limited[0].minutes : undefined;
+        if (
+          r.nativeQuotaRetryAt !== retry ||
+          r.nativeQuotaWindowMinutes !== minutes
+        ) {
           r.nativeQuotaRetryAt = retry;
+          r.nativeQuotaWindowMinutes = minutes;
           r.activityAt = now;
           this.db.put("runs", r);
           this.db.event("run.native_quota_wait", r.id);

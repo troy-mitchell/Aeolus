@@ -1,5 +1,6 @@
 import {
   clientRetry,
+  period,
   subagents,
   liveInfo,
   refreshLive,
@@ -951,7 +952,9 @@ export function usage(ctx, quota, pending, refresh) {
         "architect=" + adapter,
         q,
       );
-      const windows = q.windows || [];
+      const windows = (q.windows || []).filter(
+        (w) => !w.cached || !w.resetsAt || w.resetsAt * 1000 > Date.now(),
+      );
       const stale = !q.checkedAt || Date.now() - q.checkedAt > 60000;
       node.append(
         small(
@@ -969,12 +972,16 @@ export function usage(ctx, quota, pending, refresh) {
       for (const w of windows)
         meter(
           node,
-          w.minutes % 1440 === 0
-            ? w.minutes / 1440 + "d"
-            : w.minutes % 60 === 0
-              ? w.minutes / 60 + "h"
-              : w.minutes + "m",
-          Number.isFinite(w.usedPercent) ? 100 - w.usedPercent : null,
+          (period(w.minutes) || "—") +
+            (w.cached ||
+            (w.observedAt && !stale && Date.now() - w.observedAt >= 60000)
+              ? tr(" (cached)")
+              : ""),
+          Number.isFinite(w.usedPercent)
+            ? 100 - w.usedPercent
+            : w.limited === true
+              ? 0
+              : null,
           100,
           w.resetsAt ? tr("Reset") + " " + date(w.resetsAt * 1000, true) : "",
         );
