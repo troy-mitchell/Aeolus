@@ -267,6 +267,12 @@ in both languages.
 Run `tests/browser-model.test.ts` when changing response ordering, deltas
 or the distinction between a delegated correction and a queued turn.
 
+Drop the response to a conversation setting after the daemon commits it,
+hold the next snapshot and press again. The [conversation
+scenarios](../../tests/browser-conversation.mjs) require the same request
+body, one `subject.configured` event and a switch that keeps its old value
+until the snapshot arrives.
+
 A project receipt can race an older snapshot. The receipt and any concurrent
 socket events must wait for the next read before navigation. The browser
 model suite holds both reads behind explicit barriers and verifies that

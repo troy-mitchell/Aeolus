@@ -205,6 +205,27 @@ Reconnecting fetches state without replaying writes. Keep an uncertain
 draft unchanged to reuse its request identity. A different question
 requires an explicit new answer. Signing out clears unsent tab drafts.
 
+## Configure a conversation
+
+Open a project and select the sliders button in its header, or
+**Actions → Conversation settings**. The dialog shows the title,
+directory, architect and model. The **Delegation** switch controls
+Aeolus executor jobs for this conversation only. See
+[what turning it off does](delegation.md#turn-delegation-off-for-one-conversation).
+Space or Enter toggles the focused switch.
+
+The switch moves when the daemon reports the new value. Until then it
+reads **Saving…** and accepts no other change. If the daemon refuses, its
+message appears and the value stays. After a lost response, switch again
+while the prompt is visible to retry the same change. It takes effect once.
+A change from another client appears in the open dialog. The switch is
+disabled while you are offline. Without assignments in `delegation.yaml`
+it reads **Not configured** and cannot be turned on.
+
+In the sidebar an amber **−** means executor jobs are off for that
+conversation. **◒** means earlier jobs are finishing. With an older daemon
+that has no such setting, the button and the menu entry are hidden.
+
 ## Inspect a batch
 
 Expand a console turn or open the project to see jobs under the architect. Tap a

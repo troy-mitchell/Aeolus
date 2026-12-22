@@ -640,6 +640,7 @@
   "Aeolus jobs are off. Native subagents may still run.": "已关闭 Aeolus 执行器委派，架构师仍可使用原生子代理。",
   "Delegation changed again. Showing the latest value.": "委派设置又有更改，已显示最新值。",
   "Not confirmed. Press Space to retry the same change.": "未确认。按 Space 重试同一更改。",
+  "Not confirmed. Switch again to retry the same change.": "未确认。再次切换即可重试同一更改。",
   "Console draft is not empty. Send or clear it first.": "主台草稿不为空。请先发送或清空。",
   " Space toggle · Esc close ": " Space 切换 · Esc 关闭 ",
   " Esc close ": " Esc 关闭 ",

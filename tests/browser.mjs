@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { setup } from "./fixture.ts";
 import { router } from "./router-fixture.ts";
 import { workspaceScenarios } from "./browser-workspace.mjs";
+import { conversationScenarios } from "./browser-conversation.mjs";
 import { accessScenarios, rememberedScenarios } from "./browser-access.mjs";
 import { activityScenarios } from "./browser-progress.mjs";
 import { readingScenarios } from "./browser-reading.mjs";
@@ -54,7 +55,8 @@ async function consoleProgress(browser) {
           localStorage.setItem("aeolus.theme", "dark");
         });
       await page.fill("#token", token);
-      await page.getByRole("button", { name: "Connect" }).click();
+      // The language saved above may already have translated the label.
+      await page.locator("#login button").click();
       await page.waitForSelector("#workspace:not([hidden])");
       const label = width === 390 ? "主台 · 处理中…" : "Console · Processing…";
       clients.push({
@@ -109,6 +111,7 @@ try {
   await workspaceScenarios(browser, listen, settle);
   await readingScenarios(browser, listen);
   await consoleProgress(browser);
+  await conversationScenarios(browser, await address(), settle);
   const errors = [];
   for (const width of [1360, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 852 } });

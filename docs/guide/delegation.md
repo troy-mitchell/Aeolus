@@ -178,7 +178,9 @@ For separate coding, test, verification and documentation preferences, see
 ## Turn delegation off for one conversation
 
 A conversation can stop delegating while `delegation.yaml` stays as it is.
-Send `POST /v1/subjects/<id>/configure` with
+Open **Conversation settings** in the [terminal](terminal.md#configure-a-conversation)
+with `c`, or in the [browser](web.md#configure-a-conversation) from the
+project header. To use the API, send `POST /v1/subjects/<id>/configure` with
 `{"requestId":"...","delegation":"off"}`, and `"inherit"` to follow the
 policy again. See the [local API](../specs/07-event-delivery.md#conversation-settings).
 
