@@ -69,6 +69,15 @@ let limit = 36,
   refreshAt = 0,
   rendered = new Map();
 const toggles = new Set();
+// Reflowing the same messages after a font, drawer or viewport change can
+// move the last reply below the composer. Only follow an existing end position.
+let lastEnd;
+const threadSize = new ResizeObserver(() => {
+  if (page !== "chat" || !stream?.isConnected) return;
+  const atEnd = Math.abs(stream.scrollTop - lastEnd) < 2;
+  lastEnd = Math.max(0, stream.scrollHeight - stream.clientHeight);
+  if (atEnd) stream.scrollTop = lastEnd;
+});
 const preferences = {
   get theme() {
     return localStorage.getItem("aeolus.theme") || "system";
@@ -100,6 +109,7 @@ function context() {
 }
 function logout() {
   client?.close();
+  threadSize.disconnect();
   stopObserving();
   for (const key of Object.keys(sessionStorage))
     if (key.startsWith("aeolus.")) sessionStorage.removeItem(key);
@@ -371,34 +381,35 @@ function item(e) {
     "section",
     e.folded ? "message folded" : mine ? "mine message" : "message",
   );
-  if (e.first) box.append(turnControls(e));
+  if (e.first) {
+    box.classList.add("turn-start");
+    box.append(turnControls(e));
+  }
+  const actor =
+    typeof e.architect === "string"
+      ? e.architect.replace(/^architect-/i, "").toLowerCase()
+      : null;
+  const name =
+    actor && ["claude", "codex", "agy"].includes(actor)
+      ? agentName(actor)
+      : who;
   if (e.folded) {
     const preview = el(
       "div",
       "excerpt",
-      el("b", "", who),
-      el("span", "truncate", excerpt(e.text)),
+      el("b", mine ? "author" : "", name),
+      el("span", "", excerpt(e.text)),
     );
     preview.title = date(e.at, true);
     if (notice && !notice.needs) preview.append(small(tr("Unread")));
     box.append(preview);
     if (receipt) box.append(small(receipt));
   } else {
-    const actor =
-      typeof e.architect === "string"
-        ? e.architect.replace(/^architect-/i, "").toLowerCase()
-        : null;
     const meta = el(
       "div",
       "row message-meta",
       !mine && agentIcon(actor),
-      el(
-        "b",
-        "",
-        actor && ["claude", "codex", "agy"].includes(actor)
-          ? agentName(actor)
-          : who,
-      ),
+      el("b", "", name),
       e.link && !e.first && (!e.turn || e.source) && sourceLink(e),
       el("time", "", date(e.at, true)),
       receipt && small(receipt),
@@ -573,6 +584,7 @@ function feed(force, anchor) {
   else if (force || near) stream.scrollTop = stream.scrollHeight;
   else stream.scrollTop = prior;
   jump = null;
+  lastEnd = Math.max(0, stream.scrollHeight - stream.clientHeight);
   observe();
 }
 function stopObserving() {
@@ -916,6 +928,7 @@ function draw(force = false) {
     },
   });
   if (switched) {
+    threadSize.disconnect();
     stream?.remove();
     composer?.remove();
     thread = el("div", page === "chat" ? "thread" : "page " + page);
@@ -927,7 +940,11 @@ function draw(force = false) {
     composer = el("footer", "composer");
     composer.hidden = page !== "chat";
     shell.work.append(stream, composer);
-    if (page === "chat") editor();
+    if (page === "chat") {
+      editor();
+      threadSize.observe(stream);
+      threadSize.observe(thread);
+    }
   }
   force ||= switched;
   if (force) rendered.clear();

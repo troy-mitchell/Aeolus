@@ -107,7 +107,10 @@ token again. Keep the variable out of shell profiles and service settings.
   the console responds. Project progress appears after dispatch. The console
   also shows direct project messages in submission order. Each request keeps its
   replies and progress, even when a newer request finishes first.
-  Direct project turns start folded. Use **Expand turn** or **Fold turn**
+  A line separates turns. Direct project turns start folded, with up to
+  two lines per message and a distinct **You** label. If you're reading
+  at the bottom, the last message stays visible when the window resizes.
+  Use **Expand turn** or **Fold turn**
   to change one turn in this tab. Select the project name to open the
   original message. Reading a preview leaves its reply unread. Existing console
   management operations, such as renaming or detaching a conversation,
