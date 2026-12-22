@@ -63,7 +63,42 @@ lines.on("line", (line) => {
   }
   const text = message.content;
   record({ id: uuid, text, session_id, args: process.argv.slice(2) });
+  if (fs.existsSync("reject-resume") && process.argv.includes("--resume")) {
+    return send({
+      type: "result",
+      session_id,
+      is_error: true,
+      subtype: "error_during_execution",
+      num_turns: 0,
+      errors: ["No conversation found with session ID: " + session_id],
+    });
+  }
   lifecycle(uuid, "started");
+  if (fs.existsSync("hold") && text.includes("before final review")) {
+    return send({
+      type: "assistant",
+      message: { content: [{ type: "tool_use", id: "inspect", name: "Read" }] },
+    });
+  }
+  if (
+    text.startsWith("exit ") ||
+    (fs.existsSync("repeat") && text.includes("before final review"))
+  ) {
+    const mode = text.split(" ")[1];
+    if (mode === "repeated") fs.writeFileSync("repeat", "");
+    if (mode === "reject-resume" || mode === "hold") fs.writeFileSync(mode, "");
+    start(1);
+    start(2);
+    end(1, "completed");
+    if (mode !== "unconfirmed") reply(uuid, "One check still running");
+    if (mode !== "lost") end(2, mode === "failed" ? "failed" : "stopped");
+    if (mode === "reported") return review(2, "Observed and reconciled");
+    if (mode === "crash") process.exitCode = 7;
+    process.stdin.unref();
+    return;
+  }
+  if (text.includes("Native background work ended before final review."))
+    return reply(uuid, "Verified the remaining work");
   if (text === "watch") {
     initial = uuid;
     start(1);

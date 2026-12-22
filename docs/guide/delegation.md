@@ -201,6 +201,12 @@ be an interim update. You can add context to the same turn. An interrupt
 background subagents, before sending your correction. Queue the next
 turn with `Ctrl+E` to let the current checks and review finish.
 
+If the client exits after an interim reply with no final review, Aeolus
+can ask the architect once in the same run to verify existing results
+and continue only missing work. A second interruption requires your
+guidance. Cancellation, unconfirmed delivery and unresolved processes
+prevent automatic review.
+
 After a quota interruption the architect checks which work finished,
 including commands that may still run remotely. In the original native
 session it can ask an unfinished subagent to continue. Claude Code uses

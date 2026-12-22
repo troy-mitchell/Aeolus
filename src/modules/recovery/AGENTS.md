@@ -11,6 +11,7 @@ ownership with [control](../../control/AGENTS.md) before releasing work.
 - Check child collection and parent state together, including when delegation is disabled.
 - Keep one active batch review and queue each sibling return once. Preserve questions, ownership, graph edges and partial results through restarts.
 - Drain started jobs before manual takeovers. Preserve dependency order and retire blocked withdrawals without settling the same worker twice.
+- Require confirmed input and a drained group before reconciling unreviewed native work. Keep this continuation separate from an executor retry, and ask for guidance if it repeats.
 - Retry a failed review at most once with native proof that no work began. Recheck the active binding and reviewed checkout after the delay. Never replay the executor, a user request or a staged decision.
 - Queue one review of a confirmed interruption. Keep uncertainty,
   cancellation, a user-approved stop and pre-launch failure distinct.

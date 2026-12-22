@@ -35,7 +35,7 @@ It never changes a parent answer, acknowledgement, context size or usage.
 An adapter can report native children regardless of whether Aeolus
 executor jobs are enabled.
 
-After a quota interruption the private worker receipt can retain a
+After a quota interruption or unreviewed exit the private worker receipt can retain a
 bounded array of child ID digests in slot order. Pass it only to the next
 attempt resuming the same run, adapter and native session. Match slots as
 children reappear, even out of order. No matching row means no evidence
@@ -77,6 +77,15 @@ A correlated control success permits one correction. A notification
 review can abort without a user command ID. Match it to a native run
 covered by the interrupt. Never revoke a completed command. Store
 distinct reviews with no command IDs separately in continuity history.
+
+If the client exits before the last review, keep interim reports as
+history. Mark the receipt as an error even for a clean exit. Only a
+confirmed primary command and a drained process group can queue a single
+review in the same run. Keep the binding, pending executor obligations
+and held turns. Send a reconciliation instruction without submitting
+the original input again. On a repeated interruption ask for guidance.
+Cancellation, timeout, unconfirmed input, open tools, conflicting
+proposals and quota failures cannot authorize this continuation.
 
 An API failure ends the parent request. Keep accepting matching child
 receipts until the stream drains. A later architect response to a task

@@ -261,6 +261,13 @@ Older development builds can ignore the optional `completedByArchitect`
 evidence and process pending reviews in arrival order. Finish or cancel
 active batches before changing to one of those builds.
 
+A native background review uses the existing continuation flag and an
+optional `nativeReview` run field. A v0.1.5 writer preserves the marker
+during an unrelated write. It supplies only the generic continuation
+instruction when launching work. It treats an unreviewed worker exit as
+a failure. Finish or cancel these reviews before downgrading. A worker
+that was already running keeps its original protocol until it exits.
+
 The development version keeps schema 7 for individual reminder visibility.
 Older clients can show an ignored decision as pending. The original
 question or confirmation still needs its own response. After reconnecting

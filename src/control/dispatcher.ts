@@ -22,7 +22,7 @@ import { execution, launchable } from "../modules/worktrees/index.ts";
 import { Scratch } from "./scratch.ts";
 import { historyTotals } from "../modules/sessions/metrics.ts";
 import { fingerprint } from "../modules/recovery/workspace.ts";
-import { interruptReview, reviewReady } from "../modules/recovery/review.ts";
+import { interruptReview, nativeReview, reviewReady } from "../modules/recovery/review.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import { requirements } from "../modules/environment/index.ts";
@@ -1189,7 +1189,7 @@ export class Dispatcher {
         !r.parent &&
         r.attempt &&
         r.continuation &&
-        r.exhaustedAt &&
+        (r.exhaustedAt || r.nativeReview === "pending") &&
         s.resume &&
         r.session === s.session &&
         r.architect === s.adapter
@@ -1225,6 +1225,7 @@ export class Dispatcher {
     };
     this.db.tx(() => {
       if (r.freshReview === "pending") r.freshReview = "used";
+      if (r.nativeReview === "pending") r.nativeReview = "used";
       r.started ??= a.started;
       r.activityAt = a.started;
       r.issue = undefined;
@@ -1505,7 +1506,7 @@ export class Dispatcher {
         }
       }
       if (
-        (out.exhausted || r.parent) &&
+        (out.exhausted || out.nativeReview || r.parent) &&
         this.recovery.childGroupAlive(read(path + ".pid"))
       ) {
         out.issue = "process_alive";
@@ -1603,6 +1604,7 @@ export class Dispatcher {
         !r.parent &&
         a.resume &&
         !s.firstResume &&
+        !r.nativeReview &&
         out.resumeFailure &&
         !r.cancel &&
         !out.unconfirmed &&
@@ -1775,6 +1777,26 @@ export class Dispatcher {
               : "Verify answer delivery",
           a.id,
         );
+      if (
+        out.nativeReview === true &&
+        out.error &&
+        !out.exhausted &&
+        !out.question &&
+        !out.delegate &&
+        !out.issue &&
+        !r.parent &&
+        !r.discussion &&
+        !r.cancel &&
+        !r.interrupt &&
+        r.status === "running" &&
+        confirmed &&
+        a.packet?.status === "confirmed" &&
+        receipt === "completed"
+      ) {
+        r.form = undefined;
+        r.question = r.questionId = undefined;
+        return nativeReview(this.db, r, s);
+      }
       const pending =
         r.discussion && r.question
           ? { question: r.question, form: r.form }

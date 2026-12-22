@@ -288,9 +288,20 @@ export function prepare(
     references: [],
     status: "pending",
   };
+  const reconcile =
+    r.nativeReview === "pending"
+      ? "Native background work ended before final review. Check the original task, child results, partial edits, remote processes and test evidence. Verify what actually finished. Do not repeat completed, uncertain or still-running work. Continue only remaining authorized work, respecting cancellations and permissions. Report the verified result or ask for a missing decision." +
+        (s.resume &&
+        r.session === s.session &&
+        r.architect === s.adapter &&
+        nativeContinuation
+          ? " " + nativeContinuation
+          : "")
+      : undefined;
   const current =
     discussion ??
     r.answer ??
+    reconcile ??
     (r.repeatReview && !r.group && !r.review
       ? "A repeated assignment was withheld. No new executor started. Review prior results, changes and test evidence. Resolve the blocker or choose a materially different remaining goal. Do not replay the work. Ask only for a genuine missing decision."
       : r.withheldProposal

@@ -645,7 +645,22 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       }
     }
   }
+  // A successful interim report can outlive both its helpers and the
+  // client itself. Never turn it into a final answer on process exit.
+  const missingReview =
+    !!background &&
+    !!outcome &&
+    !outcome.error &&
+    !outcome.question &&
+    !stopped;
   const unconfirmed =
+    (missingReview &&
+      (incomplete ||
+        !!openTools.size ||
+        !!outcome?.delegate ||
+        proposed() ||
+        creditDenied ||
+        limitRejected)) ||
     (terminalRefusal && !safeDenial && !cancelled()) ||
     alive ||
     !!outcome?.unconfirmed ||
@@ -667,6 +682,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   else if (conflict)
     error =
       "Additional input conflicts with a handoff, question, or error. Check the run.";
+  else if (missingReview)
+    error = "Native background work ended without a final architect review.";
   else if (!error && (code !== 0 || !outcome))
     error = spec.executor?.observed
       ? "Executor failed or did not return a report"
@@ -737,7 +754,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     replies.push({ commandIds: last, text: outcome.result });
   if (replies.length) done.replies = replies;
   if (evidenceBytes) done.evidenceBytes = evidenceBytes;
-  if (done.exhausted || done.quotaCheckAt)
+  if (missingReview && !unconfirmed && !cancelled()) done.nativeReview = true;
+  if (done.exhausted || done.quotaCheckAt || done.nativeReview)
     done.agentSlots = invocation.agentSlots?.();
   if (workspace && baseline && !alive && !unconfirmed && !cancelled()) {
     const final = fingerprint(workspace);

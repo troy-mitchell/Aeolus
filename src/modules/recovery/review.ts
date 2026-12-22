@@ -6,6 +6,41 @@ import { execution } from "../worktrees/index.ts";
 import { settled } from "./group.ts";
 import { fingerprint } from "./workspace.ts";
 
+// The command was already consumed. Keep its session, review obligations
+// and held turns, and ask for a reconciliation rather than another copy
+// of the user request. The ordinary continuation flag also protects older
+// writers from delivering the original request again.
+export function nativeReview(db: Store, r: Run, s: Subject) {
+  if (
+    r.nativeReview ||
+    !r.attempt ||
+    !r.generation ||
+    r.generation !== s.generation ||
+    r.session !== s.session ||
+    r.architect !== s.adapter ||
+    !s.resume
+  ) {
+    r.questionId = id();
+    r.question =
+      "Native background work still needs verification. Check existing work and continue, give new guidance or cancel?";
+    return finish(db, r, "waiting", r.question, undefined, undefined, "daemon");
+  }
+  r.nativeReview = "pending";
+  r.continuation = true;
+  r.status = "queued";
+  r.progress =
+    "Native background work ended before review. Checking partial results.";
+  record(db, r, {
+    source: r.attempt + ":native-review",
+    origin: "daemon",
+    kind: "interruption",
+    outcome: "failed",
+    text: r.progress,
+  });
+  db.put("runs", r);
+  db.event("run.native_review", r.id);
+}
+
 function reviewedWorkspace(db: Store, r: Run, s: Subject) {
   if (
     !r.review ||

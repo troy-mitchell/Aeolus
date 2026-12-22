@@ -152,6 +152,8 @@ export type Run = {
   };
   continuation?: boolean;
   freshReview?: "pending" | "used";
+  // Only a verified interruption can queue one native review per run.
+  nativeReview?: "pending" | "used";
   // Set with continuation when the conversation's delegation switch
   // withheld a proposal. Owned by the delegation module's continuation
   // direction; cleared when the next attempt's result is handled.
@@ -835,6 +837,7 @@ export class Store {
           delegationEvidence,
           repeatReview,
           freshReview,
+          nativeReview,
           withheldProposal,
           reviewRetry,
           queuedTurns,

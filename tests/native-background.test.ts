@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { test, type TestContext } from "node:test";
 import type { Update } from "../src/contracts/architect.ts";
 import { architect } from "../src/modules/architects/index.ts";
 import { setup } from "./fixture.ts";
+import { runWorker } from "../src/control/worker.ts";
 
-async function background(t: TestContext) {
+async function peer(t: TestContext) {
   const f = await setup({ timeoutMs: 60000 });
   t.after(async () => {
     try {
@@ -25,12 +32,17 @@ async function background(t: TestContext) {
     readFileSync("tests/fixtures/background.cjs"),
     { mode: 0o700 },
   );
-  const { runId, subjectId } = await f.follow("watch");
   const frames = () =>
     readFileSync(f.cwd + "/frames", "utf8")
       .trim()
       .split("\n")
       .map((x) => JSON.parse(x));
+  return { ...f, frames };
+}
+
+async function background(t: TestContext) {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow("watch");
   const first = (
     await f.until(
       (s) => s.runs[0]?.activity?.subagents?.items?.[1]?.tokens === 30,
@@ -55,7 +67,7 @@ async function background(t: TestContext) {
     [first.attempt]: "completed",
   });
   open();
-  return { ...f, frames, first, base, open, send };
+  return { ...f, first, base, open, send };
 }
 
 test("interim replies leave native helpers live across restart, append and a second wave", async (t) => {
@@ -133,6 +145,155 @@ test("cancellation after a partial native review rejects held work without start
   assert.equal(f.frames().length, 1);
   assert.equal(final.runs.length, 1);
   assert(!existsSync(f.base + ".sock"));
+});
+
+for (const mode of [
+  "stopped",
+  "failed",
+  "lost",
+  "crash",
+  "repeated",
+  "reported",
+  "unconfirmed",
+]) {
+  test("native review after client exit: " + mode, async (t) => {
+    const f = await peer(t);
+    const { runId } = await f.follow("exit " + mode);
+    const snap = await f.until((s) =>
+      ["completed", "failed", "waiting", "uncertain"].includes(
+        s.runs[0]?.status,
+      ),
+    );
+    const run = snap.runs[0];
+    const calls = f.frames();
+    assert.equal(snap.runs.length, 1);
+    assert.equal(run.id, runId);
+    assert.equal(calls[0].text, "exit " + mode);
+    if (mode === "unconfirmed" || mode === "reported") {
+      assert.equal(calls.length, 1);
+      assert.equal(run.status, mode === "reported" ? "completed" : "uncertain");
+      if (mode === "reported")
+        assert.equal(run.result, "Observed and reconciled");
+      return;
+    }
+    assert.equal(calls.length, 2, run.result);
+    assert.equal(calls[0].session_id, calls[1].session_id);
+    assert(calls[1].args.includes("--resume"));
+    assert.match(
+      calls[1].text,
+      /Native background work ended before final review/,
+    );
+    assert.match(calls[1].text, /SendMessage/);
+    assert.doesNotMatch(
+      calls[1].text,
+      /exit (stopped|failed|lost|crash|repeated)/,
+    );
+    assert.equal(
+      snap.events.filter((e: any) => e.topic === "run.native_review").length,
+      1,
+    );
+    if (mode === "repeated") {
+      assert.equal(run.status, "waiting");
+      assert.match(run.question, /needs verification/);
+      await f.restart();
+      assert.equal((await f.api()).runs[0].status, "waiting");
+      assert.equal(f.frames().length, 2);
+    } else {
+      assert.equal(run.status, "completed");
+      assert.equal(run.result, "Verified the remaining work");
+      assert.equal(
+        snap.entries.filter(
+          (e: any) =>
+            e.text === "One check still running" && e.subject === run.subject,
+        ).length,
+        1,
+      );
+    }
+  });
+}
+
+test("a rejected native verification cannot silently start a new session", async (t) => {
+  const f = await peer(t);
+  await f.follow("exit reject-resume");
+  const s = await f.until((s) => s.runs[0]?.status === "failed");
+  assert.equal(f.frames().length, 2);
+  assert.equal(f.frames()[0].session_id, f.frames()[1].session_id);
+  assert(!s.events.some((x: any) => x.topic === "session.replaced"));
+});
+
+test("restart and cancellation during native verification do not launch it twice", async (t) => {
+  const f = await peer(t);
+  const { runId } = await f.follow("exit hold");
+  const state = await f.until(
+    (s) => s.runs[0]?.activity?.current && f.frames().length === 2,
+  );
+  await f.restart();
+  assert.equal((await f.api()).runs[0].attempt, state.runs[0].attempt);
+  await f.api("runs/" + runId + "/cancel", {});
+  await f.until((s) => s.runs[0].status === "cancelled");
+  assert.equal(f.frames().length, 2);
+});
+
+test("no clock stops a live helper and EOF without a final review never settles its interim reply", async (t) => {
+  const dir = mkdtempSync("/tmp/aeolus-bg-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = dir + "/check";
+  const session = crypto.randomUUID(),
+    commandId = crypto.randomUUID();
+  const spec = {
+    session,
+    commandId,
+    adapter: "claude",
+    prompt: "verify",
+    resume: false,
+    timeoutMs: 10000,
+  };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const worker = runWorker(base, spec, (s) => {
+    const client = architect(s);
+    return {
+      ...client,
+      bin: process.execPath,
+      args: [
+        "-e",
+        `
+      const fs=require("node:fs");
+      const send=v=>console.log(JSON.stringify(v));
+      const task={type:"system",task_type:"local_agent",task_id:"task",tool_use_id:"call",run_id:"run"};
+      process.stdin.once("data",b=>{
+        const {uuid}=JSON.parse(b);
+        const state=state=>send({type:"command_lifecycle",command_uuid:uuid,state});
+        state("started");
+        send({type:"assistant",message:{content:[{type:"tool_use",id:"call",name:"Agent"}]}});
+        send({...task,subtype:"task_started",is_backgrounded:true});
+        send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"call"}]},tool_use_result:{agentId:"task",status:"async_launched"}});
+        send({type:"result",user_message_uuids:[uuid],result:"Still working"});
+        state("completed");
+        send({type:"barrier",active:true});
+        send({...task,subtype:"task_notification",status:"stopped"});
+        send({type:"barrier",active:false});
+      })`,
+      ],
+      read(line: string) {
+        const row = JSON.parse(line);
+        if (row.type === "barrier") {
+          if (row.active) t.mock.timers.tick(24 * 3600000);
+          else t.mock.timers.tick(14999);
+          assert(!existsSync(base + ".closed"));
+          if (!row.active) t.mock.timers.tick(1);
+          return;
+        }
+        return client.read!(line);
+      },
+    };
+  });
+  await worker;
+  const out = JSON.parse(readFileSync(base + ".done", "utf8"));
+  assert.equal(out.nativeReview, true);
+  assert.match(out.error, /without a final architect review/);
+  assert.deepEqual(out.replies, [
+    { text: "Still working", commandIds: [commandId] },
+  ]);
 });
 
 function stream(t: TestContext) {

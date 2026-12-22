@@ -67,6 +67,9 @@ export type Spec = {
   previousUsage?: Record<string, number>;
 };
 export type Outcome = {
+  // A confirmed command ended with unreviewed native work. Always
+  // paired with an error so older dispatchers cannot publish success.
+  nativeReview?: true;
   // Indexed digests, never native identifiers. Kept in the worker receipt.
   agentSlots?: (string | null)[];
   // Advisory only. Missing on older workers and incomplete inspections.
