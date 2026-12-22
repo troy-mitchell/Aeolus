@@ -103,6 +103,37 @@ const fields = new Set(
   ),
 );
 
+// Encode only exact copies of visible strings. The canonical state (including
+// revision hashes) and all positional patches always contain ordinary text.
+export function withTextReferences(state: ReturnType<typeof project>) {
+  const first = new Map<string, number>();
+  function reference(value: unknown) {
+    return typeof value === "string" && value.length >= 128
+      ? (first.get(value) ?? value)
+      : value;
+  }
+  const entries = state.entries.map((entry, i) => {
+    const text = reference(entry.text);
+    if (typeof text === "number") return { ...entry, text };
+    if (typeof text === "string" && text.length >= 128) first.set(text, i);
+    return entry;
+  });
+  return {
+    ...state,
+    entries,
+    runs: state.runs.map((r) => ({
+      ...r,
+      text: reference(r.text),
+      result: reference(r.result),
+    })),
+    exchanges: state.exchanges.map((x) => ({
+      ...x,
+      text: reference(x.text),
+      answer: reference(x.answer),
+    })),
+  };
+}
+
 // Deltas are positional replacements relative to an exact revision. Reordering,
 // deletion and a new daemon therefore cannot apply edits to the wrong record.
 export function browserState(d: Dispatcher) {

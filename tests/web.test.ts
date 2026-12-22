@@ -8,6 +8,8 @@ import { WebSocket } from "ws";
 import { trustedListener } from "../src/server/web.ts";
 import { setup } from "./fixture.ts";
 import { config } from "../src/core/config.ts";
+// @ts-expect-error Shipped, uncompiled browser module.
+import { merge } from "../web/model.js";
 test("browser requires a private listener and validated configuration", async (t) => {
   const f = await setup();
   t.after(f.close);
@@ -173,7 +175,11 @@ test(
       });
     assert.equal((await post("daemon/stop", {})).status, 404);
     const next = once(sock, "message");
-    const data = { cwd: f.cwd, text: "hello", requestId: crypto.randomUUID() };
+    const data = {
+      cwd: f.cwd,
+      text: "hello 世界 ".repeat(80),
+      requestId: crypto.randomUUID(),
+    };
     const receipt = (await (await post("projects/create", data)).json()) as any;
     assert.ok(receipt.subjectId);
     assert.deepEqual(
@@ -201,8 +207,25 @@ test(
     const original = await raw.text();
     assert.equal(await zipped.text(), original);
     assert.equal(await concurrent.text(), original);
+    const compact = async (path = "/v1/snapshot") => {
+      const res = await fetch(origin + path, {
+        headers: { ...headers, "x-aeolus-text-refs": "1" },
+      });
+      assert.match(res.headers.get("vary")!, /X-Aeolus-Text-Refs/i);
+      return (await res.json()) as any;
+    };
+    const wire = await compact();
+    assert.equal(wire.entryTextRefs, 1);
+    assert.equal(wire.state.runs[0].text, 0);
+    assert.equal(wire.state.entries[0].text, data.text);
+    assert(JSON.stringify(wire).length < original.length);
+    const expanded = merge(undefined, wire);
+    assert.deepEqual(expanded, JSON.parse(original));
+    assert.equal(await (await get("/v1/snapshot")).text(), original);
     const url = "/v1/snapshot?since=" + initial.revision;
     const delta = (await (await get(url)).json()) as any;
+    assert.deepEqual(await compact(url), delta);
+    assert.deepEqual(merge(initial, delta), expanded);
     assert.deepEqual(delta.patch.timeline.edits, [[0, local.timeline[0]]]);
     assert.deepEqual(local.timeline[0], { target: 0, entries: [0, 1], run: 0 });
     assert.equal(delta.patch.subjects.edits[0][1].id, receipt.subjectId);
@@ -275,6 +298,7 @@ test(
     await f.restart();
     await closed;
     const reconnected = (await (await get(url)).json()) as any;
+    assert.deepEqual(merge(expanded, await compact(url)), reconnected);
     assert.equal(reconnected.state.subjects.length, 1);
     verify(reconnected.state.runs.find((row: any) => row.id === id));
     assert.equal(readFileSync(path, "utf8").trim(), token);

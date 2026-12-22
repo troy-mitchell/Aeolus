@@ -177,6 +177,33 @@ test("a project waiting only on admission does not count as running", () => {
   );
 });
 
+test("text references are local to a full snapshot and never survive as links in deltas", () => {
+  const rows = {
+    entries: [
+      { id: "a", text: "3" },
+      { id: "b", text: 0 },
+    ],
+    runs: [{ id: "r", text: 0, result: 0 }],
+    exchanges: [{ id: "x", answer: 0, text: "literal" }],
+  };
+  const wire = { revision: "first", state: rows, entryTextRefs: 1 };
+  const initial = web.merge(null, wire);
+  assert.equal(initial.state.entries[1].text, "3");
+  assert.equal(initial.state.runs[0].result, "3");
+  assert.equal(initial.state.exchanges[0].answer, "3");
+  const changed = web.merge(initial, {
+    base: "first",
+    revision: "second",
+    patch: { entries: { length: 1, edits: [[0, { id: "c", text: "new" }]] } },
+  });
+  assert.equal(changed.state.runs[0].text, "3");
+  assert.equal(changed.state.entries[0].text, "new");
+  for (const text of [-1, 2, 1, 0.5]) {
+    const state = { ...rows, runs: [{ text }] };
+    assert.throws(() => web.merge(null, { ...wire, state }), /reference/);
+  }
+  assert.equal(web.merge(null, { state: rows }).state.entries[1].text, 0);
+});
 test("browser reconciles changes and deletions against the exact revision", () => {
   const old = {
     revision: "one",

@@ -419,6 +419,13 @@ Browsers that advertise gzip can receive compressed interface files and
 snapshots. The listener shares the current encoded full revision in memory
 and sends `Cache-Control: no-store`. Authentication precedes revision lookup.
 
+With `X-Aeolus-Text-Refs: 1`, a full snapshot can set `entryTextRefs: 1`.
+A numeric value in entry `text`, run `text` or `result`, or exchange
+`text` or `answer` then indexes an entry with identical literal text in
+that response. Resolve these references before rendering or applying any
+later patch. They cannot cross snapshots, nest or identify a conversation.
+Deltas and clients without the header keep the original string format.
+
 A browser renders the same [timeline](#read-state) as the terminal. Keep
 the prompt, replies and progress together across paging. Use entry IDs
 for links and retain fold choices in the current client only. Skip
