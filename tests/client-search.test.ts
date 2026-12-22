@@ -39,6 +39,11 @@ test("search lists projects before messages and visits neither", () => {
     ],
   );
   assert.equal(found[5].text.length, 140);
+  const [lines] = search(
+    { subjects: [], entries: [{ subject: "main", text: "First\n\n- last\n" }] },
+    "last",
+  );
+  assert.equal(lines.text, "First - last");
   assert.equal(new Set(found.map((r: any) => r.key)).size, found.length);
   assert.deepEqual(search(state, " \n"), []);
   assert.deepEqual(search(state, "missing"), []);

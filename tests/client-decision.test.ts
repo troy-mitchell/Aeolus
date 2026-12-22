@@ -69,7 +69,7 @@ test("a confirmation is never approved from its preview", () => {
   );
   assert.deepEqual(keys(form.actions), ["decline", "approve"]);
   const missing = open(confirmation, { entries: [] });
-  assert.equal(missing.notice, "Full confirmation unavailable. Esc to close.");
+  assert.equal(missing.notice, "Full confirmation unavailable.");
   assert.deepEqual([missing.prompt, missing.actions], [undefined, []]);
   // Only questions from Aeolus itself can be declined.
   for (const source of ["inspection:1", "direction:1", "architect-wait:1"])
@@ -116,6 +116,14 @@ test("an answer is either a choice or a text", () => {
   single.choose(2);
   single.choose(2);
   assert.deepEqual(single.view().selected, [false, false, true]);
+  // A text can take the place of an option only after the option is gone.
+  const either = open({ form: { choices, custom: true } });
+  either.choose(1);
+  either.write("Neither");
+  assert.equal(either.begin("send", latest), undefined);
+  either.choose(1);
+  assert.deepEqual(either.view().selected, [false, false, false]);
+  assert.equal(either.begin("send", latest).body.text, "Neither");
 });
 
 test("an answer needs the same question in the newest snapshot", () => {
@@ -128,7 +136,7 @@ test("an answer needs the same question in the newest snapshot", () => {
     state({ ...question, subject: "other" }),
   ]) {
     assert.equal(form.begin("send", latest), undefined);
-    assert.equal(form.view().error, "Question changed. Esc to close.");
+    assert.equal(form.view().error, "Question changed. Open Inbox again.");
     assert.equal(form.begin("decline", latest), undefined);
   }
   assert.deepEqual(form.begin("decline", state()).body, {
@@ -174,7 +182,7 @@ test("the inbox groups what needs an answer, a look or nothing", () => {
       questionId: undefined,
       needs: false,
     },
-    { ...question, id: "ignored", muted: true },
+    { ...question, id: "ignored", muted: true, text: " Which\n\n one? " },
   ];
   const snapshot = {
     ...state(),
@@ -214,6 +222,11 @@ test("the inbox groups what needs an answer, a look or nothing", () => {
   assert.deepEqual(active[0].open, { subject: "s", entry: "w" });
   assert.equal(active[0].actions[0].request.path, "inbox/w/read");
   assert.equal(ignored[0].actions[1].request.path, "inbox/ignored/restore");
+  // Two lines are all that a row has for it.
+  assert.equal(ignored[0].text, "Which one?");
+
+  const bare = { ...snapshot, inbox: [{ ...items[2], text: undefined }] };
+  assert.equal(inbox(bare)[1].rows[0].text, "");
 
   // An older daemon cannot ignore anything. A turn without a reminder has
   // no action of its own.
