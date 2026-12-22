@@ -222,6 +222,22 @@ test("a failed or foreign response is unavailable until something happens", () =
   }
 });
 
+test("only a request that failed is repeated after a reconnect", () => {
+  const history = activityHistory(run);
+  history.observe(run);
+  history.again();
+  assert(history.begin());
+  history.again();
+  assert.equal(history.begin(), undefined, "one request at a time");
+  history.settle(undefined, run);
+  history.again();
+  assert(history.begin());
+  history.settle(reply({ tail: [{ seq: 1, tool: "Read" }] }), run);
+  assert.equal(history.view().events.length, 1);
+  history.again();
+  assert.equal(history.begin(), undefined);
+});
+
 test("a replaced attempt retires its history for good", () => {
   const other = { ...run, attempt: "b" };
   const history = activityHistory(run);

@@ -11,6 +11,7 @@ import { ConversationSettings } from "./screens/ConversationSettings";
 import { Decision } from "./screens/Decision";
 import { History } from "./screens/History";
 import { Inbox } from "./screens/Inbox";
+import { JobMessage } from "./screens/JobMessage";
 import { Navigator } from "./screens/Navigator";
 import { NewProject } from "./screens/NewProject";
 import { Search } from "./screens/Search";
@@ -48,6 +49,7 @@ const sheets: {
   Search,
   AttemptDetail,
   History,
+  JobMessage,
 };
 
 /** Header, side panels, the current page and the open sheets. */
