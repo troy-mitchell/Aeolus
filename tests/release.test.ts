@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -22,12 +23,20 @@ function workflow(name: string) {
 
 const ci = workflow("ci");
 const dist = workflow("distribution");
+const mobile = workflow("mobile");
 const assets = [
   "aeolus-linux-x86_64.tar.gz",
   "aeolus-pi-linux-x86_64.tar.gz",
   "release.txt",
   "install.sh",
   "SHA256SUMS",
+];
+const phones = ["aeolus-android.apk", "aeolus-ios-unsigned.ipa"];
+const secrets = [
+  "AEOLUS_ANDROID_KEYSTORE_BASE64",
+  "AEOLUS_ANDROID_KEYSTORE_PASSWORD",
+  "AEOLUS_ANDROID_KEY_ALIAS",
+  "AEOLUS_ANDROID_KEY_PASSWORD",
 ];
 const release = workflow("release");
 const { prepare, publish } = release.jobs;
@@ -38,7 +47,7 @@ const tag = "v1.12.3";
 const notes =
   "Release summary.\n\n## Changelog\n\n- Keep `code` and $(touch unexpected) as text.\n";
 
-test("only new stable tags can publish after both read-only CI suites", () => {
+test("only new stable tags can publish after every read-only job", () => {
   assert.deepEqual(release.on, { push: { tags: ["v[0-9]+.[0-9]+.[0-9]+"] } });
   assert.equal(
     prepare.if,
@@ -50,6 +59,7 @@ test("only new stable tags can publish after both read-only CI suites", () => {
   assert.deepEqual(ci.jobs.check.strategy.matrix.suite, [
     "Runtime",
     "Terminal",
+    "App",
   ]);
   assert.deepEqual(release.jobs.ci, {
     needs: "prepare",
@@ -60,17 +70,25 @@ test("only new stable tags can publish after both read-only CI suites", () => {
     uses: "./.github/workflows/distribution.yml",
     with: { upload: true },
   });
-  assert.deepEqual(publish.needs, ["prepare", "ci", "distribution"]);
+  assert.deepEqual(release.jobs.mobile, {
+    needs: "prepare",
+    uses: "./.github/workflows/mobile.yml",
+    with: { release: true },
+    secrets: Object.fromEntries(
+      secrets.map((name) => [name, "${{ secrets." + name + " }}"]),
+    ),
+  });
+  assert.deepEqual(publish.needs, ["prepare", "ci", "distribution", "mobile"]);
   assert.equal(publish.if, undefined);
-  for (const flow of [ci, dist, release]) {
+  for (const flow of [ci, dist, mobile, release]) {
     assert.deepEqual(flow.permissions, { contents: "read" });
     for (const job of Object.values(flow.jobs) as { permissions?: unknown }[]) {
       if (job !== publish) assert.equal(job.permissions, undefined);
     }
   }
   assert.deepEqual(publish.permissions, { contents: "write" });
-  assert.equal(publish.steps.length, 2);
-  assert.ok(publish.steps[1].run);
+  assert.equal(publish.steps.length, 3);
+  assert.ok(publish.steps[2].run);
 });
 
 test("only the release caller requests the exact tested distribution artifact", () => {
@@ -102,9 +120,157 @@ test("only the release caller requests the exact tested distribution artifact", 
   );
   assert.equal(download.with["digest-mismatch"], "error");
   assert.equal(
-    publish.steps[1].env.CHECKSUM,
+    publish.steps[2].env.CHECKSUM,
     "${{ needs.distribution.outputs.checksum }}",
   );
+});
+
+test("the release downloads the mobile files their jobs checked", () => {
+  const { with: input, uses } = publish.steps[1];
+  assert.equal(uses, publish.steps[0].uses);
+  assert.equal(input["digest-mismatch"], "error");
+  assert.deepEqual(
+    input["artifact-ids"].split(","),
+    ["android", "ios"].map(
+      (name) => "${{ needs.mobile.outputs." + name + "_artifact }}",
+    ),
+  );
+  for (const [name, key] of [
+    ["android", "APK_CHECKSUM"],
+    ["ios", "IPA_CHECKSUM"],
+  ]) {
+    assert.equal(
+      publish.steps[2].env[key],
+      "${{ needs.mobile.outputs." + name + "_checksum }}",
+    );
+    const { steps, outputs } = mobile.jobs[name];
+    for (const key of ["artifact", "checksum"])
+      assert.equal(
+        mobile.on.workflow_call.outputs[name + "_" + key].value,
+        "${{ jobs." + name + ".outputs." + key + " }}",
+      );
+    assert.equal(outputs.artifact, "${{ steps.upload.outputs.artifact-id }}");
+    assert.equal(outputs.checksum, "${{ steps.checksum.outputs.checksum }}");
+    const ids = steps.map((step: { id?: string }) => step.id);
+    assert.ok(ids.indexOf("checksum") > 0);
+    assert.equal(ids.indexOf("upload"), ids.indexOf("checksum") + 1);
+    const upload = steps[ids.indexOf("upload")];
+    assert.equal(upload.with.path, "${{ runner.temp }}/dist/");
+    assert.equal(upload.with["if-no-files-found"], "error");
+  }
+});
+
+test("only the release build of the Android job can read the signing key", () => {
+  assert.deepEqual(mobile.on.push, { branches: ["test/mobile-*"] });
+  assert.equal(mobile.on.pull_request, undefined);
+  assert.deepEqual(mobile.on.workflow_call.inputs.release, {
+    type: "boolean",
+    default: false,
+  });
+  assert.deepEqual(Object.keys(mobile.on.workflow_call.secrets), secrets);
+  const { steps } = mobile.jobs.android;
+  const signing = steps.filter((step: object) =>
+    JSON.stringify(step).includes("secrets."),
+  );
+  assert.equal(signing.length, 1);
+  assert.equal(signing[0].if, "inputs.release");
+  assert.deepEqual(
+    Object.values(signing[0].env),
+    secrets.map((name) => "${{ secrets." + name + " }}"),
+  );
+  const test = steps.find((step: { run?: string }) =>
+    step.run?.includes("keytool"),
+  );
+  assert.equal(test.if, "${{ !inputs.release }}");
+  // No other step or job names a secret, whatever its condition.
+  const named = (part: object) =>
+    JSON.stringify(part).match(/\bsecrets\b|inherit/g)?.length ?? 0;
+  assert.equal(named(mobile.jobs), secrets.length);
+  for (const part of [ci, dist, publish]) assert.equal(named(part), 0);
+});
+
+test("a release stops at once and names each missing signing secret", () => {
+  const [first] = prepare.steps;
+  assert.deepEqual(
+    first.env,
+    Object.fromEntries(
+      secrets.map((name) => [name, "${{ secrets." + name + " != '' }}"]),
+    ),
+  );
+  const run = (missing: string[]) =>
+    spawnSync("bash", ["-e", "-c", first.run], {
+      env: {
+        PATH: process.env.PATH,
+        ...Object.fromEntries(
+          secrets.map((name) => [name, String(!missing.includes(name))]),
+        ),
+      },
+      encoding: "utf8",
+    });
+  assert.equal(run([]).status, 0);
+  for (const missing of [...secrets.map((name) => [name]), secrets]) {
+    const result = run(missing);
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stdout,
+      `::error::Missing repository secrets: ${missing.join(" ")}. See docs/development/mobile-release.md.\n`,
+    );
+    assert.ok(existsSync("docs/development/mobile-release.md"));
+  }
+});
+
+test("the release key exists only during the Android build, privately", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "aeolus-signing-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const { steps } = workflow("mobile").jobs.android;
+  const step = steps.find(
+    (step: { if?: string }) => step.if === "inputs.release",
+  );
+  mkdirSync(join(cwd, "app/scripts"), { recursive: true });
+  writeFileSync(
+    join(cwd, "app/scripts/build-android.sh"),
+    `#!/bin/bash
+stat -c %a "$AEOLUS_ANDROID_KEYSTORE"
+cat "$AEOLUS_ANDROID_KEYSTORE"
+echo "/\${KEYSTORE_BASE64-unset}/$AEOLUS_ANDROID_KEY_ALIAS/$1"
+exit "$RESULT"
+`,
+    { mode: 0o700 },
+  );
+  const run = (encoded: string, result = "0") => {
+    const done = spawnSync("bash", ["-e", "-c", step.run], {
+      cwd,
+      env: {
+        PATH: process.env.PATH,
+        RUNNER_TEMP: cwd,
+        KEYSTORE_BASE64: encoded,
+        AEOLUS_ANDROID_KEY_ALIAS: "example",
+        RESULT: result,
+      },
+      encoding: "utf8",
+    });
+    assert.deepEqual(readdirSync(cwd), ["app"]);
+    return done;
+  };
+  const key = Buffer.from("synthetic key").toString("base64");
+  for (const result of ["0", "7"]) {
+    const done = run(key, result);
+    assert.equal(done.status, Number(result));
+    assert.equal(done.stdout, `600\nsynthetic key/unset/example/${cwd}/dist\n`);
+  }
+  assert.match(run("").stdout, /Missing AEOLUS_ANDROID_KEYSTORE_BASE64/);
+  const invalid = run("not base64!");
+  assert.notEqual(invalid.status, 0);
+  assert.equal(invalid.stdout, "");
+  // A cancelled build leaves its files to a step that always runs.
+  const cleanup = steps.find((step: { if?: string }) => step.if === "always()");
+  assert.ok(steps.indexOf(cleanup) > steps.indexOf(step));
+  for (const name of ["release.keystore", "test.keystore"])
+    writeFileSync(join(cwd, name), "key");
+  spawnSync("bash", ["-e", "-c", cleanup.run], {
+    env: { PATH: process.env.PATH, RUNNER_TEMP: cwd },
+  });
+  assert.deepEqual(readdirSync(cwd), ["app"]);
 });
 
 function fixture(t: TestContext) {
@@ -182,6 +348,10 @@ function fixture(t: TestContext) {
     return hash("SHA256SUMS");
   };
   const checksum = seal();
+  mkdirSync(file("mobile"));
+  writeFileSync(file("mobile/" + phones[0]), "apk");
+  writeFileSync(file("mobile/" + phones[1]), "ipa");
+  const [apk, ipa] = phones.map((name) => hash("../mobile/" + name));
   const preflight = (name = tag, sha = commit) =>
     run(check.run, {
       GITHUB_REF: "refs/tags/" + name,
@@ -215,9 +385,14 @@ esac
       payload: git("cat-file", "tag", object) + "\n",
     },
   };
-  const create = (live = object, exists = "no", digest = checksum) => {
+  const create = (
+    live = object,
+    exists = "no",
+    digest = checksum,
+    built: Record<string, string> = {},
+  ) => {
     writeFileSync(file("response.json"), JSON.stringify(response));
-    return run(publish.steps[1].run, {
+    return run(publish.steps[2].run, {
       GITHUB_REF_NAME: tag,
       GITHUB_REPOSITORY: "example/project",
       RUNNER_TEMP: cwd,
@@ -226,6 +401,9 @@ esac
       LIVE_TAG: live,
       EXISTS: exists,
       CHECKSUM: digest,
+      APK_CHECKSUM: apk,
+      IPA_CHECKSUM: ipa,
+      ...built,
     });
   };
   return {
@@ -239,11 +417,13 @@ esac
     asset,
     seal,
     descriptor,
+    apk,
+    ipa,
   };
 }
 
 test("release preserves signed Markdown as data and publishes the tested tag", (t) => {
-  const { file, commit, object, preflight, create } = fixture(t);
+  const { file, commit, object, preflight, create, apk, ipa } = fixture(t);
   const check = preflight();
   assert.equal(check.status, 0, check.stderr);
   assert.equal(
@@ -265,7 +445,18 @@ test("release preserves signed Markdown as data and publishes the tested tag", (
     file("release.md"),
     "--latest",
     ...assets,
+    ...phones.map((name) => "../mobile/" + name),
+    "../SHA256SUMS-mobile",
   ]);
+  assert.equal(
+    readFileSync(file("SHA256SUMS-mobile"), "utf8"),
+    `${apk}  ${phones[0]}\n${ipa}  ${phones[1]}\n`,
+  );
+  // The installer reads this file and expects nothing else in it.
+  assert.doesNotMatch(
+    readFileSync(file("dist/SHA256SUMS"), "utf8"),
+    /mobile|apk|ipa/,
+  );
   assert.equal(readFileSync(file("release.md"), "utf8"), notes);
   assert.ok(!existsSync(file("unexpected")));
   assert.ok(!existsSync(file("dist/unexpected")));
@@ -307,6 +498,35 @@ test("publish rejects replaced, missing, extra and linked assets without executi
   assert.match(create().stdout, /Unexpected release files/);
   assert.ok(!existsSync(file("created")));
   assert.ok(!existsSync(asset("unexpected")));
+});
+
+test("publish rejects changed, missing, extra and linked mobile files", (t) => {
+  const { file, create, ipa } = fixture(t);
+  const [apk, app] = phones.map((name) => file("mobile/" + name));
+  const refused = (reason: RegExp, built?: Record<string, string>) => {
+    const result = create(undefined, "no", undefined, built);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, reason);
+  };
+  const changed = /Mobile files changed after the build/;
+  refused(changed, { APK_CHECKSUM: "" });
+  refused(changed, { APK_CHECKSUM: ipa, IPA_CHECKSUM: ipa });
+  writeFileSync(apk, "another key");
+  refused(changed);
+  writeFileSync(apk, "");
+  refused(/Missing or invalid mobile file/);
+  writeFileSync(apk, "apk");
+  writeFileSync(file("mobile/.hidden"), "secret");
+  refused(/Unexpected mobile files/);
+  rmSync(file("mobile/.hidden"));
+  rmSync(app);
+  refused(/Unexpected mobile files/);
+  writeFileSync(file("mobile/aeolus-android-test.apk"), "disposable key");
+  refused(/Missing or invalid mobile file/);
+  rmSync(file("mobile/aeolus-android-test.apk"));
+  symlinkSync(apk, app);
+  refused(/Missing or invalid mobile file/);
+  assert.ok(!existsSync(file("created")));
 });
 
 test("release refuses lightweight, prerelease, off-main and mismatched tags", (t) => {
