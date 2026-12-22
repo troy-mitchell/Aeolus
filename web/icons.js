@@ -75,6 +75,17 @@ const shapes = {
     ],
     ["circle", { cx: "12", cy: "12", r: "3" }],
   ],
+  sliders: [
+    ["path", { d: "M10 5H3" }],
+    ["path", { d: "M12 19H3" }],
+    ["path", { d: "M14 3v4" }],
+    ["path", { d: "M16 17v4" }],
+    ["path", { d: "M21 12h-9" }],
+    ["path", { d: "M21 19h-5" }],
+    ["path", { d: "M21 5h-7" }],
+    ["path", { d: "M8 10v4" }],
+    ["path", { d: "M8 12H3" }],
+  ],
   add: [
     ["path", { d: "M5 12h14" }],
     ["path", { d: "M12 5v14" }],

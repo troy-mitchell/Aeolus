@@ -397,6 +397,11 @@ stays outside current counts until the same slot resumes.
 It drives caption expiry and out-of-order activity responses before login,
 then verifies live counters, tool calls and public milestones through the
 daemon stream. Replacing the attempt retires its open detail view.
+[Conversation scenarios](../../tests/browser-conversation.mjs) operate the
+delegation switch against a separate fixture daemon at both widths and in
+both themes. They lose a response and count one stored change, let a second
+client win, restart under the open dialog and hide the entry from an older
+daemon. The state machine behind it runs in `tests/browser-delegation.test.ts`.
 The browser script also compares worker counts, limits and resource
 owners, amends a dependency, reconnects and cancels only the selected job
 with a sibling still running. With
