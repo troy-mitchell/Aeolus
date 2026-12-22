@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { calls, setup } from "./fixture.ts";
@@ -75,10 +75,16 @@ test("a stale stop cannot cancel a later attempt of the same run", async (t) => 
   const { runId } = await f.follow("ask");
   const path = "runs/" + runId;
   const before = (await f.until((s) => s.runs[0].status === "waiting")).runs[0];
-  await f.api(path + "/answer", { questionId: before.questionId, text: "block" });
-  const current = (await f.until(
-    (s) => s.runs[0].status === "running" && s.runs[0].attempt !== before.attempt,
-  )).runs[0];
+  await f.api(path + "/answer", {
+    questionId: before.questionId,
+    text: "block",
+  });
+  const current = (
+    await f.until(
+      (s) =>
+        s.runs[0].status === "running" && s.runs[0].attempt !== before.attempt,
+    )
+  ).runs[0];
   assert.equal(current.id, before.id);
   for (const guard of [
     { expectedAttempt: before.attempt },
@@ -315,7 +321,67 @@ test("Codex steers the active turn across daemon restart without launching a sec
   );
 });
 
-test("console creation binds the configured architect and model across restarts", async (t) => {
+test("a live worker keeps its model across restart and upgrades the next resume without losing context", async (t) => {
+  const f = await setup({
+    architect: {
+      adapter: "claude",
+      models: { claude: "claude-first" },
+      efforts: { claude: "high" },
+    },
+  });
+  t.after(f.close);
+  const file = f.dir + "/config/config.json";
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  const { subjectId } = await f.follow("native-wait");
+  const path = "subjects/" + subjectId;
+  const first = await f.until((s) => s.runs[0]?.nativeQuotaRetryAt > 0);
+  const id = first.subjects[0].session;
+  const generation = first.subjects[0].generation;
+  assert.equal(first.subjects[0].model, "claude-first");
+  config.architect.models.claude = "claude-next";
+  config.architect.efforts.claude = "xhigh";
+  writeFileSync(file, JSON.stringify(config));
+  await f.restart();
+  const live = await f.api();
+  assert.equal(live.runs[0].attempt, first.runs[0].attempt);
+  assert.equal(live.subjects[0].model, "claude-first");
+  assert.equal(calls(f.cwd).length, 1);
+  writeFileSync(f.cwd + "/available", "");
+  const idle = await f.until((s) => s.runs[0]?.status === "completed");
+  assert.equal(idle.subjects[0].model, "claude-next");
+  const next = async (text: string) => {
+    const { runId } = await f.api(path + "/send", { text });
+    const result = await f.until(
+      (s) => s.runs.find((r: any) => r.id === runId)?.status === "completed",
+    );
+    return result.subjects[0];
+  };
+  const resumed = await next("same thread");
+  assert.equal(resumed.session, id);
+  assert.equal(resumed.generation, generation);
+  assert.equal(resumed.model, "claude-next");
+  const [a, b] = calls(f.cwd);
+  assert.equal(a.args[a.args.indexOf("--model") + 1], "claude-first");
+  assert.equal(b.args[b.args.indexOf("--model") + 1], "claude-next");
+  assert.equal(b.args[b.args.indexOf("--effort") + 1], "xhigh");
+  assert.equal(b.args[b.args.indexOf("--resume") + 1], id);
+  assert.equal(b.input, "same thread");
+  await f.api(path + "/rotate", {});
+  await f.until((s) => s.subjects[0].session !== id);
+  const rotated = await next("after rotation");
+  assert.notEqual(rotated.session, id);
+  assert(calls(f.cwd)[2].args.includes("claude-next"));
+  delete config.architect.models;
+  writeFileSync(file, JSON.stringify(config));
+  await f.restart();
+  const unpinned = await next("use native selection");
+  assert.equal(unpinned.model, null);
+  assert.equal(unpinned.session, rotated.session);
+  assert(!calls(f.cwd)[3].args.includes("--model"));
+  assert.equal(calls(f.cwd).length, 4);
+});
+
+test("changing the default architect preserves identities and resolves every resumed model independently", async (t) => {
   const { router } = await import("./router-fixture.ts");
   const service = await router();
   t.after(service.close);
@@ -324,7 +390,6 @@ test("console creation binds the configured architect and model across restarts"
     architect: { adapter: "claude", model: "original-model" },
   });
   t.after(close);
-  const { readFileSync } = await import("node:fs");
   writeFileSync(
     dir + "/codex",
     "#!/usr/bin/env node\n" + readFileSync("tests/fixtures/codex.cjs", "utf8"),
@@ -363,6 +428,17 @@ test("console creation binds the configured architect and model across restarts"
     }),
     /overridden/,
   );
+  writeFileSync(
+    dir + "/config/config.json",
+    JSON.stringify({
+      models: service.models,
+      architect: {
+        adapter: "codex",
+        models: { codex: "codex-upgrade", claude: "claude-upgrade" },
+      },
+    }),
+  );
+  await restart();
   for (const subject of [first, second]) {
     const { runId } = await api("subjects/" + subject.id + "/send", {
       text: "continue",
@@ -378,7 +454,12 @@ test("console creation binds the configured architect and model across restarts"
   assert.equal(commands[0].model, "next-model");
   assert.equal(commands[1].method, "thread/resume");
   assert.equal(commands[1].threadId, commands[0].threadId);
-  assert(calls(cwd).every((call: any) => call.args.includes("original-model")));
+  assert.equal(commands[1].model, "codex-upgrade");
+  const [initial, resumed] = calls(cwd);
+  assert(initial.args.includes("original-model"));
+  assert(resumed.args.includes("claude-upgrade"));
+  assert(resumed.args.includes("--resume"));
+  assert.equal(resumed.session_id, initial.session_id);
 });
 
 test("a full project report survives restart while Pi receives only its conclusion", async (t) => {

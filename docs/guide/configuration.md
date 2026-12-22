@@ -61,9 +61,9 @@ prevents new launches and quota checks for it.
 
 The console uses the configured default architect for new subjects unless
 automatic handoff selects a higher priority architect. Each
-subject records its architect and model. Changing the default or rotating
-a native session preserves that choice. Older subjects without a recorded
-model use the override only when their adapter matches the default.
+subject keeps its architect when you change the default client or rotate
+the native session. For each new attempt, Aeolus looks up that architect's
+model in the configuration loaded by the daemon.
 
 Codex and Antigravity resume the same native conversation for follow-ups. During an active turn,
 additional messages steer that turn. Check the receipt before resending
@@ -73,8 +73,8 @@ a message that arrived during startup or completion.
 
 Use `architect.models` to select a model for any enabled architect. This
 example keeps Claude Code as the entry point and leaves both Claude Code
-and Codex on their native defaults. Only a new Antigravity binding uses
-the named model. Replace it with an ID listed by your client.
+and Codex on their native defaults. New and resumed Antigravity sessions
+use the named model. Replace it with an ID listed by your client.
 
 ```json
 {
@@ -92,11 +92,19 @@ The top-level `models` section still configures console inference. For the
 default adapter, omit `architect.model` or make it agree with the map.
 Other adapters without a pin use their native default.
 
-Aeolus records the choice at project creation, confirmed adoption or first
-transfer to a client. Existing and parked bindings retain that choice,
-including a native default, across restarts and rotations. Older records
-without a model field keep the original `architect.model` rule and ignore
-the map. See [downgrade steps](maintenance.md#revert-per-architect-models)
+To upgrade an existing conversation, change the model ID and restart
+the daemon. You do not need to create a project or rotate the session.
+A running client keeps its model, including live follow-ups. The next
+launch uses the new setting with the existing session ID, even when
+returning to a parked architect. This also applies to adopted sessions
+and older conversations that have no stored model.
+
+If you remove the override, Aeolus leaves model selection to the client.
+Some clients remember a previous model on resume. Set a full model ID
+to request a particular version. The client must support that selection
+and your account must have access to it. A model change alone does not
+rotate the session or authorize replay of a failed request.
+See [downgrade steps](maintenance.md#revert-per-architect-models)
 before switching to an older checkout.
 
 ### Antigravity CLI

@@ -15,6 +15,9 @@ evidence during its ordinary turn.
 
 - Keep the subject, workspace and current run across a transfer. Give each
   worker invocation a distinct attempt. Preserve pending input identities.
+- Resume the original native session when the configured model changes.
+  Keep existing client processes on their launch selection. Send the
+  current selection with the next attempt and preserve the delivery cursor.
 - Add no model calls for progress reporting or handoff summaries. Capture
   existing events locally. A transfer still costs input and inference.
 - Keep project history out of the global console's routing context. Existing

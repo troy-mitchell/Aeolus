@@ -198,7 +198,7 @@ test("the packet is bounded, excludes private paths and keeps evidence as data",
   });
 });
 
-test("inspect the live binding, including native defaults, after an architect handoff", async () => {
+test("inspect with the current receiving architect's model after configuration changes and handoff", async () => {
   const cfg = {
     dir: root,
     architect: { adapter: "claude", model: "claude-haiku-5-5" },
@@ -219,11 +219,16 @@ test("inspect the live binding, including native defaults, after an architect ha
     await check(request());
     db.put("subjects", { ...original, adapter: "codex", model: "gpt-6-luna" });
     await check(request());
+    cfg.architect.models={codex:"gpt-6-luna"};
+    await check(request());
     cfg.architect.enabled = ["claude"];
+    await assert.rejects(check(request()), /disabled architect/);
+    delete cfg.architect.models;
     await assert.rejects(check(request()), /cannot inspect/);
     assert.deepEqual(seen, [
       ["claude", "claude-haiku-5-5"],
-      ["claude", undefined],
+      ["claude", "claude-haiku-5-5"],
+      ["codex", undefined],
       ["codex", undefined],
       ["codex", "gpt-6-luna"],
     ]);

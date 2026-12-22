@@ -3,7 +3,6 @@ import { pause, verify } from "./wait.ts";
 import { Scans } from "./scans.ts";
 import { Architects } from "../architects/index.ts";
 import type { Store, Subject, Run } from "../../core/db.ts";
-import { targetModel } from "../sessions/bindings.ts";
 import { select, adopt } from "../sessions/index.ts";
 import { record } from "../sessions/work.ts";
 import { revision } from "../recovery/workspace.ts";
@@ -73,16 +72,13 @@ export class Handoffs {
       .finally(() => pending.delete(adapter));
     return true;
   }
-  private group(db: Store, cfg: Config, s: Subject, name: string) {
+  private group(name: string, model?: string) {
     const client = this.catalog.get(name);
-    return (client.quotaGroup ?? client.creditKey)?.(
-      targetModel(db, cfg, s, name),
-    );
+    return (client.quotaGroup ?? client.creditKey)?.(model);
   }
   // Keep the writer until the independent check settles. The callback
   // cannot change a run. The next tick rechecks ownership and cancellation.
   confirmExhaustion(
-    db: Store,
     cfg: Config,
     quotas: Quotas,
     s: Subject,
@@ -103,16 +99,20 @@ export class Handoffs {
       return "checking";
     }
     if (!check.complete) return "checking";
-    const sample = quotas.current(s.adapter, this.group(db, cfg, s, s.adapter));
+    // Attribute a failure to the model used by that worker, even if the
+    // configured model changed while the daemon was down.
+    const sample = quotas.current(
+      s.adapter,
+      this.group(s.adapter, s.model ?? undefined),
+    );
     if (sample.checkedAt >= at && sample.state === "exhausted") return sample;
   }
-  ready(db: Store, cfg: Config, quotas: Quotas, enabled: string[], r: Run) {
+  ready(cfg: Config, quotas: Quotas, enabled: string[], r: Run) {
     if (this.scans.has(r)) return true;
     if ((r.quotaWait?.workspaceRetryAt ?? 0) > Date.now()) return false;
-    const s = db.subject(r.subject);
     return (
       enabled.some((name) => {
-        const group = this.group(db, cfg, s, name);
+        const group = this.group(name, architectModel(cfg, name));
         return (
           (quotas.current(name, group).state === "available" &&
             !quotas.blocked(name, group)) ||
@@ -160,7 +160,7 @@ export class Handoffs {
         });
     }
     const enabled = this.catalog.enabled(cfg).map((a) => a.id);
-    const group = (name: string) => this.group(db, cfg, s, name);
+    const group = (name: string) => this.group(name, architectModel(cfg, name));
     if (!r.quotaWait && this.scans.has(r)) {
       pause(db, s, r, quotas, enabled, group, this.scans);
       return false;
@@ -183,7 +183,7 @@ export class Handoffs {
     for (const to of candidates) {
       const family = group(to);
       // A grouped account can lack native per-turn limit events. Check the
-      // bound model before its next idle launch when handoff is enabled.
+      // next model before an idle launch when handoff is enabled.
       if (
         to === from &&
         !confirmed &&

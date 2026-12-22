@@ -250,13 +250,19 @@ and do not validate subsequent readings.
 
 An adapter can report independent model groups in one account sample.
 Store their blocks and retry times together in the existing quota row.
-At creation, confirmed adoption and first transfer, resolve the receiving
-adapter's `architect.models` entry. Only the default adapter falls back
-to `architect.model`. Store an absent choice as `null` for native defaults.
-Use this same resolution for the account overview and unbound candidates.
-For active and parked bindings, including inspection and rotation, keep
-the stored choice. A missing field follows only the legacy default-adapter
-rule. Preserve the first confirmed native resume before any transfer.
+Resolve the receiving adapter's `architect.models` entry at every launch,
+including resume after adoption, rotation or transfer. Only the default
+adapter falls back to `architect.model`. Apply this same resolution to
+preflight, the account overview, inspection and advice. A historical
+model, `null` or a missing field cannot override current settings.
+
+Record the requested model on the binding in the transaction that claims
+the attempt. Store `null` when selection belongs to the client. This
+snapshot identifies in-flight work across daemon restarts. A post-failure
+quota check uses the attempted model's pool. A later preflight checks
+the new choice even when the former model is blocked. Preserve the first
+confirmed native resume before any transfer. Model settings do not
+participate in session compatibility keys.
 
 A Claude Code `credits_required` rejection without a rejected subscription
 window blocks the attempted model, including a distinct native-default
@@ -294,7 +300,7 @@ groups. Never infer exhaustion from token counts or a failed ACP call.
 After a session-matched native error step, a single interrupted command
 with no unresolved tools or staged decisions can request a fresh control
 read. Ignore queries started before the failure. Only confirmed exhaustion
-of the bound model's pool permits handoff. An unavailable read, an error
+of the attempted model's pool permits handoff. An unavailable read, an error
 string or an exhausted sibling pool cannot establish that condition.
 
 If the source is blocked and no receiver is verified, persist the wait

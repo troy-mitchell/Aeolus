@@ -274,6 +274,43 @@ for (const input of ["credit-ambiguous", "credit-only"])
     },
   );
 
+test("a parked credit refusal stays scoped to the previous model across an upgrade", async (t) => {
+  const { create, done, api, restart, dir, cwd } = await start(t, true, false);
+  const first = await create("first");
+  await done(first.runId);
+  const path = "subjects/" + first.subjectId + "/send";
+  const run = await api(path, { text: "credit-denied" });
+  const waiting = await done(run.runId, "waiting_quota");
+  const session = waiting.subjects[0].session;
+  const file = dir + "/config/config.json";
+  const cfg = JSON.parse(readFileSync(file, "utf8"));
+  delete cfg.architect.model;
+  cfg.architect.models = { claude: "upgraded" };
+  writeFileSync(file, JSON.stringify(cfg));
+  const bin = dir + "/claude";
+  writeFileSync(
+    bin,
+    readFileSync(bin, "utf8").replace(
+      'if(["credit-denied",',
+      'if(!process.argv.includes("upgraded") && ["credit-denied",',
+    ),
+  );
+  await restart();
+  const quota = await api("quota");
+  assert.equal(quota.claude.creditLimits[0].model, "original");
+  const resumed = await done(run.runId);
+  assert.equal(resumed.subjects[0].session, session);
+  assert.equal(resumed.subjects[0].model, "upgraded");
+  const attempts = calls(cwd);
+  assert.equal(attempts.length, 3);
+  assert(attempts[2].args.includes("upgraded"));
+  assert.equal(
+    attempts[2].args[attempts[2].args.indexOf("--resume") + 1],
+    session,
+  );
+  assert(!existsSync(cwd + "/codex-inputs"));
+});
+
 test("model credit waits explain the block once and remain cancellable", async (t) => {
   const { create, done, api, restart, cwd } = await start(t, true, false);
   const run = await create("credit-denied");

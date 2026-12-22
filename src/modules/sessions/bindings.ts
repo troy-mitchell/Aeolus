@@ -1,17 +1,9 @@
-import { architectModel, id, type Config } from "../../core/config.ts";
+import { id } from "../../core/config.ts";
 import type { Store, Subject, Binding } from "../../core/db.ts";
 
-// Null pins the native default. A missing field predates model pins.
-// Preserve its original default-only fallback even after adding a map.
-export function boundModel(subject: Binding, cfg: Config) {
-  return subject.model === undefined &&
-    subject.adapter === cfg.architect.adapter
-    ? cfg.architect.model
-    : (subject.model ?? undefined);
-}
-
 // Keep the selected binding on the subject for compatibility with existing
-// clients and databases. Park only native state when switching architects.
+// clients and databases. The model here records an earlier selection.
+// A launch resolves the current configuration after restoring this state.
 function binding(s: Subject): Binding {
   const {
     adapter,
@@ -49,21 +41,6 @@ function binding(s: Subject): Binding {
 function key(subject: string, adapter: string) {
   return "binding:" + subject + ":" + adapter;
 }
-// Use the same binding select() would restore, without moving it.
-export function targetModel(
-  db: Store,
-  cfg: Config,
-  s: Subject,
-  adapter: string,
-) {
-  if (adapter === s.adapter) return boundModel(s, cfg);
-  const row = db.db
-    .prepare("SELECT body FROM sessions WHERE id=?")
-    .get(key(s.id, adapter));
-  if (row) return boundModel(JSON.parse(String(row.body)), cfg);
-  return architectModel(cfg, adapter);
-}
-
 function fresh(adapter: string, model?: string | null): Binding {
   return {
     adapter,

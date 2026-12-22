@@ -353,8 +353,11 @@ A direct client can POST to `/v1/projects/create` with a request ID, absolute
 lists enabled profiles with their configured models and supported levels.
 A level preference applies to this subject on that adapter only. An older
 daemon ignores this optional preference and uses its configured effort.
-The stored model and session identity keep their existing meaning. Existing
-send routes still reject changes to bindings.
+The subject's `model` in the snapshot reflects the launch selection
+while an architect is running or its exit is uncertain. An idle enabled
+architect shows its configured model for the next turn. Producing a
+snapshot cannot change the stored selection or session identity.
+Send routes still reject changes to bindings.
 
 The receipt includes `subjectId`, `runId` and the commit cursor `throughSeq`.
 A snapshot before this cursor cannot establish removal. The original cursor

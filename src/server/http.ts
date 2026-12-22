@@ -1,5 +1,5 @@
 import { handoffMetrics } from "../modules/sessions/metrics.ts";
-import { identity } from "../core/config.ts";
+import { architectModel, identity } from "../core/config.ts";
 import { versionInfo } from "../core/version.ts";
 import { createServer, type RequestListener } from "node:http";
 import type { Dispatcher } from "../control/dispatcher.ts";
@@ -147,6 +147,18 @@ export function snapshot(d: Dispatcher) {
     d.slotWait,
     d.limits,
   );
+  // Snapshot objects are detached from storage. Show the actual selection
+  // for open attempts and the next selection for idle conversations.
+  const busy = new Set(
+    state.runs
+      .filter(
+        (r) => !r.parent && (r.status === "running" || r.status === "uncertain"),
+      )
+      .map((r) => r.subject),
+  );
+  for (const subject of state.subjects)
+    if (!busy.has(subject.id) && d.architects.includes(subject.adapter))
+      subject.model = architectModel(d.cfg, subject.adapter) ?? null;
   return {
     ...state,
     entries: addressEntries(state.entries),

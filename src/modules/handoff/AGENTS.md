@@ -6,7 +6,7 @@ subject and run identity while changing the native session.
 - Require enabled handoff and fresh evidence for the replacement. Exclude disabled adapters and executors.
 - Never transfer on error text, temporary throttling, timeout or ambiguous delivery.
 - Recheck cancellation and workspace ownership after asynchronous quota reads.
-- Retain each native binding and its own delivery cursor. Apply the receiver's model settings and preserve questions, answers and review evidence once.
+- Retain each native binding and its own delivery cursor. Check the current configured model for each candidate, including parked sessions. Attribute an earlier failure to its original launch selection. Preserve questions, answers and review evidence once.
 - Rank at launch boundaries only. Require newer confirmed evidence after each exhaustion. Preserve equal-priority incumbents.
 - Persist a wait for confirmed blocks or unresolved preflight availability, including consecutive handoffs. Keep independent post-failure checks bound to the attempt and model pool. Never replay uncertain work. Treat reset times as a reason to check again.
 - On wake, recheck the workspace and the active run. A late quota lookup must never launch cancelled work.

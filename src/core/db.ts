@@ -42,7 +42,8 @@ export type Binding = {
   adapter: string;
   generation?: string;
   through?: number;
-  // Null records the native default. Older subjects lack this field.
+  // Last launch selection, also seeded on creation. Null means the client
+  // chose. Retain this snapshot for in-flight work across daemon restarts.
   model?: string | null;
   session: string;
   resume: boolean;

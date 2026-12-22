@@ -59,7 +59,6 @@ import {
   syncTimeline,
 } from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
-import { boundModel } from "../modules/sessions/bindings.ts";
 import type * as Sessions from "../modules/sessions/index.ts";
 import type * as Recovery from "../modules/recovery/index.ts";
 import { activityView, track } from "../modules/supervision/activity.ts";
@@ -745,13 +744,7 @@ export class Dispatcher {
           !this.handoffs ||
           !this.quotas ||
           !this.cfg.architect.autoHandoff ||
-          !this.handoffs.ready(
-            this.db,
-            this.cfg,
-            this.quotas,
-            this.architects,
-            r,
-          )
+          !this.handoffs.ready(this.cfg, this.quotas, this.architects, r)
         )
           continue;
       } else if (
@@ -1067,6 +1060,9 @@ export class Dispatcher {
         s.profile = profile;
       }
       s.sessionKey = sessionKey;
+      // Freeze the model with the attempt. A restarted daemon can observe
+      // the old worker while a different model is configured for the next.
+      s.model = architectModel(this.cfg, s.adapter) ?? null;
       this.db.put("subjects", s);
       r.generation = a.generation = s.generation;
       a.resume = s.resume;
@@ -1215,7 +1211,7 @@ export class Dispatcher {
         : s.effortPreference?.adapter === s.adapter
           ? s.effortPreference.level
           : this.cfg.architect.efforts?.[s.adapter],
-      model: boundModel(s, this.cfg),
+      model: r.parent ? undefined : (s.model ?? undefined),
       executor,
       session: s.session,
       resume: s.resume,
@@ -1492,7 +1488,6 @@ export class Dispatcher {
         this.quotas
       ) {
         const proof = this.handoffs.confirmExhaustion(
-          this.db,
           this.cfg,
           this.quotas,
           s,

@@ -2,11 +2,10 @@
 // Only the explicit request can authorize the stop alternatives.
 import { z } from "zod";
 import type { Store, Run } from "../../core/db.ts";
-import type { Config } from "../../core/config.ts";
+import { architectModel, type Config } from "../../core/config.ts";
 import type { Architects } from "../architects/index.ts";
 import type { ModelService } from "../models/index.ts";
 import type { NativeSettings, Inference } from "../../contracts/model.ts";
-import { boundModel } from "../sessions/bindings.ts";
 import { resolveModel } from "../../core/models.ts";
 import { excerpt } from "../../contracts/work.ts";
 import { packet } from "./inspect.ts";
@@ -68,7 +67,7 @@ export function adviser(
         (s.profile && s.profile !== client.sessions?.profile())
       )
         throw Error("Architect unavailable");
-      const model = boundModel(s, cfg);
+      const model = architectModel(cfg, s.adapter);
       if (blocked(s.adapter, (client.quotaGroup ?? client.creditKey)?.(model)))
         throw Error("Quota unavailable");
       if (model !== undefined) resolveModel(cfg.dir, { provider, model });

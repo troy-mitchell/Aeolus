@@ -24,7 +24,7 @@ export type ModelResult = {
   usage?: { input: number; output: number };
   output: Inference;
 };
-// An unpinned subject uses its own native client's default for inspection.
+// Without a configured model the inspector uses the architect client's default.
 // Console roles still require a full model ID.
 export type NativeSettings = Pick<ModelSettings, "provider" | "maxTokens"> & {
   model?: string;

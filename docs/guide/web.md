@@ -90,9 +90,11 @@ token again. Keep the variable out of shell profiles and service settings.
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
-  message. Choose a configured architect and its bound model. Choose a
+  message. Select an architect to see its configured model. Choose a
   supported reasoning level or keep the configured default. Later sends
-  cannot override the model. The actions menu can request session rotation.
+  cannot override the model. The project list shows the running model or
+  the [next configured model](configuration.md#per-architect-models) when
+  idle. The actions menu can request session rotation.
   Multiple conversations can run in the same checkout. The project editor
   shows the number of other active conversations sharing that workspace.
   Coordinate edits to shared files or use separate worktrees.
