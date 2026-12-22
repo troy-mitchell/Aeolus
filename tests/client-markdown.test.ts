@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { lexer } from "marked";
 // @ts-expect-error Shared modules run directly without a compilation step.
 import { markdown } from "../client/markdown.js";
@@ -155,4 +156,12 @@ test("a lexer that fails leaves the plain text", () => {
     throw Error("broken");
   };
   assert.deepEqual(markdown(fail, "**a**"), [{ type: "plain", text: "**a**" }]);
+});
+
+// Both clients must read a reply the same way.
+test("the mobile app uses the same marked version", () => {
+  const version = (file: string) =>
+    JSON.parse(readFileSync(file, "utf8")).dependencies.marked;
+  assert.match(version("package.json"), /^\d/);
+  assert.equal(version("app/package.json"), version("package.json"));
 });

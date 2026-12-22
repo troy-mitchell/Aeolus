@@ -31,6 +31,8 @@ The app's `tsc` checks their JSDoc types.
   the lexer in. The tree has no HTML, image or address other than http and
   https, and its depth is limited. Never add a node that a client would have
   to interpret.
+- Build view models from plain data. `reuse` in `reuse.js` keeps the identity
+  of unchanged parts between two of them, so a client redraws only the rest.
 - Change a color in `theme.js` and in `web/style.css` together.
 - List a module that the browser imports as a `modulepreload` in
   `web/index.html`. The web test compares that list with the actual imports.
