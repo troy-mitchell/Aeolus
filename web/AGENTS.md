@@ -4,8 +4,9 @@ Keep application state in the daemon. Render untrusted text with DOM text
 nodes, including Markdown. Never interpret model HTML, fetch remote images
 or put credentials in URLs. Pin submit and question identity across refresh.
 Use the daemon timeline for console grouping and stable entry IDs for
-folds and links. Keep the rules for clearing a notice in `reading.js`,
-free of the document and storage. `app.js` only measures visible rows.
+folds and links. Keep decisions that another client would repeat in
+[client](../client/AGENTS.md). The rules for clearing a notice are in
+`client/reading.js`. `app.js` only measures visible rows.
 Bind activity details to the subject, run and attempt. Ignore late
 responses and preserve focus while updating an open dialog.
 Separate explicit `previousSession` child rows from current counts in
@@ -18,13 +19,13 @@ Keep covered messages and rows crossed by an animated jump out of read
 receipts. Follow the [terminal's coverage rule](../docs/specs/05-tui.md#interaction).
 Check keyboard focus, drawer dismissal and resizing in the
 [browser suite](../tests/browser.mjs).
-Keep the static allowlist in `src/server/web.ts`, the distribution layout
-and its asset smoke tests synchronized. Bundle fonts and icons with
+Keep the static allowlist in `src/server/web.ts`, the `modulepreload` list
+in `index.html`, the distribution layout and its asset smoke tests
+synchronized. Bundle fonts and icons with
 their licenses.
 
 Keep the delegation switch's value, request identity and confirmation in
-`delegation.js`, without page, storage or network access. `conversation.js`
-renders its dialog and the sidebar shows its marks.
+`client/delegation.js`. `conversation.js` renders its dialog and the sidebar shows its marks.
 
 Keep login and restoration in `access.js` independent of workspace
 loading. Bind handlers before exposing the form and keep connection

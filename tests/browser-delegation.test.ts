@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 // @ts-expect-error Browser modules run directly without a compilation step.
-import * as web from "../web/delegation.js";
+import * as web from "../client/delegation.js";
 
 const zh = JSON.parse(readFileSync("ui/zh-CN.json", "utf8"));
 const MAY = "The architect may delegate according to delegation.yaml.";

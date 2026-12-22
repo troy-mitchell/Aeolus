@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error Browser modules run directly without a compilation step.
-import * as web from "../web/model.js";
+import * as web from "../client/model.js";
 // @ts-expect-error Browser modules run directly without a compilation step.
-import { readable } from "../web/reading.js";
+import { coalesce, merge } from "../web/connection.js";
+// @ts-expect-error Browser modules run directly without a compilation step.
+import { readable } from "../client/reading.js";
 test("console uses request order and exact original IDs for direct, routed and mirrored rows", () => {
   const first = { role: "You", id: "u", run: "r", subject: "p", text: "same" };
   const compiled = {
@@ -186,11 +188,11 @@ test("text references are local to a full snapshot and never survive as links in
     exchanges: [{ id: "x", answer: 0, text: "literal" }],
   };
   const wire = { revision: "first", state: rows, entryTextRefs: 1 };
-  const initial = web.merge(null, wire);
+  const initial = merge(null, wire);
   assert.equal(initial.state.entries[1].text, "3");
   assert.equal(initial.state.runs[0].result, "3");
   assert.equal(initial.state.exchanges[0].answer, "3");
-  const changed = web.merge(initial, {
+  const changed = merge(initial, {
     base: "first",
     revision: "second",
     patch: { entries: { length: 1, edits: [[0, { id: "c", text: "new" }]] } },
@@ -199,9 +201,9 @@ test("text references are local to a full snapshot and never survive as links in
   assert.equal(changed.state.entries[0].text, "new");
   for (const text of [-1, 2, 1, 0.5]) {
     const state = { ...rows, runs: [{ text }] };
-    assert.throws(() => web.merge(null, { ...wire, state }), /reference/);
+    assert.throws(() => merge(null, { ...wire, state }), /reference/);
   }
-  assert.equal(web.merge(null, { state: rows }).state.entries[1].text, 0);
+  assert.equal(merge(null, { state: rows }).state.entries[1].text, 0);
 });
 test("browser reconciles changes and deletions against the exact revision", () => {
   const old = {
@@ -214,11 +216,11 @@ test("browser reconciles changes and deletions against the exact revision", () =
     state: { throughSeq: 2 },
     patch: { entries: { length: 1, edits: [[0, { id: 2 }]] } },
   };
-  const next = web.merge(old, delta);
+  const next = merge(old, delta);
   assert.deepEqual(next.state.entries, [{ id: 2 }]);
   assert.equal(old.state.entries.length, 2);
-  assert.throws(() => web.merge(next, delta), /Stale/);
-  assert.equal(web.merge(next, old), old);
+  assert.throws(() => merge(next, delta), /Stale/);
+  assert.equal(merge(next, old), old);
 });
 test("a corrected live card moves once, with a fresh clock and a separate held turn", () => {
   const run = {
@@ -368,7 +370,7 @@ test("a creation receipt waits for the post-command snapshot even during a backg
     fresh = Promise.withResolvers<string>();
   let reads = 0,
     opened = false;
-  const update = web.coalesce(async () =>
+  const update = coalesce(async () =>
     ++reads === 1 ? old.promise : fresh.promise,
   );
   const background = update();

@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readWebToken } from "../core/web-token.ts";
 import type { WebStatus } from "../contracts/environment.ts";
 import { join } from "node:path";
@@ -160,13 +160,11 @@ export async function startWeb(d: Dispatcher, listen: string) {
     "style.css",
     "app.js",
     "access.js",
-    "model.js",
-    "reading.js",
+    "connection.js",
     "render.js",
     "icons.js",
     "workspace.js",
     "conversation.js",
-    "delegation.js",
     "workspace.css",
     "panels.js",
     "progress.js",
@@ -181,6 +179,10 @@ export async function startWeb(d: Dispatcher, listen: string) {
       "web/" + file,
     );
   }
+  // Everything there is public client source without a build step.
+  for (const file of readdirSync(join(sourceRoot, "client")))
+    if (file.endsWith(".js"))
+      asset("/client/" + file, "text/javascript", "client/" + file);
   if (trusted) {
     const [type, html] = assets.get("/")!;
     assets.set("/", [

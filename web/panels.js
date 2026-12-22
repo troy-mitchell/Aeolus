@@ -32,7 +32,7 @@ import {
   backgroundCommands,
   inputClosed,
   waitingForClientExit,
-} from "./model.js";
+} from "../client/model.js";
 
 function checks(api, onIssue) {
   const card = el("article", "readiness");

@@ -223,27 +223,23 @@ try {
   const health = JSON.parse(cli("daemon", "status"));
   assert.equal(health.commit, info.commit.slice(0, 7));
   assert.equal(health.version, info.version);
+  const page = await (await fetch(origin + "/")).text();
+  const modules = Array.from(
+    page.matchAll(/rel="modulepreload" href="([^"]+)"/g),
+    ([, href]) => href,
+  );
+  assert.ok(modules.includes("/app.js"));
+  assert.ok(modules.includes("/client/model.js"));
   for (const file of [
+    ...modules,
     "/",
     "/license",
-    "/app.js",
-    "/access.js",
     "/style.css",
-    "/render.js",
-    "/icons.js",
-    "/workspace.js",
-    "/conversation.js",
-    "/delegation.js",
     "/workspace.css",
     "/mark.svg",
     "/geist-license.txt",
     "/mono-license.txt",
     "/lucide-license.txt",
-    "/panels.js",
-    "/progress.js",
-    "/model.js",
-    "/reading.js",
-    "/marked.js",
     "/zh-CN.json",
   ]) {
     const response = await fetch(origin + file);

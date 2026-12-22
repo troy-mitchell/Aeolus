@@ -1,5 +1,5 @@
 import { icon } from "./icons.js";
-import { connection } from "./model.js";
+import { connection } from "./connection.js";
 
 // Start authentication independently of Markdown, translations and the
 // workspace. Never expose a form until its submit handler is installed.

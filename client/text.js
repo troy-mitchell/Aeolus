@@ -1,0 +1,27 @@
+// Interface language. English strings are the keys of ui/zh-CN.json. A client
+// shows one language at a time and loads the dictionary its own way.
+let dictionary = {},
+  locale = "en";
+export function translations(value) {
+  dictionary = value;
+}
+export function language(value) {
+  locale = value;
+}
+export function tr(key) {
+  return locale === "zh-CN" && Object.hasOwn(dictionary, key)
+    ? dictionary[key]
+    : key;
+}
+export function date(ms, full = false) {
+  return ms
+    ? new Date(ms).toLocaleString(locale, {
+        ...(full ? { month: "short", day: "numeric" } : {}),
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+}
+export function number(n) {
+  return n.toLocaleString(locale, { maximumFractionDigits: 6 });
+}
