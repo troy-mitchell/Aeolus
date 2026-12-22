@@ -17,8 +17,9 @@ import {
   clientRetry,
   currentAction,
   period,
-} from "./progress.js";
-import { decision, inspectActivity, newProject, status } from "./panels.js";
+} from "../client/progress.js";
+import { status } from "../client/run.js";
+import { decision, inspectActivity, newProject } from "./panels.js";
 
 const phone = matchMedia("(max-width: 800px)");
 const narrow = matchMedia("(max-width: 1110px)");
