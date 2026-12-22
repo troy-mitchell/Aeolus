@@ -142,15 +142,16 @@ requires tmux. Rebuild the debug binary before running them.
   to first output, complete frame latency, bytes per frame and time to
   the last output after a 60 Hz burst. Use a release executable and
   compare builds on the same host. These timings exclude network transit
-  and display refresh. CI checks region moves and margin restoration
-  without a host-specific latency threshold.
+  and display refresh. CI checks region moves and margin restoration for
+  full-width readers. It checks the preview's output for cell updates
+  without whole-row scrolling or line erasure in either direction.
 - With tmux installed the scroll probe also compares styled pane contents
   under region scrolling and the ordinary cell diff. Both runs use
   isolated sockets and the same synthetic messages. Check the edges of
   the preview where the background contains double-width characters.
   For a remote session, also measure the bytes leaving the multiplexer.
-  When wide glyphs change alignment on either side of a preview, a
-  multiplexer may otherwise retransmit the full line.
+  Compare bytes per frame separately from latency. Updating individual
+  cells in a preview can send more bytes than moving whole rows.
 - Rust tests inspect rendered cells, selection boundaries, task ordering,
   inactive controls, timeouts, and transport errors.
 - The terminal test drives the binary through a pseudoterminal. It checks

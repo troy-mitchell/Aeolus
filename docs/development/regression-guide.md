@@ -58,7 +58,10 @@ after a jump.
 For slow scrolling, compare ordinary and mixed content at the viewport
 edge. Capture the complete frame and the final output after a burst.
 Check upward and downward motion with static panels and a preview over
-wide text. When a preview closes, check that a double-width glyph
+wide text. Inspect the PTY commands as well as the final frame. Moving
+whole rows and repairing the background can make the console flicker
+even when the final cells match. A full-width pinned reader should regain
+region scrolling. When a preview closes, check that a double-width glyph
 offset by one column leaves no highlighted space in the sidebar.
 Compare the resulting styled cells against the fallback in
 the [scroll probe](../../tui/tests/scroll.py).

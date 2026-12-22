@@ -70,15 +70,15 @@ impl Screen {
         std::mem::swap(current, &mut self.previous);
         current.reset();
         self.viewport = next;
-        // Queue movement, margin reset and repairs in one write. Wrapping
-        // them in synchronized output makes tmux repaint the entire region.
+        // Queue any movement, margin reset and cell updates in one write.
         self.terminal.backend_mut().write_all(&self.output)?;
         Backend::flush(self.terminal.backend_mut())
     }
 }
 
-// Terminal scroll regions span whole rows. Include background text and
-// sidebars in the comparison and in the final diff so they stay in place.
+// Vertical margins move whole rows. Even in a single write, a terminal
+// can display the displaced background before a later repair reaches it.
+// Only move rows owned entirely by this reader.
 fn shift(
     backend: &mut impl Write,
     previous: &mut Buffer,
@@ -89,7 +89,9 @@ fn shift(
     let area = prior.area;
     let (from, to) = (prior.top, next.top);
     let amount = from.abs_diff(to);
-    if area != next.area
+    if area.x != current.area.x
+        || area.width != current.area.width
+        || area != next.area
         || prior.subject != next.subject
         || amount == 0
         || amount > usize::from(area.height) / 2
@@ -135,24 +137,6 @@ fn shift(
     } else {
         old.rotate_right(by);
         old[..by].fill(Cell::default());
-    }
-    // Overwriting half a wide glyph can make a multiplexer redraw the
-    // entire line. Erase from each edge only through the affected
-    // glyphs. Mirror the erase so the diff restores stationary content.
-    let displaced = |(x, y): (&Cell, &Cell)| x != y && x.cell_width() == 2 && y.cell_width() != 2;
-    let left = usize::from(area.left());
-    let right = usize::from(area.right());
-    for (y, (a, b)) in rows.zip(old.chunks_exact_mut(width).zip(new.chunks_exact(width))) {
-        if let Some(x) = a[..left].iter().zip(&b[..left]).rposition(displaced) {
-            let end = (x + 2).min(left);
-            write!(backend, "\x1b[{};{end}H\x1b[1K", y + 1)?;
-            a[..end].fill(Cell::EMPTY);
-        }
-        if let Some(offset) = a[right..].iter().zip(&b[right..]).position(displaced) {
-            let start = right + offset;
-            write!(backend, "\x1b[{};{}H\x1b[K", y + 1, start + 1)?;
-            a[start..].fill(Cell::EMPTY);
-        }
     }
     Ok(())
 }
@@ -281,7 +265,7 @@ mod scroll_tests {
     fn viewport(top: usize) -> ReaderViewport {
         ReaderViewport {
             subject: "subject".into(),
-            area: Rect::new(2, 1, 36, 8),
+            area: Rect::new(0, 1, 40, 8),
             top,
         }
     }
@@ -307,34 +291,34 @@ mod scroll_tests {
     }
 
     #[test]
-    fn erase_displaced_wide_edges_without_erasing_the_reader() {
-        let mut before = screen(4);
-        let mut after = screen(5);
-        for (x, y) in [(0, 3), (38, 6), (0, 5)] {
-            before.set_string(x, y, "界", Style::default().bg(Color::Blue));
+    fn partial_width_scroll_updates_only_reader_cells() {
+        for (x, width) in [(2, 36), (2, 38), (0, 38)] {
+            let reader = |top| ReaderViewport {
+                area: Rect::new(x, 1, width, 8),
+                ..viewport(top)
+            };
+            for (from, to) in [(5, 4), (4, 6)] {
+                let mut before = screen(from);
+                let mut after = screen(to);
+                for frame in [&mut before, &mut after] {
+                    frame.set_string(0, 3, "界", Style::default().bg(Color::Blue));
+                    frame.set_string(38, 6, "字", Style::default().bg(Color::Blue));
+                }
+                let original = before.clone();
+                let mut bytes = vec![];
+                let next = reader(to);
+                shift(&mut bytes, &mut before, &after, &reader(from), &next).unwrap();
+                assert!(bytes.is_empty(), "whole rows moved for a partial reader");
+                assert_eq!(before, original);
+                let changes: Vec<_> = updates(&original, &after).collect();
+                assert!(!changes.is_empty());
+                for (col, row, cell) in changes {
+                    assert!(next.area.contains((col, row).into()));
+                    before[(col, row)] = cell.clone();
+                }
+                assert_eq!(before, after);
+            }
         }
-        after.set_string(0, 4, "界", Style::default().bg(Color::Blue));
-        let mut bytes = vec![];
-        let reader = |top| ReaderViewport {
-            area: Rect::new(6, 1, 28, 8),
-            ..viewport(top)
-        };
-        shift(&mut bytes, &mut before, &after, &reader(4), &reader(5)).unwrap();
-        assert_eq!(
-            bytes,
-            b"\x1b[2;9r\x1b[1S\x1b[r\x1b[3;2H\x1b[1K\x1b[6;39H\x1b[K"
-        );
-        for x in 0..2 {
-            assert_eq!(before[(x, 2)], Cell::EMPTY);
-            assert_eq!(before[(38 + x, 5)], Cell::EMPTY);
-        }
-        assert_eq!(before[(0, 4)].symbol(), "界");
-        assert_eq!(before[(2, 2)], after[(2, 2)]);
-        assert_eq!(before[(36, 5)], after[(36, 5)]);
-        for (x, y, cell) in before.diff(&after) {
-            before[(x, y)] = cell.clone();
-        }
-        assert_eq!(before, after);
     }
 
     #[test]

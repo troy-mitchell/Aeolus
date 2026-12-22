@@ -93,6 +93,16 @@ def measure(fd, label, case):
                 break
         return bytes(data)
 
+    def check_motion(frame, direction):
+        # A final screenshot cannot detect a whole-row scroll followed by
+        # repairs to the exposed console. Inspect the intervening commands.
+        if label == "preview":
+            assert not re.search(rb"\x1b\[[0-9;]*[rSTK]", frame), (case, label, direction)
+            assert re.search(rb"\x1b\[\d+;\d+H", frame), (case, label, "missing repaint")
+        else:
+            move = rb"\x1b\[\d+;\d+r\x1b\[1" + direction + rb"\x1b\[r"
+            assert re.search(move, frame), (case, label, direction)
+
     os.write(fd, {"console": b"\x0b", "preview": b"\r", "pinned": b"p"}[label])
     output = drain(.55)
     if label == "preview":
@@ -118,12 +128,12 @@ def measure(fd, label, case):
             frame += os.read(fd, 65536)
         frames.append(1000 * (now() - start))
         sizes.append(len(frame))
-        assert re.search(rb"\x1b\[\d+;\d+r\x1b\[1T\x1b\[r", frame), (case, label, i)
+        check_motion(frame, b"T")
     # Exercise downward motion at the opposite edge, then return to the top.
     os.write(fd, b"j" * 40)
     drain(.3)
     os.write(fd, b"\x1b[B")
-    assert b"\x1b[1S\x1b[r" in drain(.25), (case, label, "down")
+    check_motion(drain(.25), b"S")
     os.write(fd, b"k" * 42)
     drain(.3)
     start = now()
