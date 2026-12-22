@@ -22,6 +22,8 @@ from its entry point to the component that owns the decision.
   owns durable work. Closing a view must leave its work intact.
 - [Browser](web/AGENTS.md) owns browser interaction and uses the shared
   [interface catalog](ui/AGENTS.md). The server owns authentication.
+- [Client](client/AGENTS.md) holds the state rules, labels and colors that the
+  browser shares with other clients.
 - [Tests](tests/AGENTS.md) exercise contracts and regressions.
   [Probes](probes/AGENTS.md) check integration with installed tools.
 - [Documentation](docs/AGENTS.md) connects public behavior to the specs.

@@ -75,9 +75,10 @@ for component in aeolus pi; do
     node node_modules/typescript/bin/tsc -p "$scripts" --outDir "$dst/app"
     install -m755 "$CARGO_TARGET_DIR/$target/release/aeolus-tui" "$dst/runtime/"
     install -m644 tui/src/markdown/LICENSE "$dst/notices/markdown.LICENSE"
-    mkdir "$dst/web" "$dst/ui"
+    mkdir "$dst/web" "$dst/client" "$dst/ui"
     cp web/*.{html,css,js} web/mark.svg web/{geist,mono}.woff2 \
       web/{geist,mono,lucide}-license.txt "$dst/web/"
+    cp client/*.js "$dst/client/"
     cp ui/*.json "$dst/ui/"
     name=aeolus-linux-x86_64
   else

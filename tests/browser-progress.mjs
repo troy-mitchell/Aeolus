@@ -3,7 +3,7 @@ export async function activityScenarios(page) {
   await page.evaluate(async () => {
     const { activity, inbox, refreshSubagents, status } =
       await import("/panels.js");
-    const { attention, quietReview } = await import("/model.js");
+    const { attention, quietReview } = await import("/client/model.js");
     const { expireCaptions } = await import("/progress.js");
     const { dialog } = await import("/render.js");
     const now = Date.now();

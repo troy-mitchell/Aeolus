@@ -9,7 +9,7 @@ import { trustedListener } from "../src/server/web.ts";
 import { setup } from "./fixture.ts";
 import { config } from "../src/core/config.ts";
 // @ts-expect-error Shipped, uncompiled browser module.
-import { merge } from "../web/model.js";
+import { merge } from "../web/connection.js";
 test("browser requires a private listener and validated configuration", async (t) => {
   const f = await setup();
   t.after(f.close);
@@ -106,13 +106,10 @@ test(
       "/",
       "/app.js",
       "/access.js",
-      "/model.js",
-      "/reading.js",
       "/render.js",
       "/icons.js",
       "/workspace.js",
       "/conversation.js",
-      "/delegation.js",
       "/workspace.css",
       "/mark.svg",
       "/panels.js",
@@ -122,6 +119,25 @@ test(
       "/zh-CN.json",
     ])
       assert.equal((await get(file)).status, 200, file);
+    // Load every module at once. A missing hint adds a round trip.
+    const hints = Array.from(
+      (await (await get("/")).text()).matchAll(
+        /rel="modulepreload" href="([^"]+)"/g,
+      ),
+      ([, href]) => href,
+    );
+    const modules = new Set(["/access.js"]);
+    for (const path of modules) {
+      const module = await get(path);
+      assert.equal(module.status, 200, path);
+      assert.match(module.headers.get("content-type")!, /javascript/, path);
+      for (const [, name] of (await module.text()).matchAll(
+        /(?:\bfrom |\bimport\(|^import )"(\.[^"]+)"/gm,
+      ))
+        modules.add(new URL(name, origin + path).pathname);
+    }
+    assert(modules.has("/client/model.js"));
+    assert.deepEqual(hints.sort(), [...modules].sort());
     for (const name of ["geist", "mono", "lucide"]) {
       const file = name + "-license.txt";
       assert.equal(
@@ -136,7 +152,14 @@ test(
         readFileSync("web/" + name + ".woff2"),
       );
     }
-    for (const file of ["/other.woff2", "/AGENTS.md", "/other-license.txt"])
+    for (const file of [
+      "/other.woff2",
+      "/AGENTS.md",
+      "/client/AGENTS.md",
+      "/client/",
+      "/client/../LICENSE",
+      "/other-license.txt",
+    ])
       assert.equal((await get(file)).status, 404);
     assert.equal((await get("/web.token")).status, 404);
     assert.equal((await get("/v1/runs/private")).status, 404);

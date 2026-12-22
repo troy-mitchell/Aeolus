@@ -1,28 +1,15 @@
 import { icon } from "./icons.js";
 export { icon };
 import { lexer } from "./marked.js";
-const zh = await fetch("/zh-CN.json")
+import { language as setLanguage, tr, translations } from "../client/text.js";
+export { date, number, tr } from "../client/text.js";
+await fetch("/zh-CN.json")
   .then((res) => res.json())
-  .catch(() => ({}));
-let locale = "en";
+  .then(translations)
+  .catch(() => {});
 export function language(value) {
-  locale = value;
+  setLanguage(value);
   document.documentElement.lang = value;
-}
-export function tr(key) {
-  return locale === "zh-CN" && Object.hasOwn(zh, key) ? zh[key] : key;
-}
-export function date(ms, full = false) {
-  return ms
-    ? new Date(ms).toLocaleString(locale, {
-        ...(full ? { month: "short", day: "numeric" } : {}),
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "";
-}
-export function number(n) {
-  return n.toLocaleString(locale, { maximumFractionDigits: 6 });
 }
 export function el(tag, cls, ...children) {
   const element = document.createElement(tag);

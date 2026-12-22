@@ -1,6 +1,6 @@
 import { mountWorkspace } from "./workspace.js";
 import { conversationSettings, refreshConversation } from "./conversation.js";
-import { supported } from "./delegation.js";
+import { supported } from "../client/delegation.js";
 import { agentIcon, agentName } from "./icons.js";
 import { expireCaptions } from "./progress.js";
 export { tr } from "./render.js";
@@ -23,8 +23,8 @@ import {
   releasable,
   messages,
   duration,
-} from "./model.js";
-import { receipts } from "./reading.js";
+} from "../client/model.js";
+import { receipts } from "../client/reading.js";
 import {
   el,
   row,

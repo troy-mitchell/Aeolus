@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error Browser modules run directly without a compilation step.
-import { PAUSE, readable, receipts } from "../web/reading.js";
+import { PAUSE, readable, receipts } from "../client/reading.js";
 
 // A reader 700 pixels tall over messages measured in CSS pixels. Time only
 // moves when a test advances it.

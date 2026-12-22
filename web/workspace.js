@@ -6,11 +6,11 @@ import {
   waitingForClientExit,
   jobs,
   workspaceGroups,
-} from "./model.js";
+} from "../client/model.js";
 import { btn, date, el, icon, number, small, tr } from "./render.js";
 import { agentIcon, agentName } from "./icons.js";
 import { conversationSettings } from "./conversation.js";
-import { marks, supported } from "./delegation.js";
+import { marks, supported } from "../client/delegation.js";
 import {
   childCaption,
   childGroups,

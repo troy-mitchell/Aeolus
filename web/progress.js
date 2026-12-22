@@ -5,7 +5,7 @@ import {
   duration,
   inputClosed,
   quietReview,
-} from "./model.js";
+} from "../client/model.js";
 
 function plain(value, limit) {
   if (

@@ -1,4 +1,4 @@
-import { delegationSwitch, supported } from "./delegation.js";
+import { delegationSwitch, supported } from "../client/delegation.js";
 import { agentIcon, agentName } from "./icons.js";
 import { dialog, el, row, small, tr } from "./render.js";
 
