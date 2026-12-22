@@ -914,7 +914,15 @@ fn architect_name(adapter: &str) -> String {
 }
 
 pub(crate) fn architect_label(app: &App, r: &Value) -> String {
-    command_label(app, r, r["id"].as_str().unwrap_or_default())
+    command_label(app, r, command_id(r))
+}
+
+pub(crate) fn command_id(r: &Value) -> &str {
+    segments(r)
+        .last()
+        .and_then(|s| s["id"].as_str())
+        .or_else(|| r["id"].as_str())
+        .unwrap_or_default()
 }
 
 fn command_label(app: &App, r: &Value, id: &str) -> String {
@@ -1916,9 +1924,14 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
     let Some(index) = parts.iter().position(|s| s["id"] == input["id"]) else {
         return;
     };
+    previous_card(lines, app, r, index);
+}
+
+fn previous_card(lines: &mut Lines, app: &App, r: &Value, index: usize) {
+    let parts = segments(r);
+    let Some(next) = parts.get(index) else { return };
     let prior = if index == 0 { r } else { &parts[index - 1] };
-    let (Some(start), Some(end)) = (prior["started"].as_u64(), parts[index]["started"].as_u64())
-    else {
+    let (Some(start), Some(end)) = (prior["started"].as_u64(), next["started"].as_u64()) else {
         return;
     };
     let label = command_label(app, r, prior["id"].as_str().unwrap_or_default());
@@ -1926,7 +1939,11 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
         format!(
             " ▸ {label} · {term0} · {}",
             span_precise(end.saturating_sub(start)),
-            term0 = tr("Interrupted")
+            term0 = if next["superseded"] == true {
+                tr("Superseded")
+            } else {
+                tr("Interrupted")
+            }
         )
         .fg(MUTED),
     ));
@@ -1937,10 +1954,7 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
 // even though the daemon keeps the architect run.
 fn turn_identity(app: &App, r: &Value) -> (String, String) {
     let correction = segments(r).last();
-    let label = correction
-        .and_then(|s| s["id"].as_str())
-        .map(|id| command_label(app, r, id))
-        .unwrap_or_else(|| architect_label(app, r));
+    let label = architect_label(app, r);
     let duration = correction
         .and_then(|s| s["started"].as_u64())
         .map(|started| {

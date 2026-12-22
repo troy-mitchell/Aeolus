@@ -358,6 +358,7 @@ function item(e) {
     : input
       ? {
           held: tr("Waiting for this turn to finish"),
+          released: tr("Next turn"),
           rejected: tr("Not delivered"),
           unknown: tr("Response not confirmed"),
           completed: tr("Processed"),
@@ -475,6 +476,24 @@ function feed(force, anchor) {
   for (const [index, e] of rows.slice(-limit).entries()) {
     const key = e.id || "row" + index;
     const last = rendered.get(key);
+    if (e.previous) {
+      const p = e.previous;
+      const node = el(
+        "div",
+        "turn-progress previous-command",
+        small(
+          [
+            agentName(p.actor),
+            p.id.slice(0, 8),
+            p.superseded ? tr("Superseded") : tr("Interrupted"),
+            duration(p.elapsed),
+          ].join(" · "),
+        ),
+      );
+      next.set(key, { node });
+      nodes.push(node);
+      continue;
+    }
     if (e.progress) {
       const r = e.progress;
       const compact =
@@ -529,13 +548,10 @@ function feed(force, anchor) {
       ),
     );
   const live =
-    id === "main" && Array.isArray(state.timeline)
+    id !== "main" || Array.isArray(state.timeline)
       ? []
       : state.runs.filter(
-          (r) =>
-            !r.parent &&
-            (id === "main" || id === r.subject) &&
-            active(state, r.subject)?.id === r.id,
+          (r) => !r.parent && active(state, r.subject)?.id === r.id,
         );
   for (const r of live) {
     if (id === "main")

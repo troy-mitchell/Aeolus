@@ -257,6 +257,15 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
                 entry(&mut lines, app, e, width);
             }
         }
+        // A replaced command stays with its prompt. Only the current card
+        // has a live run address for controls and activity.
+        if let Some(i) = index(&turn["previous"]["run"])
+            && let Some(segment) = index(&turn["previous"]["segment"])
+            && let Some(r) = runs.get(i)
+            && r["parent"].is_null()
+        {
+            previous_card(&mut lines, app, r, segment);
+        }
         if let Some(i) = index(&turn["run"])
             && let Some(r) = runs.get(i)
             && r["parent"].is_null()

@@ -127,7 +127,7 @@ export type NativeInput = {
 // Display-only evidence. Neither a workspace release nor a final answer.
 export type InterruptTimeline = {
   attempt: string;
-  segments: { id: string; started: number }[];
+  segments: { id: string; started: number; superseded?: true }[];
   answeredAt?: number;
   preview?: { id: string; at: number; text: string; truncated: boolean };
 };

@@ -5801,6 +5801,38 @@ fn background_reply_is_visible_once_while_live_and_bound_to_the_attempt() {
 }
 
 #[test]
+fn a_background_correction_replaces_the_live_card_in_both_readers() {
+    use crate::transcript::{Message, stage, transcript};
+    let a = app(json!({
+        "subjects":[{"id":"s","title":"Build","adapter":"claude"}],
+        "runs":[{"subject":"s","id":"old","attempt":"a","status":"running","started":1000,
+            "interruptTimeline":{"attempt":"a","segments":[{"id":"new","started":62000,"superseded":true}]}}],
+        "entries":[{"id":"one","subject":"s","role":"You","text":"Initial","run":"old"},
+            {"id":"two","subject":"s","role":"You","text":"Redirect","run":"old","inputId":"new"}],
+        "inputs":[{"id":"new","subject":"s","run":"old","mode":"interrupt","status":"started","text":"Redirect"}],
+        "timeline":[{"target":0,"entries":[0],"previous":{"run":0,"segment":0}},{"target":1,"entries":[1],"run":0}]
+    }));
+    for (lines, starts) in [stage(&a, 120), transcript(&a, "s", None, 120)] {
+        let text = lines.iter().map(|l| l.to_string()).collect::<String>();
+        assert_eq!(
+            text.matches("old · Superseded · 1m 1s").count(),
+            1,
+            "{text}"
+        );
+        assert_eq!(text.matches("new · Running").count(), 1, "{text}");
+        assert!(text.find("old · Superseded") < text.find("Redirect"));
+        assert!(text.find("Redirect") < text.find("new · Running"));
+        assert_eq!(
+            starts
+                .iter()
+                .filter(|(_, m)| matches!(m, Message::Card(_) | Message::Summary))
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
 fn interrupt_cards_split_confirmed_commands_and_replace_the_preview() {
     use crate::transcript::transcript;
     let mut a = running_project();

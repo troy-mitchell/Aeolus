@@ -319,6 +319,57 @@ export function sendBody(text, mode, run) {
     );
   return bound;
 }
+function segments(run) {
+  const line = run?.interruptTimeline;
+  return !run?.parent &&
+    run?.attempt &&
+    line?.attempt === run.attempt &&
+    Array.isArray(line.segments)
+    ? line.segments
+    : [];
+}
+export function command(run) {
+  const current = segments(run).at(-1);
+  if (!Number.isSafeInteger(current?.started)) return run;
+  const line = run.interruptTimeline;
+  const answered =
+    line.preview && line.preview.id === current.id
+      ? line.preview.at
+      : line.answeredAt;
+  return {
+    id: current.id || run.id,
+    started: current.started,
+    ended: answered ?? run.ended,
+  };
+}
+function previous(run, index) {
+  const parts = segments(run);
+  const before = index === 0 ? run : parts[index - 1],
+    after = parts[index];
+  if (
+    !before?.id ||
+    !after ||
+    !Number.isSafeInteger(before.started) ||
+    !Number.isSafeInteger(after.started)
+  )
+    return;
+  return {
+    id: "previous:" + run.id + ":" + before.id,
+    previous: {
+      actor: run.architect,
+      id: before.id,
+      superseded: after.superseded === true,
+      elapsed: Math.max(0, after.started - before.started),
+    },
+  };
+}
+function progressRow(run) {
+  const current = command(run);
+  return {
+    id: "progress:" + run.id + (current === run ? "" : ":" + current.id),
+    progress: run,
+  };
+}
 // A turn refers to the same snapshot's entries. Keep IDs on the original
 // rows so opening a reply and acknowledging it never depend on its title.
 function consoleMessages(state, toggles) {
@@ -386,8 +437,14 @@ function consoleMessages(state, toggles) {
         mirror: e.subject === "main" && !!match,
       });
     }
-    if (run && !run.parent)
-      rows.push({ ...group, id: "progress:" + run.id, progress: run });
+    if (turn.previous) {
+      const old = previous(
+        state.runs[turn.previous.run],
+        turn.previous.segment,
+      );
+      if (old) rows.push({ ...group, ...old });
+    }
+    if (run && !run.parent) rows.push({ ...group, ...progressRow(run) });
   }
   return rows;
 }
@@ -422,11 +479,50 @@ export function readable(state, e, notice) {
     (e.subject === notice.subject || (e.mirror && e.link === notice.subject))
   );
 }
+function projectMessages(state, id, entries) {
+  if (!state.runs) return entries;
+  const live = active(state, id);
+  const runs = new Map(
+    state.runs
+      .filter((r) => r.subject === id && (r === live || segments(r).length))
+      .map((r) => [r.id, r]),
+  );
+  if (!runs.size) return entries;
+  const rows = [],
+    queued = [],
+    held = new Set(
+      (state.inputs ?? []).filter((i) => i.status === "held").map((i) => i.id),
+    );
+  let placed = false;
+  for (const entry of entries) {
+    const run = runs.get(entry.run);
+    if (live && run === live && held.has(entry.inputId)) {
+      queued.push(entry);
+      continue;
+    }
+    const parts = segments(run);
+    const index =
+      entry.role === "You" && entry.inputId
+        ? parts.findIndex((s) => s.id === entry.inputId)
+        : -1;
+    if (index >= 0) {
+      const old = previous(run, index);
+      if (old) rows.push(old);
+    }
+    rows.push(entry);
+    if (index >= 0 && index === parts.length - 1 && (run !== live || !placed)) {
+      rows.push(progressRow(run));
+      if (run === live) placed = true;
+    }
+  }
+  if (live && !placed) rows.push(progressRow(live));
+  return rows.concat(queued);
+}
 export function messages(state, id, toggles = new Set()) {
   if (id === "main" && Array.isArray(state.timeline))
     return consoleMessages(state, toggles);
   const entries = state.entries.filter((e) => e.subject === id);
-  if (id !== "main") return entries;
+  if (id !== "main") return projectMessages(state, id, entries);
   const byId = new Map(
     state.exchanges.map((x) => [x.id, { x, replies: [], after: [] }]),
   );

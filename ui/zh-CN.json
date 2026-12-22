@@ -275,6 +275,7 @@
   "Console disabled. Check settings and restart the daemon.": "主台已禁用，请检查设置并重启服务。",
   "Provide models.fast and enable the console to start work.": "请配置 models.fast 并启用主台。",
   "Next turn": "下一轮",
+  "Superseded": "已被新消息接替",
   "Queued · read after the current step": "已排队 · 当前步骤后读取",
   "Interrupting…": "正在中断…",
   "Sending": "发送中",

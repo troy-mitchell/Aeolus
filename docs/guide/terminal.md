@@ -406,7 +406,9 @@ same project also waits and returns its result to the console. The executor
 does not receive these messages. After a change of attempt, review the draft before sending.
 
 After a confirmed interruption, the previous command shows **Interrupted**
-above the correction. The correction uses its own ID and timer. A **Reply
+above the correction. If the command had finished while background work
+continued, the card shows **Superseded**. The correction uses its own ID
+and timer. A **Reply
 preview** can appear while the client finishes background work. The workspace
 remains occupied. Use Ctrl+E to queue your next request. The final reply
 replaces the preview. Expanded details retain the total run time.

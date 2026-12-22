@@ -278,6 +278,13 @@ matching response. The worker never resends a native write.
 
 After an interrupted command and a confirmed correction start, the worker
 records the command ID and start time in an attempt-local `.timeline`.
+If the earlier command completed while background work kept the client
+alive, mark its replacement segment `superseded`. Keep the completed
+receipt intact. Each confirmed replacement retires any older preview.
+For an older worker missing a segment, the snapshot may use submission
+time as an approximate start only for a started or completed interrupt
+on the same subject, run and attempt. This fallback never changes storage
+or authorizes delivery.
 A matching successful reply and completed receipt permit a temporary
 preview while the client exits. Limit the preview to 32,768 UTF-16 units.
 Do not preview errors, decisions, delegation requests or unconfirmed

@@ -24,6 +24,7 @@ import {
 } from "./render.js";
 import {
   duration,
+  command,
   remaining,
   timeRows,
   jobAction,
@@ -819,7 +820,8 @@ export function inspectActivity(run, ctx) {
     !latest ||
     latest.subject !== run.subject ||
     latest.parent !== run.parent ||
-    latest.attempt !== run.attempt
+    latest.attempt !== run.attempt ||
+    command(latest).id !== command(run).id
   ) {
     dialog(
       title(run.subject),
@@ -834,7 +836,7 @@ export function inspectActivity(run, ctx) {
     el("h2", "", task + " · ", el("span", "attempt-status", status(run))),
     el("p", "question", run.text),
     small(run.category),
-    small(run.id),
+    small(command(run).id),
     liveInfo(run),
     subagents(run),
   );

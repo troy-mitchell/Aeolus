@@ -6,7 +6,7 @@ import type { Dispatcher } from "../control/dispatcher.ts";
 import { createHash } from "node:crypto";
 import type { WebStatus } from "../contracts/environment.ts";
 import { readiness } from "../modules/environment/index.ts";
-import { addressEntries, timeline } from "./timeline.ts";
+import { addressEntries, projectCommands, timeline } from "./timeline.ts";
 export function api(d: Dispatcher, web?: () => WebStatus) {
   return createServer(application(d, true, web));
 }
@@ -159,6 +159,7 @@ export function snapshot(d: Dispatcher) {
   for (const subject of state.subjects)
     if (!busy.has(subject.id) && d.architects.includes(subject.adapter))
       subject.model = architectModel(d.cfg, subject.adapter) ?? null;
+  projectCommands(state);
   return {
     ...state,
     entries: addressEntries(state.entries),

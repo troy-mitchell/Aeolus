@@ -653,6 +653,8 @@ test("a background command keeps input open across restart, previews its public 
   });
   const final = await f.until((s) => s.runs[0]?.status === "completed");
   assert.equal(final.runs[0].result, "Answer to new scope");
+  assert.equal(final.runs[0].interruptTimeline.segments[0].id, inputId);
+  assert.equal(final.runs[0].interruptTimeline.segments[0].superseded, true);
   assert.equal(final.runs[0].interimReply, undefined);
   assert.equal(
     final.entries.filter(

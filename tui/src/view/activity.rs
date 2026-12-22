@@ -2,7 +2,7 @@ use crate::i18n::tr;
 use crate::{
     feed::{rows, selection},
     markdown,
-    shell::App,
+    shell::{App, items},
     theme::*,
     transcript::{
         activity_detail_lines, architect_label, current_step, elapsed, executor_label,
@@ -87,7 +87,13 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         let name = if id == "main" {
             app.title(row.subject)
         } else {
-            r["text"].as_str().unwrap_or("")
+            let command = crate::transcript::command_id(r);
+            items(&app.data["inputs"])
+                .iter()
+                .find(|i| i["id"] == command && i["run"] == r["id"] && i["subject"] == r["subject"])
+                .and_then(|i| i["text"].as_str())
+                .or_else(|| r["text"].as_str())
+                .unwrap_or("")
         };
         let mut line = Line::from(vec![
             format!(" {} ", state(visible)).fg(color),

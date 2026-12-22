@@ -127,12 +127,22 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     for (const [id, at] of started) {
       const previous = timeline.segments.at(-1)?.id ?? spec.commandId;
       if (
-        receipts[previous] !== "interrupted" ||
+        (receipts[previous] !== "interrupted" &&
+          receipts[previous] !== "completed") ||
         receipts[id] === "rejected" ||
         timeline.segments.some((segment) => segment.id === id)
       )
         continue;
-      timeline.segments.push({ id, started: at });
+      // A background review can accept a correction after the original
+      // command completed. Its receipt stays completed, even as the card moves.
+      timeline.segments.push({
+        id,
+        started: at,
+        ...(receipts[previous] === "completed"
+          ? { superseded: true as const }
+          : {}),
+      });
+      delete timeline.preview;
       changed = true;
     }
     const current = timeline.segments.at(-1);
