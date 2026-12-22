@@ -10,7 +10,13 @@ import {
 } from "../../contracts/quota.ts";
 export type { Quota } from "../../contracts/quota.ts";
 
-import { combine, displayWindows, fresh, type Evidence } from "./samples.ts";
+import {
+  combine,
+  displayWindows,
+  fresh,
+  jointRefusal,
+  type Evidence,
+} from "./samples.ts";
 
 // Native deadlines are shorter. Keep the shared slot bounded even if
 // a reader disconnects without settling its promise.
@@ -134,6 +140,11 @@ export class Quotas {
       return;
     }
     const last = previous?.latest ?? previous?.sample.checkedAt;
+    const joined =
+      report && previous && last === q.checkedAt
+        ? jointRefusal(previous.sample, q)
+        : undefined;
+    if (joined) q = joined;
     const partial =
       report &&
       q.state === "unknown" &&
@@ -160,6 +171,7 @@ export class Quotas {
           q.checkedAt <= previous.sample.checkedAt)) ||
         (q.checkedAt === last &&
           !settling &&
+          !joined &&
           ((previous.sample.state === "exhausted" &&
             previous.sample.checkedAt === last) ||
             (q.state !== "exhausted" &&

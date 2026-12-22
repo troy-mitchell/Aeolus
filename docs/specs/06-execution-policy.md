@@ -244,7 +244,11 @@ Use the refused period's boundary or a short check if it is missing.
 A newly earlier check must update an existing wait. Repeated sparse
 denials cannot postpone that check, even when it is already due. A
 completed control lookup reschedules it. An availability report from
-the same millisecond as a refusal cannot clear the block.
+the same millisecond as a refusal cannot clear the block. For simultaneous
+refusals from the same ungrouped account, retain each explicitly refused
+period and the earliest check. A matching worker receipt can add the
+missing refusal marker after an upgrade. Keep the original observation
+age, reset and numeric measurement.
 Reject superseded results. Ignore legacy partial-report failure counts
 once when a busy candidate needs confirmation. A confirmed alternative
 takes precedence over waiting. Without one, unresolved preflight can

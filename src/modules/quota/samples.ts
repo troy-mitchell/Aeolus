@@ -22,6 +22,46 @@ export type Evidence = Gate & {
   latest?: number;
 };
 
+const retainedPeriods = 16;
+
+// Two workers may report the same millisecond. Accept only additional
+// evidence of a refusal. A replay may name a previously untyped window,
+// but cannot replace a measurement, move a reset or refresh the sample.
+export function jointRefusal(old: Quota, next: Quota): Quota | undefined {
+  if (
+    old.state !== "exhausted" ||
+    next.state !== "exhausted" ||
+    old.checkedAt !== next.checkedAt ||
+    old.accountScope !== next.accountScope ||
+    old.groups ||
+    next.groups ||
+    old.setupRequired ||
+    next.setupRequired
+  )
+    return;
+  const windows = [...old.windows];
+  let changed = false;
+  for (const w of next.windows) {
+    if (!w.limited || !w.minutes || w.cached) continue;
+    const index = windows.findIndex((row) => row.minutes === w.minutes);
+    if (index < 0) {
+      if (windows.length >= retainedPeriods) continue;
+      windows.push(w);
+    } else {
+      const prior = windows[index];
+      if (
+        prior.limited ||
+        prior.resetsAt !== w.resetsAt ||
+        prior.usedPercent !== w.usedPercent
+      )
+        continue;
+      windows[index] = { ...prior, limited: true };
+    }
+    changed = true;
+  }
+  if (changed) return { ...old, windows };
+}
+
 function reset(q: Quota) {
   const windows = q.groups?.flatMap((g) => g.windows) ?? q.windows;
   return Math.min(...windows.map((w) => (w.resetsAt ?? Infinity) * 1000));
@@ -138,7 +178,10 @@ function update(
       !change.sample.windows.some((w) => w.minutes === minutes && w.resetsAt),
   );
   if (omitted.length)
-    change.gate = { ...change.gate, usedUntil: omitted.slice(-16) };
+    change.gate = {
+      ...change.gate,
+      usedUntil: omitted.slice(-retainedPeriods),
+    };
   return change;
 }
 
@@ -230,7 +273,7 @@ function merge(
         });
       }
       if (retained.size)
-        decision.cachedWindows = [...retained.values()].slice(-16);
+        decision.cachedWindows = [...retained.values()].slice(-retainedPeriods);
       // A repeated denial cannot postpone a scheduled check, even
       // after its deadline. Only a completed lookup can reschedule it.
       if (gate?.blockedAt !== undefined)

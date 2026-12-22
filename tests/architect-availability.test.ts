@@ -892,6 +892,113 @@ test("sparse refusals need strictly newer recovery even during a due read", asyn
   assert(!q.blocked("codex"));
 });
 
+test("a replayed native wait can identify a legacy refusal without refreshing it", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const db = new Store();
+  try {
+    const report = {
+      ...sample("exhausted"),
+      windows: [{ minutes: 300, resetsAt: now / 1000 + 300 }],
+    };
+    const prior = new Quotas(undefined, undefined, db);
+    prior.observe("claude", report);
+    now += 61000;
+    const q = new Quotas(undefined, undefined, db);
+    const denied = {
+      ...report,
+      windows: [{ ...report.windows[0], limited: true as const }],
+    };
+    q.observe("claude", { ...denied, accountScope: "unrelated" });
+    assert(!q.snapshot(cfg).claude.windows[0].limited);
+    q.observe("claude", denied);
+    const card = q.snapshot(cfg).claude;
+    assert.equal(card.windows[0].limited, true);
+    assert.equal(card.windows[0].usedPercent, undefined);
+    assert.equal(card.checkedAt, report.checkedAt);
+    assert.equal(card.state, "unknown");
+    assert(q.blocked("claude"));
+    assert.equal(q.retryAt("claude"), report.windows[0].resetsAt * 1000);
+    const reopened = new Quotas(undefined, undefined, db);
+    reopened.observe("claude", report);
+    reopened.observe("claude", denied);
+    assert.deepEqual(reopened.snapshot(cfg).claude, card);
+  } finally {
+    close(db);
+  }
+});
+
+test("simultaneous denials keep both periods and the earliest check in either order", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const near = now / 1000 + 60;
+  const denied = (minutes: number, resetsAt: number): Quota => ({
+    ...sample("exhausted"),
+    windows: [{ minutes, resetsAt, limited: true }],
+  });
+  const short = denied(300, near);
+  const long = denied(10080, near + 7200);
+  for (const order of [
+    [long, short],
+    [short, long],
+  ]) {
+    const q = new Quotas();
+    for (const r of [...order, ...order]) q.observe("claude", r);
+    q.observe("claude", { ...sample("available"), checkedAt: short.checkedAt });
+    assert(q.blocked("claude"));
+    assert.equal(q.retryAt("claude"), near * 1000);
+    assert.deepEqual(
+      q.snapshot(cfg).claude.windows.map((w) => w.minutes),
+      [300, 10080],
+    );
+    now = near * 1000;
+    q.observe("claude", long);
+    assert(q.due("claude"));
+    now = short.checkedAt;
+  }
+});
+
+test("matching timestamps cannot replace conflicting balances or cross pool boundaries", (t) => {
+  const now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas();
+  const measured = {
+    minutes: 300,
+    usedPercent: 75,
+    resetsAt: now / 1000 + 300,
+  };
+  const initial = { ...sample("exhausted"), windows: [measured] };
+  q.observe("claude", initial);
+  const prior = q.snapshot(cfg).claude;
+  const sibling = {
+    minutes: 10080,
+    limited: true as const,
+    resetsAt: now / 1000 + 60,
+  };
+  const report = { ...sample("exhausted"), windows: [sibling] };
+  for (const incoming of [
+    { ...report, checkedAt: now - 1 },
+    { ...report, accountScope: "other" },
+    { ...report, setupRequired: true as const },
+    { ...report, groups: [{ ...report, id: "one", name: "One" }] },
+    { ...report, windows: [{ ...sibling, cached: true as const }] },
+    {
+      ...report,
+      windows: [{ ...measured, limited: true as const, usedPercent: 25 }],
+    },
+    {
+      ...report,
+      windows: [
+        { ...measured, limited: true as const, resetsAt: now / 1000 + 60 },
+      ],
+    },
+  ]) {
+    q.observe("claude", incoming);
+    assert.deepEqual(q.snapshot(cfg).claude, prior);
+    assert.equal(q.retryAt("claude"), measured.resetsAt * 1000);
+  }
+});
+
 test("sparse refusal history stays within the original account and group", (t) => {
   let now = 1700000000000;
   t.mock.method(Date, "now", () => now);
