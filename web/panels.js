@@ -18,14 +18,13 @@ import {
   dialog,
   select,
   date,
-  number,
   markdown,
 } from "./render.js";
-import { remaining, quietReview } from "../client/model.js";
-import { period } from "../client/progress.js";
+import { quietReview } from "../client/model.js";
 import { details } from "../client/activity.js";
 import { withText } from "../client/job.js";
 import { status, card } from "../client/run.js";
+import { usage as usageSections } from "../client/usage.js";
 export { status };
 
 function checks(api, onIssue) {
@@ -678,192 +677,59 @@ export function activity(run, ctx, compact = false) {
   return section;
 }
 
-function quotaPercent(ratio) {
-  const pct = ratio * 100;
-  if (pct > 0 && pct < 0.01) return "<" + number(0.01);
-  if (pct > 99.99 && pct < 100) return ">" + number(99.99);
-  return number(Math.round(pct * 100) / 100);
-}
-
 export function usage(ctx, quota, pending, refresh) {
-  const panels = [];
-  function card(title, target, q) {
-    const busy =
-      pending === "all" ||
-      pending === target ||
-      (pending === "poll=1" && target.startsWith("architect="));
-    const b = btn(
-      busy
-        ? tr("Refreshing")
-        : q.checkedAt
-          ? tr("Updated") + " " + date(q.checkedAt)
-          : tr("Refresh"),
-      () => refresh(target),
-      "refresh",
-    );
-    b.disabled = !!pending;
-    const head = heading(title);
-    if (target.startsWith("architect="))
-      head.prepend(agentIcon(target.slice("architect=".length)));
-    const node = el("article", "quota", row(head, b));
-    panels.push(node);
-    return node;
-  }
-  function meter(node, label, left, total, note) {
-    const ratio =
-      Number.isFinite(left) && total > 0
-        ? Math.max(0, Math.min(1, left / total))
-        : null;
-    const display =
-      ratio === null
-        ? tr("unavailable")
-        : quotaPercent(ratio) + "% " + tr("left");
-    node.append(
+  const button = ({ target, label, disabled }) => {
+    const b = btn(label, () => refresh(target), "refresh");
+    b.disabled = disabled;
+    return b;
+  };
+  function meter({ label, text, ratio, low, note }) {
+    const nodes = [
       el(
         "div",
         "row meter",
         el("span", "", label),
         note && small(note),
-        el("b", "", display),
+        el("b", "", text),
       ),
-    );
+    ];
     if (ratio !== null) {
-      const p = el("progress", "");
+      const p = el("progress", low ? "low" : "");
       p.value = ratio;
       p.max = 1;
-      if (ratio <= 0.2) p.className = "low";
       p.setAttribute("aria-label", label);
-      node.append(p);
+      nodes.push(p);
     }
+    return nodes;
   }
-  const all = btn(
-    pending === "all" ? tr("Refreshing") : tr("Refresh all"),
-    () => refresh("all"),
-    "refresh",
+  function quotaCard(view, account) {
+    const head = heading(view.title);
+    if (view.agent) head.prepend(agentIcon(view.agent));
+    return el(
+      "article",
+      "quota",
+      row(head, button(view.refresh)),
+      // An empty note keeps the distance below a heading without contents.
+      ...(view.notes.length ? view.notes : [""]).map(small),
+      ...view.meters.flatMap((m) => [
+        ...(account && m.ratio === null
+          ? [row(m.label, small(m.text))]
+          : meter(m)),
+        ...m.details.map((l) => row(l.label, l.text)),
+      ]),
+      ...view.lines.map((l) =>
+        row(l.label, small(l.text), l.detail && small(l.detail)),
+      ),
+    );
+  }
+  return usageSections(ctx.state, quota, pending).flatMap(
+    ({ key, label, refresh, cards }) => [
+      ...(refresh
+        ? [row(heading(label), button(refresh))]
+        : label
+          ? [heading(label)]
+          : []),
+      ...cards.map((c) => quotaCard(c, key === "accounts")),
+    ],
   );
-  all.disabled = !!pending;
-  panels.push(row(heading(tr("Architects")), all));
-  for (const { adapter } of ctx.state.profiles) {
-    const value = quota[adapter] || {};
-    for (const q of value.groups?.length ? value.groups : [value]) {
-      const node = card(
-        agentName(adapter) + (q.name ? " · " + q.name : ""),
-        "architect=" + adapter,
-        q,
-      );
-      const periods = (q.windows || []).filter(
-        (w) => !w.cached || !w.resetsAt || w.resetsAt * 1000 > Date.now(),
-      );
-      const expired = (w) => w.resetsAt && w.resetsAt * 1000 <= Date.now();
-      const windows = periods.filter((w) => !expired(w));
-      const stale = !q.checkedAt || Date.now() - q.checkedAt > 60000;
-      node.append(
-        small(
-          periods.some(expired)
-            ? tr("reset · refresh")
-            : q.pendingConfirmation
-              ? tr("confirming")
-              : stale && windows.length
-                ? tr("cached")
-                : ["available", "exhausted"].includes(q.state)
-                  ? tr(q.state)
-                  : tr("no current data"),
-        ),
-      );
-      for (const w of windows)
-        meter(
-          node,
-          (period(w.minutes) || "—") +
-            (w.cached ||
-            (w.observedAt && !stale && Date.now() - w.observedAt >= 60000)
-              ? tr(" (cached)")
-              : ""),
-          Number.isFinite(w.usedPercent)
-            ? 100 - w.usedPercent
-            : w.limited === true
-              ? 0
-              : null,
-          100,
-          w.resetsAt ? tr("Reset") + " " + date(w.resetsAt * 1000, true) : "",
-        );
-      if (q.usageCredits)
-        node.append(row(tr("Usage credits"), small(tr(q.usageCredits.state))));
-      for (const c of q.creditLimits || [])
-        node.append(
-          row(
-            c.model,
-            small(
-              tr("usage credits required") +
-                " " +
-                date(c.resetsAt * 1000, true),
-            ),
-          ),
-        );
-    }
-  }
-  if (quota.executorAccounts?.length)
-    panels.push(heading(tr("Executor accounts")));
-  for (const q of quota.executorAccounts || []) {
-    const node = card(q.id, "account=" + q.id, q);
-    node.append(small(q.billing), q.failed ? small(tr("Refresh failed")) : "");
-    for (const item of [...(q.budgets || []), ...(q.items || [])]) {
-      const left = remaining(item),
-        total = item.total ?? item.allowance;
-      const label = item.name || item.id || tr("Budget");
-      if (item.unlimited || item.reason === "unlimited")
-        node.append(row(label, small(tr("Unlimited"))));
-      else if (Number.isFinite(left) && total > 0)
-        meter(
-          node,
-          label,
-          left,
-          total,
-          number(left) + " / " + number(total) + " " + (item.unit || ""),
-        );
-      else
-        node.append(
-          row(
-            label,
-            small(
-              Number.isFinite(left)
-                ? number(left) + " " + (item.unit || "")
-                : tr("unavailable"),
-            ),
-          ),
-        );
-      if (item.used != null || item.spent != null)
-        node.append(row(tr("used"), number(item.used ?? item.spent)));
-      if (item.emergencyRemaining > 0)
-        node.append(
-          row(tr("Emergency up to"), number(item.emergencyRemaining)),
-        );
-      if (item.reserved) node.append(row(tr("held"), number(item.reserved)));
-      if (item.resetsAt)
-        node.append(row(tr("Reset"), date(item.resetsAt * 1000, true)));
-      if (item.expiresAt)
-        node.append(row(tr("Expires"), date(item.expiresAt * 1000, true)));
-    }
-  }
-  if (quota.executorPlatforms?.length) {
-    const node = card(tr("Executor platforms"), "platforms=1", {});
-    for (const p of quota.executorPlatforms) {
-      const count = ctx.state.runs.filter(
-        (r) =>
-          r.parent &&
-          r.status === "running" &&
-          r.executorTarget?.platform === p.id,
-      ).length;
-      node.append(
-        row(
-          p.id,
-          small(tr(p.blocked || p.phase || "unknown")),
-          count ? small(tr("Running") + " " + count) : "",
-        ),
-      );
-      for (const m of p.models || [])
-        if (m.blocked || m.phase !== "healthy")
-          node.append(row(m.id, small(tr(m.blocked || m.phase || "unknown"))));
-    }
-  }
-  return panels;
 }

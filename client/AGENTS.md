@@ -18,7 +18,7 @@ build step. The daemon serves every `client/*.js` file under `/client/`.
   from `text.js`. Keep identifiers and message bodies untranslated.
 - Activity cards come from `run.js`, their live lines and subagents from
   `progress.js`, jobs from `job.js` and the details with their history from
-  `activity.js`.
+  `activity.js`. `usage.js` serves one page.
 - Change a color in `theme.js` and in `web/style.css` together.
 - List a new browser module as a `modulepreload` in `web/index.html`. The web
   test compares that list with the actual imports.
