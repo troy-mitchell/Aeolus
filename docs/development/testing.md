@@ -290,9 +290,13 @@ and sudo. Run these commands from the checkout root.
 ```sh
 actionlint .github/workflows/*.yml
 act push -W .github/workflows/ci.yml --container-daemon-socket - \
+  --container-options --init \
   -P "ubuntu-latest=${RUNNER_IMAGE:?Set the local runner image}"
 ```
 
+The init process collects orphaned children, as on a real host. Without it a
+killed helper stays a zombie, and a turn that waits for its process group is
+never confirmed.
 For an image built locally, add `--pull=false`. Append `--matrix suite:Runtime`,
 `--matrix suite:Terminal` or `--matrix suite:App` to isolate a failure.
 Check the test summary for skipped cases. A simple read-only bind can
