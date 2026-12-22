@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inChinese } from "./client-language.ts";
 // @ts-expect-error Shared modules run directly without a compilation step.
-import { quotaPath, usage } from "../client/usage.js";
+import { quotaPath, quotaReader, usage } from "../client/usage.js";
 // @ts-expect-error Shared modules run directly without a compilation step.
 import { date } from "../client/text.js";
 
@@ -238,4 +238,25 @@ test("one read blocks every refresh and marks what it covers", () => {
     "quota?poll=1",
     "quota?account=one",
   ]);
+});
+
+test("usage is read once at a time and checked every half minute", () => {
+  const reader = quotaReader();
+  assert.deepEqual(reader.view(), { quota: {}, pending: "" });
+  assert(reader.due(now), "nothing was read yet");
+  assert.equal(reader.begin("poll=1", now), "quota?poll=1");
+  assert.equal(reader.view().pending, "poll=1");
+  assert.equal(reader.begin("all", now), undefined);
+  assert(!reader.due(now + 60_000), "a slow answer is not asked for again");
+  const answer = { claude: { checkedAt: now } };
+  reader.settle(answer);
+  assert.deepEqual(reader.view(), { quota: answer, pending: "" });
+  // The pause counts from the request, whoever asked for it.
+  assert(!reader.due(now + 30_000));
+  assert(reader.due(now + 30_001));
+  assert.equal(reader.begin("all", now + 5000), "quota");
+  reader.settle();
+  assert.deepEqual(reader.view(), { quota: answer, pending: "" });
+  assert(!reader.due(now + 35_000));
+  assert(reader.due(now + 35_001));
 });

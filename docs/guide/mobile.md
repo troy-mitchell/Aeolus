@@ -141,7 +141,27 @@ when you return. It sends no notifications.
 
 ## Activity and usage
 
-<!-- GAP L: current work, details of an attempt, history, quota -->
+The panel on the right shows the current work of all projects, or of the
+project that is open. Each card shows the latest progress with the
+subagents and workers below it. Press a card or a row to open its details:
+the task, times, tool calls and the result as far as they are known. The
+details follow the attempt while it runs. If another attempt replaces it,
+a note says so. Close the details and open the current card.
+
+**Activity history** in the menu of the header lists the latest 20 runs.
+**Earlier runs** at its end adds more. You can also cancel a run there,
+review an interrupted one, or amend, redirect or cancel a
+[delegated job](web.md#inspect-a-batch). The app asks before it cancels.
+A message to a job stays on the phone until the daemon has accepted it,
+even if you close the sheet. If a job has changed in the meantime, the
+daemon refuses the message. Open the action again and send it once more.
+
+**Usage** in the panel on the left shows what the architects and the
+executor accounts have left. **Refresh all** or the time on a card reads it
+again. An open page checks by itself, at most every half minute and only
+while the app is in front. If a check fails, the last numbers stay.
+[Inspect architect quota](cli.md#inspect-architect-quota) explains the
+numbers. The entry is missing if the daemon reads no usage.
 
 ## Settings
 

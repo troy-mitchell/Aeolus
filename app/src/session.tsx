@@ -14,6 +14,7 @@ import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
 import { known } from "../../client/model.js";
 import { reuse } from "../../client/reuse.js";
+import type { Action } from "../../client/run.js";
 import type { Saved } from "../../client/saved.js";
 import type { State } from "../../client/snapshot.js";
 import { language, tr, translations } from "../../client/text.js";
@@ -39,6 +40,8 @@ export type Sheets = {
   /** `run` and the attempt it showed when it was opened */
   AttemptDetail: { run: string; attempt?: string };
   History: {};
+  /** An `action` of the job `run` that asks for a message */
+  JobMessage: { run: string; action: Action };
 };
 export type OpenSheet = {
   [Name in keyof Sheets]: { key: number; name: Name; params: Sheets[Name] };

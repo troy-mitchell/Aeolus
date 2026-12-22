@@ -41,6 +41,7 @@ type Layer = {
   question?: boolean;
   footer?: ReactNode;
   children?: ReactNode;
+  steady?: boolean;
   /** Its owner is gone. It only finishes its animation. */
   leaving?: boolean;
 };
@@ -77,6 +78,11 @@ export function Sheet(props: {
   onClose: () => void;
   footer?: ReactNode;
   children?: ReactNode;
+  /**
+   * Hold the first visible child in place while those above it change. On
+   * the web the browser does this by itself.
+   */
+  steady?: boolean;
 }) {
   const id = useId();
   useLayoutEffect(() => put({ id, ...props }));
@@ -302,6 +308,9 @@ const LayerView = memo(function LayerView(props: {
               contentContainerStyle={styles.content}
               keyboardShouldPersistTaps="handled"
               scrollEnabled={scrolls}
+              maintainVisibleContentPosition={
+                layer.steady ? { minIndexForVisible: 0 } : undefined
+              }
               onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
               onContentSizeChange={(_, height) => setContent(height)}
             >
