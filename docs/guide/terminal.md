@@ -22,7 +22,9 @@ a subject and starts work with the configured architect. You can include
 a review link alongside the directory. The architect receives the link
 with the request.
 After dispatch, press Ctrl+K and Enter to open the selected message's
-project. Select an earlier dispatch or mirrored reply to revisit that turn.
+project. Select an earlier dispatch, direct message or mirrored reply to
+revisit that turn. **Dispatched** confirms routing. Read the status below
+the request to tell whether work is queued, running or waiting.
 
 ```text
 Review "~/projects/example app" and explain how it loads settings.
@@ -58,9 +60,15 @@ or outline a plan without starting work. It can retrieve a page of the
 original report on demand. Ask for the next page of a long report or name
 the conversation if several replies fit. To check the current project
 again, ask for fresh verification. A status check shows the current state without repeating the
-report. Open the subject to choose the recipient explicitly. Replies
-sent there stay in that subject. The console can later find their topics
+report. Open the subject to choose the recipient explicitly. The console
+shows these messages as folded turns and can later find their topics
 using [local retrieval](../specs/13-subject-retrieval.md).
+
+In the console reader, press `z` on a message or its progress row to expand
+or fold that turn. The console lists requests in submission order. Late
+replies and activity stay with the request. A folded preview leaves the
+reply unread. Expand it to read the full text or press Enter to open the
+source. The console editor still sends through the router.
 
 For example, suppose two conversations in one checkout cover a drawing
 editor and a report generator. After discussing the editor directly, ask
@@ -395,8 +403,8 @@ shows **Verification only**. **Blocked by** on a resource wait identifies
 the shared resource and the holder. The Activity panel also shows worker
 counts and claims.
 
-For a batch, select a job card with `J` or `K`. Enter on a console card
-opens its project. In the preview or pinned project, Enter toggles full
+For a batch, press Enter on the console progress row to open its project.
+Select a job card with `J` or `K`. In the preview or pinned project, Enter toggles full
 details. With the card selected in NORMAL, use `Space j` to address it.
 For a queued job, type the addition and press Enter before launch.
 For a running job that supports direction, type the correction and press

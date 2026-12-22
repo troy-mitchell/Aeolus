@@ -83,6 +83,40 @@ impl Reader {
     pub(crate) fn message(&self) -> Option<Message> {
         self.rows.get(self.cursor.0).map(|row| row.message)
     }
+    // Pending answers move into history and detached subjects disappear.
+    // Remap the two selection endpoints by durable address before sync
+    // uses their row offsets. The common append-only case needs no scan.
+    pub(crate) fn readdress(&mut self, old: &serde_json::Value, next: &serde_json::Value) {
+        let cursor = self.cursor.0;
+        let anchor = self.anchor.map(|pos| pos.0).filter(|&i| i != cursor);
+        for pos in [Some(cursor), anchor].into_iter().flatten() {
+            let Some(row) = self.rows.get_mut(pos) else {
+                continue;
+            };
+            let (collection, index, set): (_, _, fn(usize) -> Message) = match row.message {
+                Message::Prompt(i) => ("exchanges", i, Message::Prompt),
+                Message::Card(i) => ("runs", i, Message::Card),
+                Message::Run(i) => ("runs", i, Message::Run),
+                Message::Entry(i) => ("entries", i, Message::Entry),
+                Message::Excerpt(i) => ("entries", i, Message::Excerpt),
+                _ => continue,
+            };
+            let prior = &old[collection][index];
+            let Some(id) = prior["id"].as_str() else {
+                continue;
+            };
+            let matches = |e: &serde_json::Value| {
+                e["id"] == id && (collection != "entries" || e["subject"] == prior["subject"])
+            };
+            if !matches(&next[collection][index]) {
+                row.message = crate::shell::items(&next[collection])
+                    .iter()
+                    .position(matches)
+                    .map_or(Message::System, set);
+                self.layout = None;
+            }
+        }
+    }
     pub fn mode(&self) -> &str {
         if self.anchor.is_none() {
             "NORMAL"
@@ -109,6 +143,16 @@ impl Reader {
         {
             return;
         }
+        // A ticking inline card changes only its own rows. Save the old
+        // cursor height before moving unchanged grapheme indices across.
+        let visual_y = |list: &[Row], (r, c): Pos| -> usize {
+            list[..r].iter().map(|row| row.wraps.len()).sum::<usize>()
+                + list[r].wraps.partition_point(|&v| v <= c)
+                - 1
+        };
+        let old_y = (!self.rows.is_empty() && self.cursor.0 < self.rows.len())
+            .then(|| visual_y(&self.rows, self.cursor));
+        let same_width = self.width == width;
         self.width = width;
         let mut marks = starts.iter().peekable();
         let mut current = (0, Message::System);
@@ -122,6 +166,18 @@ impl Reader {
                 let mut text = l.to_string();
                 if text.starts_with(' ') {
                     text.remove(0);
+                }
+                if same_width
+                    && let Some(old) = self.rows.get_mut(i)
+                    && old.text == text
+                {
+                    return Row {
+                        message: current.1,
+                        offset: i - current.0,
+                        text,
+                        bytes: std::mem::take(&mut old.bytes),
+                        wraps: std::mem::take(&mut old.wraps),
+                    };
                 }
                 let mut bytes = vec![];
                 let mut wraps = vec![0];
@@ -147,13 +203,6 @@ impl Reader {
             .collect();
         // The daemon appends entries, but a late answer is displayed next to
         // its original prompt. Restore both ends relative to that message.
-        let visual_y = |list: &[Row], (r, c): Pos| -> usize {
-            list[..r].iter().map(|row| row.wraps.len()).sum::<usize>()
-                + list[r].wraps.partition_point(|&v| v <= c)
-                - 1
-        };
-        let old_y = (!self.rows.is_empty() && self.cursor.0 < self.rows.len())
-            .then(|| visual_y(&self.rows, self.cursor));
         let restore_exact = |(r, c): Pos| {
             let old = self.rows.get(r)?;
             let row = rows.iter().position(|n| {
@@ -168,6 +217,9 @@ impl Reader {
             let other = match old.message {
                 Message::Card(i) => Message::Run(i),
                 Message::Run(i) => Message::Card(i),
+                Message::Excerpt(i) => Message::Entry(i),
+                Message::Entry(i) => Message::Excerpt(i),
+                Message::Prompt(i) => Message::Prompt(i),
                 _ => return None,
             };
             let mut best = None;
@@ -638,7 +690,11 @@ impl Reader {
                 && row.offset == 0
                 && matches!(
                     row.message,
-                    Message::Prompt(_) | Message::Entry(_) | Message::Input(_) | Message::Preview
+                    Message::Prompt(_)
+                        | Message::Entry(_)
+                        | Message::Excerpt(_)
+                        | Message::Input(_)
+                        | Message::Preview
                 );
             let skip = top.saturating_sub(self.starts[i]);
             // Start at the indexed grapheme, including for a single very long
@@ -736,6 +792,24 @@ fn indexed_view_starts_inside_a_styled_wide_row() {
     assert_eq!(b[(1, 0)].symbol(), "表");
     assert_eq!(b[(1, 1)].symbol(), "t");
     assert_eq!(b[(1, 1)].fg, Color::Red);
+}
+
+#[test]
+fn a_progress_tick_reuses_long_text_indices_until_resize() {
+    let mut reader = Reader::default();
+    let mut lines = vec![Line::from("表".repeat(2000)), Line::from("Running 1s")];
+    let marks = vec![(0, Message::Entry(1)), (1, Message::Card(2))];
+    reader.sync(&lines, &marks, 8);
+    let bytes = reader.rows[0].bytes.as_ptr();
+    let wraps = reader.rows[0].wraps.as_ptr();
+    lines[1] = Line::from("Running 2s");
+    reader.sync(&lines, &marks, 8);
+    assert_eq!(reader.rows[0].bytes.as_ptr(), bytes);
+    assert_eq!(reader.rows[0].wraps.as_ptr(), wraps);
+    assert_eq!(reader.rows[1].text, "Running 2s");
+    assert_eq!(reader.starts[1], 500);
+    reader.sync(&lines, &marks, 16);
+    assert_eq!(reader.starts[1], 250);
 }
 
 #[test]

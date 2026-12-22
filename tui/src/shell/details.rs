@@ -1,5 +1,5 @@
 use super::{App, Draft, items};
-use crate::transcript::Message;
+use crate::transcript::{Message, timeline};
 use serde_json::Value;
 
 // Sending and streaming snapshots use different connections. The reader
@@ -76,6 +76,41 @@ impl Draft {
 }
 
 impl App {
+    pub(super) fn toggle_turn(&mut self) {
+        let reader = self.draft().reader.borrow();
+        if reader.selecting() {
+            return;
+        }
+        let Some(message) = reader.message() else {
+            return;
+        };
+        drop(reader);
+        let Some(turn) = timeline::selected(&self.data, message) else {
+            return;
+        };
+        let Some(key) = timeline::key(&self.data, turn) else {
+            return;
+        };
+        let focus = match message {
+            Message::Card(_) => turn["exchange"]
+                .as_u64()
+                .map(|i| Message::Prompt(i as usize))
+                .or_else(|| turn["target"].as_u64().map(|i| Message::Entry(i as usize)))
+                .unwrap_or(message),
+            _ => message,
+        };
+        if !self.console_folds.remove(&key) {
+            self.console_folds.insert(key);
+        }
+        let reader = self.draft_mut().reader.get_mut();
+        if !reader.locate(focus)
+            && let Message::Entry(i) = focus
+        {
+            reader.locate(Message::Excerpt(i));
+        }
+        reader.layout = None;
+    }
+
     // Console entries can be exchange acknowledgements or project mirrors.
     // Resolve their recorded identity, never the title or most recent project.
     fn linked_message(&self) -> Option<(&str, Option<&str>)> {
@@ -93,9 +128,15 @@ impl App {
             })?["id"]
                 .as_str()
         };
-        let x = match self.draft().reader.borrow().message() {
-            Some(Message::Card(i)) => return Some((runs.get(i)?["subject"].as_str()?, None)),
-            Some(Message::Entry(i)) => {
+        let message = self.draft().reader.borrow().message();
+        let target = || timeline::target(&self.data, timeline::selected(&self.data, message?)?);
+        let x = match message {
+            Some(Message::Card(i)) => {
+                let subject = runs.get(i)?["subject"].as_str()?;
+                let item = target().filter(|e| e["subject"] == subject);
+                return Some((subject, item.and_then(|e| e["id"].as_str())));
+            }
+            Some(Message::Entry(i) | Message::Excerpt(i)) => {
                 let e = entries.get(i)?;
                 let key = e["run"].as_str()?;
                 if let Some(run) = runs.iter().find(|r| r["id"] == key) {
@@ -111,7 +152,10 @@ impl App {
             None => exchanges.iter().rev().find(|x| x["subject"].is_string())?,
             _ => return None,
         };
-        Some((x["subject"].as_str()?, input(x)))
+        let entry = target()
+            .filter(|e| e["subject"] == x["subject"])
+            .and_then(|e| e["id"].as_str());
+        Some((x["subject"].as_str()?, entry.or_else(|| input(x))))
     }
 
     pub(super) fn open_linked_message(&mut self) {
@@ -123,7 +167,7 @@ impl App {
         };
         let entry = entry.map(str::to_owned);
         self.open(subject.to_owned());
-        *self.draft_mut().seek.get_mut() = entry;
+        *self.draft_mut().seek.get_mut() = entry.map(|key| (key, false));
     }
 
     // Entries use global indices. A receipt without a transcript entry uses

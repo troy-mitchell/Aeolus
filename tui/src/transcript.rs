@@ -1,5 +1,6 @@
 mod parallel;
 mod subagents;
+pub(crate) mod timeline;
 pub(crate) use parallel::{claims, parallel_lines};
 use subagents::live_children;
 pub(crate) use subagents::subagent_lines;
@@ -270,6 +271,8 @@ fn entry(lines: &mut Lines, app: &App, e: &Value, width: usize) {
 pub enum Message {
     Prompt(usize),
     Entry(usize),
+    // Preview only. Never contributes to continuous read coverage.
+    Excerpt(usize),
     Card(usize),
     Input(usize),
     Run(usize),
@@ -279,6 +282,25 @@ pub enum Message {
 }
 pub type Starts = Vec<(usize, Message)>;
 pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
+    let (mut lines, mut starts) = if let Some(turns) = app.data["timeline"].as_array() {
+        timeline::render(app, width, turns)
+    } else {
+        legacy_stage(app, width)
+    };
+    if app.data["mainstage"] == false {
+        starts.push((lines.len(), Message::System));
+        lines.push(Line::from(
+            tr(" Console disabled. Run aeolus setup console.").fg(WARN),
+        ));
+        lines.push(Line::from(
+            tr(" Check aeolus doctor. Restart the daemon when idle.").fg(ACCENT),
+        ));
+    }
+    (lines, starts)
+}
+
+// Preserve the older wire format when only the terminal has been upgraded.
+fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
     let mut starts = vec![];
     let mut lines = vec![];
     let xs = items(&app.data["exchanges"]);
@@ -473,15 +495,6 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
             card(&mut lines, app, job, width, false);
         }
     }
-    if app.data["mainstage"] == false {
-        starts.push((lines.len(), Message::System));
-        lines.push(Line::from(
-            tr(" Console disabled. Run aeolus setup console.").fg(WARN),
-        ));
-        lines.push(Line::from(
-            tr(" Check aeolus doctor. Restart the daemon when idle.").fg(ACCENT),
-        ));
-    }
     (lines, starts)
 }
 
@@ -648,6 +661,11 @@ pub fn state(r: &Value) -> &'static str {
         };
     }
     if matches!(r["status"].as_str(), Some("queued" | "waiting_quota")) {
+        match r["blockedReason"].as_str() {
+            Some("session") => return tr("Waiting for session"),
+            Some("uncertain") => return tr("Waiting for worker recovery"),
+            _ => {}
+        }
         match r["member"]["blocked"].as_str() {
             Some("dependencies") => return tr("Waiting for prerequisites"),
             Some("resources") => return tr("Waiting for shared resource"),

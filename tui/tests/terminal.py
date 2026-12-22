@@ -625,6 +625,15 @@ def send_modes(home):
             until(lambda s: draft.exists() and json.loads(draft.read_text())["text"] == ["ABC"])
             os.write(master, b"\x1b")
             expect("NORMAL")
+            # A project-only request is already on the console. The first
+            # fold expands inline without opening a project or sending text.
+            os.write(master, b"\x0b")
+            expect("z fold/expand")
+            os.write(master, b"ggz")
+            expect("Last progress")
+            os.write(master, b"z")
+            expect("▸")
+            assert not api()["inputs"]
         os.write(master, b" e")
         expect("Project")
         os.write(master, b"\r")

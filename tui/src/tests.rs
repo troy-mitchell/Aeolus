@@ -7381,3 +7381,163 @@ fn a_restored_new_conversation_draft_still_creates_in_its_directory() {
     );
     std::fs::remove_dir_all(state).unwrap();
 }
+
+fn timeline_app() -> App {
+    let mut a = app(json!({
+        "subjects":[
+            {"id":"s","title":"Direct","adapter":"claude","cwd":"/project","workspacePeers":1},
+            {"id":"t","title":"Routed","adapter":"codex","cwd":"/project","workspacePeers":1}
+        ],
+        "exchanges":[{"id":"x","text":"New request","subject":"t","run":"new","kind":"dispatch","status":"done"}],
+        "entries":[
+            {"id":"u","subject":"s","run":"old","role":"You","text":"Original request"},
+            {"id":"p","subject":"main","run":"x","role":"You","text":"New request"},
+            {"id":"v","subject":"t","run":"new","role":"You","text":"Compiled request"},
+            {"id":"c","subject":"main","run":"x","role":"Console","text":"Dispatched · Routed"},
+            {"id":"a","subject":"s","run":"old","role":"Architect","architect":"claude","text":format!("Late reply {} End of report", "payload ".repeat(24))},
+        ],
+        "runs":[
+            {"id":"old","subject":"s","architect":"claude","status":"delegated"},
+            {"id":"child","subject":"s","parent":"old","executor":"sample","status":"running"},
+            {"id":"new","subject":"t","architect":"codex","status":"queued","blockedBy":[]},
+            {"id":"orphan","subject":"t","architect":"codex","status":"running"}
+        ],
+        "timeline":[{"target":0,"entries":[0,4],"run":0},{"exchange":0,"target":2,"entries":[3],"run":2}],
+        "inbox":[{"id":"a","source":"old","subject":"s","kind":"unread"}]
+    }));
+    a.focus = Focus::Read;
+    a.revision = 1;
+    a
+}
+
+#[test]
+fn console_timeline_places_each_status_with_its_request_and_skips_unrelated_activity() {
+    let mut a = timeline_app();
+    let text = screen(&a, 114);
+    let mut rest = text.as_str();
+    for word in [
+        "Originalrequest",
+        "Latereply",
+        "Delegating",
+        "sample",
+        "Newrequest",
+        "Dispatched",
+        "Queued",
+    ] {
+        rest = rest
+            .split_once(word)
+            .unwrap_or_else(|| panic!("{word} in {text}"))
+            .1;
+    }
+    assert!(!text.contains("orphan") && !text.contains("Compiledrequest"));
+    assert!(!text.contains("Endofreport") && !text.contains("Waitingforworkspace"));
+    let mut state = a.data.clone();
+    state["runs"][2]["status"] = json!("running");
+    a.update_snapshot(state);
+    let text = screen(&a, 114);
+    assert!(text.contains("Architect-Codexnew·Running"));
+    assert!(!text.contains("Queued"));
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "t");
+    assert!(screen(&a, 114).contains("Otheractivesessions1"));
+    assert_eq!(
+        a.draft().reader.borrow().message(),
+        Some(crate::transcript::Message::Entry(2))
+    );
+}
+
+#[test]
+fn console_timeline_fold_is_local_and_only_complete_visible_replies_count_as_read() {
+    use crate::transcript::Message;
+    let mut a = timeline_app();
+    screen(&a, 114);
+    dwell(&mut a);
+    assert!(a.take_read().is_none());
+    keys(&mut a, "ggJ");
+    assert_eq!(
+        a.draft().reader.borrow().message(),
+        Some(Message::Excerpt(4))
+    );
+    press(&mut a, Char('z'));
+    assert!(screen(&a, 114).contains("Endofreport"));
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(4)));
+    dwell(&mut a);
+    assert_eq!(a.take_read().unwrap().0, "inbox/a/read");
+    press(&mut a, Char('z'));
+    assert!(!screen(&a, 114).contains("Endofreport"));
+    assert_eq!(
+        a.draft().reader.borrow().message(),
+        Some(Message::Excerpt(4))
+    );
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    assert!(screen(&a, 114).contains("Endofreport"));
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(4)));
+    dwell(&mut a);
+    assert!(a.take_read().is_none());
+}
+
+#[test]
+fn console_timeline_survives_reordered_indices_and_renames_without_retargeting_links() {
+    use crate::transcript::Message;
+    let mut a = timeline_app();
+    screen(&a, 114);
+    keys(&mut a, "ggJz");
+    screen(&a, 114);
+    let mut next = a.data.clone();
+    next["entries"].as_array_mut().unwrap().swap(3, 4);
+    next["timeline"][0]["entries"] = json!([0, 3]);
+    next["timeline"][1]["entries"] = json!([4]);
+    next["subjects"][0]["title"] = json!("Routed");
+    a.update_snapshot(next);
+    assert!(screen(&a, 95).contains("Endofreport"));
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(3)));
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    screen(&a, 95);
+    assert!(a.take_read().is_none());
+    dwell(&mut a);
+    assert_eq!(a.take_read().unwrap().0, "inbox/a/read");
+}
+
+#[test]
+fn console_timeline_preserves_a_promoted_input_across_fold_and_delivery() {
+    let mut a = timeline_app();
+    a.data["exchanges"][0]["run"] = json!("previous");
+    a.data["exchanges"][0]["inputId"] = json!("held");
+    a.data["inputs"] = json!([{"id":"held","subject":"t","run":"new","status":"released","mode":"queue","text":"held"}]);
+    a.data["entries"][2]["inputId"] = json!("held");
+    a.data["entries"][2]["id"] = json!("held");
+    a.data["timeline"][1]["entries"] = json!([]);
+    screen(&a, 90);
+    press(&mut a, Char('z'));
+    assert!(screen(&a, 90).contains("Nextturn"));
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "t");
+    screen(&a, 90);
+    assert_eq!(
+        a.draft().reader.borrow().message(),
+        Some(crate::transcript::Message::Entry(2))
+    );
+}
+
+#[test]
+fn console_timeline_keeps_interactive_questions_and_typed_blockers_visible() {
+    let mut a = timeline_app();
+    a.data["inbox"][0] = json!({"id":"a","source":"old","questionId":"q","kind":"question","subject":"s","form":{"question":"Select one","choices":["Yes","No"]}});
+    for (reason, label) in [
+        ("session", "Waitingforsession"),
+        ("uncertain", "Waitingforworkerrecovery"),
+        ("workspace", "Waitingforworkspace"),
+    ] {
+        a.data["runs"][2]["blockedBy"] = json!(["old"]);
+        a.data["runs"][2]["blockedReason"] = json!(reason);
+        a.revision += 1;
+        assert!(screen(&a, 110).contains(label));
+    }
+    keys(&mut a, "ggJ");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    assert_eq!(a.overlay, "Question");
+    assert!(a.take_read().is_none());
+}

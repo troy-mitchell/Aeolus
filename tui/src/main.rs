@@ -117,7 +117,7 @@ fn main() -> std::io::Result<()> {
                 && (matches!(app.overlay.as_str(), "Architect quota" | "Inbox")
                     || app.feed
                     || app.draft().details_open()
-                    || app.active(app.current()).is_some())
+                    || app.clock_visible(app.current()))
             {
                 redraw = true;
                 clock = std::time::Instant::now();

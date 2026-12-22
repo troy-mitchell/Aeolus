@@ -58,7 +58,9 @@ pub struct Draft {
     pending_message: Option<details::PendingMessage>,
     pub(crate) expanded: Option<String>,
     pub(crate) reveal_details: std::cell::Cell<bool>,
-    pub(crate) seek: std::cell::RefCell<Option<String>>,
+    // Explicit inbox visits may acknowledge on open. A project link still
+    // requires full foreground coverage of the original reply.
+    pub(crate) seek: std::cell::RefCell<Option<(String, bool)>>,
     pub text: TextArea<'static>,
     // Pin the recipient while typing, even when another client answers a question.
     pub(crate) recipient: Option<(String, Value)>,
@@ -83,6 +85,7 @@ impl Draft {
 
 #[derive(Default)]
 pub struct App {
+    pub(crate) console_folds: std::collections::HashSet<String>,
     pub(crate) frames: [std::cell::RefCell<Option<crate::view::TranscriptFrame>>; 2],
     pub(crate) markdown: std::cell::RefCell<crate::transcript::Bodies>,
     pub(crate) revision: u64,
@@ -211,6 +214,7 @@ impl App {
             || [
                 "subjects",
                 "entries",
+                "timeline",
                 "runs",
                 "inputs",
                 "exchanges",
@@ -228,6 +232,7 @@ impl App {
             .chain(&mut self.preview)
             .chain(self.parked.values_mut())
         {
+            draft.reader.get_mut().readdress(&self.data, &next);
             draft.observe_message(&next);
         }
         self.data = next;
@@ -273,6 +278,15 @@ impl App {
             .find(|s| s["id"] == id)
             .and_then(|s| s["title"].as_str())
             .unwrap_or(tr("Subject"))
+    }
+    pub fn clock_visible(&self, id: &str) -> bool {
+        if id != "main" {
+            return self.active(id).is_some();
+        }
+        self.data["timeline"].is_array()
+            && items(&self.data["runs"])
+                .iter()
+                .any(|r| matches!(r["status"].as_str(), Some("running" | "waiting_quota")))
     }
     pub fn active(&self, id: &str) -> Option<&Value> {
         items(&self.data["runs"])
@@ -1215,6 +1229,14 @@ impl App {
                 self.selected = self.selected.saturating_sub(1)
             }
             Enter if self.focus == Focus::Tree => self.tree_action(false),
+            Char('z')
+                if self.focus == Focus::Read
+                    && self.current() == "main"
+                    && k.modifiers.is_empty()
+                    && k.kind == KeyEventKind::Press =>
+            {
+                self.toggle_turn()
+            }
             Enter if self.current() == "main" => self.open_linked_message(),
             Enter => self.toggle_details(),
             Char('X') if self.current() != "main" => self.stop_current(),
