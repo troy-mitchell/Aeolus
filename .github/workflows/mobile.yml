@@ -114,7 +114,7 @@ jobs:
         shell: python3 {0}
         run: |
           import os
-          text = open(os.environ["RUNNER_TEMP"] + "/android.log", errors="replace").read()[-14000:]
+          text = open(os.environ["RUNNER_TEMP"] + "/android.log", errors="replace") if os.path.exists(os.environ["RUNNER_TEMP"] + "/android.log") else __import__("io").StringIO("no log").read()[-14000:]
           for n in range(0, len(text), 3000):
               part = text[n:n + 3000].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
               print(f"::notice title=android {n // 3000 + 1}::{part}")
@@ -283,7 +283,7 @@ jobs:
               elif isinstance(node, list):
                   for v in node:
                       texts(v, out)
-          for path in glob.glob(temp + "/evidence/maestro/**/commands-*.json", recursive=True):
+          for path in glob.glob(temp + "/evidence/maestro/**/commands*.json", recursive=True):
               for c in json.load(open(path)):
                   m = c.get("metadata", {})
                   steps += f'{m.get("timestamp")} {m.get("duration")} {m.get("status")} {json.dumps(c.get("command"))[:150]}\n'
