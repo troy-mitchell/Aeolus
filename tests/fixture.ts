@@ -15,6 +15,12 @@ import { setTimeout as wait } from "node:timers/promises";
 const fixture = String.raw`#!/usr/bin/env node
 const fs=require("node:fs")
 const log=v=>console.log(JSON.stringify(v))
+// Workers survive a daemon restart. A failed test can remove the whole
+// temporary home before releasing a gate, so stop polling at teardown.
+const released=file=>{
+ if(!fs.existsSync(process.env.HOME))process.exit(2)
+ return fs.existsSync(file)
+}
 // Restricted native inference, such as a job inspection. No tools.
 if(process.argv.includes("auth")){
  log({loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty",subscriptionType:"pro"})
@@ -70,7 +76,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
    }
    send({type:"system",subtype:"api_retry",error:"rate_limit",error_status:429,retry_delay_ms:60000,usage_limit:{rate_limit_type:"five_hour",resets_at:Math.floor(Date.now()/1000)+60}})
    const gate=setInterval(()=>{
-    if(!fs.existsSync(browserWait?process.env.HOME+"/"+browserWait:"available"))return
+    if(!released(browserWait?process.env.HOME+"/"+browserWait:"available"))return
     clearInterval(gate)
     send({type:"rate_limit_event",rate_limit_info:{status:"allowed",rateLimitType:"five_hour",utilization:0.04}})
     send({type:"system",subtype:"task_notification",task_id:"child",tool_use_id:browserWait?"revive":"launch",status:"completed"})
@@ -92,7 +98,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
   task(2,{status:"failed"})
   task(3,{last_tool_name:"Bash",summary:"Comparing expected results",usage:{tool_uses:1}})
   const release=()=>{
-   if(!fs.existsSync(process.env.HOME+"/"+input))return setTimeout(release,50)
+   if(!released(process.env.HOME+"/"+input))return setTimeout(release,50)
    task(0,{status:"completed",usage:{tool_uses:4,total_tokens:21007}})
    task(3,{status:"stopped"})
    send({type:"user",message:{content:tools.map(tool=>({type:"tool_result",tool_use_id:tool.id}))}})
@@ -156,7 +162,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  // Calls delegate only after the test creates the gate, mid-turn.
  if(input==="gated-develop"){
   const go=()=>{
-   if(!fs.existsSync(process.env.HOME+"/gate"))return setTimeout(go,50)
+   if(!released(process.env.HOME+"/gate"))return setTimeout(go,50)
    const server=JSON.parse(process.argv[process.argv.indexOf("--mcp-config")+1]).mcpServers.aeolus
    const response=JSON.parse(require("node:child_process").execFileSync(process.execPath,[${JSON.stringify(fileURLToPath(new URL("./fixtures/submit.ts", import.meta.url)))},JSON.stringify(server),JSON.stringify({category:"code",task:"gated-develop fixture"})],{encoding:"utf8"}))
    if(response.isError)fs.appendFileSync(process.env.HOME+"/declined",response.content[0].text+"\n")

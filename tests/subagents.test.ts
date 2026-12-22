@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import {
@@ -388,6 +390,50 @@ test("Claude associates interleaved task receipts, nested tools and final usage 
   });
   assert(reply?.type === "reply" && reply.outcome.result === "Parent");
   assert.deepEqual(reply.outcome.usage, { input_tokens: 7 });
+});
+
+test("unreleased native fixture gates stop when their temporary home closes", async () => {
+  const f = await setup();
+  const cases = [
+    "fixture-native-390",
+    "native-wait-390-en",
+    "native-wait",
+    "gated-develop",
+  ];
+  const clients = cases.map((content) => {
+    const proc = spawn(
+      process.execPath,
+      [
+        f.dir + "/claude",
+        "--append-system-prompt-file",
+        f.dir + "/config/config.json",
+      ],
+      {
+        cwd: f.cwd,
+        env: { HOME: f.dir },
+        timeout: 5000,
+      },
+    );
+    const exit = once(proc, "exit");
+    let output = "";
+    proc.stdout.on("data", (b) => {
+      output += b;
+    });
+    proc.stdin.end(
+      JSON.stringify({
+        uuid: "request",
+        session_id: "fixture",
+        message: { content },
+      }) + "\n",
+    );
+    return { exit, started: () => output.includes('"state":"started"') };
+  });
+  try {
+    await f.until(() => clients.every((c) => c.started()));
+  } finally {
+    await f.close();
+  }
+  for (const c of clients) assert.deepEqual(await c.exit, [2, null]);
 });
 
 test("a live native row survives daemon restart and settles without an executor job", async (t) => {
