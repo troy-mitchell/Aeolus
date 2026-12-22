@@ -232,6 +232,8 @@ try {
     "/render.js",
     "/icons.js",
     "/workspace.js",
+    "/conversation.js",
+    "/delegation.js",
     "/workspace.css",
     "/mark.svg",
     "/geist-license.txt",

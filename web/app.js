@@ -1,4 +1,6 @@
 import { mountWorkspace } from "./workspace.js";
+import { conversationSettings, refreshConversation } from "./conversation.js";
+import { supported } from "./delegation.js";
 import { agentIcon, agentName } from "./icons.js";
 import { expireCaptions } from "./progress.js";
 export { tr } from "./render.js";
@@ -226,6 +228,10 @@ function more() {
       small(subject.cwd),
       small([subject.adapter, subject.model].filter(Boolean).join(" · ")),
     );
+    if (supported(state))
+      action(tr("Conversation settings"), "sliders", () =>
+        conversationSettings(context(), subject.id, online),
+      );
     action(tr("Rotate session"), "rotate", () => {
       if (confirm(tr("Rotate this session at the next idle point?")))
         submit("subjects/" + subject.id + "/rotate", {});
@@ -931,6 +937,7 @@ function draw(force = false) {
   force ||= switched;
   if (force) rendered.clear();
   shell.render({ ctx: context(), page, id, online });
+  refreshConversation(state, online);
   if (page === "chat") {
     controls();
     feed(force);

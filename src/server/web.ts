@@ -164,6 +164,8 @@ export async function startWeb(d: Dispatcher, listen: string) {
     "render.js",
     "icons.js",
     "workspace.js",
+    "conversation.js",
+    "delegation.js",
     "workspace.css",
     "panels.js",
     "progress.js",

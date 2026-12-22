@@ -1376,6 +1376,69 @@ dialog textarea.question {
 .decision > .row:last-child {
   justify-content: flex-end;
 }
+.facts {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.facts > .row {
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.facts > .row > :first-child {
+  flex: none;
+}
+.facts > .row > .row {
+  gap: 6px;
+}
+.facts small {
+  text-align: right;
+}
+/* Keep the focus outline clear of the label and the track. */
+dialog > .switch {
+  width: calc(100% + 16px);
+  max-width: none;
+  gap: 10px;
+  margin: 8px -8px 0;
+  padding-inline: 8px;
+  font-size: 14px;
+}
+.switch > span:nth-child(2) {
+  margin-left: auto;
+  color: var(--mid);
+  font-size: 13px;
+}
+.switch[aria-disabled="true"] {
+  cursor: default;
+}
+.switch[aria-disabled="true"] > * {
+  opacity: 0.6;
+}
+.track {
+  flex: none;
+  width: 38px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--muted);
+  transition: background-color 150ms ease;
+}
+.track::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--sheet);
+  transition: transform 180ms var(--ease);
+}
+[aria-checked="true"] > .track {
+  background: var(--green);
+}
+[aria-checked="true"] > .track::before {
+  transform: translateX(16px);
+}
 .decision > .row:last-child > button:first-child:not(.primary) {
   margin-right: auto;
 }

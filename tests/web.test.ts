@@ -110,6 +110,8 @@ test(
       "/render.js",
       "/icons.js",
       "/workspace.js",
+      "/conversation.js",
+      "/delegation.js",
       "/workspace.css",
       "/mark.svg",
       "/panels.js",

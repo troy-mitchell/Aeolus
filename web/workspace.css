@@ -285,6 +285,25 @@ time,
   width: 14px;
   height: 14px;
 }
+.off-mark {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  color: var(--amber);
+  font-weight: 700;
+}
+/* The terminal's ◒, drawn because phone fonts can lack or shrink it. */
+.off-mark.finishing {
+  width: 12px;
+  height: 12px;
+  margin-inline: 1px;
+  border: 1.5px solid;
+  border-radius: 50%;
+  background: linear-gradient(transparent 50%, currentColor 50%);
+}
+.notification .off-mark.finishing {
+  margin-top: 5px;
+}
 .nav-foot {
   border-top: 1px solid var(--line);
   padding-top: 6px;
@@ -463,6 +482,13 @@ time,
   header .crumb,
   header .search {
     display: none;
+  }
+  /* A project has one more button. Use the free width instead of centering. */
+  header:has([data-key="conversation"]) .title {
+    position: static;
+    transform: none;
+    max-width: none;
+    padding-left: 6px;
   }
   header:has(.error) .title {
     display: none;

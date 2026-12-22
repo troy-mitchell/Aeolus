@@ -9,6 +9,8 @@ import {
 } from "./model.js";
 import { btn, date, el, icon, number, small, tr } from "./render.js";
 import { agentIcon, agentName } from "./icons.js";
+import { conversationSettings } from "./conversation.js";
+import { marks, supported } from "./delegation.js";
 import {
   childCaption,
   childGroups,
@@ -50,11 +52,20 @@ function replace(container, ...nodes) {
       ?.focus({ preventScroll: true });
 }
 
-function sessionLine(subject, ctx, selected, run, notice, leave) {
+// `finishing` is undefined unless delegation is off for the conversation.
+function sessionLine(subject, ctx, selected, run, notice, leave, finishing) {
   const title = ctx.title(subject.id);
-  const name = notice
-    ? (notice.needs ? tr("Needs you") : tr("Unread")) + " · " + title
-    : title;
+  const off =
+    finishing !== undefined &&
+    tr("Delegation off") +
+      (finishing ? " · " + tr("Finishing executor jobs") : "");
+  const name = [
+    notice && (notice.needs ? tr("Needs you") : tr("Unread")),
+    title,
+    off,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const b = keyed(
     btn(
       "",
@@ -90,18 +101,23 @@ function sessionLine(subject, ctx, selected, run, notice, leave) {
       notice.text?.replace(/\s+/g, " ").trim() ||
       (notice.needs ? tr("Needs you") : tr("Unread"));
     b.append(mark, el("span", "session-copy", cut(title), small(snippet)));
-  } else {
-    b.append(cut(title));
-    if (run) {
-      const pending =
-        (run.status !== "running" && run.status !== "delegated") ||
-        clientRetry(run);
-      const hint = tag(pending ? "waiting-dot" : "spinner");
-      hint.title = status(run);
-      hint.setAttribute("aria-label", hint.title);
-      if (pending) hint.append(icon("clock"));
-      b.append(hint);
-    }
+  } else b.append(cut(title));
+  if (off) {
+    const mark = finishing ? tag("off-mark finishing") : tag("off-mark", "−");
+    mark.title = off;
+    mark.setAttribute("role", "img");
+    mark.setAttribute("aria-label", off);
+    b.append(mark);
+  }
+  if (run) {
+    const pending =
+      (run.status !== "running" && run.status !== "delegated") ||
+      clientRetry(run);
+    const hint = tag(pending ? "waiting-dot" : "spinner");
+    hint.title = status(run);
+    hint.setAttribute("aria-label", hint.title);
+    if (pending) hint.append(icon("clock"));
+    b.append(hint);
   }
   return current(b, selected === subject.id);
 }
@@ -415,6 +431,7 @@ export function mountWorkspace(root, actions) {
           page
         ];
     const subject = state.subjects.find((s) => s.id === selected);
+    const configurable = !!subject && supported(state);
     const dark =
       preferences.theme === "dark" ||
       (preferences.theme === "system" && scheme.matches);
@@ -423,6 +440,7 @@ export function mountWorkspace(root, actions) {
       id,
       head,
       subject?.cwd,
+      configurable,
       online,
       dark,
       state.quotaEnabled,
@@ -486,6 +504,14 @@ export function mountWorkspace(root, actions) {
       path.title = subject?.cwd || head;
       const search = tool("search", tr("Search"), actions.search);
       search.classList.add("search");
+      const configure =
+        configurable &&
+        keyed(
+          tool("sliders", tr("Conversation settings"), () =>
+            conversationSettings(last.ctx, id, last.online),
+          ),
+          "conversation",
+        );
       replace(
         header,
         control("left", tr("Projects")),
@@ -493,13 +519,16 @@ export function mountWorkspace(root, actions) {
         spacer(),
         online ? null : el("small", "error", tr("Offline")),
         search,
+        configure,
         tool("more", tr("Actions"), actions.more),
         page === "chat" ? control("right", tr("Show activity")) : null,
       );
       sync();
     }
+    const off = marks(state);
     const sign = JSON.stringify([
       shape,
+      [...off],
       state.subjects.map((s) => [s.id, s.title, s.cwd]),
       groups.inbox.map((i) => [
         i.id,
@@ -536,11 +565,20 @@ export function mountWorkspace(root, actions) {
           null,
           i,
           close,
+          off.get(i.subject),
         ),
       );
       const runs = (items) =>
         items.map((r) =>
-          sessionLine(target(r.subject), ctx, selected, r, null, close),
+          sessionLine(
+            target(r.subject),
+            ctx,
+            selected,
+            r,
+            null,
+            close,
+            off.get(r.subject),
+          ),
         );
       replace(
         trees,
@@ -554,7 +592,7 @@ export function mountWorkspace(root, actions) {
         group(
           tr("Idle"),
           groups.idle.map((s) =>
-            sessionLine(s, ctx, selected, null, null, close),
+            sessionLine(s, ctx, selected, null, null, close, off.get(s.id)),
           ),
           tr("No idle sessions"),
         ),
