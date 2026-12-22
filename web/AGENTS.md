@@ -7,8 +7,10 @@ Use the daemon timeline for console grouping and stable entry IDs for
 folds and links. Keep decisions that another client would repeat in
 [client](../client/AGENTS.md). The rules for clearing a notice are in
 `client/reading.js`. `app.js` only measures visible rows.
-Bind activity details to the subject, run and attempt. Ignore late
-responses and preserve focus while updating an open dialog.
+`panels.js` and `progress.js` draw what `client/run.js` and its neighbors
+return. Bind activity details to the subject, run and attempt with
+`client/activity.js`, which ignores late responses. Preserve focus while
+updating an open dialog.
 Separate explicit `previousSession` child rows from current counts in
 compact cards and dialogs. Keep unmarked unknown rows visible.
 Use [shared interface labels](../ui/AGENTS.md) and preserve keyboard and

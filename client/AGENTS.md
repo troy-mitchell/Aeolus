@@ -7,6 +7,11 @@ The app's `tsc` checks their JSDoc types.
 - Decide here what a client shows and offers. Take the state as a parameter
   and return plain data. Leave elements, focus, scrolling and dialogs to the
   caller.
+- Return rows in display order with a stable `key` and their final text. An
+  action carries its confirmation and exact request. Pass the time as `now`,
+  and report when a row has to change as `since`, `after` or `until`.
+- Keep a form or a request in progress in a small object with explicit
+  transitions, like `delegationSwitch()`. Repaint it from its `view()`.
 - Take fetch, WebSocket, timers, storage, visibility and IDs from the caller.
   Use no DOM, React or platform globals. `tests/client-modules.test.ts`
   compiles these files without them. The app's adapter is
@@ -16,6 +21,10 @@ The app's `tsc` checks their JSDoc types.
   from `text.js`. Return an English key for a problem and translate it in
   [ui/zh-CN.json](../ui/AGENTS.md). Keep identifiers and message bodies
   untranslated.
+- Activity cards come from `run.js`, their live lines and subagents from
+  `progress.js`, jobs from `job.js` and the details with their history from
+  `activity.js`. `usage.js`, `decision.js`, `project.js` and `environment.js`
+  serve one page or dialog each.
 - Change a color in `theme.js` and in `web/style.css` together.
 - List a module that the browser imports as a `modulepreload` in
   `web/index.html`. The web test compares that list with the actual imports.
