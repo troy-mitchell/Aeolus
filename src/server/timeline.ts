@@ -16,6 +16,20 @@ type Source = {
   inputs: Pick<NativeInput, "id" | "run" | "subject" | "status" | "at">[];
 };
 
+// Early versions stored entries without message IDs. Assign view-only
+// addresses within their original conversation. They cannot be used as
+// inbox addresses and never go back to the database.
+export function addressEntries(entries: Entry[]) {
+  const counts = new Map<string, number>();
+  return entries.map((e) => {
+    if (e.id) return e;
+    const prefix = JSON.stringify([e.subject, e.run, e.at]);
+    const n = counts.get(prefix) ?? 0;
+    counts.set(prefix, n + 1);
+    return { ...e, id: "legacy:" + prefix + ":" + n };
+  });
+}
+
 export function timeline({ entries, exchanges, runs, inputs }: Source) {
   const order: { at: number; index: number; turn: ConsoleTurn }[] = [];
   const start = (index: number, at: number, turn: ConsoleTurn) => {
@@ -82,8 +96,31 @@ export function timeline({ entries, exchanges, runs, inputs }: Source) {
     if (!prompts.has(turn)) start(-1, 0, turn);
 
   const used = new Set<number>();
+  const managed = new Set<string>();
+  let imported: ConsoleTurn | undefined;
   for (const [i, e] of entries.entries()) {
+    // Adoption copies a bounded prefix of visible messages before a
+    // subject's first managed run. The prefix can begin with a reply.
+    // Never invent a run, join across subjects or attach it to later work.
+    if (
+      e.subject !== "main" &&
+      !e.run &&
+      !e.kind &&
+      !managed.has(e.subject) &&
+      (e.role === "You" || e.role === "Architect")
+    ) {
+      if (
+        !imported ||
+        entries[i - 1]?.subject !== e.subject ||
+        e.role === "You"
+      )
+        imported = start(i, e.at, { target: i, entries: [] });
+      imported.entries.push(i);
+      continue;
+    }
+    imported = undefined;
     if (e.subject === "main" || !e.run) continue;
+    managed.add(e.subject);
     const index = projects.get(e.run);
     if (index === undefined || runs[index].subject !== e.subject) continue;
     if (e.kind === "assignment" || e.kind === "job_result") continue;

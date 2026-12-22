@@ -173,7 +173,7 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
     }
     for turn in turns {
         let direct = turn["exchange"].is_null() && target(data, turn).is_some();
-        let folded = direct ^ key(data, turn).is_some_and(|k| app.console_folds.contains(&k));
+        let folded = key(data, turn).is_some_and(|k| direct ^ app.console_folds.contains(&k));
         let title = |row: &Value| row["subject"].as_str().and_then(|id| titles.get(id));
         let input = |e: &Value| e["inputId"].as_str().and_then(|id| inputs.get(id).copied());
         if let Some(i) = index(&turn["exchange"])
@@ -211,6 +211,11 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
             let Some(e) = entries.get(i) else { continue };
             let first = direct && index(&turn["target"]) == Some(i);
             let cmd = first.then(|| input(e)).flatten();
+            let author = if e["role"] == "Architect" {
+                tr("Architect")
+            } else {
+                tr("You")
+            };
             starts.push((
                 lines.len(),
                 if folded {
@@ -224,7 +229,7 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
                 let mut label = if first {
                     format!(
                         "▸ {} → {}",
-                        tr("You"),
+                        author,
                         title(e).map(String::as_str).unwrap_or(tr("Subject"))
                     )
                 } else if let Some(adapter) = e["architect"].as_str() {
@@ -248,7 +253,7 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
             } else if first {
                 let mut label = format!(
                     "▾ {} → {}",
-                    tr("You"),
+                    author,
                     title(e).map(String::as_str).unwrap_or(tr("Subject"))
                 );
                 if let Some(cmd) = cmd {

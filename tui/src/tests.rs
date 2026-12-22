@@ -7411,6 +7411,27 @@ fn timeline_app() -> App {
 }
 
 #[test]
+fn console_imports_can_start_with_an_architect_and_open_without_a_run() {
+    use crate::transcript::Message;
+    let mut a = timeline_app();
+    a.data["entries"] = json!([
+        {"id":"legacy:1","subject":"s","role":"Architect","text":"From before adoption"},
+        {"id":"legacy:2","subject":"s","role":"You","text":"Second item"},
+        {"id":"legacy:3","subject":"s","role":"Architect","text":"Prior reply"}
+    ]);
+    a.data["timeline"] = json!([{"target":0,"entries":[0]},{"target":1,"entries":[1,2]}]);
+    let text = screen(&a, 114);
+    assert!(text.contains("Architect→Direct") && text.contains("You→Direct"));
+    keys(&mut a, "ggz");
+    screen(&a, 114);
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(0)));
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    screen(&a, 114);
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(0)));
+}
+
+#[test]
 fn console_timeline_places_each_status_with_its_request_and_skips_unrelated_activity() {
     let mut a = timeline_app();
     let text = screen(&a, 114);

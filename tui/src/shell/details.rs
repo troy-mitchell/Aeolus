@@ -138,6 +138,9 @@ impl App {
             }
             Some(Message::Entry(i) | Message::Excerpt(i)) => {
                 let e = entries.get(i)?;
+                if e["subject"] != "main" {
+                    return Some((e["subject"].as_str()?, e["id"].as_str()));
+                }
                 let key = e["run"].as_str()?;
                 if let Some(run) = runs.iter().find(|r| r["id"] == key) {
                     let subject = run["subject"].as_str()?;

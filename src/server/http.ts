@@ -6,7 +6,7 @@ import type { Dispatcher } from "../control/dispatcher.ts";
 import { createHash } from "node:crypto";
 import type { WebStatus } from "../contracts/environment.ts";
 import { readiness } from "../modules/environment/index.ts";
-import { timeline } from "./timeline.ts";
+import { addressEntries, timeline } from "./timeline.ts";
 export function api(d: Dispatcher, web?: () => WebStatus) {
   return createServer(application(d, true, web));
 }
@@ -149,6 +149,7 @@ export function snapshot(d: Dispatcher) {
   );
   return {
     ...state,
+    entries: addressEntries(state.entries),
     timeline: timeline(state),
     architects: d.architects,
     language: d.cfg.ui?.language ?? "en",

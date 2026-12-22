@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Entry } from "../src/core/db.ts";
-import { timeline } from "../src/server/timeline.ts";
+import { addressEntries, timeline } from "../src/server/timeline.ts";
 import { setup } from "./fixture.ts";
 
 const root = { subject: "one", id: "r1", attempt: "a" };
@@ -164,6 +164,51 @@ test("old standalone console notices survive and a missing request cannot create
     }),
     [{ exchange: 0, entries: [0] }, { entries: [1] }],
   );
+});
+
+test("imported messages stay in their own subject and never borrow the first managed progress card", () => {
+  const imported = (at: number, role: string, subject = "one") =>
+    row(at, role, { subject, run: undefined });
+  const entries = [
+    imported(1, "Architect"),
+    imported(2, "You"),
+    imported(3, "Architect"),
+    imported(4, "Architect"),
+    imported(5, "Architect", "two"),
+    imported(6, "You", "two"),
+    imported(7, "Architect", "two"),
+    row(8),
+    row(9, "Architect"),
+    imported(10, "Architect"),
+    row(11, "Delegation", { run: undefined, kind: "status" }),
+  ];
+  assert.deepEqual(
+    timeline({ runs: [root], entries, inputs: [], exchanges: [] }),
+    [
+      { target: 0, entries: [0] },
+      { target: 1, entries: [1, 2, 3] },
+      { target: 4, entries: [4] },
+      { target: 5, entries: [5, 6] },
+      { target: 7, entries: [7, 8], run: 0 },
+    ],
+  );
+});
+
+test("view addresses for pre-ID entries survive unrelated removal and cannot collide with a command", () => {
+  const early = row(1, "You", { id: undefined });
+  const reply = row(1, "Architect", { id: undefined });
+  const known = row(2, "You");
+  const entries = [early, reply, known];
+  const original = structuredClone(entries);
+  const visible = addressEntries(entries);
+  assert.equal(visible[2].id, known.id);
+  assert.match(visible[0].id!, /^legacy:/);
+  assert.notEqual(visible[0].id, visible[1].id);
+  assert.deepEqual(
+    addressEntries([{ ...early, subject: "two" }, ...entries]).slice(1),
+    visible,
+  );
+  assert.deepEqual(entries, original);
 });
 
 test("direct subject messages survive restart without creating another exchange or inbox copy", async (t) => {

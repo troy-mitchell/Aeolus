@@ -55,6 +55,12 @@ use the existing optional exchange `inputId` to reference the project answer.
 Older writers may omit that link. An unlinked answer stays beside its question
 and never matches by text. No schema change or backfill is needed.
 
+Visible history imported with a subject can begin with an architect reply.
+Group its consecutive messages within that subject before the first managed
+run. It has no progress card or routing exchange. For older entries missing
+IDs, the server supplies display addresses prefixed with `legacy:` for
+folding and navigation only. These do not authorize inbox actions.
+
 Browser snapshots and cursor updates expose the delegated job's bounded
 `complexity` and predecessor ID (`recoveryOf`) when present. The browser
 receives only `cause`, `unknownEffects` and the recovery action and change
