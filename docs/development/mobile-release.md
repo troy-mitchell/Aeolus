@@ -70,8 +70,9 @@ the release. Its first job stops at once if a secret is missing and names
 it. The Android job then writes the keystore to a private file outside the
 checkout, builds, compares the certificate in the APK with the key and
 removes the file, also after a failure. It never falls back to a test key.
-The iOS job builds the IPA, then starts a simulator build and drives it.
-It receives no secret.
+The iOS job only builds the IPA. It receives no secret and starts no
+simulator, so a slow one cannot hold up a release. [Run a test
+build](#run-a-test-build) of the same commit before you create the tag.
 
 Each job reports the SHA-256 of the file it checked. The publishing job
 accepts exactly the two expected names with those hashes. It attaches them
@@ -101,13 +102,15 @@ gh run list --repo TroyMitchell911/Aeolus --branch test/mobile-example
 gh run download RUN_ID --repo TroyMitchell911/Aeolus
 ```
 
-The run also keeps the log, screenshots and app messages of the simulator
-as `ios-evidence`. Delete the branch afterwards. Follow the [test
+The iOS job of a test build also drives the app in a simulator and keeps
+the log, screenshots and app messages as `ios-evidence`. It needs about an
+hour. Delete the branch afterwards. Follow the [test
 matrix](testing.md#mobile-client) for a local Android build and the emulator.
 
 GitHub can run out of macOS runners. It then cancels the waiting job with
 **The job was not acquired by Runner**. Nothing was built. Rerun the failed
-jobs later. Until the iOS job succeeds, a release publishes nothing.
+jobs later. The iOS job uses `macos-26-intel`, because the faster `macos-26`
+was out of capacity for hours. Both build the same arm64 IPA. Until the iOS job succeeds, a release publishes nothing.
 
 ## Limits
 
