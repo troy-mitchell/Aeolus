@@ -21,7 +21,10 @@ NORMAL if the active editor disappeared. Keep other drafts intact.
 ## Panels and tabs
 
 Press Space to show available actions in the lower-right corner. The menu
-waits for a valid action or Esc. Unrelated keys leave it open.
+waits for a valid action or Esc. Unrelated keys leave it open. When the
+next unmodified key is already queued, the client handles it before
+drawing the menu.
+For example, pressing `Space e` together draws the new panel layout directly.
 
 | Keys | Action |
 | --- | --- |
@@ -247,6 +250,13 @@ or a reader beside a sidebar uses the cell diff so scrolling never shifts
 the surrounding content, even briefly. The cell diff also handles unknown
 terminals, resizes, overlays, large jumps and changes cheaper to redraw.
 Both paths use the same visual rows and read receipts.
+
+On terminal families that support region scrolling, the client requests
+synchronized updates (DEC private mode 2026) for each nonempty repaint.
+This keeps the top and bottom of a sidebar change together even when a
+large update arrives in several reads. Terminals that ignore this mode
+can still show partial updates. Unknown terminal types receive the
+ordinary cell diff without synchronization commands.
 
 | Keys | Action |
 | --- | --- |

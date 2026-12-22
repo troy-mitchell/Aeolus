@@ -66,6 +66,14 @@ offset by one column leaves no highlighted space in the sidebar.
 Compare the resulting styled cells against the fallback in
 the [scroll probe](../../tui/tests/scroll.py).
 
+If the Subjects panel appears or disappears in sections, inspect the
+entire `Space e` response in that probe. A single write can span several
+PTY reads. Check for one synchronized update around the heading through
+the footer and no intermediate menu when both keys arrive together.
+Press Space alone to check that the menu still opens. In the
+[reader tests](../../tui/src/reader.rs), check that a width change
+reuses grapheme boundaries while rewrapping selections and styled text.
+
 ## Console and inference
 
 | Failure mechanism | Required observation | Check |

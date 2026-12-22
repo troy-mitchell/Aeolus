@@ -145,6 +145,13 @@ requires tmux. Rebuild the debug binary before running them.
   and display refresh. CI checks region moves and margin restoration for
   full-width readers. It checks the preview's output for cell updates
   without whole-row scrolling or line erasure in either direction.
+- In a 213 by 52 PTY, the same probe opens the shortcut menu with Space
+  alone, warms both panel widths and times 20 alternating `Space e`
+  toggles on the mixed report. It checks that each queued pair produces
+  one synchronized repaint containing both the heading and the footer.
+  Compare median and p95 latency, bytes and PTY reads on the same host.
+  The number of reads depends on buffering. These checks cover the
+  emitted commands and cannot measure when an emulator displays them.
 - With tmux installed the scroll probe also compares styled pane contents
   under region scrolling and the ordinary cell diff. Both runs use
   isolated sockets and the same synthetic messages. Check the edges of

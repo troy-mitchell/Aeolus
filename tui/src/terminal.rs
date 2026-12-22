@@ -11,9 +11,15 @@ pub(super) struct Screen {
     terminal: Terminal<CrosstermBackend<io::Stdout>>,
     previous: Buffer,
     viewport: Option<ReaderViewport>,
-    regions: bool,
+    enhanced: bool,
     output: Vec<u8>,
 }
+
+// Request synchronized updates (DEC private mode 2026) on the same
+// terminal families as region scrolling. Older implementations can
+// ignore the private mode and display the ordinary commands inside it.
+const BEGIN_UPDATE: &[u8] = b"\x1b[?2026h";
+const END_UPDATE: &[u8] = b"\x1b[?2026l";
 
 fn supports_regions(term: &str) -> bool {
     matches!(
@@ -24,8 +30,12 @@ fn supports_regions(term: &str) -> bool {
 
 pub(super) fn init() -> io::Result<Screen> {
     use ratatui::crossterm::terminal::{EnterAlternateScreen, enable_raw_mode};
+    let enhanced = std::env::var("TERM").is_ok_and(|term| supports_regions(&term));
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if enhanced {
+            reset_update(&mut io::stdout());
+        }
         ratatui::restore();
         hook(info);
     }));
@@ -39,7 +49,7 @@ pub(super) fn init() -> io::Result<Screen> {
             terminal,
             previous: Buffer::default(),
             viewport: None,
-            regions: std::env::var("TERM").is_ok_and(|term| supports_regions(&term)),
+            enhanced,
             output: Vec::with_capacity(8192),
         })
     };
@@ -55,25 +65,72 @@ impl Screen {
         // Use its manual frame API so the comparison surface can move with
         // the terminal. Swap the two cell grids instead of cloning the screen.
         self.terminal.autoresize()?;
-        let next = render(&mut self.terminal.get_frame()).filter(|_| self.regions);
+        let next = render(&mut self.terminal.get_frame());
         let current = self.terminal.current_buffer_mut();
-        self.output.clear();
-        if self.previous.area != current.area {
-            self.previous = Buffer::empty(current.area);
-        } else if let (Some(old), Some(new)) = (&self.viewport, &next) {
-            shift(&mut self.output, &mut self.previous, current, old, new)?;
-        }
-        paint(
-            &mut CrosstermBackend::new(&mut self.output),
-            updates(&self.previous, current),
+        encode(
+            &mut self.output,
+            &mut self.previous,
+            current,
+            self.viewport.as_ref().zip(next.as_ref()),
+            self.enhanced,
         )?;
         std::mem::swap(current, &mut self.previous);
         current.reset();
         self.viewport = next;
-        // Queue any movement, margin reset and cell updates in one write.
-        self.terminal.backend_mut().write_all(&self.output)?;
-        Backend::flush(self.terminal.backend_mut())
+        present(self.terminal.backend_mut(), &self.output)
     }
+}
+
+fn encode(
+    output: &mut Vec<u8>,
+    previous: &mut Buffer,
+    current: &Buffer,
+    viewports: Option<(&ReaderViewport, &ReaderViewport)>,
+    enhanced: bool,
+) -> io::Result<()> {
+    output.clear();
+    // A single write can span several PTY reads. Enclose both the
+    // scroll and the repairs, including ordinary sidebar cell diffs.
+    if enhanced {
+        output.extend_from_slice(BEGIN_UPDATE);
+    }
+    let prefix = output.len();
+    if previous.area != current.area {
+        *previous = Buffer::empty(current.area);
+    } else if enhanced && let Some((old, new)) = viewports {
+        shift(output, previous, current, old, new)?;
+    }
+    paint(
+        &mut CrosstermBackend::new(&mut *output),
+        updates(previous, current),
+    )?;
+    if output.len() == prefix {
+        output.clear();
+    } else if enhanced {
+        output.extend_from_slice(END_UPDATE);
+    }
+    Ok(())
+}
+
+fn reset_update(writer: &mut impl Write) {
+    // A short write may have left both margins and synchronization active.
+    let _ = writer.write_all(b"\x1b[r");
+    let _ = writer.write_all(END_UPDATE);
+    let _ = writer.flush();
+}
+
+fn present(writer: &mut impl Write, output: &[u8]) -> io::Result<()> {
+    if output.is_empty() {
+        return Ok(());
+    }
+    writer
+        .write_all(output)
+        .and_then(|_| writer.flush())
+        .inspect_err(|_| {
+            if output.starts_with(BEGIN_UPDATE) {
+                reset_update(writer);
+            }
+        })
 }
 
 // Vertical margins move whole rows. Even in a single write, a terminal
@@ -165,6 +222,10 @@ fn paint<'a, W: Write>(
     content: impl Iterator<Item = (u16, u16, &'a Cell)>,
 ) -> io::Result<()> {
     let runs = packed(content);
+    // Crossterm emits attribute resets even for an empty iterator.
+    if runs.is_empty() {
+        return Ok(());
+    }
     backend.draw(runs.iter().map(|(x, y, cell)| (*x, *y, cell.as_ref())))
 }
 
@@ -288,6 +349,59 @@ mod scroll_tests {
         }
         b[(4, 2)].set_bg(Color::Red);
         b
+    }
+
+    #[test]
+    fn updates_enclose_margins_and_repairs_but_skip_empty_frames() {
+        let mut out = Vec::new();
+        let after = screen(5);
+        let pair = (viewport(4), viewport(5));
+        let views = Some((&pair.0, &pair.1));
+        encode(&mut out, &mut screen(4), &after, views, true).unwrap();
+        assert!(out.starts_with(b"\x1b[?2026h\x1b[2;9r\x1b[1S\x1b[r"));
+        assert!(out.ends_with(b"\x1b[0m\x1b[?2026l"));
+        encode(&mut out, &mut screen(5), &after, None, true).unwrap();
+        assert!(out.is_empty());
+
+        // Ordinary commands are identical with synchronization disabled.
+        // Changing pane width must not trigger a region scroll.
+        let mut plain = Vec::new();
+        encode(&mut plain, &mut screen(4), &after, views, false).unwrap();
+        assert!(plain.starts_with(b"\x1b[2;"));
+        let mut sidebar = viewport(5);
+        sidebar.area.width -= 1;
+        encode(
+            &mut out,
+            &mut screen(4),
+            &after,
+            Some((&pair.0, &sidebar)),
+            true,
+        )
+        .unwrap();
+        assert_eq!(out, [BEGIN_UPDATE, &plain, END_UPDATE].concat());
+    }
+
+    #[test]
+    fn interrupted_update_resets_margins_and_releases_the_display() {
+        #[derive(Default)]
+        struct Partial(Vec<u8>);
+        impl Write for Partial {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                if bytes.starts_with(b"cells") {
+                    return Err(io::Error::other("interrupted frame"));
+                }
+                let n = bytes.len().min(BEGIN_UPDATE.len());
+                self.0.extend_from_slice(&bytes[..n]);
+                Ok(n)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut writer = Partial::default();
+        let err = present(&mut writer, b"\x1b[?2026hcells\x1b[?2026l").unwrap_err();
+        assert_eq!(err.to_string(), "interrupted frame");
+        assert_eq!(writer.0, b"\x1b[?2026h\x1b[r\x1b[?2026l");
     }
 
     #[test]

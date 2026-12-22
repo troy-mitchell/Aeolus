@@ -12,9 +12,31 @@ struct Row {
     offset: usize,
     text: String,
     bytes: Vec<usize>,
+    widths: Vec<u8>,
     wraps: Vec<usize>,
 }
 impl Row {
+    fn width(&self, col: usize) -> usize {
+        // Reserve one byte per grapheme. Measure unusually wide clusters
+        // on demand instead of truncating their display width.
+        match self.widths[col] {
+            u8::MAX => self.at(col).width(),
+            w => usize::from(w),
+        }
+    }
+    fn rewrap(&mut self, width: usize) {
+        self.wraps.clear();
+        self.wraps.push(0);
+        let mut x = 0;
+        for col in 0..self.len() {
+            let w = self.width(col);
+            if x > 0 && x + w > width {
+                self.wraps.push(col);
+                x = 0;
+            }
+            x += w;
+        }
+    }
     fn len(&self) -> usize {
         self.bytes.len() - 1
     }
@@ -152,6 +174,11 @@ impl Reader {
         };
         let old_y = (!self.rows.is_empty() && self.cursor.0 < self.rows.len())
             .then(|| visual_y(&self.rows, self.cursor));
+        // Check the old tail before moving its wrap offsets to the new rows.
+        let follow_summary = matches!(self.viewport, Viewport::Tail)
+            && self.anchor.is_none()
+            && self.message() == Some(Message::Summary)
+            && self.cursor == self.row_end(self.bottom());
         let same_width = self.width == width;
         self.width = width;
         let mut marks = starts.iter().peekable();
@@ -167,38 +194,32 @@ impl Reader {
                 if text.starts_with(' ') {
                     text.remove(0);
                 }
-                if same_width
-                    && let Some(old) = self.rows.get_mut(i)
-                    && old.text == text
-                {
-                    return Row {
-                        message: current.1,
-                        offset: i - current.0,
-                        text,
-                        bytes: std::mem::take(&mut old.bytes),
-                        wraps: std::mem::take(&mut old.wraps),
-                    };
-                }
-                let mut bytes = vec![];
-                let mut wraps = vec![0];
-                let mut x = 0;
-                for (idx, g) in text.grapheme_indices(true) {
-                    let w = g.width();
-                    if x > 0 && x + w > width {
-                        wraps.push(bytes.len());
-                        x = 0;
-                    }
-                    bytes.push(idx);
-                    x += w;
-                }
-                bytes.push(text.len());
-                Row {
+                let mut row = Row {
                     message: current.1,
                     offset: i - current.0,
                     text,
-                    bytes,
-                    wraps,
+                    bytes: vec![],
+                    widths: vec![],
+                    wraps: vec![],
+                };
+                // Sidebars change the wrap points but leave most logical
+                // lines intact. Width-dependent Markdown can still change.
+                if let Some(old) = self.rows.get_mut(i).filter(|old| old.text == row.text) {
+                    row.bytes = std::mem::take(&mut old.bytes);
+                    row.widths = std::mem::take(&mut old.widths);
+                    row.wraps = std::mem::take(&mut old.wraps);
+                    if same_width {
+                        return row;
+                    }
+                } else {
+                    for (idx, g) in row.text.grapheme_indices(true) {
+                        row.bytes.push(idx);
+                        row.widths.push(u8::try_from(g.width()).unwrap_or(u8::MAX));
+                    }
+                    row.bytes.push(row.text.len());
                 }
+                row.rewrap(width);
+                row
             })
             .collect();
         // The daemon appends entries, but a late answer is displayed next to
@@ -235,11 +256,6 @@ impl Reader {
             best
         };
         let anchor = self.anchor.and_then(restore_exact);
-        // A live summary can gain rows without a new chat message.
-        let follow_summary = matches!(self.viewport, Viewport::Tail)
-            && self.anchor.is_none()
-            && self.message() == Some(Message::Summary)
-            && self.cursor == self.row_end(self.bottom());
         let cursor = match self.viewport {
             Viewport::Tail if follow_summary => None,
             Viewport::Unseen => None,
@@ -778,7 +794,7 @@ impl Reader {
                         }
                     }
                     let symbol = row.at(col);
-                    let width = symbol.width() as u16;
+                    let width = row.width(col) as u16;
                     if width == 0 || symbol.chars().any(char::is_control) {
                         continue;
                     }
@@ -833,12 +849,13 @@ fn indexed_view_starts_inside_a_styled_wide_row() {
 }
 
 #[test]
-fn a_progress_tick_reuses_long_text_indices_until_resize() {
+fn a_progress_tick_and_resize_reuse_long_text_indices() {
     let mut reader = Reader::default();
     let mut lines = vec![Line::from("表".repeat(2000)), Line::from("Running 1s")];
     let marks = vec![(0, Message::Entry(1)), (1, Message::Card(2))];
     reader.sync(&lines, &marks, 8);
     let bytes = reader.rows[0].bytes.as_ptr();
+    let widths = reader.rows[0].widths.as_ptr();
     let wraps = reader.rows[0].wraps.as_ptr();
     lines[1] = Line::from("Running 2s");
     reader.sync(&lines, &marks, 8);
@@ -847,7 +864,14 @@ fn a_progress_tick_reuses_long_text_indices_until_resize() {
     assert_eq!(reader.rows[1].text, "Running 2s");
     assert_eq!(reader.starts[1], 500);
     reader.sync(&lines, &marks, 16);
+    assert_eq!(reader.rows[0].bytes.as_ptr(), bytes);
+    assert_eq!(reader.rows[0].widths.as_ptr(), widths);
     assert_eq!(reader.starts[1], 250);
+    lines[1] = Line::from("界界界");
+    reader.sync(&lines, &marks, 5);
+    assert_eq!(reader.rows[1].wraps, [0, 2]);
+    assert_eq!(reader.rows[1].bytes, [0, 3, 6, 9]);
+    assert_eq!(reader.starts[1], 1000);
 }
 
 #[test]
@@ -862,8 +886,13 @@ fn wrapped_wide_selection_uses_the_same_clusters_for_styles_and_copy() {
     ])];
     reader.sync(&lines, &vec![(0, Message::Entry(0))], 4);
     reader.cursor = (0, 0);
+    reader.viewport_top(2, true);
     reader.key(Char('v'));
     reader.key(Char('j'));
+    reader.sync(&lines, &vec![(0, Message::Entry(0))], 6);
+    assert_eq!(reader.rows[0].wraps, [0]);
+    reader.sync(&lines, &vec![(0, Message::Entry(0))], 4);
+    assert_eq!(reader.rows[0].wraps, [0, 3]);
     let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(5, 2)).unwrap();
     t.draw(|f| reader.paint(f, f.area(), &lines, true, crate::theme::OK))
         .unwrap();

@@ -259,6 +259,7 @@ fn main() -> std::io::Result<()> {
             let started = std::time::Instant::now();
             for count in 1..=64 {
                 let batch = motion(&input, &app);
+                let menu = app.shortcuts;
                 redraw = true;
                 if let Some(key) = reader_wheel(&input, &app) {
                     input = Event::Key(key);
@@ -270,15 +271,20 @@ fn main() -> std::io::Result<()> {
                     Event::FocusGained => app.set_blurred(false),
                     _ => {}
                 }
-                if !batch
+                // If Space opened the menu and a command is already queued,
+                // paint its result directly. Never wait for the second key.
+                let opened = menu.is_none() && app.shortcuts.is_some();
+                if (!opened && (!batch || started.elapsed() >= Duration::from_millis(3)))
                     || count == 64
-                    || started.elapsed() >= Duration::from_millis(3)
                     || !event::poll(Duration::ZERO)?
                 {
                     break;
                 }
                 input = event::read()?;
-                if !motion(&input, &app) {
+                let shortcut = opened
+                    && matches!(&input, Event::Key(k)
+                    if k.kind == KeyEventKind::Press && k.modifiers.is_empty());
+                if !shortcut && !motion(&input, &app) {
                     pending = Some(input);
                     break;
                 }
