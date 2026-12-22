@@ -209,10 +209,11 @@ the tail follows the latest reply. Returning to the reader preserves
 the visible text and keeps the cursor on screen. Both views use
 the same line breaks, and copying a line omits soft wraps.
 
-For terminals with region scrolling, the client can move rows already
-on screen as the foreground reader scrolls. It restores the full margins
-and updates exposed rows, selection, cursor and stationary content beside
-the reader in the same frame. The ordinary cell diff handles unknown
+On supported terminals, a full-width console or pinned reader can move
+whole rows as it scrolls. The client restores the margins and updates
+exposed rows, selection and cursor in the same frame. A floating preview
+or a reader beside a sidebar uses the cell diff so scrolling never shifts
+the surrounding content, even briefly. The cell diff also handles unknown
 terminals, resizes, overlays, large jumps and changes cheaper to redraw.
 Both paths use the same visual rows and read receipts.
 

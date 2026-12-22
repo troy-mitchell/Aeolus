@@ -3404,6 +3404,7 @@ fn visible_reader_region_follows_the_foreground_and_ignores_covered_content() {
     ctrl(&mut a, 'k');
     let console = draw(&a).unwrap();
     assert_eq!(console.subject, "main");
+    assert_eq!((console.area.left(), console.area.right()), (0, 142));
     for _ in 0..console.area.height {
         press(&mut a, Up);
     }
@@ -3414,14 +3415,39 @@ fn visible_reader_region_follows_the_foreground_and_ignores_covered_content() {
     press(&mut a, Enter);
     let preview = draw(&a).unwrap();
     assert_eq!(preview.subject, "s");
-    assert!(preview.area.width < console.area.width);
+    assert!(preview.area.left() > 0 && preview.area.right() < console.area.right());
+    for _ in 0..preview.area.height {
+        press(&mut a, Up);
+    }
+    let scrolled = draw(&a).unwrap();
+    assert!(scrolled.top < preview.top);
+    press(&mut a, Char('k'));
+    assert_eq!(draw(&a).unwrap().top + 1, scrolled.top);
+    assert_eq!(a.tabs[a.tab].reader.borrow().painted_top + 1, console.top);
     press(&mut a, Char('p'));
     let pinned = draw(&a).unwrap();
     assert_eq!(pinned.subject, "s");
     assert_eq!(pinned.area.width, console.area.width);
     assert!(pinned.area.height < console.area.height);
+    keys(&mut a, " e");
+    ctrl(&mut a, 'l');
+    let beside_tree = draw(&a).unwrap().area;
+    assert!(beside_tree.left() > 0 && beside_tree.right() == console.area.right());
+    keys(&mut a, " e f");
+    ctrl(&mut a, 'h');
+    let beside_feed = draw(&a).unwrap().area;
+    assert!(beside_feed.left() == 0 && beside_feed.right() < console.area.right());
     ctrl(&mut a, 'j');
     assert!(draw(&a).is_none());
+}
+
+#[test]
+fn reader_borders_alone_do_not_form_a_scroll_region() {
+    let mut a = app(json!({}));
+    ctrl(&mut a, 'k');
+    let mut t = Terminal::new(TestBackend::new(2, 20)).unwrap();
+    t.draw(|f| assert!(view::render_frame(f, &a).is_none()))
+        .unwrap();
 }
 
 #[test]

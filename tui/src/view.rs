@@ -226,6 +226,9 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
             lines,
         });
     }
+    if inner.is_empty() {
+        return (inner, 0);
+    }
     let lines = &cached.as_ref().unwrap().lines;
     let unobscured = app.online
         && !app.blurred
@@ -237,7 +240,6 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
     if active
         && unobscured
         && inner.width > 1
-        && !inner.is_empty()
         && let Some(key) = draft.seek.take()
         && let Some(index) = items(&app.data["entries"])
             .iter()
@@ -252,7 +254,6 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
         app.viewed.borrow_mut().push_back(key);
     }
     if active
-        && !inner.is_empty()
         && draft.reveal_details.take()
         && let Some(index) = expanded
     {
@@ -270,7 +271,14 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
             app.visible_reply(entry, inner.width);
         }
     }
-    (inner, reader.painted_top)
+    // The panel owns its vertical borders on each text row. Keep the
+    // narrower content bounds above for wrapping, selection and receipts.
+    let band = Rect {
+        y: inner.y,
+        height: inner.height,
+        ..body
+    };
+    (band, reader.painted_top)
 }
 fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
     let name = if let Some(cwd) = crate::shell::creation_dir(draft) {
@@ -612,7 +620,8 @@ pub fn render(f: &mut Frame, app: &App) {
     render_frame(f, app);
 }
 
-/// The unobscured reader and the first visual row it actually painted.
+/// The foreground reader's text rows, including the panel's side borders,
+/// and the first visual row it actually painted.
 pub struct ReaderViewport {
     pub subject: String,
     pub area: Rect,
