@@ -19,6 +19,10 @@ Keep the static allowlist in `src/server/web.ts`, the distribution layout
 and its asset smoke tests synchronized. Bundle fonts and icons with
 their licenses.
 
+Keep the delegation switch's value, request identity and confirmation in
+`delegation.js`, without page, storage or network access. `conversation.js`
+renders its dialog and the sidebar shows its marks.
+
 Keep login and restoration in `access.js` independent of workspace
 loading. Bind handlers before exposing the form and keep connection
 failures distinct from credential rejection. Exercise startup with
