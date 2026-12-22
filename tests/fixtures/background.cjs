@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+// Synthetic stream-json peer. Every pause is released by an input frame.
+const fs = require("node:fs");
+const lines = require("node:readline").createInterface({
+  input: process.stdin,
+});
+const record = (v) => fs.appendFileSync("frames", JSON.stringify(v) + "\n");
+const send = (v) => console.log(JSON.stringify(v));
+const lifecycle = (command_uuid, state) =>
+  send({ type: "command_lifecycle", command_uuid, state });
+function reply(id, result) {
+  send({ type: "result", user_message_uuids: [id], result });
+  lifecycle(id, "completed");
+}
+const task = (id) => ({
+  type: "system",
+  task_id: "task-" + id,
+  tool_use_id: "agent-" + id,
+  run_id: "run-" + id,
+  task_type: "local_agent",
+});
+function start(id) {
+  const { tool_use_id, task_id } = task(id);
+  send({
+    type: "assistant",
+    message: {
+      content: [{ type: "tool_use", id: tool_use_id, name: "Agent" }],
+    },
+  });
+  send({ ...task(id), subtype: "task_started", is_backgrounded: true });
+  send({
+    type: "user",
+    message: { content: [{ type: "tool_result", tool_use_id }] },
+    tool_use_result: { agentId: task_id, status: "async_launched" },
+  });
+}
+function end(id, status) {
+  send({ ...task(id), subtype: "task_updated", patch: { status } });
+  send({ ...task(id), subtype: "task_notification", status });
+}
+function review(id, result) {
+  send({
+    type: "result",
+    origin: { kind: "task-notification", runId: task(id).run_id },
+    num_turns: 1,
+    result,
+  });
+}
+let initial;
+lines.on("line", (line) => {
+  const { uuid, message, request_id, session_id, request } = JSON.parse(line);
+  if (request) {
+    const interrupt = request.subtype === "interrupt";
+    if (interrupt) {
+      record({ interrupt: request_id });
+      end(2, "stopped");
+    }
+    send({
+      type: "control_response",
+      response: { request_id, subtype: "success" },
+    });
+    return;
+  }
+  const text = message.content;
+  record({ id: uuid, text, session_id, args: process.argv.slice(2) });
+  lifecycle(uuid, "started");
+  if (text === "watch") {
+    initial = uuid;
+    start(1);
+    start(2);
+    reply(uuid, "Two checks in progress");
+    end(1, "completed");
+    review(1, "First check finished");
+    send({ ...task(2), subtype: "task_progress", usage: { total_tokens: 30 } });
+    return;
+  }
+  if (initial && text === "next") {
+    reply(uuid, "Received clarification");
+    end(2, "completed");
+    start(3);
+    review(2, "Checking the last item");
+    send({ ...task(3), subtype: "task_progress", usage: { total_tokens: 50 } });
+    return;
+  }
+  if (initial && text === "finish") {
+    reply(uuid, "Finishing checks");
+    end(3, "completed");
+    return review(3, "Verified all three");
+  }
+  reply(uuid, "Answer to " + text);
+});

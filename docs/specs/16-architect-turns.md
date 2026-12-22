@@ -62,6 +62,22 @@ events. If a revival receipt arrives first, bind the next run through
 its call ID before accepting a run-only notification. A missing or
 expired transcript requires review of partial work.
 
+Only a matched native background start, asynchronous launch result or
+confirmed revival can keep the worker's input channel open across a
+reply. Foreground calls, model requests, progress rows and counts alone
+cannot. The last matching return allows a final review. If the client
+goes quiet after that return, the worker can send EOF after 15 seconds
+to drain a client waiting for input. New tasks, review work, outstanding
+commands and a reported native retry prevent this drain. EOF never
+terminates a process or releases the workspace. A new background wave
+can start during the review.
+
+A user can append or request an interrupt while only native work remains.
+A correlated control success permits one correction. A notification
+review can abort without a user command ID. Match it to a native run
+covered by the interrupt. Never revoke a completed command. Store
+distinct reviews with no command IDs separately in continuity history.
+
 An API failure ends the parent request. Keep accepting matching child
 receipts until the stream drains. A later architect response to a task
 notification with no user command IDs belongs to the background work.

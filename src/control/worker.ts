@@ -97,6 +97,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     settledTool = false;
   let outcome: Outcome | undefined;
   let terminal: (() => Update) | undefined;
+  let background: "running" | "returned" | undefined;
+  let drainInput: NodeJS.Timeout | undefined;
   let conflict = false;
   let reportAfterError = false;
   let proposalReply = false;
@@ -137,6 +139,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (
       current &&
       !timeline.preview &&
+      !background &&
       !pending() &&
       last.includes(current.id) &&
       receipts[current.id] === "completed" &&
@@ -223,6 +226,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   function closeInput() {
     if (closing) return;
     closing = true;
+    clearTimeout(drainInput);
     if (invocation.live && !spec.executor) {
       try {
         publish(".closed", spec.commandId);
@@ -289,16 +293,43 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (event) handle(event);
     });
   }
+  function settleInput() {
+    clearTimeout(drainInput);
+    if (closing || !outcome) return;
+    if (outcome.unconfirmed) return closeInput();
+    if (pending()) return;
+    if (!background || outcome.error || conflict || terminalRefusal)
+      return closeInput();
+    if (background === "returned") {
+      // Some clients deliver a final task notification without another
+      // reply and wait for EOF. Allow a review to start first. This only
+      // drains stdin, never stops a process or releases the workspace.
+      drainInput = setTimeout(() => {
+        if (!pending() && background === "returned") closeInput();
+      }, 15000).unref();
+    }
+  }
   function handle(event: Update) {
     if (
       terminalRefusal &&
       (event.type === "observation" || event.type === "progress")
     )
       workAfterRefusal = true;
+    if (
+      event.type === "observation" ||
+      event.type === "progress" ||
+      (event.type === "quota" && event.nativeRetryAt !== undefined)
+    )
+      clearTimeout(drainInput);
     if (event.type === "drain") {
       if (terminal || outcome) conflict = true;
       else terminal = event.finish;
       closeInput();
+      return;
+    }
+    if (event.type === "background") {
+      background = event.active ? "running" : "returned";
+      settleInput();
       return;
     }
     if (event.type === "activity") {
@@ -415,6 +446,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
             ["started", "completed"].includes(receipts[id]),
         );
       if (ids.some((id) => !sent.has(id))) return;
+      if (background === "returned") background = undefined;
       if (outcome) {
         if (proposalReply) conflict = true;
         else if (outcome.result && outcome.result !== outcome.error)
@@ -431,7 +463,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     }
     updateTimeline();
     // Tool-interleaved inputs may complete before a shared result, or after it.
-    if (outcome && (!pending() || outcome.unconfirmed)) closeInput();
+    settleInput();
   }
 
   const exit = new Promise<number | null>((resolve) =>

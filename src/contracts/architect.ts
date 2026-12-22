@@ -118,6 +118,9 @@ export type Update =
   // Close the native input stream now. Publish receipts and the final reply
   // only after a clean exit, when the client's session writes have settled.
   | { type: "drain"; finish(): Update }
+  // Correlated background work keeps a live input channel open across
+  // intermediate replies. Independent of presentation and input receipts.
+  | { type: "background"; active: boolean }
   | { type: "activity"; event: Omit<ActivityRecord, "v" | "seq" | "at"> }
   | { type: "observation"; event: Observation }
   | {

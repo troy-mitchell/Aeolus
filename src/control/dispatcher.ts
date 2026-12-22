@@ -1632,9 +1632,10 @@ export class Dispatcher {
         s.nativeUsage = out.totals ?? s.nativeUsage;
         this.db.put("subjects", s);
       }
-      for (const reply of out.replies ?? []) {
+      for (const [index, reply] of (out.replies ?? []).entries()) {
+        // Several independent task reviews can share an empty command list.
         record(this.db, r, {
-          source: a.id + ":reply:" + reply.commandIds.join(","),
+          source: a.id + ":reply:" + (reply.commandIds.join(",") || "background:" + index),
           kind: "report",
           origin: s.adapter,
           text: reply.text,

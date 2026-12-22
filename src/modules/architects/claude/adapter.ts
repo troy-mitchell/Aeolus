@@ -6,7 +6,7 @@ import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
 import { claudeQuota } from "./quota.ts";
 import { maxNativeRetryMs } from "../../../contracts/quota.ts";
-import type { ArchitectAdapter } from "../../../contracts/architect.ts";
+import type { ArchitectAdapter, Update } from "../../../contracts/architect.ts";
 import { rules, decode } from "../protocol.ts";
 
 // Native extension names may include project or server identifiers.
@@ -85,17 +85,23 @@ export const claude: ArchitectAdapter = {
     if (spec.model) args.push("--model", spec.model);
     if (spec.effort) args.push("--effort", spec.effort);
     const work = observations(spec.previousAgentSlots);
+    let emit: ((update: Update) => void) | undefined;
     const subagents = claudeAgents(
       work.agents,
       spec.resume ? spec.session : undefined,
+      (active) => emit?.({ type: "background", active }),
     );
     // Claude can stream a final answer as text before the result frame.
     // Only a later tool call proves the preceding statement was interim.
     let pending: string[] = [];
-    const control = controls(spec.session, (keep) => {
-      pending = [];
-      work.abandon(keep);
-    });
+    const control = controls(
+      spec.session,
+      (keep) => {
+        pending = [];
+        work.abandon(keep);
+      },
+      subagents.interruptible,
+    );
     let active = false;
     let refusal: ReturnType<typeof claudeQuota> | undefined;
     let syntheticLimit = false;
@@ -133,6 +139,7 @@ export const claude: ArchitectAdapter = {
       args,
       cancel: "SIGTERM",
       bind(write, notify) {
+        emit = notify;
         work.bind(notify);
         control.bind(write, notify);
         if (spec.agentProgressSummaries === true)
@@ -330,6 +337,7 @@ export const claude: ArchitectAdapter = {
         syntheticLimit = false;
         refusal = undefined;
         if (control.interrupted(e)) return;
+        subagents.answered();
         const missing =
           spec.resume &&
           !active &&

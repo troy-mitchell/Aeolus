@@ -195,6 +195,12 @@ create Aeolus jobs, reserve worker slots or receive separate Aeolus
 worktrees. Tell the architect explicitly if you also want it to work
 alone.
 
+With Claude Code, a reply while native background work continues can
+be an interim update. You can add context to the same turn. An interrupt
+(`Ctrl+X`) asks the client to stop its current work, which can include
+background subagents, before sending your correction. Queue the next
+turn with `Ctrl+E` to let the current checks and review finish.
+
 After a quota interruption the architect checks which work finished,
 including commands that may still run remotely. In the original native
 session it can ask an unfinished subagent to continue. Claude Code uses
