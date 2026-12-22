@@ -490,37 +490,6 @@ function consoleMessages(state, toggles) {
   }
   return rows;
 }
-export function readable(state, e, notice) {
-  if (
-    !e?.run ||
-    e.folded ||
-    e.pendingAnswer ||
-    typeof e.text !== "string" ||
-    !notice ||
-    notice.needs ||
-    notice.muted ||
-    notice.kind !== "unread" ||
-    !notice.id ||
-    notice.id !== e.id
-  )
-    return false;
-  if (notice.subject === "main")
-    return (
-      e.subject === "main" &&
-      notice.source === e.run &&
-      state.exchanges.some(
-        (x) =>
-          x.id === e.run &&
-          x.kind === "direct" &&
-          x.status === "done" &&
-          x.answer === e.text,
-      )
-    );
-  return (
-    (notice.source === e.run || notice.source === e.id) &&
-    (e.subject === notice.subject || (e.mirror && e.link === notice.subject))
-  );
-}
 function projectMessages(state, id, entries) {
   if (!state.runs) return entries;
   const live = active(state, id);

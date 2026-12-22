@@ -240,6 +240,7 @@ try {
     "/panels.js",
     "/progress.js",
     "/model.js",
+    "/reading.js",
     "/marked.js",
     "/zh-CN.json",
   ]) {
