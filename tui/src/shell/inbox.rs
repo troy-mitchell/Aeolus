@@ -253,7 +253,15 @@ impl App {
                 Up | Char('k') => self.list.running = Some(ids[i.saturating_sub(1)].to_string()),
                 Enter => {
                     self.overlay.clear();
-                    self.open(id);
+                    if let Some(item) = self
+                        .active(&id)
+                        .and_then(crate::transcript::quiet_review)
+                        .cloned()
+                    {
+                        self.open_notice(&item);
+                    } else {
+                        self.open(id);
+                    }
                 }
                 _ => {}
             }

@@ -60,8 +60,10 @@ Keep its active attempt, child rows and existing controls. Omit this
 hint for executors, settled attempts and expired timestamps. Preserve
 any concurrent external wait and its deadline.
 
-Treat a quiet architect step as an informational review. Keep cancellation
-and any pending question separate. Reading it leaves the task running.
+Mark the existing Running row Quiet for the matching architect attempt.
+Enter locates its supervision entry. Only acknowledge the exact reminder
+once the reader locates it. Keep reply counts, cancellation and pending
+questions separate. Reading it leaves the task running.
 
 The latest turn card identifies the client and run, for example
 `Architect-Codex abcdef01`. Replies and their console mirrors retain the

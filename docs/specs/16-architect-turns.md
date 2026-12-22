@@ -152,11 +152,12 @@ architect turn, including startup and pauses between tools. The default is `10m`
 [executor inactivity](15-execution-supervision.md#settings), from `10s`
 through `7d`. Leave explicit hard limits unchanged.
 
-At the deadline reconcile the attempt before publishing one inbox review
-per step or uninterrupted period of silence. Show the tool, quiet interval
+At the deadline reconcile the attempt before attaching one reminder to
+the running attempt per step or uninterrupted period of silence. Show the tool, quiet interval
 and safe summary when available. With no open tool, report the absence
 of observable activity. Silence alone cannot distinguish reasoning from
-a stalled client. Do not infer an idle model from incomplete activity.
+a stalled client. Report closed input as waiting for the client to exit.
+Do not infer an idle model from incomplete activity.
 Retire the review on progress, completion, cancellation or replacement.
 When several tools overlap, track the latest open step. A new observation
 retires the notice and restarts the quiet interval. Keep each step's

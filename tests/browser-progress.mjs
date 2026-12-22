@@ -1,7 +1,9 @@
 // Drive snapshots and responses independently. No clock or network waits.
 export async function activityScenarios(page) {
   await page.evaluate(async () => {
-    const { activity, refreshSubagents } = await import("/panels.js");
+    const { activity, inbox, refreshSubagents, status } =
+      await import("/panels.js");
+    const { attention, quietReview } = await import("/model.js");
     const { expireCaptions } = await import("/progress.js");
     const { dialog } = await import("/render.js");
     const now = Date.now();
@@ -68,6 +70,50 @@ export async function activityScenarios(page) {
       tail: [],
       ...data,
     });
+    const closed = {
+      ...run,
+      inputClosed: true,
+      quietReview: {
+        id: "w",
+        subject: "s",
+        attempt: "a",
+        text: "Check background work",
+      },
+    };
+    const quiet = { ...view, inbox: [], runs: [closed] };
+    const clicked = [];
+    const groups = inbox(
+      {
+        ...ctx,
+        state: quiet,
+        submit: (path) => clicked.push(path),
+        open: (subject, entry) => clicked.push(subject + "/" + entry),
+      },
+      attention(quiet),
+    );
+    check(
+      groups[1].textContent.includes("Unread · 0") &&
+        groups[2].textContent.includes("Running · 1") &&
+        groups[2].textContent.includes("Quiet · Check background work"),
+      "quiet running group",
+    );
+    for (const button of groups[2].querySelectorAll("button")) button.click();
+    check(clicked.join("|") === "s/w|inbox/w/read", "addressed reminder");
+    check(status(closed) === "Waiting for client exit", "closed input");
+    check(
+      activity(closed, ctx).textContent.includes("Check background work"),
+      "live reminder",
+    );
+    for (const update of [
+      { attempt: "b" },
+      { subject: "x" },
+      { parent: "p" },
+      { cancel: true },
+      { ended: now },
+      { status: "completed" },
+    ]) {
+      check(!quietReview({ ...closed, ...update }), "stale quiet reminder");
+    }
     // Older clients may send only a category or an unrecognized tool.
     const legacy = activity(
       {

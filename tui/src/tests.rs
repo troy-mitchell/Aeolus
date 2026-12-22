@@ -5269,6 +5269,39 @@ fn cached_reader_keeps_motion_local_and_invalidates_for_content_and_resize() {
 }
 
 #[test]
+fn quiet_architect_review_stays_with_running_and_opens_the_addressed_entry() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Service","adapter":"claude"}],
+        "runs":[{"id":"r","subject":"s","status":"running","attempt":"a","inputClosed":true,
+            "quietReview":{"id":"w","subject":"s","attempt":"a","text":"Check background work"}}],
+        "entries":[{"id":"w","subject":"s","run":"r","kind":"status","role":"Supervision","text":"Check background work"}]
+    }));
+    assert_eq!(a.counts(None), (0, 0));
+    keys(&mut a, " n");
+    assert_eq!(a.inbox_group(), 2);
+    let view = screen(&a, 150);
+    assert!(
+        view.contains("Quiet·Waitingforclientexit·Service"),
+        "{view}"
+    );
+    assert!(a.take_read().is_none());
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    assert!(a.take_read().is_none());
+    assert!(screen(&a, 150).contains("Checkbackgroundwork"));
+    assert_eq!(a.take_read().unwrap().0, "inbox/w/read");
+    assert!(a.take_read().is_none());
+    press(&mut a, Esc);
+    a.data["runs"][0]["attempt"] = json!("b");
+    a.data["runs"][0]["inputClosed"] = json!(false);
+    keys(&mut a, " n");
+    assert!(!screen(&a, 150).contains("Quiet"));
+    press(&mut a, Enter);
+    screen(&a, 150);
+    assert!(a.take_read().is_none());
+}
+
+#[test]
 fn inbox_group_navigation_keeps_running_separate_and_rechecks_identity() {
     let mut a = attention_app();
     keys(&mut a, " nj");

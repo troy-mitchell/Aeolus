@@ -255,8 +255,10 @@ groups subjects by attention, activity and idle state. Each section counts
 subjects. A subject can have both a decision and several unread messages.
 
 Open `Space n` for three panels. **Needs you** lists decisions, **Unread**
-lists ordinary replies and informational reviews, and **Running** lists
-active subjects once each. Projects waiting only for a worker or account
+lists replies and failure reports, and **Running** lists active subjects
+once each. A quiet architect gets a **Quiet** label in **Running**.
+An unread reply from an earlier turn stays visible in **Unread** while
+the next turn runs. Projects waiting only for a worker or account
 slot stay out of **Running**. The executor card identifies the wait. Use `Ctrl+J` and `Ctrl+K` to cycle through
 nonempty groups, and `j` or `k` within a group. Enter opens the selected
 message or running conversation. Short windows show the active group.
@@ -641,8 +643,9 @@ toward neither **Subagents** nor **Running**. If the client confirms a
 restart, the same number moves into **Subagents**. A child that started
 this turn but never reported an outcome stays **? Unconfirmed**.
 
-**Finishing** means the native input channel has closed while the client
-is still running. Enter and Ctrl+X keep your draft. Ctrl+E queues it for
+**Waiting for client exit** means the native input channel has closed
+while the client is still running. Background work can continue during
+this time. Enter and Ctrl+X keep your draft. Ctrl+E queues it for
 the next turn. Cancelling the run discards queued turns. A rejected
 message is never resent automatically.
 
@@ -691,12 +694,12 @@ cannot prove a hang. A gap freezes the affected timing estimates. Earlier
 versions lack historical wait counters.
 
 After [ten minutes by default](configuration.md#configure-the-architect)
-without new activity during an architect turn, `Space n` shows a review
-with the quiet interval, any open tool and its safe command summary. Open the
-subject to inspect the step. Marking the review read keeps the project
-running and suppresses repeats for this step. New activity, cancellation
-or the end of the turn clears the review. A review without an open tool can also
-mean the model is still thinking. It does not stop or retry the turn.
+without new activity during an architect turn, open `Space n` and press
+`Enter` on the **Quiet** row under **Running**. The reader jumps to the
+supervision message. Viewing it there dismisses this reminder and keeps
+the project running. New activity, cancellation or the end of the turn
+also clears the reminder. Silence alone cannot tell you whether a client
+has stalled.
 
 ## Display language
 

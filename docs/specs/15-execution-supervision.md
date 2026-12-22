@@ -276,7 +276,9 @@ that cause.
 A direct architect attempt captures `architect.idleTimeout` at launch.
 The [quiet-step rule](16-architect-turns.md#a-quiet-step) uses the most
 recent open operation and any later activity. Reconcile the bounded file
-at the deadline before notifying. Keep a warning marker on that operation
+at the deadline before notifying. Surface the warning on the running
+attempt and keep its read address separate from ordinary unread replies.
+Keep a warning marker on that operation
 even while another tool is active. Reading a notice clears it without
 resetting the marker. With no open operation, reserve step zero in the
 existing review claim for silence since startup or the latest activity.

@@ -227,6 +227,21 @@ export function attention(state) {
     working(state),
   ];
 }
+export function quietReview(run) {
+  const notice = run?.quietReview;
+  if (
+    run?.status === "running" &&
+    !run.parent &&
+    !run.cancel &&
+    run.ended == null &&
+    run.attempt &&
+    notice?.attempt === run.attempt &&
+    notice.subject === run.subject &&
+    typeof notice.id === "string" &&
+    typeof notice.text === "string"
+  )
+    return notice;
+}
 export function modes(state, run) {
   if (
     !run?.attempt ||

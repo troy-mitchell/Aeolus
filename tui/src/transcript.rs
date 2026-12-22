@@ -653,6 +653,20 @@ fn wait_lines(lines: &mut Lines, r: &Value, now: u64, console: bool) {
     }
 }
 
+pub(crate) fn quiet_review(r: &Value) -> Option<&Value> {
+    let item = &r["quietReview"];
+    (r["status"] == "running"
+        && r["parent"].is_null()
+        && r["cancel"] != true
+        && r["ended"].is_null()
+        && r["attempt"].is_string()
+        && item["attempt"] == r["attempt"]
+        && item["subject"] == r["subject"]
+        && item["id"].is_string()
+        && item["text"].is_string())
+    .then_some(item)
+}
+
 pub fn state(r: &Value) -> &'static str {
     if r["status"] == "uncertain" {
         return tr("Needs review");
@@ -699,7 +713,7 @@ pub fn state(r: &Value) -> &'static str {
         Some("queued") if !items(&r["blockedBy"]).is_empty() => tr("Waiting for workspace"),
         Some("queued") if review => tr("Review queued"),
         Some("running") if preview(r).is_some() => tr("Reply ready · finishing"),
-        Some("running") if r["inputClosed"] == true => tr("Finishing"),
+        Some("running") if r["inputClosed"] == true => tr("Waiting for client exit"),
         Some("running") if review => tr("Reviewing"),
         Some("queued") => tr("Queued"),
         Some("running") => tr("Running"),

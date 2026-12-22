@@ -19,7 +19,13 @@ import {
   number,
   markdown,
 } from "./render.js";
-import { duration, remaining, timeRows, jobAction } from "./model.js";
+import {
+  duration,
+  remaining,
+  timeRows,
+  jobAction,
+  quietReview,
+} from "./model.js";
 
 function checks(api) {
   const card = el("article", "readiness");
@@ -336,7 +342,8 @@ export function inbox(ctx, groups) {
         ),
       );
     for (const item of items) {
-      const view = () => open(item.subject, item.id);
+      const warning = index === 2 ? quietReview(item) : undefined;
+      const view = () => open(item.subject, warning?.id ?? item.id);
       const primary = btn(
         title(item.subject),
         item.questionId && !item.requiresResolution
@@ -350,7 +357,14 @@ export function inbox(ctx, groups) {
         small(date(item.at || item.started, true)),
       );
       const actions = row();
-      if (index !== 2) {
+      if (warning) {
+        primary.append(small(tr("Quiet") + " · " + warning.text));
+        actions.append(
+          btn(tr("Dismiss reminder"), () =>
+            submit("inbox/" + warning.id + "/read", {}),
+          ),
+        );
+      } else if (index !== 2) {
         if (!item.needs)
           actions.append(
             btn(tr("Mark read"), () =>
@@ -565,6 +579,8 @@ export function status(run) {
     run.externalWait
   )
     return tr("Waiting externally");
+  if (run.status === "running" && !run.parent && run.inputClosed === true)
+    return tr("Waiting for client exit");
   if (run.status === "running" && (run.reviewing ?? run.review))
     return tr("Reviewing");
   return (

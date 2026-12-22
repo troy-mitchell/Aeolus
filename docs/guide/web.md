@@ -114,7 +114,9 @@ token again. Keep the variable out of shell profiles and service settings.
   projects. Open a decision to review its prompt before approving or
   answering. Use Mark read for long replies. Short fully visible replies
   can be acknowledged while the tab is focused. Ignoring a decision
-  leaves its underlying work intact.
+  leaves its underlying work intact. A **Quiet** reminder appears on the
+  running project. Open it to inspect the step or use **Dismiss reminder**
+  to clear that reminder while the project continues.
 - **Usage** displays enabled architects, model groups, executor accounts
   and platforms. Refresh a card or use Refresh all. A provider refresh
   can update several groups at once. Missing observations are unavailable.

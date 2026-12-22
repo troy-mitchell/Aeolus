@@ -208,8 +208,12 @@ impl App {
         self.activity_seq
             .retain(|id, _| unchanged.contains(id.as_str()));
         self.viewed.get_mut().clear();
-        self.read_sent
-            .retain(|key| items(&next["inbox"]).iter().any(|item| item["id"] == *key));
+        self.read_sent.retain(|key| {
+            items(&next["inbox"]).iter().any(|item| item["id"] == *key)
+                || items(&next["runs"])
+                    .iter()
+                    .any(|run| run["quietReview"]["id"] == *key)
+        });
         if self.revision == 0
             || [
                 "subjects",

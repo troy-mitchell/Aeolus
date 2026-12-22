@@ -706,10 +706,10 @@ def send_modes(home):
             daemon.wait(timeout=6)
 
 
-def delegation_cards(home):
+def delegation_cards(home, quiet=False):
     # Drive the built TUI against a disposable Unix socket serving delegated
     # provenance and activity details across narrow and wide PTY widths.
-    sock_path = home / "cards.sock"
+    sock_path = home / ("quiet.sock" if quiet else "cards.sock")
     now_ms = int(time.time() * 1000)
     snapshot = {
         "throughSeq": 3,
@@ -753,6 +753,13 @@ def delegation_cards(home):
         ],
         "events": [],
     }
+    if quiet:
+        warning = {"id": "reminder", "subject": "s1", "attempt": "active",
+                   "at": now_ms, "text": "Check for background work"}
+        snapshot["runs"] = [{"id": "current", "subject": "s1", "status": "running",
+                             "attempt": "active", "started": now_ms - 620_000,
+                             "inputClosed": True, "quietReview": warning}]
+        snapshot["entries"] = [{**warning, "kind": "status", "role": "Supervision", "run": "current"}]
     activity_payload = {
         "run": "c1",
         "attempt": "a1",
@@ -764,6 +771,7 @@ def delegation_cards(home):
         ],
     }
     activity_hits = []
+    viewed = threading.Event()
     stop = threading.Event()
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(str(sock_path))
@@ -798,6 +806,9 @@ def delegation_cards(home):
             elif "GET /v1/snapshot" in first:
                 body = json.dumps(snapshot).encode()
                 conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+            elif "POST /v1/inbox/reminder/read " in first:
+                viewed.set()
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
             elif "GET /v1/runs/p1/activity" in first:
                 body = json.dumps({"run": "p1", "attempt": "pa", "tail": [], "notes": [
                     {"seq": 1, "at": now_ms - 14_000, "kind": "child", "slot": 1, "status": "completed"},
@@ -838,6 +849,16 @@ def delegation_cards(home):
             os.write(master, keys.encode())
 
         expect("●")
+        if quiet:
+            send(" n")
+            expect("Running 1", "Quiet · Waiting for client exit", "Device check")
+            assert not viewed.is_set()
+            send("\r")
+            expect("Check for background work", "Input closed")
+            assert viewed.wait(timeout=3)
+            send("\x03")
+            assert ui.wait(timeout=4) == 0
+            return
         send(" e")
         expect("Device check")
         send("\r")  # The newly opened tree already has focus.
@@ -898,6 +919,7 @@ if __name__ == "__main__":
         disconnected(Path(temp))
         output_disconnect(Path(temp))
         delegation_cards(Path(temp))
+        delegation_cards(Path(temp), quiet=True)
         smoke(Path(temp))
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-tmux-", dir="/tmp") as temp:
         smoke(Path(temp), tmux=True)

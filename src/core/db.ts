@@ -14,7 +14,7 @@ import {
 } from "../modules/supervision/schedule.ts";
 import type { Interruption } from "../contracts/supervision.ts";
 import { delegationState, delegationViews } from "./delegation.ts";
-import { migrateInbox, type Notice } from "./inbox.ts";
+import { migrateInbox, quietAttempt, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
 import { supportedSchema } from "./schema.ts";
 import { join } from "node:path";
@@ -660,20 +660,28 @@ export class Store {
       r.answerTo =
         undefined;
   }
-  pendingNotices(includeMuted = false) {
-    return this.db
+  private attention(includeMuted: boolean) {
+    const quiet = new Map<string, Notice>();
+    const notices: Notice[] = [];
+    const rows = this.db
       .prepare(
         `SELECT i.body FROM inbox i
       LEFT JOIN subjects s ON json_extract(i.body,'$.subject')=s.id
       WHERE json_extract(s.body,'$.detached') IS NOT 1
         AND (? OR json_type(i.body,'$.muted') IS NOT 'true') ORDER BY i.rowid`,
       )
-      .all(Number(includeMuted))
-      .map((r) => {
-        const item = JSON.parse(String(r.body)) as Notice;
-        if (item.muted !== true) delete item.muted;
-        return item;
-      });
+      .all(Number(includeMuted));
+    for (const row of rows) {
+      const item = JSON.parse(String(row.body)) as Notice;
+      if (item.muted !== true) delete item.muted;
+      const attempt = quietAttempt(item);
+      if (attempt) quiet.set(attempt, item);
+      else notices.push(item);
+    }
+    return { notices, quiet };
+  }
+  pendingNotices(includeMuted = false) {
+    return this.attention(includeMuted).notices;
   }
   snapshot(
     canDirect?: (child: Run) => boolean,
@@ -773,7 +781,7 @@ export class Store {
           });
       }
     }
-    const notices = this.pendingNotices(true);
+    const { notices, quiet } = this.attention(true);
     const discussions = new Set(
       notices
         .filter(
@@ -868,8 +876,26 @@ export class Store {
             : fields.child
               ? childRuns.get(fields.child)
               : undefined;
+          const warning =
+            !fields.parent &&
+            fields.attempt &&
+            fields.status === "running" &&
+            !fields.cancel &&
+            fields.ended === undefined
+              ? quiet.get(fields.attempt)
+              : undefined;
           const run = {
             ...fields,
+            quietReview:
+              warning && warning.subject === fields.subject
+                ? {
+                    id: warning.id,
+                    subject: warning.subject,
+                    attempt: fields.attempt,
+                    text: warning.text,
+                    at: warning.at,
+                  }
+                : undefined,
             ...delegationState(fields, views.get(fields.id), owners.get(fields.subject)?.delegation === "off"),
             parallel: views.get(fields.id),
             resourceHolders: resourceHolders(fields),

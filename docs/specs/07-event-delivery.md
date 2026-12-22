@@ -98,7 +98,12 @@ A quiet architect step creates a readable `review` with source
 `architect-step:<attempt>` and a distinct entry ID. It carries no
 `questionId` or approval. Reading it dismisses the notice once. A new
 step can publish another ID. The attempt retains its private warning
-state when the terminal disconnects or the daemon restarts.
+state when the terminal disconnects or the daemon restarts. The snapshot
+projects this reminder only on the matching live top-level run as
+`quietReview` with its ID, subject, attempt, text and timestamp. The
+durable read address remains valid. The inbox excludes these reminders,
+including records written by older daemons. Do not suppress other items
+on the same subject or classify a notice by its wording.
 
 A supporting daemon advertises `ignore` and `restore` in `features.inbox`.
 The snapshot includes ignored decisions with `muted: true` and omits the

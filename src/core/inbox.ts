@@ -24,6 +24,23 @@ export type Notice = {
   muted?: true;
 };
 
+// Keep a stable read address for each quiet step, including notices from
+// earlier daemons. Only informational reviews belong to running activity.
+export const architectNotice = (attempt: string) => "architect-step:" + attempt;
+export function quietAttempt(item: Notice) {
+  const prefix = architectNotice("");
+  if (
+    item.kind === "review" &&
+    !item.requiresResolution &&
+    !item.questionId &&
+    !item.action &&
+    !item.muted &&
+    typeof item.source === "string" &&
+    item.source.startsWith(prefix)
+  )
+    return item.source.slice(prefix.length) || undefined;
+}
+
 // The item ID identifies a specific transcript entry. A later question on
 // the same run replaces its predecessor without reusing its reply address.
 export function publish(db: Store, item: Omit<Notice, "at" | "muted">) {

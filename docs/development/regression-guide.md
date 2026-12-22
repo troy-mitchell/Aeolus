@@ -134,7 +134,11 @@ restarts. Check [structured evidence](../../tests/architect-turns.test.ts),
 Check silence at startup and after all tools finish. A tool result can be past the ordinary read budget at the exact warning
 deadline. Drain bounded evidence before notifying. Verify the absence of
 a stale notice and repeated claims with the
-[quiet-step tests](../../tests/architect-stall.test.ts).
+[quiet-step tests](../../tests/architect-stall.test.ts). Check a closed
+input channel with a still-running client. The reminder belongs only to
+that attempt in Running and must leave earlier unread replies intact.
+Check the [terminal reader](../../tui/src/tests.rs) and the
+[browser](../../tests/browser-progress.mjs) against a replacement attempt.
 
 A client can finish a turn without the matching tool end. Stop the
 display clock and keep evidence of the gap. Cover overlapping starts,

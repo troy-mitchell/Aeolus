@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { id } from "../../core/config.ts";
 import type { Run, Store } from "../../core/db.ts";
 import {
+  architectNotice,
   linkReview,
   publish,
   withdraw,
@@ -135,10 +136,13 @@ export class Supervisor {
         tool === "bash" && label !== name && label !== activityLabel(tool)
           ? " · " + label
           : "";
+      const closing = !step && r.inputClosed === a.id;
       const text =
         (step
           ? name + " has produced no activity for "
-          : "No observable architect activity or open tool for ") +
+          : closing
+            ? "Waiting for client exit. No observable activity for "
+            : "No observable architect activity or open tool for ") +
         quietDuration(now - since);
       const key = this.db.entry(
         r.subject,
@@ -146,7 +150,9 @@ export class Supervisor {
         text +
           (step
             ? ". Review the running step."
-            : ". The model may still be thinking."),
+            : closing
+              ? ". The input channel is closed. Check for background work."
+              : ". The model may still be thinking."),
         r.id,
       );
       publish(this.db, {
@@ -705,7 +711,6 @@ function quietDuration(ms: number) {
   return parts.join(" ");
 }
 
-const architectNotice = (attempt: string) => "architect-step:" + attempt;
 const notice = (attempt: string) => "supervision:" + attempt;
 // The source of an inspection's addressed request for the user.
 export const request = (attempt: string) => "inspection:" + attempt;

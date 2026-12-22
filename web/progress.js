@@ -1,5 +1,5 @@
 import { el, row, small, tr, date, number, btn } from "./render.js";
-import { duration } from "./model.js";
+import { duration, quietReview } from "./model.js";
 
 function plain(value, limit) {
   if (
@@ -291,6 +291,8 @@ function renderLive(box, run) {
   if (run.status === "running" && run.ended == null) {
     const retry = retryLine(run);
     if (retry) box.append(retry);
+    const warning = quietReview(run);
+    if (warning) box.append(small(tr("Quiet") + " · " + warning.text));
     const latest = !run.parent && a.latest?.at >= start && milestone(a.latest);
     if (latest) box.append(el("div", "public-update", latest));
     const { children, previous, total, running, earlier, more } =
