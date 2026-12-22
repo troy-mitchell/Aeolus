@@ -9,8 +9,15 @@ export async function accessScenarios(browser, listen, token) {
     body = Promise.withResolvers();
   let reads = 0,
     fail = false;
-  const errors = [];
+  const errors = [],
+    sockets = [];
   page.on("pageerror", (e) => errors.push(e.name));
+  // A failed request is reported on its own. Anything else is a complaint
+  // about how the shared connection uses the browser.
+  page.on("console", (m) => {
+    if (!m.text().startsWith("Failed to load resource")) errors.push(m.text());
+  });
+  page.on("websocket", (ws) => sockets.push(ws));
   await page.route("**/zh-CN.json", async (route) => {
     await dictionary.promise;
     await route.continue();
@@ -18,7 +25,8 @@ export async function accessScenarios(browser, listen, token) {
   await page.route("**/v1/snapshot*", async (route) => {
     reads++;
     await body.promise;
-    if (fail) return route.fulfill({ status: 503 });
+    if (fail === "stall") return;
+    if (fail) return route.fulfill(fail);
     await route.continue();
   });
   await page.addInitScript(() => {
@@ -67,7 +75,26 @@ export async function accessScenarios(browser, listen, token) {
       false,
     );
     assert.equal(page.url(), "http://" + listen + "/");
-    fail = true;
+    const show = (visible) =>
+      page.evaluate((hidden) => {
+        Object.defineProperty(document, "hidden", {
+          value: hidden,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, !visible);
+    await show(false);
+    await page.waitForTimeout(300);
+    assert.equal(reads, 1);
+    await show(true);
+    await page.waitForTimeout(300);
+    assert.equal(reads, 2, "returning to a tab reads the snapshot once");
+    assert.deepEqual(
+      sockets.map((ws) => ws.isClosed()),
+      [false],
+      "a hidden tab keeps its stream",
+    );
+    fail = { status: 503 };
     await page.reload();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.showedLogin), false);
@@ -75,6 +102,19 @@ export async function accessScenarios(browser, listen, token) {
       await page.evaluate(() => !!sessionStorage.getItem("aeolus.token")),
       true,
     );
+    for (const reply of [
+      { status: 302, headers: { location: "/v1/snapshot" } },
+      { body: "<!doctype html>" },
+      { json: { ok: true } },
+    ]) {
+      fail = reply;
+      reads = 0;
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await page
+        .getByText("Connection failed. Check the daemon and your network.")
+        .waitFor();
+      assert.equal(reads, 1, JSON.stringify(reply));
+    }
     fail = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await chat.waitFor();
@@ -97,6 +137,15 @@ export async function accessScenarios(browser, listen, token) {
     assert.ok(await page.locator("#access [role=alert]").isVisible());
     await enter(token);
     await chat.waitFor();
+    fail = "stall";
+    await page.clock.install();
+    await page.reload();
+    await page.getByText("Connecting…", { exact: true }).waitFor();
+    // The clock also runs by itself. Leave a slow machine two seconds.
+    await page.clock.fastForward(14000);
+    assert.equal(await page.locator("#access-retry").isHidden(), true);
+    await page.clock.fastForward(2000);
+    await page.getByText("Connection timed out. Try again.").waitFor();
     assert.deepEqual(errors, []);
   } finally {
     dictionary.resolve();

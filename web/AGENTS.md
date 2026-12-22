@@ -5,7 +5,9 @@ nodes, including Markdown. Never interpret model HTML, fetch remote images
 or put credentials in URLs. Pin submit and question identity across refresh.
 Use the daemon timeline for console grouping and stable entry IDs for
 folds and links. Keep decisions that another client would repeat in
-[client](../client/AGENTS.md). The rules for clearing a notice are in
+[client](../client/AGENTS.md). The page reaches the daemon through
+`client/connection.js`. `platform.js` gives it the browser's own requests,
+timers and tab visibility. The rules for clearing a notice are in
 `client/reading.js`. `app.js` only measures visible rows.
 Bind activity details to the subject, run and attempt. Ignore late
 responses and preserve focus while updating an open dialog.

@@ -5,23 +5,45 @@
 const OFF = "off",
   INHERIT = "inherit";
 
+/**
+ * @typedef {import("./snapshot.js").State} State
+ * @typedef {import("./snapshot.js").Run} Run
+ *
+ * @typedef {"off" | "inherit"} Value What the daemon accepts for the switch.
+ * @typedef {{ requestId: string, delegation: Value }} Request
+ *
+ * @typedef {object} View
+ * @property {"on" | "off" | "unavailable"} value
+ * @property {boolean} inFlight Delegated work has not settled.
+ * @property {string} effect
+ */
+
+/** @param {Pick<State, "features"> | null | undefined} state */
 export function supported(state) {
   return !!state?.features?.subjects?.includes("configure");
 }
 
+/** @param {Pick<State, "subjects">} state @param {string} id */
 function storedOff(state, id) {
   return state.subjects.find((s) => s.id === id)?.delegation === OFF;
 }
 
-// A delegated turn, or a child job that has not settled.
+/**
+ * A delegated turn, or a child job that has not settled.
+ * @param {Pick<Run, "parent" | "status">} run
+ */
 function unfinished(run) {
   return run.parent
     ? ["running", "queued", "waiting_quota", "uncertain"].includes(run.status)
     : run.status === "delegated";
 }
 
-// Conversations with delegation off. The value tells whether delegated work
-// is still in flight. Stored state counts even if the switch is unsupported.
+/**
+ * Conversations with delegation off. The value tells whether delegated work
+ * is still in flight. Stored state counts even if the switch is unsupported.
+ * @param {Pick<State, "subjects" | "runs">} state
+ * @returns {Map<string, boolean>}
+ */
 export function marks(state) {
   const off = new Map(
     state.subjects
@@ -33,6 +55,12 @@ export function marks(state) {
   return off;
 }
 
+/**
+ * @param {Pick<State, "subjects" | "runs" | "delegationAvailable">} state
+ * @param {string} id
+ * @param {boolean} [off] The value to describe instead of the stored one
+ * @returns {View}
+ */
 export function view(state, id, off = storedOff(state, id)) {
   const inFlight = state.runs.some((r) => r.subject === id && unfinished(r));
   if (off)
@@ -56,14 +84,28 @@ export function view(state, id, off = storedOff(state, id)) {
   };
 }
 
-// Track the changes made from one open settings view. `begin` returns the
-// request to post, if any. Settle it with exactly one `accept` or `fail`.
-// The shown value changes only when a snapshot reports it.
+/**
+ * Track the changes made from one open settings view. `begin` returns the
+ * request to post, if any. Settle it with exactly one `accept` or `fail`.
+ * The shown value changes only when a snapshot reports it.
+ * @param {string} id
+ */
 export function delegationSwitch(id) {
-  let sending, saving, through, retry, error;
+  /** @type {Request | undefined} */
+  let sending;
+  /** @type {Value | undefined} */
+  let saving;
+  /** @type {number | undefined} */
+  let through;
+  /** @type {Request | undefined} */
+  let retry;
+  /** @type {string | undefined} */
+  let error;
+  /** @param {State} state @param {boolean} online */
   const enabled = (state, online) =>
     online && !sending && !saving && view(state, id).value !== "unavailable";
 
+  /** @param {State} state */
   function observe(state) {
     const off = storedOff(state, id);
     if (saving) {
@@ -71,7 +113,7 @@ export function delegationSwitch(id) {
       // Older daemons omit the receipt cursor. In that case only the
       // requested value can confirm a change.
       const settled = Number.isSafeInteger(through)
-        ? state.throughSeq >= through
+        ? state.throughSeq >= /** @type {number} */ (through)
         : matches;
       if (!settled) return;
       saving = through = undefined;
@@ -86,6 +128,7 @@ export function delegationSwitch(id) {
 
   return {
     observe,
+    /** @param {State} state @param {boolean} online */
     describe(state, online) {
       const current = view(state, id);
       return {
@@ -103,6 +146,12 @@ export function delegationSwitch(id) {
         note: online ? error : "Offline. Try again after reconnecting.",
       };
     },
+    /**
+     * @param {State} state
+     * @param {boolean} online
+     * @param {() => string} newId A fresh, unguessable request ID
+     * @returns {Request | undefined}
+     */
     begin(state, online, newId) {
       if (!enabled(state, online)) return;
       const delegation = view(state, id).value === "off" ? INHERIT : OFF;
@@ -114,14 +163,19 @@ export function delegationSwitch(id) {
       retry = error = undefined;
       return sending;
     },
+    /** @param {State} state @param {{ throughSeq?: number } | undefined} receipt */
     accept(state, receipt) {
-      saving = sending.delegation;
+      saving = /** @type {Request} */ (sending).delegation;
       through = receipt?.throughSeq;
       sending = undefined;
       observe(state);
     },
-    // Pass the daemon's message for a refusal. Without one the outcome is
-    // unknown and the next press for the same value repeats the request.
+    /**
+     * Pass the daemon's message for a refusal. Without one the outcome is
+     * unknown and the next press for the same value repeats the request.
+     * @param {State} state
+     * @param {string} [refusal]
+     */
     fail(state, refusal) {
       if (refusal === undefined) retry = sending;
       error =

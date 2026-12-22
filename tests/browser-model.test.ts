@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // @ts-expect-error Browser modules run directly without a compilation step.
 import * as web from "../client/model.js";
 // @ts-expect-error Browser modules run directly without a compilation step.
-import { coalesce, merge } from "../web/connection.js";
+import { coalesce, merge } from "../client/snapshot.js";
 // @ts-expect-error Browser modules run directly without a compilation step.
 import { readable } from "../client/reading.js";
 test("console uses request order and exact original IDs for direct, routed and mirrored rows", () => {

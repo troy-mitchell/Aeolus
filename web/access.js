@@ -1,5 +1,6 @@
 import { icon } from "./icons.js";
-import { connection } from "./connection.js";
+import { connection } from "../client/connection.js";
+import { platform } from "./platform.js";
 
 // Start authentication independently of Markdown, translations and the
 // workspace. Never expose a form until its submit handler is installed.
@@ -95,9 +96,8 @@ function start(token, manual = false) {
   close();
   device = deviceProof.test(token) ? token : undefined;
   paint(manual ? "sending" : "restoring");
-  const target = connection(
-    token,
-    async (next) => {
+  const target = connection(platform(), token, {
+    async render(next) {
       const ui = view ?? (await bundle);
       if (target !== client || !ui) return;
       try {
@@ -110,19 +110,19 @@ function start(token, manual = false) {
         unavailable();
       }
     },
-    (err) => {
+    offline(err) {
       if (target !== client) return;
       if (phase === "ready") return view.offline();
       close();
       paint(
         "failed",
-        err?.name === "TimeoutError"
+        err?.kind === "timeout"
           ? tr("Connection timed out. Try again.")
           : tr("Connection failed. Check the daemon and your network."),
       );
       retry.onclick = () => start(token);
     },
-    () => {
+    logout() {
       if (target === client)
         signOut(
           device
@@ -132,10 +132,10 @@ function start(token, manual = false) {
             : tr("Invalid access token"),
         );
     },
-    () => {
+    loading() {
       if (target === client && phase !== "ready") paint("loading");
     },
-  );
+  });
   target.logout = trusted ? null : logout;
   client = target;
 }
