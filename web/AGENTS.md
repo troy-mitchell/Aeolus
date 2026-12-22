@@ -2,7 +2,8 @@
 
 Keep application state in the daemon. Render untrusted text with DOM text
 nodes, including Markdown. Never interpret model HTML, fetch remote images
-or put credentials in URLs. Pin submit and question identity across refresh.
+or put credentials in URLs. Pin submit and question identity across refresh
+with `client/commands.js` and `client/compose.js`.
 Use the daemon timeline for console grouping and stable entry IDs for
 folds and links. Keep decisions that another client would repeat in
 [client](../client/AGENTS.md). The rules for clearing a notice are in
