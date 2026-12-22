@@ -4,7 +4,6 @@ import {
   refreshConversation,
   requestId,
 } from "./conversation.js";
-import { supported } from "../client/delegation.js";
 import { agentIcon } from "./icons.js";
 import { expireCaptions } from "./progress.js";
 export { tr } from "./render.js";
@@ -28,6 +27,7 @@ import {
   release,
   shortcut,
 } from "../client/compose.js";
+import { history, menu } from "../client/navigation.js";
 import { receipts } from "../client/reading.js";
 import { search } from "../client/search.js";
 import { read, transcript } from "../client/transcript.js";
@@ -199,45 +199,34 @@ function open({ id: key, entry, visit }) {
 }
 function more() {
   const d = dialog(tr("Actions"));
-  const action = (label, glyph, fn) =>
+  const actions = {
+    new: () => newProject(context()),
+    search: searchMessages,
+    inbox: () => go("inbox"),
+    history: historyDialog,
+    configure: () => conversationSettings(context(), id, online),
+    settings: () => go("settings"),
+  };
+  for (const { key, label, icon: glyph, request } of menu(state, page, id))
     d.append(
-      btn(
-        label,
-        () => {
-          d.close();
-          fn();
-        },
-        glyph,
-      ),
+      glyph
+        ? btn(
+            label,
+            () => {
+              d.close();
+              if (request) void perform(request);
+              else actions[key]();
+            },
+            glyph,
+          )
+        : small(label),
     );
-  action(tr("New project"), "new", () => newProject(context()));
-  action(tr("Search"), "search", searchMessages);
-  action(tr("Inbox"), "inbox", () => go("inbox"));
-  action(tr("Activity history"), "history", historyDialog);
-  if (id !== "main" && page === "chat") {
-    const subject = state.subjects.find((s) => s.id === id);
-    d.append(
-      small(subject.cwd),
-      small([subject.adapter, subject.model].filter(Boolean).join(" · ")),
-    );
-    if (supported(state))
-      action(tr("Conversation settings"), "sliders", () =>
-        conversationSettings(context(), subject.id, online),
-      );
-    action(tr("Rotate session"), "rotate", () => {
-      if (confirm(tr("Rotate this session at the next idle point?")))
-        submit("subjects/" + subject.id + "/rotate", {});
-    });
-  }
-  action(tr("Settings"), "settings", () => go("settings"));
 }
 function historyDialog() {
   const d = dialog(tr("Activity"));
-  const runs = state.runs.filter(
-    (r) => page !== "chat" || id === "main" || r.subject === id,
-  );
-  for (const r of runs.reverse())
-    d.append(small(title(state, r.subject)), activity(r, context()));
+  const runs = history(state, page, id);
+  for (const { title, run } of runs)
+    d.append(small(title), activity(run, context()));
   if (!runs.length) d.append(tr("No activity"));
 }
 function searchMessages() {

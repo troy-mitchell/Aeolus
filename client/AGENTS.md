@@ -15,8 +15,9 @@ build step. The daemon serves every `client/*.js` file under `/client/`.
 - List a new browser module as a `modulepreload` in `web/index.html`. The web
   test compares that list with the actual imports.
 - An open conversation takes its rows from `transcript.js` and its composer
-  from `compose.js`. Submit every request through `commands.js`, which
-  repeats an unconfirmed one under its own ID.
+  from `compose.js`. `navigation.js` describes what surrounds it. Submit
+  every request through `commands.js`, which repeats an unconfirmed one
+  under its own ID.
 
 ## Verification
 
