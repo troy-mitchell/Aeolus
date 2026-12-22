@@ -4,7 +4,8 @@ Keep application state in the daemon. Render untrusted text with DOM text
 nodes, including Markdown. Never interpret model HTML, fetch remote images
 or put credentials in URLs. Pin submit and question identity across refresh.
 Use the daemon timeline for console grouping and stable entry IDs for
-folds and links. Only fully visible original replies can clear a notice.
+folds and links. Keep the rules for clearing a notice in `reading.js`,
+free of the document and storage. `app.js` only measures visible rows.
 Bind activity details to the subject, run and attempt. Ignore late
 responses and preserve focus while updating an open dialog.
 Separate explicit `previousSession` child rows from current counts in
@@ -13,8 +14,10 @@ Use [shared interface labels](../ui/AGENTS.md) and preserve keyboard and
 touch access. Run the web tests and inspect both themes at phone and desktop
 widths. Keep navigation and activity in `workspace.js`. Reuse model grouping
 and safe progress labels for the sidebar, cards and detail dialogs.
-Keep covered messages out of read receipts. Check keyboard focus, drawer
-dismissal and resizing in the [browser suite](../tests/browser.mjs).
+Keep covered messages and rows crossed by an animated jump out of read
+receipts. Follow the [terminal's coverage rule](../docs/specs/05-tui.md#interaction).
+Check keyboard focus, drawer dismissal and resizing in the
+[browser suite](../tests/browser.mjs).
 Keep the static allowlist in `src/server/web.ts`, the distribution layout
 and its asset smoke tests synchronized. Bundle fonts and icons with
 their licenses.
