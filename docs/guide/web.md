@@ -73,6 +73,13 @@ login form. Keep it out of URLs, terminal recordings, screenshots and logs.
 A token holder can read conversations and submit work with the daemon user's
 permissions. Treat this as private single-user access.
 
+Select **Connect** once. The button stays disabled while the daemon
+checks the token. **Loading conversations…** means the browser has begun
+receiving the workspace. A tab with a saved credential checks it directly.
+If the daemon is unavailable during startup, **Retry** keeps that credential
+and reads the workspace again. **Use another token** clears this tab's
+session. An invalid token returns to the login form with an error.
+
 The server accepts IPv4 loopback and an explicit address in 100.64.0.0/10.
 For remote use, select only a local interface on a trusted, encrypted
 private network. Restrict incoming traffic to your own devices. The address

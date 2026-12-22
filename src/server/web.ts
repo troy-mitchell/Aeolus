@@ -120,6 +120,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
     "index.html",
     "style.css",
     "app.js",
+    "access.js",
     "model.js",
     "render.js",
     "icons.js",

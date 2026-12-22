@@ -1,11 +1,8 @@
 import { mountWorkspace } from "./workspace.js";
 import { agentIcon, agentName } from "./icons.js";
 import { expireCaptions } from "./progress.js";
-import { connection } from "./model.js";
-const tailnet = document.documentElement.hasAttribute("data-tailnet");
-const login = document.querySelector("#login"),
-  field = document.querySelector("#token"),
-  workspace = document.querySelector("#workspace"),
+export { tr } from "./render.js";
+const workspace = document.querySelector("#workspace"),
   toast = document.querySelector("#toast");
 let client, notice;
 function flash(text) {
@@ -89,7 +86,7 @@ const preferences = {
 const applyTheme = () =>
   (document.documentElement.dataset.theme = preferences.theme);
 applyTheme();
-login.querySelector("h1").prepend(icon("wind"));
+if (preferences.language === "zh-CN") language("zh-CN");
 const title = (key) =>
   key === "main"
     ? tr("Console")
@@ -100,19 +97,20 @@ function context() {
     title,
     open,
     preferences,
-    logout: tailnet ? null : logout,
+    logout: client.logout,
     redraw: () => draw(true),
     api: client.api,
     current: () => state,
     submit,
   };
 }
-function logout() {
-  client?.close();
+export function reset() {
+  client = undefined;
+  clearTimeout(notice);
+  toast.hidden = true;
+  inFlight.clear();
   threadSize.disconnect();
   stopObserving();
-  for (const key of Object.keys(sessionStorage))
-    if (key.startsWith("aeolus.")) sessionStorage.removeItem(key);
   for (const d of document.querySelectorAll("dialog")) d.remove();
   state = null;
   toggles.clear();
@@ -128,45 +126,27 @@ function logout() {
   shell = stream = composer = draft = recipient = thread = undefined;
   workspace.replaceChildren();
   workspace.hidden = true;
-  login.hidden = false;
-  field.focus();
 }
-function start(token) {
-  client?.close();
-  client = connection(
-    token,
-    (next) => {
-      if (token) sessionStorage.setItem("aeolus.token", token);
-      const first = !state,
-        changed = next !== state || !online;
-      if (!online) toast.hidden = true;
-      state = next;
-      online = true;
-      login.hidden = true;
-      workspace.hidden = false;
-      if (changed) {
-        draw(first);
-        refreshSubagents(state);
-      }
-    },
-    () => {
-      if (online) {
-        online = false;
-        draw();
-      }
-      flash(tr("Offline"));
-    },
-    () => {
-      logout();
-      flash(tr("Invalid access token"));
-    },
-  );
+export function render(target, next) {
+  client = target;
+  const first = !state,
+    changed = next !== state || !online;
+  if (!online) toast.hidden = true;
+  state = next;
+  online = true;
+  workspace.hidden = false;
+  if (changed) {
+    draw(first);
+    refreshSubagents(state);
+  }
 }
-login.onsubmit = (e) => {
-  e.preventDefault();
-  start(field.value.trim());
-  field.value = "";
-};
+export function offline() {
+  if (online) {
+    online = false;
+    draw();
+    flash(tr("Offline"));
+  }
+}
 const inFlight = new Set();
 async function submit(path, data) {
   if (!online) {
@@ -203,10 +183,11 @@ async function submit(path, data) {
     await target.update();
     return result;
   } catch (e) {
+    if (target !== client) return;
     if (e.rejected) sessionStorage.removeItem(key);
     flash(e.rejected ? e.message : tr("Response not confirmed"));
   } finally {
-    inFlight.delete(path);
+    if (target === client) inFlight.delete(path);
   }
 }
 function go(name) {
@@ -907,6 +888,7 @@ function draw(force = false) {
     id = "main";
     force = true;
   }
+  const first = !shell;
   const switched = view !== page + id;
   if (switched) {
     view = page + id;
@@ -932,7 +914,7 @@ function draw(force = false) {
     stream?.remove();
     composer?.remove();
     thread = el("div", page === "chat" ? "thread" : "page " + page);
-    stream = el("main", "arriving", thread);
+    stream = el("main", first ? "" : "arriving", thread);
     stream.addEventListener("animationend", (e) => {
       if (e.target === e.currentTarget)
         e.currentTarget.classList.remove("arriving");
@@ -991,9 +973,3 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("focus", () => {
   if (state && page === "chat") observe();
 });
-if (tailnet) {
-  login.hidden = true;
-  sessionStorage.removeItem("aeolus.token");
-  start("");
-} else if (sessionStorage.getItem("aeolus.token"))
-  start(sessionStorage.getItem("aeolus.token"));

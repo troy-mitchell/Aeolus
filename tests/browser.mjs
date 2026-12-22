@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { setup } from "./fixture.ts";
 import { router } from "./router-fixture.ts";
 import { workspaceScenarios } from "./browser-workspace.mjs";
+import { accessScenarios } from "./browser-access.mjs";
 import { activityScenarios } from "./browser-progress.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -101,6 +102,11 @@ writeFileSync(
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+  await accessScenarios(
+    browser,
+    listen,
+    readFileSync(f.dir + "/state/web.token", "utf8").trim(),
+  );
   await workspaceScenarios(browser, listen, settle);
   await consoleProgress(browser);
   const errors = [];
