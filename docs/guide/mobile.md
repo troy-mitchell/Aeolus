@@ -131,8 +131,18 @@ closed in between. An unsent draft also stays.
 The app closes its connection in the background and reads the current state
 when you return. It sends no notifications.
 
-<!-- GAP: describe activity details, the inbox, usage, search and conversation
-     settings when the app shows them. -->
-> [!NOTE]
-> Activity details, the inbox, usage, search, new projects and conversation
-> settings are not in the app yet. Use the browser or the terminal for them.
+## Read and write in a conversation
+
+<!-- GAP J: conversations, folded turns, reading, drafts and send modes -->
+
+## Projects, inbox and questions
+
+<!-- GAP K: project list, new project, search, inbox, answers, settings of a conversation -->
+
+## Activity and usage
+
+<!-- GAP L: current work, details of an attempt, history, quota -->
+
+## Settings
+
+<!-- GAP I: appearance, language, connection, environment, devices, about -->
