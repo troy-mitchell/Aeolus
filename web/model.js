@@ -1,4 +1,32 @@
 export function merge(previous, response) {
+  if (!response.base && response.entryTextRefs === 1) {
+    const { state, revision } = response;
+    // Resolve only one hop within this response. Keep the materialized
+    // strings even if a later patch removes or reorders the source rows.
+    function restore(rows, fields) {
+      return rows.map((row) => {
+        let restored = row;
+        for (const field of fields) {
+          const i = row[field];
+          if (typeof i !== "number") continue;
+          const text = state.entries[i]?.text;
+          if (!Number.isSafeInteger(i) || typeof text !== "string")
+            throw Error("Invalid text reference");
+          restored = { ...restored, [field]: text };
+        }
+        return restored;
+      });
+    }
+    return {
+      revision,
+      state: {
+        ...state,
+        entries: restore(state.entries, ["text"]),
+        runs: restore(state.runs, ["text", "result"]),
+        exchanges: restore(state.exchanges, ["text", "answer"]),
+      },
+    };
+  }
   if (!response.base) return response;
   if (response.base !== previous?.revision) throw Error("Stale update");
   const state = { ...previous.state, ...response.state };
@@ -40,6 +68,8 @@ export function connection(token, render, offline, logout, loading) {
     reconnect;
   async function api(path, body) {
     const headers = token ? { Authorization: "Bearer " + token } : {};
+    if (path === "snapshot" || path.startsWith("snapshot?"))
+      headers["X-Aeolus-Text-Refs"] = "1";
     const request = {
       headers,
       redirect: "error",

@@ -18,7 +18,7 @@ import { home } from "../core/config.ts";
 import { sourceRoot } from "../core/version.ts";
 import type { Dispatcher } from "../control/dispatcher.ts";
 import { application } from "./http.ts";
-import { browserState } from "./browser-state.ts";
+import { browserState, withTextReferences } from "./browser-state.ts";
 
 const compress = promisify(gzip);
 const compressed = new WeakMap<Buffer, Promise<Buffer>>();
@@ -30,7 +30,7 @@ function send(
   type: string,
   raw: Buffer,
 ) {
-  res.setHeader("Vary", "Accept-Encoding");
+  res.appendHeader("Vary", "Accept-Encoding");
   res.setHeader("Content-Type", type);
   function finish(body: Buffer) {
     if (res.destroyed) return;
@@ -148,7 +148,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
   }
   const allowed = (peer?: string) =>
     !trusted || (!!peer && tailnet.check(peer));
-  let full: { revision: string; body: Buffer } | undefined;
+  let full: { revision: string; raw?: Buffer; compact?: Buffer } | undefined;
   const server = createServer((req, res) => {
     const path = req.url ?? "";
     res.setHeader("Cache-Control", "no-store");
@@ -191,11 +191,22 @@ export async function startWeb(d: Dispatcher, listen: string) {
     if (match && req.method === "GET") {
       try {
         const data = state(match[1] ?? "");
-        const body =
-          !data.base && full?.revision === data.revision
-            ? full.body
-            : Buffer.from(JSON.stringify(data));
-        if (!data.base) full = { revision: data.revision, body };
+        res.setHeader("Vary", "X-Aeolus-Text-Refs");
+        let body: Buffer;
+        if (data.base !== undefined) body = Buffer.from(JSON.stringify(data));
+        else {
+          if (full?.revision !== data.revision)
+            full = { revision: data.revision };
+          if (req.headers["x-aeolus-text-refs"] === "1") {
+            body = full.compact ??= Buffer.from(
+              JSON.stringify({
+                revision: data.revision,
+                entryTextRefs: 1,
+                state: withTextReferences(data.state),
+              }),
+            );
+          } else body = full.raw ??= Buffer.from(JSON.stringify(data));
+        }
         send(req, res, "application/json", body);
       } catch {
         reject(503);
