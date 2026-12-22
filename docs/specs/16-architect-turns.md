@@ -58,7 +58,9 @@ unconfirmed. Ignore its empty, unaddressed zero-turn result. Correlate
 `SendMessage` with a new local agent run or a successful native revival
 receipt. Message delivery alone does not prove revival. Use the original
 slot, clear the previous run's counters and reject stale completion
-events. A missing or expired transcript requires review of partial work.
+events. If a revival receipt arrives first, bind the next run through
+its call ID before accepting a run-only notification. A missing or
+expired transcript requires review of partial work.
 
 An API failure ends the parent request. Keep accepting matching child
 receipts until the stream drains. A later architect response to a task
@@ -73,7 +75,10 @@ parent. Associate steps and cumulative token usage only with that child
 thread and turn. Reuse the row on a follow-up. A completed spawn or wait
 does not establish that every receiver finished. Display only explicit
 commentary, the last public reasoning summary and an active plan step
-from the matching turn. Match child item IDs before showing a caption.
+from the matching turn. Retire transient captions when a new child turn
+starts, even if the previous end was lost. A wait spanning several turns
+can only settle receivers still on the observed turn. Match child item
+IDs before showing a caption.
 A recognized command action can show a read or search even when command
 arguments are withheld. Neither agent paths nor spawn prompts are titles.
 

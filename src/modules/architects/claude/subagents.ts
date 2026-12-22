@@ -43,6 +43,7 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
   const tasks = new Map<string, Child>();
   const calls = new Map<string, string>();
   const messages = new Set<string>();
+  const seenMessages = new Set<string>();
 
   function link(task: unknown, call: unknown, run?: unknown) {
     if (task == null)
@@ -57,7 +58,9 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
     if (child) {
       if (call != null && call !== child.call) return;
       if (child.run && run != null && child.run !== run) return;
-      if (child.resumed && !call && !run) return;
+      // A revival receipt can precede task_started. Until that call
+      // binds the new run, an unaddressed run ID may be its predecessor.
+      if (child.resumed && !call && (!run || !child.run)) return;
       if (!child.run && nativeHandle(run)) child.run = run;
       return child.key;
     }
@@ -205,9 +208,14 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
         } else if (
           part.name === "SendMessage" &&
           nativeHandle(part.id) &&
+          !seenMessages.has(part.id) &&
           messages.size < maxSubagents
-        )
+        ) {
+          if (seenMessages.size >= 512)
+            seenMessages.delete(seenMessages.values().next().value!);
+          seenMessages.add(part.id);
           messages.add(part.id);
+        }
       } else if (event.type === "user" && part?.type === "tool_result") {
         // The envelope metadata describes just one result. Never distribute
         // it across a group of parallel tool calls.

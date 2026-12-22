@@ -154,6 +154,45 @@ test("a child ending during a tool does not imply the parent read the result", (
   assert.equal(a.open.length, 1);
 });
 
+test("successive live child turns withdraw transient captions even if the last end is missing", () => {
+  const a = emptyActivity();
+  const agents = nativeAgents((event) => {
+    assert.equal(event.type, "activity");
+    if (event.type !== "activity") return;
+    const frame = parseActivity(
+      JSON.stringify({ v: 1, seq: a.seq + 1, at: 12, ...event.event }),
+    );
+    assert(frame);
+    apply(a, frame, 1, 30);
+  });
+  agents.start("child");
+  agents.note("child", "title", "Review work");
+  agents.update("child", { resumed: true, step: "command", tokens: 24 }, true);
+  for (const mode of [true, "new-run"] as const) {
+    agents.note("child", "progress", "Checking output");
+    agents.note("child", "summary", "Checking reports");
+    agents.note("child", "action", "cargo test");
+    const row = () => a.subagents!.items[0];
+    assert(row().summary && row().progress && row().action);
+    // The next run has an identical state and step, with no intervening
+    // completion. A heartbeat must not revive the superseded captions.
+    agents.update(
+      "child",
+      { resumed: true, step: "command", status: "running" },
+      mode,
+    );
+    agents.update("child", { tools: 1 });
+    assert.equal(row().title, "Review work");
+    assert.equal(row().summary, undefined);
+    assert.equal(row().progress, undefined);
+    assert.equal(row().action, undefined);
+    assert.equal(row().tokens, mode === true ? 24 : undefined);
+  }
+  assert(!a.gap);
+  assert.equal(a.lastProgressAt, undefined);
+  assert.equal(a.notes?.length, 1);
+});
+
 test("child labels survive restart but ephemeral captions expire at settlement and restart", (t) => {
   const dir = mkdtempSync("/tmp/aeolus-progress-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));

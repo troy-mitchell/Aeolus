@@ -1260,3 +1260,146 @@ test("Codex and AGY recover only known child handles on structured receipts", ()
     assert.doesNotMatch(JSON.stringify(events), /private|foreign/);
   }
 });
+
+test("a delayed unaddressed Claude run cannot settle a newer SendMessage revival", (t) => {
+  const { client, feed, session, events, updates } = harness("claude");
+  t.after(() => client.dispose?.());
+  const send = (frame: object) => feed({ session_id: session, ...frame });
+  const tool = (id: string, name: string) =>
+    send({
+      type: "assistant",
+      message: { content: [{ type: "tool_use", id, name, input: {} }] },
+    });
+  const progress = (subtype: string, fields: object) =>
+    send({
+      type: "system",
+      subtype,
+      task_id: "child",
+      task_type: "local_agent",
+      ...fields,
+    });
+  const receipt = (id: string) =>
+    send({
+      type: "user",
+      message: { content: [{ type: "tool_result", tool_use_id: id }] },
+      tool_use_result: { success: true, resumedAgentId: "child" },
+    });
+  tool("create", "Agent");
+  progress("task_started", { tool_use_id: "create", run_id: "old" });
+  progress("task_notification", { run_id: "old", status: "completed" });
+  tool("follow", "SendMessage");
+  receipt("follow");
+  assert.equal(updates().at(-1)?.status, "running");
+  // The new run ID is not bound until the client addresses this call.
+  progress("task_notification", {
+    run_id: "old",
+    status: "completed",
+    usage: { total_tokens: 49 },
+  });
+  progress("task_progress", { run_id: "old", summary: "private" });
+  assert.equal(updates().at(-1)?.status, "running");
+  assert.equal(updates().at(-1)?.tokens, undefined);
+  progress("task_started", { tool_use_id: "follow", run_id: "next" });
+  progress("task_progress", {
+    run_id: "next",
+    last_tool_name: "Grep",
+    summary: "Checking the answer",
+  });
+  assert.equal(captions(events).at(-1)?.text, "Checking the answer");
+  progress("task_notification", { run_id: "next", status: "completed" });
+  // Replayed tool and receipt pairs cannot open the retired task again.
+  tool("another", "SendMessage");
+  receipt("another");
+  progress("task_started", { tool_use_id: "another", run_id: "third" });
+  progress("task_notification", { run_id: "third", status: "completed" });
+  tool("follow", "SendMessage");
+  receipt("follow");
+  assert.equal(updates().at(-1)?.status, "completed");
+  assert.doesNotMatch(JSON.stringify(events), /private/);
+});
+
+test("Codex rejects stale wait results and duplicate child tool starts across follow-ups", () => {
+  const events: Update[] = [];
+  const agents = nativeAgents((e) => events.push(e));
+  const c = codexAgents(agents);
+  const child = (method: string, p: object, turnId = "t") =>
+    c.read(method, { threadId: "child", turnId, ...p }, "root", "work");
+  const parent = (item: object, done = true) =>
+    c.read(
+      done ? "item/completed" : "item/started",
+      { threadId: "root", turnId: "work", item },
+      "root",
+      "work",
+    );
+  parent({
+    type: "subAgentActivity",
+    id: "activity",
+    kind: "started",
+    agentThreadId: "child",
+  });
+  child("turn/started", { turn: { id: "t" } });
+  child("turn/plan/updated", {
+    plan: [{ step: "Checking messages", status: "inProgress" }],
+  });
+  child("turn/plan/updated", {
+    plan: [{ step: "Checking messages", status: "completed" }],
+  });
+  assert.equal(captions(events).at(-1)?.text, "");
+  const item = { type: "fileChange", id: "op" };
+  child("item/started", { item });
+  child("item/completed", { item });
+  child("item/started", { item });
+  assert.equal(agents.get("child")?.step, undefined);
+  // A newer public message owns the progress field when a plan closes.
+  child("turn/plan/updated", {
+    plan: [{ step: "Next check", status: "inProgress" }],
+  });
+  const line = { id: "public", type: "agentMessage", phase: "commentary" };
+  child("item/started", { item: line });
+  child("item/completed", {
+    item: { ...line, text: "Checking a newer result" },
+  });
+  child("turn/plan/updated", { plan: [] });
+  assert.equal(captions(events).at(-1)?.text, "Checking a newer result");
+  parent({
+    type: "subAgentActivity",
+    id: "peer",
+    kind: "started",
+    agentThreadId: "sibling",
+  });
+  const call = {
+    type: "collabAgentToolCall",
+    senderThreadId: "root",
+    receiverThreadIds: ["child", "sibling"],
+  };
+  parent({ ...call, tool: "wait", id: "wait", status: "inProgress" }, false);
+  parent({
+    ...call,
+    tool: "sendInput",
+    id: "steer",
+    status: "completed",
+    agentsStates: { child: { status: "running" } },
+  });
+  assert.equal(agents.get("child")?.resumed, undefined);
+  child("turn/started", { turn: { id: "next" } }, "next");
+  parent({
+    ...call,
+    tool: "wait",
+    id: "wait",
+    status: "completed",
+    agentsStates: {
+      child: { status: "completed" },
+      sibling: { status: "errored" },
+    },
+  });
+  assert.equal(agents.get("sibling")?.status, "failed");
+  assert.equal(agents.get("child")?.status, "running");
+  child("item/started", { item }, "next");
+  assert.equal(agents.get("child")?.step, "edit");
+  child(
+    "turn/completed",
+    { turn: { id: "next", status: "completed" } },
+    "next",
+  );
+  assert.equal(agents.get("child")?.status, "completed");
+});

@@ -4,6 +4,7 @@ import {
   type Subagent,
 } from "../../../contracts/subagents.ts";
 import { nativeHandle, nativeRole, type NativeAgents } from "../subagents.ts";
+import { publicLine } from "../../../contracts/progress.ts";
 import { commandSummary } from "../../../contracts/command-summary.ts";
 import { codexNote, planStep } from "./progress.ts";
 
@@ -65,6 +66,9 @@ function total(usage: any) {
 type Activity = { type: string; step?: Subagent["step"]; command?: string };
 type Child = {
   turn?: string;
+  generation: number;
+  plan?: boolean;
+  closed: Set<string>;
   retired: Set<string>;
   open: Map<string, Activity>;
 };
@@ -77,6 +81,9 @@ function retire(child: Child) {
     delete child.turn;
   }
   child.open.clear();
+  child.closed.clear();
+  child.generation++;
+  delete child.plan;
 }
 
 // The collaboration tool can complete while its receivers are still
@@ -84,6 +91,9 @@ function retire(child: Child) {
 export function codexAgents(agents: NativeAgents) {
   const children = new Map<string, Child>();
   const receipts = new Set<string>();
+  // Each wait observes a generation per receiver. A single wait can
+  // outlive the work it observed on just one of several children.
+  const waits = new Map<string, Map<string, number>>();
   function show(id: string, child: Child) {
     const active = [...child.open.values()].findLast((v) => v.step);
     agents.update(id, { step: active?.step });
@@ -97,7 +107,12 @@ export function codexAgents(agents: NativeAgents) {
     )
       return;
     if (!children.has(id))
-      children.set(id, { retired: new Set(), open: new Map() });
+      children.set(id, {
+        generation: 0,
+        closed: new Set(),
+        retired: new Set(),
+        open: new Map(),
+      });
   }
   function parentItem(item: any, owner: string, done: boolean) {
     // A late duplicate of a previous wait or resume must not affect a
@@ -146,6 +161,19 @@ export function codexAgents(agents: NativeAgents) {
     ) {
       for (const id of receivers) attach(id, owner);
     }
+    const waiting =
+      ["wait", "listAgents"].includes(item.tool) && nativeHandle(item.id);
+    if (waiting && !done && !waits.has(item.id)) {
+      if (waits.size >= maxSubagents) waits.delete(waits.keys().next().value!);
+      const current = new Map<string, number>();
+      for (const id of receivers) {
+        const child = children.get(id);
+        if (child) current.set(id, child.generation);
+      }
+      waits.set(item.id, current);
+    }
+    const observed = waiting && done ? waits.get(item.id) : undefined;
+    if (observed) waits.delete(item.id);
     if (!done || !item.agentsStates || typeof item.agentsStates !== "object")
       return;
     for (const id of receivers) {
@@ -161,10 +189,14 @@ export function codexAgents(agents: NativeAgents) {
         status === "running" &&
         item.status === "completed" &&
         ["resumeAgent", "followupTask", "sendInput"].includes(item.tool);
-      if (resume && !children.has(id) && agents.previousSlot(id))
-        attach(id, owner);
+      const restored = resume && !children.has(id) && !!agents.previousSlot(id);
+      if (restored) attach(id, owner);
       const child = children.get(id);
-      if (!child) continue;
+      if (
+        !child ||
+        (observed?.has(id) && observed.get(id) !== child.generation)
+      )
+        continue;
       // sendInput can steer a child without opening a new turn.
       const reopen = resume && agents.get(id)?.status !== "running";
       if (reopen) retire(child);
@@ -172,7 +204,7 @@ export function codexAgents(agents: NativeAgents) {
         id,
         {
           status,
-          ...(resume && { resumed: true }),
+          ...((reopen || restored) && { resumed: true }),
           ...(reopen && { step: undefined }),
         },
         reopen,
@@ -183,6 +215,7 @@ export function codexAgents(agents: NativeAgents) {
     reset: () => {
       children.clear();
       receipts.clear();
+      waits.clear();
     },
     read(method: string, params: any, owner: string, turn: string) {
       if (method === "thread/started") {
@@ -241,15 +274,17 @@ export function codexAgents(agents: NativeAgents) {
         child.open.clear();
       } else if (agents.get(id)?.status !== "running") return;
       else if (method === "turn/plan/updated") {
-        const text = planStep(params.plan);
-        if (typeof text !== "string") return;
-        agents.note(id, "progress", text);
+        if (!Array.isArray(params.plan)) return;
+        const text = publicLine(planStep(params.plan));
+        if (text || child.plan) agents.note(id, "progress", text ?? "");
+        child.plan = !!text;
       } else if (method === "item/started") {
         const item = params.item;
         const action = step(item);
         if (
           (!action && item?.type !== "reasoning") ||
           !nativeHandle(item.id) ||
+          child.closed.has(item.id) ||
           child.open.has(item.id) ||
           child.open.size >= 64
         )
@@ -266,8 +301,15 @@ export function codexAgents(agents: NativeAgents) {
         const active = child.open.get(item?.id);
         if (!active || active.type !== item.type) return;
         child.open.delete(item.id);
+        if (child.closed.size >= 256)
+          child.closed.delete(child.closed.values().next().value!);
+        child.closed.add(item.id);
         const note = codexNote(item);
-        if (note) agents.note(id, note.kind, note.text);
+        if (note) {
+          if (note.kind === "progress" && publicLine(note.text))
+            delete child.plan;
+          agents.note(id, note.kind, note.text);
+        }
         if (active.step) show(id, child);
       } else return;
       child.turn ??= current;

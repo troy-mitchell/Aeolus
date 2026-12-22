@@ -66,7 +66,7 @@ export function displayNote(
   if (
     slot != null &&
     value === "" &&
-    ["title", "progress", "action"].includes(kind)
+    ["title", "progress", "summary", "action"].includes(kind)
   )
     return { kind, text: "", slot };
   const text =

@@ -124,6 +124,12 @@ export function nativeAgents(
     }
     const labels = captions.get(before.slot);
     if (labels) {
+      // Two successive turns can both report running and resumed. Retire
+      // the old caption even when the next absolute sample is identical.
+      if (restart && before.status === "running" && status === "running") {
+        for (const kind of ["summary", "progress", "action"] as const)
+          if (labels[kind]) note(id, kind, "");
+      }
       if (restart || status !== "running") {
         delete labels.summary;
         delete labels.progress;
