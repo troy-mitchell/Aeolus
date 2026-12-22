@@ -168,6 +168,14 @@ export type Run = {
   // Bound to the worker launched for this attempt. Absent on older workers.
   externalWait?: import("../contracts/wait.ts").ArchitectWait;
   inputClosed?: string;
+  // Provisional text only. Replies enter history at settlement.
+  interimReply?: {
+    attempt: string;
+    id: string;
+    at: number;
+    text: string;
+    truncated: boolean;
+  };
   interruptAttempt?: string;
   interruptTimeline?: InterruptTimeline;
   watchInterrupt?: boolean;

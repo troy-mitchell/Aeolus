@@ -352,6 +352,11 @@ optional count describes [native commands](16-architect-turns.md#native-backgrou
 with a confirmed launch and no matching end. It is independent of the
 foreground tool count and the ability to accept input.
 
+Optional `interimReply` contains the attempt, display ID, time in Unix
+milliseconds, at most 32,768 UTF-16 code units of public reply text and
+a truncation flag. Only render it on the matching active attempt, outside
+inbox and read tracking. Old workers omit it. Old readers can ignore it.
+
 ## Discussion before a decision
 
 A project question accepting text and its console preview advertise

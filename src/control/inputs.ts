@@ -316,9 +316,47 @@ export function reconcile(db: Store, r: Run, ended: boolean, lost = false) {
   return unresolved;
 }
 
+// Do not infer a reply from a finding, a tool result or a quiet period.
+// Only the owning worker can publish an interim client result.
+function syncInterim(db: Store, r: Run, terminal: boolean) {
+  const prior = r.interimReply;
+  let next: Run["interimReply"];
+  if (!terminal && !r.cancel && r.attempt && r.status === "running") {
+    const file = base(r) + ".interim";
+    const p = existsSync(file)
+      ? read<NonNullable<Run["interimReply"]>>(file)
+      : undefined;
+    if (
+      p?.attempt === r.attempt &&
+      typeof p.id === "string" &&
+      p.id.startsWith(r.attempt + ":") &&
+      /^\d{1,10}$/.test(p.id.slice(r.attempt.length + 1)) &&
+      Number.isSafeInteger(p.at) &&
+      p.at >= (r.started ?? 0) &&
+      p.at <= Date.now() &&
+      typeof p.text === "string" &&
+      p.text.length <= 32768 &&
+      p.text.trim() &&
+      typeof p.truncated === "boolean"
+    )
+      next = {
+        attempt: p.attempt,
+        id: p.id,
+        at: p.at,
+        text: p.text,
+        truncated: p.truncated,
+      };
+  }
+  if (prior?.id === next?.id && prior?.at === next?.at) return;
+  r.interimReply = next;
+  db.put("runs", r);
+  db.event("run.interim", r.id);
+}
+
 // A worker may finish a correction while its native client drains an
 // earlier background process. Only .done can settle the run or its queue.
 export function syncTimeline(db: Store, r: Run, terminal: boolean) {
+  if (!r.parent) syncInterim(db, r, terminal);
   if (
     !terminal &&
     !r.cancel &&

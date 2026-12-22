@@ -46,14 +46,16 @@ function review(id, result) {
     result,
   });
 }
-let initial;
+let initial, shell;
 lines.on("line", (line) => {
   const { uuid, message, request_id, session_id, request } = JSON.parse(line);
   if (request) {
     const interrupt = request.subtype === "interrupt";
     if (interrupt) {
       record({ interrupt: request_id });
-      end(2, "stopped");
+      if (shell)
+        send({ ...shell, subtype: "task_notification", status: "stopped" });
+      else end(2, "stopped");
     }
     send({
       type: "control_response",
@@ -99,6 +101,29 @@ lines.on("line", (line) => {
   }
   if (text.includes("Native background work ended before final review."))
     return reply(uuid, "Verified the remaining work");
+  if (text === "shell") {
+    shell = {
+      type: "system",
+      session_id,
+      run_id: "run-shell",
+      task_id: "cmd",
+      tool_use_id: "shell",
+      task_type: "local_bash",
+    };
+    send({
+      type: "assistant",
+      session_id,
+      message: { content: [{ type: "tool_use", id: "shell", name: "Bash" }] },
+    });
+    send({ ...shell, subtype: "task_started", is_backgrounded: true });
+    send({
+      type: "user",
+      session_id,
+      message: { content: [{ type: "tool_result", tool_use_id: "shell" }] },
+    });
+    reply(uuid, "Waiting on a command");
+    return;
+  }
   if (text === "watch") {
     initial = uuid;
     start(1);

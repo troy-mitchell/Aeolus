@@ -293,6 +293,42 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (event) handle(event);
     });
   }
+  let shown: Outcome | undefined;
+  let previewTimer: NodeJS.Timeout | undefined;
+  function interim() {
+    if (
+      !outcome ||
+      shown === outcome ||
+      spec.executor ||
+      !invocation.live ||
+      !outcome.result?.trim() ||
+      outcome.error ||
+      outcome.unconfirmed ||
+      outcome.question ||
+      outcome.delegate ||
+      conflict ||
+      proposed() ||
+      stopped ||
+      cancelled() ||
+      pending() ||
+      timeline.preview ||
+      receipts[spec.commandId] !== "completed"
+    )
+      return;
+    const limit = 32768;
+    try {
+      publish(".interim", {
+        attempt: spec.commandId,
+        id: spec.commandId + ":" + replies.length,
+        at: Date.now(),
+        text: outcome.result.slice(0, limit).toWellFormed(),
+        truncated: outcome.result.length > limit,
+      });
+      shown = outcome;
+    } catch {
+      // Display evidence is independent of the exit and input receipts.
+    }
+  }
   function settleInput() {
     clearTimeout(drainInput);
     if (closing || !outcome) return;
@@ -462,6 +498,14 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       for (const id of ids) answered.add(id);
     }
     updateTimeline();
+    // A native result is public, but cannot release the writer. Avoid
+    // producing a preview file on the normal fast path to process exit.
+    if (background) interim();
+    else if (outcome && !pending() && !previewTimer)
+      previewTimer = setTimeout(() => {
+        previewTimer = undefined;
+        if (closing) interim();
+      }, 450).unref();
     // Tool-interleaved inputs may complete before a shared result, or after it.
     settleInput();
   }
@@ -478,6 +522,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   } else child.stdin.end(invocation.input(spec.commandId, spec.prompt));
 
   const code = await exit;
+  clearTimeout(previewTimer);
   clearTimeout(refusalDeadline);
   closeInput();
   clearInterval(check);

@@ -580,6 +580,14 @@ export function status(run) {
     run.externalWait
   )
     return tr("Waiting externally");
+  if (
+    run.status === "running" &&
+    !run.parent &&
+    run.attempt &&
+    run.interimReply?.attempt === run.attempt &&
+    backgroundCommands(run)
+  )
+    return tr("Background work");
   if (run.status === "running" && !run.parent && run.inputClosed === true)
     return backgroundCommands(run)
       ? tr("Background work")
@@ -767,6 +775,23 @@ export function activity(run, ctx, compact = false) {
     line.segments?.at(-1)?.id === line.preview.id
   )
     section.append(small(tr("Reply preview")), markdown(line.preview.text));
+  else if (
+    run.status === "running" &&
+    !run.cancel &&
+    run.attempt &&
+    run.interimReply?.attempt === run.attempt &&
+    run.interimReply.text
+  )
+    section.append(
+      small(
+        tr(
+          run.interimReply.truncated
+            ? "Reply preview · truncated"
+            : "Reply preview",
+        ),
+      ),
+      markdown(run.interimReply.text),
+    );
   function details() {
     const latest = ctx.current()?.runs.find((r) => r.id === run.id);
     if (

@@ -14,7 +14,7 @@ This adapter runs project work with bypassPermissions.
 - Match task notifications to a local Agent or Task call. On resume, mark unfinished tasks as previous-session history until a correlated SendMessage revival. Verify the exact project and session before looking up a title. Fence older runs and ignore unaddressed, empty task notifications. Nested messages cannot acknowledge parent input or supply a parent answer.
 - Request optional child summaries only on explicit opt-in. Separate task titles, progress summaries and notification reports. Publish public interstitial text only after a subsequent tool call.
 - Gate live input on confirmed asynchronous launches and matching terminal events. Keep foreground calls and display updates out of this decision. Correlate an interrupted notification review by its native run ID without retiring a completed input.
-- Match native background shell tasks to parent Bash calls. Publish only the count for display. Keep task handles, arguments and output private.
+- Match native background shell tasks to parent Bash calls. Publish only the count for display. Keep task handles, arguments and output private. Combine matched shell and child lifetimes for input and interrupt correlation. Counts alone cannot keep a channel open.
 - Preserve child receipts during a parent API failure. Mark a report triggered solely by a task notification with an empty command list so it cannot answer pending input.
 - Deduplicate usage and preserve the meaning of partial rate-limit events.
 - Check both directory and session IDs in local history. Treat project slugs as non-unique. List open clients and refuse a selected session while another client holds it. Terminal hints never authorize a resume.

@@ -4,7 +4,12 @@ import { nativeHandle } from "../subagents.ts";
 // Bash can return a tool result while the command keeps running. Only
 // an addressed native task start proves a launch. Neither the requested
 // mode nor any text in a tool result is evidence. Keep handles in memory.
-export function backgroundCommands(report: (count: number) => void) {
+export function backgroundCommands(
+  report: (count: number) => void,
+  lifecycle?: (active: boolean) => void,
+) {
+  // Keep notification IDs private to the native interrupt protocol.
+  const returned = new Set<string>();
   const recent = new Map<string, "pending" | "closed">();
   const active = new Map<string, { call: string; run: string }>();
   let overflow = false;
@@ -15,6 +20,16 @@ export function backgroundCommands(report: (count: number) => void) {
       recent.delete(recent.keys().next().value!);
   }
   return {
+    interruptible() {
+      if (overflow || (!active.size && !returned.size)) return;
+      return new Set([
+        ...returned,
+        ...Array.from(active.values(), (job) => job.run),
+      ]);
+    },
+    answered() {
+      returned.clear();
+    },
     bash(call: unknown) {
       if (!overflow && nativeHandle(call) && !recent.has(call))
         remember(call, "pending");
@@ -55,11 +70,14 @@ export function backgroundCommands(report: (count: number) => void) {
           overflow = true;
           active.clear();
           recent.clear();
+          returned.clear();
+          lifecycle?.(false);
           report(0);
           return;
         }
         recent.delete(call);
         active.set(task, { call, run });
+        if (active.size === 1) lifecycle?.(true);
         report(active.size);
         return;
       }
@@ -90,6 +108,8 @@ export function backgroundCommands(report: (count: number) => void) {
         return;
       remember(job.call, "closed");
       active.delete(task);
+      if (returned.size < activityLimits.open) returned.add(job.run);
+      if (!active.size) lifecycle?.(false);
       report(active.size);
     },
   };

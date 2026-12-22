@@ -38,9 +38,18 @@ and at least one of the call and run IDs. Reject any conflicting ID.
 Never infer a launch or an exit from arguments, output or an interim reply.
 
 Publish only the bounded count. Omit it if the adapter lacks this
-evidence or loses track of the total. Keep this display independent
-of subagents, native input, billing, handoff and settlement. A closed
-input channel can coexist with active background commands.
+evidence or loses track of the total. The display count cannot
+authorize input. The adapter separately retains the addressed native
+launch and return receipts. Keep input open until both the shell and
+subagent groups have returned. A correction during a background
+review must match its control response. Never retire a completed
+command or infer that a process stopped from that acknowledgement.
+
+While waiting, show the latest confirmed, nonempty public reply as a
+provisional preview. Never derive it from tool output, a finding or
+private reasoning. Clear it on cancellation, replacement or settlement.
+Only settlement can post a report, publish an unread or advance work.
+A closed channel from an earlier worker remains closed.
 
 ### Native subagent evidence
 

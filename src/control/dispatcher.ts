@@ -1232,6 +1232,7 @@ export class Dispatcher {
       r.session = s.session;
       r.interruptTimeline = undefined;
       r.inputClosed = undefined;
+      r.interimReply = undefined;
       r.watchInterrupt = undefined;
       r.progress = undefined;
       r.nativeQuotaRetryAt = undefined;

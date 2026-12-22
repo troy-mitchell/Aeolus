@@ -456,3 +456,82 @@ for (const mode of [
       else assert(answer?.type === "reply" && answer.outcome.error);
     },
   );
+for (const shellFirst of [true, false]) {
+  test(
+    "native shell and subagent share input until both return, shell first = " +
+      shellFirst,
+    (t) => {
+      const { client, feed, tool, start, end, result, frames, transitions } =
+        stream(t);
+      const shell = {
+        ...start,
+        task_type: "local_bash",
+        task_id: "command",
+        tool_use_id: "shell",
+        run_id: "run-shell",
+      };
+      tool("Bash", "shell");
+      feed(shell);
+      result("shell", { backgroundTaskId: "command" });
+      tool("Agent", "launch");
+      feed(start);
+      const returned = {
+        ...shell,
+        subtype: "task_notification",
+        status: "completed",
+      };
+      feed(shellFirst ? returned : end);
+      feed({ ...returned, run_id: "foreign" });
+      assert.deepEqual(transitions(), [true]);
+      client.interrupt!("change", "make one change");
+      assert.equal(frames[0]?.request_id, "interrupt:change");
+      feed({
+        type: "control_response",
+        response: { request_id: "interrupt:change", subtype: "success" },
+      });
+      assert.equal(frames[1]?.uuid, "change");
+      feed(shellFirst ? end : returned);
+      feed(returned);
+      assert.deepEqual(transitions(), [true, false]);
+      assert.equal(frames.length, 2);
+    },
+  );
+}
+
+test("a background command keeps input open across restart, previews its public answer and accepts one correction", async (t) => {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow("shell");
+  const before = await f.until(
+    (s) => s.runs[0]?.interimReply?.text === "Waiting on a command",
+  );
+  const run = before.runs[0];
+  assert.equal(run.activity.backgroundCommands, 1);
+  assert.equal(run.canInterrupt, true);
+  assert(!run.inputClosed);
+  assert(!before.entries.some((e: any) => e.text === "Waiting on a command"));
+  assert(!before.inbox.some((e: any) => e.kind === "unread"));
+  await f.restart();
+  const resumed = await f.until(
+    (s) => s.runs[0]?.interimReply?.id === run.interimReply.id,
+  );
+  assert.equal(resumed.runs[0].attempt, run.attempt);
+  const { inputId } = await f.api("subjects/" + subjectId + "/send", {
+    mode: "interrupt",
+    expectedRun: runId,
+    expectedAttempt: run.attempt,
+    text: "new scope",
+  });
+  const final = await f.until((s) => s.runs[0]?.status === "completed");
+  assert.equal(final.runs[0].result, "Answer to new scope");
+  assert.equal(final.runs[0].interimReply, undefined);
+  assert.equal(
+    final.entries.filter(
+      (e: any) => e.subject === subjectId && e.text === "Waiting on a command",
+    ).length,
+    1,
+  );
+  assert.deepEqual(
+    f.frames().map((row) => row.interrupt ?? row.id),
+    [run.attempt, "interrupt:" + inputId, inputId],
+  );
+});

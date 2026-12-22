@@ -556,6 +556,16 @@ fn preview(r: &Value) -> Option<&Value> {
             .is_some_and(|s| s["id"].is_string() && s["id"] == reply["id"]))
     .then_some(reply)
 }
+fn interim(r: &Value) -> Option<&Value> {
+    let reply = &r["interimReply"];
+    (r["status"] == "running"
+        && r["cancel"] != true
+        && r["attempt"].is_string()
+        && r["attempt"] == reply["attempt"]
+        && reply["text"].is_string()
+        && reply["id"].is_string())
+    .then_some(reply)
+}
 fn native_retry_at(r: &Value, now: u64) -> Option<u64> {
     let at = r["nativeQuotaRetryAt"].as_u64()?;
     (at > now
@@ -729,7 +739,10 @@ pub fn state(r: &Value) -> &'static str {
         Some("queued") if !items(&r["blockedBy"]).is_empty() => tr("Waiting for workspace"),
         Some("queued") if review => tr("Review queued"),
         Some("running") if preview(r).is_some() => tr("Reply ready · finishing"),
-        Some("running") if r["inputClosed"] == true && background_commands(r).is_some() => {
+        Some("running")
+            if background_commands(r).is_some()
+                && (r["inputClosed"] == true || interim(r).is_some()) =>
+        {
             tr("Background work")
         }
         Some("running") if r["inputClosed"] == true => tr("Waiting for client exit"),
@@ -2095,7 +2108,10 @@ pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) ->
             starts.push((lines.len(), Message::Input(index)));
             input_message(&mut lines, inputs[index]);
         }
-        if let Some(reply) = turn.parent.and_then(|index| preview(&runs[index])) {
+        if let Some(reply) = turn
+            .parent
+            .and_then(|index| preview(&runs[index]).or_else(|| interim(&runs[index])))
+        {
             starts.push((lines.len(), Message::Preview));
             let role = if reply["truncated"] == true {
                 tr("Reply preview · truncated")

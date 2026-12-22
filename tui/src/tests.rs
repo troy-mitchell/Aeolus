@@ -5659,6 +5659,31 @@ fn usage_focus_changes_only_the_panel_border() {
 }
 
 #[test]
+fn background_reply_is_visible_once_while_live_and_bound_to_the_attempt() {
+    use crate::transcript::{state, transcript};
+    let mut a = running_project();
+    a.data["entries"] =
+        json!([{"id":"one","run":"current","subject":"s","role":"You","text":"request"}]);
+    a.data["runs"][0]["activity"] = json!({"backgroundCommands":1});
+    a.data["runs"][0]["interimReply"] =
+        json!({"attempt":"worker","id":"worker:0","at":1,"text":"Working on it"});
+    let count = |app: &App| {
+        transcript(app, "s", None, 80)
+            .0
+            .iter()
+            .filter(|l| l.to_string().contains("Working on it"))
+            .count()
+    };
+    assert_eq!(count(&a), 1);
+    assert_eq!(state(&a.data["runs"][0]), "Background work");
+    a.data["runs"][0]["attempt"] = json!("another");
+    assert_eq!(count(&a), 0);
+    a.data["runs"][0]["attempt"] = json!("worker");
+    a.data["runs"][0]["status"] = json!("completed");
+    assert_eq!(count(&a), 0);
+}
+
+#[test]
 fn interrupt_cards_split_confirmed_commands_and_replace_the_preview() {
     use crate::transcript::transcript;
     let mut a = running_project();

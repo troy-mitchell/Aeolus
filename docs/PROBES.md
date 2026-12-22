@@ -282,8 +282,8 @@ reply. It exercises append, interrupt and interruption of the notification
 review through the worker socket. It checks command receipts, task state,
 prior reports, request counts and socket cleanup. A separate background
 shell command waits on a file in the disposable home. Check for one
-command at input closure, zero after the command exits and one final
-review without another user command. These checks establish
+command with an open input channel, a provisional response, one
+correction receipt, zero commands after exit and a final review. These checks establish
 client behavior only. They cannot confirm access to a hosted model.
 
 Run `node probes/native-quota.ts` with `claude` on `PATH` in a

@@ -88,16 +88,28 @@ export const claude: ArchitectAdapter = {
     if (spec.effort) args.push("--effort", spec.effort);
     const work = observations(spec.previousAgentSlots);
     let emit: ((update: Update) => void) | undefined;
-    const commands = backgroundCommands((count) =>
-      emit?.({
-        type: "activity",
-        event: { kind: "background.commands", backgroundCommands: count },
-      }),
+    // A shell notification and a child review can overlap. Only the
+    // last matching return across both sources can start the EOF grace.
+    const live = new Set<"shell" | "agents">();
+    function lifecycle(source: "shell" | "agents", active: boolean) {
+      const prior = live.size > 0;
+      if (active) live.add(source);
+      else live.delete(source);
+      if (prior !== live.size > 0)
+        emit?.({ type: "background", active: live.size > 0 });
+    }
+    const commands = backgroundCommands(
+      (count) =>
+        emit?.({
+          type: "activity",
+          event: { kind: "background.commands", backgroundCommands: count },
+        }),
+      (active) => lifecycle("shell", active),
     );
     const subagents = claudeAgents(
       work.agents,
       spec.resume ? spec.session : undefined,
-      (active) => emit?.({ type: "background", active }),
+      (active) => lifecycle("agents", active),
       spec.resume && spec.work
         ? restoredTitles(spec.work.cwd, spec.session)
         : undefined,
@@ -111,7 +123,12 @@ export const claude: ArchitectAdapter = {
         pending = [];
         work.abandon(keep);
       },
-      subagents.interruptible,
+      () => {
+        const agents = subagents.interruptible();
+        const shell = commands.interruptible();
+        if (agents || shell)
+          return new Set([...(agents ?? []), ...(shell ?? [])]);
+      },
     );
     let active = false;
     let refusal: ReturnType<typeof claudeQuota> | undefined;
@@ -353,6 +370,7 @@ export const claude: ArchitectAdapter = {
         refusal = undefined;
         if (control.interrupted(e)) return;
         subagents.answered();
+        commands.answered();
         const missing =
           spec.resume &&
           !active &&

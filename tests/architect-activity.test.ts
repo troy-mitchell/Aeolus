@@ -318,9 +318,12 @@ test("Claude tracks only matched background commands across tool returns and lat
   finish("one", { status: "cancelled" });
   finish("one");
   assert.deepEqual(counts(), [1, 2, 1, 0]);
-  assert.equal(
-    events.some((e) => e.type === "background"),
-    false,
+  assert.deepEqual(
+    events.filter((e) => e.type === "background"),
+    [
+      { type: "background", active: true },
+      { type: "background", active: false },
+    ],
   );
   assert.equal(frames().filter((e) => e.kind === "tool.ended").length, 2);
   assert.doesNotMatch(JSON.stringify(frames()), /secret|private|subagent/);
