@@ -56,6 +56,7 @@ import {
   read,
   reconcile,
   settleQueue,
+  stoppable,
   syncTimeline,
 } from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
@@ -1363,12 +1364,30 @@ export class Dispatcher {
       r.inputClosed === a.id &&
       !r.parent &&
       !r.cancel;
-    if ((r.interrupt?.attempt === r.attempt || stopping) && !r.cancel && !out)
+    const requestStop = stopping && !out && stoppable(this.db, r);
+    if (
+      (r.interrupt?.attempt === r.attempt || requestStop) &&
+      !r.cancel &&
+      !out
+    )
       writeFileSync(path + ".interrupt", "", { mode: 0o600 });
     const lost =
       !out && !this.recovery.alive(a) && Date.now() - a.started > 2000;
     this.db.tx(() => {
       const s = execution(this.db.subject(r.subject), r);
+      // A revoked offer leaves the correction at the head of the ordinary
+      // queue. After signalling, retain the intent until the worker either
+      // explicitly revokes its proof or reports how the attempt ended.
+      if (
+        stopping &&
+        !out &&
+        !requestStop &&
+        (!existsSync(path + ".interrupt") || read(path + ".stoppable") === null)
+      ) {
+        r.stopForInput = undefined;
+        this.db.put("runs", r);
+        this.db.event("run.closed_stop", r.id);
+      }
       if (!r.parent) {
         const offset = ingest(
           this.db,
@@ -1885,7 +1904,11 @@ export class Dispatcher {
         return this.end(
           r,
           "cancelled",
-          out.delegate ? "Delegation cancelled" : out.result || "Cancelled",
+          out.delegate
+            ? "Delegation cancelled"
+            : out.question
+              ? "Cancelled"
+              : out.result || "Cancelled",
         );
       if (stopping && out.issue === "interrupted" && confirmed)
         return this.sessions.finish(
@@ -1998,6 +2021,7 @@ export class Dispatcher {
         return;
       }
       if (!r.parent && out.question) {
+        r.stopForInput = undefined;
         if (out.questionContext)
           this.sessions.questionContext(
             this.db,

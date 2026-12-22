@@ -887,7 +887,7 @@ test("closed native input keeps the writer and queue without advertising an inte
   assert.deepEqual(f.db.snapshot().inputs, []);
   assert.equal(send({ mode: "queue", ...target(run) }).delivery, "held");
 });
-function drained(t: TestContext) {
+function drained(t: TestContext, proven = true) {
   const ctx = running(t);
   const { f, run } = ctx;
   const s = f.db.subject(run.subject);
@@ -905,14 +905,47 @@ function drained(t: TestContext) {
     writeFileSync(file + suffix, JSON.stringify(data));
   record(".closed", run.attempt);
   record(".inputs", { [run.attempt!]: "completed" });
+  if (proven) record(".stoppable", run.attempt);
   const stop = () => ctx.send({ ...target(run), mode: "stopAndSend" });
   f.dispatcher.tick();
-  assert(f.db.snapshot().runs[0].canStopAndSend);
+  assert.equal(!!f.db.snapshot().runs[0].canStopAndSend, proven);
   return { ...ctx, record, file, stop };
 }
 
+test("a legacy closed worker can queue but cannot authorize a stop", (t) => {
+  const { f, run, file, stop, send } = drained(t, false);
+  assert.throws(stop, /unavailable/);
+  assert.equal(send({ mode: "queue", ...target(run) }).delivery, "held");
+  f.restart();
+  f.dispatcher.tick();
+  assert(!f.db.snapshot().runs[0].canStopAndSend);
+  assert(!existsSync(file + ".interrupt"));
+});
+
+test("a revoked stop proof leaves the correction held across restart and a late decision", (t) => {
+  const { f, run, record, stop, file } = drained(t);
+  stop();
+  record(".stoppable", null);
+  f.restart();
+  f.dispatcher.tick();
+  assert(!existsSync(file + ".interrupt"));
+  assert(!f.db.snapshot().runs[0].stoppingForInput);
+  assert.equal(f.db.snapshot().inputs[0].status, "held");
+  record(".done", { result: "Which?", question: "Which?" });
+  f.dispatcher.tick();
+  assert.equal(f.db.run(run.id).status, "waiting");
+  assert.equal(f.db.snapshot().inputs[0].status, "held");
+});
+
 test("a displayed stop offer cannot authorize a stale, staged or uncertain writer", (t) => {
   const { f, run, record, stop, file } = drained(t);
+  record(".stoppable", "other");
+  assert.throws(stop, /unavailable/);
+  f.dispatcher.tick();
+  assert(!f.db.snapshot().runs[0].canStopAndSend);
+  record(".stoppable", run.attempt);
+  f.dispatcher.tick();
+  assert(f.db.snapshot().runs[0].canStopAndSend);
   record(".closed", "stale");
   assert.throws(stop, /unavailable/);
   record(".closed", run.attempt);

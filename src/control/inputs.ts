@@ -156,11 +156,9 @@ function closed(r: Run) {
   );
 }
 
-// EOF cannot be reversed. Check native ownership and *all* original
-// receipts again on submission, not just a prior UI observation. A missing
-// socket alone never authorizes a stop. Pre-marker workers also publish the
-// completed receipt before removing their listener.
-function stoppable(db: Store, r: Run) {
+// A completed input can have produced a question. Only the owning worker
+// can distinguish an ordinary reply from a decision before publishing .done.
+export function stoppable(db: Store, r: Run) {
   if (
     !r.attempt ||
     r.inputClosed !== r.attempt ||
@@ -169,7 +167,6 @@ function stoppable(db: Store, r: Run) {
     r.parent ||
     r.group ||
     r.cancel ||
-    r.stopForInput ||
     r.discussion ||
     r.direction ||
     r.interrupt ||
@@ -183,7 +180,8 @@ function stoppable(db: Store, r: Run) {
     existsSync(path + ".sock") ||
     existsSync(path + ".delegate") ||
     existsSync(path + ".delegate.declined") ||
-    (existsSync(path + ".closed") && read(path + ".closed") !== r.attempt)
+    read(path + ".closed") !== r.attempt ||
+    read(path + ".stoppable") !== r.attempt
   )
     return false;
   const states = read<Record<string, string>>(path + ".inputs");
@@ -238,7 +236,10 @@ export function append(
       throw Error("This client cannot interrupt the current step");
   }
   const stop = mode === "stopAndSend";
-  if (stop && (!stoppable(db, r) || r.closedStopAttempt !== r.attempt))
+  if (
+    stop &&
+    (r.stopForInput || r.closedStopAttempt !== r.attempt || !stoppable(db, r))
+  )
     throw Error(
       "Stop and send unavailable. Check the current turn before sending.",
     );
@@ -450,7 +451,7 @@ export function syncTimeline(db: Store, r: Run, terminal: boolean) {
     !r.stopForInput &&
     r.attempt &&
     r.inputClosed === r.attempt &&
-    (r.closedStopAttempt === r.attempt || stoppable(db, r))
+    stoppable(db, r)
       ? r.attempt
       : undefined;
   if (r.closedStopAttempt !== eligible) {

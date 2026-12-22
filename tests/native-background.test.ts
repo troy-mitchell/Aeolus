@@ -535,6 +535,128 @@ test("a background command keeps input open across restart, previews its public 
     [run.attempt, "interrupt:" + inputId, inputId],
   );
 });
+
+test("a decision awaiting exit never offers a stop after EOF", async (t) => {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow("drain question");
+  const state = await f.until((s) => s.runs[0]?.inputClosed);
+  const run = state.runs[0];
+  assert(!run.canStopAndSend);
+  const path = "subjects/" + subjectId + "/send";
+  const body = {
+    expectedRun: runId,
+    expectedAttempt: run.attempt,
+    text: "hold",
+  };
+  await assert.rejects(
+    f.api(path, { ...body, mode: "stopAndSend" }),
+    /unavailable/,
+  );
+  assert.equal(
+    (await f.api(path, { ...body, mode: "queue" })).delivery,
+    "held",
+  );
+  await f.api("runs/" + runId + "/cancel", {});
+  const end = await f.until((s) => s.runs[0].status === "cancelled");
+  assert.equal(end.inputs[0].status, "rejected");
+  assert(!end.entries.some((e: any) => e.text.includes('"question"')));
+});
+
+test("the worker vetoes a previously authorized stop after a new decision", async (t) => {
+  const dir = mkdtempSync("/tmp/aeolus-stop-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = dir + "/check";
+  const load = (ext: string) => JSON.parse(readFileSync(base + ext, "utf8"));
+  const spec = {
+    session: crypto.randomUUID(),
+    commandId: crypto.randomUUID(),
+    adapter: "claude",
+    prompt: "test",
+    resume: false,
+  };
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const kill = t.mock.method(process, "kill");
+  await runWorker(base, spec, (s) => {
+    const client = architect(s);
+    return {
+      ...client,
+      bin: process.execPath,
+      args: [
+        "-e",
+        `
+        process.stdin.once("data", b => {
+          const {uuid} = JSON.parse(b);
+          const send = x => console.log(JSON.stringify(x));
+          send({type:"result", user_message_uuids:[uuid], result:"Report"});
+          send({type:"command_lifecycle", command_uuid:uuid, state:"completed"});
+          send({type:"authorize"});
+          send({type:"result", user_message_uuids:[], result:JSON.stringify({question:"Which?"})});
+          send({type:"observe"});
+        })`,
+      ],
+      read(line: string) {
+        const row = JSON.parse(line);
+        if (row.type === "authorize") {
+          assert.equal(load(".stoppable"), spec.commandId);
+          writeFileSync(base + ".interrupt", "");
+        } else if (row.type === "observe") {
+          assert.equal(load(".stoppable"), null);
+          // Even a stale copy left by a failed revocation cannot overrule
+          // the worker's in-memory decision.
+          writeFileSync(base + ".stoppable", JSON.stringify(spec.commandId));
+          t.mock.timers.tick(100);
+        } else return client.read!(line);
+      },
+    };
+  });
+  const done = load(".done");
+  assert(kill.mock.calls.every((call) => call.arguments[1] === 0));
+  assert.equal(done.question, "Which?");
+  assert(!done.issue && !done.error);
+  assert.deepEqual(done.replies, [
+    { commandIds: [spec.commandId], text: "Report" },
+  ]);
+});
+
+test("a decision arriving during stop keeps its choices and the held correction", async (t) => {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow("question on stop");
+  const state = await f.until((s) => s.runs[0]?.canStopAndSend);
+  const { inputId } = await f.api("subjects/" + subjectId + "/send", {
+    mode: "stopAndSend",
+    text: "correction",
+    expectedRun: runId,
+    expectedAttempt: state.runs[0].attempt,
+  });
+  const end = await f.until((s) => s.runs[0].status !== "running");
+  const run = end.runs[0];
+  assert.equal(run.status, "waiting");
+  assert.equal(run.question, "Which?");
+  assert(run.questionId);
+  assert.deepEqual(run.form.choices, ["A", "B"]);
+  assert(end.inbox.some((i: any) => i.questionId === run.questionId));
+  assert(!end.entries.some((e: any) => e.text.includes('"question"')));
+  assert.equal(end.inputs[0].status, "held");
+  await f.restart();
+  const restored = (await f.api()).runs[0];
+  assert.equal(restored.questionId, run.questionId);
+  assert.deepEqual(restored.form, run.form);
+  assert.equal(f.frames().length, 1);
+  await f.api("runs/" + runId + "/answer", {
+    questionId: run.questionId,
+    choices: [1],
+  });
+  const final = await f.until((s) => s.runs[1]?.status === "completed");
+  assert.equal(
+    final.inputs.find((i: any) => i.id === inputId).status,
+    "released",
+  );
+  assert.deepEqual(
+    f.frames().map((f) => f.text),
+    ["question on stop", "B", "correction"],
+  );
+});
+
 test("stop after EOF resumes the original session exactly once ahead of held turns", async (t) => {
   const f = await peer(t);
   const { runId, subjectId } = await f.follow("drain after receipt");

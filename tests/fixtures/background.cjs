@@ -105,6 +105,20 @@ lines.on("line", (line) => {
     setInterval(() => {}, 500);
     return reply(uuid, "Watching a background task");
   }
+  if (text === "drain question" || text === "question on stop") {
+    const decision = JSON.stringify({
+      question: "Which?",
+      choices: ["A", "B"],
+    });
+    const hold = setInterval(() => {}, 500);
+    if (text === "drain question") return reply(uuid, decision);
+    // Deliver buffered output during signal handling, before process exit.
+    process.once("SIGTERM", () => {
+      review(1, decision);
+      clearInterval(hold);
+    });
+    return reply(uuid, "Waiting for the final check");
+  }
   if (text === "shell") {
     shell = {
       type: "system",

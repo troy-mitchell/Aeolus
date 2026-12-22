@@ -193,10 +193,12 @@ supply these fields.
   The earlier command's `interrupted` receipt confirms consumption before
   the stop. It makes no claim about the correction.
 - `stopAndSend` requires an advertised queue and `run.canStopAndSend`
-  after input closes. Check ownership, closed input and delivery again
+  after input closes. Check ownership, delivery and the
+  [worker's stop proof](16-architect-turns.md#delivery-while-running)
   before holding the correction at the front of the queue. Return
   `delivery: "held"`. Show `stoppingForInput` while waiting. The worker
-  signal and held ID remain private. Never promote on an uncertain exit.
+  signal, proof and held ID remain private. A late decision keeps the
+  correction held until the run settles. Never promote on an uncertain exit.
 - `queue` returns `delivery: "held"`. An input in state `held` has no
   worker attempt. Promotion changes it to `released` and links it to its
   new run. Follow the new run for execution. Cancellation changes held

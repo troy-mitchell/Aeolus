@@ -670,7 +670,9 @@ for the next turn. When the draft says **Ctrl+X stop & send**, Ctrl+X
 with text authorizes stopping the client and its process group. After
 a confirmed stop the architect resumes with your correction first.
 Earlier queued messages keep their relative order. Without this offer
-Ctrl+X with text keeps the draft. A failed native interrupt never
+Ctrl+X with text keeps the draft. Older workers can lack the evidence
+required to offer a stop. If a question arrives during a stop, answer
+it separately. Your correction stays queued. A failed native interrupt never
 triggers a stop. Cancelling the run discards queued turns. A rejected
 message is never resent automatically.
 
