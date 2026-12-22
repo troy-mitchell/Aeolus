@@ -113,10 +113,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
   const send=event=>log({session_id,...event})
   if(!resume)fs.writeFileSync("recover-children","")
   else send({type:"result",origin:{kind:"task-notification"},num_turns:0,result:""})
-  for(const i of resume?[3,2]:[1,2,3]){
+  for(const i of resume?[4,3,2]:[1,2,3,4]){
    const task_id="private-helper"+i, tool_use_id=(resume?"resume":"launch")+i
    const task={type:"system",task_id,task_type:"local_agent"}
    if(resume)send({...task,subtype:"task_notification",reason:"unfinished_at_resume",status:"stopped"})
+   if(resume && i===4)continue
    send({type:"assistant",message:{content:[{type:"tool_use",name:resume?"SendMessage":"Agent",id:tool_use_id}]}})
    const frame={...task,run_id:tool_use_id,tool_use_id}
    send({...frame,subtype:"task_started"})

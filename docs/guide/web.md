@@ -159,8 +159,12 @@ to two minutes. Otherwise it shows the task and safe action, a category
 such as Reading, or Running. Token updates do not extend that interval.
 On small screens the interface hides the role and tool count
 first. Native helpers have no separate Aeolus job controls.
-The `↻` marker identifies a resumed child. Its current run can have
-fresh counters. **Client quota wait** shows when the running client
+**Previous session** lists unfinished helpers separately. **Not resumed**
+means the client has yet to confirm new work for that helper. These rows
+have no usage or effect on the current counts. On confirmation the same
+number moves to **Subagents** with a `↻` marker and fresh counters.
+
+**Client quota wait** shows when the running client
 will retry a subscription request. **Waiting for quota** means Aeolus
 will check availability before starting work again.
 

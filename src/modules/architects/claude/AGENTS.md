@@ -11,7 +11,7 @@ This adapter runs project work with bypassPermissions.
 - Match interrupt acknowledgements by request ID. Retire only the command UUIDs named by a matching cancellation or terminal abort. Preserve usage from a matched abort and keep unrelated errors visible.
 - Pair synthetic limit errors with structured denials in either order. Keep receipt and process settlement in the worker.
 - Keep a live usage retry separate from a terminal refusal. Preserve operator retry settings. Only session-matched subscription windows can announce a native quota wait.
-- Match task notifications to a local Agent or Task call. On resume, keep unfinished tasks unknown until a correlated SendMessage revival. Fence older runs and ignore unaddressed, empty task notifications. Nested messages cannot acknowledge parent input or supply a parent answer.
+- Match task notifications to a local Agent or Task call. On resume, mark unfinished tasks as previous-session history until a correlated SendMessage revival. Verify the exact project and session before looking up a title. Fence older runs and ignore unaddressed, empty task notifications. Nested messages cannot acknowledge parent input or supply a parent answer.
 - Request optional child summaries only on explicit opt-in. Separate task titles, progress summaries and notification reports. Publish public interstitial text only after a subsequent tool call.
 - Gate live input on confirmed asynchronous launches and matching terminal events. Keep foreground calls and display updates out of this decision. Correlate an interrupted notification review by its native run ID without retiring a completed input.
 - Preserve child receipts during a parent API failure. Mark a report triggered solely by a task notification with an empty command list so it cannot answer pending input.
@@ -22,7 +22,7 @@ This adapter runs project work with bypassPermissions.
 
 ## Verification
 
-Run `node --test tests/subagents.test.ts tests/native.test.ts tests/native-background.test.ts tests/quota.test.ts tests/daemon.test.ts`.
+Run `node --test tests/subagents.test.ts tests/subagent-history.test.ts tests/native.test.ts tests/native-background.test.ts tests/quota.test.ts tests/daemon.test.ts`.
 Check malformed controls, foreign session events, repeated usage and
 rejected input while the original turn continues.
 

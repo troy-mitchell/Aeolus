@@ -1174,6 +1174,7 @@ test(
       const latest = { kind: "progress", text: "Comparing results", at: 17, seq: 2 };
       const attempt = { ...contract.emptyActivity(), notes: [latest], seq: 2,
         subagents: { items: [
+          { slot: 1, status: "unknown", previousSession: true, at: 16, title: "Earlier work" },
           { slot: 2, status: "running", resumed: true, tokens: 80, at: 17,
             title: "Compare outputs", summary: { at: 17, text: "Checking order" } }
         ] } };
@@ -1184,6 +1185,10 @@ test(
         note: { kind: "progress", text: latest.text } });
       assert(contract.parseActivity(frame));
       assert.equal(olderContract.parseActivity(frame), undefined);
+      const previous = JSON.stringify({ kind: "subagent.update", v: 1, seq: 1, at: 16,
+        subagent: { slot: 1, status: "unknown", previousSession: true } });
+      assert(contract.parseActivity(previous));
+      assert.equal(olderContract.parseActivity(previous), undefined);
       db.put("runs", { id: "native", subject: "s", status: "running", text: "Check",
         attempt: "held", nativeQuotaRetryAt: 70000, activity });
       db.put("runs", { id: "reconcile", subject: "s", status: "queued", text: "Original command",

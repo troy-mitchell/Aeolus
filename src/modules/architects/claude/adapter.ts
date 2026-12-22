@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { controls } from "./controls.ts";
 import { claudeAgents } from "./subagents.ts";
+import { restoredTitles } from "./history.ts";
 import { projectSettings } from "./instructions.ts";
 import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
@@ -90,6 +91,9 @@ export const claude: ArchitectAdapter = {
       work.agents,
       spec.resume ? spec.session : undefined,
       (active) => emit?.({ type: "background", active }),
+      spec.resume && spec.work
+        ? restoredTitles(spec.work.cwd, spec.session)
+        : undefined,
     );
     // Claude can stream a final answer as text before the result frame.
     // Only a later tool call proves the preceding statement was interim.

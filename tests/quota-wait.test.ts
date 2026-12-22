@@ -122,7 +122,11 @@ test("restart and quota recovery preserve native child slots without replaying c
     [1, "completed", undefined, 10],
     [2, "unknown", undefined, 20],
     [3, "unknown", undefined, 30],
+    [4, "unknown", undefined, 40],
   ]);
+  assert(
+    parked.runs[0].activity.subagents.items.every((i: any) => !i.previousSession),
+  );
   await restart();
   assert.equal((await api("runs/" + runId)).status, "waiting_quota");
   await api("quota");
@@ -130,7 +134,21 @@ test("restart and quota recovery preserve native child slots without replaying c
   assert.deepEqual(rows(end), [
     [2, "completed", true, 20],
     [3, "completed", true, 30],
+    [4, "unknown", undefined, undefined],
   ]);
+  const remaining = end.runs[0].activity.subagents.items;
+  assert.deepEqual(
+    remaining.map((i: any) => i.previousSession),
+    [undefined, undefined, true],
+  );
+  const detail = await api("runs/" + runId + "/activity");
+  assert.deepEqual(detail.summary.subagents.items, remaining);
+  assert(!detail.notes.some((n: any) => n.kind === "child" && n.slot === 4));
+  await restart();
+  assert.deepEqual(
+    (await api("runs/" + runId)).activity.subagents.items,
+    remaining,
+  );
   assert.equal(end.runs[0].id, runId);
   assert.equal(end.runs[0].result, "Reviewed remaining children");
   assert.doesNotMatch(

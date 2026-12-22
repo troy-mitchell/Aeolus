@@ -24,6 +24,7 @@ state from the selected conversation, current layout and daemon snapshot.
 - Preserve cached values during refresh. Hide disabled actions and handle missing or stale data.
 - Keep the producing architect visible in both transcripts. Derive running tool time from its start and refresh locally. Reject an activity response for a replaced attempt.
 - Show native subagents from the parent snapshot separately from executor jobs. Fit one child per line and preserve unknown usage. Show current architect work first. Prefer fresh summaries and public progress over task titles and operation labels.
+- Separate only explicit `previousSession` rows from current counts. Keep the same slot when a child resumes.
 - Merge public milestones with tool history by sequence in the selected attempt. Do not use a child completion to infer that the architect has reviewed it.
 - Show one compact card per delegated child. Keep the full assignment,
   report and bounded tool history in details loaded on demand. Mark cached

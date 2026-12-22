@@ -49,6 +49,7 @@ export function claudeAgents(
   agents: NativeAgents,
   resumedSession?: string,
   background?: (active: boolean) => void,
+  title?: (task: string) => string | undefined,
 ) {
   const tasks = new Map<string, Child>();
   const calls = new Map<string, string>();
@@ -83,6 +84,9 @@ export function claudeAgents(
     if (!nativeHandle(task) || (run != null && !nativeHandle(run))) return;
     const child = tasks.get(task);
     if (child) {
+      // A restore notification has no current call. Do not bind a late
+      // progress frame or completion from the previous process to it.
+      if (!child.call) return;
       if (call != null && call !== child.call) return;
       if (child.run && run != null && child.run !== run) return;
       // A revival receipt can precede task_started. Until that call
@@ -164,8 +168,12 @@ export function claudeAgents(
         )
           return;
         const key = crypto.randomUUID();
-        if (agents.start(key, nativeRole(event.subagent_type), task, "unknown"))
+        if (
+          agents.start(key, nativeRole(event.subagent_type), task, "previous")
+        ) {
           tasks.set(task, { key, lifecycle: "closed" });
+          agents.note(key, "title", title?.(task));
+        }
         return;
       }
       if (
@@ -210,7 +218,7 @@ export function claudeAgents(
       // Only task_progress.summary is a live caption. The notification's
       // summary can contain the complete, private result of the child.
       if (event.subtype === "task_started" && event.task_type === "local_agent")
-        agents.note(id, "title", event.description);
+        agents.note(id, "title", event.description, child?.resumed);
       if (event.subtype === "task_progress" && nativeHandle(task))
         agents.note(id, "summary", event.summary);
       return;

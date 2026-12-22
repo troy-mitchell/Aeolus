@@ -53,11 +53,18 @@ the displayed step. Keep private thoughts and child messages out of the
 parent. A later tool confirms that preceding public text was interim.
 A shell task or an unrelated message cannot identify a child.
 
-On session restore, a local agent stopped as `unfinished_at_resume` is
-unconfirmed. Ignore its empty, unaddressed zero-turn result. Correlate
+On session restore, mark a matching local agent stopped as
+`unfinished_at_resume` with `previousSession: true`. Ignore its empty,
+unaddressed zero-turn result. For the optional title, verify the project
+directory and session in the first 32 KiB of the parent transcript.
+Read only the named child's metadata file (up to 8 KiB) and filter
+its description like a new task title. Omit it on missing, changing,
+linked or unverified data. Never extract a title from a notification
+report or read a child transcript for display. Correlate
 `SendMessage` with a new local agent run or a successful native revival
-receipt. Message delivery alone does not prove revival. Use the original
-slot, clear the previous run's counters and reject stale completion
+receipt. Message delivery alone does not prove revival. Clear the marker
+only on confirmation. Use the original slot, clear the previous run's
+counters and reject stale completion
 events. If a revival receipt arrives first, bind the next run through
 its call ID before accepting a run-only notification. A missing or
 expired transcript requires review of partial work.

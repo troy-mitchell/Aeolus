@@ -8,7 +8,7 @@ import {
   type SubagentUpdate,
 } from "../../contracts/subagents.ts";
 
-type Change = Partial<Omit<Subagent, "slot">>;
+type Change = Partial<Omit<Subagent, "slot" | "previousSession">>;
 
 export function nativeHandle(id: unknown): id is string {
   return typeof id === "string" && /^[\w.:-]{1,160}$/.test(id);
@@ -73,7 +73,11 @@ export function nativeAgents(
   // Labels are sparse so a token tick never refreshes or recopies old text.
   function note(id: unknown, kind: NoteKind, value: unknown, replace = false) {
     const row = get(id);
-    if (!row || row.status !== "running") return;
+    if (
+      !row ||
+      (row.status !== "running" && !(row.previousSession && kind === "title"))
+    )
+      return;
     const previous = captions.get(row.slot) ?? {};
     // An unrecognized command can replace a labelled command while the
     // native step stays "command". Explicitly retire that earlier label.
@@ -100,6 +104,11 @@ export function nativeAgents(
   ) {
     const before = get(id);
     if (!before || !nativeHandle(id)) return;
+    if (
+      before.previousSession &&
+      !(restart === "new-run" && change.resumed && change.status === "running")
+    )
+      return;
     const status =
       before.status === "running" || restart
         ? (change.status ?? before.status)
@@ -148,7 +157,7 @@ export function nativeAgents(
     id: unknown,
     role?: Subagent["role"],
     handle?: unknown,
-    status: Subagent["status"] = "running",
+    initial: Subagent["status"] | "previous" = "running",
   ) {
     if (!nativeHandle(id)) return;
     if (rows.has(id)) {
@@ -171,7 +180,10 @@ export function nativeAgents(
       slot ||= first;
     }
     used.add(slot);
-    const row: Subagent = { slot, status, role };
+    const row: Subagent =
+      initial === "previous"
+        ? { slot, status: "unknown", previousSession: true, role }
+        : { slot, status: initial, role };
     rows.set(id, row);
     if (slot <= slots.length) slots[slot - 1] = null;
     link(id, handle);

@@ -628,12 +628,18 @@ when available, then a tool category such as Reading, then Running.
 [Optional Claude summaries](configuration.md) can consume extra usage.
 
 `●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.
-`Resumed` or `↻` marks a child the client has continued. A restored
-session can show unfinished children as unconfirmed until they resume.
+`Resumed` or `↻` marks a child the client has continued.
 `—` means the client supplied no token count. Zero is a reported value.
 Some clients only report usage when a child finishes. These numbers are
 observations and may already be part of the parent's usage. A `+` after
 the count indicates that the list reached its display limit.
+
+**Previous session** lists helpers the client says were unfinished when
+it reopened the session. A row marked **○ Not resumed** keeps its number
+and a verified title when available. It has no current usage and counts
+toward neither **Subagents** nor **Running**. If the client confirms a
+restart, the same number moves into **Subagents**. A child that started
+this turn but never reported an outcome stays **? Unconfirmed**.
 
 **Finishing** means the native input channel has closed while the client
 is still running. Enter and Ctrl+X keep your draft. Ctrl+E queues it for

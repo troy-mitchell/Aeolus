@@ -590,6 +590,20 @@ dialog .attempt-live .row,
 .native-child .current {
   color: var(--accent);
 }
+.native-previous {
+  color: var(--muted);
+}
+.native-child + .native-previous {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.native-previous > div {
+  padding: 3px 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .native-child > :not(:last-child) {
   overflow: hidden;
   text-overflow: ellipsis;

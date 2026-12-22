@@ -4497,6 +4497,88 @@ fn native_subagents_follow_their_architect_in_console_preview_tab_and_activity()
 }
 
 #[test]
+fn native_subagents_separate_unfinished_history_and_move_revived_slots_once() {
+    use crate::transcript::subagent_lines;
+    let previous = json!({"slot":1,"status":"unknown","previousSession":true,
+        "title":"Check earlier changes"});
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Build","adapter":"local"}],
+        "exchanges":[{"id":"x","run":"r","subject":"s","text":"Continue","status":"done"}],
+        "entries":[{"id":"e","run":"r","subject":"s","role":"You","text":"Continue"}],
+        "runs":[{"id":"r","subject":"s","status":"running","attempt":"a",
+            "activity":{"subagents":{"items":[previous,
+                {"slot":2,"status":"running","resumed":true,"tokens":31},
+                {"slot":3,"status":"running","resumed":true,"tokens":72}
+            ]}}}]
+    }));
+    let check = |text: &str| {
+        assert!(text.contains("Subagents2·Running2"), "{text}");
+        assert!(text.contains("Previoussession·1unfinished"), "{text}");
+        assert!(text.contains("#1○Notresumed·Checkearlierchanges"), "{text}");
+        assert!(!text.contains("Unconfirmed") && !text.contains("—tokens"));
+        assert!(text.find("#3●") < text.find("#1○"));
+    };
+    check(&screen(&a, 180));
+    a.open("s".into());
+    check(&screen(&a, 180));
+    a.data["runs"][0]["activity"]["subagents"]["items"][0] =
+        json!({"slot":1,"status":"running","resumed":true,"tokens":99});
+    let current = screen(&a, 180);
+    assert!(
+        current.contains("Subagents3·Running3") && current.contains("99tokens"),
+        "{current}"
+    );
+    assert!(!current.contains("Previoussession") && !current.contains("Notresumed"));
+    // The popup can leave part of the underlying console visible.
+    for lines in [
+        crate::transcript::stage(&a, 120).0,
+        crate::transcript::transcript(&a, "s", None, 120).0,
+    ] {
+        let text = lines.iter().map(ToString::to_string).collect::<String>();
+        assert_eq!(text.matches("#1 ●").count(), 1, "{text}");
+        assert_eq!(text.matches("Subagents 3").count(), 1, "{text}");
+        assert!(!text.contains("Not resumed"));
+    }
+
+    let mut r = json!({"status":"running","activity":{"subagents":{"items":[previous]}}});
+    for locale in [None, Some("zh-CN")] {
+        crate::i18n::select(locale);
+        for width in [0, 1, 7, 14, 28, 50, 120] {
+            let mut lines = vec![];
+            subagent_lines(&mut lines, &r, width, false);
+            assert_eq!(lines.len(), 2);
+            assert!(lines.iter().all(|line| line.width() <= width));
+            if width > 40 {
+                assert!(
+                    lines[0]
+                        .to_string()
+                        .contains(crate::i18n::tr("Previous session"))
+                );
+                assert!(
+                    lines[1]
+                        .to_string()
+                        .contains(crate::i18n::tr("Not resumed"))
+                );
+            }
+        }
+    }
+    crate::i18n::select(None);
+    r["status"] = json!("completed");
+    r["activity"]["subagents"]["items"][0]["title"] = json!("private\ntext");
+    r["activity"]["subagents"]["truncated"] = json!(true);
+    let mut lines = vec![];
+    subagent_lines(&mut lines, &r, 100, true);
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[1].to_string().trim(), "#1 ○ Not resumed");
+    assert!(lines[2].to_string().contains("More subagents not shown"));
+    r["activity"]["subagents"]["items"][0]["previousSession"] = Value::Null;
+    lines.clear();
+    subagent_lines(&mut lines, &r, 100, true);
+    assert!(lines[0].to_string().contains("Subagents 1+"));
+    assert!(lines[1].to_string().contains("? Unconfirmed"));
+}
+
+#[test]
 fn native_subagents_do_not_leak_across_runs_or_require_a_console_dispatch() {
     use crate::transcript::{Message, stage, transcript};
     let mut a = app(json!({

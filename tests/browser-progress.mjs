@@ -139,6 +139,63 @@ export async function activityScenarios(page) {
         text(".subagents").includes("Reading"),
       "reject invalid caption or time",
     );
+    const earlier = {
+      slot: 1,
+      status: "unknown",
+      previousSession: true,
+      title: "Check earlier changes",
+    };
+    const recovered = (items, truncated = false) => ({
+      ...run,
+      activity: { ...a, subagents: { items, truncated } },
+    });
+    const active = [2, 3].map((slot) => ({ ...one, slot, resumed: true }));
+    const mixed = recovered([earlier, ...active]);
+    update(mixed);
+    const brief = (r) => activity(r, ctx, true).textContent;
+    check(
+      brief(mixed).includes("Subagents 2 · Running 2") &&
+        brief(mixed).includes("Previous session · 1 unfinished") &&
+        d.querySelectorAll(".native-child").length === 2 &&
+        text(".native-previous").includes(
+          "#1 ○ Not resumed · Check earlier changes",
+        ) &&
+        !text(".native-previous").includes("tokens") &&
+        !text(".subagents").includes("Unconfirmed") &&
+        list.querySelectorAll(".native-previous").length === 1,
+      "unresolved history is separate in the brief, card and open dialog",
+    );
+    const only = recovered(
+      [{ ...earlier, title: "<script>hidden</script>" }],
+      true,
+    );
+    update(only);
+    check(
+      !brief(only).includes("Subagents 1") &&
+        !brief(only).includes("Running 0") &&
+        !text(".subagents").includes("hidden") &&
+        text(".subagents").includes("More subagents not shown") &&
+        !d.querySelector(".native-child") &&
+        text(".native-previous").includes("#1 ○ Not resumed"),
+      "no empty current group or unsafe title",
+    );
+    update(recovered([{ slot: 1, status: "unknown" }, ...active]));
+    check(
+      card().includes("Unconfirmed") && !d.querySelector(".native-previous"),
+      "legacy unknown is not a previous-session notification",
+    );
+    const all = recovered([{ ...one, resumed: true }, ...active]);
+    update(all);
+    check(
+      brief(all).includes("Subagents 3 · Running 3") &&
+        !d.querySelector(".native-previous") &&
+        !list.querySelector(".native-previous") &&
+        d.querySelectorAll(".native-child").length === 3 &&
+        text(".subagents").split("#1").length === 2 &&
+        requests.length === 1 &&
+        document.activeElement === focus,
+      "revival moves one slot in place without refetching or disturbing focus",
+    );
     const moved = {
       ...run,
       reviewing: false,

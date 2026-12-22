@@ -291,7 +291,8 @@ the same child finishes on the client's retry. A second case stops the
 client after a child runs a local `printf`. It resumes the parent and
 requests `SendMessage` to the original child. The probe checks the
 prior tool result in the resumed child request, the new instruction,
-the child row and the parent reply. This checks the installed protocol,
+the transition from previous-session history to a resumed child in the
+same slot, the display title and the parent reply. This checks the installed protocol,
 not live model choices or how long a provider will retain a session.
 
 Run `node probes/interrupt.ts` with both `claude` and `codex` on `PATH`.

@@ -100,31 +100,58 @@ export function subagents(run) {
   return list;
 }
 
-function renderChildren(list, run, now = Date.now()) {
+function childGroups(run) {
   const group = run?.activity?.subagents;
-  const children = Array.isArray(group?.items)
-    ? group.items
-        .slice(0, 64)
-        .filter(
-          (item) =>
-            Number.isInteger(item?.slot) && item.slot >= 1 && item.slot <= 64,
-        )
-    : [];
+  const items = !run?.parent && Array.isArray(group?.items) ? group.items : [];
+  const children = [],
+    previous = [];
+  for (const item of items.slice(0, 64)) {
+    if (!Number.isInteger(item?.slot) || item.slot < 1 || item.slot > 64)
+      continue;
+    if (
+      item.previousSession === true &&
+      item.status === "unknown" &&
+      item.resumed !== true
+    )
+      previous.push(item);
+    else children.push(item);
+  }
+  const truncated = group?.truncated || items.length > 64;
+  return {
+    children,
+    previous,
+    total:
+      children.length > 0 &&
+      tr("Subagents") +
+        " " +
+        number(children.length) +
+        (truncated && !previous.length ? "+" : ""),
+    running:
+      children.length > 0 &&
+      tr("Running") +
+        " " +
+        number(children.filter((r) => r.status === "running").length),
+    earlier:
+      previous.length > 0 &&
+      tr("Previous session") +
+        " · " +
+        number(previous.length) +
+        " " +
+        tr("unfinished"),
+    more: truncated && previous.length > 0,
+  };
+}
+
+function renderChildren(list, run, now = Date.now()) {
+  const { children, previous, total, running, earlier, more } =
+    childGroups(run);
   delete list.dataset.captionUntil;
   list.replaceChildren();
-  list.hidden = !children.length;
+  list.hidden = !children.length && !previous.length;
   if (list.hidden) return;
   const live = run.status === "running" && run.ended == null;
-  const running = children.filter((r) => r.status === "running").length;
-  const total =
-    number(children.length) +
-    (group.truncated || group.items.length > 64 ? "+" : "");
-  list.append(
-    row(
-      el("b", "", tr("Subagents") + " " + total),
-      live && small(tr("Running") + " " + number(running)),
-    ),
-  );
+  if (children.length)
+    list.append(row(el("b", "", total), live && small(running)));
   const roles = new Map([
     ["explore", tr("Explore")],
     ["plan", tr("Plan")],
@@ -188,6 +215,23 @@ function renderChildren(list, run, now = Date.now()) {
     line.setAttribute("aria-label", line.title);
     list.append(line);
   }
+  if (previous.length) {
+    const history = el("section", "native-previous", el("b", "", earlier));
+    for (const child of previous) {
+      const title = plain(child.title, 80);
+      const text =
+        "#" +
+        child.slot +
+        " ○ " +
+        tr("Not resumed") +
+        (title ? " · " + title : "");
+      const line = el("div", "", text);
+      line.title = text;
+      history.append(line);
+    }
+    list.append(history);
+  }
+  if (more) list.append(small(tr("More subagents not shown")));
 }
 
 function toolCounts(a) {
@@ -249,27 +293,14 @@ function renderLive(box, run) {
     if (retry) box.append(retry);
     const latest = !run.parent && a.latest?.at >= start && milestone(a.latest);
     if (latest) box.append(el("div", "public-update", latest));
+    const { children, previous, total, running, earlier, more } =
+      childGroups(run);
     if (box.dataset.brief === "yes") {
-      const items = a.subagents?.items;
-      if (!run.parent && Array.isArray(items) && items.length) {
-        const list = items.slice(0, 64);
-        box.append(
-          small(
-            tr("Subagents") +
-              " " +
-              number(list.length) +
-              " · " +
-              tr("Running") +
-              " " +
-              number(list.filter((i) => i?.status === "running").length),
-          ),
-        );
-      }
+      if (children.length) box.append(small(total + " · " + running));
+      if (previous.length) box.append(small(earlier));
+      if (more) box.append(small(tr("More subagents not shown")));
     } else {
-      if (
-        a.current &&
-        (a.current.tool !== "subagent" || !a.subagents?.items?.length)
-      ) {
+      if (a.current && (a.current.tool !== "subagent" || !children.length)) {
         box.append(row(a.current.tool, small(a.current.label)));
       } else if (!a.current && a.requestStartedAt && !retry) {
         const elapsed = small(

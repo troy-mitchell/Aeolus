@@ -727,6 +727,7 @@ def delegation_cards(home):
              "activity": {"subagents": {"items": [
                  {"slot": 1, "role": "explore", "title": "Check ordering", "status": "completed", "tokens": 1407, "resumed": True},
                  {"slot": 2, "status": "unknown"},
+                 {"slot": 3, "status": "unknown", "previousSession": True, "title": "Check inputs"},
              ]}}},
             {
                 "id": "c1", "subject": "s1", "parent": "p1", "status": "completed", "attempt": "a1",
@@ -841,7 +842,8 @@ def delegation_cards(home):
         expect("Device check")
         send("\r")  # The newly opened tree already has focus.
         compact = expect("pi · primary/code · verification", "Summary complete.",
-                         "Subagents 2", "Resumed", "Check ordering", "1407 tokens", "— tokens")
+                         "Subagents 2", "Resumed", "Check ordering", "1407 tokens", "— tokens",
+                         "Previous session · 1 unfinished", "#3 ○ Not resumed · Check inputs")
         assert b"ASSIGNMENT_MARKER" not in compact
         assert b"REPORT_MARKER" not in compact
         # Narrow preview keeps card readable.
@@ -849,7 +851,8 @@ def delegation_cards(home):
         termios.tcsetwinsize(master, (24, 48))
         # openpty does not make the subprocess the foreground process group.
         ui.send_signal(signal.SIGWINCH)
-        narrow = expect("Device check", "Completed", "Summary complete.", "Subagents 2", "1407 tokens")
+        narrow = expect("Device check", "Completed", "Summary complete.", "Subagents 2",
+                        "1407 tokens", "Previous session", "Not resumed")
         assert b"ASSIGNMENT_MARKER" not in narrow and b"REPORT_MARKER" not in narrow
         buf.clear()
         termios.tcsetwinsize(master, (28, 100))
@@ -867,6 +870,12 @@ def delegation_cards(home):
         send("GKK\r")  # Pass the multi-line parent card and final reply to the job.
         expect("REPORT_MARKER", "Last inspection: defer")
         send("ggJ\r")  # Switch directly to the earlier job.
+        expect("Executor old-builder")
+        # The navigation keys produce several incremental frames. Check
+        # order in a single repaint after the earlier job is expanded.
+        buf.clear()
+        termios.tcsetwinsize(master, (32, 104))
+        ui.send_signal(signal.SIGWINCH)
         previous = expect("Check earlier build", "Executor old-builder",
                           "Recorded by an earlier version", "15-minute limit no longer applies", "Run device check")
         assert previous.index(b"Check earlier build") < previous.index(b"Executor old-builder")

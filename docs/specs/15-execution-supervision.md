@@ -153,7 +153,11 @@ counters. The update contains a fixed role, phase, status, optional
 updates. Clear transient captions on settlement. Never copy native child
 IDs, prompts, tool arguments, paths, arbitrary messages or answers into
 this channel.
-Unfinished rows become `unknown` at settlement. They are not Aeolus jobs
+A [previous-session row](07-event-delivery.md#run-diagnostics) is display
+history. It preserves the parent request and quiet-step claim without
+advancing activity or progress clocks, opening work or adding a milestone.
+A late restore notification cannot replace a current row.
+Unfinished current rows become `unknown` at settlement. They are not Aeolus jobs
 and do not affect assignments, billing, worker counts or tool completions.
 Older snapshots may have no rows. Older clients ignore this optional
 summary. Finish active attempts before a downgrade because an older daemon

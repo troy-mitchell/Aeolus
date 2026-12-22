@@ -38,6 +38,7 @@ function reject(res: ServerResponse) {
 
 async function exercise(restart: boolean) {
   const home = mkdtempSync(join(tmpdir(), "aeolus-native-quota-"));
+  const saved = process.env.CLAUDE_CONFIG_DIR;
   const session = crypto.randomUUID();
   const childPrompt = "Count the synthetic sample";
   const continuation = "Finish the same sample";
@@ -125,6 +126,7 @@ async function exercise(restart: boolean) {
     }
   });
   try {
+    process.env.CLAUDE_CONFIG_DIR = home;
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const address = server.address();
@@ -152,6 +154,7 @@ async function exercise(restart: boolean) {
         : "Start a synthetic helper";
       const cli = architect({
         adapter: "claude",
+        work: { cwd: home, root: home },
         session,
         commandId,
         prompt,
@@ -229,9 +232,30 @@ async function exercise(restart: boolean) {
         assert.equal(rows.at(-1)?.status, "completed");
         if (restart) {
           assert(restored && revivals === 1 && childCalls === 3);
-          assert(rows.some((r) => r.status === "unknown"));
+          assert.equal(rows[0].status, "unknown");
+          assert(rows[0].previousSession);
+          assert(rows.slice(1).every((r) => !r.previousSession));
+          const revival = events.findIndex(
+            (e) =>
+              e.type === "activity" &&
+              e.event.subagent &&
+              "slot" in e.event.subagent &&
+              e.event.subagent.resumed,
+          );
+          assert(revival > 0);
+          assert(
+            events
+              .slice(0, revival)
+              .some(
+                (e) =>
+                  e.type === "activity" &&
+                  e.event.note?.kind === "title" &&
+                  e.event.note.text === "Check a sample",
+              ),
+          );
           assert(rows.at(-1)?.resumed);
         } else {
+          assert(rows.every((r) => !r.previousSession));
           assert.equal(childCalls, 2);
           assert(
             events.some(
@@ -261,6 +285,8 @@ async function exercise(restart: boolean) {
       "child requests",
     );
   } finally {
+    if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = saved;
     server.close();
     server.closeAllConnections();
     rmSync(home, { recursive: true, force: true });

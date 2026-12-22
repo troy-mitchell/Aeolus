@@ -955,6 +955,9 @@ test("child activity only accepts bounded metadata in its own record", () => {
   const parse = (subagent: unknown, kind = "subagent.update") =>
     parseActivity(JSON.stringify({ v: 1, at: 4, seq: 3, kind, subagent }));
   assert(parse(data));
+  const previous = { slot: 2, status: "unknown", previousSession: true };
+  assert(parse(previous));
+  assert(parse({ slot: 2, status: "unknown" }));
   assert(parse({ ...data, resumed: true }));
   assert(parse({ ...data, tokens: 0, tools: 4 }));
   assert(parse({ truncated: true }));
@@ -969,6 +972,14 @@ test("child activity only accepts bounded metadata in its own record", () => {
     { ...data, name: "private" },
     { ...data, resumed: "private" },
     { ...data, resumed: false },
+    { ...previous, previousSession: false },
+    { ...previous, previousSession: "true" },
+    { ...previous, status: "completed" },
+    { ...previous, status: "running" },
+    { ...previous, step: "read" },
+    { ...previous, resumed: true },
+    { ...previous, tokens: 0 },
+    { ...previous, tools: 0 },
     { ...data, step: "bash -c private" },
     { ...data, role: "private" },
     { ...data, status: "finished" },
@@ -1199,6 +1210,20 @@ test("Claude only reopens a recovered task on native revival evidence", (t) => {
   assert.equal(updates().length, 1);
   assert.equal(updates()[0].slot, 2);
   assert.equal(updates()[0].status, "unknown");
+  assert.equal(updates()[0].previousSession, true);
+  for (const subtype of ["task_started", "task_progress", "task_notification"])
+    send({
+      type: "system",
+      task_id,
+      task_type: "local_agent",
+      subtype,
+      run_id: "old",
+      status: "completed",
+      summary: "private",
+      is_backgrounded: true,
+      usage: { total_tokens: 55 },
+    });
+  assert(!events.some((e) => e.type === "background"));
   const proof = {
     success: true,
     resumedAgentId: task_id,
@@ -1225,6 +1250,7 @@ test("Claude only reopens a recovered task on native revival evidence", (t) => {
   assert.equal(updates().at(-1)?.status, "running");
   assert.equal(updates().at(-1)?.role, "review");
   assert.equal(updates().at(-1)?.resumed, true);
+  assert.equal(updates().at(-1)?.previousSession, undefined);
   send({
     ...frame,
     subtype: "task_progress",
@@ -1263,6 +1289,11 @@ test("Claude only reopens a recovered task on native revival evidence", (t) => {
   assert.equal(updates().at(-1)?.tokens, 31);
   assert.equal(updates().at(-1)?.status, "completed");
   assert(updates().every((row) => row.slot === 2));
+  assert(
+    updates()
+      .slice(1)
+      .every((row) => !row.previousSession),
+  );
   assert.doesNotMatch(JSON.stringify(events), /private/);
   const parent = send({
     ...orphan,
