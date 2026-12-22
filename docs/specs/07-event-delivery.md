@@ -41,6 +41,20 @@ while its [switch](#conversation-settings) is off. The `architects` array lists 
 runs omit the assignment policy. Treat all responses as private because
 they can include project text.
 
+The optional `timeline` orders console and direct project requests by
+submission time. Each turn contains indices into this same snapshot. An
+`exchange` supplies the console prompt, `target` locates the project input,
+`entries` holds visible messages in display order and `run` anchors at most
+one current progress indicator. A direct request includes its input in
+`entries`. Resolve indices again after each update and keep selections by
+durable ID. A missing timeline selects the older console presentation.
+
+This view does not add transcript records or change the router's history.
+Mirrors, held turns and live inputs resolve by identity. New console answers
+use the existing optional exchange `inputId` to reference the project answer.
+Older writers may omit that link. An unlinked answer stays beside its question
+and never matches by text. No schema change or backfill is needed.
+
 Browser snapshots and cursor updates expose the delegated job's bounded
 `complexity` and predecessor ID (`recoveryOf`) when present. The browser
 receives only `cause`, `unknownEffects` and the recovery action and change

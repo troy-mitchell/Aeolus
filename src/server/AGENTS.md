@@ -8,6 +8,8 @@ health, quota and the event stream. Coordinate payloads with the Rust client.
 - Preserve snapshot capability flags and explicit errors for disabled services.
 - Respect stream backpressure and release timers when clients disconnect.
 - Keep event order and resume cursors compatible with the terminal reader.
+- Derive the console timeline from the visible snapshot. References are
+  snapshot-local. Preserve the original IDs, routing history and inbox owners.
 
 ## Verification
 

@@ -652,7 +652,12 @@ export class MainStage {
               "`.",
           });
         }
-        x.inputId = result.inputId;
+        // An accepted answer keeps its project entry ID across delivery.
+        // Link that copy without matching the user's text on the console.
+        x.inputId =
+          plan.kind === "answer" && result.runId
+            ? db.run(result.runId).answerId
+            : result.inputId;
         plan.run = result.runId ?? plan.run;
         plan.subject = result.subjectId ?? plan.subject;
         plan.answer =

@@ -14,6 +14,7 @@ function project(d: Dispatcher) {
     delegationAvailable,
     subjects,
     entries,
+    timeline,
     runs,
     inputs,
     inbox,
@@ -27,6 +28,7 @@ function project(d: Dispatcher) {
     quotaEnabled,
     mainstage,
     delegationAvailable,
+    timeline,
     subjects: subjects.map(
       ({
         id,

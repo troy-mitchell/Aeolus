@@ -143,9 +143,11 @@ test(
       receipt,
     );
     assert.ok(Number((await next)[0]) > initial.state.throughSeq);
-    await f.until((s) => s.runs[0]?.status === "completed");
+    const local = await f.until((s) => s.runs[0]?.status === "completed");
     const url = "/v1/snapshot?since=" + initial.revision;
     const delta = (await (await get(url)).json()) as any;
+    assert.deepEqual(delta.patch.timeline.edits, [[0, local.timeline[0]]]);
+    assert.deepEqual(local.timeline[0], { target: 0, entries: [0, 1], run: 0 });
     assert.equal(delta.patch.subjects.edits[0][1].id, receipt.subjectId);
     assert.ok(!("session" in delta.patch.subjects.edits[0][1]));
     // Seed a settled child so both the cursor and a cold browser have to
