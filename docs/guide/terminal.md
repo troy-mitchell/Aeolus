@@ -640,6 +640,8 @@ the state symbol and token count before the optional role and tool count.
 The caption uses a live client summary or public progress update for
 up to two minutes. Otherwise it shows the task title with a safe operation
 when available, then a tool category such as Reading, then Running.
+Public updates can name relative files, branches, functions and options.
+`…` marks text that was withheld, such as a command or an absolute path.
 [Optional Claude summaries](configuration.md) can consume extra usage.
 
 `●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.

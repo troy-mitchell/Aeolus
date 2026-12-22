@@ -4644,6 +4644,9 @@ fn native_subagent_captions_follow_evidence_age_and_physical_cell_limits() {
     r["activity"]["subagents"]["items"][0]["summary"]["at"] = json!(now - 120_000);
     r["activity"]["subagents"]["items"][0]["at"] = json!(now);
     assert!(row(&r, 110).contains("Checking a snapshot"));
+    let names = "修改 src/core/db.ts:12、observe() 和 --json …";
+    r["activity"]["subagents"]["items"][0]["progress"]["text"] = json!(names);
+    assert!(row(&r, 110).contains(names));
     for value in [
         json!("line\nhidden"),
         json!("bad\u{202e}txt"),

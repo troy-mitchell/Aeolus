@@ -28,6 +28,32 @@ Identify architect cards, roles and console mirrors by the subject's
 adapter, for example `Architect-Claude` or `Architect-Codex`. Include the
 short run ID on cards. Keep executor alias, platform and model separate.
 
+### Names in public progress
+
+Progress, plans, summaries and child titles keep the names a reader needs.
+Apply one allowlist to each inline code span and, outside code, to each
+word with an inner slash or a leading option dash:
+
+| Treatment | Content |
+| --- | --- |
+| Shown without backticks | A single word of at most 80 characters: a relative path or branch, a file name, an identifier with optional members or `()`, an option without a value, a version or a commit ID of 7 to 12 digits |
+| Replaced by `…` | Any other span, including every span with a space. Parent segments, hosts, assignments, shell syntax, credential file names, runs of 32 or more characters and shorter runs that look like generated keys. A span directly after a secret label, such as `token`, `API key` or `密码`, unless it is a path with a slash or a call. A span that is the value of the option before it |
+| Drops the whole line | Outside code: a URL, an address, an absolute, home or parent path, a secret pattern, an option that names a secret, or an option followed by a value |
+
+Any ASCII word or quoted text after a one-dash option counts as its value.
+After a long option, only quoted text or a word with a digit, `:` or `@`
+does. Only white space, quotes, `:`, `=`, a comma and one verb such as
+`is` or `是` can stand between a label and its value.
+
+Check the sentence again after removing the backticks, because adjacent
+names can join. Replace an option in code by `…` when the prose after it
+would then read as its value. Drop a line with nothing left but `…`. When the length
+limit falls inside a path or option, omit that name.
+Reading a published line again must return it unchanged. The daemon
+rejects a note that fails this check. Clients show the text literally
+and never turn a name into a link or markup. This allowlist does not
+apply to command summaries, which never show arguments.
+
 ### Native background commands
 
 A shell launch can return a tool result before the command exits. Claude

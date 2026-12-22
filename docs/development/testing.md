@@ -229,6 +229,11 @@ optional display fields across an unrelated write. For installed Claude
 Code run [the loopback quota probe](../PROBES.md#native-cli-compatibility).
 Use isolated live checks only with approval.
 
+Run `node --test tests/architect-progress.test.ts` after changing the text
+of public updates. It covers the name allowlist, reads generated lines
+back, accepts notes under the earlier rule and follows a Claude and a
+Codex note through the fixture worker and a restart.
+
 ## Execution supervision
 
 Run `node --test tests/activity.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts`.
