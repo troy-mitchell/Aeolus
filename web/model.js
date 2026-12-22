@@ -285,7 +285,9 @@ export function inputClosed(run) {
 export function waitingForClientExit(run) {
   return (
     inputClosed(run) &&
-    (run.canStopAndSend === true || run.stoppingForInput === true)
+    (run.canStopAndSend === true ||
+      run.stoppingForInput === true ||
+      run.endingForInput === true)
   );
 }
 export function backgroundCommands(run) {
@@ -327,12 +329,33 @@ export function modes(state, run) {
   if (
     run.status === "running" &&
     run.inputClosed &&
-    run.canStopAndSend &&
     !run.stoppingForInput &&
+    !run.endingForInput &&
     allowed.includes("queue")
-  )
-    allowed.unshift("stopAndSend");
+  ) {
+    // Prefer a proven stop. Ending the turn can also stop unfinished work.
+    if (run.canStopAndSend) allowed.unshift("stopAndSend");
+    else if (run.canEndAndSend) allowed.unshift("endAndSend");
+  }
   return allowed;
+}
+// Held turns keep their delivery order in the snapshot. Only the first can
+// run next when the user ends the current turn without a new message.
+export function releasable(state, run) {
+  if (
+    !inputClosed(run) ||
+    run.canEndAndSend !== true ||
+    run.stoppingForInput ||
+    run.endingForInput ||
+    !state.features?.send?.includes("queue")
+  )
+    return;
+  const held = new Set(
+    state.inputs.filter((i) => i.status === "held").map((i) => i.id),
+  );
+  return state.entries.find(
+    (e) => e.subject === run.subject && e.run === run.id && held.has(e.inputId),
+  )?.inputId;
 }
 function redirectBody(text, parent, expectedJob, expectedJobAttempt) {
   return {

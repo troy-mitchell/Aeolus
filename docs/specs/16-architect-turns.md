@@ -220,7 +220,8 @@ confirmed input and an ordinary, nonempty public reply. The worker
 publishes the attempt ID in a private `.stoppable` file at EOF. Questions,
 staged assignments, unresolved work and errors prevent this offer.
 New work or a later reply revokes it by replacing the ID with `null`.
-Older workers without this proof still support queuing and cancellation.
+Older workers without this proof still support queuing, cancellation and
+[ending the turn](#ending-a-closed-turn).
 Neither a preview nor a completed input receipt authorizes a stop.
 
 This separate Ctrl+X action requires the displayed run and attempt.
@@ -239,6 +240,49 @@ readers can show the ordinary held turn. Older daemons may leave it
 queued until natural exit. Never convert a rejected native interrupt
 into a signal.
 
+### Ending a closed turn
+
+A closed attempt can run for hours without a stop proof. An older worker
+never publishes one and new work after EOF revokes the current one. Offer
+`canEndAndSend` for that attempt independently of `canStopAndSend`. It
+means: cancel this attempt with its background work and run my message
+next. Require a top-level running architect whose `inputClosed` matches
+the attempt and whose session, generation and run still own the
+conversation. Exclude cancelled and already stopping runs, batches,
+staged assignments and pending interrupts, discussions, directions and
+handoffs. Neither input receipts nor a stop proof is required, because
+the user accepts the loss of unfinished work. Clients ask for a second,
+explicit confirmation. The console can never use this mode.
+
+Store the intent with the attempt and the held message in the transaction
+that accepts the request. New text goes to the front of the queue. A
+request without text releases the oldest held turn and changes no order.
+The daemon then requests the ordinary worker cancellation, also after a
+restart, for as long as the intent matches the attempt, the first held
+turn and the closed input. Never mark the run cancelled. That would
+reject the queue.
+
+| Worker outcome | Result |
+| --- | --- |
+| Confirmed cancellation | End the run as `cancelled` and promote exactly the first held turn on the same native session. Record confirmed replies once. |
+| Result or failure that was ready first | Keep it and promote the held turn through the normal queue. |
+| Question during the stop | Ask it. Keep the message held until the answer settles. |
+| Unconfirmed exit, surviving process group, lost worker or changed session | Mark the run uncertain and keep the message held. |
+| Ordinary cancellation afterwards | Cancel the run and reject the whole queue. |
+
+Wait up to two seconds for killed helpers before reporting a surviving
+process group. Older workers check only once and can report a slow helper
+as surviving. They also report a cancelled question as an error. Restore
+it when they return its raw form. When they confirm a reply but withhold
+its text, keep the run uncertain, since it can be a question.
+
+The run fields `closedEndAttempt` and `endForInput` are optional and use
+the schema 8 guard of the held queue. An older schema 8 daemon preserves
+and ignores them. Before the cancellation is written, it leaves the message
+queued until the natural exit. Afterwards it records the cancelled attempt
+as failed and still promotes the held turn once. An unconfirmed exit stays
+uncertain with either daemon.
+
 When the parent advertises `queueAfterReview` during delegation or
 queued review, bind Enter and Ctrl+E to the parent's queue. The console
 and ordinary subject sends use the same queue. Preserve console notification
@@ -251,7 +295,8 @@ failed redirect to a queue submission or native interrupt.
 
 Reserve both control keys for sending. Require an eligible subject, a
 nonblank INSERT draft, no selection and support for the requested mode.
-Explain missing native interrupt support. Ignore ineligible keys without
+Explain missing native interrupt support. Ending a closed turn takes two
+presses and also works with an empty draft when a message is held. Ignore ineligible keys without
 changing the editor or dismissing a panel. An interrupt records the actor and time. It neither
 cancels the run nor suppresses later input. Never signal the process group
 to interrupt a step.
