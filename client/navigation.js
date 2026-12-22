@@ -277,11 +277,13 @@ export function menu(state, page, id) {
  * @param {State} state
  * @param {string} page
  * @param {string} id
+ * @param {number} [limit] Leave out all but the latest.
  */
-export function history(state, page, id) {
+export function history(state, page, id, limit) {
   return state.runs
     .filter((r) => page !== "chat" || id === "main" || r.subject === id)
     .reverse()
+    .slice(0, limit)
     .map((run) => ({ key: run.id, title: title(state, run.subject), run }));
 }
 

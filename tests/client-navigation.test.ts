@@ -232,6 +232,11 @@ test("history holds the open conversation or everything, the latest first", () =
   assert.deepEqual(keys("chat", "one"), ["late", "run-one"]);
   assert.deepEqual(keys("chat", "main"), ["late", "run-two", "run-one"]);
   assert.deepEqual(keys("inbox", "one"), ["late", "run-two", "run-one"]);
+  const latest = web.history(state, "chat", "main", 2);
+  assert.deepEqual(
+    latest.map((r: any) => r.key),
+    ["late", "run-two"],
+  );
 });
 
 test("a card names its client, its clock and what the attempt does", () => {
