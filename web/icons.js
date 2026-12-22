@@ -250,11 +250,4 @@ export function agentIcon(id) {
   }
   return svg;
 }
-const names = new Map([
-  ["claude", "Claude"],
-  ["codex", "Codex"],
-  ["agy", "AGY"],
-]);
-export function agentName(name) {
-  return names.get(name) ?? name;
-}
+export { agentName } from "../client/model.js";
