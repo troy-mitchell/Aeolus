@@ -71,7 +71,7 @@ export function Fold(props: {
       <Pressable
         testID={props.id}
         accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
         onPress={() => setOpen(!open)}
         style={({ pressed }) => [styles.fold, pressed && styles.pressed]}
       >
