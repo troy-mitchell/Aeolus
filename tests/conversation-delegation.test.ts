@@ -1144,7 +1144,7 @@ const tagged =
   spawnSync("git", ["cat-file", "-e", release + "^{commit}"], { cwd: root })
     .status === 0;
 test(
-  "an older writer keeps the switch and a withheld continuation",
+  "an older writer keeps the switch, display notes and a withheld continuation",
   { skip: tagged ? false : "git tag " + release + " is not available" },
   (t) => {
     const dir = mkdtempSync("/tmp/aeolus-switch-old-");
@@ -1169,9 +1169,21 @@ test(
         adapter: "claude", session: "n", resume: false, turns: 0, delegation: "off" });
       db.put("runs", { id: "r", subject: "s", status: "queued", text: "Change it",
         continuation: true, withheldProposal: true });
-      const activity = { subagents: { items: [
-        { slot: 2, status: "running", resumed: true, tokens: 80, at: 17 }
-      ] } };
+      const contract = await import(current + "/src/contracts/activity.ts");
+      const olderContract = await import(older + "/src/contracts/activity.ts");
+      const latest = { kind: "progress", text: "Comparing results", at: 17, seq: 2 };
+      const attempt = { ...contract.emptyActivity(), notes: [latest], seq: 2,
+        subagents: { items: [
+          { slot: 2, status: "running", resumed: true, tokens: 80, at: 17,
+            title: "Compare outputs", summary: { at: 17, text: "Checking order" } }
+        ] } };
+      const activity = contract.summary(attempt);
+      assert.deepEqual(activity.latest, latest);
+      db.put("attempts", { id: "held", run: "native", activity: attempt });
+      const frame = JSON.stringify({ kind: "architect.note", v: 1, seq: 2, at: 17,
+        note: { kind: "progress", text: latest.text } });
+      assert(contract.parseActivity(frame));
+      assert.equal(olderContract.parseActivity(frame), undefined);
       db.put("runs", { id: "native", subject: "s", status: "running", text: "Check",
         attempt: "held", nativeQuotaRetryAt: 70000, activity });
       const interruption = { established: "not_started", withdrawn: true };
@@ -1187,6 +1199,11 @@ test(
       const prompt = packet.prepare(o, o.subject("s"), o.run("r"), "a", 100000).prompt;
       const r = o.run("r"); r.activityAt = 1; o.put("runs", r);
       const native = o.run("native"); native.activityAt = 3; o.put("runs", native);
+      const held = o.get("attempts", "held");
+      assert.deepEqual(held.activity.notes, [latest]);
+      held.activity.persistedAt = 21;
+      o.put("attempts", held);
+      o.put("attempts", { id: "old", run: "prior", activity: olderContract.emptyActivity() });
       o.put("runs", { id: "prior", subject: "s", status: "completed", text: "Read" });
       const child = o.run("child"); child.activityAt = 2; o.put("runs", child);
       o.tx(() => sessions.rotate(o, o.subject("s")));
@@ -1195,7 +1212,26 @@ test(
       assert.equal(db.run("prior").nativeQuotaRetryAt, undefined);
       assert.equal(db.run("native").activityAt, 3);
       assert.equal(db.run("native").nativeQuotaRetryAt, 70000);
-      assert.deepEqual(db.run("native").activity, activity);
+      assert.deepEqual(db.run("native").activity, JSON.parse(JSON.stringify(activity)));
+      assert.deepEqual(db.get("attempts","held").activity, { ...attempt, persistedAt: 21 });
+      const legacy = contract.summary(db.get("attempts", "old").activity);
+      assert.equal(legacy.latest, undefined);
+      assert.equal(legacy.subagents, undefined);
+      const fs = await import("node:fs");
+      const settings = process.env.AEOLUS_HOME + "/config.json";
+      const cfg = await import(current + "/src/core/config.ts");
+      const oldCfg = await import(older + "/src/core/config.ts");
+      const initial = JSON.stringify({ architect: { adapter: "claude" } });
+      fs.writeFileSync(settings, initial);
+      assert.equal(cfg.config(settings).architect.agentProgressSummaries, undefined);
+      assert.equal(oldCfg.config(settings).architect.adapter, "claude");
+      for (const agentProgressSummaries of [true,false]) {
+        const data = JSON.stringify({ architect: { adapter: "claude", agentProgressSummaries } });
+        fs.writeFileSync(settings, data);
+        assert.equal(cfg.config(settings).architect.agentProgressSummaries, agentProgressSummaries);
+        assert.throws(() => oldCfg.config(settings), /Invalid architect configuration/);
+        assert.equal(fs.readFileSync(settings, "utf8"), data);
+      }
       assert.equal(db.run("child").activityAt, 2);
       assert.deepEqual(db.run("child").interruption, interruption);
       // Batch databases already exclude this release. Verify both guards

@@ -117,8 +117,11 @@ cannot approve the new preview or check the additional workspace binding.
 Reopen the original question after upgrading if it has changed.
 
 Filtered progress notes and child captions use optional display fields.
-Earlier clients ignore them. Older daemons may omit labels or mark an
-unconsumed note as an activity gap. Drain active workers before a downgrade.
+Earlier clients ignore them. The v0.1.5 store preserves these fields on
+unrelated run and attempt writes on a compatible database. Its activity
+reader rejects new note frames and may record a gap. Drain active workers
+and remove `architect.agentProgressSummaries` before a downgrade to
+v0.1.5. Its settings parser rejects that key even when the value is false.
 The database revision, work history and delivery receipts are unchanged.
 
 Architect activity and client labels add optional fields to runs, attempts
