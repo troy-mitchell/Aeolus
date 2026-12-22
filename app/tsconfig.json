@@ -6,5 +6,5 @@
     "checkJs": true,
     "types": ["react-native", "node"]
   },
-  "include": ["index.ts", "src", "version.js", "../client/*.js"]
+  "include": ["index.ts", "src", "version.js"]
 }

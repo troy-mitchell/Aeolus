@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [Runtime, Terminal]
+        suite: [Runtime, Terminal, App]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -35,14 +35,29 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
-      - name: Install daemon dependencies
+      - name: Install pnpm
         run: |
           # Parallel jobs can share the Node tool cache. Keep pnpm local to the job.
           prefix="$RUNNER_TEMP/aeolus-tools"
           npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund pnpm@12.15.0
-          export PATH="$prefix/node_modules/.bin:$PATH"
           echo "$prefix/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Install daemon dependencies
+        if: matrix.suite != 'App'
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the mobile app
+        if: matrix.suite == 'App'
+        working-directory: app
+        run: |
+          # The app has its own lockfile. The Mobile workflow builds it.
           pnpm install --frozen-lockfile
+          pnpm typecheck
+          if ! command -v shellcheck; then
+            sudo apt-get update
+            sudo apt-get install -y shellcheck
+          fi
+          shellcheck scripts/*.sh
 
       - name: Prepare sandbox fixtures
         if: matrix.suite == 'Runtime'

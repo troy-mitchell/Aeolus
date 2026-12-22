@@ -21,6 +21,8 @@ and the [client rules](../client/AGENTS.md) first.
   build without one fails. Never generate or store a key in the checkout.
 - Shared modules outside this directory resolve helper imports through
   `metro.config.js`. Import them by relative path.
+  The type check follows each import, so an imported module needs JSDoc
+  types.
 
 ## Verification
 
@@ -30,5 +32,8 @@ Install with `pnpm install --frozen-lockfile` in this directory, then run
 release build with `tests/emulator.mjs` or `tests/smoke.mjs`. `tests/stub.mjs`
 mirrors the listener's checks. `tests/client-stub.test.ts` compares the two.
 
-See the [test matrix](../docs/development/testing.md#mobile-client) and
+Update the [user guide](../docs/guide/mobile.md) when a screen, message or
+requirement changes. The [release guide](../docs/development/mobile-release.md)
+owns the signing key and test builds. See the
+[test matrix](../docs/development/testing.md#mobile-client) and
 [repository rules](../AGENTS.md).
