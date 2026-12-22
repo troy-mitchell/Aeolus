@@ -71,6 +71,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
     "model.js",
     "render.js",
     "panels.js",
+    "progress.js",
   ]) {
     asset(
       file === "index.html" ? "/" : "/" + file,

@@ -537,6 +537,33 @@ a {
 .job {
   max-width: 100%;
 }
+.attempt-live,
+.attempt-history {
+  overflow-wrap: anywhere;
+}
+.attempt-live > small {
+  display: block;
+  padding-bottom: 5px;
+}
+.public-update {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 3px 0 8px;
+  font-size: 14px;
+}
+dialog .attempt-live .row,
+.attempt-history .row {
+  margin: 8px 0;
+  align-items: baseline;
+}
+.attempt-history .row > small {
+  flex: none;
+}
+.attempt-history .public-event {
+  justify-content: start;
+}
 .subagents {
   container-type: inline-size;
   margin: 10px 0;
@@ -550,7 +577,7 @@ a {
 }
 .native-child {
   display: grid;
-  grid-template-columns: 3ch auto 1fr auto;
+  grid-template-columns: 3ch minmax(0, 1fr) fit-content(32%) auto;
   align-items: baseline;
   gap: 10px;
   padding: 3px 0;

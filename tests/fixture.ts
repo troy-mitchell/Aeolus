@@ -83,14 +83,14 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  if(/^fixture-native-\d+$/.test(input)){
   const send = row=>log({session_id,...row})
   const tools = ["explore","reviewer","<untrusted>","worker"].map((subagent_type,i)=>({
-   type:"tool_use",name:"Agent",id:"agent"+i,input:{subagent_type,prompt:"private example"}
+   type:"tool_use",name:"Agent",id:"agent"+i,input:{subagent_type,prompt:"private example",...(i===3 && {description:"Check output order"})}
   }))
-  send({type:"assistant",message:{content:tools}})
+  send({type:"assistant",message:{content:[{type:"text",text:"Checking the work order"},...tools]}})
   const task=(i,fields)=>send({type:"system",subtype:fields.status?"task_notification":"task_progress",tool_use_id:tools[i].id,task_id:"hidden"+i,...fields})
   task(0,{last_tool_name:"Read",usage:{tool_uses:3,total_tokens:11085}})
   task(1,{status:"completed",usage:{total_tokens:0}})
   task(2,{status:"failed"})
-  task(3,{last_tool_name:"Bash",usage:{tool_uses:1}})
+  task(3,{last_tool_name:"Bash",summary:"Comparing expected results",usage:{tool_uses:1}})
   const release=()=>{
    if(!fs.existsSync(process.env.HOME+"/"+input))return setTimeout(release,50)
    task(0,{status:"completed",usage:{tool_uses:4,total_tokens:21007}})

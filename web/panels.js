@@ -1,4 +1,12 @@
 import {
+  clientRetry,
+  subagents,
+  liveInfo,
+  refreshLive,
+  followActivity,
+  activityHead,
+} from "./progress.js";
+import {
   el,
   row,
   small,
@@ -535,32 +543,6 @@ function jobInfo(section, run, ctx) {
   }
   if (actions.childElementCount) section.append(actions);
 }
-function clientRetry(run) {
-  const at = run?.nativeQuotaRetryAt;
-  if (
-    Number.isSafeInteger(at) &&
-    at > Date.now() &&
-    at <= 8640000000000000 &&
-    run.status === "running" &&
-    run.attempt &&
-    !run.parent &&
-    !run.cancel &&
-    run.ended == null
-  )
-    return at;
-}
-
-function retryLine(run) {
-  const at = clientRetry(run);
-  if (at)
-    return el(
-      "div",
-      "row native-retry",
-      tr("Client retry at"),
-      small(date(at, true)),
-    );
-}
-
 export function status(run) {
   if (run.status === "failed" && run.interruption) return tr("Interrupted");
   if (run.cancel && ["running", "delegated"].includes(run.status))
@@ -662,163 +644,20 @@ function executionInfo(node, run, details = false) {
   }
 }
 
-// A native helper belongs to the current architect attempt. It has no
-// executor identity, independent usage charge or job controls.
-function subagents(run) {
-  if (run.parent || (!run.activity?.subagents && run.status !== "running"))
-    return;
-  const list = el("section", "subagents");
-  list.dataset.nativeRun = run.id;
-  list.dataset.attempt = run.attempt ?? "";
-  renderChildren(list, run);
-  return list;
-}
-
-function renderChildren(list, run) {
-  const group = run?.activity?.subagents;
-  const children = Array.isArray(group?.items)
-    ? group.items
-        .slice(0, 64)
-        .filter(
-          (item) =>
-            Number.isInteger(item?.slot) && item.slot >= 1 && item.slot <= 64,
-        )
-    : [];
-  list.replaceChildren();
-  list.hidden = !children.length;
-  if (list.hidden) return;
-  const live = run.status === "running" && run.ended == null;
-  const running = children.filter((r) => r.status === "running").length;
-  const total =
-    number(children.length) +
-    (group.truncated || group.items.length > 64 ? "+" : "");
-  list.append(
-    row(
-      el("b", "", tr("Subagents") + " " + total),
-      live && small(tr("Running") + " " + number(running)),
-    ),
-  );
-  const roles = new Map([
-    ["explore", tr("Explore")],
-    ["plan", tr("Plan")],
-    ["review", tr("Review")],
-    ["worker", tr("Worker")],
-    ["general", tr("General")],
-  ]);
-  const steps = new Map([
-    ["read", tr("Reading")],
-    ["write", tr("Writing")],
-    ["edit", tr("Editing")],
-    ["search", tr("Searching")],
-    ["command", tr("Running command")],
-    ["tool", tr("Running tool")],
-    ["reply", tr("Replying")],
-    ["wait", tr("Waiting")],
-  ]);
-  const states = new Map([
-    ["completed", tr("Completed")],
-    ["failed", tr("Failed")],
-    ["stopped", tr("Stopped")],
-  ]);
-  const count = (n) =>
-    Number.isSafeInteger(n) && n >= 0 ? number(n) : undefined;
-  for (const child of children) {
-    const active = live && child.status === "running";
-    const phase = active
-      ? (steps.get(child.step) ?? tr("Running"))
-      : (states.get(child.status) ?? tr("Unconfirmed"));
-    const tokens = (count(child.tokens) ?? "—") + " " + tr("tokens");
-    const tools = count(child.tools);
-    const role = roles.get(child.role);
-    const resumed = child.resumed === true;
-    const meta = [
-      resumed && tr("Resumed"),
-      role,
-      tools && tr("Tools") + " " + tools,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const label = "#" + child.slot;
-    const line = el(
-      "div",
-      "native-child",
-      el("b", "", label),
-      el(
-        "span",
-        active ? "current" : child.status === "failed" ? "error" : "",
-        resumed ? "↻ " + phase : phase,
-      ),
-      small(meta),
-      small(tokens),
-    );
-    line.title = [label, phase, meta, tokens].filter(Boolean).join(" · ");
-    if (resumed) line.setAttribute("aria-label", line.title);
-    list.append(line);
-  }
-}
-
-// Conversation cards are redrawn on a snapshot. Keep open Activity
-// dialogs current too, without moving focus or replaying a history fetch.
 export function refreshSubagents(state) {
-  const lists = document.querySelectorAll("dialog[open] [data-native-run]");
-  if (!lists.length) return;
-  const runs = new Map(state.runs.map((r) => [r.id, r]));
-  for (const list of lists) {
-    const latest = runs.get(list.dataset.nativeRun);
-    const run =
-      !latest?.parent && (latest?.attempt ?? "") === list.dataset.attempt
-        ? latest
-        : undefined;
-    renderChildren(list, run);
-    list.parentElement.querySelector(":scope > .native-retry")?.remove();
-    const retry = retryLine(run);
-    if (retry) list.before(retry);
-    const heading = list.parentElement.querySelector(
-      ":scope > h2 .attempt-status",
-    );
-    if (heading) heading.textContent = run ? status(run) : tr("Unconfirmed");
-    const counts = list.parentElement.querySelector(
-      ":scope > .row .tool-counts",
-    );
-    if (counts && run?.activity) counts.textContent = toolCounts(run.activity);
-  }
-}
-
-function toolCounts(a) {
-  return (
-    tr("Completed") +
-    " " +
-    number(a.completed ?? 0) +
-    " · " +
-    tr("Failed") +
-    " " +
-    number(a.failed ?? 0)
-  );
+  refreshLive(state, status);
 }
 
 export function activity(run, ctx, compact = false) {
-  const { state, api, current, title, submit } = ctx;
+  const { state, title, submit } = ctx;
   const p = state.subjects.find((s) => s.id === run.subject);
   const a = run.activity || {},
     task = run.parent
       ? run.executor || tr("Executor")
       : run.architect || p?.adapter || tr("Architect");
-  const head = btn(task + " · " + status(run), details, "pulse", "activity");
-  if (run.started) {
-    const clock = small(duration((run.ended || Date.now()) - run.started));
-    if (!run.ended) clock.dataset.since = run.started;
-    head.append(clock);
-  }
-  const takeover = {
-    finishing:
-      tr("Finishing executor jobs") + " " + number(run.parallel?.running ?? 0),
-    review: tr("Executor review"),
-    pending: tr("Takeover pending"),
-    resumed: tr("Architect resumed"),
-  }[run.takeover];
-  if (takeover) head.append(small(tr("Delegation off") + " · " + takeover));
+  const head = activityHead(run, task, status(run), details);
   if (compact) {
-    const card = el("article", "job brief", head);
+    const card = el("article", "job brief", head, liveInfo(run, true));
     if (
       run.status === "running" &&
       run.externalWait &&
@@ -845,28 +684,13 @@ export function activity(run, ctx, compact = false) {
     "job",
     head,
     workerSummary(run),
-    retryLine(run),
+    liveInfo(run),
     subagents(run),
   );
   if (run.parent) executionInfo(section, run);
   if (run.group)
     section.append(row(tr("Open jobs"), small(number(run.group.jobs.length))));
   if (run.member) jobInfo(section, run, ctx);
-  if (
-    a.current &&
-    (a.current.tool !== "subagent" || !a.subagents?.items?.length)
-  )
-    section.append(row(a.current.tool, small(a.current.label)));
-  if (
-    run.status === "running" &&
-    !a.current &&
-    a.requestStartedAt &&
-    !clientRetry(run)
-  ) {
-    const elapsed = small(duration(Date.now() - a.requestStartedAt));
-    elapsed.dataset.since = a.requestStartedAt;
-    section.append(row(tr("Waiting for model"), elapsed));
-  }
   for (const { label, ms, since, partial } of timeRows(run)) {
     const clock = small(
       duration(ms + (since ? Math.max(0, Date.now() - since) : 0)),
@@ -894,10 +718,6 @@ export function activity(run, ctx, compact = false) {
             number(a.failed),
         ),
       ),
-    );
-  if (a.lastProgressAt)
-    section.append(
-      row(tr("Last progress"), small(date(a.lastProgressAt, true))),
     );
   if (
     run.externalWait &&
@@ -928,14 +748,30 @@ export function activity(run, ctx, compact = false) {
     line.segments?.at(-1)?.id === line.preview.id
   )
     section.append(small(tr("Reply preview")), markdown(line.preview.text));
-  async function details() {
+  function details() {
+    const latest = ctx.current()?.runs.find((r) => r.id === run.id);
+    if (
+      !latest ||
+      latest.subject !== run.subject ||
+      latest.parent !== run.parent ||
+      latest.attempt !== run.attempt
+    ) {
+      dialog(
+        title(run.subject),
+        small(tr("Activity no longer matches this attempt")),
+      );
+      return;
+    }
+    showDetails(latest);
+  }
+  function showDetails(run) {
     const d = dialog(
       title(run.subject),
       el("h2", "", task + " · ", el("span", "attempt-status", status(run))),
       el("p", "question", run.text),
       small(run.category),
       small(run.id),
-      retryLine(run),
+      liveInfo(run),
       subagents(run),
     );
     if (run.parent) executionInfo(d, run, true);
@@ -966,55 +802,7 @@ export function activity(run, ctx, compact = false) {
         );
     }
     if (run.result) d.append(markdown(run.result));
-    try {
-      const data = await api("runs/" + run.id + "/activity");
-      const latest = current().runs.find((r) => r.id === run.id);
-      if (
-        !latest ||
-        latest.attempt !== run.attempt ||
-        data.attempt !== run.attempt
-      )
-        throw Error();
-      if (data.summary) {
-        d.append(
-          row(
-            tr("Tool calls"),
-            el("small", "tool-counts", toolCounts(data.summary)),
-          ),
-        );
-      }
-      const closed = new Set(
-        data.tail.flatMap((e) => (e.startedSeq == null ? [] : [e.startedSeq])),
-      );
-      for (const entry of data.tail) {
-        if (entry.kind === "tool.started" && closed.has(entry.seq)) continue;
-        d.append(
-          row(
-            small(date(entry.at)),
-            el(
-              "span",
-              "",
-              entry.tool === "subagent"
-                ? tr("Subagent")
-                : entry.label || entry.tool || entry.kind,
-            ),
-            small(
-              entry.kind === "tool.started"
-                ? tr("Started")
-                : entry.outcome === "failed"
-                  ? tr("Failed")
-                  : entry.outcome === "succeeded"
-                    ? tr("Completed")
-                    : entry.error || entry.outcome,
-            ),
-          ),
-        );
-      }
-      if (!data.tail.length && !d.querySelector(".subagents"))
-        d.append(small(tr("No activity")));
-    } catch {
-      d.append(small(tr("Activity details unavailable")));
-    }
+    followActivity(d, run, ctx);
   }
   if (run.status === "uncertain")
     section.append(

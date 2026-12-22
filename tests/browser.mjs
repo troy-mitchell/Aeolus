@@ -1,6 +1,7 @@
 // Offline browser exercise with an installed Chromium executable.
 import { chromium } from "playwright-core";
 import { setup } from "./fixture.ts";
+import { activityScenarios } from "./browser-progress.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
@@ -58,16 +59,16 @@ try {
         });
     };
     await page.goto("http://" + listen);
-    await page.fill(
-      "#token",
-      readFileSync(f.dir + "/state/web.token", "utf8").trim(),
-    );
-    await click("Connect");
-    await page.waitForSelector("#workspace:not([hidden])");
+    // Exercise synthetic dialogs before connecting to a stream whose
+    // legitimate snapshots cannot contain these synthetic attempts.
+    await activityScenarios(page);
     // Build the actual card against a synthetic snapshot. No live executor
     // or provider is needed for a specific interruption and usage record.
     const recoveryCard = async (chinese) => {
-      const compact = await page.evaluate(async () => {
+      const compact = await page.evaluate(async (chinese) => {
+        const { language } = await import("/render.js");
+        language(chinese ? "zh-CN" : "en");
+        document.documentElement.dataset.theme = chinese ? "dark" : "light";
         const { activity } = await import("/panels.js");
         const run = {
           id: "sample",
@@ -98,12 +99,12 @@ try {
           state: { subjects: [] },
           title: () => "Test project",
           current: () => ({ runs: [run] }),
-          api: async () => ({ attempt: "attempt", tail: [] }),
+          api: async () => ({ run: run.id, attempt: "attempt", tail: [] }),
         };
         const card = activity(run, ctx);
         card.querySelector("button.activity").click();
         return card.textContent;
-      });
+      }, chinese);
       assert.match(compact, chinese ? /架构师接手/ : /Architect takeover/);
       assert.match(compact, /high/);
       assert(!compact.includes("12345678-rest"));
@@ -116,11 +117,27 @@ try {
         chinese ? "40 令牌" : "40 tokens",
       );
       assert(await d.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-      await check(chinese ? "recovery-dark" : "recovery");
+      if (process.env.AEOLUS_SCREENSHOTS)
+        await page.screenshot({
+          path:
+            process.env.AEOLUS_SCREENSHOTS +
+            "/" +
+            width +
+            (chinese ? "recovery-dark" : "recovery") +
+            ".png",
+        });
       await page.keyboard.press("Escape");
       await d.waitFor({ state: "detached" });
     };
     await recoveryCard(false);
+    await recoveryCard(true);
+    await page.reload();
+    await page.fill(
+      "#token",
+      readFileSync(f.dir + "/state/web.token", "utf8").trim(),
+    );
+    await click("Connect");
+    await page.waitForSelector("#workspace:not([hidden])");
     if (width < 760) await click("Projects");
     if (width < 760)
       await page
@@ -234,7 +251,8 @@ try {
     );
     await click("Console");
     const progress = page.locator('[data-progress="' + native.runId + '"]');
-    await progress.getByText(/Running/).waitFor();
+    await progress.getByRole("button", { name: /Running/ }).waitFor();
+    await progress.getByText("Subagents 4 · Running 2").waitFor();
     assert.equal(await progress.count(), 1);
     await entry(later).waitFor();
     assert.equal(
@@ -272,9 +290,17 @@ try {
     assert.match(await rows.nth(0).innerText(), /Reading.*11,085 tokens/s);
     assert.match(await rows.nth(1).innerText(), /Completed.*0 tokens/s);
     assert.match(await rows.nth(2).innerText(), /Failed.*— tokens/s);
+    assert.match(
+      await rows.nth(3).innerText(),
+      /Comparing expected results.*— tokens/s,
+    );
     await dialog.getByText("Completed 0 · Failed 0").waitFor();
+    await dialog
+      .locator(".attempt-history")
+      .getByText(/Checking the work order/)
+      .waitFor();
     assert.equal(
-      await dialog.getByText("Subagent", { exact: true }).count(),
+      await dialog.getByText("Subagent call", { exact: true }).count(),
       4,
     );
     assert.ok(
@@ -293,7 +319,11 @@ try {
     await page.emulateMedia({ colorScheme: "light" });
     writeFileSync(f.dir + "/" + gate, "");
     await dialog.getByText("21,007 tokens").waitFor();
-    await dialog.getByText("Stopped").waitFor();
+    await rows.nth(3).getByText("Stopped · Check output order").waitFor();
+    await dialog
+      .locator(".attempt-history")
+      .getByText("Subagent #4 · Stopped")
+      .waitFor();
     await dialog
       .locator(".attempt-status")
       .filter({ hasText: "Completed" })
@@ -629,7 +659,6 @@ try {
     assert.equal(translated[1], 0);
     await choose(f.cwd, project.title, true);
     await nativeQuota(true);
-    await recoveryCard(true);
     await page.reload();
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");
     await page

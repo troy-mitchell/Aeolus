@@ -882,7 +882,7 @@ pub(crate) fn current_step(r: &Value, now: u64) -> Option<String> {
         Some("grep") => "Grep",
         Some("find") => "Find",
         Some("ls") => "Ls",
-        Some("subagent") => tr("Subagent"),
+        Some("subagent") => tr("Subagent call"),
         _ => tr("Tool"),
     };
     let age = current["at"]
@@ -1305,7 +1305,7 @@ fn card(lines: &mut Lines, app: &App, r: &Value, width: usize, collapsed: bool) 
 
 fn tool_label(row: &Value) -> String {
     if row["tool"] == "subagent" {
-        return tr("Subagent").to_owned();
+        return tr("Subagent call").to_owned();
     }
     sanitize(row["label"].as_str().unwrap_or(tr("Running tool")))
 }

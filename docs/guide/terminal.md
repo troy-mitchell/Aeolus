@@ -605,7 +605,8 @@ While the architect works, look above its subagents for the last public
 update and current tool. Enter in the project reader shows the selected
 attempt’s public statements, plan steps, client-provided reasoning
 summaries and child events alongside tool history. Times use UTC.
-A child can finish while others continue. Look for a later architect
+**Subagent call** marks a tool invocation. Numbered events track the
+child itself. A child can finish while others continue. Look for a later architect
 update or tool start to see when the parent acted again. A completion
 alone says nothing about review. Private reasoning stays hidden.
 

@@ -139,10 +139,21 @@ back by short job ID. Tap the header to compare observed output and
 reasoning counts for the attempt and its last response. Counts can
 overlap. A gap hides the latest response counters.
 
+Tap the architect header to follow public progress updates, plan steps,
+client-provided reasoning summaries and tool calls. Events use local time
+and appear in the order received. The dialog follows this attempt until
+it closes. If the attempt changes, open the new card. A **Subagent call**
+records a tool invocation. Numbered child events track the helper itself.
+A child can finish while others run. A later architect update or tool
+start shows when the parent acted again.
+
 **Subagents** shows native helpers under the architect on the conversation
 card and in Activity. Each row gives the child's number, current operation
 or state and its latest reported token count. `—` means no count was
-reported. On small screens the interface hides the role and tool count
+reported. The row prefers a live client summary or public update for up
+to two minutes. Otherwise it shows the task and safe action, a category
+such as Reading, or Running. Token updates do not extend that interval.
+On small screens the interface hides the role and tool count
 first. Native helpers have no separate Aeolus job controls.
 The `↻` marker identifies a resumed child. Its current run can have
 fresh counters. **Client quota wait** shows when the running client

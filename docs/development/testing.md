@@ -376,8 +376,10 @@ on both a fresh database and an existing schema 11 graph. See the
 ### Web client
 
 Runtime discovers the browser model, catalog and HTTP transport tests.
-The browser script checks native child rows at phone and desktop widths
-and removes stale progress when an attempt changes.
+The browser script checks native child rows at phone and desktop widths.
+It drives caption expiry and out-of-order activity responses before login,
+then verifies live counters, tool calls and public milestones through the
+daemon stream. Replacing the attempt retires its open detail view.
 The browser script also compares worker counts, limits and resource
 owners, amends a dependency, reconnects and cancels only the selected job
 with a sibling still running. With

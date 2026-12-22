@@ -90,6 +90,7 @@ test(
       "/model.js",
       "/render.js",
       "/panels.js",
+      "/progress.js",
       "/style.css",
       "/marked.js",
       "/zh-CN.json",

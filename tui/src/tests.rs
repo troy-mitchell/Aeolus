@@ -7589,7 +7589,8 @@ fn architect_history_merges_public_events_with_tools_by_sequence_and_keeps_separ
         Ok(json!({"run":"p","attempt":"a","notesTruncated":true,
         "tail":[{"seq":2,"at":5000,"kind":"tool.started","label":"Read"},
             {"seq":3,"at":4000,"kind":"tool.ended","label":"Read","startedSeq":2},
-            {"seq":7,"at":1000,"kind":"tool.started","label":"Build"}],
+            {"seq":7,"at":1000,"kind":"tool.started","label":"Build"},
+            {"seq":10,"at":1000,"kind":"tool.started","tool":"subagent"}],
         "notes":[{"seq":1,"at":6000,"kind":"plan","text":"Inspect build"},
             {"seq":4,"at":3000,"kind":"child","status":"completed","slot":1},
             {"seq":5,"at":3000,"kind":"continued"},
@@ -7607,6 +7608,7 @@ fn architect_history_merges_public_events_with_tools_by_sequence_and_keeps_separ
         "Architect started another tool",
         "Reasoning summary · Ready for build",
         "… Build",
+        "… Subagent call",
     ] {
         rest = rest
             .split_once(marker)

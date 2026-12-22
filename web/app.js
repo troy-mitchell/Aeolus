@@ -1,3 +1,4 @@
+import { expireCaptions } from "./progress.js";
 import { connection } from "./model.js";
 const tailnet = document.documentElement.hasAttribute("data-tailnet");
 const login = document.querySelector("#login"),
@@ -932,6 +933,7 @@ function draw(force = false) {
 }
 setInterval(() => {
   if (!state || document.hidden) return;
+  expireCaptions(state);
   for (const item of document.querySelectorAll("[data-after]"))
     item.hidden = Date.now() < Number(item.dataset.after);
   for (const clock of document.querySelectorAll("[data-since]"))
