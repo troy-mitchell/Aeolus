@@ -9,6 +9,10 @@ for Fast, architects and optional executors. Expand the summary to see
 repair commands. The checks never start an inference or refresh a login.
 Use `aeolus doctor` on the host to check settings for the next start.
 
+The browser loads Geist, Geist Mono and Lucide assets locally, including
+in the Linux package. Open **Settings → About → Fonts and icons** to read
+their licenses separately from the Aeolus license.
+
 ## Start on loopback
 
 The Linux release includes the Web UI. After [setup](setup.md), run

@@ -59,6 +59,18 @@ export async function startWeb(d: Dispatcher, listen: string) {
     ]);
   }
   asset("/license", "text/plain", "LICENSE");
+  asset("/mark.svg", "image/svg+xml", "web/mark.svg");
+  for (const name of ["geist", "mono"]) {
+    const file = name + ".woff2";
+    assets.set("/" + file, [
+      "font/woff2",
+      readFileSync(join(sourceRoot, "web", file)),
+    ]);
+  }
+  for (const name of ["geist", "mono", "lucide"]) {
+    const file = name + "-license.txt";
+    asset("/" + file, "text/plain", "web/" + file);
+  }
   asset("/zh-CN.json", "application/json", "ui/zh-CN.json");
   assets.set("/marked.js", [
     "text/javascript; charset=utf-8",
@@ -70,6 +82,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
     "app.js",
     "model.js",
     "render.js",
+    "icons.js",
     "panels.js",
     "progress.js",
   ]) {

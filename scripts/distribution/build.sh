@@ -76,7 +76,8 @@ for component in aeolus pi; do
     install -m755 "$CARGO_TARGET_DIR/$target/release/aeolus-tui" "$dst/runtime/"
     install -m644 tui/src/markdown/LICENSE "$dst/notices/markdown.LICENSE"
     mkdir "$dst/web" "$dst/ui"
-    cp web/*.{html,css,js} "$dst/web/"
+    cp web/*.{html,css,js} web/mark.svg web/{geist,mono}.woff2 \
+      web/{geist,mono,lucide}-license.txt "$dst/web/"
     cp ui/*.json "$dst/ui/"
     name=aeolus-linux-x86_64
   else

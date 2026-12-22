@@ -114,6 +114,23 @@ export function settings({ state, api, preferences, redraw, logout }) {
         }),
         repo,
       );
+      const credits = el(
+        "details",
+        "attribution",
+        el("summary", "", tr("Fonts and icons")),
+      );
+      for (const [name, file] of [
+        ["Geist", "geist"],
+        ["Geist Mono", "mono"],
+        ["Lucide", "lucide"],
+      ]) {
+        const link = el("a", "", name);
+        link.href = "/" + file + "-license.txt";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        credits.append(link);
+      }
+      about.append(credits);
     })
     .catch(() => about.append(tr("Offline")));
   return [
