@@ -10,6 +10,7 @@ records, clocks and limits.
   Only a distinct completed operation or message advances progress.
 - Mark a gap for a malformed line, skipped sequence, shrunk file or
   overflow. A gap never means completion or permission to retry.
+- Keep display notes separate from tool evidence. Preserve the parent request and inspection clocks when a label changes.
 - Accept native subagent rows only on architect attempts. Keep them out of executor scheduling, progress decisions and continuity records.
 - Keep reads bounded per tick. Persist only the summary and a short tail.
   Keep raw activity out of transcripts, work records and model input.

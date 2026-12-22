@@ -116,6 +116,11 @@ Resolve or decline pending previews before downgrading. Older daemons
 cannot approve the new preview or check the additional workspace binding.
 Reopen the original question after upgrading if it has changed.
 
+Filtered progress notes and child captions use optional display fields.
+Earlier clients ignore them. Older daemons may omit labels or mark an
+unconsumed note as an activity gap. Drain active workers before a downgrade.
+The database revision, work history and delivery receipts are unchanged.
+
 Architect activity and client labels add optional fields to runs, attempts
 and replies in schema 7. Earlier readers can omit the extra detail. A
 schema 7 writer can retain these fields across unrelated edits but cannot

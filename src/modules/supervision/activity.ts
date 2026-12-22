@@ -10,6 +10,11 @@ import {
   type ActivityRecord,
   type AttemptActivity,
 } from "../../contracts/activity.ts";
+import type {
+  ArchitectLine,
+  ChildLabels,
+  DisplayNote,
+} from "../../contracts/progress.ts";
 import type { Store } from "../../core/db.ts";
 
 export type Applied = {
@@ -27,6 +32,47 @@ function remember(a: AttemptActivity, row: AttemptActivity["tail"][number]) {
   a.tail.push(row);
   if (a.tail.length > activityLimits.tail)
     a.tail.splice(0, a.tail.length - activityLimits.tail);
+}
+
+// Retain milestones apart from high frequency tool samples. Join by
+// sequence when displaying so a burst cannot bury every public update.
+function milestone(a: AttemptActivity, line: ArchitectLine) {
+  const notes = (a.notes ??= []);
+  notes.push(line);
+  if (notes.length > activityLimits.tail) {
+    notes.shift();
+    a.notesTruncated = true;
+  }
+}
+
+function continued(a: AttemptActivity, seq: number, at: number) {
+  const last = a.notes?.at(-1);
+  if (
+    last?.kind === "child" &&
+    ["completed", "failed", "stopped"].includes(last.status)
+  )
+    milestone(a, { kind: "continued", seq, at });
+}
+
+function display(
+  a: AttemptActivity,
+  note: DisplayNote,
+  seq: number,
+  at: number,
+) {
+  const { kind, slot, text } = note;
+  if (slot == null) {
+    if (kind === "title" || kind === "action") return;
+    const last = a.notes?.at(-1);
+    if (last?.kind === kind && last.text === text) return;
+    milestone(a, { kind, seq, at, text });
+    return;
+  }
+  const row = a.subagents?.items.find((i) => i.slot === slot);
+  if (!row || row.status !== "running") return;
+  if (kind === "title") row.title ??= text;
+  else if (kind === "action") row.action = text;
+  else if (kind === "summary" || kind === "progress") row[kind] = { text, at };
 }
 
 function gap(a: AttemptActivity, at: number) {
@@ -89,6 +135,14 @@ export function apply(
   }
   a.seq = r.seq;
   const at = Math.min(Math.max(r.at, started), now);
+  if (r.kind === "architect.note") {
+    // Presentation must not close a request, reset supervision, or mark
+    // effective progress. Keep matching an existing quiet-step claim.
+    if (a.request?.seq === r.seq - 1) a.request.seq = r.seq;
+    if (a.review?.through === r.seq - 1) a.review.through = r.seq;
+    display(a, r.note!, r.seq, at);
+    return out;
+  }
   measure(a, r, at);
   a.lastActivityAt = Math.max(a.lastActivityAt ?? 0, at);
   const advance = () => {
@@ -108,7 +162,27 @@ export function apply(
         break;
       }
       const index = group.items.findIndex((v) => v.slot === record.slot);
-      const row = { ...record, at };
+      const old = group.items[index];
+      const labels: ChildLabels = {};
+      if (old?.title) labels.title = old.title;
+      if (
+        old?.status === "running" &&
+        record.status === "running" &&
+        old.resumed === record.resumed
+      ) {
+        if (old.summary) labels.summary = old.summary;
+        if (old.progress) labels.progress = old.progress;
+        if (old.step === record.step && old.action) labels.action = old.action;
+      }
+      const row = { ...record, ...labels, at };
+      if (old?.status !== row.status)
+        milestone(a, {
+          kind: "child",
+          slot: row.slot,
+          status: row.status,
+          seq: r.seq,
+          at,
+        });
       if (index < 0) {
         group.items.push(row);
         // Recovered children can reappear in any order.
@@ -162,6 +236,7 @@ export function apply(
         a.open.shift();
         gap(a, now);
       }
+      continued(a, r.seq, at);
       const tool = displayTool(r.tool);
       const label = activityLabel(tool, r.label);
       a.open.push({
@@ -311,7 +386,9 @@ export function ingest(
       const record = line && parseActivity(line);
       if (
         !record ||
-        (record.kind === "subagent.update" && source !== "architect")
+        ((record.kind === "subagent.update" ||
+          record.kind === "architect.note") &&
+          source !== "architect")
       ) {
         gap(a, now);
         result.transition = true;
@@ -381,6 +458,9 @@ export function track(
       if (row.status !== "running") continue;
       row.status = "unknown";
       delete row.step;
+      delete row.action;
+      delete row.summary;
+      delete row.progress;
       result.changed = true;
     }
   }
@@ -420,6 +500,7 @@ export function activityView(db: Store, id: string) {
       run.parent && a?.session === run.executorSession ? a?.session : undefined,
     summary: run.activity,
     retries: a?.retries ?? 0,
+    ...(a?.notes && { notes: a.notes, notesTruncated: a.notesTruncated }),
     tail: a?.tail ?? [],
   };
 }

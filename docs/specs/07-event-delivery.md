@@ -308,6 +308,13 @@ unknown. Never add these to parent usage. The optional `truncated` flag
 indicates that the adapter observed more than 64 children during the attempt.
 An agent tool operation on the parent uses the safe label `Subagent`.
 Child updates leave any concurrent parent request and usage sample open.
+Optional `title`, `action`, `summary` and `progress` fields are display
+hints. Summary and progress have their own `text` and millisecond `at`.
+A later token count does not refresh their age. `activity.latest` is the
+most recent public milestone. The activity endpoint returns up to 40
+`notes` with the same attempt, sequence and clock as the tool tail.
+`notesTruncated` indicates omitted milestones. Clients can merge by
+sequence without sending those display records to the model.
 
 The optional `architect` field identifies the adapter for the latest
 attempt on a parent run and the producing adapter on a reply or console

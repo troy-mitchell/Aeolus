@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { displayNote, type NoteKind } from "../../contracts/progress.ts";
 import type { Update } from "../../contracts/architect.ts";
 import {
   counter,
@@ -67,6 +68,15 @@ export function nativeAgents(
   const publish = (subagent: SubagentUpdate) =>
     emit({ type: "activity", event: { kind: "subagent.update", subagent } });
   const get = (id: unknown) => (nativeHandle(id) ? rows.get(id) : undefined);
+
+  // Labels are sparse so a token tick never refreshes or recopies old text.
+  function note(id: unknown, kind: NoteKind, value: unknown) {
+    const row = get(id);
+    if (!row || row.status !== "running") return;
+    const note = displayNote(kind, value, row.slot);
+    if (note)
+      emit({ type: "activity", event: { kind: "architect.note", note } });
+  }
 
   function update(
     id: unknown,
@@ -148,7 +158,7 @@ export function nativeAgents(
       ? Array.from(slots, (x) => x ?? null)
       : undefined;
   }
-  return { get, start, update, abandon, link, previousSlot, snapshot };
+  return { get, start, update, note, abandon, link, previousSlot, snapshot };
 }
 
 export type NativeAgents = ReturnType<typeof nativeAgents>;

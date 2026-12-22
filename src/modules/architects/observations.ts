@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { activityLimits, displayTool } from "../../contracts/activity.ts";
+import { displayNote } from "../../contracts/progress.ts";
 import { commandSummary } from "../../contracts/command-summary.ts";
 import { excerpt, type Observation } from "../../contracts/work.ts";
 import type { Update } from "../../contracts/architect.ts";
@@ -29,6 +30,11 @@ export function observations(previous?: (string | null)[]) {
           event: { kind: "tool.unconfirmed", operation, tool },
         });
       open.clear();
+    },
+    note(kind: "progress" | "plan" | "summary", text: unknown) {
+      const note = displayNote(kind, text);
+      if (note)
+        notify?.({ type: "activity", event: { kind: "architect.note", note } });
     },
     statement(kind: "plan" | "finding", id: unknown, value: unknown) {
       if (typeof value !== "string" || !value.trim()) return;

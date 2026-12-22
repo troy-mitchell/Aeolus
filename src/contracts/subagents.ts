@@ -1,4 +1,6 @@
-// Attempt-local presentation data only. Native handles, names, task text
+import type { ChildLabels } from "./progress.ts";
+
+// Attempt-local presentation data only. Native handles, names, prompts
 // and output never cross the adapter boundary. Counters are observations,
 // not billable increments or additions to the architect's usage.
 export const maxSubagents = 64;
@@ -32,7 +34,7 @@ export type Subagent = {
 };
 export type SubagentUpdate = Subagent | { truncated: true };
 export type Subagents = {
-  items: (Subagent & { at: number })[];
+  items: (Subagent & ChildLabels & { at: number })[];
   truncated?: true;
 };
 
