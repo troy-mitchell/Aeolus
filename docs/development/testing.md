@@ -385,6 +385,10 @@ on both a fresh database and an existing schema 11 graph. See the
 ### Web client
 
 Runtime discovers the browser model, catalog and HTTP transport tests.
+The `tests/client-*.test.ts` files check the decisions of the
+[shared modules](../../client/AGENTS.md) without a page: rows and their
+order, both languages, exact requests, replaced attempts, lost responses
+and snapshots from an older daemon.
 The browser script checks native child rows at phone and desktop widths.
 It also runs [workspace scenarios](../../tests/browser-workspace.mjs)
 for both themes, keyboard and drawer navigation, attempt replacement,

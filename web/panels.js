@@ -5,6 +5,7 @@ import {
   refreshLive,
   followActivity,
   activityHead,
+  line,
 } from "./progress.js";
 import {
   el,
@@ -20,16 +21,11 @@ import {
   number,
   markdown,
 } from "./render.js";
-import {
-  duration,
-  command,
-  remaining,
-  timeRows,
-  jobAction,
-  quietReview,
-} from "../client/model.js";
+import { remaining, quietReview } from "../client/model.js";
 import { period } from "../client/progress.js";
-import { status } from "../client/run.js";
+import { details } from "../client/activity.js";
+import { withText } from "../client/job.js";
+import { status, card } from "../client/run.js";
 export { status };
 
 function checks(api, onIssue) {
@@ -305,6 +301,7 @@ export function settings({
   );
   return [tabs, ...panels];
 }
+
 export function newProject({ state, submit, open }) {
   if (
     state.mainstage === false &&
@@ -499,6 +496,7 @@ export function decision(item, ctx) {
   }
   d.append(error, actions);
 }
+
 export function inbox(ctx, groups) {
   const { state, title, open, submit } = ctx;
   const muted = state.inbox.filter((i) => i.muted);
@@ -571,460 +569,112 @@ export function inbox(ctx, groups) {
     return [section];
   });
 }
-function serialLabel(reason) {
-  switch (reason) {
-    case "single_outcome":
-      return tr("One outcome");
-    case "dependency":
-      return tr("Prerequisite required");
-    case "shared_state":
-      return tr("Shared writes");
-    case "isolation_unavailable":
-      return tr("Isolation unavailable");
-    case "user_requested":
-      return tr("Requested by user");
-    case "revision":
-      return tr("Focused revision");
-  }
-}
 
-function workerSummary(run) {
-  const p = run.parallel;
-  if (!p?.limits) return;
-  const { global, project } = p.limits;
-  const node = el("div", "worker-counts");
-  node.dataset.workers = run.id;
-  node.append(
-    el(
-      "b",
-      "",
-      tr("Workers") +
-        " " +
-        number(p.running) +
-        "/" +
-        number(Math.min(global, project)),
-    ),
+function workerSummary(run, { total, notes }) {
+  const node = el(
+    "div",
+    "worker-counts",
+    el("b", "", total),
+    ...notes.map(line),
   );
-  for (const [key, label] of [
-    ["peak", tr("Peak")],
-    ["queued", tr("Queued")],
-    ["quota", tr("Waiting for quota")],
-    ["uncertain", tr("Uncertain")],
-    ["reviews", tr("Awaiting review")],
-  ]) {
-    if (p[key]) node.append(small(label + " " + number(p[key])));
-  }
-  if (p.consecutiveSerial) {
-    const reason = serialLabel(p.serialReason);
-    node.append(
-      small(
-        tr("Serial") +
-          " ×" +
-          number(p.consecutiveSerial) +
-          (reason ? " · " + reason : ""),
-      ),
-    );
-  }
+  node.dataset.workers = run.id;
   return node;
 }
 
-function jobLabels(run) {
-  const wait = {
-    dependencies: tr("Waiting for prerequisites"),
-    resources: tr("Waiting for shared resource"),
-    capacity: tr("Waiting for worker slot"),
-    account: tr("Waiting for account slot"),
-    review: tr("Waiting for review"),
-    workspace: tr("Waiting for workspace"),
-  };
-  const review = {
-    pending: tr("Awaiting review"),
-    reviewing: tr("Reviewing"),
-    accepted: tr("Accepted"),
-    revised: tr("Revision requested"),
-    rejected: tr("Not accepted"),
-  };
-  const isolation = {
-    creating: tr("Creating worktree"),
-    ready: tr("Isolated worktree"),
-    retained: tr("Worktree retained"),
-    transferred: tr("Transferred to revision"),
-    releasing: tr("Removing worktree"),
-    released: tr("Worktree removed"),
-  };
-  return [
-    run.member.verificationOnly && tr("Verification only"),
-    wait[run.member.blocked],
-    review[run.member.review],
-    isolation[run.isolation?.state],
-  ].filter(Boolean);
-}
-
-function jobInfo(section, run, ctx) {
-  const { state, submit } = ctx;
-  const member = run.member;
-  section.dataset.job = run.id;
-  section.append(
-    row(el("b", "", member.name), small(run.category)),
-    el("p", "job-goal", run.text),
-    small(jobLabels(run).join(" · ")),
-  );
-  if (run.dependencies?.length)
-    section.append(
-      row(
-        tr("Depends on"),
-        small(
-          run.dependencies
-            .map((j) => (j.accepted ? "✓ " : "") + (j.name || j.id.slice(0, 8)))
-            .join(", "),
-        ),
-      ),
-    );
-  if (member.replaces)
-    section.append(row(tr("Revision of"), small(member.replaces.slice(0, 8))));
-  if (member.resources?.length)
-    section.append(
-      row(tr("Exclusive resources"), small(member.resources.join(", "))),
-    );
-  for (const { resource, name, job } of run.resourceHolders || [])
-    section.append(
-      row(
-        tr("Blocked by"),
-        small([resource, name, job.slice(0, 8)].filter(Boolean).join(" · ")),
-      ),
-    );
-  const actions = row();
-  for (const action of ["amend", "redirect", "cancel"]) {
-    const request = jobAction(state, run, action);
-    if (!request) continue;
-    const label =
-      action === "cancel"
-        ? tr("Cancel job")
-        : action === "amend"
-          ? tr("Amend job")
-          : tr("Redirect job");
-    actions.append(
-      btn(
-        label,
-        () => {
-          if (action === "cancel") {
-            if (confirm(label + " · " + member.name + "?"))
-              void submit(...request);
-            return;
-          }
-          const text = el("textarea", "question");
-          text.setAttribute("aria-label", label);
-          text.maxLength = action === "amend" ? 2000 : 8000;
-          const d = dialog(
-            label + " · " + member.name,
-            small(
-              action === "amend"
-                ? tr("Add instructions before this job starts.")
-                : tr("The architect may stop this job."),
-            ),
-            text,
-            btn(tr("Send"), async () => {
-              if (!text.value.trim()) return;
-              const [path, body] = request;
-              if (await submit(path, { ...body, text: text.value.trim() }))
-                d.close();
-            }),
-          );
-          text.focus();
-        },
-        null,
-        action === "cancel" ? "danger" : "",
-      ),
-    );
-  }
-  if (actions.childElementCount) section.append(actions);
-}
-function executionInfo(node, run, details = false) {
-  const target = run.executorTarget;
-  if (target?.modelId) node.append(row(tr("Model"), small(target.modelId)));
-  const tier = new Map([
-    ["routine", tr("Routine")],
-    ["standard", tr("Standard")],
-    ["complex", tr("Complex")],
-  ]).get(run.complexity);
-  if (target?.effort || tier)
-    node.append(
-      row(
-        target?.effort ? tr("Effort") : tr("Task complexity"),
-        small([target?.effort, tier].filter(Boolean).join(" · ")),
-      ),
-    );
-  if (run.recoveryOf)
-    node.append(row(tr("Follows job"), small(run.recoveryOf.slice(0, 8))));
-  const stop = run.interruption;
-  if (stop) {
-    const reason =
-      stop.cause === "output_limit" ? tr("Output limit") : stop.cause;
-    node.append(
-      row(
-        tr("Interrupted"),
-        small(
-          [reason, stop.unknownEffects && tr("unknown effects")]
-            .filter(Boolean)
-            .join(" · "),
-        ),
-      ),
-    );
-    const action = new Map([
-      ["review", tr("Architect review")],
-      ["narrow", tr("Smaller checkpoint")],
-      ["take_over", tr("Architect takeover")],
-    ]).get(stop.recovery?.action);
-    const change = new Map([
-      ["changed", tr("Workspace changed")],
-      ["unchanged", tr("No workspace change")],
-      ["unknown", tr("Workspace comparison unavailable")],
-    ]).get(stop.recovery?.change);
-    if (action)
-      node.append(small([action, change].filter(Boolean).join(" · ")));
-  }
-  if (!details) return;
-  const a = run.activity,
-    t = a?.timing;
-  if (!t) return;
-  const count = (label, value) => {
-    if (Number.isSafeInteger(value) && value >= 0)
-      node.append(row(label, small(number(value) + " " + tr("tokens"))));
-  };
-  if (a.gap) node.append(small(tr("Activity incomplete · gap recorded")));
-  count(tr("Context"), t.tokens?.context);
-  count(tr("Cache read"), t.tokens?.cacheRead);
-  count(tr("Output"), t.tokens?.output);
-  count(tr("Reasoning used"), t.tokens?.reasoning);
-  if (!a.gap) {
-    count(tr("Last response output"), t.lastUsage?.output);
-    count(tr("Last response reasoning"), t.lastUsage?.reasoning);
-  }
-}
-
-export function refreshSubagents(state) {
-  refreshLive(state, status);
-}
-
-function actor(run, state) {
-  if (run.parent) return run.executor || tr("Executor");
-  return (
-    run.architect ||
-    state.subjects?.find((s) => s.id === run.subject)?.adapter ||
-    tr("Architect")
+function actionButton(action, submit) {
+  const { label, input, request } = action;
+  return btn(
+    label,
+    () => {
+      if (!input) {
+        if (confirm(action.confirm)) void submit(request.path, request.body);
+        return;
+      }
+      const text = el("textarea", "question");
+      text.setAttribute("aria-label", label);
+      text.maxLength = input.limit;
+      const d = dialog(
+        input.title,
+        small(input.hint),
+        text,
+        btn(tr("Send"), async () => {
+          const message = withText(action, text.value);
+          if (message && (await submit(message.path, message.body))) d.close();
+        }),
+      );
+      text.focus();
+    },
+    null,
+    action.danger ? "danger" : "",
   );
 }
+
+export { refreshLive as refreshSubagents };
+
 export function inspectActivity(run, ctx) {
-  const { title } = ctx;
-  const latest = ctx.current()?.runs.find((r) => r.id === run.id);
-  if (
-    !latest ||
-    latest.subject !== run.subject ||
-    latest.parent !== run.parent ||
-    latest.attempt !== run.attempt ||
-    command(latest).id !== command(run).id
-  ) {
-    dialog(
-      title(run.subject),
-      small(tr("Activity no longer matches this attempt")),
-    );
+  const view = details(ctx.current(), run);
+  if (view.notice) {
+    dialog(view.title, small(view.notice));
     return;
   }
-  run = latest;
-  const task = agentName(actor(run, ctx.current()));
   const d = dialog(
-    title(run.subject),
-    el("h2", "", task + " · ", el("span", "attempt-status", status(run))),
-    el("p", "question", run.text),
-    small(run.category),
-    small(command(run).id),
-    liveInfo(run),
-    subagents(run),
+    view.title,
+    el("h2", "", view.agent + " · ", el("span", "attempt-status", view.status)),
+    el("p", "question", view.text),
+    small(view.category),
+    small(view.command),
+    liveInfo(run, view.live),
+    subagents(run, view.children),
+    ...view.facts.map(line),
   );
-  if (run.parent) executionInfo(d, run, true);
-  const limits = run.parallel?.limits;
-  if (limits) {
+  if (view.evidence)
     d.append(
-      row(
-        tr("Limits (global/project/account)"),
-        small(
-          [limits.global, limits.project, limits.account].map(number).join("/"),
-        ),
-      ),
+      heading(view.evidence.label),
+      el("p", "question", view.evidence.text),
     );
-  }
-  const reason = serialLabel(run.serialReason);
-  if (reason) d.append(row(tr("Serial"), small(reason)));
-  if (run.member) {
-    if (run.isolation)
-      d.append(
-        small(run.isolation.branch + " · " + run.isolation.base.slice(0, 12)),
-      );
-    if (run.member.evidence)
-      d.append(
-        heading(tr("Review evidence")),
-        el("p", "question", run.member.evidence),
-      );
-  }
-  if (run.result) d.append(markdown(run.result));
+  if (view.result) d.append(markdown(view.result));
   followActivity(d, run, ctx);
 }
 
 export function activity(run, ctx, compact = false) {
-  const { state, submit } = ctx;
-  const a = run.activity || {};
-  const head = activityHead(run, actor(run, state), status(run), () =>
-    inspectActivity(run, ctx),
-  );
-  if (compact) {
-    const card = el("article", "job brief", head, liveInfo(run, true));
-    if (
-      run.status === "running" &&
-      run.externalWait &&
-      run.externalWait.attempt === run.attempt
-    )
-      card.append(
-        small(
-          run.externalWait.reason +
-            " · " +
-            date(run.externalWait.deadline, true),
-        ),
-      );
-    else if (run.status === "waiting_quota" && run.quotaWait?.checkAt)
-      card.append(
-        small(
-          tr("Next quota check") + " · " + date(run.quotaWait.checkAt, true),
-        ),
-      );
-    else if (run.status === "delegated") card.append(workerSummary(run));
-    return card;
-  }
+  const { submit } = ctx;
+  const view = card(ctx.state, run, compact);
+  const workers = view.workers && workerSummary(run, view.workers);
+  const head = activityHead(view.head, () => inspectActivity(run, ctx));
+  const live = liveInfo(run, view.live, compact);
+  const lines = view.lines.map(line);
+  if (compact) return el("article", "job brief", head, live, ...lines, workers);
   const section = el(
     "article",
     "job",
     head,
-    workerSummary(run),
-    liveInfo(run),
-    subagents(run),
+    workers,
+    live,
+    subagents(run, view.children),
+    ...view.facts.map(line),
   );
-  if (run.parent) executionInfo(section, run);
-  if (run.group)
-    section.append(row(tr("Open jobs"), small(number(run.group.jobs.length))));
-  if (run.member) jobInfo(section, run, ctx);
-  for (const { label, ms, since, partial } of timeRows(run)) {
-    const clock = small(
-      duration(ms + (since ? Math.max(0, Date.now() - since) : 0)),
+  const { job, preview, action } = view;
+  if (job) {
+    section.dataset.job = run.id;
+    section.append(
+      row(el("b", "", job.name), small(job.category)),
+      el("p", "job-goal", job.goal),
+      small(job.state),
+      ...job.facts.map(line),
     );
-    if (since) {
-      clock.dataset.since = String(since);
-      clock.dataset.elapsed = String(ms);
-    }
-    const line = row(tr(label) + (partial ? tr(" (partial)") : ""), clock);
-    if (label === "Beyond idle limit" && !ms && since) {
-      line.dataset.after = String(since);
-      line.hidden = since > Date.now();
-    }
-    section.append(line);
+    if (job.actions.length)
+      section.append(row(...job.actions.map((a) => actionButton(a, submit))));
   }
-  if (a.completed || a.failed)
-    section.append(
-      row(
-        tr("Tool calls"),
-        small(
-          number(a.completed + a.failed) +
-            " · " +
-            tr("Failed") +
-            " " +
-            number(a.failed),
-        ),
-      ),
-    );
-  if (
-    run.externalWait &&
-    run.externalWait.attempt === run.attempt &&
-    run.status === "running"
-  )
-    section.append(
-      el("p", "", run.externalWait.reason),
-      row(tr("Deadline"), small(date(run.externalWait.deadline, true))),
-    );
-  if (run.blockedBy?.length && !run.member?.blocked)
-    section.append(small(tr("Waiting for workspace")));
-  if (run.quotaWait?.checkAt)
-    section.append(
-      row(tr("Next quota check"), small(date(run.quotaWait.checkAt, true))),
-    );
-  if (run.supervision?.checkAt)
-    section.append(
-      row(tr("Next check"), small(date(run.supervision.checkAt, true))),
-    );
-  if (run.supervision?.reason) section.append(small(run.supervision.reason));
-  const line = run.interruptTimeline;
-  if (
-    run.status === "running" &&
-    !run.cancel &&
-    line?.attempt === run.attempt &&
-    line?.preview?.text &&
-    line.segments?.at(-1)?.id === line.preview.id
-  )
-    section.append(small(tr("Reply preview")), markdown(line.preview.text));
-  else if (
-    run.status === "running" &&
-    !run.cancel &&
-    run.attempt &&
-    run.interimReply?.attempt === run.attempt &&
-    run.interimReply.text
-  )
-    section.append(
-      small(
-        tr(
-          run.interimReply.truncated
-            ? "Reply preview · truncated"
-            : "Reply preview",
-        ),
-      ),
-      markdown(run.interimReply.text),
-    );
-  if (run.status === "uncertain")
-    section.append(
-      btn(tr("Review interrupted run"), () => {
-        if (
-          confirm(
-            [
-              run.result,
-              tr("Confirm only after all related processes have stopped."),
-              tr("Confirming marks the run failed and releases the workspace."),
-            ].join("\n"),
-          )
-        )
-          submit("runs/" + run.id + "/resolve", {
-            confirmStopped: true,
-            expectedAttempt: run.attempt ?? null,
-            expectedIssue: run.issue ?? null,
-          });
-      }),
-    );
-  else if (
-    !run.parent &&
-    !run.cancel &&
-    ["running", "waiting", "queued", "waiting_quota", "delegated"].includes(
-      run.status,
-    )
-  )
-    section.append(
-      btn(
-        tr("Cancel run"),
-        () => {
-          if (confirm(tr("Cancel run") + "?"))
-            submit("runs/" + run.id + "/cancel", {
-              expectedAttempt: run.attempt ?? null,
-              expectedStatus: run.status,
-            });
-        },
-        null,
-        "danger",
-      ),
-    );
+  for (const [i, { key, text, after }] of view.lines.entries()) {
+    const node = key === "wait" ? el("p", "", text) : lines[i];
+    if (after) {
+      node.dataset.after = String(after);
+      node.hidden = after > Date.now();
+    }
+    section.append(node);
+  }
+  if (preview) section.append(small(preview.label), markdown(preview.text));
+  if (action) section.append(actionButton(action, submit));
   return section;
 }
 
