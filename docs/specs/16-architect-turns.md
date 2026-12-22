@@ -95,7 +95,11 @@ The handshake alone provides no evidence of child activity. A
 `subagent_update` on the known parent registers a child session. When
 native batches arrive first, wait for matching conversation IDs before
 attaching ACP fields. When announcements arrive first, use those for
-identity and accept only addressed native usage. Never attach by title.
+identity and accept only addressed native usage. An exact receipt can
+also identify a distinct native launch. Never attach by title. Hold
+unmatched root announcements only while root batches await their IDs.
+Nested announcements belong to their immediate parent. Retire the
+interrupted prompt's launch IDs before processing a correction.
 Patches can replace or withdraw a title. An unreported state, an
 unrecognized state or an idle state without a reason is unconfirmed.
 Only an explicit running state can resume a stopped child. A child

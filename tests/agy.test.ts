@@ -907,6 +907,139 @@ test("ACP and native receipts join by ID across arrival orders, never by title o
   }
 });
 
+test("ACP children remain visible across mixed batches, nested announcements and late tool starts", () => {
+  const c = acpChildren();
+  const begin = (toolCallId: string) =>
+    c.update({
+      sessionUpdate: "tool_call",
+      toolCallId,
+      name: "invoke_subagent",
+      rawInput: { Subagents: [{ TypeName: "review" }] },
+    });
+  const receipt = (
+    toolCallId: string,
+    conversationId: string,
+    totalTokens = 1,
+  ) =>
+    c.update({
+      sessionUpdate: "tool_call_update",
+      toolCallId,
+      status: "completed",
+      rawOutput: { subagents: [{ conversationId, usage: { totalTokens } }] },
+    });
+  const fail = (toolCallId: string) =>
+    c.update({
+      sessionUpdate: "tool_call_update",
+      toolCallId,
+      status: "failed",
+    });
+  const latest = () => new Map(c.rows().map((r) => [r.slot, r]));
+  begin("first");
+  c.patch("a", c.state("running"));
+  c.patch("nested", c.state("running"), "a");
+  c.tool("look", "read", "nested");
+  receipt("first", "a", 3);
+  assert.equal(latest().get(1)?.tokens, 3);
+  assert.equal(latest().get(2)?.step, "read");
+  fail("first");
+  assert.equal(latest().get(1)?.status, "running");
+  c.patch("b", c.state("running"));
+  c.tool("state", "edit", "b");
+  assert.equal(latest().get(3)?.step, "edit");
+  begin("second");
+  receipt("second", "b", 11);
+  assert.equal(latest().get(3)?.tokens, 11);
+  assert.equal(latest().size, 3);
+  c.done("state", "b");
+  c.tool("state", "edit", "b");
+  assert.equal(latest().get(3)?.step, undefined);
+  begin("third");
+  assert.equal(latest().get(4)?.status, "running");
+  fail("third");
+  c.patch("c", c.state("running"));
+  c.tool("fresh", "search", "c");
+  receipt("third", "c", 500);
+  assert.equal(latest().get(4)?.status, "failed");
+  assert.equal(latest().get(5)?.step, "search");
+  assert.equal(latest().get(5)?.tokens, undefined);
+  assert.equal(latest().size, 5);
+});
+
+test("ACP releases unmatched child announcements only after the outstanding batches are identified", () => {
+  const c = acpChildren();
+  for (const toolCallId of ["first", "second"])
+    c.update({
+      sessionUpdate: "tool_call",
+      toolCallId,
+      name: "invoke_subagent",
+      args: { Subagents: [{ TypeName: "self" }] },
+    });
+  c.patch("standalone", c.state("running"));
+  c.tool("query", "read", "standalone");
+  c.patch("b", c.state("running"));
+  c.tool("query", "search", "b");
+  const link = (toolCallId: string, conversationId: string) =>
+    c.update({
+      sessionUpdate: "tool_call_update",
+      toolCallId,
+      status: "completed",
+      rawOutput: { subagents: [{ conversationId }] },
+    });
+  link("second", "b");
+  assert.deepEqual(c.rows().at(-1)?.slot, 2);
+  assert.equal(c.rows().at(-1)?.step, "search");
+  assert(!c.rows().some((r) => r.slot > 2));
+  link("first", "a");
+  assert.equal(c.rows().at(-1)?.slot, 3);
+  assert.equal(c.rows().at(-1)?.step, "read");
+  assert(!JSON.stringify(c.events).includes("standalone"));
+});
+
+test("an independent ACP session does not hide a distinct structured launch or create duplicate rows", () => {
+  const c = acpChildren();
+  c.patch("independent", c.state("running"));
+  const call = {
+    sessionUpdate: "tool_call",
+    toolCallId: "new-call",
+    name: "invoke_subagent",
+    args: { Subagents: [{ TypeName: "review" }] },
+  };
+  c.update(call);
+  assert.equal(c.rows().length, 1);
+  const receipt = {
+    sessionUpdate: "tool_call_update",
+    toolCallId: "new-call",
+    status: "completed",
+    rawOutput: {
+      subagents: [{ conversationId: "new-child", usage: { totalTokens: 15 } }],
+    },
+  };
+  c.update(receipt);
+  assert.equal(c.rows().at(-1)?.slot, 2);
+  assert.equal(c.rows().at(-1)?.tokens, 15);
+  c.patch("new-child", c.state("running"));
+  c.tool("read", "read", "new-child");
+  c.update(call);
+  c.update(receipt);
+  assert.equal(c.rows().at(-1)?.step, "read");
+  assert(!c.rows().some((r) => r.slot > 2));
+});
+
+test("ACP bounds the direct child list and reports truncation once", () => {
+  const c = acpChildren();
+  for (let i = 0; i < 70; i++) c.patch("id" + i, c.state("running"));
+  assert.equal(c.rows().length, 64);
+  assert.equal(
+    c.events.filter(
+      (e) =>
+        e.type === "activity" &&
+        e.event.subagent &&
+        "truncated" in e.event.subagent,
+    ).length,
+    1,
+  );
+});
+
 test("Agy distinguishes native batch launches from per-child receipts and context usage", () => {
   const c = client();
   c.result(init);
@@ -1005,7 +1138,10 @@ test("Agy closes pending children at correction and ignores late launch receipts
   c.cli.interrupt!("next", "new");
   c.result({ stopReason: "cancelled" }, "prompt:0");
   const failed = { sessionUpdate: "tool_call_update", status: "failed" };
+  const count = c.events.length;
+  c.update(start);
   c.update({ ...failed, toolCallId: "call" });
+  assert.equal(c.events.length, count);
   c.update({ ...start, toolCallId: "fresh" });
   c.update({ ...failed, toolCallId: "fresh" });
   c.chunk("corrected");

@@ -140,6 +140,10 @@ export function nativeAgents(
     rows.set(id, after);
     publish(after);
   }
+  function truncate() {
+    if (!truncated) publish({ truncated: true });
+    truncated = true;
+  }
   function start(
     id: unknown,
     role?: Subagent["role"],
@@ -151,11 +155,7 @@ export function nativeAgents(
       if (role) update(id, { role });
       return get(id);
     }
-    if (rows.size >= maxSubagents) {
-      if (!truncated) publish({ truncated: true });
-      truncated = true;
-      return;
-    }
+    if (rows.size >= maxSubagents) return truncate();
     const preferred = previousSlot(handle);
     let slot = preferred && !used.has(preferred) ? preferred : 0;
     if (!slot) {
@@ -187,7 +187,17 @@ export function nativeAgents(
       ? Array.from(slots, (x) => x ?? null)
       : undefined;
   }
-  return { get, start, update, note, abandon, link, previousSlot, snapshot };
+  return {
+    get,
+    start,
+    update,
+    note,
+    abandon,
+    link,
+    previousSlot,
+    snapshot,
+    truncate,
+  };
 }
 
 export type NativeAgents = ReturnType<typeof nativeAgents>;

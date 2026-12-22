@@ -58,6 +58,9 @@ export function output(previous?: (string | null)[]) {
           break;
         case "tool_call":
         case "tool_call_update": {
+          // A delayed child launch from the interrupted prompt cannot
+          // confirm new public prose or enter the next turn's tool list.
+          if (subagents.stale(event.toolCallId)) return;
           const initial = event.sessionUpdate === "tool_call";
           if (initial) flush(true);
           subagents.read(event);
