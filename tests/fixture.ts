@@ -64,6 +64,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const browserWait=/(?:^|\nCurrent request:\n)(native-wait-\d+-(?:en|zh))\s*$/.exec(input)?.[1]
  if(input==="native-wait"||browserWait||input==="native-settings"){
   fs.writeFileSync("watchdog",process.env.CLAUDE_CODE_RETRY_WATCHDOG??"unset")
+  fs.writeFileSync("ceiling",process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS??"unset")
   if(input==="native-wait"||browserWait){
    const send=x=>log({...x,session_id})
    send({type:"assistant",message:{content:[{type:"tool_use",id:"launch",name:"Agent"}]}})

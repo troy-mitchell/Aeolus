@@ -111,9 +111,12 @@ export const claude: ArchitectAdapter = {
     return {
       bin: "claude",
       agentSlots: work.agents.snapshot,
-      defaults: spec.preferNativeWait
-        ? { CLAUDE_CODE_RETRY_WATCHDOG: "1" }
-        : undefined,
+      defaults: {
+        // EOF can precede the last native review. Claude's print-mode
+        // ceiling would stop healthy background work during that drain.
+        CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0",
+        ...(spec.preferNativeWait && { CLAUDE_CODE_RETRY_WATCHDOG: "1" }),
+      },
       dispose() {
         control.dispose();
         dispose?.();

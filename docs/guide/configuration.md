@@ -404,6 +404,16 @@ doubling the interval up to 15 minutes. Check installation, login and
 configuration if prompted after a setup error or three inconclusive reads.
 No resubmission is needed.
 
+### Claude background tasks
+
+For Claude Code project turns, Aeolus defaults
+`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` to `0`. This disables the client's
+[ten-minute background wait limit after input closes](https://code.claude.com/docs/en/headless#background-tasks-at-exit).
+The client can finish its remaining tasks and review their results before
+exiting. Set the variable in the daemon environment to override the default.
+Cancellation and explicit project timeouts still apply. The setting is
+independent of quota retries and does not change your client profile.
+
 ### When all architects are exhausted
 
 With Claude Code as the sole enabled architect, automatic handoff and
