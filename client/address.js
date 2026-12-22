@@ -24,6 +24,22 @@ export function privateHost(host) {
 }
 
 /**
+ * Take the host and the port out of a pasted text such as
+ * http://100.64.0.1:8769/ or a line of `aeolus web status`. Any other text
+ * stays the host as it is, for parseAddress() to refuse.
+ * @param {string} text
+ * @returns {{ host: string, port?: string }}
+ */
+export function splitAddress(text) {
+  // No part of a longer name, a user before "@" or another protocol.
+  const found =
+    /(?:^|[^\w.@/:-]|\bhttp:\/\/)(\d+(?:\.\d+){3})(?::(\d+))?(?![\w@:-]|\.\w)/i.exec(
+      text,
+    );
+  return found ? { host: found[1], port: found[2] } : { host: text };
+}
+
+/**
  * @param {string} host
  * @param {string} port
  * @returns {{ address: Address } | { problem: "address" | "port" }}

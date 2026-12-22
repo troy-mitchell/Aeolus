@@ -23,8 +23,8 @@ The app's `tsc` checks their JSDoc types.
   untranslated.
 - Activity cards come from `run.js`, their live lines and subagents from
   `progress.js`, jobs from `job.js` and the details with their history from
-  `activity.js`. `usage.js`, `decision.js`, `project.js` and `environment.js`
-  serve one page or dialog each.
+  `activity.js`. `usage.js`, `decision.js`, `project.js`, `environment.js` and
+  `devices.js` serve one page or dialog each.
 - Describe the state you read in `snapshot.js` and import its types. Keep one
   description for every module.
 - Draw icons from `icons.js` and replies from the tree of `markdown.js`. Pass
