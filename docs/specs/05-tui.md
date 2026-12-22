@@ -57,6 +57,13 @@ run details with the next check when known. Press `X` in NORMAL mode to
 cancel the run. Use [Usage](../guide/cli.md#inspect-architect-quota) for
 individual availability.
 
+In Usage, remove each period at its own reset and retain other valid
+periods, including their cache labels. Show `reset · refresh` for an
+expired current measurement. A refusal for a named period without a
+measurement shows `0% left` for that period only. Use inequality labels
+near the ends of the scale so rounding preserves the difference between
+a small remainder, an empty period and a full period.
+
 For a live, uncancelled architect with a future `nativeQuotaRetryAt`,
 show `Client quota wait` with the time until the next client retry.
 Keep its active attempt, child rows and existing controls. Omit this

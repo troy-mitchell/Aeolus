@@ -168,10 +168,10 @@ fn section(
             ));
         }
     }
-    if reset_due {
-        return;
-    }
     for w in windows {
+        if w["resetsAt"].as_u64().is_some_and(|at| at <= now / 1000) {
+            continue;
+        }
         let label = match w["minutes"].as_u64() {
             Some(300) => "5h".to_owned(),
             Some(10080) => "7d".to_owned(),
@@ -182,9 +182,6 @@ fn section(
             || w["observedAt"]
                 .as_u64()
                 .is_some_and(|at| now.saturating_sub(at) >= 60000 && !stale);
-        if cached && w["resetsAt"].as_u64().is_some_and(|at| at <= now / 1000) {
-            continue;
-        }
         let left = w["usedPercent"]
             .as_f64()
             .map(|n| (100.0 - n).clamp(0., 100.))
@@ -203,7 +200,11 @@ fn section(
                 row.push("━".repeat(count - fill).fg(SELECT));
                 row.push("  ".into());
             }
-            let percent = quantity(n);
+            let percent = if n > 99.99 && n < 100. {
+                ">99.99".to_owned()
+            } else {
+                quantity(n)
+            };
             row.push(format!("{percent:>3}% {loc0}", loc0 = tr("left")).fg(FG));
         } else {
             row.push("—".fg(MUTED));
@@ -281,6 +282,9 @@ fn progress(
     let ratio = ratio.clamp(0., 1.);
     let pct = if ratio > 0. && ratio < 0.001 {
         "<0.1%".to_owned()
+    } else if ratio > 0.999 + f64::EPSILON && ratio < 1. {
+        // Dividing a displayed 99.9 by 100 can round one ULP above 0.999.
+        ">99.9%".to_owned()
     } else {
         format!("{:.1}%", ratio * 100.)
     };
@@ -882,6 +886,47 @@ mod tests {
         assert!(!rows[3].contains('%') && rows[3].contains('—'));
         assert_eq!(rows.len(), 4);
     }
+    #[test]
+    fn an_expired_window_does_not_hide_a_sibling_or_make_it_fresh() {
+        let now = 1_700_000_000_000u64;
+        let q = json!({"state":"exhausted","checkedAt":now,"windows":[
+            {"minutes":300,"resetsAt":now/1000+60,"limited":true},
+            {"minutes":10080,"resetsAt":now/1000,"usedPercent":31},
+            {"minutes":90,"resetsAt":now/1000+240,"usedPercent":3,"cached":true},
+        ]});
+        let mut lines = vec![];
+        section(&mut lines, "Example", &q, 68, now, Refresh::Idle);
+        let rows: Vec<_> = lines.iter().map(ToString::to_string).collect();
+        assert!(rows[0].contains("reset · refresh"));
+        assert_eq!(rows.len(), 3);
+        assert!(rows[1].contains("5h") && rows[1].contains("0% left"));
+        assert!(rows[2].contains("97% left (cached)"));
+    }
+
+    #[test]
+    fn percentages_distinguish_both_endpoints_from_small_differences() {
+        for (used, left, budget) in [
+            (0., "100%", "100.0%"),
+            (0.001, ">99.99%", ">99.9%"),
+            (0.1, "99.9%", "99.9%"),
+            (99.999, "<0.01%", "<0.1%"),
+            (100., "0%", "0.0%"),
+        ] {
+            let q = json!({"windows":[{"minutes":300,"usedPercent":used}]});
+            let mut lines = vec![];
+            section(&mut lines, "Example", &q, 68, 0, Refresh::Idle);
+            assert!(lines[1].to_string().contains(&format!(" {left} left")));
+            lines.clear();
+            let item = json!({"used":used, "remaining":100.-used, "total":100.});
+            counter(&mut lines, &item, 68, 0);
+            assert!(
+                lines[0].to_string().ends_with(&format!(" {budget}")),
+                "{used} {budget} {:?}",
+                lines[0].to_string()
+            );
+        }
+    }
+
     #[test]
     fn usage_rounds_amounts_and_distinguishes_small_balances_from_zero() {
         for (n, label) in [
