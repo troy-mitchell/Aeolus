@@ -213,8 +213,10 @@ copy selection and timeout labels. For client changes also run
 [the isolated native probes](../PROBES.md#native-cli-compatibility). Verify
 receipt IDs, pending input, actual tool exit and the number of requests.
 
-Run `node --test tests/subagents.test.ts tests/agy.test.ts tests/quota-wait.test.ts` for native
-subagents. Exercise overlapping tasks, late receipts, missing usage,
+Run `node --test tests/subagents.test.ts tests/subagent-order.test.ts tests/agy.test.ts tests/quota-wait.test.ts`
+for native subagents. The order tests interleave two five-event traces
+for each adapter and check both rows after each step. Exercise overlapping
+tasks, late receipts, missing usage,
 session isolation, interruption and restart. Check that the parent reply
 and counts remain independent. In the Rust suite, `native_subagent` covers
 both languages, the console, project readers and Activity. Rebuild before
