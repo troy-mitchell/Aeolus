@@ -91,11 +91,15 @@ export const claude: ArchitectAdapter = {
     // A shell notification and a child review can overlap. Only the
     // last matching return across both sources can start the EOF grace.
     const live = new Set<"shell" | "agents">();
-    function lifecycle(source: "shell" | "agents", active: boolean) {
+    function lifecycle(
+      source: "shell" | "agents",
+      active: boolean | "unknown",
+    ) {
       const prior = live.size > 0;
       if (active) live.add(source);
       else live.delete(source);
-      if (prior !== live.size > 0)
+      if (active === "unknown") emit?.({ type: "background", active });
+      else if (prior !== live.size > 0)
         emit?.({ type: "background", active: live.size > 0 });
     }
     const commands = backgroundCommands(

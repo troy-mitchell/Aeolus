@@ -329,9 +329,13 @@ test("Claude tracks only matched background commands across tool returns and lat
   assert.doesNotMatch(JSON.stringify(frames()), /secret|private|subagent/);
 });
 
-test("background command accounting drops an incomplete count on overflow", () => {
+test("the display limit hides counts without ending live command tracking", () => {
   const counts: number[] = [];
-  const commands = backgroundCommands((n) => counts.push(n));
+  const lifecycle: (boolean | "unknown")[] = [];
+  const commands = backgroundCommands(
+    (n) => counts.push(n),
+    (state) => lifecycle.push(state),
+  );
   const start = (id: string) =>
     commands.system({
       subtype: "task_started",
@@ -341,7 +345,7 @@ test("background command accounting drops an incomplete count on overflow", () =
       task_id: "task-" + id,
       run_id: "run-" + id,
     });
-  for (let i = 0; i < 100; i++) commands.bash("older-" + i);
+  for (let i = 0; i <= 1024; i++) commands.bash("older-" + i);
   start("older-0");
   assert.deepEqual(counts, []);
   for (let i = 0; i <= activityLimits.open + 1; i++) {
@@ -358,6 +362,20 @@ test("background command accounting drops an incomplete count on overflow", () =
     ...Array.from({ length: activityLimits.open }, (_, i) => i + 1),
     0,
   ]);
+  assert.deepEqual(lifecycle, [true]);
+  assert.equal(commands.interruptible()?.size, activityLimits.open + 2);
+  commands.answered();
+  assert(!commands.interruptible()?.has("run-0"));
+  for (let i = 1; i <= activityLimits.open + 1; i++) {
+    commands.system({
+      subtype: "task_notification",
+      task_id: "task-" + i,
+      tool_use_id: String(i),
+      status: "completed",
+    });
+    assert.equal(counts.at(-1), activityLimits.open + 1 - i);
+  }
+  assert.deepEqual(lifecycle, [true, false]);
 });
 
 const fixture = String.raw`#!/usr/bin/env node

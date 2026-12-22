@@ -353,6 +353,74 @@ function stream(t: TestContext) {
   };
 }
 
+test("losing native handles cannot emit a return even when a concurrent child finishes", (t) => {
+  const { feed, tool, start, end, transitions } = stream(t);
+  tool("Agent", "launch");
+  feed(start);
+  for (let i = 0; i <= 1024; i++) {
+    const id = "shell-" + i;
+    tool("Bash", id);
+    feed({
+      ...start,
+      task_type: "local_bash",
+      task_id: "task-" + i,
+      run_id: "run-" + i,
+      tool_use_id: id,
+    });
+  }
+  feed(end);
+  feed({
+    ...end,
+    task_type: "local_bash",
+    task_id: "task-0",
+    run_id: "run-0",
+    tool_use_id: "shell-0",
+  });
+  assert.deepEqual(transitions(), [true, "unknown"]);
+});
+
+test("a lost background lifecycle fences later returns, settlement and automatic replay", async (t) => {
+  const dir = mkdtempSync("/tmp/aeolus-bg-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = dir + "/check",
+    id = crypto.randomUUID();
+  const events: Update[] = [
+    { type: "receipt", id, state: "started" },
+    { type: "background", active: true },
+    { type: "background", active: "unknown" },
+    { type: "background", active: false },
+    { type: "receipt", id, state: "completed" },
+    { type: "reply", commandIds: [id], outcome: { result: "Tentative" } },
+  ];
+  await runWorker(
+    base,
+    {
+      adapter: "claude",
+      commandId: id,
+      session: crypto.randomUUID(),
+      prompt: "verify",
+      resume: false,
+      timeoutMs: 10000,
+    },
+    (s) => ({
+      ...architect(s),
+      bin: process.execPath,
+      args: [
+        "-e",
+        "process.stdin.once('data',()=>console.log(process.argv[1]))",
+        events.map((e) => JSON.stringify(e)).join("\n"),
+      ],
+      read: (line: string) => JSON.parse(line),
+    }),
+  );
+  const out = JSON.parse(readFileSync(base + ".done", "utf8"));
+  assert.equal(out.unconfirmed, true);
+  assert.equal(out.issue, "delivery_unknown");
+  assert(!out.nativeReview);
+  assert(!existsSync(base + ".stoppable"));
+  assert(existsSync(base + ".closed"));
+});
+
 test("only matched native background launches can hold input, with stale revival events fenced", (t) => {
   const { feed, tool, start, end, result, transitions } = stream(t);
   feed({

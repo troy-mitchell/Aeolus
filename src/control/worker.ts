@@ -97,7 +97,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     settledTool = false;
   let outcome: Outcome | undefined;
   let terminal: (() => Update) | undefined;
-  let background: "running" | "returned" | undefined;
+  let background: "running" | "returned" | "unknown" | undefined;
   let drainInput: NodeJS.Timeout | undefined;
   let conflict = false;
   let reportAfterError = false;
@@ -420,6 +420,12 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       return;
     }
     if (event.type === "background") {
+      if (background === "unknown") return;
+      if (event.active === "unknown") {
+        background = "unknown";
+        incomplete = true;
+        return closeInput();
+      }
       background = event.active ? "running" : "returned";
       settleInput();
       return;
@@ -759,6 +765,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     !outcome.question &&
     !stopped;
   const unconfirmed =
+    (background === "unknown" && !stopped) ||
     (missingReview &&
       (incomplete ||
         !!openTools.size ||

@@ -40,7 +40,11 @@ Never infer a launch or an exit from arguments, output or an interim reply.
 Publish only the bounded count. Omit it if the adapter lacks this
 evidence or loses track of the total. The display count cannot
 authorize input. The adapter separately retains the addressed native
-launch and return receipts. Keep input open until both the shell and
+launch and return receipts. Going over the visible count limit hides
+the count until it fits again. Keep tracking the work independently.
+If the adapter loses a live handle at its private limit, close input.
+Treat settlement as uncertain and disable automatic replay for that
+attempt. Otherwise keep input open until both the shell and
 subagent groups have returned. A correction during a background
 review must match its control response. Never retire a completed
 command or infer that a process stopped from that acknowledgement.

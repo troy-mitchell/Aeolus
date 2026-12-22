@@ -1,12 +1,16 @@
 import { activityLimits } from "../../../contracts/activity.ts";
 import { nativeHandle } from "../subagents.ts";
 
+// Count display and private receipt retention have separate bounds. Losing
+// a live handle prevents proving that the last command has returned.
+const handleLimit = 1024;
+
 // Bash can return a tool result while the command keeps running. Only
 // an addressed native task start proves a launch. Neither the requested
 // mode nor any text in a tool result is evidence. Keep handles in memory.
 export function backgroundCommands(
   report: (count: number) => void,
-  lifecycle?: (active: boolean) => void,
+  lifecycle?: (active: boolean | "unknown") => void,
 ) {
   // Keep notification IDs private to the native interrupt protocol.
   const returned = new Set<string>();
@@ -16,8 +20,7 @@ export function backgroundCommands(
   function remember(call: string, state: "pending" | "closed") {
     recent.delete(call);
     recent.set(call, state);
-    if (recent.size > activityLimits.open * 2)
-      recent.delete(recent.keys().next().value!);
+    if (recent.size > handleLimit) recent.delete(recent.keys().next().value!);
   }
   return {
     interruptible() {
@@ -65,20 +68,20 @@ export function backgroundCommands(
           )
         )
           return;
-        if (active.size >= activityLimits.open) {
+        if (active.size >= handleLimit) {
           // Further exits cannot reconstruct an exact total.
           overflow = true;
           active.clear();
           recent.clear();
           returned.clear();
-          lifecycle?.(false);
-          report(0);
+          lifecycle?.("unknown");
           return;
         }
         recent.delete(call);
         active.set(task, { call, run });
         if (active.size === 1) lifecycle?.(true);
-        report(active.size);
+        if (active.size <= activityLimits.open) report(active.size);
+        else if (active.size === activityLimits.open + 1) report(0);
         return;
       }
       const status =
@@ -108,9 +111,9 @@ export function backgroundCommands(
         return;
       remember(job.call, "closed");
       active.delete(task);
-      if (returned.size < activityLimits.open) returned.add(job.run);
+      if (returned.size < handleLimit) returned.add(job.run);
       if (!active.size) lifecycle?.(false);
-      report(active.size);
+      if (active.size <= activityLimits.open) report(active.size);
     },
   };
 }
