@@ -6,12 +6,12 @@ import type { Update } from "../../contracts/architect.ts";
 import { nativeAgents } from "./subagents.ts";
 
 // Never copy an entire native frame, command, reasoning block or tool result.
-export function observations() {
+export function observations(previous?: (string | null)[]) {
   // Results can omit names. Pair by a bounded, opaque handle so even a
   // native ID containing user data never reaches the activity file.
   const open = new Map<string, string>();
   let notify: ((event: Update) => void) | undefined;
-  const agents = nativeAgents((update) => notify?.(update));
+  const agents = nativeAgents((update) => notify?.(update), previous);
   function send(event: Observation) {
     notify?.({ type: "observation", event });
   }
@@ -21,8 +21,8 @@ export function observations() {
       notify = emit;
     },
     active: () => open.size > 0,
-    abandon() {
-      agents.abandon();
+    abandon(keepChildren = false) {
+      if (!keepChildren) agents.abandon();
       for (const [operation, tool] of open)
         notify?.({
           type: "activity",

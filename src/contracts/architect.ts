@@ -37,6 +37,10 @@ export type Spec = {
   reviewWorkspace?: { cwd: string; key: string; isolated?: boolean };
   adapter: string;
   trackQuota?: boolean;
+  // The scheduler has no alternative architect for this attempt.
+  preferNativeWait?: true;
+  // Private display hints from the same run and native binding only.
+  previousAgentSlots?: (string | null)[];
   delegation?: boolean;
   model?: string;
   effort?: string;
@@ -53,6 +57,8 @@ export type Spec = {
   previousUsage?: Record<string, number>;
 };
 export type Outcome = {
+  // Indexed digests, never native identifiers. Kept in the worker receipt.
+  agentSlots?: (string | null)[];
   // Advisory only. Missing on older workers and incomplete inspections.
   workspaceChanged?: boolean;
   // An interrupted generation. Optional native proof, rechecked by the
@@ -107,17 +113,32 @@ export type Update =
   | {
       type: "quota";
       quota: Quota;
+      // The client owns this pending retry. UTC milliseconds, not a
+      // terminal refusal or authority to launch another process.
+      nativeRetryAt?: number;
       rejected?: boolean;
       terminalRefusal?: boolean;
     }
   | { type: "receipt"; id: string; state: Receipt }
   | { type: "session"; id: string }
   | { type: "progress"; text: string }
-  | { type: "reply"; commandIds?: string[]; outcome: Outcome };
+  | {
+      type: "reply";
+      // Absent allows legacy correlation with started commands. An
+      // explicit empty list never consumes an outstanding input.
+      commandIds?: string[];
+      outcome: Outcome;
+      // This specific error result belongs to the paired quota denial.
+      // The worker still requires an independent input receipt and drain.
+      terminalRefusal?: true;
+    };
 
 export interface Invocation {
   bin: string;
   args: string[];
+  // Adapter defaults for this process only. Preserve operator overrides.
+  defaults?: Record<string, string>;
+  agentSlots?(): (string | null)[] | undefined;
   // Native diagnostics may contain credentials or private server data.
   privateStderr?: boolean;
   // Private launch data sent on file descriptors 3 and up, in order.
@@ -136,6 +157,8 @@ export interface Invocation {
 
 export interface ArchitectAdapter {
   id: string;
+  // Native follow-up instructions, only when the interrupted binding resumes.
+  quotaContinuation?: string;
   capabilities: {
     liveAppend: boolean;
     interrupt?: boolean;

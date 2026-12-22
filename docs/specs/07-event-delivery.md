@@ -274,8 +274,10 @@ The final update of an attempt includes every remaining record.
 
 An architect can report `activity.subagents.items` with a stable `slot`,
 `status` (running, completed, stopped, failed or unknown), `at` in Unix
-milliseconds and optional `role`, `step`, `tools` and `tokens`. Each total
-is the last cumulative observation for that child. Missing values are
+milliseconds and optional `role`, `step`, `tools`, `tokens` and `resumed`.
+The flag `resumed: true` identifies a native continuation observed by the
+adapter. A restored task alone remains unknown. Each total is the last
+observation for that child's current native counter. Missing values are
 unknown. Never add these to parent usage. The optional `truncated` flag
 indicates that the adapter observed more than 64 children during the attempt.
 An agent tool operation on the parent uses the safe label `Subagent`.

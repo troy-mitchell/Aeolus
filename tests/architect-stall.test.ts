@@ -70,6 +70,35 @@ function watch(t: TestContext, idle?: number) {
   return { f, run, file, attempt, emit, tick, notices, writes };
 }
 
+test("a client retry has its own clock and never releases the active writer", (t) => {
+  const { f, run, tick, file, notices, writes } = watch(t, 10000);
+  const observation = {
+    state: "exhausted",
+    checkedAt: start,
+    windows: [],
+    nativeRetryAt: start + 60000,
+  };
+  writeFileSync(file + ".quota", JSON.stringify(observation));
+  tick(0);
+  const before = writes();
+  tick(10001);
+  assert.equal(writes(), before);
+  assert.equal(f.db.run(run.id).nativeQuotaRetryAt, start + 60000);
+  assert.equal(f.db.run(run.id).status, "running");
+  assert.equal(notices().length, 0);
+  tick(60000);
+  assert.equal(f.db.run(run.id).nativeQuotaRetryAt, undefined);
+  assert.equal(notices().length, 0);
+  tick(70001);
+  assert.equal(notices().length, 1);
+  writeFileSync(
+    file + ".quota",
+    JSON.stringify({ ...observation, nativeRetryAt: start + 9 * 86400000 }),
+  );
+  tick(70002);
+  assert.equal(f.db.run(run.id).nativeQuotaRetryAt, undefined);
+});
+
 test("only bounded architect inactivity durations are accepted", () => {
   const filename = process.env.AEOLUS_CONFIG!;
   mkdirSync(join(filename, ".."), { recursive: true });

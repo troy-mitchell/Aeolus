@@ -57,6 +57,14 @@ fn child(row: &Value, live: bool, width: usize) -> Option<Line<'static>> {
     let tokens = format!(" · {count} {}", tr("tokens"));
     let mut summary = format!(" {step}");
     let available = width.saturating_sub(label.width() + tokens.width());
+    if row["resumed"] == true {
+        let resumed = format!(" {} ·{summary}", tr("Resumed"));
+        if resumed.width() <= available {
+            summary = resumed;
+        } else if summary.width() + 2 <= available {
+            summary = format!(" ↻{summary}");
+        }
+    }
     if let Some(role) = role(row)
         && summary.width() + role.width() + 3 <= available
     {

@@ -67,6 +67,9 @@ the [scroll probe](../../tui/tests/scroll.py).
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
+| Background helpers keep a quota refusal open | Advance the drain clock with both orders of the API failure and command receipt. Preserve an established interruption through restart. Block uncertain or cancelled work and count the single continuation. | [Worker](../../tests/native.test.ts), [quota wait](../../tests/quota-wait.test.ts) |
+| A background report appears to answer a failed or pending request | Vary the order of the parent reply and an unaddressed task result. Preserve child completion and the report. Check missing replies and repeated errors without publishing diagnostics or retrying. | [Worker](../../tests/native.test.ts) |
+| Restoring a native session duplicates children or drops a result | Retry a child in place. On another run restore interrupted children in reverse order, ignore late events and check the original tool result in the resumed request. | [Native children](../../tests/subagents.test.ts), [restart](../../tests/quota-wait.test.ts), [loopback CLI](../PROBES.md#native-cli-compatibility) |
 | A bound path with spaces is mistaken for prose | Select the exact unquoted option after restart. Dispatch only the original instruction once without another inference. | [Routing](../../tests/path-references.test.ts), [terminal](../../tui/tests/terminal.py) |
 | A directory choice displaces a follow-up | Preview the original message, restart, confirm once and race another answer. Never send the directory. | [Conversation flow](../../tests/conversation-flow.test.ts) |
 | A path parser consumes prose next to a directory, or defaults to the launcher directory | Accept only a validated target from the request or permitted subject evidence. Ask when unresolved. | [Routing](../../tests/stage-daemon.test.ts), path boundaries and conflicting projects |
@@ -219,6 +222,10 @@ Verify that the receiver can find a report without reading each position.
 Use `tests/browser.mjs` for the mobile project picker, literal HTML in
 Markdown, table layout, a multi-choice response and a restart with an unsent
 draft. The mobile picker is a modal, so target its own creation control.
+Drive an open activity dialog from a fixture worker. A synthetic attempt
+outside the daemon snapshot disappears on the next refresh. Keep the
+dialog open through a quota retry and verify the child and its new status
+in both languages.
 Run `tests/browser-model.test.ts` when changing response ordering, deltas
 or the distinction between a delegated correction and a queued turn.
 

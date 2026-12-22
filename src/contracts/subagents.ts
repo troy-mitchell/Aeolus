@@ -23,6 +23,7 @@ const steps = [
 
 export type Subagent = {
   slot: number;
+  resumed?: true;
   status: (typeof statuses)[number];
   role?: (typeof roles)[number];
   step?: (typeof steps)[number];
@@ -40,7 +41,15 @@ export function counter(value: unknown) {
     return value;
 }
 
-const keys = new Set(["slot", "status", "role", "step", "tokens", "tools"]);
+const keys = new Set([
+  "slot",
+  "resumed",
+  "status",
+  "role",
+  "step",
+  "tokens",
+  "tools",
+]);
 export function validSubagent(value: unknown): value is SubagentUpdate {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   if ("truncated" in value)
@@ -51,6 +60,7 @@ export function validSubagent(value: unknown): value is SubagentUpdate {
     Number.isSafeInteger(row.slot) &&
     row.slot > 0 &&
     row.slot <= maxSubagents &&
+    (row.resumed === undefined || row.resumed === true) &&
     statuses.includes(row.status) &&
     (row.role === undefined || roles.includes(row.role)) &&
     (row.step === undefined ||

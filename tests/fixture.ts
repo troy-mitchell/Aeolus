@@ -54,6 +54,32 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  const system=fs.readFileSync(args[args.indexOf("--append-system-prompt-file")+1],"utf8");
  fs.appendFileSync("calls",JSON.stringify({input,session_id,secret:!!process.env.AEOLUS_TEST_SECRET,args,system})+"\n")
  state("started")
+ // The current request can follow a checkpoint after cancelled work.
+ const browserWait=/(?:^|\nCurrent request:\n)(native-wait-\d+-(?:en|zh))\s*$/.exec(input)?.[1]
+ if(input==="native-wait"||browserWait||input==="native-settings"){
+  fs.writeFileSync("watchdog",process.env.CLAUDE_CODE_RETRY_WATCHDOG??"unset")
+  if(input==="native-wait"||browserWait){
+   const send=x=>log({...x,session_id})
+   send({type:"assistant",message:{content:[{type:"tool_use",id:"launch",name:"Agent"}]}})
+   send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"launch"}]},tool_use_result:{agentId:"child",status:"async_launched"}})
+   if(browserWait){
+    send({type:"system",subtype:"task_notification",task_id:"child",status:"stopped"})
+    send({type:"assistant",message:{content:[{type:"tool_use",id:"revive",name:"SendMessage",input:{to:"child"}}]}})
+    send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"revive"}]},tool_use_result:{success:true,resumedAgentId:"child"}})
+    send({type:"system",subtype:"task_progress",tool_use_id:"revive",task_id:"child",last_tool_name:"Read",usage:{total_tokens:200}})
+   }
+   send({type:"system",subtype:"api_retry",error:"rate_limit",error_status:429,retry_delay_ms:60000,usage_limit:{rate_limit_type:"five_hour",resets_at:Math.floor(Date.now()/1000)+60}})
+   const gate=setInterval(()=>{
+    if(!fs.existsSync(browserWait?process.env.HOME+"/"+browserWait:"available"))return
+    clearInterval(gate)
+    send({type:"rate_limit_event",rate_limit_info:{status:"allowed",rateLimitType:"five_hour",utilization:0.04}})
+    send({type:"system",subtype:"task_notification",task_id:"child",tool_use_id:browserWait?"revive":"launch",status:"completed"})
+    send({type:"result",user_message_uuids:[uuid],result:"Resumed once"})
+    state("completed")
+   },20)
+   return
+  }
+ }
  if(/^fixture-native-\d+$/.test(input)){
   const send = row=>log({session_id,...row})
   const tools = ["explore","reviewer","<untrusted>","worker"].map((subagent_type,i)=>({
@@ -75,6 +101,27 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
   }
   return release()
  }
+ if(input==="window-helpers" || (fs.existsSync("recover-children") && input.includes("After the quota interruption"))){
+  const resume=input!=="window-helpers"
+  const send=event=>log({session_id,...event})
+  if(!resume)fs.writeFileSync("recover-children","")
+  else send({type:"result",origin:{kind:"task-notification"},num_turns:0,result:""})
+  for(const i of resume?[3,2]:[1,2,3]){
+   const task_id="private-helper"+i, tool_use_id=(resume?"resume":"launch")+i
+   const task={type:"system",task_id,task_type:"local_agent"}
+   if(resume)send({...task,subtype:"task_notification",reason:"unfinished_at_resume",status:"stopped"})
+   send({type:"assistant",message:{content:[{type:"tool_use",name:resume?"SendMessage":"Agent",id:tool_use_id}]}})
+   const frame={...task,run_id:tool_use_id,tool_use_id}
+   send({...frame,subtype:"task_started"})
+   send({type:"user",message:{content:[{type:"tool_result",tool_use_id}]},tool_use_result:resume?{success:true,resumedAgentId:task_id}:{agentId:task_id,status:"async_launched"}})
+   send({...frame,subtype:"task_progress",usage:{total_tokens:10*i},last_tool_name:"Read"})
+   if(resume || i===1)send({...frame,subtype:"task_notification",status:"completed"})
+  }
+  if(resume){
+   send({type:"result",user_message_uuids:[uuid],result:"Reviewed remaining children"})
+   return state("completed")
+  }
+ }
  if(input==="api-throttle"){
   log({type:"assistant",session_id,error:"rate_limit",message:{model:"<synthetic>",content:[]}})
   log({type:"result",is_error:true,terminal_reason:"api_error",user_message_uuids:[uuid],result:"HTTP 429"})
@@ -90,6 +137,10 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
   if(input==="window-week")failure()
   limit()
   if(input!=="window-week")failure()
+  if(input==="window-interrupted" || input==="window-helpers"){
+   log({type:"result",session_id,is_error:true,terminal_reason:"api_error",user_message_uuids:[uuid],result:"Private diagnostic",usage:{output_tokens:17}})
+   state("cancelled")
+  }
   return
  }
  if(["credit-denied","credit-reverse","credit-ambiguous","credit-only"].includes(input)){

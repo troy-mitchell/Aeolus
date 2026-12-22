@@ -69,6 +69,214 @@ async function append(base: string, commandId: string, prompt: string) {
   await closed;
 }
 
+for (const mode of [
+  "settled",
+  "reverse",
+  "open",
+  "missing",
+  "mismatch",
+  "cancel",
+  "late",
+] as const)
+  test(
+    "quota drain deadline preserves only a correlated interruption: " + mode,
+    async (t) => {
+      const base = temp(t);
+      const input = { ...spec(), timeoutMs: undefined };
+      const id = input.commandId;
+      // Hold stdout after the native API result. Ending the client's stdin
+      // does not imply that its background helpers have already exited.
+      const script = `
+      const send = row => console.log(JSON.stringify({ session_id: ${JSON.stringify(input.session)}, ...row }));
+      const id = ${JSON.stringify(id)};
+      const mode = ${JSON.stringify(mode)};
+      const state = state => send({type:"command_lifecycle",command_uuid:id,state});
+      process.stdin.once("data", () => {
+        state("started");
+        send({type:"assistant",message:{content:[{type:"tool_use",id:"write",name:"Write"}]}});
+        if(mode!=="open") send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"write"}]}});
+        send({type:"rate_limit_event",rate_limit_info:{status:"rejected",rateLimitType:"five_hour",utilization:1,resetsAt:Math.floor(Date.now()/1000)+60}});
+        send({type:"assistant",error:"rate_limit",message:{model:"<synthetic>",content:[]}});
+        if(mode==="reverse") state("cancelled");
+        if(mode!=="missing") send({type:"result",is_error:true,terminal_reason:"api_error",user_message_uuids:[mode==="mismatch"?"foreign":id],result:"Private diagnostic",usage:{output_tokens:17}});
+        if(mode!=="reverse") state("cancelled");
+        if(mode==="late") send({type:"assistant",message:{content:[{type:"text",text:"New work"}]}});
+        send({type:"system",subtype:"init"});
+        setTimeout(()=>process.exit(9),10000);
+      });`;
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const worker = runWorker(base, input, (s) => {
+        const client = architect(s);
+        return {
+          ...client,
+          bin: process.execPath,
+          args: ["-e", script],
+          read(line) {
+            const event = client.read(line);
+            if (JSON.parse(line).subtype === "init")
+              writeFileSync(base + ".barrier", "");
+            return event;
+          },
+        };
+      });
+      try {
+        const deadline = Date.now() + 5000;
+        while (!existsSync(base + ".barrier") && Date.now() < deadline)
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        assert(existsSync(base + ".barrier"));
+        assert(!existsSync(base + ".done"));
+        if (mode === "cancel") writeFileSync(base + ".cancel", "");
+      } finally {
+        t.mock.timers.tick(5001);
+        await worker;
+      }
+      const out = read(base + ".done");
+      if (mode === "settled" || mode === "reverse") {
+        assert.equal(out.exhausted, true);
+        assert.equal(out.unconfirmed, undefined);
+        assert.equal(out.usage.output_tokens, 17);
+        assert.equal(read(base + ".inputs")[id], "interrupted");
+        assert.deepEqual(out.commandIds, [id]);
+        assert.equal(out.replies, undefined);
+        assert.equal(out.result, "");
+        assert.match(out.error, /quota exhausted/i);
+      } else {
+        assert(!out.exhausted);
+        if (mode === "cancel") assert.equal(out.error, "cancelled");
+        if (["open", "missing", "mismatch"].includes(mode))
+          assert.equal(out.unconfirmed, true);
+      }
+    },
+  );
+
+for (const mode of [
+  "success",
+  "refused",
+  "both refused",
+  "early",
+  "missing reply",
+] as const)
+  test(
+    "independent background result and parent delivery: " + mode,
+    async (t) => {
+      const base = temp(t);
+      const input = spec();
+      const id = input.commandId;
+      const script = `
+      const send = row => console.log(JSON.stringify({session_id:${JSON.stringify(input.session)},...row}));
+      const id = ${JSON.stringify(id)}, mode = ${JSON.stringify(mode)};
+      const state = state => send({type:"command_lifecycle",command_uuid:id,state});
+      const task = {type:"system",task_type:"local_agent",task_id:"child",tool_use_id:"agent",run_id:"one"};
+      function report() {
+        send({...task,subtype:"task_notification",status:"completed",usage:{total_tokens:30}});
+        const failed = mode === "both refused";
+        send({type:"result",origin:{kind:"task-notification"},is_error:failed,num_turns:1,
+          result:failed?"Second diagnostic":"Background review",usage:{output_tokens:9}});
+      }
+      process.stdin.once("data", () => {
+        state("started");
+        send({type:"assistant",message:{content:[{type:"tool_use",id:"agent",name:"Agent"}]}});
+        send({...task,subtype:"task_started"});
+        send({type:"user",message:{content:[{type:"tool_result",tool_use_id:"agent"}]}});
+        if(mode==="missing reply"){
+          report();
+          state("completed");
+          process.stdin.unref();
+          return;
+        }
+        if(mode==="early") report();
+        const failed = mode.includes("refused");
+        if(failed) send({type:"assistant",error:"rate_limit",message:{model:"<synthetic>"}});
+        send({type:"result",is_error:failed,terminal_reason:failed?"api_error":"completed",
+          user_message_uuids:[id],result:failed?"First diagnostic":"Parent reply",usage:{output_tokens:7}});
+        state(failed?"cancelled":"completed");
+        if(mode!=="early") report();
+      });`;
+      await runWorker(base, input, (s) => ({
+        ...architect(s),
+        bin: process.execPath,
+        args: ["-e", script],
+      }));
+      const out = read(base + ".done");
+      assert.equal(out.usage.output_tokens, mode === "missing reply" ? 9 : 16);
+      assert(!out.exhausted);
+      if (mode.includes("refused")) {
+        assert.equal(read(base + ".inputs")[id], "interrupted");
+        assert(out.unconfirmed);
+        assert.match(out.error, /request failed and a separate result/i);
+        assert.doesNotMatch(out.error, /additional input/i);
+        assert.deepEqual(
+          out.replies ?? [],
+          mode === "refused"
+            ? [{ commandIds: [], text: "Background review" }]
+            : [],
+        );
+      } else if (mode === "missing reply") {
+        assert(out.unconfirmed);
+        assert.equal(out.commandIds, undefined);
+        assert.deepEqual(out.replies, [
+          { commandIds: [], text: "Background review" },
+        ]);
+      } else {
+        assert(!out.error);
+        const early = mode === "early";
+        assert.deepEqual(out.commandIds, early ? [id] : undefined);
+        assert.equal(out.result, early ? "Parent reply" : "Background review");
+        assert.deepEqual(out.replies, [
+          early
+            ? { commandIds: [], text: "Background review" }
+            : { commandIds: [id], text: "Parent reply" },
+        ]);
+      }
+      const row = readFileSync(base + ".activity", "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line).subagent)
+        .filter(Boolean)
+        .at(-1);
+      assert.equal(row.status, "completed");
+      assert.equal(row.tokens, 30);
+    },
+  );
+
+test("native retries require a matched usage window and never imply terminal rejection", (t) => {
+  const s = spec();
+  const cli = architect(s);
+  t.after(() => cli.dispose?.());
+  const envelope = {
+    type: "system",
+    subtype: "api_retry",
+    session_id: s.session,
+    error_status: 429,
+    error: "rate_limit",
+    retry_delay_ms: 30000,
+  };
+  const usage_limit = {
+    rate_limit_type: "five_hour",
+    resets_at: Math.floor(Date.now() / 1000) + 45,
+  };
+  const feed = (values: object) =>
+    cli.read(JSON.stringify({ ...envelope, usage_limit, ...values }));
+  for (const fields of [
+    { usage_limit: null },
+    { usage_limit: { ...usage_limit, rate_limit_type: "other" } },
+    { usage_limit: { ...usage_limit, resets_at: 0 } },
+    { session_id: "another" },
+    { error_status: 529 },
+    { retry_delay_ms: "200" },
+    { retry_delay_ms: -1 },
+    { retry_delay_ms: 1e10 },
+    { parent_tool_use_id: "other" },
+  ])
+    assert.equal(feed(fields), undefined);
+  const event = feed({});
+  assert(event?.type === "quota");
+  assert.equal(event.nativeRetryAt, event.quota.checkedAt + 30000);
+  assert.equal(event.quota.windows[0].resetsAt, usage_limit.resets_at);
+  assert.equal(event.quota.state, "exhausted");
+  assert(!event.rejected && !event.terminalRefusal);
+});
+
 test("registry injects a replacement without changing worker or dispatcher", async (t) => {
   const base = temp(t);
   const input = { ...spec(), adapter: "echo" };

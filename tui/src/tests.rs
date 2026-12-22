@@ -4360,6 +4360,57 @@ fn parallel_starts_have_distinct_completion_receipts() {
 }
 
 #[test]
+fn client_retry_follows_only_the_active_architect_in_console_and_project() {
+    use crate::transcript::{current_step, now_ms, state, wait_status};
+    let now = now_ms();
+    for linked in [true, false] {
+        let mut a = app(json!({
+            "subjects":[{"id":"s","title":"Build","adapter":"local"}],
+            "entries":[{"id":"e","run":"run","subject":"s","role":"You","text":"Prepare"}],
+            "runs":[{"id":"run","subject":"s","status":"running","attempt":"active",
+                "nativeQuotaRetryAt":now+90000,"activity":{"requestStartedAt":now}}]
+        }));
+        if linked {
+            a.data["exchanges"] = json!([
+                {"id":"first","run":"run","subject":"s","text":"Prepare","status":"done"},
+                {"id":"second","run":"run","subject":"s","text":"Follow up","status":"done"}
+            ]);
+        }
+        let stage = screen(&a, 90);
+        assert_eq!(stage.matches("Clientretryin").count(), 1, "{stage}");
+        assert!(stage.contains("Clientquotawait"));
+        a.open("s".into());
+        for width in [48, 120] {
+            let text = screen(&a, width);
+            assert!(text.contains("Clientretryin"), "{text}");
+            assert!(!text.contains("Waitingformodel"));
+        }
+        let r = &mut a.data["runs"][0];
+        assert_eq!(state(r), "Client quota wait");
+        assert_eq!(wait_status(r, now).unwrap(), "Client retry in 1m 30s");
+        assert!(wait_status(r, now + 90000).is_none());
+        assert!(
+            current_step(r, now + 90000)
+                .unwrap()
+                .contains("Waiting for model")
+        );
+        for (field, value) in [
+            ("cancel", json!(true)),
+            ("ended", json!(now)),
+            ("parent", json!("owner")),
+            ("status", json!("waiting_quota")),
+            ("attempt", Value::Null),
+            ("nativeQuotaRetryAt", json!("private")),
+        ] {
+            let mut changed = r.clone();
+            changed[field] = value;
+            assert!(wait_status(&changed, now).is_none());
+            assert_ne!(state(&changed), "Client quota wait");
+        }
+    }
+}
+
+#[test]
 fn native_subagents_follow_their_architect_in_console_preview_tab_and_activity() {
     for pinned in [false, true] {
         let mut a = app(json!({
@@ -4457,7 +4508,7 @@ fn native_subagents_do_not_leak_across_runs_or_require_a_console_dispatch() {
 fn native_subagent_rows_fit_cells_and_ignore_untrusted_labels_in_both_languages() {
     use crate::transcript::subagent_lines;
     let mut r = json!({"status":"running","activity":{"subagents":{"truncated":true,"items":[
-        {"slot":1,"status":"running","step":"command","tokens":12345,"tools":200},
+        {"slot":1,"status":"running","step":"command","tokens":12345,"tools":200,"resumed":true},
         {"slot":2,"status":"stopped"},
         {"slot":3,"status":"failed","tokens":1},
         {"slot":4,"status":"running","role":"secret","step":"secret","tokens":"secret"}
@@ -4486,6 +4537,9 @@ fn native_subagent_rows_fit_cells_and_ignore_untrusted_labels_in_both_languages(
             if locale.is_some() && width >= 55 {
                 assert!(lines[0].to_string().contains("子代理"));
                 assert!(lines[1].to_string().contains("运行命令"));
+            }
+            if width >= 55 {
+                assert!(lines[1].to_string().contains(crate::i18n::tr("Resumed")));
             }
         }
     }

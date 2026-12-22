@@ -119,6 +119,10 @@ card and in Activity. Each row gives the child's number, current operation
 or state and its latest reported token count. `—` means no count was
 reported. On small screens the interface hides the role and tool count
 first. Native helpers have no separate Aeolus job controls.
+The `↻` marker identifies a resumed child. Its current run can have
+fresh counters. **Client quota wait** shows when the running client
+will retry a subscription request. **Waiting for quota** means Aeolus
+will check availability before starting work again.
 
 **Workers** shows the running count against the lower global or project
 ceiling. **Peak** shows the highest observed worker count for that turn.

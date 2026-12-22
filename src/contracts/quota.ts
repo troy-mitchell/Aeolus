@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 
+// Bound a live client's silence exemption to a weekly window plus margin.
+export const maxNativeRetryMs = 8 * 86400000;
+
 // Only a digest crosses the worker boundary. Never expose it on the API.
 export function accountScope(id: unknown) {
   return typeof id === "string" && id.length

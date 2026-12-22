@@ -202,6 +202,20 @@ prior work before continuing. Native session IDs stay with their original
 adapter. The receiver uses its own model settings. Each further transfer requires fresh
 evidence. Handoff cannot guarantee exactly-once external side effects.
 
+An in-process retry remains owned by the active attempt. The optional
+`nativeQuotaRetryAt` on a running project is the client's scheduled
+retry time in Unix milliseconds. Require a session-matched structured
+usage limit, a known subscription period and a bounded future deadline.
+A generic 429 supplies none of this evidence. Suppress quiet notices
+until the retry time or an earlier update. Keep cancellation and explicit
+timeouts active. A retry hint can never settle a command, start a second
+writer or prove that every background task paused.
+
+The hint is additive and reconstructed from the worker quota observation.
+Existing runs without it keep normal supervision. Older readers and
+writers can ignore it and may issue a quiet notice during the wait.
+The worker, workspace claim and ordinary quota gates are unchanged.
+
 Rank candidates by the configured priority, breaking ties in favor of the
 incumbent and then configuration order. Recheck at launch, answer and review
 boundaries. A higher priority observation cannot preempt a live attempt.
@@ -256,7 +270,13 @@ intermediate status messages do not shift the reader selection.
 A top-level synthetic rate-limit error and a structured subscription
 or model credit denial can arrive in either order. Close input and drain
 the process on the matched pair. Allow five seconds before requesting
-shutdown. Forced shutdown alone cannot confirm delivery.
+shutdown. Forced shutdown alone cannot confirm delivery. When a client
+keeps its pipes open after reporting an API error, retain the quota
+interruption only if the error and a separate terminal input receipt
+match the sole command. Require the process group to drain and all
+parent tools to settle. Cancellation, later work, pending proposals and
+ambiguous delivery take precedence. Keep usage and work evidence without
+publishing the diagnostic as an architect reply.
 
 For a sole started command missing its terminal receipt, distinguish
 refusal before any work from interruption after matched tool results.

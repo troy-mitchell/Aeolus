@@ -138,8 +138,9 @@ is visible in both launch variants. No descriptor is inherited.
 
 Native subagents use an attempt-local slot, from 1 to 64. A change
 replaces the whole row. Preserve reported token and tool totals across
-partial updates and ignore duplicates. Store only a fixed role, phase,
-status and numeric counters. Never persist native child IDs, task
+partial updates and ignore duplicates. A new native run can start fresh
+counters. Store only a fixed role, phase, status, optional `resumed` flag
+and numeric counters. Never persist native child IDs, task
 descriptions, tool arguments, paths, messages or answers in this channel.
 Unfinished rows become `unknown` at settlement. They are not Aeolus jobs
 and do not affect assignments, billing, worker counts or tool completions.

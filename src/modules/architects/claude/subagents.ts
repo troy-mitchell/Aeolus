@@ -1,4 +1,8 @@
-import { counter, type Subagent } from "../../../contracts/subagents.ts";
+import {
+  counter,
+  maxSubagents,
+  type Subagent,
+} from "../../../contracts/subagents.ts";
 import { nativeHandle, nativeRole, type NativeAgents } from "../subagents.ts";
 
 function step(name: unknown): Subagent["step"] {
@@ -32,27 +36,106 @@ function state(status: unknown): Subagent["status"] | undefined {
   }
 }
 
-// Agent tool calls use a different ID from background task notifications.
-// A shell task has the same notification shape. Only link a task to an
-// Agent/Task call that this invocation actually observed.
-export function claudeAgents(agents: NativeAgents) {
-  const tasks = new Map<string, string>();
+// A child keeps its task ID across SendMessage, but every restarted run
+// has a new tool call and run ID. Never let an older run settle its successor.
+type Child = { key: string; call?: string; run?: string; resumed?: boolean };
+export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
+  const tasks = new Map<string, Child>();
   const calls = new Map<string, string>();
-  function link(task: unknown, call: unknown) {
-    if (!nativeHandle(call) || !agents.get(call)) return;
-    if (task == null) return call;
+  const messages = new Set<string>();
+
+  function link(task: unknown, call: unknown, run?: unknown) {
+    if (task == null)
+      return nativeHandle(call) &&
+        agents.get(call) &&
+        !agents.get(call)?.resumed &&
+        !calls.has(call)
+        ? call
+        : undefined;
+    if (!nativeHandle(task) || (run != null && !nativeHandle(run))) return;
+    const child = tasks.get(task);
+    if (child) {
+      if (call != null && call !== child.call) return;
+      if (child.run && run != null && child.run !== run) return;
+      if (child.resumed && !call && !run) return;
+      if (!child.run && nativeHandle(run)) child.run = run;
+      return child.key;
+    }
     if (
-      !nativeHandle(task) ||
-      (tasks.has(task) && tasks.get(task) !== call) ||
-      (calls.has(call) && calls.get(call) !== task)
+      !nativeHandle(call) ||
+      !agents.get(call) ||
+      agents.get(call)?.resumed ||
+      calls.has(call)
     )
       return;
-    tasks.set(task, call);
     calls.set(call, task);
+    tasks.set(task, {
+      key: call,
+      call,
+      run: nativeHandle(run) ? run : undefined,
+    });
+    agents.link(call, task);
     return call;
   }
+
+  function resume(task: unknown, call: unknown, run?: unknown, role?: unknown) {
+    if (
+      !nativeHandle(task) ||
+      !nativeHandle(call) ||
+      !messages.has(call) ||
+      (run != null && !nativeHandle(run)) ||
+      calls.has(call)
+    )
+      return;
+    const prior = tasks.get(task);
+    if (prior?.run && prior.run === run) return;
+    const key = prior?.key ?? call;
+    // SendMessage can also address an ordinary running recipient. Require
+    // a native task start or successful revival before opening a row.
+    if (!prior && !agents.start(key, nativeRole(role), task)) return;
+    messages.delete(call);
+    if (prior?.call) calls.delete(prior.call);
+    calls.set(call, task);
+    tasks.set(task, {
+      key,
+      call,
+      run: nativeHandle(run) ? run : undefined,
+      resumed: true,
+    });
+    agents.update(
+      key,
+      {
+        status: "running",
+        role: nativeRole(role),
+        resumed: true,
+        step: undefined,
+      },
+      "new-run",
+    );
+  }
+
   return (event: any) => {
     if (event.type === "system") {
+      if (event.parent_tool_use_id) return;
+      const { task_id: task, tool_use_id: call, run_id: run } = event;
+      if (
+        event.subtype === "task_notification" &&
+        event.reason === "unfinished_at_resume"
+      ) {
+        if (
+          !resumedSession ||
+          event.session_id !== resumedSession ||
+          event.task_type !== "local_agent" ||
+          event.status !== "stopped" ||
+          !nativeHandle(task) ||
+          tasks.has(task)
+        )
+          return;
+        const key = crypto.randomUUID();
+        if (agents.start(key, nativeRole(event.subagent_type), task, "unknown"))
+          tasks.set(task, { key });
+        return;
+      }
       if (
         ![
           "task_started",
@@ -62,10 +145,15 @@ export function claudeAgents(agents: NativeAgents) {
         ].includes(event.subtype)
       )
         return;
-      const id = link(
-        event.task_id,
-        event.tool_use_id ?? tasks.get(event.task_id),
-      );
+      if (event.task_type != null && event.task_type !== "local_agent") return;
+      if (
+        event.subtype === "task_started" &&
+        event.task_type === "local_agent" &&
+        nativeHandle(run) &&
+        messages.has(call)
+      )
+        resume(task, call, run, event.subagent_type);
+      const id = link(task, call, run);
       if (!id) return;
       const info = event.subtype === "task_updated" ? event.patch : event;
       if (!info) return;
@@ -82,26 +170,45 @@ export function claudeAgents(agents: NativeAgents) {
     const parts = event.message?.content;
     if (!Array.isArray(parts)) return;
     if (event.parent_tool_use_id) {
-      if (event.type !== "assistant" || !agents.get(event.parent_tool_use_id))
-        return;
+      const call = event.parent_tool_use_id;
+      const id = tasks.get(calls.get(call) ?? "")?.key ?? call;
+      if (event.type !== "assistant" || !agents.get(id)) return;
       for (const block of parts) {
         if (block?.type === "tool_use")
-          agents.update(event.parent_tool_use_id, { step: step(block.name) });
+          agents.update(id, { step: step(block.name) });
       }
       return;
     }
     for (const part of parts) {
-      if (
-        event.type === "assistant" &&
-        part?.type === "tool_use" &&
-        (part.name === "Agent" || part.name === "Task")
-      ) {
-        agents.start(part.id, nativeRole(part.input?.subagent_type));
+      if (event.type === "assistant" && part?.type === "tool_use") {
+        if (part.name === "Agent" || part.name === "Task")
+          agents.start(part.id, nativeRole(part.input?.subagent_type));
+        else if (
+          part.name === "SendMessage" &&
+          nativeHandle(part.id) &&
+          messages.size < maxSubagents
+        )
+          messages.add(part.id);
       } else if (event.type === "user" && part?.type === "tool_result") {
         // The envelope metadata describes just one result. Never distribute
         // it across a group of parallel tool calls.
         const result = parts.length === 1 ? event.tool_use_result : undefined;
-        const id = link(result?.agentId, part.tool_use_id);
+        const call = part.tool_use_id;
+        if (messages.has(call)) {
+          if (
+            !part.is_error &&
+            result?.success === true &&
+            nativeHandle(result.resumedAgentId) &&
+            (!result.revivedAgentId ||
+              result.revivedAgentId === result.resumedAgentId)
+          )
+            resume(result.resumedAgentId, call);
+          messages.delete(call);
+          continue;
+        }
+        // Delivery of a message only settles the parent's tool call.
+        if (tasks.get(calls.get(call) ?? "")?.resumed) continue;
+        const id = link(result?.agentId ?? calls.get(call), call);
         if (!id) continue;
         agents.update(id, {
           status: part.is_error === true ? "failed" : state(result?.status),

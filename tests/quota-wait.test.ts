@@ -77,6 +77,141 @@ test("restart keeps a quota wait, fresh evidence resumes the same run without au
   assert.equal(calls(cwd).length, 2);
 });
 
+test("a confirmed interruption after work parks once without publishing a provider error as an answer", async (t) => {
+  const { follow, api, until, cwd, close, restart } = await setup(settings);
+  t.after(close);
+  const { runId } = await follow("window-interrupted");
+  const parked = await until((s) => s.runs[0]?.status === "waiting_quota");
+  assert.equal(parked.runs[0].usage.output_tokens, 17);
+  assert(!JSON.stringify(parked.entries).includes("Private diagnostic"));
+  assert.equal(parked.entries.filter((e: any) => e.role === "Quota").length, 1);
+  assert.match(
+    parked.entries.find((e: any) => e.role === "Quota").text,
+    /resume automatically if the workspace is unchanged/,
+  );
+  await restart();
+  assert.equal((await api("runs/" + runId)).status, "waiting_quota");
+  assert.equal(calls(cwd).length, 1);
+  await api("quota");
+  const done = await until((s) => s.runs[0]?.status === "completed");
+  assert.equal(done.runs[0].id, runId);
+  const sent = calls(cwd);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].session_id, sent[1].session_id);
+  assert(sent[1].args.includes("--resume"));
+  assert.match(sent[1].input, /Continue the interrupted/);
+  assert.match(sent[1].input, /SendMessage with the original agent ID/);
+  assert.match(sent[1].input, /remote processes and test results/);
+  assert.doesNotMatch(sent[0].input, /SendMessage/);
+  assert.doesNotMatch(sent[1].input, /Private diagnostic|window-interrupted/);
+});
+
+test("restart and quota recovery preserve native child slots without replaying completed work", async (t) => {
+  const { follow, api, until, cwd, close, restart } = await setup(settings);
+  t.after(close);
+  const { runId } = await follow("window-helpers");
+  const parked = await until((s) => s.runs[0]?.status === "waiting_quota");
+  const rows = (s: any) =>
+    s.runs[0].activity.subagents.items.map((i: any) => [
+      i.slot,
+      i.status,
+      i.resumed,
+      i.tokens,
+    ]);
+  assert.deepEqual(rows(parked), [
+    [1, "completed", undefined, 10],
+    [2, "unknown", undefined, 20],
+    [3, "unknown", undefined, 30],
+  ]);
+  await restart();
+  assert.equal((await api("runs/" + runId)).status, "waiting_quota");
+  await api("quota");
+  const end = await until((s) => s.runs[0]?.status === "completed");
+  assert.deepEqual(rows(end), [
+    [2, "completed", true, 20],
+    [3, "completed", true, 30],
+  ]);
+  assert.equal(end.runs[0].id, runId);
+  assert.equal(end.runs[0].result, "Reviewed remaining children");
+  assert.doesNotMatch(
+    JSON.stringify([parked, end]),
+    /private-helper|agentSlots/,
+  );
+  const sent = calls(cwd);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].session_id, sent[1].session_id);
+  assert.doesNotMatch(sent[1].input, /private-helper|window-helpers/);
+});
+
+for (const cancel of [false, true])
+  test(
+    "live native quota wait retains the worker across restart and " +
+      (cancel ? "cancels" : "resumes in place"),
+    async (t) => {
+      const { follow, cwd, close, api, until, restart } = await setup(
+        settings,
+        { PATH: process.env.PATH },
+      );
+      t.after(close);
+      const { runId } = await follow("native-wait");
+      const waiting = await until(
+        (s) => s.runs[0]?.nativeQuotaRetryAt > Date.now(),
+      );
+      const run = waiting.runs[0];
+      assert.equal(run.status, "running");
+      assert.equal(run.quotaWait, undefined);
+      assert.equal(readFileSync(cwd + "/watchdog", "utf8"), "1");
+      assert.equal(run.activity.subagents.items[0].status, "running");
+      await restart();
+      const recovered = await api("runs/" + runId);
+      assert.equal(recovered.nativeQuotaRetryAt, run.nativeQuotaRetryAt);
+      assert.equal(recovered.attempt, run.attempt);
+      if (cancel) await api("runs/" + runId + "/cancel", {});
+      else writeFileSync(cwd + "/available", "");
+      const end = await until(
+        (s) => s.runs[0]?.status === (cancel ? "cancelled" : "completed"),
+      );
+      assert.equal(end.runs[0].nativeQuotaRetryAt, undefined);
+      assert.equal(end.runs[0].attempt, run.attempt);
+      if (!cancel) {
+        assert.equal(end.runs[0].result, "Resumed once");
+        assert.equal(
+          end.runs[0].activity.subagents.items[0].status,
+          "completed",
+        );
+      }
+      assert.equal(calls(cwd).length, 1);
+      assert(!end.events.some((e: any) => e.topic === "run.waiting_quota"));
+    },
+  );
+
+for (const [label, architect, watchdog] of [
+  [
+    "another architect",
+    { ...settings.architect, enabled: ["claude", "codex"] },
+    undefined,
+  ],
+  [
+    "disabled handoff",
+    { ...settings.architect, autoHandoff: false },
+    undefined,
+  ],
+  ["operator preference", settings.architect, "0"],
+] as const)
+  test("native retry defaults respect " + label, async (t) => {
+    const f = await setup(
+      { architect },
+      { PATH: process.env.PATH, CLAUDE_CODE_RETRY_WATCHDOG: watchdog },
+    );
+    t.after(f.close);
+    await f.follow("native-settings");
+    await f.until((s) => s.runs[0]?.status === "completed");
+    assert.equal(
+      readFileSync(f.cwd + "/watchdog", "utf8"),
+      watchdog ?? "unset",
+    );
+  });
+
 test("a quota lookup completing after cancellation cannot resurrect a parked run", async (t) => {
   const { dir, cwd, follow, api, until, restart, close } =
     await setup(settings);
@@ -132,6 +267,45 @@ test("workspace edits during the wait require a fresh user decision before resum
   await until((s) => s.runs[0].status === "completed");
   assert.equal(calls(cwd).length, 2);
   assert.match(calls(cwd)[1].input, /Keep the new file/);
+});
+
+test("read-only console inspection distinguishes live quota retries from a parked run", (t) => {
+  const db = new Store();
+  t.after(() => {
+    db.db.exec("DELETE FROM owner");
+    db.db.close();
+  });
+  const s = subject();
+  db.create(s);
+  const r = db.run(db.enqueue(s, "private request", true).runId);
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const inspect = () =>
+    new Router(db, {
+      id: id(),
+      seq: 1,
+      status: "running",
+      text: "status",
+    }).inspect(s.id).answer!;
+  r.status = "running";
+  r.attempt = id();
+  r.nativeQuotaRetryAt = now + 60000;
+  db.put("runs", r);
+  const answer = inspect();
+  assert.match(answer, /running · Client quota wait · next retry/);
+  assert(answer.includes(new Date(now + 60000).toISOString()));
+  assert.doesNotMatch(answer, /private request/);
+  for (const change of [
+    { nativeQuotaRetryAt: now },
+    { cancel: true },
+    { ended: now },
+    { status: "waiting_quota" },
+    { attempt: undefined },
+  ]) {
+    db.put("runs", { ...r, ...change });
+    assert.doesNotMatch(inspect(), /Client quota wait/);
+  }
+  db.put("runs", { ...r, status: "completed", ended: now });
 });
 
 test("a reset schedules one check, unknown results back off and do not unlock the workspace", async (t) => {

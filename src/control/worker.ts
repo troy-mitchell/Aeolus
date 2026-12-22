@@ -67,6 +67,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       (fds) =>
         spawn(invocation.bin, invocation.args, {
           detached: true,
+          env: invocation.defaults
+            ? { ...invocation.defaults, ...process.env }
+            : undefined,
           stdio: ["pipe", "pipe", "pipe", ...fds],
         }) as ChildProcessWithoutNullStreams,
     );
@@ -95,11 +98,15 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   let outcome: Outcome | undefined;
   let terminal: (() => Update) | undefined;
   let conflict = false;
+  let reportAfterError = false;
   let proposalReply = false;
   let limitRejected = false;
   let creditDenied = false,
     terminalRefusal = false;
   let refusalDeadline: NodeJS.Timeout | undefined;
+  const refusalTimeout = "Quota refusal did not settle. Verify delivery.";
+  let refusalReply = false;
+  let workAfterRefusal = false;
   let windows: import("../contracts/quota.ts").Quota["windows"] = [];
   const replies: NonNullable<Outcome["replies"]> = [];
   let last: string[] = [];
@@ -283,6 +290,11 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     });
   }
   function handle(event: Update) {
+    if (
+      terminalRefusal &&
+      (event.type === "observation" || event.type === "progress")
+    )
+      workAfterRefusal = true;
     if (event.type === "drain") {
       if (terminal || outcome) conflict = true;
       else terminal = event.finish;
@@ -319,18 +331,30 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       return;
     }
     if (event.type === "quota") {
+      if (event.nativeRetryAt !== undefined) {
+        if (terminalRefusal || creditDenied || stopped) return;
+        limitRejected = false;
+        if (spec.trackQuota !== false)
+          publish(".quota", {
+            ...event.quota,
+            nativeRetryAt: event.nativeRetryAt,
+          });
+        return;
+      }
       limitRejected = event.rejected === true;
       creditDenied = limitRejected && !!event.quota.creditLimit;
       terminalRefusal = limitRejected && !!event.terminalRefusal;
+      refusalReply = false;
+      workAfterRefusal = false;
       clearTimeout(refusalDeadline);
       if ((creditDenied || terminalRefusal) && !stopped) {
         // Bound a missing terminal receipt. A deadline can end a stuck
         // stream but cannot prove rejection or authorize replay.
         if (terminalRefusal) closeInput();
-        refusalDeadline = setTimeout(
-          () => stop("Quota refusal did not settle. Verify delivery."),
-          5000,
-        );
+        refusalDeadline = setTimeout(() => {
+          if (cancelled()) cancel();
+          else stop(refusalTimeout);
+        }, 5000);
       }
       if (event.quota.windows.length) windows = event.quota.windows;
       if (spec.trackQuota !== false) publish(".quota", event.quota);
@@ -370,6 +394,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       )
         closeInput();
     } else {
+      refusalReply =
+        event.terminalRefusal === true &&
+        event.commandIds?.length === 1 &&
+        event.commandIds[0] === spec.commandId;
       if (
         event.outcome.resumeFailure &&
         !receipts[spec.commandId] &&
@@ -389,7 +417,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (ids.some((id) => !sent.has(id))) return;
       if (outcome) {
         if (proposalReply) conflict = true;
-        else replies.push({ commandIds: last, text: outcome.result });
+        else if (outcome.result && outcome.result !== outcome.error)
+          replies.push({ commandIds: last, text: outcome.result });
+        if (outcome.error && event.commandIds?.length === 0)
+          reportAfterError = true;
         if (outcome.delegate || outcome.question || outcome.error)
           conflict = true;
       }
@@ -477,22 +508,42 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   }
   invocation.dispose?.();
   if (spec.executor && output.trim()) outcome = { result: output.trim() };
-  // A matched terminal denial proves rejection before work, or an
-  // interruption after settled tools. Never replay ambiguous writes.
-  if (
+  // The client may keep its streams open for background helpers after
+  // acknowledging the API interruption. A drain deadline is NOT a receipt.
+  const safeDenial =
     terminalRefusal &&
-    !stopped &&
+    !workAfterRefusal &&
+    !cancelled() &&
     !alive &&
     !incomplete &&
     !openTools.size &&
     !existsSync(base + ".delegate") &&
+    !proposed() &&
+    !conflict &&
+    !replies.length &&
+    !spec.executor &&
     sent.size === 1 &&
+    (!outcome || (outcome.error && !outcome.unconfirmed));
+  const confirmedDenial =
+    safeDenial &&
+    refusalReply &&
+    (receipts[spec.commandId] === "interrupted" ||
+      receipts[spec.commandId] === "completed");
+  if (confirmedDenial && stopped === refusalTimeout) stopped = "";
+  // Only a naturally drained, paired refusal can fill a missing receipt.
+  // An acknowledged command always continues with its existing evidence.
+  const inferredDenial =
+    safeDenial &&
+    !stopped &&
     receipts[spec.commandId] === "started" &&
-    (!outcome || (outcome.error && !outcome.unconfirmed)) &&
-    (!evidenceBytes || settledTool)
-  ) {
+    (!outcome || refusalReply) &&
+    (!evidenceBytes || settledTool);
+  if (inferredDenial) {
     receipts[spec.commandId] = settledTool ? "interrupted" : "rejected";
+  }
+  if (!stopped && (confirmedDenial || inferredDenial)) {
     outcome = {
+      ...outcome,
       result: "",
       error: creditDenied
         ? "Model requires usage credits. Switch models or check the credit balance."
@@ -563,6 +614,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     }
   }
   const unconfirmed =
+    (terminalRefusal && !safeDenial && !cancelled()) ||
     alive ||
     !!outcome?.unconfirmed ||
     (!!pid &&
@@ -577,6 +629,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   if (pid && !error && receipts[spec.commandId] === "rejected")
     error = "CLI rejected the input";
   if (alive) error = "Child processes remain. Check the run.";
+  else if (reportAfterError)
+    error =
+      "The original request failed and a separate result arrived. Check the run before continuing.";
   else if (conflict)
     error =
       "Additional input conflicts with a handoff, question, or error. Check the run.";
@@ -640,10 +695,18 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (beforeWork) done.beforeWork = true;
     if (quotaCheckAt) done.quotaCheckAt = quotaCheckAt;
   }
-  if (error && outcome?.result && outcome.result !== error && !spec.executor)
+  if (
+    error &&
+    outcome?.result &&
+    outcome.result !== error &&
+    outcome.result !== outcome.error &&
+    !spec.executor
+  )
     replies.push({ commandIds: last, text: outcome.result });
   if (replies.length) done.replies = replies;
   if (evidenceBytes) done.evidenceBytes = evidenceBytes;
+  if (done.exhausted || done.quotaCheckAt)
+    done.agentSlots = invocation.agentSlots?.();
   if (workspace && baseline && !alive && !unconfirmed && !cancelled()) {
     const final = fingerprint(workspace);
     if (final) done.workspaceChanged = final !== baseline;

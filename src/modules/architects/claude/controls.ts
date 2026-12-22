@@ -2,11 +2,15 @@ import type { Update } from "../../../contracts/architect.ts";
 
 // A control acknowledgement authorizes one native user frame. The
 // original input needs a correlated cancellation or terminal abort.
-export function controls(session: string, abandon: () => void) {
+export function controls(
+  session: string,
+  abandon: (keepChildren: boolean) => void,
+) {
   const sent = new Set<string>();
   const running = new Set<string>();
   const cancelled = new Set<string>();
   const apiFailures = new Set<string>();
+  const cancellations = new Set<string>();
   const expired = new Set<string>();
   let write: (frame: string) => void, emit: (event: Update) => void;
   let pending:
@@ -52,9 +56,12 @@ export function controls(session: string, abandon: () => void) {
   function retire(id: string) {
     if (cancelled.has(id)) return;
     cancelled.add(id);
-    apiFailures.delete(id);
+    const failed = apiFailures.delete(id);
+    cancellations.delete(id);
     running.delete(id);
-    abandon();
+    // A failed parent request can leave background children finishing
+    // normally. The final activity drain closes any still unconfirmed.
+    abandon(failed && !pending?.previous.has(id) && !expired.has(id));
     emit({ type: "receipt", id, state: "interrupted" });
     if (expired.delete(id)) uncertain();
     if (
@@ -109,7 +116,7 @@ export function controls(session: string, abandon: () => void) {
         }) + "\n",
       );
     },
-    read(event: any) {
+    read(event: any, pairedDenial = false) {
       if (event.type === "control_response") {
         const reply = event.response;
         if (
@@ -136,7 +143,9 @@ export function controls(session: string, abandon: () => void) {
         Array.isArray(event.user_message_uuids)
       ) {
         for (const id of event.user_message_uuids) {
-          if (running.has(id)) apiFailures.add(id);
+          if (!running.has(id)) continue;
+          apiFailures.add(id);
+          if (pairedDenial && cancellations.has(id)) retire(id);
         }
       }
       if (event.type !== "command_lifecycle" || !sent.has(event.command_uuid))
@@ -144,6 +153,10 @@ export function controls(session: string, abandon: () => void) {
       const id = event.command_uuid;
       if (cancelled.has(id)) return true;
       if (event.state === "started") running.add(id);
+      // A bare cancellation predating an error is ambiguous. Only a
+      // matched refusal can bracket the two receipts in either order.
+      if (pairedDenial && event.state === "cancelled" && running.has(id))
+        cancellations.add(id);
       if (
         event.state === "cancelled" &&
         (pending?.previous.has(id) || expired.has(id) || apiFailures.has(id))
@@ -153,6 +166,7 @@ export function controls(session: string, abandon: () => void) {
       }
       if (["completed", "rejected"].includes(event.state)) {
         running.delete(id);
+        cancellations.delete(id);
         apiFailures.delete(id);
         expired.delete(id);
         if (

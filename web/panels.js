@@ -469,11 +469,38 @@ function jobInfo(section, run, ctx) {
   }
   if (actions.childElementCount) section.append(actions);
 }
+function clientRetry(run) {
+  const at = run?.nativeQuotaRetryAt;
+  if (
+    Number.isSafeInteger(at) &&
+    at > Date.now() &&
+    at <= 8640000000000000 &&
+    run.status === "running" &&
+    run.attempt &&
+    !run.parent &&
+    !run.cancel &&
+    run.ended == null
+  )
+    return at;
+}
+
+function retryLine(run) {
+  const at = clientRetry(run);
+  if (at)
+    return el(
+      "div",
+      "row native-retry",
+      tr("Client retry at"),
+      small(date(at, true)),
+    );
+}
+
 export function status(run) {
   if (run.status === "failed" && run.interruption) return tr("Interrupted");
   if (run.cancel && ["running", "delegated"].includes(run.status))
     return tr("Cancelling");
   if (run.directing) return tr("Architect deciding");
+  if (clientRetry(run)) return tr("Client quota wait");
   if (run.status === "queued" || run.status === "waiting_quota") {
     if (run.slotWait === "account") return tr("Waiting for account slot");
     if (run.slotWait === "capacity") return tr("Waiting for worker slot");
@@ -630,7 +657,12 @@ function renderChildren(list, run) {
     const tokens = (count(child.tokens) ?? "—") + " " + tr("tokens");
     const tools = count(child.tools);
     const role = roles.get(child.role);
-    const meta = [role, tools && tr("Tools") + " " + tools]
+    const resumed = child.resumed === true;
+    const meta = [
+      resumed && tr("Resumed"),
+      role,
+      tools && tr("Tools") + " " + tools,
+    ]
       .filter(Boolean)
       .join(" · ");
     const label = "#" + child.slot;
@@ -641,12 +673,13 @@ function renderChildren(list, run) {
       el(
         "span",
         active ? "current" : child.status === "failed" ? "error" : "",
-        phase,
+        resumed ? "↻ " + phase : phase,
       ),
       small(meta),
       small(tokens),
     );
     line.title = [label, phase, meta, tokens].filter(Boolean).join(" · ");
+    if (resumed) line.setAttribute("aria-label", line.title);
     list.append(line);
   }
 }
@@ -664,6 +697,9 @@ export function refreshSubagents(state) {
         ? latest
         : undefined;
     renderChildren(list, run);
+    list.parentElement.querySelector(":scope > .native-retry")?.remove();
+    const retry = retryLine(run);
+    if (retry) list.before(retry);
     const heading = list.parentElement.querySelector(
       ":scope > h2 .attempt-status",
     );
@@ -705,6 +741,7 @@ export function activity(run, ctx) {
     "job",
     head,
     workerSummary(run),
+    retryLine(run),
     subagents(run),
   );
   if (run.parent) executionInfo(section, run);
@@ -716,7 +753,12 @@ export function activity(run, ctx) {
     (a.current.tool !== "subagent" || !a.subagents?.items?.length)
   )
     section.append(row(a.current.tool, small(a.current.label)));
-  if (run.status === "running" && !a.current && a.requestStartedAt) {
+  if (
+    run.status === "running" &&
+    !a.current &&
+    a.requestStartedAt &&
+    !clientRetry(run)
+  ) {
     const elapsed = small(duration(Date.now() - a.requestStartedAt));
     elapsed.dataset.since = a.requestStartedAt;
     section.append(row(tr("Waiting for model"), elapsed));
@@ -789,6 +831,7 @@ export function activity(run, ctx) {
       el("p", "question", run.text),
       small(run.category),
       small(run.id),
+      retryLine(run),
       subagents(run),
     );
     if (run.parent) executionInfo(d, run, true);

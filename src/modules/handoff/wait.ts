@@ -58,7 +58,7 @@ export function pause(
       ? "Waiting for architect availability. Check client installation, sign-in and configuration."
       : availability
         ? "Waiting for architect availability. Aeolus will check again automatically."
-        : "Waiting for architect quota. Work has stopped. You can cancel this run.";
+        : "Waiting for architect quota. Aeolus will check again and resume automatically if the workspace is unchanged. You can cancel this run.";
   const credit = quotas.credit(s.adapter, group?.(s.adapter));
   const message = credit
     ? waiting +

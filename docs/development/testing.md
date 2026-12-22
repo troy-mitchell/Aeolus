@@ -87,6 +87,10 @@ inspect the actual requests to a loopback provider.
 
 Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts tests/delegation.test.ts`
 for native evidence, restart, cursor gaps, repeated transfers and quota recovery.
+Include `tests/native.test.ts` and `tests/architect-stall.test.ts` for
+native retry policy. Hold a live client over a restart, cancel at the
+barrier and verify the quiet clock after the retry time. Check a missing
+retry hint, malformed deadlines, ordinary throttling and an explicit opt-out.
 Interrupt a review after tool results and check that recovery resumes
 the original session or hands off the report without repeating the job.
 Cancel during the wait and verify that a late refresh cannot restart it.
@@ -184,12 +188,17 @@ copy selection and timeout labels. For client changes also run
 [the isolated native probes](../PROBES.md#native-cli-compatibility). Verify
 receipt IDs, pending input, actual tool exit and the number of requests.
 
-Run `node --test tests/subagents.test.ts tests/agy.test.ts` for native
+Run `node --test tests/subagents.test.ts tests/agy.test.ts tests/quota-wait.test.ts` for native
 subagents. Exercise overlapping tasks, late receipts, missing usage,
 session isolation, interruption and restart. Check that the parent reply
 and counts remain independent. In the Rust suite, `native_subagent` covers
 both languages, the console, project readers and Activity. Rebuild before
-running the PTY checks. Use isolated live checks only with approval.
+running the PTY checks. Exercise `client_retry` and the browser fixture
+with a live retry, an expired retry and a confirmed child continuation.
+The v0.1.5 writer in `tests/conversation-delegation.test.ts` checks the
+optional display fields across an unrelated write. For installed Claude
+Code run [the loopback quota probe](../PROBES.md#native-cli-compatibility).
+Use isolated live checks only with approval.
 
 ## Execution supervision
 

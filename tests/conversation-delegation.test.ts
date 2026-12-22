@@ -1166,6 +1166,11 @@ test(
         adapter: "claude", session: "n", resume: false, turns: 0, delegation: "off" });
       db.put("runs", { id: "r", subject: "s", status: "queued", text: "Change it",
         continuation: true, withheldProposal: true });
+      const activity = { subagents: { items: [
+        { slot: 2, status: "running", resumed: true, tokens: 80, at: 17 }
+      ] } };
+      db.put("runs", { id: "native", subject: "s", status: "running", text: "Check",
+        attempt: "held", nativeQuotaRetryAt: 70000, activity });
       const interruption = { established: "not_started", withdrawn: true };
       db.put("runs", { id: "child", parent: "r", subject: "s", status: "failed",
         text: "Review", interruption });
@@ -1178,10 +1183,16 @@ test(
       // An older daemon relaunches the continuation without the direction.
       const prompt = packet.prepare(o, o.subject("s"), o.run("r"), "a", 100000).prompt;
       const r = o.run("r"); r.activityAt = 1; o.put("runs", r);
+      const native = o.run("native"); native.activityAt = 3; o.put("runs", native);
+      o.put("runs", { id: "prior", subject: "s", status: "completed", text: "Read" });
       const child = o.run("child"); child.activityAt = 2; o.put("runs", child);
       o.tx(() => sessions.rotate(o, o.subject("s")));
       release(o);
       db = new now.Store();
+      assert.equal(db.run("prior").nativeQuotaRetryAt, undefined);
+      assert.equal(db.run("native").activityAt, 3);
+      assert.equal(db.run("native").nativeQuotaRetryAt, 70000);
+      assert.deepEqual(db.run("native").activity, activity);
       assert.equal(db.run("child").activityAt, 2);
       assert.deepEqual(db.run("child").interruption, interruption);
       // Batch databases already exclude this release. Verify both guards

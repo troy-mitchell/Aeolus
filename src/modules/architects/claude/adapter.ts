@@ -5,6 +5,7 @@ import { projectSettings } from "./instructions.ts";
 import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
 import { claudeQuota } from "./quota.ts";
+import { maxNativeRetryMs } from "../../../contracts/quota.ts";
 import type { ArchitectAdapter } from "../../../contracts/architect.ts";
 import { rules, decode } from "../protocol.ts";
 
@@ -20,6 +21,7 @@ const nativeTools = new Set([
   "WebSearch",
   "Agent",
   "Task",
+  "SendMessage",
   "TodoWrite",
   "Skill",
   "AskUserQuestion",
@@ -41,6 +43,8 @@ const tokens = [
 ] as const;
 export const claude: ArchitectAdapter = {
   id: "claude",
+  quotaContinuation:
+    "Use SendMessage with the original agent ID for an unfinished, resumable subagent. If the client refuses, inspect its partial work before choosing another approach.",
   instructions: rules,
   capabilities: {
     liveAppend: true,
@@ -80,8 +84,11 @@ export const claude: ArchitectAdapter = {
     if (spec.work?.mcp) args.push(spec.work.mcp);
     if (spec.model) args.push("--model", spec.model);
     if (spec.effort) args.push("--effort", spec.effort);
-    const work = observations();
-    const subagents = claudeAgents(work.agents);
+    const work = observations(spec.previousAgentSlots);
+    const subagents = claudeAgents(
+      work.agents,
+      spec.resume ? spec.session : undefined,
+    );
     const control = controls(spec.session, work.abandon);
     let active = false;
     let refusal: ReturnType<typeof claudeQuota> | undefined;
@@ -97,6 +104,10 @@ export const claude: ArchitectAdapter = {
     let context: number | undefined;
     return {
       bin: "claude",
+      agentSlots: work.agents.snapshot,
+      defaults: spec.preferNativeWait
+        ? { CLAUDE_CODE_RETRY_WATCHDOG: "1" }
+        : undefined,
       dispose() {
         control.dispose();
         dispose?.();
@@ -131,7 +142,45 @@ export const claude: ArchitectAdapter = {
         // Nested frames cannot acknowledge input, publish a parent result
         // or change the architect's counters.
         if (e.parent_tool_use_id) return;
-        if (control.read(e)) return;
+        const paired =
+          syntheticLimit && !!refusal && e.session_id === spec.session;
+        if (control.read(e, paired)) return;
+        if (e.type === "system" && e.subtype === "api_retry") {
+          // Plain throttling has the same error code. Only a structured
+          // plan window describes a quota wait. The CLI can report this
+          // for a background request without identifying its task.
+          const limit = e.usage_limit;
+          const delay = e.retry_delay_ms;
+          if (
+            e.session_id !== spec.session ||
+            e.error !== "rate_limit" ||
+            e.error_status !== 429 ||
+            !["five_hour", "seven_day"].includes(limit?.rate_limit_type) ||
+            !Number.isSafeInteger(limit.resets_at) ||
+            !Number.isSafeInteger(delay) ||
+            delay <= 0
+          )
+            return;
+          const quota = claudeQuota({
+            status: "rejected",
+            rateLimitType: limit.rate_limit_type,
+            resetsAt: limit.resets_at,
+          });
+          const remaining = limit.resets_at * 1000 - quota.checkedAt;
+          if (
+            remaining <= 0 ||
+            remaining > maxNativeRetryMs ||
+            delay > maxNativeRetryMs
+          )
+            return;
+          refusal = undefined;
+          syntheticLimit = false;
+          return {
+            type: "quota",
+            quota,
+            nativeRetryAt: quota.checkedAt + delay,
+          };
+        }
         if (e.type === "rate_limit_event") {
           const quota = claudeQuota(e.rate_limit_info, spec.model);
           refusal = quota.state === "exhausted" ? quota : undefined;
@@ -186,12 +235,11 @@ export const claude: ArchitectAdapter = {
                   part.name,
                 ),
                 {
-                  tool:
-                    part.name === "Agent" || part.name === "Task"
-                      ? "subagent"
-                      : part.name === "Glob"
-                        ? "find"
-                        : part.name.toLowerCase(),
+                  tool: ["Agent", "Task", "SendMessage"].includes(part.name)
+                    ? "subagent"
+                    : part.name === "Glob"
+                      ? "find"
+                      : part.name.toLowerCase(),
                   command: part.input?.command,
                 },
               );
@@ -219,6 +267,17 @@ export const claude: ArchitectAdapter = {
           }
         }
         if (e.type !== "result") return;
+        // A restored background task can emit a zero-turn notification
+        // before the user's command starts. It owns no reply or usage.
+        if (
+          e.origin?.kind === "task-notification" &&
+          !e.is_error &&
+          e.num_turns === 0 &&
+          !e.result &&
+          !e.user_message_uuid &&
+          !e.user_message_uuids?.length
+        )
+          return;
         const key = e.result_index ?? e.uuid;
         if (key !== undefined) {
           if (seen.has(key)) return;
@@ -228,6 +287,8 @@ export const claude: ArchitectAdapter = {
         for (const k of tokens)
           if (Number.isFinite(e.usage?.[k]))
             totals[k] = (totals[k] ?? 0) + e.usage[k];
+        const terminalRefusal =
+          paired && e.is_error === true && e.terminal_reason === "api_error";
         syntheticLimit = false;
         refusal = undefined;
         if (control.interrupted(e)) return;
@@ -256,10 +317,13 @@ export const claude: ArchitectAdapter = {
           ? e.user_message_uuids
           : e.user_message_uuid
             ? [e.user_message_uuid]
-            : undefined;
+            : e.origin?.kind === "task-notification"
+              ? []
+              : undefined;
         return {
           type: "reply",
           commandIds,
+          ...(terminalRefusal ? { terminalRefusal: true as const } : {}),
           outcome: {
             ...outcome,
             ...(missing ? { resumeFailure: "missing" as const } : {}),
