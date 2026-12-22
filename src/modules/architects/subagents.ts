@@ -74,9 +74,15 @@ export function nativeAgents(
   function note(id: unknown, kind: NoteKind, value: unknown) {
     const row = get(id);
     if (!row || row.status !== "running") return;
-    const note = displayNote(kind, value, row.slot);
-    if (!note) return;
     const previous = captions.get(row.slot) ?? {};
+    // An unrecognized command can replace a labelled command while the
+    // native step stays "command". Explicitly retire that earlier label.
+    const note =
+      displayNote(kind, value, row.slot) ??
+      (kind === "action" && previous.action
+        ? displayNote("action", "", row.slot)
+        : undefined);
+    if (!note) return;
     if (previous[kind] === note.text || (kind === "title" && previous.title))
       return;
     previous[kind] = note.text;

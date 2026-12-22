@@ -71,8 +71,11 @@ function display(
   const row = a.subagents?.items.find((i) => i.slot === slot);
   if (!row || row.status !== "running") return;
   if (kind === "title") row.title ??= text;
-  else if (kind === "action") row.action = text;
-  else if (kind === "summary" || kind === "progress") row[kind] = { text, at };
+  else if (kind === "action") {
+    if (text) row.action = text;
+    else delete row.action;
+  } else if (kind === "summary" || kind === "progress")
+    row[kind] = { text, at };
 }
 
 function gap(a: AttemptActivity, at: number) {

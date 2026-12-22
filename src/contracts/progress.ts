@@ -23,9 +23,16 @@ export type TimedText = { text: string; at: number };
 // tool output or a terminal report as a source for this function.
 export function publicLine(value: unknown, max = 120) {
   if (typeof value !== "string" || value.length > 8192) return;
-  const line = value.replace(/\s+/gu, " ").trim();
+  // Omit inline code as a unit. Preserve useful public prose around a
+  // quoted command or filename, never the argument itself.
+  if (value.includes("\x60\x60")) return;
+  const line = value
+    .replace(/\x60[^\x60\r\n]+\x60/gu, "…")
+    .replace(/\s+/gu, " ")
+    .trim();
   if (
     !line ||
+    /^…(?:\s*…)*$/u.test(line) ||
     /[\p{Cc}\p{Cf}\p{Cs}]/u.test(line) ||
     /[<>{}\x60]|^\[|^[$>#] |-----BEGIN|(?:\w+:\/\/|www\.)|(?:^|[\s("'=])[~.]*[\\/]|[a-z]:\\|[\w.-][/\\][\w.-]|(?:^|\s)--?\w|[\w+.-]+@[\w.-]+|[a-zA-Z0-9_+=-]{32,}/iu.test(
       line,
@@ -57,9 +64,11 @@ export function displayNote(
   if (slot != null && kind === "plan") return;
   const text =
     kind === "action"
-      ? commandSummary(value)
+      ? value === "" && slot != null
+        ? ""
+        : commandSummary(value)
       : publicLine(value, slot == null ? 200 : kind === "title" ? 80 : 120);
-  if (!text) return;
+  if (text === undefined) return;
   return slot === undefined ? { kind, text } : { kind, text, slot };
 }
 

@@ -4,6 +4,8 @@ import {
   type Subagent,
 } from "../../../contracts/subagents.ts";
 import { nativeHandle, nativeRole, type NativeAgents } from "../subagents.ts";
+import { commandSummary } from "../../../contracts/command-summary.ts";
+import { codexNote, planStep } from "./progress.ts";
 
 function state(value: unknown): Subagent["status"] | undefined {
   switch (value) {
@@ -23,12 +25,24 @@ function state(value: unknown): Subagent["status"] | undefined {
   }
 }
 
-function step(type: unknown): Subagent["step"] {
-  switch (type) {
-    case "commandExecution":
+function step(item: any): Subagent["step"] {
+  switch (item?.type) {
+    case "commandExecution": {
+      const actions = item.commandActions;
+      if (Array.isArray(actions) && actions.length && actions.length <= 64) {
+        if (actions.every((a) => a?.type === "read")) return "read";
+        if (actions.every((a) => ["search", "listFiles"].includes(a?.type)))
+          return "search";
+      }
       return "command";
+    }
     case "fileChange":
-      return "edit";
+      return Array.isArray(item.changes) &&
+        item.changes.length &&
+        item.changes.length <= 64 &&
+        item.changes.every((c: any) => c?.kind?.type === "add")
+        ? "write"
+        : "edit";
     case "webSearch":
       return "search";
     case "agentMessage":
@@ -48,10 +62,33 @@ function total(usage: any) {
     return counter(input + output);
 }
 
+type Activity = { type: string; step?: Subagent["step"]; command?: string };
+type Child = {
+  turn?: string;
+  retired: Set<string>;
+  open: Map<string, Activity>;
+};
+
+function retire(child: Child) {
+  if (child.turn) {
+    if (child.retired.size >= 64)
+      child.retired.delete(child.retired.values().next().value!);
+    child.retired.add(child.turn);
+    delete child.turn;
+  }
+  child.open.clear();
+}
+
 // The collaboration tool can complete while its receivers are still
 // working. Only a child status or matching child turn reports its result.
 export function codexAgents(agents: NativeAgents) {
-  const children = new Map<string, { turn?: string; item?: string }>();
+  const children = new Map<string, Child>();
+  const receipts = new Set<string>();
+  function show(id: string, child: Child) {
+    const active = [...child.open.values()].findLast((v) => v.step);
+    agents.update(id, { step: active?.step });
+    if (active?.step === "command") agents.note(id, "action", active.command);
+  }
   function attach(id: unknown, owner: string, role?: unknown) {
     if (
       !nativeHandle(id) ||
@@ -59,11 +96,30 @@ export function codexAgents(agents: NativeAgents) {
       !agents.start(id, nativeRole(role), id)
     )
       return;
-    if (!children.has(id)) children.set(id, {});
+    if (!children.has(id))
+      children.set(id, { retired: new Set(), open: new Map() });
   }
   function parentItem(item: any, owner: string, done: boolean) {
+    // A late duplicate of a previous wait or resume must not affect a
+    // follow-up. A subAgentActivity can appear in both item envelopes.
+    function duplicate(event: string) {
+      if (!nativeHandle(item?.id)) return false;
+      const key = JSON.stringify([event, item.id]);
+      if (receipts.has(key)) return true;
+      if (receipts.size >= 512)
+        receipts.delete(receipts.values().next().value!);
+      receipts.add(key);
+      return false;
+    }
     if (item?.type === "subAgentActivity") {
       const id = item.agentThreadId;
+      if (
+        !nativeHandle(id) ||
+        id === owner ||
+        !["started", "interrupted", "completed"].includes(item.kind) ||
+        duplicate(item.kind + ":" + id)
+      )
+        return;
       if (item.kind === "started") {
         // Use only a recognized role. A custom path may contain task text.
         const leaf =
@@ -82,6 +138,7 @@ export function codexAgents(agents: NativeAgents) {
       !Array.isArray(item.receiverThreadIds)
     )
       return;
+    if (done && duplicate("call")) return;
     const receivers = item.receiverThreadIds.slice(0, maxSubagents + 1);
     if (
       item.tool === "spawnAgent" &&
@@ -106,13 +163,27 @@ export function codexAgents(agents: NativeAgents) {
         ["resumeAgent", "followupTask", "sendInput"].includes(item.tool);
       if (resume && !children.has(id) && agents.previousSlot(id))
         attach(id, owner);
-      if (!children.has(id)) continue;
-      if (resume) children.set(id, {});
-      agents.update(id, { status, ...(resume && { resumed: true }) }, resume);
+      const child = children.get(id);
+      if (!child) continue;
+      // sendInput can steer a child without opening a new turn.
+      const reopen = resume && agents.get(id)?.status !== "running";
+      if (reopen) retire(child);
+      agents.update(
+        id,
+        {
+          status,
+          ...(resume && { resumed: true }),
+          ...(reopen && { step: undefined }),
+        },
+        reopen,
+      );
     }
   }
   return {
-    reset: () => children.clear(),
+    reset: () => {
+      children.clear();
+      receipts.clear();
+    },
     read(method: string, params: any, owner: string, turn: string) {
       if (method === "thread/started") {
         const thread = params?.thread;
@@ -137,36 +208,67 @@ export function codexAgents(agents: NativeAgents) {
       if (!child) return;
       if (method === "turn/started") {
         const next = params.turn?.id;
-        if (nativeHandle(next) && child.turn !== next) {
+        if (
+          nativeHandle(next) &&
+          child.turn !== next &&
+          !child.retired.has(next)
+        ) {
           // A follow-up can reuse a finished thread. Its total is cumulative.
-          if (child.turn)
-            agents.update(id, { status: "running", step: undefined }, true);
-          delete child.item;
+          if (child.turn) {
+            retire(child);
+            agents.update(
+              id,
+              { status: "running", step: undefined, resumed: true },
+              true,
+            );
+          }
           child.turn = next;
         }
         return;
       }
       const current =
         method === "turn/completed" ? params.turn?.id : params.turnId;
-      if (!nativeHandle(current) || (child.turn && child.turn !== current))
+      if (
+        !nativeHandle(current) ||
+        child.retired.has(current) ||
+        (child.turn && child.turn !== current)
+      )
         return;
       if (method === "thread/tokenUsage/updated") {
         agents.update(id, { tokens: total(params.tokenUsage?.total) });
       } else if (method === "turn/completed") {
         agents.update(id, { status: state(params.turn.status) });
+        child.open.clear();
+      } else if (agents.get(id)?.status !== "running") return;
+      else if (method === "turn/plan/updated") {
+        const text = planStep(params.plan);
+        if (typeof text !== "string") return;
+        agents.note(id, "progress", text);
       } else if (method === "item/started") {
-        const action = step(params.item?.type);
-        if (action && nativeHandle(params.item.id)) {
-          child.item = params.item.id;
-          agents.update(id, { step: action });
-        }
-      } else if (
-        method === "item/completed" &&
-        child.item &&
-        params.item?.id === child.item
-      ) {
-        delete child.item;
-        agents.update(id, { step: undefined });
+        const item = params.item;
+        const action = step(item);
+        if (
+          (!action && item?.type !== "reasoning") ||
+          !nativeHandle(item.id) ||
+          child.open.has(item.id) ||
+          child.open.size >= 64
+        )
+          return;
+        child.open.set(item.id, {
+          type: item.type,
+          step: action,
+          command:
+            action === "command" ? commandSummary(item.command) : undefined,
+        });
+        if (action) show(id, child);
+      } else if (method === "item/completed") {
+        const item = params.item;
+        const active = child.open.get(item?.id);
+        if (!active || active.type !== item.type) return;
+        child.open.delete(item.id);
+        const note = codexNote(item);
+        if (note) agents.note(id, note.kind, note.text);
+        if (active.step) show(id, child);
       } else return;
       child.turn ??= current;
     },

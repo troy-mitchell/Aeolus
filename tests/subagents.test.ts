@@ -418,6 +418,202 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   );
 });
 
+test("Codex publishes public parent notes, never deltas, stale plans, raw thoughts or final answers", (t) => {
+  const { client, feed, events, session } = harness("codex");
+  t.after(() => client.dispose?.());
+  feed({ id: "init", result: {} });
+  feed({ id: "thread", result: { thread: { id: session } } });
+  feed({ id: "turn", result: { turn: { id: "live" } } });
+  const notify = (method: string, data: object) =>
+    feed({ method, params: { threadId: session, turnId: "live", ...data } });
+  const completed = (item: object) => notify("item/completed", { item });
+  notify("turn/plan/updated", {
+    plan: [
+      { step: "private done", status: "completed" },
+      { step: "Check races", status: "inProgress" },
+      { step: "private later", status: "pending" },
+    ],
+  });
+  notify("turn/plan/updated", {
+    turnId: "old",
+    plan: [{ status: "inProgress", step: "private old" }],
+  });
+  notify("item/reasoning/textDelta", { delta: "private thought" });
+  notify("item/agentMessage/delta", { delta: "private final" });
+  completed({ id: "1", type: "plan", text: "Verify changes" });
+  completed({
+    id: "2",
+    type: "agentMessage",
+    phase: "commentary",
+    text: "Checking ordering",
+  });
+  completed({
+    id: "3",
+    type: "reasoning",
+    summary: ["Earlier", "Order matters"],
+    content: ["private reasoning"],
+  });
+  completed({ id: "4", type: "reasoning", summary: "private string" });
+  completed({
+    id: "5",
+    type: "reasoning",
+    summary: [],
+    content: ["private raw"],
+  });
+  completed({ id: "6", type: "agentMessage", text: "private no phase" });
+  completed({
+    id: "7",
+    type: "agentMessage",
+    phase: "final_answer",
+    text: "Answer",
+  });
+  assert.deepEqual(captions(events), [
+    { kind: "plan", text: "Check races" },
+    { kind: "plan", text: "Verify changes" },
+    { kind: "progress", text: "Checking ordering" },
+    { kind: "summary", text: "Order matters" },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(events.filter((e) => e.type === "activity")),
+    /private|Answer/,
+  );
+  const reply = notify("turn/completed", {
+    turn: { id: "live", status: "completed" },
+  });
+  assert(reply?.type === "reply" && reply.outcome.result === "Answer");
+  completed({
+    id: "8",
+    type: "agentMessage",
+    phase: "commentary",
+    text: "private late",
+  });
+  assert.equal(captions(events).length, 4);
+});
+
+test("Codex keeps overlapping child tools, addressed captions and follow-ups isolated", () => {
+  const events: Update[] = [];
+  const agents = nativeAgents((e) => events.push(e));
+  const listener = codexAgents(agents);
+  const parent = (item: object) =>
+    listener.read(
+      "item/completed",
+      { threadId: "p", turnId: "t", item },
+      "p",
+      "t",
+    );
+  const emit = (method: string, data: object, id = "a", turnId = "first") =>
+    listener.read(method, { threadId: id, turnId, ...data }, "p", "t");
+  const open = (id: string, type: string, extra: object = {}) =>
+    emit("item/started", { item: { id, type, ...extra } });
+  const end = (id: string, type: string, extra: object = {}) =>
+    emit("item/completed", { item: { id, type, ...extra } });
+  for (const id of ["a", "b"]) {
+    parent({
+      id: "e",
+      type: "subAgentActivity",
+      kind: "started",
+      agentThreadId: id,
+      agentPath: "private",
+    });
+    emit("turn/started", { turn: { id: "first" } }, id);
+  }
+  const read = {
+    command: "cat private",
+    commandActions: [{ type: "read", path: "private" }],
+  };
+  open("i", "commandExecution", read);
+  assert.equal(agents.get("a")?.step, "read");
+  open("j", "commandExecution", {
+    commandActions: [{ type: "listFiles" }, { type: "search" }],
+  });
+  assert.equal(agents.get("a")?.step, "search");
+  open("k", "fileChange", {
+    changes: [{ kind: { type: "add" }, diff: "private" }],
+  });
+  assert.equal(agents.get("a")?.step, "write");
+  end("j", "commandExecution");
+  assert.equal(agents.get("a")?.step, "write");
+  end("k", "fileChange");
+  assert.equal(agents.get("a")?.step, "read");
+  open("l", "commandExecution", { command: "git diff private" });
+  open("m", "commandExecution", { command: "unsupported private" });
+  assert.deepEqual(
+    captions(events).map((v) => v.text),
+    ["git diff …", ""],
+  );
+  end("m", "commandExecution");
+  assert.equal(captions(events).at(-1)?.text, "git diff …");
+  open("n", "agentMessage");
+  const message = {
+    id: "n",
+    type: "agentMessage",
+    phase: "commentary",
+    text: "private",
+  };
+  for (const [id, turn] of [
+    ["x", "first"],
+    ["b", "first"],
+    ["a", "old"],
+  ])
+    emit("item/completed", { item: message }, id, turn);
+  end("n", "reasoning", { summary: ["private"] });
+  end("n", "agentMessage", { phase: "commentary", text: "Checking order" });
+  end("n", "agentMessage", { phase: "commentary", text: "private duplicate" });
+  open("o", "reasoning");
+  end("o", "reasoning", {
+    summary: ["Comparing sample"],
+    content: ["private thought"],
+  });
+  open("p", "agentMessage");
+  end("p", "agentMessage", { phase: "final_answer", text: "private answer" });
+  emit(
+    "turn/plan/updated",
+    { plan: [{ status: "inProgress", step: "Comparing totals" }] },
+    "b",
+  );
+  assert.deepEqual(captions(events).slice(3), [
+    { slot: 1, kind: "progress", text: "Checking order" },
+    // Closing a message restores the still-running command below it.
+    { slot: 1, kind: "action", text: "git diff …" },
+    { slot: 1, kind: "summary", text: "Comparing sample" },
+    { slot: 1, kind: "action", text: "git diff …" },
+    { slot: 2, kind: "progress", text: "Comparing totals" },
+  ]);
+  const report = (id: string, tool: string, status: string) =>
+    parent({
+      id,
+      type: "collabAgentToolCall",
+      tool,
+      senderThreadId: "p",
+      status: "completed",
+      receiverThreadIds: ["a"],
+      agentsStates: { a: { status, message: "private" } },
+    });
+  report("wait1", "wait", "completed");
+  report("resume", "resumeAgent", "running");
+  emit("thread/tokenUsage/updated", {
+    tokenUsage: { total: { totalTokens: 900 } },
+  });
+  emit("turn/started", { turn: { id: "second" } });
+  emit("turn/started", { turn: { id: "first" } });
+  emit("turn/completed", { turn: { id: "first", status: "completed" } });
+  report("wait1", "wait", "completed");
+  assert.equal(agents.get("a")?.status, "running");
+  assert.equal(agents.get("a")?.tokens, undefined);
+  emit(
+    "thread/tokenUsage/updated",
+    { tokenUsage: { total: { totalTokens: 12 } } },
+    "a",
+    "second",
+  );
+  assert.equal(agents.get("a")?.tokens, 12);
+  emit("turn/completed", { turn: { id: "second", status: "completed" } });
+  report("resume", "resumeAgent", "running");
+  assert.equal(agents.get("a")?.status, "completed");
+  assert.equal(agents.get("b")?.status, "running");
+  assert.doesNotMatch(JSON.stringify(events), /private/);
+});
+
 test("Codex tracks receiver threads without charging their totals to the parent", (t) => {
   const { session, client, feed, events, updates } = harness("codex");
   t.after(() => client.dispose?.());

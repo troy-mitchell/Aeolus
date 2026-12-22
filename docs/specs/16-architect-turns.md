@@ -45,11 +45,13 @@ The native client owns child transcripts and decides which can resume.
 Claude Code starts a row for an `Agent` or `Task` call. Match task events
 using the tool call and task IDs. Accept task progress, updates and final
 notifications, and the associated tool result. An asynchronous launch
-receipt leaves the child running. An Agent call or matched local task can supply a short display title.
+receipt leaves the child running. An Agent call or matched local task
+can supply a short display title.
 Only a matched `task_progress` summary is a live caption. Never treat
 the notification report as a progress summary. Nested tools can change
 the displayed step. Keep private thoughts and child messages out of the
-parent. A later tool confirms that preceding public text was interim. A shell task, a foreign session and unrelated messages cannot.
+parent. A later tool confirms that preceding public text was interim.
+A shell task or an unrelated message cannot identify a child.
 
 On session restore, a local agent stopped as `unfinished_at_resume` is
 unconfirmed. Ignore its empty, unaddressed zero-turn result. Correlate
@@ -69,7 +71,11 @@ Codex identifies children with `subAgentActivity`, receivers of a
 `spawnAgent` collaboration call, or a spawned thread with an explicit
 parent. Associate steps and cumulative token usage only with that child
 thread and turn. Reuse the row on a follow-up. A completed spawn or wait
-does not establish that every receiver finished.
+does not establish that every receiver finished. Display only explicit
+commentary, the last public reasoning summary and an active plan step
+from the matching turn. Match child item IDs before showing a caption.
+A recognized command action can show a read or search even when command
+arguments are withheld. Neither agent paths nor spawn prompts are titles.
 
 Antigravity CLI can offer `invoke_subagent` through ACP. Each entry in
 the call's `Subagents` array starts one row. A rejected initial tool call

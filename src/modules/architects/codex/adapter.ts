@@ -3,6 +3,7 @@ import { stdio } from "../../delegation/bridge.ts";
 import { codexLaunch, threadConfig } from "./profile.ts";
 import { codexQuota } from "./quota.ts";
 import { codexAgents } from "./subagents.ts";
+import { codexNote, planStep } from "./progress.ts";
 import { createHash } from "node:crypto";
 import type {
   ArchitectAdapter,
@@ -426,7 +427,8 @@ export const codex: ArchitectAdapter = {
         if (p.turnId !== turn) return;
         const item = p.item;
         if (item?.type === "subAgentActivity") return;
-        if (e.method === "turn/plan/updated" && Array.isArray(p.plan))
+        if (e.method === "turn/plan/updated" && Array.isArray(p.plan)) {
+          work.note("plan", planStep(p.plan));
           work.statement(
             "plan",
             turn,
@@ -435,6 +437,12 @@ export const codex: ArchitectAdapter = {
               .filter((step: unknown) => typeof step === "string")
               .join("\n"),
           );
+        }
+        if (e.method === "item/completed") {
+          const note = codexNote(item);
+          if (note) work.note(note.kind, note.text);
+          if (item?.type === "plan") work.note("plan", item.text);
+        }
         if (
           e.method === "item/completed" &&
           ["agentMessage", "plan"].includes(item?.type)

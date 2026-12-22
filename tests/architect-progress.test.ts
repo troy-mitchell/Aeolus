@@ -58,6 +58,14 @@ test("progress accepts only bounded plain public fields and canonical operations
   ])
     assert(!parse(note));
   assert(!parse({ kind: "progress", text: "update" }, "message.completed"));
+  assert.deepEqual(displayNote("progress", "Reviewing `private-path` now", 1), {
+    kind: "progress",
+    slot: 1,
+    text: "Reviewing … now",
+  });
+  assert.equal(displayNote("progress", "Review ```secret```"), undefined);
+  assert.equal(displayNote("progress", "Review `unclosed"), undefined);
+  assert.equal(displayNote("progress", "`data` `more data`"), undefined);
   const command = displayNote("action", "git diff private-file", 1);
   assert.deepEqual(command, { kind: "action", slot: 1, text: "git diff …" });
   assert(parse(command));
