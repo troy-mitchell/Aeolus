@@ -80,7 +80,12 @@ test("a confirmation is never approved from its preview", () => {
 test("an answer is either a choice or a text", () => {
   const form = open({ form: { choices, multiple: true, custom: true } });
   const latest = state();
-  const send = (action = "send") => form.begin(action, latest)?.body;
+  const begin = (action: string) => {
+    const request = form.begin(action, latest);
+    if (request) form.fail();
+    return request;
+  };
+  const send = (action = "send") => begin(action)?.body;
   const problem = "Choose an option or enter an answer";
   assert.equal(send(), undefined);
   assert.equal(form.view().error, problem);
@@ -94,13 +99,12 @@ test("an answer is either a choice or a text", () => {
     choices: [0, 2],
     mode: undefined,
   });
-  assert.equal(form.view().error, undefined);
   assert.equal(send("clarify").mode, "clarify");
   form.write(" Neither ");
   assert.equal(send(), undefined);
   form.choose(0);
   form.choose(2);
-  assert.deepEqual(form.begin("supplement", latest), {
+  assert.deepEqual(begin("supplement"), {
     path: "inbox/n/answer",
     body: { questionId: "q", text: " Neither ", mode: "supplement" },
   });
@@ -131,10 +135,13 @@ test("an answer needs the same question in the newest snapshot", () => {
     questionId: "q",
     decision: "decline",
   });
+  // A second press neither sends again nor reports a problem.
+  assert.equal(form.begin("decline", state()), undefined);
+  assert.deepEqual([form.view().error, form.view().sending], [undefined, true]);
   form.fail();
   assert.deepEqual(
-    [form.view().error, form.view().text],
-    ["Response not confirmed", "Yes"],
+    [form.view().error, form.view().text, form.view().sending],
+    ["Response not confirmed", "Yes", false],
   );
   // The same answer can go out again.
   assert.equal(form.begin("send", state()).body.text, "Yes");
@@ -149,6 +156,7 @@ test("the inbox groups what needs an answer, a look or nothing", () => {
     attempt: "a",
     started: now,
     text: "Work",
+    questionId: "answered",
   };
   const quietReview = { id: "w", subject: "s", attempt: "a", text: "Check it" };
   const items = [
@@ -201,6 +209,7 @@ test("the inbox groups what needs an answer, a look or nothing", () => {
       request: { path: "inbox/reply/read", body: {} },
     },
   ]);
+  assert.equal(active[0].decide, undefined);
   assert.equal(active[0].reminder, "Quiet · Check it");
   assert.deepEqual(active[0].open, { subject: "s", entry: "w" });
   assert.equal(active[0].actions[0].request.path, "inbox/w/read");

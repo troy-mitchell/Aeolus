@@ -117,15 +117,16 @@ function describe(state, item) {
 /**
  * Answer one inbox item. `view` holds the user's choices and text. Keep the
  * text under `key` until the answer is confirmed. `begin` returns the request
- * to send, or leaves an `error` to show. Call `fail` if the daemon did not
- * confirm the request.
+ * to send, or leaves an `error` to show. It does nothing while a request is
+ * on its way. Call `fail` if the daemon did not confirm the request.
  * @param {State} state
  * @param {Notice} item
  */
 export function decisionForm(state, item) {
   const prompt = describe(state, item);
   const selected = new Set();
-  let text = "";
+  let text = "",
+    sending = false;
   /** @type {string | undefined} */
   let error;
   /** @param {string} action */
@@ -146,6 +147,7 @@ export function decisionForm(state, item) {
       selected: prompt.choices.map((_, i) => selected.has(i)),
       text,
       error,
+      sending,
     }),
     /** @param {number} index */
     choose(index) {
@@ -163,6 +165,7 @@ export function decisionForm(state, item) {
      * @returns {Request | undefined}
      */
     begin(action, latest) {
+      if (sending) return;
       const body = answer(action);
       const current = latest?.inbox.some(
         (i) =>
@@ -175,13 +178,15 @@ export function decisionForm(state, item) {
         : current
           ? undefined
           : tr("Question changed. Esc to close.");
-      if (!error)
-        return {
-          path: "inbox/" + item.id + "/answer",
-          body: { questionId: item.questionId, ...body },
-        };
+      if (error) return;
+      sending = true;
+      return {
+        path: "inbox/" + item.id + "/answer",
+        body: { questionId: item.questionId, ...body },
+      };
     },
     fail() {
+      sending = false;
       error = tr("Response not confirmed");
     },
   };
@@ -232,7 +237,9 @@ function row(state, item, run) {
     text: item.text,
     time: date(item.at || item.started, true),
     reminder: quiet && tr("Quiet") + " · " + quiet.text,
-    decide: item.questionId && !item.requiresResolution ? item : undefined,
+    // A turn may keep the ID of a question it already got an answer to.
+    decide:
+      !run && item.questionId && !item.requiresResolution ? item : undefined,
     open: { subject: item.subject, entry: quiet?.id ?? item.id },
     actions,
   };
