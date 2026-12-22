@@ -338,6 +338,79 @@ main {
 .message > .row .copy:hover {
   opacity: 1;
 }
+.message > .turn-tools {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  width: 100%;
+  justify-content: space-between;
+}
+.turn-source,
+.turn-tools .fold {
+  padding: 5px 8px;
+  border: 0;
+  max-width: 100%;
+  text-align: start;
+}
+.turn-tools .fold {
+  flex: none;
+  color: var(--muted);
+}
+.fold:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: rotate(-45deg);
+}
+.fold[aria-expanded="true"]:before {
+  transform: translateY(-2px) rotate(45deg);
+}
+.message.folded {
+  margin-bottom: 6px;
+}
+.excerpt {
+  color: var(--muted);
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 15px;
+}
+.excerpt b {
+  max-width: 40%;
+  color: var(--ink);
+  font-size: 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+.excerpt small {
+  color: var(--accent);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.turn-progress {
+  margin-bottom: 22px;
+}
+.turn-progress .brief {
+  padding: 2px 14px;
+  background: var(--surface);
+  border: 0;
+  box-shadow: none;
+  border-radius: 15px;
+}
+.brief .activity {
+  font-size: 14px;
+}
+.turn-progress .brief > small {
+  display: block;
+  padding-bottom: 8px;
+}
+.thread .message > .row:not(.turn-tools) {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
 .mine {
   display: flex;
   flex-direction: column;

@@ -567,6 +567,12 @@ export function status(run) {
     return tr("Cancelling");
   if (run.directing) return tr("Architect deciding");
   if (clientRetry(run)) return tr("Client quota wait");
+  if (run.status === "queued") {
+    if (run.blockedReason === "session") return tr("Waiting for session");
+    if (run.blockedReason === "uncertain")
+      return tr("Waiting for worker recovery");
+    if (run.blockedBy?.length) return tr("Waiting for workspace");
+  }
   if (run.status === "queued" || run.status === "waiting_quota") {
     if (run.slotWait === "account") return tr("Waiting for account slot");
     if (run.slotWait === "capacity") return tr("Waiting for worker slot");
@@ -789,7 +795,7 @@ function toolCounts(a) {
   );
 }
 
-export function activity(run, ctx) {
+export function activity(run, ctx, compact = false) {
   const { state, api, current, title, submit } = ctx;
   const p = state.subjects.find((s) => s.id === run.subject);
   const a = run.activity || {},
@@ -801,6 +807,29 @@ export function activity(run, ctx) {
     const clock = small(duration((run.ended || Date.now()) - run.started));
     if (!run.ended) clock.dataset.since = run.started;
     head.append(clock);
+  }
+  if (compact) {
+    const card = el("article", "job brief", head);
+    if (
+      run.status === "running" &&
+      run.externalWait &&
+      run.externalWait.attempt === run.attempt
+    )
+      card.append(
+        small(
+          run.externalWait.reason +
+            " · " +
+            date(run.externalWait.deadline, true),
+        ),
+      );
+    else if (run.status === "waiting_quota" && run.quotaWait?.checkAt)
+      card.append(
+        small(
+          tr("Next quota check") + " · " + date(run.quotaWait.checkAt, true),
+        ),
+      );
+    else if (run.status === "delegated") card.append(workerSummary(run));
+    return card;
   }
   const section = el(
     "article",

@@ -2,11 +2,162 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error Browser modules run directly without a compilation step.
 import * as web from "../web/model.js";
+test("console uses request order and exact original IDs for direct, routed and mirrored rows", () => {
+  const first = { role: "You", id: "u", run: "r", subject: "p", text: "same" };
+  const compiled = {
+    ...first,
+    id: "task",
+    subject: "q",
+    run: "r2",
+    text: "compiled",
+  };
+  const reply = {
+    ...compiled,
+    role: "Architect",
+    id: "answer",
+    text: "answer",
+  };
+  const state = {
+    entries: [
+      first,
+      { ...first, id: "prompt", subject: "main", run: "exchange" },
+      compiled,
+      {
+        ...compiled,
+        subject: "main",
+        id: "ack",
+        role: "Console",
+        run: "exchange",
+        text: "sent",
+      },
+      reply,
+      { ...reply, subject: "main", role: "You" },
+      { ...first, role: "Architect", id: "late", text: "late" },
+    ],
+    exchanges: [
+      { id: "exchange", subject: "q", text: "original", status: "done" },
+    ],
+    runs: [
+      { id: "r", subject: "p", status: "running" },
+      { id: "r2", subject: "q", status: "queued" },
+    ],
+    timeline: [
+      { target: 0, entries: [0, 6], run: 0 },
+      { exchange: 0, target: 2, entries: [3, 5], run: 1 },
+    ],
+  };
+  const before = structuredClone(state);
+  const rows = web.messages(state, "main");
+  assert.deepEqual(
+    rows.map((e: any) => e.id),
+    ["u", "late", "progress:r", "prompt", "ack", "answer", "progress:r2"],
+  );
+  assert.deepEqual(
+    rows.map((e: any) => e.folded),
+    [true, true, true, false, false, false, false],
+  );
+  assert.equal(rows[3].text, "original");
+  assert.equal(rows[3].source, "task");
+  assert.equal(rows[4].source, "task");
+  assert.equal(rows[5].mirror, true);
+  assert.equal(rows[5].source, "answer");
+  assert.equal(rows[5].link, "q");
+  const notice = { kind: "unread", id: "answer", subject: "q", source: "r2" };
+  assert.equal(web.readable(state, rows[5], notice), true);
+  for (const change of [
+    { source: "other" },
+    { kind: "review" },
+    { needs: true },
+    { muted: true },
+    { subject: "p" },
+  ])
+    assert.equal(web.readable(state, rows[5], { ...notice, ...change }), false);
+  const stale = structuredClone(state);
+  stale.entries[5].text = "stale";
+  assert.equal(
+    web.readable(stale, web.messages(stale, "main")[5], notice),
+    false,
+  );
+  assert.equal(rows[1].source, "late");
+  const toggles = new Set([rows[0].turn, rows[3].turn]);
+  const changed = web.messages(state, "main", toggles);
+  assert.equal(web.readable(state, changed[5], notice), false);
+  assert.deepEqual(
+    changed.map((e: any) => e.folded),
+    [false, false, false, true, true, true, true],
+  );
+  assert.deepEqual(web.messages(state, "q", toggles), [compiled, reply]);
+  assert.deepEqual(state, before);
+  // Indices are snapshot-local, fold choices survive pruning.
+  const after = web.messages(
+    {
+      ...state,
+      entries: state.entries.slice(1),
+      timeline: [{ exchange: 0, target: 1, entries: [2, 4], run: 1 }],
+    },
+    "main",
+    toggles,
+  );
+  assert.equal(after[0].folded, true);
+  assert.equal(after[2].source, "answer");
+});
+
+test("only a completed direct answer with the same text can acknowledge the console notice", () => {
+  const state = {
+    exchanges: [
+      { id: "exchange", kind: "direct", answer: "yes", status: "done" },
+    ],
+  };
+  const e = { subject: "main", run: "exchange", id: "answer", text: "yes" };
+  const notice = {
+    subject: "main",
+    source: "exchange",
+    id: "answer",
+    kind: "unread",
+  };
+  assert.equal(web.readable(state, e, notice), true);
+  for (const change of [
+    { pendingAnswer: true },
+    { id: "other" },
+    { text: "stale" },
+    { subject: "project" },
+  ])
+    assert.equal(web.readable(state, { ...e, ...change }, notice), false);
+  state.exchanges[0].status = "running";
+  assert.equal(web.readable(state, e, notice), false);
+});
+
+test("a receipt replaces the native acknowledgement and orphan runs add no console cards", () => {
+  const state = {
+    entries: [{ id: "prompt", subject: "main", run: "x", role: "You" }],
+    exchanges: [
+      {
+        id: "x",
+        subject: "p",
+        text: "ask",
+        inputId: "n",
+        answer: "Dispatched",
+      },
+    ],
+    runs: [{ id: "orphan", subject: "p", status: "running" }],
+    timeline: [{ exchange: 0, entries: [] }],
+  };
+  const rows = web.messages(state, "main");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].inputId, "n");
+  assert.equal(rows[0].id, "prompt");
+  assert.deepEqual(web.messages({ ...state, timeline: [] }, "main"), []);
+});
+
 test("a project waiting only on admission does not count as running", () => {
   const p = { id: "p", subject: "s", child: "c", status: "delegated" };
   const c = { id: "c", parent: "p", subject: "s", status: "queued" };
   const waiting = { ...c, slotWait: "capacity" };
   assert.deepEqual(web.working({ runs: [p, waiting] }), []);
+  assert.deepEqual(
+    web.working({ runs: [p, { ...c, blockedBy: ["recovering"] }] }),
+    [],
+  );
   assert.deepEqual(
     web.working({ runs: [p, { ...waiting, status: "running" }] }),
     [p],

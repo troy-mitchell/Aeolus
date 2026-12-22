@@ -357,8 +357,11 @@ Clients fetch `/v1/snapshot` on connect. With `?since=REVISION` they can
 apply array replacements to that revision only. Expired revisions and
 restarts return full state. Reconnects never resubmit a command.
 
-A browser groups console replies by exchange ID and keeps background
-notifications between prompts. A project view filters by subject ID. An
+A browser renders the same [timeline](#read-state) as the terminal. Keep
+the prompt, replies and progress together across paging. Use entry IDs
+for links and retain fold choices in the current client only. Skip
+automatic read receipts for previews, mismatched mirrors and decisions.
+A project view filters by subject ID. An
 interrupt on a delegated run requires the current direction target and both
 attempt IDs. A browser hides unavailable send modes and checks the question
 identity again on submission. A received command is distinct from delivery

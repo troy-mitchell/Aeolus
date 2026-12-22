@@ -187,6 +187,30 @@ try {
       (s) => s.title === "Reader " + width,
     );
     assert(project);
+    // The same project rows appear in the console. A folded reply keeps
+    // its original notice. Only a fully visible expansion consumes it.
+    const entry = (e) => page.locator('[data-entry="' + e.id + '"]');
+    const peer = snapshot.entries.filter((e) => e.subject === other.subjectId);
+    const reply = peer.at(-1);
+    assert(snapshot.inbox.some((i) => i.id === reply.id));
+    await click("Console");
+    await entry(reply).locator(".excerpt").waitFor();
+    assert.equal(await entry(reply).getByText("Mark read").count(), 0);
+    const toggle = entry(peer[0]).locator(".fold");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await check("timeline");
+    await toggle.click();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    await entry(reply).scrollIntoViewIfNeeded();
+    await f.until((s) => !s.inbox.some((i) => i.id === reply.id));
+    await entry(reply).locator(".turn-source").click();
+    await page.waitForSelector('.highlight[data-entry="' + reply.id + '"]');
+    await click("Console");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    await toggle.click();
+    const first = snapshot.entries.find((e) => e.subject === project.id);
+    await entry(first).locator(".turn-source").click();
+    assert.equal(await page.inputValue(".composer textarea"), "local draft");
     // Feed the browser through the real worker and snapshot stream so
     // live updates can't be replaced by an unrelated synthetic dialog.
     const gate = "fixture-native-" + width;
@@ -196,6 +220,46 @@ try {
     const list = page.locator('[data-native-run="' + native.runId + '"]');
     await list.getByText("Subagents 4").waitFor();
     await list.getByText("11,085 tokens").waitFor();
+    const newer = await f.api("subjects/" + other.subjectId + "/send", {
+      text: "later request",
+    });
+    const live = await f.until((s) =>
+      s.runs.some((r) => r.id === newer.runId && r.status === "completed"),
+    );
+    const source = live.entries.find(
+      (e) => e.run === native.runId && e.role === "You",
+    );
+    const later = live.entries.find(
+      (e) => e.run === newer.runId && e.role === "You",
+    );
+    await click("Console");
+    const progress = page.locator('[data-progress="' + native.runId + '"]');
+    await progress.getByText(/Running/).waitFor();
+    assert.equal(await progress.count(), 1);
+    await entry(later).waitFor();
+    assert.equal(
+      await progress.evaluate((node) => node.nextElementSibling.dataset.entry),
+      later.id,
+    );
+    assert.equal(await page.locator(".thread > article.job").count(), 0);
+    await entry(later).locator(".turn-source").click();
+    await page
+      .locator(".composer")
+      .getByText(/Other active sessions 1/)
+      .waitFor();
+    await click("Console");
+    await entry(source).locator(".fold").click();
+    await progress.getByText("Subagents 4").waitFor();
+    assert(
+      await entry(source).evaluate((e) => {
+        const box = e.closest("main").getBoundingClientRect();
+        const y = e.getBoundingClientRect().top;
+        return y >= box.top - 1 && y <= box.top + box.height / 3 + 1;
+      }),
+    );
+    await check("timeline-expanded");
+    await entry(source).locator(".turn-source").click();
+    await list.getByText("Subagents 4").waitFor();
     assert.doesNotMatch(
       await list.innerText(),
       /untrusted|private|hidden|Delegating|Workers/,
@@ -568,6 +632,12 @@ try {
     await recoveryCard(true);
     await page.reload();
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");
+    await page
+      .locator(".thread .fold")
+      .filter({ hasText: "展开此轮" })
+      .last()
+      .waitFor();
+    await check("timeline-dark");
     await click("设置");
     await click("退出登录");
     await page.waitForSelector("#login:not([hidden])");

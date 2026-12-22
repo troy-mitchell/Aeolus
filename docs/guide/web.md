@@ -81,14 +81,21 @@ token again. Keep the variable out of shell profiles and service settings.
 
 ## Work with conversations
 
-- **Console** sends requests to the configured fast model. The project
-  button below a dispatch opens its conversation. Existing console
+- **Console** sends requests to the configured fast model. It also shows
+  direct project messages in submission order. Each request keeps its
+  replies and progress, even when a newer request finishes first.
+  Direct project turns start folded. Use **Expand turn** or **Fold turn**
+  to change one turn in this tab. Select the project name to open the
+  original message. Reading a preview leaves its reply unread. Existing console
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
   message. Choose a configured architect and its bound model. Choose a
   supported reasoning level or keep the configured default. Later sends
   cannot override the model. The actions menu can request session rotation.
+  Multiple conversations can run in the same checkout. The project editor
+  shows the number of other active conversations sharing that workspace.
+  Coordinate edits to shared files or use separate worktrees.
 - **Send** uses the normal project input path. On a desktop, Enter sends
   and Shift+Enter inserts a newline. Queue and Interrupt appear only for
   eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
@@ -118,7 +125,7 @@ requires an explicit new answer. Signing out clears unsent tab drafts.
 
 ## Inspect a batch
 
-The console and project view list open jobs under the architect. Tap a
+Expand a console turn or open the project to see jobs under the architect. Tap a
 job header for its full goal, revision, timing, tool history and review
 evidence. Open Activity to revisit earlier jobs. A shared resource,
 dependency, account limit or occupied workspace can delay one job while
