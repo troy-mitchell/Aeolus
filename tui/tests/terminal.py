@@ -706,10 +706,10 @@ def send_modes(home):
             daemon.wait(timeout=6)
 
 
-def delegation_cards(home):
+def delegation_cards(home, quiet=False):
     # Drive the built TUI against a disposable Unix socket serving delegated
     # provenance and activity details across narrow and wide PTY widths.
-    sock_path = home / "cards.sock"
+    sock_path = home / ("quiet.sock" if quiet else "cards.sock")
     now_ms = int(time.time() * 1000)
     snapshot = {
         "throughSeq": 3,
@@ -727,6 +727,7 @@ def delegation_cards(home):
              "activity": {"subagents": {"items": [
                  {"slot": 1, "role": "explore", "title": "Check ordering", "status": "completed", "tokens": 1407, "resumed": True},
                  {"slot": 2, "status": "unknown"},
+                 {"slot": 3, "status": "unknown", "previousSession": True, "title": "Check inputs"},
              ]}}},
             {
                 "id": "c1", "subject": "s1", "parent": "p1", "status": "completed", "attempt": "a1",
@@ -752,6 +753,14 @@ def delegation_cards(home):
         ],
         "events": [],
     }
+    if quiet:
+        warning = {"id": "reminder", "subject": "s1", "attempt": "active",
+                   "at": now_ms, "text": "Check for background work"}
+        snapshot["runs"] = [{"id": "current", "subject": "s1", "status": "running",
+                             "attempt": "active", "started": now_ms - 620_000,
+                             "inputClosed": True, "quietReview": warning,
+                             "activity": {"backgroundCommands": 1}}]
+        snapshot["entries"] = [{**warning, "kind": "status", "role": "Supervision", "run": "current"}]
     activity_payload = {
         "run": "c1",
         "attempt": "a1",
@@ -763,6 +772,7 @@ def delegation_cards(home):
         ],
     }
     activity_hits = []
+    viewed = threading.Event()
     stop = threading.Event()
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(str(sock_path))
@@ -797,6 +807,9 @@ def delegation_cards(home):
             elif "GET /v1/snapshot" in first:
                 body = json.dumps(snapshot).encode()
                 conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+            elif "POST /v1/inbox/reminder/read " in first:
+                viewed.set()
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
             elif "GET /v1/runs/p1/activity" in first:
                 body = json.dumps({"run": "p1", "attempt": "pa", "tail": [], "notes": [
                     {"seq": 1, "at": now_ms - 14_000, "kind": "child", "slot": 1, "status": "completed"},
@@ -837,11 +850,22 @@ def delegation_cards(home):
             os.write(master, keys.encode())
 
         expect("●")
+        if quiet:
+            send(" n")
+            expect("Running 1", "Quiet · Background work", "Device check")
+            assert not viewed.is_set()
+            send("\r")
+            expect("Check for background work", "Input closed", "Background commands 1")
+            assert viewed.wait(timeout=3)
+            send("\x03")
+            assert ui.wait(timeout=4) == 0
+            return
         send(" e")
         expect("Device check")
         send("\r")  # The newly opened tree already has focus.
         compact = expect("pi · primary/code · verification", "Summary complete.",
-                         "Subagents 2", "Resumed", "Check ordering", "1407 tokens", "— tokens")
+                         "Subagents 2", "Resumed", "Check ordering", "1407 tokens", "— tokens",
+                         "Previous session · 1 unfinished", "#3 ○ Not resumed · Check inputs")
         assert b"ASSIGNMENT_MARKER" not in compact
         assert b"REPORT_MARKER" not in compact
         # Narrow preview keeps card readable.
@@ -849,7 +873,8 @@ def delegation_cards(home):
         termios.tcsetwinsize(master, (24, 48))
         # openpty does not make the subprocess the foreground process group.
         ui.send_signal(signal.SIGWINCH)
-        narrow = expect("Device check", "Completed", "Summary complete.", "Subagents 2", "1407 tokens")
+        narrow = expect("Device check", "Completed", "Summary complete.", "Subagents 2",
+                        "1407 tokens", "Previous session", "Not resumed")
         assert b"ASSIGNMENT_MARKER" not in narrow and b"REPORT_MARKER" not in narrow
         buf.clear()
         termios.tcsetwinsize(master, (28, 100))
@@ -867,6 +892,12 @@ def delegation_cards(home):
         send("GKK\r")  # Pass the multi-line parent card and final reply to the job.
         expect("REPORT_MARKER", "Last inspection: defer")
         send("ggJ\r")  # Switch directly to the earlier job.
+        expect("Executor old-builder")
+        # The navigation keys produce several incremental frames. Check
+        # order in a single repaint after the earlier job is expanded.
+        buf.clear()
+        termios.tcsetwinsize(master, (32, 104))
+        ui.send_signal(signal.SIGWINCH)
         previous = expect("Check earlier build", "Executor old-builder",
                           "Recorded by an earlier version", "15-minute limit no longer applies", "Run device check")
         assert previous.index(b"Check earlier build") < previous.index(b"Executor old-builder")
@@ -889,6 +920,7 @@ if __name__ == "__main__":
         disconnected(Path(temp))
         output_disconnect(Path(temp))
         delegation_cards(Path(temp))
+        delegation_cards(Path(temp), quiet=True)
         smoke(Path(temp))
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-tmux-", dir="/tmp") as temp:
         smoke(Path(temp), tmux=True)

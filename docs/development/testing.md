@@ -215,7 +215,7 @@ copy selection and timeout labels. For client changes also run
 [the isolated native probes](../PROBES.md#native-cli-compatibility). Verify
 receipt IDs, pending input, actual tool exit and the number of requests.
 
-Run `node --test tests/subagents.test.ts tests/subagent-order.test.ts tests/agy.test.ts tests/quota-wait.test.ts`
+Run `node --test tests/subagents.test.ts tests/subagent-history.test.ts tests/subagent-order.test.ts tests/agy.test.ts tests/quota-wait.test.ts`
 for native subagents. The order tests interleave two five-event traces
 for each adapter and check both rows after each step. Exercise overlapping
 tasks, late receipts, missing usage,
@@ -381,6 +381,8 @@ on both a fresh database and an existing schema 11 graph. See the
 
 Runtime discovers the browser model, catalog and HTTP transport tests.
 The browser script checks native child rows at phone and desktop widths.
+Restore three unfinished helpers, resume two and check that the third
+stays outside current counts until the same slot resumes.
 It drives caption expiry and out-of-order activity responses before login,
 then verifies live counters, tool calls and public milestones through the
 daemon stream. Replacing the attempt retires its open detail view.

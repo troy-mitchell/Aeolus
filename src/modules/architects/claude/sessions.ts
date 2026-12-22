@@ -1,8 +1,7 @@
 import { execFile } from "node:child_process";
 import { constants, realpathSync, unlinkSync } from "node:fs";
 import { open, readdir } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import type {
   NativeSession,
@@ -19,11 +18,8 @@ import {
   terminal,
 } from "../terminal.ts";
 import { content, digest, identity, nativeId, revision } from "../history.ts";
+import { directory, profile } from "./history.ts";
 
-const profile = () =>
-  resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"));
-const directory = (cwd: string) =>
-  join(profile(), "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
 type Client = {
   sessionId: string;
   status?: string;

@@ -106,7 +106,9 @@ token again. Keep the variable out of shell profiles and service settings.
   focused draft and no selection. A delegated interruption asks the
   architect to decide whether to stop the child.
 - **Activity** shows runs, delegated jobs, observed progress and declared
-  waits. Read the [timing breakdown](terminal.md#diagnose-a-delay). Open a card for the assignment, result and bounded tool history.
+  waits. The **Background commands** count can stay visible after a
+  launch tool returns. Read the [timing breakdown](terminal.md#diagnose-a-delay).
+  Open a card for the assignment, result and bounded tool history.
   The interface displays snapshots and published previews. It cannot
   manufacture token-by-token output from a client that only returns a
   final answer.
@@ -114,7 +116,9 @@ token again. Keep the variable out of shell profiles and service settings.
   projects. Open a decision to review its prompt before approving or
   answering. Use Mark read for long replies. Short fully visible replies
   can be acknowledged while the tab is focused. Ignoring a decision
-  leaves its underlying work intact.
+  leaves its underlying work intact. A **Quiet** reminder appears on the
+  running project. Open it to inspect the step or use **Dismiss reminder**
+  to clear that reminder while the project continues.
 - **Usage** displays enabled architects, model groups, executor accounts
   and platforms. Refresh a card or use Refresh all. A provider refresh
   can update several groups at once. Missing observations are unavailable.
@@ -159,8 +163,12 @@ to two minutes. Otherwise it shows the task and safe action, a category
 such as Reading, or Running. Token updates do not extend that interval.
 On small screens the interface hides the role and tool count
 first. Native helpers have no separate Aeolus job controls.
-The `↻` marker identifies a resumed child. Its current run can have
-fresh counters. **Client quota wait** shows when the running client
+**Previous session** lists unfinished helpers separately. **Not resumed**
+means the client has yet to confirm new work for that helper. These rows
+have no usage or effect on the current counts. On confirmation the same
+number moves to **Subagents** with a `↻` marker and fresh counters.
+
+**Client quota wait** shows when the running client
 will retry a subscription request. **Waiting for quota** means Aeolus
 will check availability before starting work again.
 

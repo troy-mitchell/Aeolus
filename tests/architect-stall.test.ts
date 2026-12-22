@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { consoleFixture, project } from "./console-fixture.ts";
 import { home, identity, config } from "../src/core/config.ts";
 import { architectIdle } from "../src/contracts/supervision.ts";
+import { publish, type Notice } from "../src/core/inbox.ts";
+import { browserState } from "../src/server/browser-state.ts";
 import type { ActivityRecord } from "../src/contracts/activity.ts";
 import { DatabaseSync } from "node:sqlite";
 import { setup } from "./fixture.ts";
@@ -63,7 +65,7 @@ function watch(t: TestContext, idle?: number) {
   };
   const notices = () =>
     f.db
-      .pendingNotices(true)
+      .all<Notice>("inbox")
       .filter((n) => n.source.startsWith("architect-step:"));
   const writes = () =>
     Number(f.db.db.prepare("SELECT total_changes() AS n").get()!.n);
@@ -158,6 +160,16 @@ test("one quiet step publishes once at the deadline and stays read across restar
     /Bash has produced no activity for 10 minutes · git fetch …/,
   );
   assert(!review.questionId && !review.requiresResolution);
+  assert.deepEqual(f.db.pendingNotices(true), []);
+  const reminder = () =>
+    f.db.snapshot().runs.find((r) => r.id === run.id)?.quietReview;
+  assert.deepEqual(reminder(), {
+    id: review.id,
+    subject: run.subject,
+    attempt: run.attempt,
+    text: review.text,
+    at: review.at,
+  });
   const entry = f.db.snapshot().entries.find((e) => e.id === review.id);
   assert.equal(entry?.kind, "status");
   assert(!entry!.text.includes("git fetch"));
@@ -167,7 +179,9 @@ test("one quiet step publishes once at the deadline and stays read across restar
   f.restart();
   tick(610000);
   assert.deepEqual(notices(), [review]);
+  assert.equal(reminder()?.id, review.id);
   f.dispatcher.action("/v1/inbox/" + review.id + "/read", {});
+  assert.equal(reminder(), undefined);
   f.restart();
   tick(3_600_000);
   assert.deepEqual(notices(), []);
@@ -177,6 +191,130 @@ test("one quiet step publishes once at the deadline and stays read across restar
     f.db.snapshot().entries.filter((e) => e.role === "Supervision").length,
     1,
   );
+  assert.equal(f.requests.length, 0);
+});
+
+test("a quiet architect is shown on Running only, without hiding any other notices", (t) => {
+  const { f, run, file, tick, notices } = watch(t, 10000);
+  const browser = browserState(f.dispatcher);
+  writeFileSync(file + ".closed", JSON.stringify(run.attempt));
+  tick(0);
+  const before = browser("");
+  tick(10000);
+  const [item] = notices();
+  assert.match(item.text, /Waiting for client exit/);
+  const snapshot = f.db.snapshot();
+  assert.equal(snapshot.runs[0].inputClosed, true);
+  assert.equal(snapshot.runs[0].status, "running");
+  assert.deepEqual(snapshot.inbox, []);
+  const entry = snapshot.entries.find((e) => e.id === item.id)!;
+  assert.match(entry.text, /input channel is closed/);
+  assert.doesNotMatch(entry.text, /thinking/);
+  const delta = browser(before.revision);
+  assert.deepEqual(Object.keys(delta.patch!).sort(), [
+    "entries",
+    "runs",
+    "timeline",
+  ]);
+  const state = browser("").state;
+  assert.deepEqual(state.inbox, []);
+  assert.deepEqual(
+    (state.runs as Record<string, unknown>[])[0].quietReview,
+    snapshot.runs[0].quietReview,
+  );
+  // Equal text never joins two different sources or resolves a decision.
+  for (const [id, kind, requiresResolution] of [
+    ["reply", "unread", false],
+    ["failure", "review", false],
+    ["safety", "review", true],
+    ["question", "question", true],
+  ] as const) {
+    publish(f.db, {
+      id,
+      source: id === "safety" ? "architect-step:old" : id,
+      subject: run.subject,
+      kind,
+      requiresResolution,
+      text: item.text,
+    });
+  }
+  const rest = ["reply", "failure", "safety", "question"];
+  assert.deepEqual(
+    f.db.pendingNotices().map((n) => n.id),
+    rest,
+  );
+  assert.deepEqual(
+    f.db.snapshot().inbox.map((n) => n.id),
+    rest,
+  );
+  f.dispatcher.action("/v1/inbox/" + item.id + "/read", {});
+  const after = browser("").state;
+  assert.equal(
+    (after.runs as Record<string, unknown>[])[0].quietReview,
+    undefined,
+  );
+  assert.deepEqual(
+    (after.inbox as { id: string }[]).map((n) => n.id),
+    rest,
+  );
+});
+
+test("a returned shell tool with background work stays live through restart and silence", (t) => {
+  const { f, tick, emit, file, run, notices } = watch(t, 10000);
+  const count = (seq: number, backgroundCommands: number, elapsed: number) =>
+    appendFileSync(
+      file + ".activity",
+      JSON.stringify({
+        v: 1,
+        seq,
+        kind: "background.commands",
+        at: start + elapsed,
+        backgroundCommands,
+      }) + "\n",
+    );
+  emit("tool.started");
+  emit("tool.ended");
+  count(3, 2, 0);
+  writeFileSync(file + ".closed", JSON.stringify(run.attempt));
+  tick(0);
+  const current = () => f.db.snapshot().runs[0];
+  assert.equal(current().activity?.operations, 0);
+  assert.equal(current().activity?.backgroundCommands, 2);
+  f.restart();
+  tick(10000);
+  const reminder = current().quietReview!;
+  assert.match(reminder.text, /last reported 2 background commands/);
+  assert.deepEqual(f.db.snapshot().inbox, []);
+  assert.equal(current().inputClosed, true);
+  assert.equal(current().status, "running");
+  count(4, 2, 11000);
+  tick(11000);
+  assert.deepEqual(current().quietReview, reminder);
+  count(5, 1, 12000);
+  tick(12000);
+  assert.deepEqual(notices(), []);
+  assert.equal(current().activity?.backgroundCommands, 1);
+  assert.equal(current().activity?.lastProgressAt, start);
+  tick(22000);
+  assert.match(
+    current().quietReview!.text,
+    /last reported 1 background command$/,
+  );
+  count(6, 0, 23000);
+  tick(23000);
+  assert.deepEqual(notices(), []);
+  assert.equal(current().activity?.backgroundCommands, undefined);
+  assert.equal(current().status, "running");
+  assert.deepEqual(f.db.snapshot().inbox, []);
+  writeFileSync(file + ".done", JSON.stringify({ result: "Finished once" }));
+  tick(24000);
+  f.restart();
+  tick(25000);
+  assert.equal(current().status, "completed");
+  const [reply] = f.db.pendingNotices();
+  assert.equal(reply.kind, "unread");
+  assert.equal(reply.source, run.id);
+  assert.equal(f.db.snapshot().inbox.length, 1);
   assert.equal(f.requests.length, 0);
 });
 
@@ -268,6 +406,7 @@ for (const reason of [
     }
     tick(11000);
     assert.deepEqual(notices(), []);
+    assert(!f.db.snapshot().runs.some((r) => r.quietReview));
     assert.throws(
       () => f.dispatcher.action("/v1/inbox/" + item.id + "/read", {}),
       /unknown inbox/,

@@ -25,7 +25,7 @@ The optional `architect.model` sets the model for the default architect.
 Use [per-architect models](#per-architect-models) to pin other clients.
 
 An architect turn with no observed activity for ten minutes raises one
-[inbox review](terminal.md#diagnose-a-delay). Set `architect.idleTimeout`
+[reminder under Running](terminal.md#diagnose-a-delay). Set `architect.idleTimeout`
 in `config.json` to change the interval for new attempts.
 
 ```json

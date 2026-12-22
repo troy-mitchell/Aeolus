@@ -280,7 +280,10 @@ model on resume and checks that the outgoing request contains the earlier
 answer. With Claude Code it also holds a native child past an interim
 reply. It exercises append, interrupt and interruption of the notification
 review through the worker socket. It checks command receipts, task state,
-prior reports, request counts and socket cleanup. These checks establish
+prior reports, request counts and socket cleanup. A separate background
+shell command waits on a file in the disposable home. Check for one
+command at input closure, zero after the command exits and one final
+review without another user command. These checks establish
 client behavior only. They cannot confirm access to a hosted model.
 
 Run `node probes/native-quota.ts` with `claude` on `PATH` in a
@@ -291,7 +294,8 @@ the same child finishes on the client's retry. A second case stops the
 client after a child runs a local `printf`. It resumes the parent and
 requests `SendMessage` to the original child. The probe checks the
 prior tool result in the resumed child request, the new instruction,
-the child row and the parent reply. This checks the installed protocol,
+the transition from previous-session history to a resumed child in the
+same slot, the display title and the parent reply. This checks the installed protocol,
 not live model choices or how long a provider will retain a session.
 
 Run `node probes/interrupt.ts` with both `claude` and `codex` on `PATH`.
@@ -415,8 +419,9 @@ through a disposable daemon with the fixture architect. The default of 960
 seconds crosses the former 900-second limit. It makes no model calls and
 takes the requested time. Keep it out of CI. It records the process ID,
 start, milestone, finish, parent and child outcomes and architect calls.
-Check for one edit, one review, no surviving executor process group and
-a single unread result that survives a daemon restart.
+Check for an empty inbox during normal execution, one edit, one review,
+no surviving executor process group and a single unread result that
+survives a daemon restart.
 
 ### Interrupted continuation
 

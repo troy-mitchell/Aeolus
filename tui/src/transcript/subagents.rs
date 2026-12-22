@@ -160,34 +160,74 @@ pub(super) fn list(lines: &mut Lines, run: &Value, width: usize, show_rows: bool
         return;
     }
     let live = live_children(run);
-    let count = rows.len().min(64);
-    let more = if group["truncated"] == true || rows.len() > count {
-        "+"
-    } else {
-        ""
-    };
-    let mut title = format!("  {} {count}{more}", tr("Subagents"));
-    if live {
-        let running = rows
-            .iter()
-            .take(count)
-            .filter(|row| row["status"] == "running")
-            .count();
-        let detail = format!(" · {} {running}", tr("Running"));
-        if title.width() + detail.width() <= width {
-            title.push_str(&detail);
+    let truncated = group["truncated"] == true || rows.len() > 64;
+    let (previous, current): (Vec<_>, Vec<_>) = rows
+        .iter()
+        .take(64)
+        .filter(|row| row["slot"].as_u64().is_some_and(|n| (1..=64).contains(&n)))
+        .partition(|row| {
+            row["previousSession"] == true && row["status"] == "unknown" && row["resumed"] != true
+        });
+    if !current.is_empty() {
+        let count = current.len();
+        let more = if truncated && previous.is_empty() {
+            "+"
+        } else {
+            ""
+        };
+        let mut title = format!("  {} {count}{more}", tr("Subagents"));
+        if live {
+            let running = current
+                .iter()
+                .filter(|row| row["status"] == "running")
+                .count();
+            let detail = format!(" · {} {running}", tr("Running"));
+            if title.width() + detail.width() <= width {
+                title.push_str(&detail);
+            }
+        }
+        if title.width() > width {
+            title = format!("{count}{more}").chars().take(width).collect();
+        }
+        lines.push(Line::from(title.fg(ACCENT)));
+        if show_rows {
+            let now = now_ms();
+            lines.extend(
+                current
+                    .into_iter()
+                    .filter_map(|row| child(row, live, width, now)),
+            );
         }
     }
-    if title.width() > width {
-        title = format!("{count}{more}").chars().take(width).collect();
+    if previous.is_empty() {
+        return;
     }
-    lines.push(Line::from(title.fg(ACCENT)));
+    let count = previous.len();
+    let mut title = format!(
+        "  {} · {count} {}",
+        tr("Previous session"),
+        tr("unfinished")
+    );
+    if title.width() > width {
+        title = format!("  {} {count}", tr("Previous session"));
+    }
+    if title.width() > width {
+        title = format!("{count} {}", tr("unfinished"));
+    }
+    lines.push(Line::from(fit(&title, width).fg(MUTED)));
     if show_rows {
-        let now = now_ms();
-        lines.extend(
-            rows.iter()
-                .take(count)
-                .filter_map(|row| child(row, live, width, now)),
-        );
+        for row in previous {
+            let mut text = format!("  #{} ○ {}", row["slot"], tr("Not resumed"));
+            if let Some(label) = caption(&row["title"], 80) {
+                text.push_str(" · ");
+                text.push_str(label);
+            }
+            lines.push(Line::from(fit(&text, width).fg(MUTED)));
+        }
+    }
+    if truncated {
+        lines.push(Line::from(
+            fit(tr("More subagents not shown"), width).fg(MUTED),
+        ));
     }
 }

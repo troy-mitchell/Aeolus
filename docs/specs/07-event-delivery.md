@@ -98,7 +98,12 @@ A quiet architect step creates a readable `review` with source
 `architect-step:<attempt>` and a distinct entry ID. It carries no
 `questionId` or approval. Reading it dismisses the notice once. A new
 step can publish another ID. The attempt retains its private warning
-state when the terminal disconnects or the daemon restarts.
+state when the terminal disconnects or the daemon restarts. The snapshot
+projects this reminder only on the matching live top-level run as
+`quietReview` with its ID, subject, attempt, text and timestamp. The
+durable read address remains valid. The inbox excludes these reminders,
+including records written by older daemons. Do not suppress other items
+on the same subject or classify a notice by its wording.
 
 A supporting daemon advertises `ignore` and `restore` in `features.inbox`.
 The snapshot includes ignored decisions with `muted: true` and omits the
@@ -306,10 +311,14 @@ The final update of an attempt includes every remaining record.
 
 An architect can report `activity.subagents.items` with a stable `slot`,
 `status` (running, completed, stopped, failed or unknown), `at` in Unix
-milliseconds and optional `role`, `step`, `tools`, `tokens` and `resumed`.
-The flag `resumed: true` identifies a native continuation observed by the
-adapter. A restored task alone remains unknown. Each total is the last
-observation for that child's current native counter. Missing values are
+milliseconds and optional `role`, `step`, `tools`, `tokens`, `previousSession`
+and `resumed`. The marker `previousSession: true` identifies an unfinished
+child reported on session restore. It requires `status: "unknown"` and
+excludes `step`, `tools`, `tokens` and `resumed`. A confirmed continuation
+replaces the row in the same slot with `resumed: true` and drops the
+marker. Never infer it from an unknown status or absent counters.
+Each total is the last observation for that child's current native
+counter. Missing values are
 unknown. Never add these to parent usage. The optional `truncated` flag
 indicates that the adapter observed more than 64 children during the attempt.
 An agent tool operation on the parent uses the safe label `Subagent`.
@@ -337,6 +346,11 @@ has a sequence number, a time, a kind and optionally a tool, a label
 derived from the tool name or a [safe command summary](16-architect-turns.md#activity-and-time),
 an outcome or an error class. It never contains raw arguments, output,
 prompts or paths. Runs of a detached subject return 404.
+
+An active architect can also supply `activity.backgroundCommands`. This
+optional count describes [native commands](16-architect-turns.md#native-background-commands)
+with a confirmed launch and no matching end. It is independent of the
+foreground tool count and the ability to accept input.
 
 ## Discussion before a decision
 

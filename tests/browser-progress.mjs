@@ -1,7 +1,9 @@
 // Drive snapshots and responses independently. No clock or network waits.
 export async function activityScenarios(page) {
   await page.evaluate(async () => {
-    const { activity, refreshSubagents } = await import("/panels.js");
+    const { activity, inbox, refreshSubagents, status } =
+      await import("/panels.js");
+    const { attention, quietReview } = await import("/model.js");
     const { expireCaptions } = await import("/progress.js");
     const { dialog } = await import("/render.js");
     const now = Date.now();
@@ -68,6 +70,78 @@ export async function activityScenarios(page) {
       tail: [],
       ...data,
     });
+    const closed = {
+      ...run,
+      inputClosed: true,
+      quietReview: {
+        id: "w",
+        subject: "s",
+        attempt: "a",
+        text: "Check background work",
+      },
+    };
+    const quiet = { ...view, inbox: [], runs: [closed] };
+    const clicked = [];
+    const groups = inbox(
+      {
+        ...ctx,
+        state: quiet,
+        submit: (path) => clicked.push(path),
+        open: (subject, entry) => clicked.push(subject + "/" + entry),
+      },
+      attention(quiet),
+    );
+    check(
+      groups[1].textContent.includes("Unread · 0") &&
+        groups[2].textContent.includes("Running · 1") &&
+        groups[2].textContent.includes("Quiet · Check background work"),
+      "quiet running group",
+    );
+    for (const button of groups[2].querySelectorAll("button")) button.click();
+    check(clicked.join("|") === "s/w|inbox/w/read", "addressed reminder");
+    check(status(closed) === "Waiting for client exit", "closed input");
+    const shell = { ...closed, activity: { backgroundCommands: 2 } };
+    check(status(shell) === "Background work", "confirmed command");
+    for (const brief of [true, false]) {
+      const content = activity(shell, ctx, brief).textContent;
+      check(
+        content.includes("Background commands 2") &&
+          !content.includes("Subagents"),
+        "command count and child rows are independent",
+      );
+    }
+    for (const change of [
+      { attempt: null },
+      { cancel: true },
+      { parent: "other" },
+      { ended: now },
+      { status: "completed" },
+      { activity: { backgroundCommands: 1, gap: true } },
+      ...[0, -1, 1.5, 17, "2"].map((backgroundCommands) => ({
+        activity: { backgroundCommands },
+      })),
+    ]) {
+      const invalid = { ...shell, ...change };
+      check(
+        status(invalid) !== "Background work" &&
+          !activity(invalid, ctx).textContent.includes("Background commands"),
+        "invalid or stale command count",
+      );
+    }
+    check(
+      activity(closed, ctx).textContent.includes("Check background work"),
+      "live reminder",
+    );
+    for (const update of [
+      { attempt: "b" },
+      { subject: "x" },
+      { parent: "p" },
+      { cancel: true },
+      { ended: now },
+      { status: "completed" },
+    ]) {
+      check(!quietReview({ ...closed, ...update }), "stale quiet reminder");
+    }
     // Older clients may send only a category or an unrecognized tool.
     const legacy = activity(
       {
@@ -138,6 +212,63 @@ export async function activityScenarios(page) {
       !d.textContent.includes("hidden") &&
         text(".subagents").includes("Reading"),
       "reject invalid caption or time",
+    );
+    const earlier = {
+      slot: 1,
+      status: "unknown",
+      previousSession: true,
+      title: "Check earlier changes",
+    };
+    const recovered = (items, truncated = false) => ({
+      ...run,
+      activity: { ...a, subagents: { items, truncated } },
+    });
+    const active = [2, 3].map((slot) => ({ ...one, slot, resumed: true }));
+    const mixed = recovered([earlier, ...active]);
+    update(mixed);
+    const brief = (r) => activity(r, ctx, true).textContent;
+    check(
+      brief(mixed).includes("Subagents 2 · Running 2") &&
+        brief(mixed).includes("Previous session · 1 unfinished") &&
+        d.querySelectorAll(".native-child").length === 2 &&
+        text(".native-previous").includes(
+          "#1 ○ Not resumed · Check earlier changes",
+        ) &&
+        !text(".native-previous").includes("tokens") &&
+        !text(".subagents").includes("Unconfirmed") &&
+        list.querySelectorAll(".native-previous").length === 1,
+      "unresolved history is separate in the brief, card and open dialog",
+    );
+    const only = recovered(
+      [{ ...earlier, title: "<script>hidden</script>" }],
+      true,
+    );
+    update(only);
+    check(
+      !brief(only).includes("Subagents 1") &&
+        !brief(only).includes("Running 0") &&
+        !text(".subagents").includes("hidden") &&
+        text(".subagents").includes("More subagents not shown") &&
+        !d.querySelector(".native-child") &&
+        text(".native-previous").includes("#1 ○ Not resumed"),
+      "no empty current group or unsafe title",
+    );
+    update(recovered([{ slot: 1, status: "unknown" }, ...active]));
+    check(
+      card().includes("Unconfirmed") && !d.querySelector(".native-previous"),
+      "legacy unknown is not a previous-session notification",
+    );
+    const all = recovered([{ ...one, resumed: true }, ...active]);
+    update(all);
+    check(
+      brief(all).includes("Subagents 3 · Running 3") &&
+        !d.querySelector(".native-previous") &&
+        !list.querySelector(".native-previous") &&
+        d.querySelectorAll(".native-child").length === 3 &&
+        text(".subagents").split("#1").length === 2 &&
+        requests.length === 1 &&
+        document.activeElement === focus,
+      "revival moves one slot in place without refetching or disturbing focus",
     );
     const moved = {
       ...run,

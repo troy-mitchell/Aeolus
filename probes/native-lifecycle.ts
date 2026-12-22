@@ -27,7 +27,7 @@ assert(
 );
 
 type Client = "claude" | "codex";
-type Mode = "first" | "resume" | "append" | "interrupt" | "review";
+type Mode = "first" | "resume" | "append" | "interrupt" | "review" | "command";
 const models = {
   claude: ["claude-opus-5-5", "claude-opus-5-6"],
   codex: ["gpt-5.4", "gpt-5.5"],
@@ -76,6 +76,23 @@ async function exercise(adapter: Client) {
       children = 0,
       additions = 0;
     const load = (ext: string) => JSON.parse(readFileSync(base + ext, "utf8"));
+    const counts = () => {
+      const frames = readFileSync(base + ".activity", "utf8");
+      assert.doesNotMatch(
+        frames,
+        /release-command|sample-output|toolu_|local_bash/,
+      );
+      return frames
+        .trim()
+        .split("\n")
+        .flatMap((line) => {
+          const event = JSON.parse(line);
+          assert.notEqual(event.kind, "subagent.update");
+          return event.kind === "background.commands"
+            ? [event.backgroundCommands]
+            : [];
+        });
+    };
     async function receipt(id: string) {
       const until = Date.now() + 10000;
       while (
@@ -125,6 +142,23 @@ async function exercise(adapter: Client) {
       parents++;
       if (mode === "first") return send(marker);
       if (mode === "resume") return send("Model changed");
+      if (mode === "command") {
+        if (parents === 1)
+          return reply(res, adapter, body, index, "", {
+            name: "Bash",
+            native: true,
+            args: {
+              description: "Check sample",
+              command:
+                "while test ! -e release-command; do sleep 0.05; done; printf sample-output",
+              run_in_background: true,
+            },
+          });
+        if (parents === 2) return send("One command still running");
+        assert.equal(parents, 3);
+        assert(existsSync(join(home, "release-command")));
+        return send("Verified");
+      }
       if (parents === 1) {
         reply(res, adapter, body, index, "", {
           name: "Agent",
@@ -147,7 +181,7 @@ async function exercise(adapter: Client) {
         );
       }
     };
-    await runWorker(base, {
+    const worker = runWorker(base, {
       adapter,
       session,
       resume,
@@ -157,6 +191,20 @@ async function exercise(adapter: Client) {
       prompt: "Synthetic example " + mode,
       timeoutMs: 30000,
     });
+    if (mode === "command") {
+      try {
+        await receipt(commandId);
+        const deadline = Date.now() + 5000;
+        while (!existsSync(base + ".closed") && Date.now() < deadline)
+          await delay(10);
+        assert.equal(load(".closed"), commandId);
+        assert(!existsSync(base + ".done"));
+        assert.deepEqual(counts(), [1]);
+      } finally {
+        writeFileSync(join(home, "release-command"), "ok");
+        await worker;
+      }
+    } else await worker;
     if (failure) throw failure;
     const done: Outcome = load(".done");
     assert(!done.error, mode + " failed");
@@ -171,6 +219,16 @@ async function exercise(adapter: Client) {
       assert(done.nativeSession);
       if (resume) assert.equal(done.nativeSession, session);
       session = done.nativeSession;
+    }
+    if (mode === "command") {
+      assert.equal(parents, 3);
+      assert.equal(children, 0);
+      assert.deepEqual(counts(), [1, 0]);
+      assert.deepEqual(load(".inputs"), { [commandId]: "completed" });
+      assert.deepEqual(done.replies, [
+        { commandIds: [commandId], text: "One command still running" },
+      ]);
+      return;
     }
     assert.equal(parents, background ? (mode === "interrupt" ? 3 : 4) : 1);
     assert.equal(children, background ? 1 : 0);
@@ -241,6 +299,10 @@ async function exercise(adapter: Client) {
         await turn(mode);
         console.log("Verified native input during background work:", mode);
       }
+      await turn("command");
+      console.log(
+        "Verified a background command across input closure and final review",
+      );
     }
   } finally {
     server.close();

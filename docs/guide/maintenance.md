@@ -270,6 +270,20 @@ instruction when launching work. It treats an unreviewed worker exit as
 a failure. Finish or cancel these reviews before downgrading. A worker
 that was already running keeps its original protocol until it exits.
 
+Background command counts are optional on the run and attempt. A v0.1.5
+writer preserves the count across unrelated edits on compatible databases.
+Finish active attempts before downgrading. Older activity readers treat
+new command frames as gaps. Already running workers that lack the signal
+cannot report a count. A quiet reminder keeps its read address across an
+upgrade. Older daemons may again list the reminder as unread.
+
+The optional `previousSession` marker on native child rows needs no
+database upgrade. A v0.1.5 writer preserves it across unrelated edits.
+Older snapshots and already running workers can lack the marker.
+Their unknown rows stay **Unconfirmed**. Finish active attempts before
+downgrading because an older activity reader can treat an unfamiliar
+field as a gap.
+
 The development version keeps schema 7 for individual reminder visibility.
 Older clients can show an ignored decision as pending. The original
 question or confirmation still needs its own response. After reconnecting

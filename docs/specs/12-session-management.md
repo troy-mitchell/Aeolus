@@ -27,8 +27,10 @@ in activity. On upgrade preserve outstanding decisions without flooding the
 inbox with old successes.
 
 Use `requiresResolution` for safety reviews. These reviews, questions
-and confirmations count as decisions. Informational reviews and ordinary
-replies count as unread. Ignored decisions retain their original ID,
+and confirmations count as decisions. Show a quiet architect reminder
+with its active attempt under Running. Other informational reviews and
+ordinary replies count as unread even during subsequent work on the
+same subject. Ignored decisions retain their original ID,
 revision, private action and answer address. Store only the optional
 `muted` flag on the item. Only a literal JSON `true` hides it. A new ID
 starts visible. Retirement also invalidates dependent send previews,

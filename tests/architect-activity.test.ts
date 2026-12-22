@@ -4,11 +4,13 @@ import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { commandSummary } from "../src/contracts/command-summary.ts";
 import {
   activityLabel,
+  activityLimits,
   emptyActivity,
   summary,
   parseActivity,
 } from "../src/contracts/activity.ts";
 import { architect, type Update } from "../src/modules/architects/index.ts";
+import { backgroundCommands } from "../src/modules/architects/claude/commands.ts";
 import { activityView, apply } from "../src/modules/supervision/activity.ts";
 import { setup } from "./fixture.ts";
 
@@ -189,6 +191,170 @@ test("Claude ignores foreign and nested calls and hides custom tool names", () =
   } finally {
     cli.dispose?.();
   }
+});
+
+test("Claude tracks only matched background commands across tool returns and late notifications", (t) => {
+  const session = crypto.randomUUID();
+  const cli = architect({
+    adapter: "claude",
+    session,
+    commandId: "first",
+    resume: true,
+    prompt: "probe",
+  });
+  t.after(() => cli.dispose?.());
+  const events: Update[] = [];
+  cli.bind!(
+    () => {},
+    (e) => events.push(e),
+  );
+  const feed = (event: object) =>
+    cli.read(JSON.stringify({ session_id: session, ...event }));
+  const call = (id: string, scope = {}, name = "Bash") =>
+    feed({
+      type: "assistant",
+      ...scope,
+      message: {
+        content: [
+          {
+            type: "tool_use",
+            name,
+            id,
+            input: {
+              command: "echo secret",
+              run_in_background: true,
+            },
+          },
+        ],
+      },
+    });
+  const start = (id: string, extra = {}) =>
+    feed({
+      type: "system",
+      subtype: "task_started",
+      task_type: "local_bash",
+      task_id: "private-task-" + id,
+      run_id: "private-run-" + id,
+      tool_use_id: id,
+      description: "secret",
+      is_backgrounded: true,
+      ...extra,
+    });
+  const finish = (id: string, extra = {}) =>
+    feed({
+      type: "system",
+      subtype: "task_notification",
+      status: "completed",
+      task_id: "private-task-" + id,
+      run_id: "private-run-" + id,
+      tool_use_id: id,
+      summary: "secret",
+      ...extra,
+    });
+  const returned = (id: string) =>
+    feed({
+      type: "user",
+      message: {
+        content: [{ type: "tool_result", tool_use_id: id, content: "secret" }],
+      },
+      tool_use_result: { backgroundTaskId: "private-task-" + id },
+    });
+  const frames = () =>
+    events.flatMap((e) => (e.type === "activity" ? [e.event] : []));
+  const counts = () =>
+    frames().flatMap((e) =>
+      e.kind === "background.commands" ? [e.backgroundCommands] : [],
+    );
+  call("nested", { parent_tool_use_id: "agent" });
+  call("other", { session_id: "foreign" });
+  call("read", {}, "Read");
+  for (const id of ["nested", "other", "read", "absent"]) start(id);
+  call("one");
+  for (const bad of [
+    { task_type: "local_agent" },
+    { task_type: undefined },
+    { is_backgrounded: false },
+    { session_id: "foreign" },
+    { session_id: undefined },
+    { parent_tool_use_id: "agent" },
+    { run_id: "bad/id" },
+    { task_id: null },
+    { tool_use_id: null },
+  ])
+    start("one", bad);
+  assert.deepEqual(counts(), []);
+  start("one");
+  returned("one");
+  start("one");
+  call("two");
+  returned("two");
+  start("two", { task_id: "private-task-one" });
+  start("two", { run_id: "private-run-one" });
+  start("two");
+  for (const bad of [
+    { status: "running" },
+    { status: "unexpected" },
+    { session_id: "foreign" },
+    { task_type: "local_agent" },
+    { parent_tool_use_id: "agent" },
+    { tool_use_id: "two" },
+    { run_id: "prior" },
+    { task_id: "private-task-two" },
+    { run_id: undefined, tool_use_id: undefined },
+  ])
+    finish("one", bad);
+  assert.deepEqual(counts(), [1, 2]);
+  finish("two", {
+    subtype: "task_updated",
+    patch: { status: "failed" },
+    tool_use_id: undefined,
+  });
+  finish("two");
+  start("two");
+  call("late");
+  finish("late");
+  start("late");
+  assert.deepEqual(counts(), [1, 2, 1]);
+  finish("one", { status: "cancelled" });
+  finish("one");
+  assert.deepEqual(counts(), [1, 2, 1, 0]);
+  assert.equal(
+    events.some((e) => e.type === "background"),
+    false,
+  );
+  assert.equal(frames().filter((e) => e.kind === "tool.ended").length, 2);
+  assert.doesNotMatch(JSON.stringify(frames()), /secret|private|subagent/);
+});
+
+test("background command accounting drops an incomplete count on overflow", () => {
+  const counts: number[] = [];
+  const commands = backgroundCommands((n) => counts.push(n));
+  const start = (id: string) =>
+    commands.system({
+      subtype: "task_started",
+      task_type: "local_bash",
+      is_backgrounded: true,
+      tool_use_id: id,
+      task_id: "task-" + id,
+      run_id: "run-" + id,
+    });
+  for (let i = 0; i < 100; i++) commands.bash("older-" + i);
+  start("older-0");
+  assert.deepEqual(counts, []);
+  for (let i = 0; i <= activityLimits.open + 1; i++) {
+    commands.bash(String(i));
+    start(String(i));
+  }
+  commands.system({
+    subtype: "task_notification",
+    task_id: "task-0",
+    run_id: "run-0",
+    status: "completed",
+  });
+  assert.deepEqual(counts, [
+    ...Array.from({ length: activityLimits.open }, (_, i) => i + 1),
+    0,
+  ]);
 });
 
 const fixture = String.raw`#!/usr/bin/env node

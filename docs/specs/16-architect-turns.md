@@ -28,6 +28,20 @@ Identify architect cards, roles and console mirrors by the subject's
 adapter, for example `Architect-Claude` or `Architect-Codex`. Include the
 short run ID on cards. Keep executor alias, platform and model separate.
 
+### Native background commands
+
+A shell launch can return a tool result before the command exits. Claude
+Code supplies a `local_bash` task start with `is_backgrounded` set. Match
+it to a parent Bash call in the same session. Keep the task, call and
+run IDs private. A terminal patch or notification must match the task
+and at least one of the call and run IDs. Reject any conflicting ID.
+Never infer a launch or an exit from arguments, output or an interim reply.
+
+Publish only the bounded count. Omit it if the adapter lacks this
+evidence or loses track of the total. Keep this display independent
+of subagents, native input, billing, handoff and settlement. A closed
+input channel can coexist with active background commands.
+
 ### Native subagent evidence
 
 Child activity belongs to [one architect attempt](07-event-delivery.md#run-diagnostics).
@@ -53,11 +67,18 @@ the displayed step. Keep private thoughts and child messages out of the
 parent. A later tool confirms that preceding public text was interim.
 A shell task or an unrelated message cannot identify a child.
 
-On session restore, a local agent stopped as `unfinished_at_resume` is
-unconfirmed. Ignore its empty, unaddressed zero-turn result. Correlate
+On session restore, mark a matching local agent stopped as
+`unfinished_at_resume` with `previousSession: true`. Ignore its empty,
+unaddressed zero-turn result. For the optional title, verify the project
+directory and session in the first 32 KiB of the parent transcript.
+Read only the named child's metadata file (up to 8 KiB) and filter
+its description like a new task title. Omit it on missing, changing,
+linked or unverified data. Never extract a title from a notification
+report or read a child transcript for display. Correlate
 `SendMessage` with a new local agent run or a successful native revival
-receipt. Message delivery alone does not prove revival. Use the original
-slot, clear the previous run's counters and reject stale completion
+receipt. Message delivery alone does not prove revival. Clear the marker
+only on confirmation. Use the original slot, clear the previous run's
+counters and reject stale completion
 events. If a revival receipt arrives first, bind the next run through
 its call ID before accepting a run-only notification. A missing or
 expired transcript requires review of partial work.
@@ -145,11 +166,12 @@ architect turn, including startup and pauses between tools. The default is `10m`
 [executor inactivity](15-execution-supervision.md#settings), from `10s`
 through `7d`. Leave explicit hard limits unchanged.
 
-At the deadline reconcile the attempt before publishing one inbox review
-per step or uninterrupted period of silence. Show the tool, quiet interval
-and safe summary when available. With no open tool, report the absence
-of observable activity. Silence alone cannot distinguish reasoning from
-a stalled client. Do not infer an idle model from incomplete activity.
+At the deadline reconcile the attempt before attaching one reminder to
+the running attempt per step or uninterrupted period of silence. Show
+the tool, quiet interval and safe summary when available. With no open
+tool, report the last known background count or closed input if observed.
+Silence alone cannot distinguish reasoning from a stalled client.
+Do not infer an idle model from incomplete activity.
 Retire the review on progress, completion, cancellation or replacement.
 When several tools overlap, track the latest open step. A new observation
 retires the notice and restarts the quiet interval. Keep each step's

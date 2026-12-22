@@ -250,11 +250,14 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
             .position(|e| e["subject"] == id && e["id"] == key)
         && reader.locate(crate::transcript::Message::Entry(index))
         && explicit
-        && app.inbox().iter().any(|i| {
+        && (app.inbox().iter().any(|i| {
             i["id"] == key
                 && matches!(i["kind"].as_str(), Some("unread" | "review"))
                 && i["requiresResolution"] != true
-        })
+        }) || app
+            .active(id)
+            .and_then(crate::transcript::quiet_review)
+            .is_some_and(|notice| notice["id"] == key))
     {
         app.viewed.borrow_mut().push_back(key);
     }

@@ -75,6 +75,7 @@ the [scroll probe](../../tui/tests/scroll.py).
 | Background helpers keep a quota refusal open | Advance the drain clock with both orders of the API failure and command receipt. Preserve an established interruption through restart. Block uncertain or cancelled work and count the single continuation. | [Worker](../../tests/native.test.ts), [quota wait](../../tests/quota-wait.test.ts) |
 | A background report appears to answer a failed or pending request | Vary the order of the parent reply and an unaddressed task result. Preserve child completion and the report. Check missing replies and repeated errors without publishing diagnostics or retrying. | [Worker](../../tests/native.test.ts) |
 | Restoring a native session duplicates children or drops a result | Retry a child in place. On another run restore interrupted children in reverse order, ignore late events and check the original tool result in the resumed request. | [Native children](../../tests/subagents.test.ts), [restart](../../tests/quota-wait.test.ts), [loopback CLI](../PROBES.md#native-cli-compatibility) |
+| An unfinished helper inflates current counts | Restore three children and revive two. Check the remaining slot, the parent clock and a late notification. Preserve an unknown current child on exit. | [History](../../tests/subagent-history.test.ts), [terminal](../../tui/src/tests.rs), [browser](../../tests/browser-progress.mjs) |
 | A bound path with spaces is mistaken for prose | Select the exact unquoted option after restart. Dispatch only the original instruction once without another inference. | [Routing](../../tests/path-references.test.ts), [terminal](../../tui/tests/terminal.py) |
 | A directory choice displaces a follow-up | Preview the original message, restart, confirm once and race another answer. Never send the directory. | [Conversation flow](../../tests/conversation-flow.test.ts) |
 | A path parser consumes prose next to a directory, or defaults to the launcher directory | Accept only a validated target from the request or permitted subject evidence. Ask when unresolved. | [Routing](../../tests/stage-daemon.test.ts), path boundaries and conflicting projects |
@@ -133,7 +134,16 @@ restarts. Check [structured evidence](../../tests/architect-turns.test.ts),
 Check silence at startup and after all tools finish. A tool result can be past the ordinary read budget at the exact warning
 deadline. Drain bounded evidence before notifying. Verify the absence of
 a stale notice and repeated claims with the
-[quiet-step tests](../../tests/architect-stall.test.ts).
+[quiet-step tests](../../tests/architect-stall.test.ts). Check a closed
+input channel with a still-running client. The reminder belongs only to
+that attempt in Running and must leave earlier unread replies intact.
+Check the [terminal reader](../../tui/src/tests.rs) and the
+[browser](../../tests/browser-progress.mjs) against a replacement attempt.
+For a shell launch, pair simultaneous starts with out-of-order terminal
+patches and notifications. Count each command once and leave the parent
+request intact. See [adapter tests](../../tests/architect-activity.test.ts),
+[activity checks](../../tests/activity.test.ts) and the
+[installed client probe](../PROBES.md#native-cli-compatibility).
 
 A client can finish a turn without the matching tool end. Stop the
 display clock and keep evidence of the gap. Cover overlapping starts,

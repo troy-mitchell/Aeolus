@@ -25,6 +25,9 @@ const steps = [
 
 export type Subagent = {
   slot: number;
+  // The client reported an unfinished child from a previous session.
+  // Absence is significant: an unknown current child stays in this attempt.
+  previousSession?: true;
   resumed?: true;
   status: (typeof statuses)[number];
   role?: (typeof roles)[number];
@@ -45,6 +48,7 @@ export function counter(value: unknown) {
 
 const keys = new Set([
   "slot",
+  "previousSession",
   "resumed",
   "status",
   "role",
@@ -62,6 +66,12 @@ export function validSubagent(value: unknown): value is SubagentUpdate {
     Number.isSafeInteger(row.slot) &&
     row.slot > 0 &&
     row.slot <= maxSubagents &&
+    (row.previousSession === undefined ||
+      (row.previousSession === true &&
+        row.status === "unknown" &&
+        row.resumed === undefined &&
+        row.tokens === undefined &&
+        row.tools === undefined)) &&
     (row.resumed === undefined || row.resumed === true) &&
     statuses.includes(row.status) &&
     (row.role === undefined || roles.includes(row.role)) &&

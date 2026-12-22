@@ -69,7 +69,11 @@ function display(
     return;
   }
   const row = a.subagents?.items.find((i) => i.slot === slot);
-  if (!row || row.status !== "running") return;
+  if (
+    !row ||
+    (row.status !== "running" && !(row.previousSession && kind === "title"))
+  )
+    return;
   if (kind === "title" || kind === "action") {
     if (text) row[kind] = text;
     else delete row[kind];
@@ -82,6 +86,7 @@ function display(
 function gap(a: AttemptActivity, at: number) {
   if (!a.gap) remember(a, { seq: a.seq, at, kind: "gap" });
   a.request = undefined;
+  delete a.backgroundCommands;
   a.gap = true;
 }
 
@@ -139,25 +144,42 @@ export function apply(
   }
   a.seq = r.seq;
   const at = Math.min(Math.max(r.at, started), now);
-  if (r.kind === "architect.note") {
-    // Presentation must not close a request, reset supervision, or mark
-    // effective progress. Keep matching an existing quiet-step claim.
+  // Display evidence cannot close a concurrent parent request.
+  const concurrent =
+    r.kind === "subagent.update" || r.kind === "background.commands";
+  if (r.kind === "architect.note" || concurrent) {
     if (a.request?.seq === r.seq - 1) a.request.seq = r.seq;
+  }
+  if (
+    r.kind === "background.commands" &&
+    (a.gap || r.backgroundCommands === (a.backgroundCommands ?? 0))
+  ) {
     if (a.review?.through === r.seq - 1) a.review.through = r.seq;
-    display(a, r.note!, r.seq, at);
     return out;
   }
-  measure(a, r, at);
-  a.lastActivityAt = Math.max(a.lastActivityAt ?? 0, at);
+  const previous =
+    r.subagent && "previousSession" in r.subagent && r.subagent.previousSession;
+  if (r.kind === "architect.note" || previous) {
+    // Display history alone cannot end a quiet interval.
+    if (a.review?.through === r.seq - 1) a.review.through = r.seq;
+    if (r.kind === "architect.note") {
+      display(a, r.note!, r.seq, at);
+      return out;
+    }
+  } else {
+    measure(a, r, at);
+    a.lastActivityAt = Math.max(a.lastActivityAt ?? 0, at);
+  }
   const advance = () => {
     if ((a.lastProgressAt ?? 0) < at) a.lastProgressAt = at;
     out.progress = true;
   };
-  // A background child's counter may arrive while the parent is awaiting
-  // its own model response. Preserve the parent's timing and usage sample.
-  if (r.kind !== "subagent.update") a.request = undefined;
-  else if (a.request?.seq === r.seq - 1) a.request.seq = r.seq;
+  if (!concurrent) a.request = undefined;
   switch (r.kind) {
+    case "background.commands":
+      if (r.backgroundCommands) a.backgroundCommands = r.backgroundCommands;
+      else delete a.backgroundCommands;
+      break;
     case "subagent.update": {
       const record = r.subagent!;
       const group = (a.subagents ??= { items: [] });
@@ -167,6 +189,7 @@ export function apply(
       }
       const index = group.items.findIndex((v) => v.slot === record.slot);
       const old = group.items[index];
+      if (old && record.previousSession) break;
       const labels: ChildLabels = {};
       if (old?.title) labels.title = old.title;
       if (
@@ -179,7 +202,7 @@ export function apply(
         if (old.step === record.step && old.action) labels.action = old.action;
       }
       const row = { ...record, ...labels, at };
-      if (old?.status !== row.status)
+      if (!row.previousSession && old?.status !== row.status)
         milestone(a, {
           kind: "child",
           slot: row.slot,
@@ -391,6 +414,7 @@ export function ingest(
       if (
         !record ||
         ((record.kind === "subagent.update" ||
+          record.kind === "background.commands" ||
           record.kind === "architect.note") &&
           source !== "architect")
       ) {
@@ -457,6 +481,10 @@ export function track(
     source,
   );
   if (source === "architect" && final) {
+    if (result.activity.backgroundCommands) {
+      delete result.activity.backgroundCommands;
+      result.changed = true;
+    }
     // A clean parent exit does not attest to a background child's result.
     for (const row of result.activity.subagents?.items ?? []) {
       if (row.status !== "running") continue;

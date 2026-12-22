@@ -60,8 +60,10 @@ Keep its active attempt, child rows and existing controls. Omit this
 hint for executors, settled attempts and expired timestamps. Preserve
 any concurrent external wait and its deadline.
 
-Treat a quiet architect step as an informational review. Keep cancellation
-and any pending question separate. Reading it leaves the task running.
+Mark the existing Running row Quiet for the matching architect attempt.
+Enter locates its supervision entry. Only acknowledge the exact reminder
+once the reader locates it. Keep reply counts, cancellation and pending
+questions separate. Reading it leaves the task running.
 
 The latest turn card identifies the client and run, for example
 `Architect-Codex abcdef01`. Replies and their console mirrors retain the
@@ -100,8 +102,13 @@ and tool counts when space permits. Never display native task names or
 infer counts from the architect's usage. Mirror live rows once at the
 last matching console dispatch, or as a project link for a direct start.
 Keep older turns compact until expanded. Use the same labels in Activity.
-Mark a confirmed continuation as `Resumed` when space permits. An
-unfinished task without new execution evidence stays unconfirmed.
+Mark a confirmed continuation as `Resumed` when space permits. Count
+only current children in `Subagents` and `Running`. Show rows with
+`previousSession: true` under `Previous session` with their number,
+`○ Not resumed` and optional safe title. Omit token and tool columns for
+these rows. Keep each nonempty group's count when folded. A confirmed
+restart moves the same slot to the current group. Keep an unmarked
+unknown child in the current group as `? Unconfirmed`.
 Prefer a fresh native summary, then an explicit public progress update.
 Both expire after two minutes, even if token counts keep changing.
 Fall back to the display title and safe command summary, then a known

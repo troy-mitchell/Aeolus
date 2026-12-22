@@ -125,7 +125,7 @@ is visible in both launch variants. No descriptor is inherited.
 | `v` | `1` |
 | `seq` | Positive safe integer, strictly increasing per attempt |
 | `at` | Unix milliseconds from the writer clock. Clamped to the attempt start and the daemon observation time. |
-| `kind` | `session.started`, `request.started`, `request.usage`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `subagent.update`, `architect.note`, `overflow` |
+| `kind` | `session.started`, `request.started`, `request.usage`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `subagent.update`, `background.commands`, `architect.note`, `overflow` |
 | `operation` | Tool call ID or its digest, at most 128 characters, required for tool records |
 | `tool` | Built-in tool name or `tool` for other tools. Accepted input matches `[A-Za-z0-9_.:-]` up to 64 characters |
 | `label` | Optional on starts. The daemon derives fixed labels and accepts only [recognized shell summaries](16-architect-turns.md#activity-and-time) after revalidation. |
@@ -135,6 +135,12 @@ is visible in both launch variants. No descriptor is inherited.
 | `error` | `timeout`, `aborted`, `provider` or `other` for `request.failed` |
 | `session` | Native session ID for `session.started` |
 | `subagent` | Required only on `subagent.update` from an architect. A bounded row or `{"truncated":true}`. |
+| `backgroundCommands` | Required only on `background.commands` from an architect. An absolute count from 0 through 16. Zero clears the display. |
+
+Changes to the reported command count advance observable activity.
+Duplicate samples preserve the quiet interval. Neither case advances
+effective progress, completes a foreground request or adds a tool result.
+Clear the count at a gap or on attempt settlement.
 
 An architect can also publish a bounded `architect.note` with a `note`
 object. Admit only filtered public `progress`, `plan` and `summary` text.
@@ -153,7 +159,11 @@ counters. The update contains a fixed role, phase, status, optional
 updates. Clear transient captions on settlement. Never copy native child
 IDs, prompts, tool arguments, paths, arbitrary messages or answers into
 this channel.
-Unfinished rows become `unknown` at settlement. They are not Aeolus jobs
+A [previous-session row](07-event-delivery.md#run-diagnostics) is display
+history. It preserves the parent request and quiet-step claim without
+advancing activity or progress clocks, opening work or adding a milestone.
+A late restore notification cannot replace a current row.
+Unfinished current rows become `unknown` at settlement. They are not Aeolus jobs
 and do not affect assignments, billing, worker counts or tool completions.
 Older snapshots may have no rows. Older clients ignore this optional
 summary. Finish active attempts before a downgrade because an older daemon
@@ -272,7 +282,9 @@ that cause.
 A direct architect attempt captures `architect.idleTimeout` at launch.
 The [quiet-step rule](16-architect-turns.md#a-quiet-step) uses the most
 recent open operation and any later activity. Reconcile the bounded file
-at the deadline before notifying. Keep a warning marker on that operation
+at the deadline before notifying. Surface the warning on the running
+attempt and keep its read address separate from ordinary unread replies.
+Keep a warning marker on that operation
 even while another tool is active. Reading a notice clears it without
 resetting the marker. With no open operation, reserve step zero in the
 existing review claim for silence since startup or the latest activity.

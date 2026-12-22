@@ -1173,17 +1173,28 @@ test(
       const olderContract = await import(older + "/src/contracts/activity.ts");
       const latest = { kind: "progress", text: "Comparing results", at: 17, seq: 2 };
       const attempt = { ...contract.emptyActivity(), notes: [latest], seq: 2,
+        backgroundCommands: 2,
         subagents: { items: [
+          { slot: 1, status: "unknown", previousSession: true, at: 16, title: "Earlier work" },
           { slot: 2, status: "running", resumed: true, tokens: 80, at: 17,
             title: "Compare outputs", summary: { at: 17, text: "Checking order" } }
         ] } };
       const activity = contract.summary(attempt);
       assert.deepEqual(activity.latest, latest);
+      assert.equal(activity.backgroundCommands, 2);
+      const commands = JSON.stringify({ kind: "background.commands", v: 1,
+        seq: 3, at: 18, backgroundCommands: 0 });
+      assert(contract.parseActivity(commands));
+      assert.equal(olderContract.parseActivity(commands), undefined);
       db.put("attempts", { id: "held", run: "native", activity: attempt });
       const frame = JSON.stringify({ kind: "architect.note", v: 1, seq: 2, at: 17,
         note: { kind: "progress", text: latest.text } });
       assert(contract.parseActivity(frame));
       assert.equal(olderContract.parseActivity(frame), undefined);
+      const previous = JSON.stringify({ kind: "subagent.update", v: 1, seq: 1, at: 16,
+        subagent: { slot: 1, status: "unknown", previousSession: true } });
+      assert(contract.parseActivity(previous));
+      assert.equal(olderContract.parseActivity(previous), undefined);
       db.put("runs", { id: "native", subject: "s", status: "running", text: "Check",
         attempt: "held", nativeQuotaRetryAt: 70000, activity });
       db.put("runs", { id: "reconcile", subject: "s", status: "queued", text: "Original command",
@@ -1226,6 +1237,7 @@ test(
       const legacy = contract.summary(db.get("attempts", "old").activity);
       assert.equal(legacy.latest, undefined);
       assert.equal(legacy.subagents, undefined);
+      assert.equal(legacy.backgroundCommands, undefined);
       const fs = await import("node:fs");
       const settings = process.env.AEOLUS_HOME + "/config.json";
       const cfg = await import(current + "/src/core/config.ts");
