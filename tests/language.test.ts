@@ -50,21 +50,23 @@ test("language is optional and invalid settings fail before startup", (t) => {
     assert.throws(() => config(file), /language/);
   }
 });
-test("both presentation clients have translations for every literal lookup", () => {
+test("every presentation client has translations for every literal lookup", () => {
   const zh = JSON.parse(readFileSync("ui/zh-CN.json", "utf8"));
   let count = 0;
-  for (const root of ["tui/src", "web", "client"]) {
+  for (const root of ["tui/src", "web", "client", "app/src"]) {
+    const before = count;
     for (const file of readdirSync(root, {
       recursive: true,
       encoding: "utf8",
     })) {
-      if (!/\.(rs|js)$/.test(file)) continue;
+      if (!/\.(rs|js|tsx?)$/.test(file)) continue;
       const text = readFileSync(root + "/" + file, "utf8");
       for (const [, key] of text.matchAll(/\btr\(\s*"([^"\n]+)"/g)) {
         assert.ok(zh[key]?.trim(), file + ": " + key);
         count++;
       }
     }
+    assert.ok(count > before, root);
   }
   assert.ok(count > 100);
 });
