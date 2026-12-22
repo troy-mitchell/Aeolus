@@ -561,19 +561,22 @@ dest.write_bytes(sys.stdin.buffer.read())
         os.close(master)
 
 
-def send_modes(home):
+def send_modes(home, closed=False):
     # Real terminal, daemon and detached worker with a local protocol fixture.
+    adapter = "claude" if closed else "codex"
+    prompt = "drain after receipt" if closed else "hold step"
     state = home / "state"
     project = home / "project"
     project.mkdir()
     config = home / "config/config.json"
     config.parent.mkdir(mode=0o700)
     config.write_text(json.dumps({
-        "architect": {"adapter": "codex"}, "timeoutMs": 40000,
+        "architect": {"adapter": adapter}, "timeoutMs": 40000,
         "models": {"fast": {"baseUrl": "http://127.0.0.1:1/v1", "model": "fixture"}},
     }))
-    client = home / "codex"
-    client.write_bytes((ROOT / "tests/fixtures/interrupt.cjs").read_bytes())
+    client = home / adapter
+    fixture = "background.cjs" if closed else "interrupt.cjs"
+    client.write_bytes((ROOT / "tests/fixtures" / fixture).read_bytes())
     client.chmod(0o700)
     path = str(state / "aeolusd.sock")
     env = dict(HOME=str(home), TERM="xterm-256color", AEOLUS_CONFIG=str(config),
@@ -641,7 +644,7 @@ def send_modes(home):
         os.write(master, b" e")
         expect("Project")
         os.write(master, b"\r")
-        expect("Preview", "hold step")
+        expect("Preview", prompt)
 
     def quit_ui():
         nonlocal master
@@ -653,14 +656,36 @@ def send_modes(home):
     try:
         until(lambda s: s["throughSeq"] == 0)
         subject = dict(id="example", title="Project", cwd=str(project), key=str(project),
-                       adapter="codex", session=str(uuid.uuid4()), turns=0, resume=False)
+                       adapter=adapter, session=str(uuid.uuid4()), turns=0, resume=False)
         db = sqlite3.connect(state / "state.sqlite")
         try:
             with db:
                 db.execute("INSERT INTO subjects VALUES(?, ?)", ("example", json.dumps(subject)))
         finally:
             db.close()
-        api("subjects/example/send", text="hold step")
+        api("subjects/example/send", text=prompt)
+        if closed:
+            # The real client writer has closed. Verify both key paths and
+            # ordering across the stop, original session resume and queue.
+            until(lambda s: s["runs"][0].get("canStopAndSend"))
+            open_project()
+            os.write(master, b"iafter correction")
+            expect("stop & send")
+            os.write(master, b"\x05")
+            until(lambda s: s["inputs"] and s["inputs"][0]["status"] == "held")
+            os.write(master, b"icorrect this\x18")
+            end = until(lambda s: len(s["runs"]) == 3 and s["runs"][2]["status"] == "completed")
+            assert end["runs"][0]["issue"] == "interrupted"
+            frames = [json.loads(line) for line in (project / "frames").read_text().splitlines()]
+            assert [r["text"] for r in end["runs"]] == [prompt, "correct this", "after correction"]
+            # A resume can prepend an interruption record if the daemon has
+            # already recorded the stop. Check the exact request separately.
+            assert [e["text"].rpartition("\nCurrent request:\n")[2] for e in frames] == [
+                prompt, "correct this", "after correction"]
+            assert len({e["session_id"] for e in frames}) == 1
+            assert all("--resume" in e["args"] for e in frames[1:])
+            quit_ui()
+            return
         until(lambda s: s["runs"][0].get("activity", {}).get("current"))
         open_project(check_console=True)
         # A modal must consume both keys. Typing "p" should still be
@@ -668,7 +693,7 @@ def send_modes(home):
         os.write(master, b" h")
         expect("Help", "Ctrl+X", "Ctrl+E")
         os.write(master, b"\x18\x05p")
-        expect("Preview", "hold step")
+        expect("Preview", prompt)
         assert not api()["inputs"]
         os.write(master, b"imake it short")
         expect("Ctrl+X", "Ctrl+E")
@@ -947,6 +972,8 @@ def delegation_cards(home, quiet=False):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="aeolus-send-", dir="/tmp") as temp:
         send_modes(Path(temp))
+    with tempfile.TemporaryDirectory(prefix="aeolus-drain-", dir="/tmp") as temp:
+        send_modes(Path(temp), closed=True)
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-", dir="/tmp") as temp:
         disconnected(Path(temp))
         output_disconnect(Path(temp))
