@@ -27,6 +27,10 @@ The app's `tsc` checks their JSDoc types.
   serve one page or dialog each.
 - Describe the state you read in `snapshot.js` and import its types. Keep one
   description for every module.
+- Draw icons from `icons.js` and replies from the tree of `markdown.js`. Pass
+  the lexer in. The tree has no HTML, image or address other than http and
+  https, and its depth is limited. Never add a node that a client would have
+  to interpret.
 - Change a color in `theme.js` and in `web/style.css` together.
 - List a module that the browser imports as a `modulepreload` in
   `web/index.html`. The web test compares that list with the actual imports.
@@ -56,6 +60,7 @@ Run `node --test tests/client-*.test.ts tests/browser-*.test.ts` from the
 root, the app's type check and the [browser suite](../tests/browser.mjs).
 `client-connection` controls the clock, the socket and every response.
 `client-daemon` runs the same module against a real listener.
+`client-icons` checks each shape against the elements that both clients draw.
 
 See the [test matrix](../docs/development/testing.md#mobile-client) and
 [repository rules](../AGENTS.md).
