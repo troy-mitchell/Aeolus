@@ -17,11 +17,11 @@ import {
   btn,
   dialog,
   select,
-  date,
   markdown,
 } from "./render.js";
 import { details } from "../client/activity.js";
 import { decisionForm, inbox as sections } from "../client/decision.js";
+import { devices } from "../client/devices.js";
 import { hasChecks, readiness, version } from "../client/environment.js";
 import { withText } from "../client/job.js";
 import { createProject, projectForm } from "../client/project.js";
@@ -54,51 +54,41 @@ function checks(api, onIssue) {
 }
 
 function deviceSettings(api) {
-  const list = el("div", "devices");
-  api("web/devices")
-    .then(({ devices }) => {
-      if (!devices?.length) return;
-      list.append(heading(tr("Remembered devices")));
-      for (const { current, id, createdAt, expiresAt } of devices) {
-        const label =
-          (current ? tr("This browser") + " · " : "") + id.slice(0, 8);
-        const info = el(
-          "div",
-          "",
-          el("b", "", label),
-          small(
-            date(createdAt, true) +
-              " · " +
-              tr("Expires") +
-              " " +
-              date(expiresAt, true),
-          ),
-        );
-        if (current) {
-          list.append(
-            info,
-            small(tr("Sign in with your token to manage other devices.")),
-          );
-          continue;
-        }
-        const remove = btn(tr("Revoke"), async () => {
-          if (!confirm(tr("Revoke access for this device?") + " " + label))
-            return;
-          remove.disabled = true;
-          try {
-            await api("web/devices", { action: "revoke", id });
-            entry.remove();
-            if (!list.querySelector("button")) list.replaceChildren();
-          } catch {
-            remove.disabled = false;
-            remove.textContent = tr("Retry");
-          }
-        });
-        const entry = row(info, remove);
-        list.append(entry);
-      }
-    })
-    .catch(() => list.append(small(tr("Device list unavailable"))));
+  const list = el("div", "devices"),
+    model = devices();
+  function paint() {
+    const { title, rows, note } = model.view();
+    list.replaceChildren(
+      ...(rows.length ? [heading(title)] : []),
+      ...rows.flatMap((device) => {
+        const { key, label, detail, note, action } = device;
+        const info = el("div", "", el("b", "", label), small(detail));
+        if (!action) return [info, small(note)];
+        const button = btn(action.label, () => revoke(device));
+        button.disabled = action.busy;
+        button.dataset.device = key;
+        return [row(info, button), ...(note ? [small(note)] : [])];
+      }),
+      ...(note ? [small(note)] : []),
+    );
+  }
+  async function revoke({ key, label, action }) {
+    if (!confirm(action.confirm + " " + label)) return;
+    const body = model.begin(key);
+    if (!body) return;
+    paint();
+    const done = await api(model.path, body).then(
+      () => true,
+      () => false,
+    );
+    model.settle(key, done);
+    paint();
+    if (document.activeElement === document.body)
+      list
+        .querySelector(`[data-device="${key}"]`)
+        ?.focus({ preventScroll: true });
+  }
+  void api(model.path).then(model.load, model.fail).then(paint);
   return list;
 }
 

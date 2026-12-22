@@ -531,6 +531,7 @@
   "Revoke access for this device?": "撤销此设备的访问权限？",
   "Sign in with your token to manage other devices.": "使用主令牌登录后可管理其他设备。",
   "Device list unavailable": "设备列表暂不可用",
+  "Not confirmed. This device may still have access.": "未确认，此设备可能仍可访问。",
   "Device access expired or was revoked. Enter your access token.": "设备登录已过期或被撤销，请输入访问令牌。",
   "Could not remember this device. Try again or connect without remembering it.": "无法记住此设备，请重试或取消勾选后连接。",
   "Signed out here. Device revocation was not confirmed. Check Settings after reconnecting.": "已在本地退出，但未确认设备授权是否已撤销。请在重新连接后检查设置。",

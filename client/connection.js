@@ -9,11 +9,14 @@ import { coalesce, merge } from "./snapshot.js";
  * @typedef {"unreachable" | "timeout" | "token" | "refused" | "unexpected" | "rejected"} Kind
  */
 export class ConnectionError extends Error {
-  /** @param {Kind} kind @param {string} [message] */
-  constructor(kind, message = kind) {
+  /** @param {Kind} kind @param {string} [message] @param {number} [status] */
+  constructor(kind, message = kind, status) {
     super(message);
     this.name = "ConnectionError";
     this.kind = kind;
+    // Only an answer has one. 404 means that this daemon does not offer what
+    // was asked for.
+    this.status = status;
     // The daemon refused this command. Anything else leaves a write in doubt.
     this.rejected = kind === "rejected";
   }
@@ -143,12 +146,13 @@ export function connection(
     try {
       data = JSON.parse(text);
     } catch {
-      throw new ConnectionError("unexpected", "HTTP " + status);
+      throw new ConnectionError("unexpected", "HTTP " + status, status);
     }
     if (status < 200 || status > 299)
       throw new ConnectionError(
         status === 409 ? "rejected" : "unexpected",
         typeof data?.error === "string" ? data.error : "HTTP " + status,
+        status,
       );
     return data;
   }
