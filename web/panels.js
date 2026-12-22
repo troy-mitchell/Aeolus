@@ -1,11 +1,11 @@
 import { agentIcon } from "./icons.js";
 import {
   subagents,
+  line,
   liveInfo,
   refreshLive,
   followActivity,
   activityHead,
-  line,
 } from "./progress.js";
 import {
   el,
@@ -22,64 +22,35 @@ import {
 } from "./render.js";
 import { details } from "../client/activity.js";
 import { decisionForm, inbox as sections } from "../client/decision.js";
+import { hasChecks, readiness, version } from "../client/environment.js";
 import { withText } from "../client/job.js";
-import { status, card } from "../client/run.js";
+import { createProject, projectForm } from "../client/project.js";
+import { card, status } from "../client/run.js";
 import { usage as usageSections } from "../client/usage.js";
 export { status };
 
 function checks(api, onIssue) {
-  const card = el("article", "readiness");
-  const summary = el("summary", "", tr("Checking local settings…"));
-  const body = el("div", "");
-  const section = el("details", "", summary, body);
-  card.append(section);
-  const roles = {
-    fast: tr("Fast model"),
-    architect: tr("Architect"),
-    executor: tr("Executor"),
-    delegation: tr("Delegation"),
-    web: tr("Web UI"),
-    pi: "Pi",
-    state: tr("State directory"),
-  };
-  const issues = {
-    disabled: tr("Off"),
-    missing: tr("Not installed"),
-    sandbox: tr("Sandbox unavailable"),
-    profile: tr("Check profile"),
-    credential: tr("Credential missing"),
-    unconfigured: tr("Not configured"),
-    permissions: tr("Check permissions"),
-    invalid: tr("Invalid settings"),
-    unused: tr("Not assigned"),
-    unavailable: tr("Unavailable"),
-  };
+  const summary = el("summary", ""),
+    body = el("div", ""),
+    section = el("details", "", summary, body);
+  function paint(report) {
+    const { title, issue, rows, note } = readiness(report);
+    summary.textContent = title;
+    if (report) section.open = issue;
+    if (issue) onIssue();
+    body.replaceChildren(
+      ...rows.flatMap(({ label, text, tone, command }) => [
+        row(el("span", "", label), el("small", tone, text)),
+        ...(command ? [el("code", "", command)] : []),
+      ]),
+      ...(note ? [small(note)] : []),
+    );
+  }
+  paint();
   api("environment")
-    .then(({ ready, checks }) => {
-      summary.textContent = ready
-        ? tr("Local requirements met")
-        : tr("Setup required");
-      section.open = !ready;
-      if (!ready) onIssue();
-      for (const check of checks) {
-        const [role, alias] = check.id.split(".");
-        const title = [roles[role] ?? role, alias].filter(Boolean).join(" · ");
-        const status = check.issue
-          ? (issues[check.issue] ?? check.issue)
-          : tr("Ready");
-        const value = small(status);
-        if (check.level === "required") value.className = "error";
-        body.append(row(el("span", "", title), value));
-        if (check.action) body.append(el("code", "", tr(check.action)));
-      }
-      body.append(small(tr("These checks do not verify sign-in or quota.")));
-    })
-    .catch(() => {
-      onIssue();
-      summary.textContent = tr("Checks unavailable");
-      body.replaceChildren(small("aeolus doctor"));
-    });
-  return card;
+    .then(paint)
+    .catch(() => paint(null));
+  return el("article", "readiness", section);
 }
 
 function deviceSettings(api) {
@@ -146,19 +117,14 @@ export function settings({
   };
   const about = el("article", "about", heading("Aeolus"));
   api("health")
-    .then((info) => {
+    .then((health) => {
+      const { lines, source } = version(health);
       const repo = el("a", "", tr("Source repository"));
-      repo.href = "https://github.com/TroyMitchell911/Aeolus";
-      if (!info.dirty && /^[a-f0-9]{7,40}$/.test(info.commit))
-        repo.href += "/tree/" + info.commit;
+      repo.href = source;
       repo.target = "_blank";
       repo.rel = "noopener noreferrer";
       about.append(
-        row(tr("Version"), small(info.version)),
-        row(
-          tr("Git commit"),
-          small((info.commit || "—") + (info.dirty ? "-dirty" : "")),
-        ),
+        ...lines.map(line),
         btn(tr("Open source license"), async () => {
           const d = dialog(tr("Open source license"));
           try {
@@ -287,7 +253,7 @@ export function settings({
       ),
   );
   tab("general", tr("General"), general);
-  if (state?.features?.environment?.includes("checks")) {
+  if (hasChecks(state)) {
     const health = tab(
       "environment",
       tr("Environment"),
@@ -300,36 +266,26 @@ export function settings({
   );
   return [tabs, ...panels];
 }
-
 export function newProject({ state, submit, open }) {
-  if (
-    state.mainstage === false &&
-    state.features?.environment?.includes("requiresConsole")
-  )
-    return dialog(
-      tr("Setup required"),
-      small(tr("Console disabled · Run aeolus setup console")),
-    );
+  const form = projectForm(state);
+  if (form.notice) return dialog(form.title, small(form.notice));
   const cwd = el("input", ""),
     title = el("input", ""),
     text = el("textarea", ""),
     levels = el("div", ""),
     error = el("small", "error");
+  const options = (list) => list.map((o) => [o.value, o.label]);
   const profile = select(
     tr("Architect"),
-    state.profiles.map((p) => [
-      p.adapter,
-      p.adapter + " · " + (p.model || tr("Default model")),
-    ]),
-    state.profiles.find((p) => p.preferred)?.adapter,
+    options(form.architects),
+    form.architect,
     update,
   );
   let level;
   function update() {
-    const p = state.profiles.find((p) => p.adapter === profile.value);
     level = select(
       tr("Reasoning"),
-      [["", p.effort || tr("Default")], ...p.levels.map((v) => [v, v])],
+      options(form.architects.find((a) => a.value === profile.value).levels),
       "",
       () => {},
     );
@@ -341,18 +297,18 @@ export function newProject({ state, submit, open }) {
   const create = btn(
     tr("Create and send"),
     async () => {
-      if (!cwd.value.trim() || !text.value.trim()) {
-        error.textContent = tr("Enter a directory and a message");
+      const { error: problem, request } = createProject({
+        cwd: cwd.value,
+        title: title.value,
+        text: text.value,
+        architect: profile.value,
+        level: level.value,
+      });
+      if (problem) {
+        error.textContent = problem;
         return;
       }
-      const payload = {
-        cwd: cwd.value.trim(),
-        text: text.value,
-        title: title.value,
-        profile: profile.value,
-        level: level.value || undefined,
-      };
-      const out = await submit("projects/create", payload);
+      const out = await submit(request.path, request.body);
       if (out) {
         d.close();
         open(out.subjectId);
@@ -362,7 +318,7 @@ export function newProject({ state, submit, open }) {
     "primary",
   );
   const d = dialog(
-    tr("New project"),
+    form.title,
     el("label", "", tr("Directory"), cwd),
     el("label", "", tr("Title (optional)"), title),
     el("label", "", tr("Architect"), profile),
