@@ -377,6 +377,40 @@ older writer refuses schema 12 before changing storage. Inject a rollback
 on both a fresh database and an existing schema 11 graph. See the
 [maintenance guide](../guide/maintenance.md#database-versions-and-downgrades).
 
+### Mobile client
+
+Run `node --test tests/client-*.test.ts` from the root. The cases drive
+`client/` with a controlled clock, socket and responses, follow a real
+daemon through a restart and compare the smoke test's stub with the
+listener. Runtime discovers them. They need no mobile tools.
+
+The app has its own lockfile. Run `pnpm install --frozen-lockfile` and
+`pnpm typecheck` in `app/`. An Android build needs JDK 17, the SDK packages
+in [the workflow](../../.github/workflows/mobile.yml) and a disposable key.
+
+```sh
+export AEOLUS_ANDROID_TEST_KEYSTORE=/absolute/test.keystore
+export AEOLUS_ANDROID_TEST_KEY_ALIAS=aeolus-test
+# Read these two from a private file.
+export AEOLUS_ANDROID_TEST_KEYSTORE_PASSWORD AEOLUS_ANDROID_TEST_KEY_PASSWORD
+app/scripts/build-android.sh /absolute/output
+ANDROID_SERIAL=emulator-5580 node app/tests/emulator.mjs \
+  /absolute/output/aeolus-android-test.apk /absolute/screenshots
+```
+
+The emulator scenario installs the release build and starts a fixture
+daemon. It checks rejected addresses and tokens, a message from another
+client, one recorded send, a new process, an unreachable daemon, a daemon
+restart, the background and the request headers. It fails if the view
+hierarchy names a web view. Look at the screenshots. It cannot check a
+phone's Tailscale connection.
+
+`app/scripts/build-ios.sh` needs macOS with Xcode 26.4. The workflow builds
+the unsigned IPA and drives a simulator with Maestro against
+`app/tests/stub.mjs`, on an address in the Tailscale range. A simulator
+does not verify sideloading, the device keychain or a VPN. Mobile runs on
+`test/mobile-*` branches and on calls from another workflow.
+
 ### Web client
 
 Runtime discovers the browser model, catalog and HTTP transport tests.

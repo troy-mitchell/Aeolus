@@ -1,0 +1,70 @@
+# Drives the installed app on an emulator or a simulator against stub.mjs.
+# HOST and TOKEN come from smoke.mjs. The port keeps its default.
+appId: io.github.troymitchell911.aeolus
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: "host"
+    timeout: 60000
+
+# An address outside the private ranges is explained locally.
+- tapOn:
+    id: "host"
+- inputText: "192.168.1.5"
+- tapOn:
+    id: "token"
+- inputText: "wrong"
+- pressKey: Enter
+- assertVisible: "Use a loopback address.*"
+
+# The listener refuses a wrong token.
+- tapOn:
+    id: "host"
+- eraseText: 20
+- inputText: ${HOST}
+- pressKey: Enter
+- tapOn:
+    id: "token"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Invalid access token"
+    timeout: 30000
+
+- tapOn:
+    id: "token"
+- eraseText: 10
+- inputText: ${TOKEN}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Stub ready"
+    timeout: 30000
+
+# The stub adds this once the event socket is authenticated.
+- extendedWaitUntil:
+    visible: "Message from another client"
+    timeout: 30000
+
+- tapOn:
+    id: "draft"
+- inputText: "Hello from the app"
+- tapOn:
+    id: "send"
+# Only a confirmed send clears the draft and shows the placeholder again.
+- extendedWaitUntil:
+    visible: "What would you like to work on.*"
+    timeout: 30000
+- assertVisible: "Hello from the app"
+- takeScreenshot: console
+
+# A new process finds the saved connection.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Hello from the app"
+    timeout: 60000
+- assertNotVisible:
+    id: "token"
+- takeScreenshot: relaunched
