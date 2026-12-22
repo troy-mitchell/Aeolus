@@ -1,13 +1,11 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error Shared, uncompiled client module.
-import * as shared from "../client/snapshot.js";
+import { coalesce, merge } from "../client/snapshot.js";
 // @ts-expect-error Shared, uncompiled client module.
 import { connection } from "../client/connection.js";
-// @ts-expect-error Shared, uncompiled client module.
-import { commands } from "../client/commands.js";
 // @ts-expect-error Shipped, uncompiled browser module.
-import * as web from "../web/connection.js";
+import { platform } from "../web/platform.js";
 
 const origin = "http://100.64.0.1:8769";
 const state = (throughSeq: number, texts: string[] = []) => ({
@@ -19,8 +17,47 @@ const state = (throughSeq: number, texts: string[] = []) => ({
 const revision = (n: number) =>
   "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 
-// Every platform API under the test's control, including the clock.
-function rig(t: TestContext, token = "secret") {
+// The browser's own adapter over a synthetic page. Node has no such globals
+// and runs each test file in its own process.
+function tab() {
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  let listeners = 0;
+  Object.assign(globalThis, {
+    location: { origin },
+    document: {
+      get hidden() {
+        return page.hidden;
+      },
+      addEventListener(type: string, run: () => void) {
+        listeners++;
+        page.addEventListener(type, run);
+      },
+      removeEventListener(type: string, run: () => void) {
+        listeners--;
+        page.removeEventListener(type, run);
+      },
+    },
+  });
+  return {
+    adapter: platform(),
+    listeners: () => listeners,
+    show(visible: boolean) {
+      page.hidden = !visible;
+      page.dispatchEvent(new Event("visibilitychange"));
+    },
+  };
+}
+
+// Every platform API under the test's control, including the clock. Follows
+// the foreground like app/src/platform.ts, or a tab with the browser's
+// adapter. Only the browser asks for the loading report.
+function rig(
+  t: TestContext,
+  {
+    token = "secret",
+    page,
+  }: { token?: string; page?: ReturnType<typeof tab> } = {},
+) {
   let now = 0,
     nextTimer = 1,
     show: (visible: boolean) => void = () => {};
@@ -65,6 +102,15 @@ function rig(t: TestContext, token = "secret") {
                 text: async () =>
                   typeof body === "string" ? body : JSON.stringify(body),
               }),
+            // Answer with headers only. The body follows, breaks or hangs.
+            headers(status: number) {
+              const body = Promise.withResolvers<string>();
+              init.signal.addEventListener("abort", () =>
+                body.reject(Error("aborted")),
+              );
+              resolve({ status, text: () => body.promise });
+              return body;
+            },
           });
         }),
       WebSocket: Socket,
@@ -76,16 +122,19 @@ function rig(t: TestContext, token = "secret") {
         },
         clearTimeout: (id: number) => timers.delete(id),
       },
-      visibility(listener: typeof show) {
-        show = listener;
-        return () => (show = () => events.push(["listener removed"]));
-      },
+      visibility:
+        page?.adapter.visibility ??
+        ((listener: typeof show) => {
+          show = listener;
+          return () => (show = () => events.push(["listener removed"]));
+        }),
     },
     token,
     {
       render: (s: any) => events.push(["render", s.throughSeq]),
       offline: (e?: any) => events.push(["offline", e?.kind]),
       logout: () => events.push(["logout"]),
+      ...(page && { loading: () => events.push(["loading"]) }),
     },
   );
   t.after(() => client.close());
@@ -121,7 +170,7 @@ function rig(t: TestContext, token = "secret") {
   };
 }
 
-test("both clients merge the same full, referenced and partial snapshots", () => {
+test("full, referenced and partial snapshots merge into plain rows", () => {
   const long = "x".repeat(200);
   const wire = {
     revision: "one",
@@ -142,35 +191,33 @@ test("both clients merge the same full, referenced and partial snapshots", () =>
     state: { throughSeq: 2 },
     patch: { entries: { length: 1, edits: [[0, { id: "c", text: "new" }]] } },
   };
-  for (const { merge } of [web, shared]) {
-    const full = merge(undefined, wire);
-    assert.equal(full.state.entries[1].text, long);
-    assert.equal(full.state.runs[0].text, long);
-    assert.equal(full.state.exchanges[0].answer, long);
-    const next = merge(full, patch);
-    assert.deepEqual(next.state.entries, [{ id: "c", text: "new" }]);
-    assert.equal(next.state.runs[0].text, long);
-    assert.equal(next.state.throughSeq, 2);
-    assert.equal(full.state.entries.length, 2);
-    assert.throws(() => merge(next, patch), /Stale/);
-    assert.throws(() => merge(undefined, patch), /Stale/);
-    const plain = { revision: "p", state: wire.state };
-    assert.equal(merge(undefined, plain), plain);
-    for (const text of [-1, 2, 1, 0.5])
-      assert.throws(
-        () =>
-          merge(undefined, {
-            ...wire,
-            state: { ...wire.state, runs: [{ text }] },
-          }),
-        /reference/,
-      );
-  }
+  const full = merge(undefined, wire);
+  assert.equal(full.state.entries[1].text, long);
+  assert.equal(full.state.runs[0].text, long);
+  assert.equal(full.state.exchanges[0].answer, long);
+  const next = merge(full, patch);
+  assert.deepEqual(next.state.entries, [{ id: "c", text: "new" }]);
+  assert.equal(next.state.runs[0].text, long);
+  assert.equal(next.state.throughSeq, 2);
+  assert.equal(full.state.entries.length, 2);
+  assert.throws(() => merge(next, patch), /Stale/);
+  assert.throws(() => merge(undefined, patch), /Stale/);
+  const plain = { revision: "p", state: wire.state };
+  assert.equal(merge(undefined, plain), plain);
+  for (const text of [-1, 2, 1, 0.5])
+    assert.throws(
+      () =>
+        merge(undefined, {
+          ...wire,
+          state: { ...wire.state, runs: [{ text }] },
+        }),
+      /reference/,
+    );
 });
 
 test("an update requested during a read waits for a later read", async () => {
   const reads: PromiseWithResolvers<void>[] = [];
-  const update = shared.coalesce(() => {
+  const update = coalesce(() => {
     reads.push(Promise.withResolvers<void>());
     return reads.at(-1)!.promise;
   });
@@ -283,6 +330,9 @@ test("each failure keeps its cause and the token, and only 401 signs out", async
   await expect("unexpected");
   r.requests.at(-1).answer(200, { ok: true });
   await expect("unexpected");
+  // A body that breaks off or is too large to decode.
+  r.requests.at(-1).headers(200).reject(RangeError("too large"));
+  await expect("unreachable");
   assert.equal(r.sockets.length, 0);
   r.requests.at(-1).answer(401, "");
   await r.settle();
@@ -326,6 +376,28 @@ test("a lost socket reconnects with a growing delay and rereads the snapshot", a
   await r.settle();
   assert.deepEqual(r.seen().at(-1), ["logout"]);
   assert.equal(r.timers.size, 0);
+});
+
+test("a patch for another revision is never applied", async (t) => {
+  const r = rig(t);
+  await r.snapshot(1);
+  r.sockets[0].onmessage({ data: "2" });
+  r.seen();
+  const patch = {
+    revision: revision(3),
+    state: { throughSeq: 3 },
+    patch: { entries: { length: 1, edits: [[0, { text: "wrong row" }]] } },
+  };
+  r.requests[1].answer(200, { ...patch, base: revision(2) });
+  await r.settle();
+  assert.deepEqual(r.seen(), [["offline", "unexpected"]]);
+  // Ask again from the revision this client really has.
+  await r.advance(2000);
+  assert.equal(r.requests[2].url, r.requests[1].url);
+  assert.match(r.requests[2].url, new RegExp("since=" + revision(1)));
+  r.requests[2].answer(200, { ...patch, base: revision(1) });
+  await r.settle();
+  assert.deepEqual(r.seen(), [["render", 3]]);
 });
 
 test("a silent socket is replaced without waiting for its close event", async (t) => {
@@ -392,6 +464,181 @@ test("the background closes the stream and the foreground reads before resuming 
   assert.deepEqual(r.seen(), []);
 });
 
+test("a hidden tab keeps the stream the app closes, and both read once on return", async (t) => {
+  const page = tab();
+  assert.equal(page.adapter.origin, origin);
+  const browser = rig(t, { page }),
+    app = rig(t);
+  const both = [browser, app];
+  const count = () => both.map((r) => [r.requests.length, r.sockets.length]);
+  for (const r of both) {
+    await r.snapshot(1);
+    r.sockets[0].onopen();
+    r.sockets[0].onmessage({ data: "1" });
+    r.seen();
+  }
+  page.show(false);
+  app.show(false);
+  assert.deepEqual(
+    both.map((r) => r.sockets[0].closed),
+    [false, true],
+  );
+  for (const r of both) r.sockets[0].onmessage({ data: "2" });
+  assert.deepEqual(count(), [
+    [2, 1],
+    [1, 1],
+  ]);
+  await browser.snapshot(2);
+  assert.deepEqual(browser.seen(), [["render", 2]]);
+  assert.deepEqual(app.seen(), []);
+  // The hidden tab still notices a silent peer and connects again.
+  for (const r of both) await r.advance(36500);
+  assert.deepEqual(count(), [
+    [2, 2],
+    [1, 1],
+  ]);
+  assert.deepEqual(browser.seen(), [["offline", undefined]]);
+  const [, stream] = browser.sockets;
+  stream.onopen();
+  stream.onmessage({ data: "2" });
+  await browser.snapshot(2, 3);
+  browser.seen();
+
+  page.show(true);
+  app.show(true);
+  assert.deepEqual(count(), [
+    [4, 2],
+    [2, 1],
+  ]);
+  for (const r of both) {
+    assert.match(r.requests.at(-1).url, /since=/);
+    await r.snapshot(4);
+    assert.deepEqual(r.seen(), [["render", 4]]);
+  }
+  assert.equal(stream.closed, false);
+  assert.deepEqual(count(), [
+    [4, 2],
+    [2, 2],
+  ]);
+  // iOS reports the foreground again after an incoming call.
+  app.show(true);
+  assert.equal(app.requests.length, 2);
+
+  assert.equal(page.listeners(), 1);
+  browser.client.close();
+  assert.equal(page.listeners(), 0);
+  page.show(true);
+  assert.equal(browser.requests.length, 4);
+});
+
+test("the first snapshot reports loading once its headers arrived", async (t) => {
+  const r = rig(t, { page: tab() });
+  r.requests[0].answer(503, "");
+  await r.settle();
+  assert.deepEqual(r.seen(), [["offline", "unexpected"]]);
+  await r.advance(2000);
+  const body = r.requests[1].headers(200);
+  await r.settle();
+  assert.deepEqual(r.seen(), [["loading"]]);
+  body.resolve(JSON.stringify({ revision: revision(1), state: state(1) }));
+  await r.settle();
+  assert.deepEqual(r.seen(), [["render", 1]]);
+  void r.client.update();
+  r.requests[2].headers(200);
+  await r.settle();
+  assert.deepEqual(r.seen(), []);
+
+  const late = rig(t, { page: tab() });
+  late.client.close();
+  late.requests[0].headers(200);
+  await late.settle();
+  assert.deepEqual(late.seen(), []);
+
+  // The status alone settles a refused token.
+  const refused = rig(t, { page: tab() });
+  refused.requests[0].headers(401);
+  await refused.settle();
+  assert.deepEqual(refused.seen(), [["logout"]]);
+});
+
+test("each kind of access opens its own stream", async (t) => {
+  for (const [token, path] of [
+    ["secret", "/events"],
+    ["device.ab.cd", "/v1/events"],
+    // A trusted listener asks for no token and expects none on the stream.
+    ["", "/events"],
+  ]) {
+    const r = rig(t, { token, page: tab() });
+    assert.equal(
+      r.requests[0].init.headers.Authorization,
+      token ? "Bearer " + token : undefined,
+    );
+    await r.snapshot(1);
+    assert.equal(r.sockets[0].url, "ws://100.64.0.1:8769" + path);
+    r.sockets[0].onopen();
+    assert.deepEqual(r.sockets[0].sent, token ? [token] : []);
+  }
+});
+
+test("a stalled reply times out after 16 seconds, a quota reading after 70", async (t) => {
+  const r = rig(t);
+  await r.snapshot(1);
+  for (const [path, limit, body] of [
+    ["health", 16000],
+    ["mainstage/send", 16000, { text: "hello" }],
+    ["quota", 70000],
+    ["quota?poll=1", 70000],
+  ] as const) {
+    let failure: any;
+    void r.client.api(path, body).catch((e: unknown) => (failure = e));
+    const request = r.requests.at(-1);
+    // Headers do not extend the limit.
+    request.headers(200);
+    await r.advance(limit - 1);
+    assert.equal(request.init.signal.aborted, false, path);
+    await r.advance(1);
+    assert.deepEqual([failure.kind, failure.rejected], ["timeout", false]);
+  }
+});
+
+test("only the daemon's 409 is a rejection, and an error body keeps its message", async (t) => {
+  const r = rig(t);
+  await r.snapshot(1);
+  async function fail(reply: (request: any) => void) {
+    const sent = r.client.api("mainstage/send", { text: "hello" });
+    reply(r.requests.at(-1));
+    return sent.then(
+      () => assert.fail("accepted"),
+      (e: any) => [e.kind, e.rejected, e.message],
+    );
+  }
+  for (const [status, body, expected] of [
+    [409, { error: "Busy" }, ["rejected", true, "Busy"]],
+    [409, "<!doctype html>", ["unexpected", false, "HTTP 409"]],
+    [503, { error: "Disabled" }, ["unexpected", false, "Disabled"]],
+    [400, "", ["unexpected", false, "HTTP 400"]],
+    [403, "", ["refused", false, "refused"]],
+    // A browser reports a redirect that it did not follow without a status.
+    [0, "", ["unexpected", false, "HTTP 0"]],
+  ] as const)
+    assert.deepEqual(await fail((q) => q.answer(status, body)), expected);
+  // A write whose reply breaks off is in doubt, whatever its status.
+  for (const status of [202, 409])
+    assert.deepEqual(
+      (await fail((q) => q.headers(status).reject(Error("cut")))).slice(0, 2),
+      ["unreachable", false],
+    );
+  assert.deepEqual((await fail((q) => q.fail())).slice(0, 2), [
+    "unreachable",
+    false,
+  ]);
+  assert.deepEqual(
+    (await fail((q) => q.answer(401, { error: "Expired" }))).slice(0, 2),
+    ["token", false],
+  );
+  assert.deepEqual(r.seen(), [["render", 1], ["logout"]]);
+});
+
 test("closing stops timers, reads and late answers", async (t) => {
   const r = rig(t);
   const [read] = r.requests;
@@ -402,48 +649,4 @@ test("closing stops timers, reads and late answers", async (t) => {
   assert.deepEqual(r.seen(), []);
   assert.equal(r.sockets.length, 0);
   assert.equal(r.timers.size, 0);
-});
-
-test("a send without a confirmed response repeats its request ID", async () => {
-  const sent: any[] = [];
-  let outcome: any,
-    updates = 0,
-    ids = 0;
-  const submit = commands(
-    {
-      async api(path: string, body: object) {
-        sent.push([path, body]);
-        if (outcome) throw outcome;
-        return { id: "receipt" };
-      },
-      async update() {
-        updates++;
-      },
-    },
-    () => "id-" + ++ids,
-  );
-  const send = (text: string) => submit("mainstage/send", { text });
-  outcome = { kind: "timeout" };
-  await assert.rejects(send("hello"));
-  await assert.rejects(send("hello"));
-  outcome = undefined;
-  // Two taps while one request is in flight send once.
-  assert.deepEqual(await Promise.all([send("hello"), send("hello")]), [
-    { id: "receipt" },
-    undefined,
-  ]);
-  assert.deepEqual(
-    sent.map(([, body]) => body),
-    [1, 2, 3].map(() => ({ requestId: "id-1", text: "hello" })),
-  );
-  assert.equal(updates, 1);
-  // A confirmed or rejected command is over. The same text is a new one.
-  await send("hello");
-  outcome = { kind: "rejected" };
-  await assert.rejects(send("again"));
-  await assert.rejects(send("again"));
-  assert.deepEqual(
-    sent.slice(3).map(([, body]) => body.requestId),
-    ["id-2", "id-3", "id-4"],
-  );
 });

@@ -1,7 +1,68 @@
-import { command } from "./model.js";
-import { number, tr } from "./text.js";
+import {
+  backgroundCommands,
+  command,
+  duration,
+  inputClosed,
+  quietReview,
+} from "./model.js";
+import { date, number, tr } from "./text.js";
 
-// Only bounded public text reaches a card. Anything else is dropped.
+/**
+ * @typedef {import("./snapshot.js").Run} Run
+ * @typedef {import("./snapshot.js").Subagent} Subagent
+ */
+/**
+ * One line of text, or a caption and its value if there is a label. A clock
+ * runs while `since` is set. Repeat `elapsed()` to advance its text.
+ * @typedef {object} Line
+ * @property {string} key
+ * @property {string} [label]
+ * @property {string} text
+ * @property {number} [ms] Time counted before `since`
+ * @property {number} [since]
+ * @property {number} [after] Hide the line until this time
+ */
+/**
+ * @typedef {object} Child A subagent of the current attempt
+ * @property {string} key
+ * @property {string} label
+ * @property {string} text
+ * @property {"current" | "error"} [tone]
+ * @property {string} detail
+ * @property {string} tokens
+ * @property {string} accessible
+ */
+/**
+ * @typedef {object} Children
+ * @property {string} [total]
+ * @property {string} [running]
+ * @property {Child[]} rows
+ * @property {{ label: string, rows: Line[] }} [previous] Not resumed yet
+ * @property {string} [more]
+ * @property {number} [until] A caption expires then. Read the list again.
+ */
+
+/**
+ * Append a line that has text.
+ * @param {Line[]} lines
+ * @param {string} key
+ * @param {string | false | undefined} text
+ * @param {string} [label]
+ */
+export function add(lines, key, text, label) {
+  if (text) lines.push({ key, label, text });
+}
+
+/** @param {{ ms?: number, since?: number }} clock */
+export function elapsed({ ms = 0, since }, now = Date.now()) {
+  return duration(ms + (since ? Math.max(0, now - since) : 0));
+}
+
+/**
+ * Only bounded public text reaches a card. Anything else is dropped.
+ * @param {unknown} value
+ * @param {number} limit
+ */
 export function plain(value, limit) {
   if (
     typeof value !== "string" ||
@@ -14,17 +75,22 @@ export function plain(value, limit) {
   return value;
 }
 
+/**
+ * @param {import("./snapshot.js").PublicLine | null} [item]
+ * @returns {string | undefined}
+ */
 export function milestone(item) {
   if (item?.kind === "child") {
-    if (!Number.isInteger(item.slot) || item.slot < 1 || item.slot > 64) return;
+    const { slot } = item;
+    if (!slot || !Number.isInteger(slot) || slot < 1 || slot > 64) return;
     const state = new Map([
       ["running", "Started"],
       ["completed", "Completed"],
       ["failed", "Failed"],
       ["stopped", "Stopped"],
       ["unknown", "Unconfirmed"],
-    ]).get(item.status);
-    if (state) return tr("Subagent") + " #" + item.slot + " · " + tr(state);
+    ]).get(item.status ?? "");
+    if (state) return tr("Subagent") + " #" + slot + " · " + tr(state);
     return;
   }
   if (item?.kind === "continued") return tr("Architect started another tool");
@@ -32,11 +98,18 @@ export function milestone(item) {
     ["plan", "Plan"],
     ["progress", "Progress"],
     ["summary", "Reasoning summary"],
-  ]).get(item?.kind);
+  ]).get(item?.kind ?? "");
   const text = plain(item?.text, 200);
   if (label && text) return tr(label) + " · " + text;
 }
 
+/**
+ * @param {Subagent} child
+ * @param {boolean} active
+ * @param {string} step
+ * @param {number} now
+ * @returns {{ text: string, until?: number }}
+ */
 function caption(child, active, step, now) {
   const title = plain(child.title, 80);
   if (!active) return { text: [step, title].filter(Boolean).join(" · ") };
@@ -45,6 +118,7 @@ function caption(child, active, step, now) {
       at = label?.at;
     if (
       text &&
+      at &&
       Number.isSafeInteger(at) &&
       at > 0 &&
       at <= now + 5000 &&
@@ -63,11 +137,16 @@ function caption(child, active, step, now) {
   };
 }
 
-export function clientRetry(run) {
+/**
+ * When the native client itself retries after a quota refusal.
+ * @param {Run} [run]
+ */
+export function clientRetry(run, now = Date.now()) {
   const at = run?.nativeQuotaRetryAt;
   if (
+    at &&
     Number.isSafeInteger(at) &&
-    at > Date.now() &&
+    at > now &&
     at <= 8640000000000000 &&
     run.status === "running" &&
     run.attempt &&
@@ -78,8 +157,9 @@ export function clientRetry(run) {
     return at;
 }
 
+/** @param {number} [minutes] */
 export function period(minutes) {
-  if (!Number.isSafeInteger(minutes) || minutes <= 0) return "";
+  if (!minutes || !Number.isSafeInteger(minutes) || minutes <= 0) return "";
   return minutes % 1440 === 0
     ? minutes / 1440 + "d"
     : minutes % 60 === 0
@@ -87,11 +167,14 @@ export function period(minutes) {
       : minutes + "m";
 }
 
+/** @param {Run} [run] */
 export function childGroups(run) {
   const group = run?.activity?.subagents;
   const items = !run?.parent && Array.isArray(group?.items) ? group.items : [];
-  const children = [],
-    previous = [];
+  /** @type {Subagent[]} */
+  const children = [];
+  /** @type {Subagent[]} */
+  const previous = [];
   for (const item of items.slice(0, 64)) {
     if (!Number.isInteger(item?.slot) || item.slot < 1 || item.slot > 64)
       continue;
@@ -144,9 +227,13 @@ const childStates = new Map([
   ["failed", "Failed"],
   ["stopped", "Stopped"],
 ]);
+/**
+ * @param {Subagent} child
+ * @param {boolean} active
+ */
 export function childCaption(child, active, now = Date.now()) {
   const step = active
-    ? tr(steps.get(child.step) ?? "Running")
+    ? tr(steps.get(child.step ?? "") ?? "Running")
     : tr(childStates.get(child.status) ?? "Unconfirmed");
   return {
     ...caption(child, active, step, now),
@@ -155,13 +242,25 @@ export function childCaption(child, active, now = Date.now()) {
   };
 }
 
+/** @param {Run} run */
 export function currentAction(run) {
   const a = run.activity;
-  const from = command(run).started || 0;
-  const update = a?.latest?.at >= from && milestone(a.latest);
+  const update = published(run);
   return update || plain(a?.current?.label, 120) || plain(a?.current?.tool, 80);
 }
 
+/**
+ * The newest public update, unless it belongs to an earlier command.
+ * @param {Run} run
+ */
+function published(run) {
+  const latest = run.activity?.latest;
+  return latest?.at && latest.at >= (command(run).started || 0)
+    ? milestone(latest)
+    : undefined;
+}
+
+/** @param {{ completed?: number, failed?: number }} a */
 export function toolCounts(a) {
   return (
     tr("Completed") +
@@ -172,4 +271,157 @@ export function toolCounts(a) {
     " " +
     number(a.failed ?? 0)
   );
+}
+
+/** @param {Run} run */
+function takeover(run) {
+  const step = {
+    finishing:
+      tr("Finishing executor jobs") + " " + number(run.parallel?.running ?? 0),
+    review: tr("Executor review"),
+    pending: tr("Takeover pending"),
+    resumed: tr("Architect resumed"),
+  }[run.takeover ?? ""];
+  return step && tr("Delegation off") + " · " + step;
+}
+
+/**
+ * What the current attempt is doing. The brief form also sums up the
+ * subagents. The full form belongs above the list from `subagents()`.
+ * @param {Run | undefined} run Undefined once the attempt was replaced
+ * @returns {Line[]}
+ */
+export function live(run, brief = false, now = Date.now()) {
+  if (!run) return [];
+  const a = run.activity ?? {};
+  /** @type {Line[]} */
+  const lines = [];
+  add(lines, "delegation", takeover(run));
+  if (run.status === "running" && run.ended == null) {
+    const retry = clientRetry(run, now);
+    if (retry)
+      add(
+        lines,
+        "retry",
+        [date(retry, true), period(run.nativeQuotaWindowMinutes)]
+          .filter(Boolean)
+          .join(" · "),
+        tr("Client retry at"),
+      );
+    const quiet = quietReview(run);
+    add(lines, "quiet", quiet && tr("Quiet") + " · " + quiet.text);
+    add(lines, "input", inputClosed(run) && tr("Input closed"));
+    const count = backgroundCommands(run);
+    add(
+      lines,
+      "background",
+      !!count && tr("Background commands") + " " + number(count),
+    );
+    add(lines, "update", !run.parent && published(run));
+    const { children, total, running, earlier, more } = childGroups(run);
+    if (brief) {
+      add(lines, "subagents", total && total + " · " + running);
+      add(lines, "previous", earlier);
+      add(lines, "more", more && tr("More subagents not shown"));
+    } else if (a.current) {
+      if (a.current.tool !== "subagent" || !children.length)
+        lines.push({
+          key: "tool",
+          label: a.current.tool,
+          text: a.current.label,
+        });
+    } else if (a.requestStartedAt && !retry) {
+      const clock = { ms: 0, since: a.requestStartedAt };
+      lines.push({
+        key: "model",
+        label: tr("Waiting for model"),
+        text: elapsed(clock, now),
+        ...clock,
+      });
+    }
+  }
+  if (
+    !brief &&
+    a.lastProgressAt &&
+    a.lastProgressAt >= (command(run).started || 0)
+  )
+    add(lines, "progress", date(a.lastProgressAt, true), tr("Last progress"));
+  return lines;
+}
+
+/** @param {unknown} n */
+const count = (n) =>
+  typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && number(n);
+
+/**
+ * The native subagents of an architect attempt. They have no executor
+ * identity, usage charge or job actions of their own.
+ * @param {Run} [run]
+ * @returns {Children | undefined}
+ */
+export function subagents(run, now = Date.now()) {
+  const { children, previous, total, running, earlier, more } =
+    childGroups(run);
+  if (!run || (!children.length && !previous.length)) return;
+  const roles = new Map([
+    ["explore", tr("Explore")],
+    ["plan", tr("Plan")],
+    ["review", tr("Review")],
+    ["worker", tr("Worker")],
+    ["general", tr("General")],
+  ]);
+  const working = run.status === "running" && run.ended == null;
+  /** @type {number | undefined} */
+  let until;
+  const rows = children.map((child) => {
+    const active = working && child.status === "running";
+    const caption = childCaption(child, active, now);
+    if (caption.until) until = Math.min(until ?? caption.until, caption.until);
+    const resumed = child.resumed === true;
+    const tools = count(child.tools);
+    const label = "#" + child.slot;
+    const tokens = (count(child.tokens) || "—") + " " + tr("tokens");
+    const detail = [
+      resumed && tr("Resumed"),
+      roles.get(child.role ?? ""),
+      tools && tr("Tools") + " " + tools,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    /** @type {Child["tone"]} */
+    const tone = active
+      ? "current"
+      : child.status === "failed"
+        ? "error"
+        : undefined;
+    return {
+      key: String(child.slot),
+      label,
+      text: resumed ? "↻ " + caption.text : caption.text,
+      tone,
+      detail,
+      tokens,
+      accessible: [label, caption.text, detail, tokens]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  });
+  return {
+    total: total || undefined,
+    running: (working && running) || undefined,
+    rows,
+    previous: earlier
+      ? {
+          label: earlier,
+          rows: previous.map(({ slot, title }) => ({
+            key: String(slot),
+            text: ["#" + slot + " ○ " + tr("Not resumed"), plain(title, 80)]
+              .filter(Boolean)
+              .join(" · "),
+          })),
+        }
+      : undefined,
+    more: more ? tr("More subagents not shown") : undefined,
+    until,
+  };
 }

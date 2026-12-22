@@ -79,8 +79,19 @@ test(
     await shown("Local reply other client");
     await shown("Console response other client");
 
-    const submit = commands(client, () => crypto.randomUUID());
-    assert(await submit("mainstage/send", { text: "Local reply here" }));
+    const { submit } = commands({
+      ...client,
+      store: {
+        get: (key: string) => stored.get(key),
+        set: (key: string, value: string) => stored.set(key, value),
+        remove: (key: string) => stored.delete(key),
+      },
+      newId: () => crypto.randomUUID(),
+    });
+    const stored = new Map<string, string>();
+    const sent = await submit("mainstage/send", { text: "Local reply here" });
+    assert(sent.result);
+    assert.equal(stored.size, 0);
     assert(state.entries.some((e: any) => e.text === "Local reply here"));
     await shown("Console response here");
 

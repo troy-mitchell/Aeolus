@@ -1,7 +1,10 @@
 import { mountWorkspace } from "./workspace.js";
-import { conversationSettings, refreshConversation } from "./conversation.js";
-import { supported } from "../client/delegation.js";
-import { agentIcon, agentName } from "./icons.js";
+import {
+  conversationSettings,
+  refreshConversation,
+  requestId,
+} from "./conversation.js";
+import { agentIcon } from "./icons.js";
 import { expireCaptions } from "./progress.js";
 export { tr } from "./render.js";
 const workspace = document.querySelector("#workspace"),
@@ -13,18 +16,21 @@ function flash(text) {
   toast.hidden = false;
   notice = setTimeout(() => (toast.hidden = true), 5000);
 }
+import { attention, duration, known, title } from "../client/model.js";
+import { commands } from "../client/commands.js";
 import {
-  attention,
-  jobs,
-  active,
-  inputClosed,
-  modes,
-  sendBody,
-  releasable,
-  messages,
-  duration,
-} from "../client/model.js";
+  compose,
+  delivered,
+  draftKey,
+  edit,
+  prepare,
+  release,
+  shortcut,
+} from "../client/compose.js";
+import { history, menu } from "../client/navigation.js";
 import { receipts } from "../client/reading.js";
+import { search } from "../client/search.js";
+import { read, transcript } from "../client/transcript.js";
 import {
   el,
   row,
@@ -34,7 +40,6 @@ import {
   tr,
   language,
   markdown,
-  date,
   dialog,
   copy,
 } from "./render.js";
@@ -61,8 +66,9 @@ let state,
   controlsKey,
   preferenceTab,
   composer,
-  recipient;
-let limit = 36,
+  recipient,
+  sender;
+let pages = transcript(),
   jump,
   view = "",
   reads = receipts(),
@@ -70,7 +76,6 @@ let limit = 36,
   pause,
   refreshAt = 0,
   rendered = new Map();
-const toggles = new Set();
 // Reflowing the same messages after a font, drawer or viewport change can
 // move the last reply below the composer. Only follow an existing end position.
 let lastEnd;
@@ -93,15 +98,11 @@ const applyTheme = () =>
   (document.documentElement.dataset.theme = preferences.theme);
 applyTheme();
 if (preferences.language === "zh-CN") language("zh-CN");
-const title = (key) =>
-  key === "main"
-    ? tr("Console")
-    : (state.subjects.find((s) => s.id === key)?.title ?? tr("Subject"));
 function context() {
   return {
     state,
-    title,
-    open: (key, entry) => open(key, entry, true),
+    title: (key) => title(state, key),
+    open: (id, entry) => open({ id, entry, visit: true }),
     preferences,
     logout: client.logout,
     redraw: () => draw(true),
@@ -112,15 +113,15 @@ function context() {
 }
 export function reset() {
   client = undefined;
+  sender?.abandon();
   clearTimeout(notice);
   toast.hidden = true;
-  inFlight.clear();
   threadSize.disconnect();
   stopObserving();
   reads = receipts();
   for (const d of document.querySelectorAll("dialog")) d.remove();
   state = null;
-  toggles.clear();
+  pages = transcript();
   view = "";
   rendered.clear();
   quota = {};
@@ -135,7 +136,19 @@ export function reset() {
   workspace.hidden = true;
 }
 export function render(target, next) {
-  client = target;
+  if (client !== target) {
+    client = target;
+    sender = commands({
+      api: target.api,
+      update: target.update,
+      store: {
+        get: (key) => sessionStorage.getItem(key),
+        set: (key, value) => sessionStorage.setItem(key, value),
+        remove: (key) => sessionStorage.removeItem(key),
+      },
+      newId: requestId,
+    });
+  }
   const first = !state,
     changed = next !== state || !online;
   if (!online) toast.hidden = true;
@@ -154,48 +167,21 @@ export function offline() {
     flash(tr("Offline"));
   }
 }
-const inFlight = new Set();
-async function submit(path, data) {
+async function submit(path, body) {
   if (!online) {
     flash(tr("Offline. Draft kept."));
     return;
   }
-  const target = client;
-  if (inFlight.has(path)) return;
-  const key = "aeolus.retry." + path,
-    old = sessionStorage.getItem(key);
-  const saved = old ? JSON.parse(old) : null;
-  if (
-    saved &&
-    JSON.stringify(saved.data) !== JSON.stringify(data) &&
-    !confirm(
-      tr(
-        "Previous send unconfirmed. Check the turn before editing this draft.",
-      ),
-    )
-  )
-    return;
-  const requestId =
-    saved && JSON.stringify(saved.data) === JSON.stringify(data)
-      ? saved.requestId
-      : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-          b.toString(16).padStart(2, "0"),
-        ).join("");
-  sessionStorage.setItem(key, JSON.stringify({ requestId, data }));
-  inFlight.add(path);
-  try {
-    const result = await client.api(path, { requestId, ...data });
-    if (target !== client || !state) return;
-    sessionStorage.removeItem(key);
-    await target.update();
-    return result;
-  } catch (e) {
-    if (target !== client) return;
-    if (e.rejected) sessionStorage.removeItem(key);
-    flash(e.rejected ? e.message : tr("Response not confirmed"));
-  } finally {
-    if (target === client) inFlight.delete(path);
-  }
+  const target = sender;
+  let out = await target.submit(path, body);
+  if (out.confirm && confirm(out.confirm))
+    out = await target.submit(path, body, true);
+  if (out.note) flash(out.note);
+  return out.result;
+}
+async function perform(request) {
+  if (!request.confirm || confirm(request.confirm))
+    return submit(request.path, request.body);
 }
 function go(name) {
   shell?.close();
@@ -204,56 +190,43 @@ function go(name) {
   draw(true);
   if (name === "usage" && !pending) void refresh("poll=1");
 }
-// Only the inbox opens an entry as a visit. A source link or a search
-// result shows the same message and still leaves it to be read.
-function open(key, entry, visited = false) {
-  if (key !== "main" && !state.subjects.some((s) => s.id === key)) return;
+function open({ id: key, entry, visit }) {
+  if (!known(state, key)) return;
   id = key;
   jump = entry;
   go("chat");
-  reads.visit(visited ? entry : undefined);
+  reads.visit(visit ? entry : undefined);
 }
 function more() {
   const d = dialog(tr("Actions"));
-  const action = (label, glyph, fn) =>
+  const actions = {
+    new: () => newProject(context()),
+    search: searchMessages,
+    inbox: () => go("inbox"),
+    history: historyDialog,
+    configure: () => conversationSettings(context(), id, online),
+    settings: () => go("settings"),
+  };
+  for (const { key, label, icon: glyph, request } of menu(state, page, id))
     d.append(
-      btn(
-        label,
-        () => {
-          d.close();
-          fn();
-        },
-        glyph,
-      ),
+      glyph
+        ? btn(
+            label,
+            () => {
+              d.close();
+              if (request) void perform(request);
+              else actions[key]();
+            },
+            glyph,
+          )
+        : small(label),
     );
-  action(tr("New project"), "new", () => newProject(context()));
-  action(tr("Search"), "search", searchMessages);
-  action(tr("Inbox"), "inbox", () => go("inbox"));
-  action(tr("Activity history"), "history", historyDialog);
-  if (id !== "main" && page === "chat") {
-    const subject = state.subjects.find((s) => s.id === id);
-    d.append(
-      small(subject.cwd),
-      small([subject.adapter, subject.model].filter(Boolean).join(" · ")),
-    );
-    if (supported(state))
-      action(tr("Conversation settings"), "sliders", () =>
-        conversationSettings(context(), subject.id, online),
-      );
-    action(tr("Rotate session"), "rotate", () => {
-      if (confirm(tr("Rotate this session at the next idle point?")))
-        submit("subjects/" + subject.id + "/rotate", {});
-    });
-  }
-  action(tr("Settings"), "settings", () => go("settings"));
 }
 function historyDialog() {
   const d = dialog(tr("Activity"));
-  const runs = state.runs.filter(
-    (r) => page !== "chat" || id === "main" || r.subject === id,
-  );
-  for (const r of runs.reverse())
-    d.append(small(title(r.subject)), activity(r, context()));
+  const runs = history(state, page, id);
+  for (const { title, run } of runs)
+    d.append(small(title), activity(run, context()));
   if (!runs.length) d.append(tr("No activity"));
 }
 function searchMessages() {
@@ -264,218 +237,114 @@ function searchMessages() {
   q.setAttribute("aria-label", tr("Search"));
   d.append(q, results);
   q.focus();
-  q.oninput = () => {
-    const query = q.value.trim().toLowerCase();
-    results.replaceChildren();
-    if (!query) return;
-    for (const subject of [...state.subjects]
-      .reverse()
-      .filter((s) => (s.title + " " + s.cwd).toLowerCase().includes(query))
-      .slice(0, 30)) {
-      const result = btn(
-        subject.title,
-        () => {
-          d.close();
-          open(subject.id);
-        },
-        "project",
-        "summary",
-      );
-      result.append(small(subject.cwd));
-      results.append(result);
-    }
-    for (const e of [...state.entries]
-      .reverse()
-      .filter((e) => e.text.toLowerCase().includes(query))
-      .slice(0, 60)) {
-      const b = btn(
-        title(e.subject),
-        () => {
-          d.close();
-          open(e.subject, e.id);
-        },
-        null,
-        "summary",
-      );
-      b.append(small(e.text.slice(0, 140)));
-      results.append(b);
-    }
-  };
+  q.oninput = () =>
+    results.replaceChildren(
+      ...search(state, q.value).map(({ kind, title, text, open: place }) => {
+        const result = btn(
+          title,
+          () => {
+            d.close();
+            open(place);
+          },
+          kind === "project" ? "project" : null,
+          "summary",
+        );
+        result.append(small(text));
+        return result;
+      }),
+    );
 }
-function turnControls(e) {
+function turnControls({ key, folded, turn, source }) {
   const toggle = btn(
-    e.folded ? tr("Expand turn") : tr("Fold turn"),
+    turn.label,
     () => {
-      if (!toggles.delete(e.turn)) toggles.add(e.turn);
-      feed(false, e.id);
-      const node = rendered.get(e.id)?.node;
+      pages.toggle(turn.key);
+      feed(false, key);
+      const node = rendered.get(key)?.node;
       node?.querySelector(".fold")?.focus({ preventScroll: true });
-      if (node && e.folded) {
+      if (node && folded) {
         const top =
           node.getBoundingClientRect().top - stream.getBoundingClientRect().top;
         if (top > stream.clientHeight / 3 || top < 0)
           node.scrollIntoView({ block: "start" });
       }
     },
-    e.folded ? "right" : "down",
+    folded ? "right" : "down",
     "round fold",
   );
-  toggle.setAttribute("aria-expanded", String(!e.folded));
-  return el("div", "row turn-tools", toggle, e.link && sourceLink(e));
+  toggle.setAttribute("aria-expanded", String(!folded));
+  return el("div", "row turn-tools", toggle, source && sourceLink(source));
 }
-function sourceLink(e) {
-  const cwd = state.subjects.find((s) => s.id === e.link)?.cwd;
-  const dir = cwd?.split("/").filter(Boolean).at(-1);
-  const label = [dir, title(e.link)].filter(Boolean).join(" · ");
-  const link = btn("", () => open(e.link, e.source), null, "turn-source");
+function sourceLink({ label, open: place }) {
+  const link = btn("", () => open(place), null, "turn-source");
   link.setAttribute("aria-label", label);
   link.title = label;
   link.append(el("span", "truncate", label), icon("link"));
   return link;
 }
-function excerpt(text) {
-  const prefix = Array.from(text.slice(0, 400)).slice(0, 180).join("");
-  return (
-    prefix.replace(/\s+/g, " ").trim() +
-    (text.length > prefix.length ? "…" : "")
-  );
-}
-function consoleReceipt(stage) {
-  if (stage === "queued") return tr("Console · Received");
-  if (stage === "running") return tr("Console · Processing…");
-  if (stage === "interrupted") return tr("Interrupted");
-  if (stage === "failed") return tr("Failed");
-  return stage && stage !== "done" ? tr(stage) : "";
-}
 function item(e) {
-  const mine = e.role === "You" && !e.architect && !e.mirror,
-    input = state.inputs.find((i) => i.id === e.inputId);
-  const notice = state.inbox.find((i) => i.id === e.id && !i.muted);
-  const who = mine
-    ? tr("You")
-    : e.architect ||
-      (e.mirror && e.role === "You" ? tr("Architect") : "") ||
-      (id === "main" && e.run && state.runs.some((r) => r.id === e.run)
-        ? e.role
-        : tr(e.role));
-  const receipt = e.pendingAnswer
-    ? tr("receipt pending")
-    : input
-      ? {
-          held: tr("Waiting for this turn to finish"),
-          released: tr("Next turn"),
-          rejected: tr("Not delivered"),
-          unknown: tr("Response not confirmed"),
-          completed: tr("Processed"),
-          started: tr("Running"),
-          sending: tr("Sending"),
-          queued: tr("CLI queued"),
-        }[input.status] || input.status
-      : consoleReceipt(e.stage);
   const box = el(
     "section",
-    e.folded ? "message folded" : mine ? "mine message" : "message",
+    e.folded ? "message folded" : e.mine ? "mine message" : "message",
   );
-  if (e.first) {
+  if (e.turn) {
     box.classList.add("turn-start");
     box.append(turnControls(e));
   }
-  const actor =
-    typeof e.architect === "string"
-      ? e.architect.replace(/^architect-/i, "").toLowerCase()
-      : null;
-  const name =
-    actor && ["claude", "codex", "agy"].includes(actor)
-      ? agentName(actor)
-      : who;
   if (e.folded) {
     const preview = el(
       "div",
       "excerpt",
-      el("b", mine ? "author" : "", name),
-      el("span", "", excerpt(e.text)),
+      el("b", e.mine ? "author" : "", e.name),
+      el("span", "", e.excerpt),
     );
-    preview.title = date(e.at, true);
-    if (notice && !notice.needs) preview.append(small(tr("Unread")));
+    preview.title = e.time;
+    if (e.unread) preview.append(small(e.unread));
     box.append(preview);
-    if (receipt) box.append(small(receipt));
+    if (e.receipt) box.append(small(e.receipt));
   } else {
     const meta = el(
       "div",
       "row message-meta",
-      !mine && agentIcon(actor),
-      el("b", "", name),
-      e.link && !e.first && (!e.turn || e.source) && sourceLink(e),
-      el("time", "", date(e.at, true)),
-      receipt && small(receipt),
+      !e.mine && agentIcon(e.actor),
+      el("b", "", e.name),
+      !e.turn && e.source && sourceLink(e.source),
+      el("time", "", e.time),
+      e.receipt && small(e.receipt),
       btn(tr("Copy"), () => copy(e.text), "copy", "round copy"),
     );
-    box.append(meta, mine ? el("div", "bubble", e.text) : markdown(e.text));
+    box.append(meta, e.mine ? el("div", "bubble", e.text) : markdown(e.text));
   }
-  if (e.id) box.dataset.entry = e.id;
-  if (input?.reason) box.append(small(input.reason));
-  const run = input?.status === "held" && heldNext(input.id);
-  if (run)
-    box.append(btn(tr("End turn and send now"), () => release(input.id, run)));
-  if (notice?.questionId)
+  if (e.entry.id) box.dataset.entry = e.entry.id;
+  if (e.reason) box.append(small(e.reason));
+  for (const action of e.actions)
     box.append(
-      btn(tr("Answer"), () => decision(notice, context()), null, "primary"),
-    );
-  if (notice && !notice.needs && !e.folded)
-    box.append(
-      btn(tr("Mark read"), () => submit("inbox/" + notice.id + "/read", {})),
+      btn(
+        action.label,
+        () => act(action),
+        null,
+        action.question ? "primary" : "",
+      ),
     );
   return box;
 }
-// The run that would end to let this held message go next.
-function heldNext(input) {
-  const run = id !== "main" && active(state, id);
-  if (run && releasable(state, run) === input) return run;
-}
-function confirmEnd() {
-  return confirm(
-    tr(
-      "End this turn? The client's current and background work stops. Your message runs next.",
-    ),
-  );
-}
-// Send no text. The held message keeps its identity and place in the queue.
-function release(input, run) {
-  if (heldNext(input)?.attempt !== run.attempt || !confirmEnd()) return;
-  void submit(
-    "subjects/" + run.subject + "/send",
-    sendBody(undefined, "endAndSend", run),
-  );
+function act({ question, input, request }) {
+  if (question) return decision(question, context());
+  // Another message may be the next one since this row was drawn.
+  const now = input ? release(state, id, input, request) : request;
+  if (now) void perform(now);
 }
 function feed(force, anchor) {
-  let rows = messages(state, id, toggles);
   const near =
     stream.scrollHeight - stream.scrollTop - stream.clientHeight < 60;
   const prior = stream.scrollTop;
+  if (jump) pages.show(state, id, jump);
   // Keep the first visible message mounted when new entries arrive above the fold.
-  if (!near && !force && rendered.size) {
-    const first = rows.findIndex((e) => rendered.has(e.id));
-    if (first >= 0) limit = Math.max(limit, rows.length - first);
-  }
-  if (jump) {
-    const index = rows.findIndex((e) => e.id === jump);
-    if (index >= 0) {
-      limit = Math.max(limit, rows.length - index);
-      if (rows[index].folded) {
-        const key = rows[index].turn;
-        if (!toggles.delete(key)) toggles.add(key);
-        rows = messages(state, id, toggles);
-      }
-    }
-  }
-  // Include a whole request at the page boundary. In particular never
-  // leave a progress card without its prompt and expand control.
-  while (
-    rows.length > limit &&
-    rows.at(-limit)?.turn &&
-    rows.at(-limit - 1)?.turn === rows.at(-limit).turn
-  )
-    limit++;
+  const { rows, more, empty } = pages.view(
+    state,
+    id,
+    !near && !force && rendered.size ? rendered : undefined,
+  );
   if (!force && !near && !anchor) {
     const top = stream.getBoundingClientRect().top;
     for (const [key, { node }] of rendered) {
@@ -488,13 +357,13 @@ function feed(force, anchor) {
   const offset = rendered.get(anchor)?.node.getBoundingClientRect().top;
   const next = new Map(),
     nodes = [];
-  if (rows.length > limit)
+  if (more)
     nodes.push(
       btn(
         tr("Earlier messages"),
         () => {
           const old = stream.scrollHeight;
-          limit += 36;
+          pages.earlier();
           feed(false);
           stream.scrollTop = prior + stream.scrollHeight - old;
         },
@@ -502,94 +371,53 @@ function feed(force, anchor) {
         "earlier",
       ),
     );
-  for (const [index, e] of rows.slice(-limit).entries()) {
-    const key = e.id || "row" + index;
-    const last = rendered.get(key);
-    if (e.previous) {
-      const p = e.previous;
-      const node = el(
-        "div",
-        "turn-progress previous-command",
-        small(
-          [
-            agentName(p.actor),
-            p.id.slice(0, 8),
-            p.superseded ? tr("Superseded") : tr("Interrupted"),
-            duration(p.elapsed),
-          ].join(" · "),
-        ),
-      );
-      next.set(key, { node });
-      nodes.push(node);
-      continue;
-    }
-    if (e.progress) {
-      const r = e.progress;
-      const compact =
-        e.folded || ["completed", "cancelled", "failed"].includes(r.status);
-      const children = compact ? [] : jobs(state, r);
-      const sig = JSON.stringify([
-        r,
-        compact,
-        children,
-        title(r.subject),
-        online,
-      ]);
-      const node =
-        last?.sig === sig
-          ? last.node
-          : el(
-              "div",
-              "turn-progress",
-              activity(r, context(), compact),
-              ...children.map((c) => activity(c, context())),
-            );
-      node.dataset.progress = r.id;
-      next.set(key, { sig, node });
-      nodes.push(node);
-      continue;
-    }
-    const input = state.inputs.find((i) => i.id === e.inputId);
-    const sig = JSON.stringify([
-      e,
-      e.link && title(e.link),
-      e.link && state.subjects.find((s) => s.id === e.link)?.cwd,
-      input,
-      state.inbox.find((n) => n.id === e.id),
-      input?.status === "held" && heldNext(input.id)?.attempt,
-    ]);
-    const node = last?.sig === sig ? last.node : item(e);
-    next.set(key, { sig, node, entry: e });
-    nodes.push(node);
-  }
-  rendered = next;
-  if (!rows.length)
+  if (empty)
     nodes.push(
       el(
         "section",
         "empty",
         el("b", "logo", icon("wind")),
-        el("h1", "", title(id)),
-        small(
-          state.mainstage
-            ? tr("What would you like to work on?")
-            : tr("Console disabled · Run aeolus setup console"),
-        ),
+        el("h1", "", empty.title),
+        small(empty.text),
         btn(tr("New project"), () => newProject(context()), "add"),
       ),
     );
-  const live =
-    id !== "main" || Array.isArray(state.timeline)
-      ? []
-      : state.runs.filter(
-          (r) => !r.parent && active(state, r.subject)?.id === r.id,
+  for (const r of rows) {
+    const last = rendered.get(r.key);
+    if (r.kind === "previous") {
+      const node = el("div", "turn-progress previous-command", small(r.text));
+      next.set(r.key, { node });
+      nodes.push(node);
+      continue;
+    }
+    if (r.kind === "progress") {
+      const { run, compact, children, source } = r;
+      const cards = () => [
+        activity(run, context(), compact),
+        ...children.map((c) => activity(c, context())),
+      ];
+      if (source) {
+        nodes.push(
+          btn(source.label, () => open(source.open), "project"),
+          ...cards(),
         );
-  for (const r of live) {
-    if (id === "main")
-      nodes.push(btn(title(r.subject), () => open(r.subject), "project"));
-    nodes.push(activity(r, context()));
-    for (const child of jobs(state, r)) nodes.push(activity(child, context()));
+        continue;
+      }
+      const sig = JSON.stringify([r, title(state, run.subject), online]);
+      const node =
+        last?.sig === sig ? last.node : el("div", "turn-progress", ...cards());
+      node.dataset.progress = run.id;
+      next.set(r.key, { sig, node });
+      nodes.push(node);
+      continue;
+    }
+    const { entry, ...shown } = r;
+    const sig = JSON.stringify(shown);
+    const node = last?.sig === sig ? last.node : item(r);
+    next.set(r.key, { sig, node, entry });
+    nodes.push(node);
   }
+  rendered = next;
   for (let i = 0; i < nodes.length; i++)
     if (thread.children[i] !== nodes[i])
       thread.insertBefore(nodes[i], thread.children[i] || null);
@@ -649,32 +477,18 @@ function measure() {
   if (wait !== undefined) pause = setTimeout(observe, wait);
 }
 async function acknowledge(key) {
-  if (!(await submit("inbox/" + key + "/read", {}))) reads.failed(key);
+  if (!(await perform(read(key)))) reads.failed(key);
 }
-function answerAddress() {
-  const question = state.inbox.find(
-    (i) => i.subject === id && i.questionId && !i.muted,
-  );
-  return question ? JSON.stringify([question.id, question.questionId]) : "";
-}
+const stored = (key) => JSON.parse(sessionStorage.getItem(key) || "null");
 function editor() {
-  const key = "aeolus.draft." + id;
+  const key = draftKey(id);
   draft = el("textarea", "");
-  const stored = JSON.parse(sessionStorage.getItem(key) || "null");
-  draft.value = stored?.text ?? "";
-  if (stored) draft.dataset.address = stored.address;
+  draft.value = stored(key)?.text ?? "";
   draft.rows = 2;
   draft.oninput = () => {
-    if (!draft.value) {
-      delete draft.dataset.address;
-      sessionStorage.removeItem(key);
-      return;
-    }
-    draft.dataset.address ??= answerAddress();
-    sessionStorage.setItem(
-      key,
-      JSON.stringify({ text: draft.value, address: draft.dataset.address }),
-    );
+    const next = edit(state, id, stored(key), draft.value);
+    if (next) sessionStorage.setItem(key, JSON.stringify(next));
+    else sessionStorage.removeItem(key);
   };
   draft.onkeydown = (e) => {
     if (e.isComposing) return;
@@ -685,7 +499,7 @@ function editor() {
       !matchMedia("(pointer:coarse)").matches
     ) {
       e.preventDefault();
-      send("");
+      send();
     }
     if (
       e.ctrlKey &&
@@ -693,170 +507,48 @@ function editor() {
       draft.value.trim() &&
       draft.selectionStart === draft.selectionEnd
     ) {
-      const run = active(state, id);
-      const offered = modes(state, run);
-      const mode =
-        e.key === "x"
-          ? (["stopAndSend", "endAndSend"].find((m) => offered.includes(m)) ??
-            "interrupt")
-          : "queue";
-      if (offered.includes(mode)) {
-        e.preventDefault();
-        send(mode);
-      } else if (inputClosed(run)) {
-        e.preventDefault();
-        closedNotice(run);
-      }
+      const { mode, note } = shortcut(state, id, e.key);
+      if (mode || note) e.preventDefault();
+      if (mode) send(mode);
+      if (note) flash(note);
     }
   };
   controlsKey = null;
   recipient = row();
   composer.replaceChildren(draft, recipient);
 }
-function modeLabel(mode) {
-  return mode === "queue"
-    ? tr("Queue")
-    : mode === "stopAndSend"
-      ? tr("Stop and send")
-      : mode === "endAndSend"
-        ? tr("End turn and send")
-        : tr("Interrupt");
-}
-// Name the actions that still deliver a message to this conversation.
-function closedInput(offered) {
-  return [
-    tr("This client no longer accepts input"),
-    ...offered.map(modeLabel),
-  ].join(" · ");
-}
-function closedNotice(run) {
-  flash(tr("Draft kept.") + " " + closedInput(modes(state, run)));
-}
 function controls() {
-  const sub = state.subjects.find((s) => s.id === id),
-    run = active(state, id),
-    profile = state.profiles.find((p) => p.adapter === sub?.adapter);
-  const effort =
-    sub?.effortPreference && sub.effortPreference.adapter === sub.adapter
-      ? sub?.effortPreference?.level
-      : profile?.effort;
-  const question = state.inbox.find(
-    (i) => i.subject === id && i.questionId && !i.muted,
-  );
-  const offered = modes(state, run);
-  const closed = inputClosed(run) && !question;
-  const key = JSON.stringify([
-    id,
-    sub?.adapter,
-    sub?.model,
-    sub?.title,
-    run?.id,
-    run?.attempt,
-    run?.directionTarget,
-    sub?.workspacePeers,
-    effort,
-    question,
-    offered,
-    closed,
-    online,
-    state.mainstage,
-    state.features?.environment,
-    !!run,
-    document.documentElement.lang,
-  ]);
+  const now = compose(state, id, online),
+    { question } = now;
+  const key = JSON.stringify([id, now, document.documentElement.lang]);
   if (controlsKey === key) return;
   controlsKey = key;
-  draft.placeholder = closed
-    ? closedInput(offered)
-    : id === "main"
-      ? tr("Ask anything across your projects…")
-      : tr("Message") + " " + title(id) + "…";
+  draft.placeholder = now.placeholder;
   draft.setAttribute("aria-label", tr("Message"));
-  const controls = [
+  const sendButton = btn(tr("Send"), () => send(), "send", "round primary");
+  sendButton.disabled = !now.enabled;
+  recipient.replaceChildren(
     btn(tr("New project"), () => newProject(context()), "add", "round"),
-    small(
-      sub
-        ? [
-            agentName(sub.adapter),
-            sub.model,
-            effort,
-            sub.workspacePeers > 0 &&
-              tr("Other active sessions") + " " + sub.workspacePeers,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : tr("Console"),
-    ),
-  ];
-  if (question)
-    controls.push(btn(tr("Answer"), () => decision(question, context())));
-  for (const mode of offered)
-    controls.push(
-      btn(modeLabel(mode), () => {
-        if (controlsKey === key) send(mode);
-      }),
-    );
-  const sendButton = btn(tr("Send"), () => send(""), "send", "round primary");
-  const blocked =
-    !state.mainstage &&
-    (!sub ||
-      (state.features?.environment?.includes("requiresConsole") &&
-        !run &&
-        !question));
-  if (blocked) controls.push(small(tr("Setup required")));
-  sendButton.disabled = !online || !!blocked || closed;
-  controls.push(sendButton);
-  recipient.replaceChildren(...controls);
+    small(now.recipient),
+    ...(question
+      ? [btn(tr("Answer"), () => decision(question, context()))]
+      : []),
+    ...now.modes.map((mode) => btn(mode.label, () => send(mode))),
+    ...(now.note ? [small(now.note)] : []),
+    sendButton,
+  );
 }
 async function send(mode) {
   const box = draft,
-    text = box.value,
-    key = "aeolus.draft." + id;
-  if (!text.trim()) return;
-  if (box.dataset.address !== answerAddress()) {
-    flash(tr("Pending question changed. Clear the draft and try again."));
-    return;
-  }
-  const run = active(state, id);
-  if (!mode && run?.status === "uncertain") {
-    flash(tr("Needs review"));
-    return;
-  }
-  const question = state.inbox.find(
-    (i) => i.subject === id && i.questionId && !i.muted,
-  );
-  if (question && id !== "main" && !mode) {
-    if (
-      question.kind !== "question" ||
-      (question.form && !question.form.custom)
-    ) {
-      decision(question, context());
-      return;
-    }
-  }
-  if (mode && !modes(state, run).includes(mode)) return;
-  if (mode === "endAndSend" && !confirmEnd()) return;
-  const answer = question && id !== "main" && !mode;
-  if (!mode && !answer && inputClosed(run)) {
-    closedNotice(run);
-    return;
-  }
-  const path = answer
-    ? "inbox/" + question.id + "/answer"
-    : id === "main"
-      ? "mainstage/send"
-      : "subjects/" + id + "/send";
-  const out = await submit(
-    path,
-    answer
-      ? { text, questionId: question.questionId }
-      : sendBody(text, mode, run),
-  );
-  if (out && JSON.parse(sessionStorage.getItem(key) || "null")?.text === text) {
+    key = draftKey(id),
+    sent = stored(key);
+  const { request, question, note } = prepare(state, id, sent, mode);
+  if (note) flash(note);
+  if (question) decision(question, context());
+  if (request && (await perform(request)) && delivered(stored(key), sent)) {
     sessionStorage.removeItem(key);
     if (box === draft) {
       draft.value = "";
-      delete draft.dataset.address;
       stream.scrollTop = stream.scrollHeight;
       draft.focus();
     }
@@ -889,7 +581,7 @@ function draw(force = false) {
     preferences.language === "default" ? state.language : preferences.language;
   force ||= document.documentElement.lang !== lang;
   language(lang);
-  if (id !== "main" && !state.subjects.some((s) => s.id === id)) {
+  if (!known(state, id)) {
     id = "main";
     force = true;
   }
@@ -899,7 +591,7 @@ function draw(force = false) {
     view = page + id;
     stopObserving();
     reads.leave();
-    limit = 36;
+    pages.leave();
   }
   shell ??= mountWorkspace(workspace, {
     go,

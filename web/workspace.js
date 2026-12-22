@@ -1,24 +1,14 @@
+import { command, duration } from "../client/model.js";
 import {
-  backgroundCommands,
-  command,
-  duration,
-  inputClosed,
-  waitingForClientExit,
-  jobs,
-  workspaceGroups,
-} from "../client/model.js";
-import { btn, date, el, icon, number, small, tr } from "./render.js";
-import { agentIcon, agentName } from "./icons.js";
+  cards,
+  header as describe,
+  links,
+  pending,
+  sidebar as groups,
+} from "../client/navigation.js";
+import { btn, el, icon, number, small, tr } from "./render.js";
+import { agentIcon } from "./icons.js";
 import { conversationSettings } from "./conversation.js";
-import { marks, supported } from "../client/delegation.js";
-import {
-  childCaption,
-  childGroups,
-  clientRetry,
-  currentAction,
-  period,
-} from "../client/progress.js";
-import { status } from "../client/run.js";
 import { decision, inspectActivity, newProject } from "./panels.js";
 
 const phone = matchMedia("(max-width: 800px)");
@@ -27,7 +17,7 @@ const scheme = matchMedia("(prefers-color-scheme: dark)");
 const isDrawer = (side) => (side === "left" ? phone.matches : narrow.matches);
 const tag = (name, text) => el("span", name, text);
 const cut = (text) => tag("truncate", text);
-const badge = (n) => tag("numbers", number(n));
+const badge = (count) => tag("numbers", count);
 const tool = (name, label, fn) => btn(label, fn, name, "round");
 const spacer = () => tag("flex");
 const current = (node, value) => {
@@ -53,81 +43,55 @@ function replace(container, ...nodes) {
       ?.focus({ preventScroll: true });
 }
 
-// `finishing` is undefined unless delegation is off for the conversation.
-function sessionLine(subject, ctx, selected, run, notice, leave, finishing) {
-  const title = ctx.title(subject.id);
-  const off =
-    finishing !== undefined &&
-    tr("Delegation off") +
-      (finishing ? " · " + tr("Finishing executor jobs") : "");
-  const name = [
-    notice && (notice.needs ? tr("Needs you") : tr("Unread")),
-    title,
-    off,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+function sessionLine(row, ctx, leave) {
+  const { title, label, notice, delegation, status, question } = row;
   const b = keyed(
     btn(
       "",
       () => {
         leave();
-        if (notice?.questionId && !notice.requiresResolution) {
-          const live = ctx
-            .current()
-            ?.inbox.find(
-              (i) =>
-                i.id === notice.id &&
-                i.subject === notice.subject &&
-                !i.muted &&
-                !i.requiresResolution &&
-                i.questionId === notice.questionId,
-            );
-          if (live) decision(live, { ...ctx, state: ctx.current() });
-        } else ctx.open(subject.id, notice?.id);
+        if (!question) return ctx.open(row.open.id, row.open.entry);
+        const state = ctx.current(),
+          live = state && pending(state, question);
+        if (live) decision(live, { ...ctx, state });
       },
       null,
       "session" + (notice ? " notification" : ""),
     ),
-    notice ? "notice-" + notice.id : "subject-" + subject.id,
+    row.key,
   );
-  b.title = subject.cwd || name;
-  b.setAttribute("aria-label", name);
+  b.title = row.hint || label;
+  b.setAttribute("aria-label", label);
   if (notice) {
-    const mark = notice.needs
-      ? icon(notice.questionId ? "question" : "alert")
-      : tag("unread-dot");
+    const mark =
+      notice.mark === "unread" ? tag("unread-dot") : icon(notice.mark);
     mark.classList.add("notice-mark");
-    const snippet =
-      notice.text?.replace(/\s+/g, " ").trim() ||
-      (notice.needs ? tr("Needs you") : tr("Unread"));
-    b.append(mark, el("span", "session-copy", cut(title), small(snippet)));
+    b.append(mark, el("span", "session-copy", cut(title), small(notice.text)));
   } else b.append(cut(title));
-  if (off) {
-    const mark = finishing ? tag("off-mark finishing") : tag("off-mark", "−");
-    mark.title = off;
+  if (delegation) {
+    const mark = delegation.finishing
+      ? tag("off-mark finishing")
+      : tag("off-mark", "−");
+    mark.title = delegation.label;
     mark.setAttribute("role", "img");
-    mark.setAttribute("aria-label", off);
+    mark.setAttribute("aria-label", delegation.label);
     b.append(mark);
   }
-  if (run) {
-    const pending =
-      (run.status !== "running" && run.status !== "delegated") ||
-      clientRetry(run);
-    const hint = tag(pending ? "waiting-dot" : "spinner");
-    hint.title = status(run);
+  if (status) {
+    const hint = tag(status.waiting ? "waiting-dot" : "spinner");
+    hint.title = status.label;
     hint.setAttribute("aria-label", hint.title);
-    if (pending) hint.append(icon("clock"));
+    if (status.waiting) hint.append(icon("clock"));
     b.append(hint);
   }
-  return current(b, selected === subject.id);
+  return current(b, row.current);
 }
 
-function group(label, rows, empty, action) {
+function group({ label, count, rows, empty }, action) {
   const heading = action
     ? keyed(btn(label, action, null, "group-heading"), "inbox")
     : el("h2", "group-heading", label);
-  heading.append(badge(rows.length));
+  heading.append(badge(count));
   if (action) heading.append(icon("right"));
   return el(
     "section",
@@ -137,132 +101,57 @@ function group(label, rows, empty, action) {
   );
 }
 
-function progressText(run) {
-  if (run.cancel) return tr("Cancelling");
-  const retry = clientRetry(run);
-  if (retry)
-    return [
-      tr("Client retry at") + " " + date(retry, true),
-      period(run.nativeQuotaWindowMinutes),
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  if (
-    run.status === "running" &&
-    run.attempt &&
-    run.externalWait?.attempt === run.attempt
-  )
-    return (
-      run.externalWait.reason + " · " + date(run.externalWait.deadline, true)
-    );
-  const count = backgroundCommands(run);
-  if (count || waitingForClientExit(run))
-    return [
-      status(run),
-      count && tr("Background commands") + " " + number(count),
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  return currentAction(run) || status(run);
-}
-
-function liveChild(title, info, tail, running, show) {
-  const node = btn("", show, null, "step");
-  node.title = [title, info, tail].filter(Boolean).join(" · ");
-  node.setAttribute("aria-label", node.title);
+function step(
+  { key, title, text, tail, tailLabel, label, running, run },
+  inspect,
+) {
+  const node = keyed(
+    btn("", () => inspect(run), null, "step"),
+    key,
+  );
+  node.title = label;
+  node.setAttribute("aria-label", label);
+  const end = small(tail);
+  if (tailLabel) end.title = tailLabel;
   node.append(
     tag(running ? "spinner" : "quiet-dot"),
-    el("span", "session-copy", el("b", "truncate", title), small(info)),
-    small(tail),
+    el("span", "session-copy", el("b", "truncate", title), small(text)),
+    end,
   );
   return node;
 }
 
-function liveCard(run, ctx, inspect) {
-  const s = ctx.state.subjects.find((s) => s.id === run.subject);
-  const task = run.architect || s?.adapter;
-  const open = () => inspect(run);
-  const name = ctx.title(run.subject);
-  const line = keyed(btn("", open, null, "live-line"), run.id);
-  line.title = name;
-  line.setAttribute("aria-label", name + " · " + status(run));
-  const current = command(run);
-  const clock = el(
-    "time",
-    "",
-    current.started
-      ? duration(Math.max(0, (current.ended ?? Date.now()) - current.started))
-      : "",
+function liveCard(view, inspect) {
+  const { run, actor, title, since, elapsed, children, workers } = view;
+  const line = keyed(
+    btn("", () => inspect(run), null, "live-line"),
+    view.key,
   );
-  if (current.started && !current.ended)
-    clock.dataset.since = String(current.started);
-  line.append(agentIcon(task), el("b", "truncate", name), clock);
-  const sub = [
-    inputClosed(run) && tr("Input closed"),
-    agentName(task),
-    s?.model,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  line.title = title;
+  line.setAttribute("aria-label", view.label);
+  const time = since ? Math.max(0, Date.now() - since) : elapsed;
+  const clock = el("time", "", time === undefined ? "" : duration(time));
+  if (since) clock.dataset.since = String(since);
+  line.append(agentIcon(actor), el("b", "truncate", title), clock);
   const card = el(
     "section",
     "live-card",
     line,
-    el("div", "live-caption truncate", sub),
-    el("p", "", progressText(run)),
+    el("div", "live-caption truncate", view.caption),
+    el("p", "", view.text),
   );
   card.dataset.run = run.id;
-  const { children, total, earlier, more } = childGroups(run);
-  if (children.length) card.append(el("h3", "", total));
-  for (const child of children) {
-    const active =
-      run.status === "running" &&
-      run.ended == null &&
-      child.status === "running";
-    const { text, title, step, until } = childCaption(child, active);
-    const name = title || tr("Subagent") + " #" + child.slot;
-    const sub =
-      !active || text === name
-        ? step
-        : text.startsWith(name + " · ")
-          ? text.slice(name.length + 3)
-          : text;
-    const tokens =
-      Number.isSafeInteger(child.tokens) && child.tokens >= 0
-        ? number(child.tokens)
-        : "—";
-    const item = keyed(
-      liveChild(name, sub, tokens, active, open),
-      run.id + "-" + child.slot,
-    );
-    if (until) item.dataset.freshUntil = String(until);
-    item.lastChild.title = tokens + " " + tr("tokens");
-    item.title += " " + tr("tokens");
-    item.setAttribute("aria-label", item.title);
-    card.append(item);
-  }
-  if (earlier) card.append(small(earlier + (more ? " +" : "")));
-  const workers = jobs(ctx.state, run);
-  if (workers.length)
-    card.append(el("h3", "", tr("Workers") + " " + number(workers.length)));
-  for (const job of workers) {
-    const name = job.member?.name || job.category || tr("Executor");
-    const desc = job.status === "running" ? progressText(job) : status(job);
-    card.append(
-      keyed(
-        liveChild(
-          name,
-          desc,
-          job.executor || "",
-          job.status === "running",
-          () => inspect(job),
-        ),
-        job.id,
-      ),
-    );
-  }
+  const section = ({ label, rows }) =>
+    card.append(el("h3", "", label), ...rows.map((r) => step(r, inspect)));
+  if (children) section(children);
+  if (view.earlier) card.append(small(view.earlier));
+  if (workers) section(workers);
   return card;
 }
+
+// A press opens the attempt a card shows. The rest of a run is in its text.
+const address = (key, value) =>
+  key === "run" ? [value.id, value.attempt, command(value).id] : value;
 
 // Keep the mounted panels and editor across transport updates. Only the
 // drawer covers the conversation. Docked panels remain independently usable.
@@ -294,6 +183,7 @@ export function mountWorkspace(root, actions) {
     navKey,
     liveKey,
     last,
+    activity = [],
     covered = false;
   function sync() {
     if (
@@ -423,16 +313,9 @@ export function mountWorkspace(root, actions) {
   function render(view) {
     last = view;
     const { ctx, page, id, online } = view;
-    const { state, title, preferences } = ctx;
-    const groups = workspaceGroups(state);
-    const selected = page === "chat" ? id : null;
-    const head = selected
-      ? title(id)
-      : { inbox: tr("Inbox"), settings: tr("Settings"), usage: tr("Usage") }[
-          page
-        ];
-    const subject = state.subjects.find((s) => s.id === selected);
-    const configurable = !!subject && supported(state);
+    const { state, preferences } = ctx;
+    const head = describe(state, page, id),
+      nav = links(state, page, id);
     const dark =
       preferences.theme === "dark" ||
       (preferences.theme === "system" && scheme.matches);
@@ -440,11 +323,9 @@ export function mountWorkspace(root, actions) {
       page,
       id,
       head,
-      subject?.cwd,
-      configurable,
+      nav,
       online,
       dark,
-      state.quotaEnabled,
       document.documentElement.lang,
     ]);
     if (shape !== layout) {
@@ -461,52 +342,36 @@ export function mountWorkspace(root, actions) {
         }),
         control("left", tr("Hide sidebar")),
       );
-      home.replaceChildren(
+      const link = ({ key, label, icon, current: here }) =>
         current(
-          btn(tr("Console"), () => ctx.open("main"), "chat", "nav-link"),
-          selected === "main",
-        ),
-      );
-      const usage =
-        state.quotaEnabled &&
-        current(
-          btn(tr("Usage"), () => actions.go("usage"), "usage", "nav-link"),
-          page === "usage",
+          btn(
+            label,
+            () => (key === "main" ? ctx.open(key) : actions.go(key)),
+            icon,
+            "nav-link",
+          ),
+          here,
         );
+      const [main, ...rest] = nav.map(link);
+      home.replaceChildren(main);
       const theme = tool(
         dark ? "sun" : "moon",
         dark ? tr("Light") : tr("Dark"),
         () => actions.theme(dark ? "light" : "dark"),
       );
-      foot.replaceChildren(
-        ...(usage ? [usage] : []),
-        el(
-          "div",
-          "row",
-          current(
-            btn(
-              tr("Settings"),
-              () => actions.go("settings"),
-              "settings",
-              "nav-link",
-            ),
-            page === "settings",
-          ),
-          theme,
-        ),
-      );
-      const crumb = subject?.cwd?.split("/").filter(Boolean).at(-1);
+      const settings = rest.pop();
+      foot.replaceChildren(...rest, el("div", "row", settings, theme));
       const path = el(
         "div",
         "title",
-        crumb && el("span", "crumb", cut(crumb), icon("right")),
-        el("strong", "truncate", head),
+        head.crumb && el("span", "crumb", cut(head.crumb), icon("right")),
+        el("strong", "truncate", head.title),
       );
-      path.title = subject?.cwd || head;
+      path.title = head.hint;
       const search = tool("search", tr("Search"), actions.search);
       search.classList.add("search");
       const configure =
-        configurable &&
+        head.configurable &&
         keyed(
           tool("sliders", tr("Conversation settings"), () =>
             conversationSettings(last.ctx, id, last.online),
@@ -526,116 +391,23 @@ export function mountWorkspace(root, actions) {
       );
       sync();
     }
-    const off = marks(state);
-    const sign = JSON.stringify([
-      shape,
-      [...off],
-      state.subjects.map((s) => [s.id, s.title, s.cwd]),
-      groups.inbox.map((i) => [
-        i.id,
-        i.questionId,
-        i.subject,
-        i.text,
-        i.needs,
-        i.requiresResolution,
-      ]),
-      [...groups.running, ...groups.waiting].map((r) => [
-        r.subject,
-        r.status,
-        r.nativeQuotaRetryAt,
-        status(r),
-        r.cancel,
-      ]),
-    ]);
+    const list = groups(state, page, id),
+      sign = JSON.stringify([shape, list]);
     if (navKey !== sign) {
       navKey = sign;
-      const subjects = new Map(state.subjects.map((s) => [s.id, s]));
-      const target = (id) => subjects.get(id) || { id };
-      const chosen =
-        selected !== "main" &&
-        ![...groups.running, ...groups.waiting].some(
-          (r) => r.subject === selected,
-        )
-          ? groups.inbox.find((i) => i.subject === selected)
-          : null;
-      const notices = groups.inbox.map((i) =>
-        sessionLine(
-          target(i.subject),
-          ctx,
-          i === chosen ? selected : null,
-          null,
-          i,
-          close,
-          off.get(i.subject),
-        ),
-      );
-      const runs = (items) =>
-        items.map((r) =>
-          sessionLine(
-            target(r.subject),
-            ctx,
-            selected,
-            r,
-            null,
-            close,
-            off.get(r.subject),
-          ),
-        );
       replace(
         trees,
-        group(tr("Inbox"), notices, tr("All caught up"), () =>
-          actions.go("inbox"),
-        ),
-        group(tr("Running"), runs(groups.running), tr("No active work")),
-        groups.waiting.length
-          ? group(tr("Waiting"), runs(groups.waiting))
-          : null,
-        group(
-          tr("Idle"),
-          groups.idle.map((s) =>
-            sessionLine(s, ctx, selected, null, null, close, off.get(s.id)),
+        ...list.map(({ key, rows, ...rest }) =>
+          group(
+            { ...rest, rows: rows.map((r) => sessionLine(r, ctx, close)) },
+            key === "inbox" && (() => actions.go(key)),
           ),
-          tr("No idle sessions"),
         ),
       );
     }
     current(trees.querySelector("button.group-heading"), page === "inbox");
-    const currentRuns =
-      page === "chat"
-        ? groups.running.filter((r) => id === "main" || r.subject === id)
-        : [];
-    const signature = JSON.stringify([
-      shape,
-      currentRuns.map((r) => {
-        const s = state.subjects.find((s) => s.id === r.subject);
-        return [
-          r.id,
-          r.attempt,
-          r.architect,
-          command(r).id,
-          command(r).started,
-          command(r).ended,
-          r.subject,
-          title(r.subject),
-          s?.adapter,
-          s?.model,
-          status(r),
-          inputClosed(r),
-          progressText(r),
-          r.activity?.subagents,
-          jobs(state, r).map((job) => [
-            job.id,
-            job.attempt,
-            job.member?.name,
-            job.category,
-            job.executor,
-            job.status,
-            status(job),
-            progressText(job),
-          ]),
-        ];
-      }),
-    ]);
+    activity = cards(state, page, id);
+    const signature = JSON.stringify([shape, activity], address);
     if (signature !== liveKey) {
       liveKey = signature;
       const inspect = (run) => {
@@ -646,14 +418,14 @@ export function mountWorkspace(root, actions) {
         rightHead,
         icon("pulse"),
         el("b", "", tr("Activity")),
-        badge(currentRuns.length),
+        badge(number(activity.length)),
         spacer(),
         control("right", tr("Hide activity")),
       );
       replace(
         live,
-        ...(currentRuns.length
-          ? currentRuns.map((r) => liveCard(r, ctx, inspect))
+        ...(activity.length
+          ? activity.map((c) => liveCard(c, inspect))
           : [
               el(
                 "div",
@@ -680,15 +452,7 @@ export function mountWorkspace(root, actions) {
     close,
     isCovered: () => !!drawer,
     tick() {
-      if (
-        last &&
-        Array.from(live.querySelectorAll("[data-fresh-until]")).some(
-          (item) => Number(item.dataset.freshUntil) <= Date.now(),
-        )
-      ) {
-        liveKey = null;
-        render(last);
-      }
+      if (activity.some((c) => c.until <= Date.now())) render(last);
     },
     dispose: () => controller.abort(),
   };

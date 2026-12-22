@@ -1,401 +1,188 @@
-import { el, row, small, tr, date, number, btn } from "./render.js";
-import {
-  backgroundCommands,
-  command,
-  duration,
-  inputClosed,
-  quietReview,
-} from "../client/model.js";
-import {
-  childCaption,
-  childGroups,
-  clientRetry,
-  milestone,
-  period,
-  plain,
-  toolCounts,
-} from "../client/progress.js";
+import { el, row, small, tr, btn } from "./render.js";
+import { live, subagents as children } from "../client/progress.js";
+import { activityHistory, sameAttempt } from "../client/activity.js";
+import { head, status } from "../client/run.js";
 
-function retryLine(run) {
-  const at = clientRetry(run);
-  if (at)
-    return el(
-      "div",
-      "row native-retry",
-      tr("Client retry at"),
-      small(
-        [date(at, true), period(run.nativeQuotaWindowMinutes)]
-          .filter(Boolean)
-          .join(" · "),
-      ),
-    );
+// The run each mounted node was drawn for.
+const shown = new WeakMap();
+function current(node, runs) {
+  const latest = runs.get(shown.get(node).id);
+  return sameAttempt(latest, shown.get(node)) ? latest : undefined;
 }
+const byId = (state) => new Map(state.runs.map((r) => [r.id, r]));
 
-// A native helper belongs to the current architect attempt. It has no
-// executor identity, independent usage charge or job controls.
-export function subagents(run) {
+// The page repeats `elapsed()` for these clocks once a second.
+export function clock({ text, ms, since }) {
+  const node = small(text);
+  if (since) {
+    node.dataset.since = String(since);
+    if (ms) node.dataset.elapsed = String(ms);
+  }
+  return node;
+}
+export const line = (l) =>
+  l.label === undefined ? small(l.text) : row(l.label, clock(l));
+
+export function subagents(run, view) {
   if (run.parent || (!run.activity?.subagents && run.status !== "running"))
     return;
   const list = el("section", "subagents");
   list.dataset.nativeRun = run.id;
-  list.dataset.attempt = run.attempt ?? "";
-  renderChildren(list, run);
+  shown.set(list, run);
+  renderChildren(list, view);
   return list;
 }
 
-function renderChildren(list, run, now = Date.now()) {
-  const { children, previous, total, running, earlier, more } =
-    childGroups(run);
+function renderChildren(list, view) {
   delete list.dataset.captionUntil;
   list.replaceChildren();
-  list.hidden = !children.length && !previous.length;
-  if (list.hidden) return;
-  const live = run.status === "running" && run.ended == null;
-  if (children.length)
-    list.append(row(el("b", "", total), live && small(running)));
-  const roles = new Map([
-    ["explore", tr("Explore")],
-    ["plan", tr("Plan")],
-    ["review", tr("Review")],
-    ["worker", tr("Worker")],
-    ["general", tr("General")],
-  ]);
-  const count = (n) =>
-    Number.isSafeInteger(n) && n >= 0 ? number(n) : undefined;
-  for (const child of children) {
-    const active = live && child.status === "running";
-    const { text: phase, until } = childCaption(child, active, now);
-    if (
-      until &&
-      (!list.dataset.captionUntil || until < Number(list.dataset.captionUntil))
-    )
-      list.dataset.captionUntil = String(until);
-    const tokens = (count(child.tokens) ?? "—") + " " + tr("tokens");
-    const tools = count(child.tools);
-    const role = roles.get(child.role);
-    const resumed = child.resumed === true;
-    const meta = [
-      resumed && tr("Resumed"),
-      role,
-      tools && tr("Tools") + " " + tools,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const label = "#" + child.slot;
-    const line = el(
+  list.hidden = !view;
+  if (!view) return;
+  if (view.until) list.dataset.captionUntil = String(view.until);
+  if (view.total)
+    list.append(
+      row(el("b", "", view.total), view.running && small(view.running)),
+    );
+  for (const child of view.rows) {
+    const node = el(
       "div",
       "native-child",
-      el("b", "", label),
-      el(
-        "span",
-        active ? "current" : child.status === "failed" ? "error" : "",
-        resumed ? "↻ " + phase : phase,
-      ),
-      small(meta),
-      small(tokens),
+      el("b", "", child.label),
+      el("span", child.tone, child.text),
+      small(child.detail),
+      small(child.tokens),
     );
-    line.title = [label, phase, meta, tokens].filter(Boolean).join(" · ");
-    line.setAttribute("aria-label", line.title);
-    list.append(line);
+    node.title = child.accessible;
+    node.setAttribute("aria-label", child.accessible);
+    list.append(node);
   }
-  if (previous.length) {
-    const history = el("section", "native-previous", el("b", "", earlier));
-    for (const child of previous) {
-      const title = plain(child.title, 80);
-      const text =
-        "#" +
-        child.slot +
-        " ○ " +
-        tr("Not resumed") +
-        (title ? " · " + title : "");
-      const line = el("div", "", text);
-      line.title = text;
-      history.append(line);
+  if (view.previous) {
+    const { label, rows } = view.previous;
+    const history = el("section", "native-previous", el("b", "", label));
+    for (const { text } of rows) {
+      const node = el("div", "", text);
+      node.title = text;
+      history.append(node);
     }
     list.append(history);
   }
-  if (more) list.append(small(tr("More subagents not shown")));
+  if (view.more) list.append(small(view.more));
 }
 
-export function activityHead(run, task, status, details) {
-  const head = btn("", details, "pulse", "activity");
-  head.dataset.task = task;
-  paintHead(head, run, status);
-  return head;
+export function activityHead(view, details) {
+  const node = btn("", details, "pulse", "activity");
+  node.dataset.task = view.agent;
+  paintHead(node, view);
+  return node;
 }
 
-function paintHead(head, run, status) {
-  const label = head.dataset.task + " · " + status;
-  head.title = label;
-  head.setAttribute("aria-label", label);
-  head.replaceChildren(head.firstElementChild, label);
-  const current = command(run);
-  if (current?.started) {
-    const clock = small(
-      duration(Math.max(0, (current.ended || Date.now()) - current.started)),
-    );
-    if (!current.ended) clock.dataset.since = String(current.started);
-    head.append(clock);
-  }
+function paintHead(node, view) {
+  node.title = view.label;
+  node.setAttribute("aria-label", view.label);
+  node.replaceChildren(node.firstElementChild, view.label);
+  if (view.clock) node.append(clock(view.clock));
 }
 
-function switchState(run) {
-  const takeover = {
-    finishing:
-      tr("Finishing executor jobs") + " " + number(run.parallel?.running ?? 0),
-    review: tr("Executor review"),
-    pending: tr("Takeover pending"),
-    resumed: tr("Architect resumed"),
-  }[run.takeover];
-  return takeover && small(tr("Delegation off") + " · " + takeover);
+function renderLive(box, lines) {
+  box.replaceChildren(
+    ...lines.map((l) => {
+      if (l.key === "update") return el("div", "public-update", l.text);
+      const node = line(l);
+      if (l.key === "retry") node.classList.add("native-retry");
+      return node;
+    }),
+  );
+  box.hidden = !lines.length;
 }
 
-function renderLive(box, run) {
-  box.replaceChildren();
-  box.hidden = true;
-  if (!run) return;
-  const a = run.activity ?? {};
-  const extra = switchState(run);
-  const start = command(run).started || 0;
-  if (extra) box.append(extra);
-  if (run.status === "running" && run.ended == null) {
-    const retry = retryLine(run);
-    if (retry) box.append(retry);
-    const warning = quietReview(run);
-    if (warning) box.append(small(tr("Quiet") + " · " + warning.text));
-    if (inputClosed(run)) box.append(small(tr("Input closed")));
-    const count = backgroundCommands(run);
-    if (count)
-      box.append(small(tr("Background commands") + " " + number(count)));
-    const latest = !run.parent && a.latest?.at >= start && milestone(a.latest);
-    if (latest) box.append(el("div", "public-update", latest));
-    const { children, previous, total, running, earlier, more } =
-      childGroups(run);
-    if (box.dataset.brief === "yes") {
-      if (children.length) box.append(small(total + " · " + running));
-      if (previous.length) box.append(small(earlier));
-      if (more) box.append(small(tr("More subagents not shown")));
-    } else {
-      if (a.current && (a.current.tool !== "subagent" || !children.length)) {
-        box.append(row(a.current.tool, small(a.current.label)));
-      } else if (!a.current && a.requestStartedAt && !retry) {
-        const elapsed = small(
-          duration(Math.max(0, Date.now() - a.requestStartedAt)),
-        );
-        elapsed.dataset.since = String(a.requestStartedAt);
-        box.append(row(tr("Waiting for model"), elapsed));
-      }
-    }
-  }
-  if (
-    box.dataset.brief !== "yes" &&
-    a.lastProgressAt >= start &&
-    a.lastProgressAt
-  )
-    box.append(row(tr("Last progress"), small(date(a.lastProgressAt, true))));
-  box.hidden = !box.childElementCount;
-}
-
-export function liveInfo(run, brief = false) {
+export function liveInfo(run, lines, brief = false) {
   const box = el("div", "attempt-live");
   box.dataset.liveRun = run.id;
-  box.dataset.attempt = run.attempt ?? "";
-  box.dataset.subject = run.subject ?? "";
-  box.dataset.parent = run.parent ?? "";
   box.dataset.brief = brief ? "yes" : "no";
-  renderLive(box, run);
+  shown.set(box, run);
+  renderLive(box, lines);
   return box;
 }
 
 // Expiration is local and must not request a refresh or move focus.
 export function expireCaptions(state, now = Date.now()) {
-  for (const list of document.querySelectorAll("[data-caption-until]")) {
-    if (Number(list.dataset.captionUntil) > now) continue;
-    const run = state.runs.find((r) => r.id === list.dataset.nativeRun);
-    renderChildren(
-      list,
-      (run?.attempt ?? "") === list.dataset.attempt ? run : undefined,
-      now,
-    );
-  }
+  for (const list of document.querySelectorAll("[data-caption-until]"))
+    if (Number(list.dataset.captionUntil) <= now)
+      renderChildren(list, children(current(list, byId(state)), now));
 }
 
 const dialogs = new WeakMap();
-export function refreshLive(state, status) {
+export function refreshLive(state) {
   const opened = document.querySelectorAll("dialog[open]");
   if (!opened.length) return;
-  const runs = new Map(state.runs.map((r) => [r.id, r]));
+  const runs = byId(state);
   for (const d of opened) {
     for (const box of d.querySelectorAll("[data-live-run]")) {
-      const latest = runs.get(box.dataset.liveRun);
-      const run =
-        latest &&
-        (latest.attempt ?? "") === box.dataset.attempt &&
-        (latest.subject ?? "") === box.dataset.subject &&
-        (latest.parent ?? "") === box.dataset.parent
-          ? latest
-          : undefined;
-      renderLive(box, run);
-      const list = box.parentElement.querySelector(
-        ":scope > [data-native-run]",
-      );
-      if (list) renderChildren(list, run);
-      const heading = box.parentElement.querySelector(
-        ":scope > h2 .attempt-status",
-      );
-      const label = run ? status(run) : tr("Unconfirmed");
-      if (heading) heading.textContent = label;
-      const head = box.parentElement.querySelector(":scope > button.activity");
-      if (head) paintHead(head, run, label);
+      const run = current(box, runs);
+      renderLive(box, live(run, box.dataset.brief === "yes"));
+      const find = (selector) =>
+        box.parentElement.querySelector(":scope > " + selector);
+      const list = find("[data-native-run]");
+      if (list) renderChildren(list, children(run));
+      const heading = find("h2 .attempt-status");
+      if (heading) heading.textContent = status(run);
+      const node = find("button.activity");
+      if (node) paintHead(node, head(run, node.dataset.task));
     }
     dialogs.get(d)?.(runs);
   }
 }
 
-// Local seconds distinguish events in one minute. The daemon sequence
-// still defines ordering, even when wall clocks move backwards.
-const eventTime = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-function timeOf(entry) {
-  const ms = entry.at;
-  if (!Number.isSafeInteger(ms) || ms <= 0 || ms > 8640000000000000)
-    return small("");
-  const text = small(eventTime.format(ms));
-  text.title = date(ms, true);
-  return text;
+function event({ time, date, text, state }) {
+  const at = small(time);
+  if (date) at.title = date;
+  const node = row(at, el("span", "", text));
+  if (state === undefined) node.classList.add("public-event");
+  else node.append(small(state));
+  return node;
 }
 
-function history(data, run) {
-  const tail = data.tail.slice(-40);
-  const closed = new Set(
-    tail.flatMap((e) => (e?.startedSeq == null ? [] : [e.startedSeq])),
-  );
-  const entries = [];
-  for (const e of tail) {
-    if (
-      !e ||
-      (e.kind === "tool.started" &&
-        (closed.has(e.seq) || run.status !== "running"))
-    )
-      continue;
-    if (e.kind === "gap") continue;
-    const name =
-      e.tool === "subagent" ? tr("Subagent call") : e.label || e.tool || e.kind;
-    const state =
-      e.kind === "tool.started"
-        ? tr("Started")
-        : e.outcome === "failed"
-          ? tr("Failed")
-          : e.outcome === "succeeded"
-            ? tr("Completed")
-            : e.error || e.outcome;
-    entries.push([e, row(timeOf(e), el("span", "", name), small(state))]);
-  }
-  if (!run.parent && Array.isArray(data.notes)) {
-    for (const e of data.notes.slice(-40)) {
-      const text = milestone(e);
-      if (text && Number.isSafeInteger(e.seq))
-        entries.push([
-          e,
-          el("div", "row public-event", timeOf(e), el("span", "", text)),
-        ]);
-    }
-  }
-  const lines = entries
-    .sort(([a], [b]) => (a.seq ?? 0) - (b.seq ?? 0))
-    .map(([, line]) => line);
-  if (
-    data.notesTruncated ||
-    data.summary?.gap ||
-    tail.some((e) => e?.kind === "gap")
-  )
-    lines.unshift(small(tr("Activity history truncated or incomplete")));
-  if (!lines.length && !run.activity?.subagents?.items?.length)
-    lines.push(small(tr("No activity")));
-  return lines;
-}
-
-// At most one request in flight per open detail. A newer observation
-// supersedes its response. A change of attempt retires the entire view.
 export function followActivity(d, run, { api, current }) {
+  const history = activityHistory(run);
   const counts = el("small", "tool-counts"),
-    countRow = row(tr("Tool calls"), counts);
-  countRow.hidden = true;
-  const events = el("div", "attempt-history");
+    countRow = row(tr("Tool calls"), counts),
+    events = el("div", "attempt-history");
+  let painted;
   d.append(countRow, events);
-  let pending = false,
-    signature,
-    retired = false;
-  function valid(r) {
-    return (
-      r?.id === run.id &&
-      r.subject === run.subject &&
-      r.parent === run.parent &&
-      r.attempt === run.attempt &&
-      command(r).id === command(run).id
+  function paint() {
+    const view = history.view();
+    if (view.notice) {
+      dialogs.delete(d);
+      d.replaceChildren(d.firstElementChild, small(view.notice));
+      return;
+    }
+    countRow.hidden = !view.tools;
+    if (view.tools) counts.textContent = view.tools.text;
+    // Keep a selection in the history while only the counters change.
+    if (painted === view.events) return;
+    painted = view.events;
+    events.replaceChildren(
+      ...(view.note ? [small(view.note)] : []),
+      ...painted.map(event),
     );
   }
-  function retire() {
-    retired = true;
-    dialogs.delete(d);
-    d.replaceChildren(
-      d.firstElementChild,
-      small(tr("Activity no longer matches this attempt")),
-    );
-  }
-  function total(a) {
-    if (!a) return;
-    counts.textContent = toolCounts(a);
-    countRow.hidden = false;
-  }
+  const latest = () => current()?.runs.find((r) => r.id === run.id);
   async function read() {
-    if (pending || retired || !d.open) return;
-    pending = true;
-    const key = signature;
+    const path = d.open && history.begin();
+    if (!path) return;
+    let data;
     try {
-      const data = await api("runs/" + run.id + "/activity");
-      if (retired || !d.open || key !== signature) return;
-      const latest = current()?.runs.find((r) => r.id === run.id);
-      if (!valid(latest)) return retire();
-      if (
-        data.run !== run.id ||
-        data.attempt !== run.attempt ||
-        !Array.isArray(data.tail)
-      )
-        throw Error();
-      total(latest.activity ?? data.summary);
-      events.replaceChildren(...history(data, latest));
-    } catch {
-      if (!retired && d.open && key === signature)
-        events.replaceChildren(small(tr("Activity details unavailable")));
-    } finally {
-      pending = false;
-      if (key !== signature) void read();
-    }
+      data = await api(path);
+    } catch {}
+    history.settle(data, latest());
+    if (d.open) paint();
+    void read();
   }
-  const refresh = (latest) => {
-    if (!valid(latest)) return retire();
-    const a = latest.activity || {};
-    total(latest.activity);
-    const key = JSON.stringify([
-      latest.status,
-      a.latest?.seq,
-      a.completed,
-      a.failed,
-      a.current,
-      a.operations,
-      a.retry,
-      a.gap,
-    ]);
-    if (signature !== key) {
-      signature = key;
-      void read();
-    }
-  };
+  function refresh(next) {
+    history.observe(next);
+    paint();
+    void read();
+  }
   dialogs.set(d, (runs) => refresh(runs.get(run.id)));
-  refresh(current()?.runs.find((r) => r.id === run.id));
+  refresh(latest());
 }

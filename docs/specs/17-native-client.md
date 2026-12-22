@@ -19,6 +19,12 @@ checks. A client hides an action the snapshot does not advertise.
 
 ## Connection
 
+The browser and the app follow the daemon through `client/connection.js`.
+Each supplies its platform in an adapter. Both read the snapshot first,
+follow the event socket and reconnect in the same way. They differ in the
+background: a hidden browser tab keeps its socket and reads the snapshot
+once on return. The rest of this section describes the app.
+
 One saved connection holds a host, a port and the primary token. The first
 start shows the setup screen and saves only after an authenticated snapshot
 succeeds. **Settings → Connection** edits it with the same check. A failed
