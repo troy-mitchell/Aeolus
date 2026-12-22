@@ -1,8 +1,9 @@
+import { refusal } from "../client/commands.js";
 import { delegationSwitch, supported } from "../client/delegation.js";
 import { agentIcon, agentName } from "./icons.js";
 import { dialog, el, row, small, tr } from "./render.js";
 
-const requestId = () =>
+export const requestId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
@@ -77,7 +78,7 @@ export function conversationSettings(ctx, id, online) {
     paint();
     await ctx.api("subjects/" + id + "/configure", request).then(
       (receipt) => change.accept(state, receipt),
-      (e) => change.fail(state, e.rejected ? e.message : undefined),
+      (e) => change.fail(state, refusal(e)),
     );
     paint();
   };
