@@ -444,9 +444,15 @@ A browser renders the same [timeline](#read-state) as the terminal. Keep
 the prompt, replies and progress together across paging. Use entry IDs
 for links and retain fold choices in the current client only. Skip
 automatic read receipts for previews, mismatched mirrors and decisions.
+A receipt follows the [terminal's coverage](05-tui.md#interaction) from
+heading to end. Browsers animate jumps, so a row counts only after 300 ms
+on screen. Opening an inbox item acknowledges that reply or informational
+failure after the same interval. Other links to it still require coverage,
+and coverage alone never reads a failure.
 A browser drawer or modal prevents a receipt from the covered transcript.
-Start a new visibility interval after closing it. Keep notification and
-execution counts independent, including for a shared working directory.
+Start a new visibility interval after closing it and keep the coverage
+reached before it. Keep notification and execution counts independent,
+including for a shared working directory.
 The activity panel follows the same attempt identity and public summaries
 as the inline cards. A replaced attempt retires its open details.
 A project view filters by subject ID. An

@@ -5,6 +5,7 @@ import { router } from "./router-fixture.ts";
 import { workspaceScenarios } from "./browser-workspace.mjs";
 import { accessScenarios, rememberedScenarios } from "./browser-access.mjs";
 import { activityScenarios } from "./browser-progress.mjs";
+import { readingScenarios } from "./browser-reading.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
@@ -106,6 +107,7 @@ try {
   await accessScenarios(browser, listen, accessToken);
   await rememberedScenarios(browser, listen, accessToken);
   await workspaceScenarios(browser, listen, settle);
+  await readingScenarios(browser, listen);
   await consoleProgress(browser);
   const errors = [];
   for (const width of [1360, 390]) {
@@ -292,7 +294,7 @@ try {
     );
     assert(project);
     // The same project rows appear in the console. A folded reply keeps
-    // its original notice. Only a fully visible expansion consumes it.
+    // its original notice. Only reading the expanded reply consumes it.
     const entry = (e) => page.locator('[data-entry="' + e.id + '"]');
     const peer = snapshot.entries.filter((e) => e.subject === other.subjectId);
     const reply = peer.at(-1);

@@ -384,6 +384,9 @@ The browser script checks native child rows at phone and desktop widths.
 It also runs [workspace scenarios](../../tests/browser-workspace.mjs)
 for both themes, keyboard and drawer navigation, attempt replacement,
 read visibility, settings, model groups and small quota balances.
+The [reading scenarios](../../tests/browser-reading.mjs) scroll a reply
+several screens long at both widths with native frames, jump with End,
+open it from the inbox and lose a receipt.
 Restore three unfinished helpers, resume two and check that the third
 stays outside current counts until the same slot resumes.
 It drives caption expiry and out-of-order activity responses before login,
