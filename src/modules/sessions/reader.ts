@@ -2,6 +2,21 @@ import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import type { DelegationTool } from "../../contracts/architect.ts";
 import type { Work } from "../../contracts/work.ts";
+import { activeWorkspaces, otherSessions } from "../../core/workspace.ts";
+
+// No model-selected path or subject. The same transaction verifies that
+// this architect still owns the attempt and counts only active peers.
+export function workspaceSessions(tool: DelegationTool) {
+  const subject = tool.workspace?.subject,
+    attempt = tool.waitAttempt;
+  if (!subject || !attempt) throw Error("Workspace unavailable");
+  return scoped({ ...tool, evidence: { subject, attempt } }, (db) => {
+    const active = activeWorkspaces(db);
+    const owner = active.find((s) => s.id === subject);
+    if (!owner) throw Error("Workspace unavailable");
+    return { otherActiveSessions: otherSessions(owner, active) };
+  });
+}
 
 // Workspace discovery has its own capability even on a direct turn with
 // no history tools. Recover paths from the live subject, never from argv.

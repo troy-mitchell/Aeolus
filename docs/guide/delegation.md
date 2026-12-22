@@ -218,8 +218,10 @@ your help:
   those results first, then takes over withdrawn tasks in dependency
   order. It confirms each task separately with evidence. A failed or
   unconfirmed prerequisite blocks its dependents. Independent work continues.
-- When delegated work is in flight, the conversation shows one status line
-  with the number of running and withdrawn jobs.
+- The switch receipt records how many jobs were in progress or withdrawn
+  when you changed the setting. The live card counts jobs still running.
+  It distinguishes pending work, an executor review and the architect
+  resuming work. An aggregate handback alone does not mean a review is open.
 
 Turning delegation back
 on does not restart withdrawn jobs. The architect can delegate again from
@@ -315,8 +317,9 @@ wait while the check runs. A private check can run without a claim.
 
 Verification jobs report their revision and results without editing or
 committing source. Aeolus refuses a changed verification tip in a managed
-checkout. In a plain workspace the ordinary writer lock and architect's
-review still apply. The tool does not sandbox arbitrary commands.
+checkout. In a plain workspace the conversation serializes its own jobs.
+Other conversations can edit the same files. The architect must still
+review the result. The tool does not sandbox arbitrary commands.
 
 Each return requires an explicit review. Check the actual files, diff and
 test results before accepting. If an output is missing, request a focused

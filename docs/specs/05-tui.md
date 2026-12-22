@@ -68,7 +68,11 @@ The latest turn card identifies the client and run, for example
 producing adapter. Use the current binding for an older card without it.
 The step clock advances locally from the latest open tool's start time
 and disappears on its matching end. Request bounded architect history on
-demand from the selected activity row or an expanded turn.
+demand from the selected activity row or an expanded turn. Display
+the current architect operation before native child rows. Merge the
+latest 12 visible tool events and up to 40 public milestones by sequence
+within that attempt. The Activity pane limits both lists to six each.
+Do not infer a review from a child completing or a tool returning.
 
 ## Project history
 
@@ -98,6 +102,11 @@ last matching console dispatch, or as a project link for a direct start.
 Keep older turns compact until expanded. Use the same labels in Activity.
 Mark a confirmed continuation as `Resumed` when space permits. An
 unfinished task without new execution evidence stays unconfirmed.
+Prefer a fresh native summary, then an explicit public progress update.
+Both expire after two minutes, even if token counts keep changing.
+Fall back to the display title and safe command summary, then a known
+operation, then Running. Drop optional fields and shorten captions by
+terminal cells while preserving the status and token count.
 
 Show `Recorded by an earlier version` when the snapshot marks a run
 with `earlierVersion`. Apply the [historical timeout rule](16-architect-turns.md#questions-and-history)
@@ -158,6 +167,14 @@ In the NORMAL reader, use `J/K` to move by visible message or card and
 `j/k` to move by visual line. Keep selection and input controls separate.
 Never expand folded content or count skipped rows as read during a jump.
 
+Use the optional [timeline](07-event-delivery.md#read-state) for the
+console. Show the project status in its own request, including pending
+worker and session constraints. Do not append unrelated cards. Collapse
+direct project turns by default. In the console reader `z` inverts only
+the selected turn, retaining the choice by durable ID across refreshes.
+Keep the original entry available to Enter and the question dialog.
+Display the other active session count in the project heading when present.
+
 Count running children by their admitted platform from the live run
 snapshot. Suppress activity while offline. Combine idle, healthy platforms
 only when no platform or model has a block, trial or scheduled retry.
@@ -197,8 +214,9 @@ continuous coverage from heading to end with the final interval stable
 for at least 300 ms. Skip clipped tails, selections, covered readers,
 unfocused clients, offline snapshots and hidden or copy-mode tmux panes.
 Check pane visibility off the input thread. Never auto-read a decision
-or a review. Explicit opening can acknowledge a longer ordinary item once
-the reader locates it. A mirrored result retains its original address.
+or a review. Explicit inbox opening can acknowledge a longer ordinary item
+once the reader locates it. Opening a source link still requires coverage.
+Exclude folded excerpts. A mirrored result retains its original address.
 
 ## Reading and copying
 

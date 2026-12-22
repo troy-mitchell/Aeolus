@@ -81,14 +81,21 @@ token again. Keep the variable out of shell profiles and service settings.
 
 ## Work with conversations
 
-- **Console** sends requests to the configured fast model. The project
-  button below a dispatch opens its conversation. Existing console
+- **Console** sends requests to the configured fast model. It also shows
+  direct project messages in submission order. Each request keeps its
+  replies and progress, even when a newer request finishes first.
+  Direct project turns start folded. Use **Expand turn** or **Fold turn**
+  to change one turn in this tab. Select the project name to open the
+  original message. Reading a preview leaves its reply unread. Existing console
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
   message. Choose a configured architect and its bound model. Choose a
   supported reasoning level or keep the configured default. Later sends
   cannot override the model. The actions menu can request session rotation.
+  Multiple conversations can run in the same checkout. The project editor
+  shows the number of other active conversations sharing that workspace.
+  Coordinate edits to shared files or use separate worktrees.
 - **Send** uses the normal project input path. On a desktop, Enter sends
   and Shift+Enter inserts a newline. Queue and Interrupt appear only for
   eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
@@ -118,7 +125,7 @@ requires an explicit new answer. Signing out clears unsent tab drafts.
 
 ## Inspect a batch
 
-The console and project view list open jobs under the architect. Tap a
+Expand a console turn or open the project to see jobs under the architect. Tap a
 job header for its full goal, revision, timing, tool history and review
 evidence. Open Activity to revisit earlier jobs. A shared resource,
 dependency, account limit or occupied workspace can delay one job while
@@ -132,10 +139,21 @@ back by short job ID. Tap the header to compare observed output and
 reasoning counts for the attempt and its last response. Counts can
 overlap. A gap hides the latest response counters.
 
+Tap the architect header to follow public progress updates, plan steps,
+client-provided reasoning summaries and tool calls. Events use local time
+and appear in the order received. The dialog follows this attempt until
+it closes. If the attempt changes, open the new card. A **Subagent call**
+records a tool invocation. Numbered child events track the helper itself.
+A child can finish while others run. A later architect update or tool
+start shows when the parent acted again.
+
 **Subagents** shows native helpers under the architect on the conversation
 card and in Activity. Each row gives the child's number, current operation
 or state and its latest reported token count. `—` means no count was
-reported. On small screens the interface hides the role and tool count
+reported. The row prefers a live client summary or public update for up
+to two minutes. Otherwise it shows the task and safe action, a category
+such as Reading, or Running. Token updates do not extend that interval.
+On small screens the interface hides the role and tool count
 first. Native helpers have no separate Aeolus job controls.
 The `↻` marker identifies a resumed child. Its current run can have
 fresh counters. **Client quota wait** shows when the running client

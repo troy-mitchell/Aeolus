@@ -41,6 +41,26 @@ while its [switch](#conversation-settings) is off. The `architects` array lists 
 runs omit the assignment policy. Treat all responses as private because
 they can include project text.
 
+The optional `timeline` orders console and direct project requests by
+submission time. Each turn contains indices into this same snapshot. An
+`exchange` supplies the console prompt, `target` locates the project input,
+`entries` holds visible messages in display order and `run` anchors at most
+one current progress indicator. A direct request includes its input in
+`entries`. Resolve indices again after each update and keep selections by
+durable ID. A missing timeline selects the older console presentation.
+
+This view does not add transcript records or change the router's history.
+Mirrors, held turns and live inputs resolve by identity. New console answers
+use the existing optional exchange `inputId` to reference the project answer.
+Older writers may omit that link. An unlinked answer stays beside its question
+and never matches by text. No schema change or backfill is needed.
+
+Visible history imported with a subject can begin with an architect reply.
+Group its consecutive messages within that subject before the first managed
+run. It has no progress card or routing exchange. For older entries missing
+IDs, the server supplies display addresses prefixed with `legacy:` for
+folding and navigation only. These do not authorize inbox actions.
+
 Browser snapshots and cursor updates expose the delegated job's bounded
 `complexity` and predecessor ID (`recoveryOf`) when present. The browser
 receives only `cause`, `unknownEffects` and the recovery action and change
@@ -237,7 +257,11 @@ parent cancellation drains the whole group.
 A queued run in a snapshot lists the IDs of current conflicting writers in
 `blockedBy`. An empty list means there is no workspace conflict in that
 snapshot. Resolve each ID against `runs` and then `subjects` to locate the
-owner. An uncertain writer retains its reservation until reconciled.
+owner. `blockedReason` distinguishes a native session, uncertain process or
+exclusive workspace. An uncertain writer retains its reservation until
+reconciled. A subject's optional `workspacePeers` counts other active
+conversations with overlapping keys. Omit it at zero. It grants no access
+to their transcripts and does not block a launch.
 
 Parents with delegated work may include `parallel`. It counts `running`
 workers, `uncertain` reservations, `queued` jobs, `quota` waits, pending
@@ -284,10 +308,22 @@ unknown. Never add these to parent usage. The optional `truncated` flag
 indicates that the adapter observed more than 64 children during the attempt.
 An agent tool operation on the parent uses the safe label `Subagent`.
 Child updates leave any concurrent parent request and usage sample open.
+Optional `title`, `action`, `summary` and `progress` fields are display
+hints. Summary and progress have their own `text` and millisecond `at`.
+A later token count does not refresh their age. `activity.latest` is the
+most recent public milestone. The activity endpoint returns up to 40
+`notes` with the same attempt, sequence and clock as the tool tail.
+`notesTruncated` indicates omitted milestones. Clients can merge by
+sequence without sending those display records to the model.
 
 The optional `architect` field identifies the adapter for the latest
 attempt on a parent run and the producing adapter on a reply or console
 mirror. The stored role and project title remain unchanged.
+
+For an active parent, `reviewing` distinguishes a specific executor review
+from a continuation with an earlier report. With delegation off, `takeover`
+can report `finishing` (see `parallel.running`), `pending`, `review` or
+`resumed`. These computed hints never change queue or dispatch decisions.
 
 The activity endpoint returns the attempt ID, a matching executor session
 ID when available, the counters and up to 40 display records. Each record
@@ -339,8 +375,11 @@ Clients fetch `/v1/snapshot` on connect. With `?since=REVISION` they can
 apply array replacements to that revision only. Expired revisions and
 restarts return full state. Reconnects never resubmit a command.
 
-A browser groups console replies by exchange ID and keeps background
-notifications between prompts. A project view filters by subject ID. An
+A browser renders the same [timeline](#read-state) as the terminal. Keep
+the prompt, replies and progress together across paging. Use entry IDs
+for links and retain fold choices in the current client only. Skip
+automatic read receipts for previews, mismatched mirrors and decisions.
+A project view filters by subject ID. An
 interrupt on a delegated run requires the current direction target and both
 attempt IDs. A browser hides unavailable send modes and checks the question
 identity again on submission. A received command is distinct from delivery

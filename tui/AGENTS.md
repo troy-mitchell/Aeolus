@@ -16,6 +16,8 @@ child modules. Check [Markdown](src/markdown/AGENTS.md) for layout changes.
 - Take entry provenance from the daemon's typed `kind`. Never infer it from
   role names or text. Entries without a kind keep rendering as before.
 - Group project history by run and parent ID within a single subject. Preserve message addresses for selection, copy and inbox navigation. Use only typed daemon evidence for historical labels.
+- Use the daemon's timeline when available. Keep console folds local to the
+  client and exclude excerpts from read receipts. Link to original entries.
 - Treat snapshot `features` as the daemon's offer. Hide an action an older
   daemon does not advertise instead of guessing its route.
 

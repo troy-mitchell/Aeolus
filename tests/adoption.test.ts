@@ -1199,7 +1199,10 @@ test("project, client profile, cancellation and adapter failures are checked aga
   assert.equal(s.session, candidate.id);
   assert.equal(s.firstResume, true);
   f.db.enqueue(s, "work");
-  assert.throws(() => attach(f.db, f.cfg, { candidate, messages }), /in use/);
+  const independent = attach(f.db, f.cfg, { candidate, messages });
+  assert.notEqual(independent.id, s.id);
+  assert.equal(independent.key, s.key);
+  assert.throws(() => attach(f.db, f.cfg, { candidate, messages }), /already belongs/);
   t.mock.method(access, "find", async () => {
     throw Error("not available");
   });

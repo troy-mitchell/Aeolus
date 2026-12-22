@@ -83,6 +83,40 @@ impl Reader {
     pub(crate) fn message(&self) -> Option<Message> {
         self.rows.get(self.cursor.0).map(|row| row.message)
     }
+    // Pending answers move into history and detached subjects disappear.
+    // Remap the two selection endpoints by durable address before sync
+    // uses their row offsets. The common append-only case needs no scan.
+    pub(crate) fn readdress(&mut self, old: &serde_json::Value, next: &serde_json::Value) {
+        let cursor = self.cursor.0;
+        let anchor = self.anchor.map(|pos| pos.0).filter(|&i| i != cursor);
+        for pos in [Some(cursor), anchor].into_iter().flatten() {
+            let Some(row) = self.rows.get_mut(pos) else {
+                continue;
+            };
+            let (collection, index, set): (_, _, fn(usize) -> Message) = match row.message {
+                Message::Prompt(i) => ("exchanges", i, Message::Prompt),
+                Message::Card(i) => ("runs", i, Message::Card),
+                Message::Run(i) => ("runs", i, Message::Run),
+                Message::Entry(i) => ("entries", i, Message::Entry),
+                Message::Excerpt(i) => ("entries", i, Message::Excerpt),
+                _ => continue,
+            };
+            let prior = &old[collection][index];
+            let Some(id) = prior["id"].as_str() else {
+                continue;
+            };
+            let matches = |e: &serde_json::Value| {
+                e["id"] == id && (collection != "entries" || e["subject"] == prior["subject"])
+            };
+            if !matches(&next[collection][index]) {
+                row.message = crate::shell::items(&next[collection])
+                    .iter()
+                    .position(matches)
+                    .map_or(Message::System, set);
+                self.layout = None;
+            }
+        }
+    }
     pub fn mode(&self) -> &str {
         if self.anchor.is_none() {
             "NORMAL"
@@ -109,6 +143,16 @@ impl Reader {
         {
             return;
         }
+        // A ticking inline card changes only its own rows. Save the old
+        // cursor height before moving unchanged grapheme indices across.
+        let visual_y = |list: &[Row], (r, c): Pos| -> usize {
+            list[..r].iter().map(|row| row.wraps.len()).sum::<usize>()
+                + list[r].wraps.partition_point(|&v| v <= c)
+                - 1
+        };
+        let old_y = (!self.rows.is_empty() && self.cursor.0 < self.rows.len())
+            .then(|| visual_y(&self.rows, self.cursor));
+        let same_width = self.width == width;
         self.width = width;
         let mut marks = starts.iter().peekable();
         let mut current = (0, Message::System);
@@ -122,6 +166,18 @@ impl Reader {
                 let mut text = l.to_string();
                 if text.starts_with(' ') {
                     text.remove(0);
+                }
+                if same_width
+                    && let Some(old) = self.rows.get_mut(i)
+                    && old.text == text
+                {
+                    return Row {
+                        message: current.1,
+                        offset: i - current.0,
+                        text,
+                        bytes: std::mem::take(&mut old.bytes),
+                        wraps: std::mem::take(&mut old.wraps),
+                    };
                 }
                 let mut bytes = vec![];
                 let mut wraps = vec![0];
@@ -147,13 +203,6 @@ impl Reader {
             .collect();
         // The daemon appends entries, but a late answer is displayed next to
         // its original prompt. Restore both ends relative to that message.
-        let visual_y = |list: &[Row], (r, c): Pos| -> usize {
-            list[..r].iter().map(|row| row.wraps.len()).sum::<usize>()
-                + list[r].wraps.partition_point(|&v| v <= c)
-                - 1
-        };
-        let old_y = (!self.rows.is_empty() && self.cursor.0 < self.rows.len())
-            .then(|| visual_y(&self.rows, self.cursor));
         let restore_exact = |(r, c): Pos| {
             let old = self.rows.get(r)?;
             let row = rows.iter().position(|n| {
@@ -168,6 +217,10 @@ impl Reader {
             let other = match old.message {
                 Message::Card(i) => Message::Run(i),
                 Message::Run(i) => Message::Card(i),
+                Message::Excerpt(i) => Message::Entry(i),
+                Message::Entry(i) => Message::Excerpt(i),
+                Message::Prompt(i) => Message::Prompt(i),
+                Message::Summary => Message::Summary,
                 _ => return None,
             };
             let mut best = None;
@@ -182,7 +235,13 @@ impl Reader {
             best
         };
         let anchor = self.anchor.and_then(restore_exact);
+        // A live summary can gain rows without a new chat message.
+        let follow_summary = matches!(self.viewport, Viewport::Tail)
+            && self.anchor.is_none()
+            && self.message() == Some(Message::Summary)
+            && self.cursor == self.row_end(self.bottom());
         let cursor = match self.viewport {
+            Viewport::Tail if follow_summary => None,
             Viewport::Unseen => None,
             _ => restore_exact(self.cursor).or_else(|| {
                 if self.anchor.is_none() {
@@ -230,7 +289,11 @@ impl Reader {
             }
         } else {
             self.cancel();
-            self.cursor = self.end();
+            self.cursor = if follow_summary {
+                self.row_end(self.bottom())
+            } else {
+                self.end()
+            };
             self.viewport = Viewport::Unseen;
         }
     }
@@ -266,7 +329,16 @@ impl Reader {
         }
     }
     fn end(&self) -> Pos {
-        let r = self.bottom();
+        // Prefer the last reply for copy and selection while the trailing
+        // activity still fits on screen. Navigation can enter the card.
+        let r = self
+            .rows
+            .iter()
+            .rposition(|r| !r.text.is_empty() && r.message != Message::Summary)
+            .unwrap_or_else(|| self.bottom());
+        self.row_end(r)
+    }
+    fn row_end(&self, r: usize) -> Pos {
         (
             r,
             self.rows
@@ -277,9 +349,13 @@ impl Reader {
         )
     }
     fn bottom(&self) -> usize {
+        // G, j and Down share the same last selectable line. A single
+        // collapsed heading leaves the reply available to yy. Additional
+        // card rows must remain reachable even in a narrow preview.
         self.rows
             .iter()
-            .rposition(|r| !r.text.is_empty() && r.message != Message::Summary)
+            .rposition(|r| !r.text.is_empty() && (r.message != Message::Summary || r.offset > 0))
+            .or_else(|| self.rows.iter().rposition(|r| !r.text.is_empty()))
             .unwrap_or_default()
     }
     fn selection(&self) -> Option<(Pos, Pos)> {
@@ -506,7 +582,10 @@ impl Reader {
             Char('l') | Right => self.cursor.1 = (c + 1).min(row.last()),
             Char('0') | Home => self.cursor.1 = 0,
             Char('$') | End => self.cursor.1 = row.last(),
-            Char('G') => self.cursor = self.end(),
+            Char('G') => {
+                self.cursor = self.row_end(self.bottom());
+                self.viewport = Viewport::Tail;
+            }
             Char('w' | 'b' | 'e') => {
                 let mut i = c;
                 if key == Char('b') {
@@ -576,6 +655,17 @@ impl Reader {
             }
             return tail;
         }
+        // A tall or newly extended summary may hide the last reply. At
+        // the tail keep the cursor visible without pulling history back.
+        if cursor_y < tail
+            && self.following()
+            && self.cursor == self.end()
+            && self.cursor.0 < self.bottom()
+        {
+            self.cursor = self.row_end(self.bottom());
+            self.viewport = Viewport::Tail;
+            return tail;
+        }
         let top = match self.viewport {
             Viewport::Scrolled(row) => row.min(tail),
             _ => tail,
@@ -638,7 +728,11 @@ impl Reader {
                 && row.offset == 0
                 && matches!(
                     row.message,
-                    Message::Prompt(_) | Message::Entry(_) | Message::Input(_) | Message::Preview
+                    Message::Prompt(_)
+                        | Message::Entry(_)
+                        | Message::Excerpt(_)
+                        | Message::Input(_)
+                        | Message::Preview
                 );
             let skip = top.saturating_sub(self.starts[i]);
             // Start at the indexed grapheme, including for a single very long
@@ -739,6 +833,24 @@ fn indexed_view_starts_inside_a_styled_wide_row() {
 }
 
 #[test]
+fn a_progress_tick_reuses_long_text_indices_until_resize() {
+    let mut reader = Reader::default();
+    let mut lines = vec![Line::from("表".repeat(2000)), Line::from("Running 1s")];
+    let marks = vec![(0, Message::Entry(1)), (1, Message::Card(2))];
+    reader.sync(&lines, &marks, 8);
+    let bytes = reader.rows[0].bytes.as_ptr();
+    let wraps = reader.rows[0].wraps.as_ptr();
+    lines[1] = Line::from("Running 2s");
+    reader.sync(&lines, &marks, 8);
+    assert_eq!(reader.rows[0].bytes.as_ptr(), bytes);
+    assert_eq!(reader.rows[0].wraps.as_ptr(), wraps);
+    assert_eq!(reader.rows[1].text, "Running 2s");
+    assert_eq!(reader.starts[1], 500);
+    reader.sync(&lines, &marks, 16);
+    assert_eq!(reader.starts[1], 250);
+}
+
+#[test]
 fn wrapped_wide_selection_uses_the_same_clusters_for_styles_and_copy() {
     let mut reader = Reader::default();
     let lines = vec![Line::from(vec![
@@ -804,4 +916,80 @@ fn jump_between_visible_messages_skips_wraps_and_preserves_selection() {
     reader.key(Char('J'));
     reader.key(Char('J'));
     assert_eq!(reader.cursor, (502, 0));
+}
+
+#[test]
+fn a_collapsed_heading_keeps_the_last_reply_selected_for_copy() {
+    let mut reader = Reader::default();
+    let mut lines = vec![
+        Line::from(" You"),
+        Line::from(" Latest reply"),
+        Line::default(),
+        Line::from(" Completed · Enter to expand"),
+    ];
+    let marks = vec![(0, Message::Entry(0)), (3, Message::Summary)];
+    for width in [8, 80] {
+        reader.sync(&lines, &marks, width);
+        for key in [Char('G'), Char('j'), Char('j'), Down, Char('y')] {
+            reader.key(key);
+        }
+        assert!(matches!(reader.key(Char('y')), Action::Copy(s) if s == "Latest reply"));
+        assert_eq!(reader.message(), Some(Message::Entry(0)));
+        lines.push(Line::from(" Checking results"));
+        reader.sync(&lines, &marks, width);
+        reader.key(Char('G'));
+        reader.viewport_top(4, true);
+        assert_eq!(reader.message(), Some(Message::Summary));
+        lines.pop();
+        reader.sync(&lines, &marks, width);
+        assert_eq!(reader.message(), Some(Message::Entry(0)));
+    }
+}
+
+#[test]
+fn reader_can_reach_every_line_below_a_switch_notice() {
+    let mut reader = Reader::default();
+    let mut lines = vec![
+        Line::from("old reply ".repeat(120)),
+        Line::from("Delegation turned off"),
+        Line::default(),
+        Line::from("Architect"),
+        Line::from("Subagents"),
+    ];
+    let marks = vec![
+        (0, Message::Entry(0)),
+        (1, Message::Entry(1)),
+        (3, Message::Summary),
+    ];
+    reader.sync(&lines, &marks, 12);
+    reader.locate(Message::Entry(0));
+    reader.viewport_top(4, true);
+    lines.extend((1..=4).map(|n| Line::from(format!("Child {n} is checking results"))));
+    reader.sync(&lines, &marks, 12);
+    assert_eq!(reader.viewport_top(4, true), 0);
+    for key in [Char('G'), Down, Char('j')] {
+        reader.locate(Message::Entry(1));
+        for _ in 0..48 {
+            reader.key(key);
+        }
+        reader.viewport_top(4, true);
+        assert_eq!(reader.message(), Some(Message::Summary));
+        assert_eq!(
+            reader.viewport_top(4, true) + 4,
+            *reader.starts.last().unwrap()
+        );
+        assert!(reader.following());
+    }
+    lines.push(Line::from("Checking current results"));
+    reader.sync(&lines, &marks, 12);
+    assert_eq!(
+        reader.viewport_top(4, true) + 4,
+        *reader.starts.last().unwrap()
+    );
+    reader.locate(Message::Summary);
+    let top = reader.viewport_top(3, true);
+    lines[3] = Line::from("Architect 1s");
+    reader.sync(&lines, &marks, 12);
+    assert_eq!(reader.viewport_top(3, true), top);
+    assert_eq!(reader.message(), Some(Message::Summary));
 }

@@ -135,6 +135,14 @@ for this adapter.
 
 ### Architect reasoning effort
 
+Set `architect.agentProgressSummaries` to `true` to request live subagent
+summaries from a supporting native client. It defaults to off. Claude Code
+can make additional model requests for these summaries. Its
+`CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` setting takes precedence.
+Restart the daemon after editing the setting. Existing workers keep their
+launch options. Title and tool display do not require this feature.
+Remove the optional key before starting an older daemon that rejects it.
+
 Set `architect.efforts` in `config.json` to request an effort level per
 enabled adapter. Priorities govern which architect takes the next turn.
 Effort governs the request to that architect. These settings leave the

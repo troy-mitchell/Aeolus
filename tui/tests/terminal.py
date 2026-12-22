@@ -625,6 +625,15 @@ def send_modes(home):
             until(lambda s: draft.exists() and json.loads(draft.read_text())["text"] == ["ABC"])
             os.write(master, b"\x1b")
             expect("NORMAL")
+            # A project-only request is already on the console. The first
+            # fold expands inline without opening a project or sending text.
+            os.write(master, b"\x0b")
+            expect("z fold/expand")
+            os.write(master, b"ggz")
+            expect("Last progress")
+            os.write(master, b"z")
+            expect("▸")
+            assert not api()["inputs"]
         os.write(master, b" e")
         expect("Project")
         os.write(master, b"\r")
@@ -710,9 +719,9 @@ def delegation_cards(home):
             {"id": "older", "subject": "s1", "status": "completed", "started": now_ms - 1_500_000, "ended": now_ms - 500_000},
             {"id": "past", "subject": "s1", "parent": "older", "status": "failed", "executor": "old-builder",
              "started": now_ms - 1_450_000, "ended": now_ms - 550_000, "earlierVersion": True, "issue": "timeout"},
-            {"id": "p1", "subject": "s1", "status": "completed", "started": now_ms - 120_000, "ended": now_ms - 10_000,
+            {"id": "p1", "subject": "s1", "status": "completed", "attempt": "pa", "started": now_ms - 120_000, "ended": now_ms - 10_000,
              "activity": {"subagents": {"items": [
-                 {"slot": 1, "role": "explore", "status": "completed", "tokens": 1407, "resumed": True},
+                 {"slot": 1, "role": "explore", "title": "Check ordering", "status": "completed", "tokens": 1407, "resumed": True},
                  {"slot": 2, "status": "unknown"},
              ]}}},
             {
@@ -784,6 +793,12 @@ def delegation_cards(home):
             elif "GET /v1/snapshot" in first:
                 body = json.dumps(snapshot).encode()
                 conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+            elif "GET /v1/runs/p1/activity" in first:
+                body = json.dumps({"run": "p1", "attempt": "pa", "tail": [], "notes": [
+                    {"seq": 1, "at": now_ms - 14_000, "kind": "child", "slot": 1, "status": "completed"},
+                    {"seq": 2, "at": now_ms - 13_000, "kind": "summary", "text": "Review passed"},
+                ]}).encode()
+                conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
             elif "GET /v1/runs/c1/activity" in first:
                 activity_hits.append(1)
                 body = json.dumps(activity_payload).encode()
@@ -822,7 +837,7 @@ def delegation_cards(home):
         expect("Device check")
         send("\r")  # The newly opened tree already has focus.
         compact = expect("pi · primary/code · verification", "Summary complete.",
-                         "Subagents 2", "Resumed", "1407 tokens", "— tokens")
+                         "Subagents 2", "Resumed", "Check ordering", "1407 tokens", "— tokens")
         assert b"ASSIGNMENT_MARKER" not in compact
         assert b"REPORT_MARKER" not in compact
         # Narrow preview keeps card readable.
@@ -837,11 +852,15 @@ def delegation_cards(home):
         ui.send_signal(signal.SIGWINCH)
         expect("Device check", "Summary complete.")
         send("p")  # Pin tab
+        send("G\r")
+        details = expect("Subagent #1", "Reasoning summary", "Review passed")
+        assert details.index(b"Subagent #1") < details.index(b"Review passed")
+        send("\r")
         send(" f")  # Open Activity panel -> triggers GET /v1/runs/c1/activity
         expect("Activity", "Running command (failed)")
         assert activity_hits, "expected activity detail fetch"
         send(" f")  # Close Activity panel
-        send("GK\r")  # Select the job immediately before the final reply.
+        send("GKK\r")  # Pass the multi-line parent card and final reply to the job.
         expect("REPORT_MARKER", "Last inspection: defer")
         send("ggJ\r")  # Switch directly to the earlier job.
         previous = expect("Check earlier build", "Executor old-builder",

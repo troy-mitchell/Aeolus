@@ -16,8 +16,9 @@ export function instructions(
   delegation?: boolean,
   work?: WorkProfile,
   waitAttempt?: string,
+  others?: number,
 ) {
-  const guidance = rules(input, delegation, work, waitAttempt);
+  const guidance = rules(input, delegation, work, waitAttempt, others);
   return work?.skills
     ? guidance +
         "\nWhen a work skill is relevant, read its SKILL.md under " +
@@ -59,6 +60,7 @@ export function sessionParams(spec: Spec) {
             spec.delegation,
             spec.work,
             spec.tool?.waitAttempt,
+            spec.tool?.workspace?.others,
           ),
         },
       },

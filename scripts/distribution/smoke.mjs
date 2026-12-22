@@ -230,6 +230,7 @@ try {
     "/style.css",
     "/render.js",
     "/panels.js",
+    "/progress.js",
     "/model.js",
     "/marked.js",
     "/zh-CN.json",

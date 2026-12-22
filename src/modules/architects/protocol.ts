@@ -3,7 +3,7 @@ import type { WorkProfile } from "../../contracts/profile.ts";
 import { workInstructions } from "../profiles/index.ts";
 import { parseQuestion, trailingQuestion } from "../../contracts/question.ts";
 import { recoverReport, report } from "../../contracts/report.ts";
-import { summaryLimit, type Outcome } from "../../contracts/architect.ts";
+import { summaryLimit, workspaceNotice, type Outcome } from "../../contracts/architect.ts";
 
 const reporting = `For a long final answer, return only {"report":"Full user-facing answer","summary":"One short conclusion for the console"}. Limit the summary to ${summaryLimit} characters. Omit tool logs, file contents and private data from the summary. Short answers can use plain text.`;
 const question =
@@ -37,6 +37,7 @@ export function rules(
   delegation = true,
   work?: WorkProfile,
   waitAttempt?: string,
+  others?: number,
 ) {
   return (
     (work ? workInstructions(work) + "\n\n" : "") +
@@ -52,8 +53,9 @@ export function rules(
     "\nAt milestones report decision, revision, checks, results, evidence and open risks." +
     (delegation && instructions ? "\n" + verification : "") +
     (waitAttempt
-      ? "\nBefore a known long external wait, call the Aeolus MCP tool report_wait with a matching reason and bounded duration. Call it with action end as soon as the wait ends. Prefer foreground completion notifications. Never leave background polling running after your reply, renew the wait automatically or use it for delegated jobs."
-      : "")
+      ? "\nUse report_wait before a long external wait with reason and duration. End it promptly. Prefer foreground notifications. Never renew, poll after replying or use for delegation."
+      : "") +
+    workspaceNotice(others)
   );
 }
 export function compatibilityRules(instructions?: string, delegation = true) {

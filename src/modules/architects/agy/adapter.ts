@@ -344,7 +344,7 @@ export const agy: ArchitectAdapter = {
         if (id === spec.commandId && phase === "init")
           return request("init", "initialize", {
             protocolVersion: 1,
-            clientCapabilities: {},
+            clientCapabilities: { subagents: {} },
             clientInfo: { name: "aeolus", version: "1" },
           });
         if (phase !== "active" || cancellation) {
@@ -399,9 +399,13 @@ export const agy: ArchitectAdapter = {
           } else if (
             phase === "active" &&
             e.method === "session/update" &&
-            e.params?.sessionId === sessionId
+            typeof e.params?.sessionId === "string"
           ) {
-            const text = stream.update(e.params.update);
+            const text = stream.update(
+              e.params.update,
+              sessionId,
+              e.params.sessionId,
+            );
             if (text) return { type: "progress", text };
           }
           return;

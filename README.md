@@ -16,9 +16,9 @@ works on a desktop or phone. Both interfaces default to English and support
 - **One console, multiple projects.** Send overlapping requests and follow
   each reply in context. Each project conversation keeps its own directory,
   history, and native agent session.
-- **Coordinated execution.** Independent workspaces can run concurrently.
-  Aeolus serializes writers in overlapping workspaces, including separate
-  directories in the same Git checkout.
+- **Concurrent conversations.** Run several sessions in the same directory
+  or Git checkout. They share files and keep separate histories. Coordinate
+  edits and commits or use [separate worktrees](docs/specs/09-workspaces.md).
 - **Optional delegation.** The architect can work directly or hand a task
   through MCP to Pi Coding Agent or a configured command, then review
   the report before continuing. [Executor routing](docs/guide/executor-routing.md)

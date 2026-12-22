@@ -169,6 +169,7 @@ async function fixture(
           assert.equal(r.status, "waiting");
           r.status = "queued";
           r.answer = b.text;
+          r.answerId = id();
           delete r.question;
         } else r.cancel = true;
         db.put("runs", r);
@@ -394,7 +395,10 @@ test("Pi can propose a response or cancellation but cannot authorize either", as
   assert.equal((await f.ask("yes")).clarify, "question");
   assert.equal(f.actions.length, 1);
   const answer = "answer " + r.questionId + " choose option two";
-  assert.equal((await f.ask(answer)).run, r.id);
+  const resolved = await f.ask(answer);
+  assert.equal(resolved.run, r.id);
+  assert.ok(resolved.inputId);
+  assert.equal(resolved.inputId, f.db.run(r.id).answerId);
   assert.equal(f.db.run(r.id).answer, answer);
   assert.match((await f.ask("stop it")).answer!, new RegExp("cancel " + r.id));
   assert(!f.db.run(r.id).cancel);

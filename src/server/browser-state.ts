@@ -14,6 +14,7 @@ function project(d: Dispatcher) {
     delegationAvailable,
     subjects,
     entries,
+    timeline,
     runs,
     inputs,
     inbox,
@@ -27,6 +28,7 @@ function project(d: Dispatcher) {
     quotaEnabled,
     mainstage,
     delegationAvailable,
+    timeline,
     subjects: subjects.map(
       ({
         id,
@@ -37,6 +39,7 @@ function project(d: Dispatcher) {
         effortPreference,
         rotatePending,
         delegation,
+        workspacePeers,
       }) => ({
         id,
         title,
@@ -46,6 +49,7 @@ function project(d: Dispatcher) {
         effortPreference,
         rotatePending,
         delegation,
+        workspacePeers,
       }),
     ),
     entries: entries.map(({ routing, ...entry }) => entry),
@@ -94,7 +98,7 @@ function project(d: Dispatcher) {
   };
 }
 const fields = new Set(
-  "id subject architect parent child group member slotWait parallel serialReason resourceHolders dependencies isolation canAmend canDirectJob status text result attempt started ended activityAt activity question questionId issue cancel review reviewStartedAt executor executorTarget category complexity recoveryOf interruptTimeline quotaWait quotaWaitMs nativeQuotaRetryAt externalWait blockedBy supervision directing directionTarget canInterrupt queueAfterReview inputClosed earlierVersion".split(
+  "id subject architect parent child group member slotWait parallel serialReason resourceHolders dependencies isolation canAmend canDirectJob status text result attempt started ended activityAt activity question questionId issue cancel review reviewing takeover reviewStartedAt executor executorTarget category complexity recoveryOf interruptTimeline quotaWait quotaWaitMs nativeQuotaRetryAt externalWait blockedBy blockedReason supervision directing directionTarget canInterrupt queueAfterReview inputClosed earlierVersion".split(
     " ",
   ),
 );

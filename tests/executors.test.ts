@@ -93,6 +93,9 @@ test("Pi reads only its private profile and never rewrites it", () => {
   assert(!("env" in first));
   run.executorResume = true;
   assert(launch().args.includes("--session"));
+  const shared = pi.launch(options, run, root, undefined, undefined, undefined, 2);
+  assert.match(shared.args.join(" "), /source workspace at launch: 2/);
+  assert.equal(binding(), original);
   writeFileSync(
     settings,
     JSON.stringify({ defaultProvider: "test", defaultModel: "changed" }),

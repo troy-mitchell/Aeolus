@@ -8,6 +8,8 @@ Console compaction has a separate lifecycle.
 - Keep adoption scoped to a user-confirmed native identity. Recheck activity at confirmation. Distinguish growth on exit from a changed file before releasing saved work. Preserve the first resume across restart and reject silent substitution.
 - Keep the confirmed work preference revision on its native binding. Clear the revision on replacement and preserve it across handoff.
 - Keep detached bindings reserved for their owner. Recheck active work and native identity before applying a confirmed change.
+- Allow an independent native session in an active directory. Reject an
+  ID already observed by a live attempt even before binding confirmation.
 - Resolve per-client models only for new bindings. Preserve explicit native defaults and the legacy missing-field rule across selection and rotation.
 - Resume by default. Defer manual rotation of the selected binding until the subject is idle.
 - Archive the old native identity and rebuild bounded context from stored evidence.
@@ -18,6 +20,8 @@ Console compaction has a separate lifecycle.
 - Settle the daemon's ordered queue in the parent transition. A consumed command can be interrupted before the correction finishes. Check each receipt separately.
 - Keep subject evidence ordered and scoped. Pair native tools by attempt and operation ID. Never ingest private reasoning or arbitrary tool payloads.
 - Freeze each packet before launch. Advance only its receiver on confirmed delivery. Keep evidence reads within the active subject and frozen range.
+- The read-only workspace count checks current attempt ownership in the
+  same transaction. Never expose another subject's history or identity.
 - Preserve the same acceptance review for inline results and references to large reports. Keep the current user answer visible in both cases.
 - Present an interrupted job as untrusted evidence with its own review
   instruction. Offer continuation only when recovery marks it resumable.

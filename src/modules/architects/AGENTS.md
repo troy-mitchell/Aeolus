@@ -5,6 +5,8 @@ behavior in [Claude](claude/AGENTS.md), [Codex](codex/AGENTS.md) and
 [Antigravity](agy/AGENTS.md).
 
 - Register adapters through the catalog. Keep dispatcher and worker independent of client names.
+- Apply the shared workspace advisory to the current turn on launch and
+  resume. Keep changing peer counts out of native compatibility keys.
 - Select from enabled adapters. Preserve a subject's binding across default changes.
 - Check model pins against the effective enabled list. A pin cannot authorize a client.
 - Declare supported reasoning levels in the adapter. Apply only the receiving architect's effort on launch and resume. Keep effort independent of priority, console settings and session fingerprints.
@@ -13,8 +15,8 @@ behavior in [Claude](claude/AGENTS.md), [Codex](codex/AGENTS.md) and
 - Use native live input when supported. Distinguish a written frame from accepted input.
 - Advertise interrupt only with native evidence. Check the control response, retained additions and exact correction count with `node probes/interrupt.ts` in loopback isolation.
 - Keep history discovery on demand and scoped to one project. Report observed activity during discovery. Recheck the selected native identity and activity before applying a user decision.
-- Pair native tool events by ID on the current session or turn. Send only validated tool names and [safe command summaries](../../../docs/specs/16-architect-turns.md#activity-and-time) to the activity writer. Keep display summaries out of work records.
-- Correlate native subagents inside the adapter. Publish only bounded roles, steps, states and observed counts through the common tracker. Child text and usage cannot become the parent reply or a second charge.
+- Pair native tool events by ID on the current session or turn. Send validated tool names and [safe command summaries](../../../docs/specs/16-architect-turns.md#activity-and-time) to the activity writer. Use the display filter for explicitly public commentary, plans and client-provided summaries. Never forward private reasoning, prompts, arguments or output. Keep display summaries out of work records.
+- Correlate native subagents inside the adapter. Publish only bounded roles, steps, states, observed counts and verified display labels through the common tracker. Child text and usage cannot become the parent reply or a second charge.
 - Normalize usage, failures and terminal evidence. Never execute arbitrary JSON in a reply.
 - Review README permissions when launch flags change.
 

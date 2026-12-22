@@ -66,8 +66,17 @@ function available(db: Store, c: Candidate) {
   const current = workspace(c.cwd);
   if (current.cwd !== c.cwd || current.key !== c.key)
     throw Error("Project changed. Search again.");
-  if (db.active().some((r) => overlaps(db.subject(r.subject).key, c.key)))
-    throw Error("Project in use. Finish the pending work first.");
+  // A running client can have reported its native ID before the binding
+  // is confirmed. A different session in the same directory is independent.
+  if (
+    db.active().some(
+      (r) =>
+        !r.parent &&
+        r.session === c.id &&
+        (r.architect ?? db.subject(r.subject).adapter) === c.adapter,
+    )
+  )
+    throw Error("This session already belongs to a subject");
 }
 
 export async function discover(

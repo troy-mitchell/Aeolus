@@ -173,14 +173,17 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
             dir,
         )
     }
-    let label = match items(&app.data["subjects"])
-        .iter()
-        .find(|s| s["id"] == id)
-        .and_then(|s| s["adapter"].as_str())
-    {
+    let subject = items(&app.data["subjects"]).iter().find(|s| s["id"] == id);
+    let mut label = match subject.and_then(|s| s["adapter"].as_str()) {
         Some(adapter) => format!("{} · {}", app.title(id), adapter),
         None => app.title(id).to_owned(),
     };
+    if let Some(n) = subject
+        .and_then(|s| s["workspacePeers"].as_u64())
+        .filter(|n| *n > 0)
+    {
+        label = format!("{} {n} · {label}", tr("Other active sessions"));
+    }
     let block = panel(&label, active);
     let inner = block.inner(body);
     f.render_widget(block, body);
@@ -192,7 +195,8 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
     let mut cached = app.frames[slot].borrow_mut();
     let mut reader = draft.reader.borrow_mut();
     let expanded = draft.expanded_index(&app.data);
-    let tick = if expanded.is_some() || app.active(id).is_some() {
+    let tick = if expanded.is_some() || (std::ptr::eq(draft, app.draft()) && app.clock_visible(id))
+    {
         crate::transcript::now_ms() / 1000
     } else {
         0
@@ -240,11 +244,12 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
     if active
         && unobscured
         && inner.width > 1
-        && let Some(key) = draft.seek.take()
+        && let Some((key, explicit)) = draft.seek.take()
         && let Some(index) = items(&app.data["entries"])
             .iter()
             .position(|e| e["subject"] == id && e["id"] == key)
         && reader.locate(crate::transcript::Message::Entry(index))
+        && explicit
         && app.inbox().iter().any(|i| {
             i["id"] == key
                 && matches!(i["kind"].as_str(), Some("unread" | "review"))
@@ -545,6 +550,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 tr("Esc normal mode   h/j/k/l move   w/b words   x/dd delete").into(),
                 tr("Enter preview   p pin   H/L switch tabs   Esc close preview").into(),
                 tr("Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses").into(),
+                tr("Console   z fold or expand this turn   Enter open the source").into(),
                 tr("R rotate   X cancel   q quit").into(),
                 tr("Stop   X or Ctrl+X with an empty draft   x twice in Subjects or Inbox Running").into(),
                 if app.data["features"]["jobs"].is_array() {tr("Job card   Space j adjust   Space x cancel job   X cancel run").into()}else{"".into()},

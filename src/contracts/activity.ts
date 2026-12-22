@@ -1,3 +1,4 @@
+import { validNote, type ArchitectLine, type DisplayNote } from "./progress.ts";
 import { commandSummary } from "./command-summary.ts";
 import {
   validSubagent,
@@ -49,11 +50,13 @@ export function reviewContext(requests: number, peak = 0) {
 
 export type ActivityRecord = {
   subagent?: SubagentUpdate;
+  note?: DisplayNote;
   tokens?: TokenSample;
   v: 1;
   seq: number;
   at: number;
   kind:
+    | "architect.note"
     | "subagent.update"
     | "session.started"
     | "request.started"
@@ -103,6 +106,8 @@ type Timing = {
 
 // Owned by the dispatcher on the attempt record.
 export type AttemptActivity = {
+  notes?: ArchitectLine[];
+  notesTruncated?: true;
   subagents?: Subagents;
   v: 1;
   offset: number;
@@ -147,6 +152,7 @@ export type AttemptActivity = {
 
 // Safe projection on the run record for snapshots.
 export type RunActivity = {
+  latest?: ArchitectLine;
   subagents?: Subagents;
   current?: { tool: string; label: string; at: number };
   operations: number;
@@ -164,6 +170,7 @@ export type RunActivity = {
 };
 
 const kinds = new Set<string>([
+  "architect.note",
   "subagent.update",
   "request.usage",
   "session.started",
@@ -179,6 +186,7 @@ const kinds = new Set<string>([
 ]);
 const fields = new Set([
   "subagent",
+  "note",
   "commandClass",
   "tokens",
   "v",
@@ -265,6 +273,12 @@ export function parseActivity(line: string): ActivityRecord | undefined {
   )
     return;
   if (
+    data.kind === "architect.note"
+      ? !validNote(data.note)
+      : data.note !== undefined
+  )
+    return;
+  if (
     data.kind === "request.usage"
       ? !validSample(data.tokens)
       : data.tokens !== undefined
@@ -346,6 +360,7 @@ export function emptyActivity(): AttemptActivity {
 export function summary(a: AttemptActivity): RunActivity {
   const current = a.open.at(-1);
   return {
+    ...(a.notes?.length && { latest: structuredClone(a.notes.at(-1)) }),
     ...(a.subagents && { subagents: structuredClone(a.subagents) }),
     current: current && {
       tool: displayTool(current.tool),

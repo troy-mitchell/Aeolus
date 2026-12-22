@@ -71,12 +71,15 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
                 Some(crate::transcript::Message::Card(_))
             );
             let opens = card
+                || matches!(app.draft().reader.borrow().message(), Some(crate::transcript::Message::Entry(i) | crate::transcript::Message::Excerpt(i))
+                    if app.data["entries"][i]["subject"] != "main")
                 || items(&app.data["exchanges"])
                     .iter()
                     .any(|x| x["subject"].is_string());
             vec![
                 (true, tr("i insert")),
                 (opens, tr("Enter open")),
+                (app.data["timeline"].is_array(), tr("z fold/expand")),
                 (true, tr("Space menu")),
                 (true, tr("q quit")),
             ]

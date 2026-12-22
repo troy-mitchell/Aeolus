@@ -409,7 +409,20 @@ impl App {
     pub(super) fn open_notice(&mut self, item: &Value) {
         if let (Some(subject), Some(key)) = (item["subject"].as_str(), item["id"].as_str()) {
             self.open(subject.to_owned());
-            *self.draft_mut().seek.get_mut() = Some(key.to_owned());
+            if subject == "main"
+                && let Some(i) = items(&self.data["entries"])
+                    .iter()
+                    .position(|e| e["subject"] == subject && e["id"] == key)
+                && let Some(turn) = crate::transcript::timeline::selected(
+                    &self.data,
+                    crate::transcript::Message::Entry(i),
+                )
+                && let Some(id) = crate::transcript::timeline::key(&self.data, turn)
+                && self.console_folds.remove(&id)
+            {
+                self.draft_mut().reader.get_mut().layout = None;
+            }
+            *self.draft_mut().seek.get_mut() = Some((key.to_owned(), true));
             if item["questionId"].is_string()
                 && (subject == "main"
                     || item["replyOptions"] == true
@@ -671,7 +684,9 @@ impl Prompt {
 
 impl App {
     pub(super) fn question_here(&self) -> Option<Value> {
-        let crate::transcript::Message::Entry(i) = self.draft().reader.borrow().message()? else {
+        use crate::transcript::Message;
+        let (Message::Entry(i) | Message::Excerpt(i)) = self.draft().reader.borrow().message()?
+        else {
             return None;
         };
         let key = self.data["entries"][i]["id"].as_str()?;

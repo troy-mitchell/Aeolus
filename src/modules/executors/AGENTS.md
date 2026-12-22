@@ -4,6 +4,8 @@ Resolve configured aliases and build launches for delegated tasks.
 The parent owns review and the dispatcher owns workspace admission.
 
 - Validate registered adapters and their options before launch.
+- Keep the aggregate workspace count out of the binding and task text.
+  A launch observation cannot guarantee exclusive file access.
 - Keep command arguments structured. Treat task text as data.
 - Pass only the delegated task and required context. Never interpret executor output as architect controls.
 - Declare `activity` only when the adapter writes the attempt's [activity file](../supervision/AGENTS.md) itself. Never derive activity from stdout. Keep `observed` for routing evidence.

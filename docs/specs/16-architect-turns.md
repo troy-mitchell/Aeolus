@@ -9,7 +9,7 @@ and [regression tests](../../tests/architect-turns.test.ts).
 The adapter translates native evidence into paired tool starts and ends.
 Claude Code supplies `tool_use` and `tool_result`. Codex supplies
 `item/started` and `item/completed`. An adapter may report a tool without
-command details. No progress prompt goes to a model. A missing end leaves
+command details. Aeolus sends no progress prompt. A native client can generate progress summaries when explicitly enabled. A missing end leaves
 the outcome unverified. A retired attempt has no running clock.
 
 Apply the [activity bounds](15-execution-supervision.md#persistence) to
@@ -45,15 +45,22 @@ The native client owns child transcripts and decides which can resume.
 Claude Code starts a row for an `Agent` or `Task` call. Match task events
 using the tool call and task IDs. Accept task progress, updates and final
 notifications, and the associated tool result. An asynchronous launch
-receipt leaves the child running. Nested tools can change its displayed
-step. A shell task, a foreign session and unrelated messages cannot.
+receipt leaves the child running. An Agent call or matched local task
+can supply a short display title.
+Only a matched `task_progress` summary is a live caption. Never treat
+the notification report as a progress summary. Nested tools can change
+the displayed step. Keep private thoughts and child messages out of the
+parent. A later tool confirms that preceding public text was interim.
+A shell task or an unrelated message cannot identify a child.
 
 On session restore, a local agent stopped as `unfinished_at_resume` is
 unconfirmed. Ignore its empty, unaddressed zero-turn result. Correlate
 `SendMessage` with a new local agent run or a successful native revival
 receipt. Message delivery alone does not prove revival. Use the original
 slot, clear the previous run's counters and reject stale completion
-events. A missing or expired transcript requires review of partial work.
+events. If a revival receipt arrives first, bind the next run through
+its call ID before accepting a run-only notification. A missing or
+expired transcript requires review of partial work.
 
 An API failure ends the parent request. Keep accepting matching child
 receipts until the stream drains. A later architect response to a task
@@ -66,7 +73,14 @@ Codex identifies children with `subAgentActivity`, receivers of a
 `spawnAgent` collaboration call, or a spawned thread with an explicit
 parent. Associate steps and cumulative token usage only with that child
 thread and turn. Reuse the row on a follow-up. A completed spawn or wait
-does not establish that every receiver finished.
+does not establish that every receiver finished. Display only explicit
+commentary, the last public reasoning summary and an active plan step
+from the matching turn. Retire transient captions when a new child turn
+starts, even if the previous end was lost. A wait spanning several turns
+can only settle receivers still on the observed turn. Match child item
+IDs before showing a caption.
+A recognized command action can show a read or search even when command
+arguments are withheld. Neither agent paths nor spawn prompts are titles.
 
 Antigravity CLI can offer `invoke_subagent` through ACP. Each entry in
 the call's `Subagents` array starts one row. A rejected initial tool call
@@ -75,6 +89,29 @@ Use structured child IDs to match later `manage_subagents` receipts, even
 if their order changes. A client that supplies only text or context
 occupancy provides no child token count. Never parse text or inspect a
 child trajectory to fill in missing fields.
+
+Aeolus also advertises the [ACP subagents capability](https://agentclientprotocol.com/protocol/v1/subagents).
+The handshake alone provides no evidence of child activity. A
+`subagent_update` on the known parent registers a child session. When
+native batches arrive first, wait for matching conversation IDs before
+attaching ACP fields. When announcements arrive first, use those for
+identity and accept only addressed native usage. An exact receipt can
+also identify a distinct native launch. Never attach by title. Hold
+unmatched root announcements only while root batches await their IDs.
+Nested announcements belong to their immediate parent. Retire the
+interrupted prompt's launch IDs before processing a correction.
+Patches can replace or withdraw a title. An unreported state, an
+unrecognized state or an idle state without a reason is unconfirmed.
+Only an explicit running state can resume a stopped child. A child
+plan's active step and known tool kinds can supply progress. Match
+[tool updates](https://agentclientprotocol.com/protocol/v1/tool-calls)
+by child and open call ID. Apply changes to kind and input independently.
+Missing or null input keeps the previous safe command label. An unknown
+replacement command clears it. Child messages, private thought chunks,
+sender references, working directories
+and context occupancy never supply progress or parent answers. Aeolus
+does not prompt a child. Clients that omit structured child updates can
+show a running row without a caption or token count.
 
 ## A quiet step
 

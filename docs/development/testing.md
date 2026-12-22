@@ -213,8 +213,10 @@ copy selection and timeout labels. For client changes also run
 [the isolated native probes](../PROBES.md#native-cli-compatibility). Verify
 receipt IDs, pending input, actual tool exit and the number of requests.
 
-Run `node --test tests/subagents.test.ts tests/agy.test.ts tests/quota-wait.test.ts` for native
-subagents. Exercise overlapping tasks, late receipts, missing usage,
+Run `node --test tests/subagents.test.ts tests/subagent-order.test.ts tests/agy.test.ts tests/quota-wait.test.ts`
+for native subagents. The order tests interleave two five-event traces
+for each adapter and check both rows after each step. Exercise overlapping
+tasks, late receipts, missing usage,
 session isolation, interruption and restart. Check that the parent reply
 and counts remain independent. In the Rust suite, `native_subagent` covers
 both languages, the console, project readers and Activity. Rebuild before
@@ -351,7 +353,7 @@ panels, unchanged message text and fallback to English after reconnect.
 Runtime runs the graph, Git isolation, profile and recovery fixtures.
 Use `node --test tests/{delegation,mcp,agy,codex-profiles,continuity}.test.ts`
 to check instruction delivery, native resume, graph validation and scoped
-history. Use `node --test tests/{parallel,worktrees,batch-runtime}.test.ts`
+history. Use `node --test tests/{workspace-sessions,parallel,worktrees,batch-runtime}.test.ts`
 to exercise physical overlap, exclusive checks, linked repositories,
 daemon restart and cleanup. Confirm separate process and checkout
 identities before releasing barriers. Compare parent counts and peak
@@ -360,6 +362,11 @@ They cannot measure how often a live model chooses a batch. The MCP
 fixture compares the system instructions and serialized tool catalog
 with the previous two-category example. Its projection measures fixed
 context overhead, excluding provider formatting, caching and billing.
+
+For shared directories, check a symlink and a nested project across a
+daemon restart. Query the original attempt before and after a peer starts,
+then after cancellation. Verify distinct native sessions, one count per
+subject and independent cancellation. A stale tool must lose its access.
 
 On a disposable copy, open a normal batch with a schema 11 writer and
 check an unrelated edit preserves serial decisions and worker peaks.
@@ -371,8 +378,10 @@ on both a fresh database and an existing schema 11 graph. See the
 ### Web client
 
 Runtime discovers the browser model, catalog and HTTP transport tests.
-The browser script checks native child rows at phone and desktop widths
-and removes stale progress when an attempt changes.
+The browser script checks native child rows at phone and desktop widths.
+It drives caption expiry and out-of-order activity responses before login,
+then verifies live counters, tool calls and public milestones through the
+daemon stream. Replacing the attempt retires its open detail view.
 The browser script also compares worker counts, limits and resource
 owners, amends a dependency, reconnects and cancels only the selected job
 with a sibling still running. With

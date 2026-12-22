@@ -1,3 +1,4 @@
+import { expireCaptions } from "./progress.js";
 import { connection } from "./model.js";
 const tailnet = document.documentElement.hasAttribute("data-tailnet");
 const login = document.querySelector("#login"),
@@ -18,6 +19,7 @@ import {
   modes,
   sendBody,
   messages,
+  readable,
   duration,
 } from "./model.js";
 import {
@@ -63,6 +65,7 @@ let limit = 36,
   reading,
   refreshAt = 0,
   rendered = new Map();
+const toggles = new Set();
 const preferences = {
   get theme() {
     return localStorage.getItem("aeolus.theme") || "system";
@@ -93,10 +96,12 @@ function context() {
 }
 function logout() {
   client?.close();
+  stopObserving();
   for (const key of Object.keys(sessionStorage))
     if (key.startsWith("aeolus.")) sessionStorage.removeItem(key);
   for (const d of document.querySelectorAll("dialog")) d.remove();
   state = null;
+  toggles.clear();
   view = "";
   rendered.clear();
   quota = {};
@@ -388,13 +393,52 @@ function searchMessages() {
       }
   };
 }
+function turnControls(e) {
+  const toggle = btn(
+    e.folded ? tr("Expand turn") : tr("Fold turn"),
+    () => {
+      if (!toggles.delete(e.turn)) toggles.add(e.turn);
+      feed(false, e.id);
+      const node = rendered.get(e.id)?.node;
+      node?.querySelector(".fold")?.focus({ preventScroll: true });
+      if (node && e.folded) {
+        const top =
+          node.getBoundingClientRect().top - stream.getBoundingClientRect().top;
+        if (top > stream.clientHeight / 3 || top < 0)
+          node.scrollIntoView({ block: "start" });
+      }
+    },
+    null,
+    "fold",
+  );
+  toggle.setAttribute("aria-expanded", String(!e.folded));
+  const tools = el("div", "row turn-tools", toggle);
+  if (e.link)
+    tools.append(
+      btn(
+        title(e.link),
+        () => open(e.link, e.source),
+        "project",
+        "turn-source",
+      ),
+    );
+  return tools;
+}
+function excerpt(text) {
+  const prefix = Array.from(text.slice(0, 400)).slice(0, 180).join("");
+  return (
+    prefix.replace(/\s+/g, " ").trim() +
+    (text.length > prefix.length ? "…" : "")
+  );
+}
 function item(e) {
-  const mine = e.role === "You",
+  const mine = e.role === "You" && !e.architect && !e.mirror,
     input = state.inputs.find((i) => i.id === e.inputId);
   const notice = state.inbox.find((i) => i.id === e.id && !i.muted);
   const who = mine
     ? tr("You")
     : e.architect ||
+      (e.mirror && e.role === "You" ? tr("Architect") : "") ||
       (id === "main" && e.run && state.runs.some((r) => r.id === e.run)
         ? e.role
         : tr(e.role));
@@ -410,37 +454,63 @@ function item(e) {
           sending: tr("Sending"),
           queued: tr("CLI queued"),
         }[input.status] || input.status
-      : e.stage && e.stage !== "done"
-        ? tr(e.stage)
-        : "";
-  const head = row(
-    el("b", "", who),
-    small(date(e.at, true)),
-    small(receipt),
-    btn(tr("Copy"), () => copy(e.text), "copy", "round copy"),
-  );
+      : e.stage === "interrupted"
+        ? tr("Interrupted")
+        : e.stage && e.stage !== "done"
+          ? tr(e.stage)
+          : "";
   const box = el(
     "section",
-    mine ? "mine message" : "message",
-    head,
-    mine ? el("div", "bubble", e.text) : markdown(e.text),
+    e.folded ? "message folded" : mine ? "mine message" : "message",
   );
+  if (e.first) box.append(turnControls(e));
+  if (e.folded) {
+    const preview = el(
+      "div",
+      "excerpt",
+      el("b", "", who),
+      el("span", "truncate", excerpt(e.text)),
+    );
+    preview.title = date(e.at, true);
+    if (notice && !notice.needs) preview.append(small(tr("Unread")));
+    box.append(preview);
+    if (receipt) box.append(small(receipt));
+  } else {
+    box.append(
+      row(
+        el("b", "", who),
+        small(date(e.at, true)),
+        small(receipt),
+        btn(tr("Copy"), () => copy(e.text), "copy", "round copy"),
+      ),
+      mine ? el("div", "bubble", e.text) : markdown(e.text),
+    );
+  }
   if (e.id) box.dataset.entry = e.id;
   if (input?.reason) box.append(small(input.reason));
-  if (e.link) box.append(btn(title(e.link), () => open(e.link), "project"));
+  if (e.link && !e.first && (!e.turn || (!e.folded && e.source)))
+    box.append(
+      btn(
+        title(e.link),
+        () => open(e.link, e.source),
+        "project",
+        "turn-source",
+      ),
+    );
   if (notice?.questionId)
     box.append(
       btn(tr("Answer"), () => decision(notice, context()), null, "primary"),
     );
-  if (notice && !notice.needs)
+  if (notice && !notice.needs && !e.folded)
     box.append(
       btn(tr("Mark read"), () => submit("inbox/" + notice.id + "/read", {})),
     );
   return box;
 }
-function feed(force) {
-  const rows = messages(state, id),
-    near = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 60;
+function feed(force, anchor) {
+  let rows = messages(state, id, toggles);
+  const near =
+    stream.scrollHeight - stream.scrollTop - stream.clientHeight < 60;
   const prior = stream.scrollTop;
   // Keep the first visible message mounted when new entries arrive above the fold.
   if (!near && !force && rendered.size) {
@@ -449,8 +519,33 @@ function feed(force) {
   }
   if (jump) {
     const index = rows.findIndex((e) => e.id === jump);
-    if (index >= 0) limit = Math.max(limit, rows.length - index);
+    if (index >= 0) {
+      limit = Math.max(limit, rows.length - index);
+      if (rows[index].folded) {
+        const key = rows[index].turn;
+        if (!toggles.delete(key)) toggles.add(key);
+        rows = messages(state, id, toggles);
+      }
+    }
   }
+  // Include a whole request at the page boundary. In particular never
+  // leave a progress card without its prompt and expand control.
+  while (
+    rows.length > limit &&
+    rows.at(-limit)?.turn &&
+    rows.at(-limit - 1)?.turn === rows.at(-limit).turn
+  )
+    limit++;
+  if (!force && !near && !anchor) {
+    const top = stream.getBoundingClientRect().top;
+    for (const [key, { node }] of rendered) {
+      if (node.getBoundingClientRect().bottom > top) {
+        anchor = key;
+        break;
+      }
+    }
+  }
+  const offset = rendered.get(anchor)?.node.getBoundingClientRect().top;
   const next = new Map(),
     nodes = [];
   if (rows.length > limit)
@@ -470,13 +565,40 @@ function feed(force) {
   for (const [index, e] of rows.slice(-limit).entries()) {
     const key = e.id || "row" + index;
     const last = rendered.get(key);
+    if (e.progress) {
+      const r = e.progress;
+      const compact =
+        e.folded || ["completed", "cancelled", "failed"].includes(r.status);
+      const children = compact ? [] : jobs(state, r);
+      const sig = JSON.stringify([
+        r,
+        compact,
+        children,
+        title(r.subject),
+        online,
+      ]);
+      const node =
+        last?.sig === sig
+          ? last.node
+          : el(
+              "div",
+              "turn-progress",
+              activity(r, context(), compact),
+              ...children.map((c) => activity(c, context())),
+            );
+      node.dataset.progress = r.id;
+      next.set(key, { sig, node });
+      nodes.push(node);
+      continue;
+    }
     const sig = JSON.stringify([
       e,
+      e.link && title(e.link),
       state.inputs.find((i) => i.id === e.inputId),
       state.inbox.find((n) => n.id === e.id),
     ]);
     const node = last?.sig === sig ? last.node : item(e);
-    next.set(key, { sig, node });
+    next.set(key, { sig, node, entry: e });
     nodes.push(node);
   }
   rendered = next;
@@ -495,12 +617,15 @@ function feed(force) {
         btn(tr("New project"), () => newProject(context()), "add"),
       ),
     );
-  const live = state.runs.filter(
-    (r) =>
-      !r.parent &&
-      (id === "main" || id === r.subject) &&
-      active(state, r.subject)?.id === r.id,
-  );
+  const live =
+    id === "main" && Array.isArray(state.timeline)
+      ? []
+      : state.runs.filter(
+          (r) =>
+            !r.parent &&
+            (id === "main" || id === r.subject) &&
+            active(state, r.subject)?.id === r.id,
+        );
   for (const r of live) {
     if (id === "main")
       nodes.push(btn(title(r.subject), () => open(r.subject), "project"));
@@ -515,34 +640,45 @@ function feed(force) {
     const target = next.get(jump).node;
     target.scrollIntoView({ block: "center" });
     target.classList.add("highlight");
-  } else if (force || near) stream.scrollTop = stream.scrollHeight;
+  } else if (offset !== undefined && next.has(anchor))
+    stream.scrollTop +=
+      next.get(anchor).node.getBoundingClientRect().top - offset;
+  else if (force || near) stream.scrollTop = stream.scrollHeight;
   else stream.scrollTop = prior;
   jump = null;
   observe();
 }
-function observe() {
+function stopObserving() {
   reading?.disconnect();
+  reading = null;
+}
+function observe() {
+  if (!online || document.hidden || !document.hasFocus())
+    return stopObserving();
+  // A different project can stream activity several times per second.
+  // Keep the dwell timer only for identical, still-mounted message nodes.
+  if (reading) return reading.update();
+  const targets = new Set();
   const observing = new WeakMap();
-  const seen = (reading = new IntersectionObserver(
+  const seen = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {
         observing.set(e.target, e);
         if (e.intersectionRatio >= 0.995) {
           const node = e.target,
             key = node.dataset.entry;
-          const rev = state?.throughSeq;
           setTimeout(() => {
             if (
               !state ||
               !online ||
-              seen !== reading ||
+              seen !== reading?.observer ||
+              !targets.has(node) ||
               observing.get(node) !== e ||
               document.hidden ||
               !document.hasFocus() ||
               document.querySelector("dialog[open]") ||
               !getSelection().isCollapsed ||
-              !node.isConnected ||
-              rev !== state.throughSeq
+              !node.isConnected
             )
               return;
             const a = node.getBoundingClientRect(),
@@ -551,7 +687,8 @@ function observe() {
               a.top >= b.top - 1 &&
               a.bottom <= b.bottom + 1 &&
               state.inbox.some(
-                (i) => !i.needs && !i.muted && i.id === key && i.subject === id,
+                (i) =>
+                  i.id === key && readable(state, rendered.get(key)?.entry, i),
               )
             )
               void submit("inbox/" + key + "/read", {});
@@ -560,10 +697,30 @@ function observe() {
       }
     },
     { root: stream, threshold: 0.995 },
-  ));
-  for (const i of state.inbox)
-    if (!i.needs && !i.muted && i.subject === id && rendered.has(i.id))
-      seen.observe(rendered.get(i.id).node);
+  );
+  reading = {
+    observer: seen,
+    disconnect: () => seen.disconnect(),
+    update() {
+      const next = new Set();
+      for (const i of state.inbox) {
+        const row = rendered.get(i.id);
+        if (readable(state, row?.entry, i)) next.add(row.node);
+      }
+      for (const node of targets)
+        if (!next.has(node)) {
+          targets.delete(node);
+          observing.delete(node);
+          seen.unobserve(node);
+        }
+      for (const node of next)
+        if (!targets.has(node)) {
+          targets.add(node);
+          seen.observe(node);
+        }
+    },
+  };
+  reading.update();
 }
 function answerAddress() {
   const question = state.inbox.find(
@@ -631,7 +788,15 @@ function controls() {
     btn(tr("New project"), () => newProject(context()), "add", "round"),
     small(
       sub
-        ? [sub.adapter, sub.model, effort].filter(Boolean).join(" · ")
+        ? [
+            sub.adapter,
+            sub.model,
+            effort,
+            sub.workspacePeers > 0 &&
+              tr("Other active sessions") + " " + sub.workspacePeers,
+          ]
+            .filter(Boolean)
+            .join(" · ")
         : tr("Console"),
     ),
   ];
@@ -739,7 +904,7 @@ function draw(force = false) {
     force = true;
     view = page + id;
     rendered.clear();
-    reading?.disconnect();
+    stopObserving();
     limit = 36;
     sidebar = el("aside", "glass");
     header = el("header", "row");
@@ -768,6 +933,7 @@ function draw(force = false) {
 }
 setInterval(() => {
   if (!state || document.hidden) return;
+  expireCaptions(state);
   for (const item of document.querySelectorAll("[data-after]"))
     item.hidden = Date.now() < Number(item.dataset.after);
   for (const clock of document.querySelectorAll("[data-since]"))
@@ -778,6 +944,10 @@ setInterval(() => {
   if (page === "usage" && Date.now() - refreshAt > 30000)
     void refresh("poll=1");
 }, 1000);
+window.addEventListener("blur", stopObserving);
+document.addEventListener("visibilitychange", () => {
+  if (state && page === "chat") observe();
+});
 window.addEventListener("focus", () => {
   if (state && page === "chat") observe();
 });

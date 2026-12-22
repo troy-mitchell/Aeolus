@@ -6,6 +6,7 @@ import type { Dispatcher } from "../control/dispatcher.ts";
 import { createHash } from "node:crypto";
 import type { WebStatus } from "../contracts/environment.ts";
 import { readiness } from "../modules/environment/index.ts";
+import { addressEntries, timeline } from "./timeline.ts";
 export function api(d: Dispatcher, web?: () => WebStatus) {
   return createServer(application(d, true, web));
 }
@@ -141,12 +142,15 @@ export function application(d: Dispatcher, local = false, web?: () => WebStatus)
 }
 
 export function snapshot(d: Dispatcher) {
+  const state = d.db.snapshot(
+    (child) => d.supervisor?.directions.available(child) ?? false,
+    d.slotWait,
+    d.limits,
+  );
   return {
-    ...d.db.snapshot(
-      (child) => d.supervisor?.directions.available(child) ?? false,
-      d.slotWait,
-      d.limits,
-    ),
+    ...state,
+    entries: addressEntries(state.entries),
+    timeline: timeline(state),
     architects: d.architects,
     language: d.cfg.ui?.language ?? "en",
     messageMarkerColor: d.cfg.ui?.messageMarkerColor,

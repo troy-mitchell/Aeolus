@@ -10,6 +10,7 @@ and approval policy never visible in the public trust documentation.
 - Set requested effort on each new turn, including a resumed thread. Never change it on a steer or import personal reasoning defaults through the isolated profile.
 - Invalidate obsolete delegation evidence when a later input is consumed.
 - Bind final text, failure and token observations to the correct turn.
+- Display only explicit commentary, the public summary array and current plan steps. Never use raw reasoning, unphased answers, agent paths or collaboration messages as captions. Correlate each child item across overlapping tools and retire superseded turns.
 - Keep native subagent thread events out of the parent stream. Bind child counters to an observed thread and turn. Verify both collaboration calls and subAgentActivity in tests/subagents.test.ts.
 - Filter indexed thread queries by exact directory. Limit local writer checks to verified rollout paths. List active threads with their status. Hydrate only a selected thread after checking for activity.
 - Delete only the confirmed current thread using its native ID after a fresh revision check. Never retry a lost response.

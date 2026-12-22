@@ -22,7 +22,9 @@ a subject and starts work with the configured architect. You can include
 a review link alongside the directory. The architect receives the link
 with the request.
 After dispatch, press Ctrl+K and Enter to open the selected message's
-project. Select an earlier dispatch or mirrored reply to revisit that turn.
+project. Select an earlier dispatch, direct message or mirrored reply to
+revisit that turn. **Dispatched** confirms routing. Read the status below
+the request to tell whether work is queued, running or waiting.
 
 ```text
 Review "~/projects/example app" and explain how it loads settings.
@@ -58,9 +60,15 @@ or outline a plan without starting work. It can retrieve a page of the
 original report on demand. Ask for the next page of a long report or name
 the conversation if several replies fit. To check the current project
 again, ask for fresh verification. A status check shows the current state without repeating the
-report. Open the subject to choose the recipient explicitly. Replies
-sent there stay in that subject. The console can later find their topics
+report. Open the subject to choose the recipient explicitly. The console
+shows these messages as folded turns and can later find their topics
 using [local retrieval](../specs/13-subject-retrieval.md).
+
+In the console reader, press `z` on a message or its progress row to expand
+or fold that turn. The console lists requests in submission order. Late
+replies and activity stay with the request. A folded preview leaves the
+reply unread. Expand it to read the full text or press Enter to open the
+source. The console editor still sends through the router.
 
 For example, suppose two conversations in one checkout cover a drawing
 editor and a report generator. After discussing the editor directly, ask
@@ -349,10 +357,14 @@ visual selection highlights the text you choose.
 Use uppercase `J` and `K` in NORMAL mode to jump to the next or previous
 visible message or card in the console, a preview or a pinned tab. The
 reader places its heading at the top when there is enough text below it.
-Lowercase `j` and `k` move one visual line. Consecutive reader motions can
+Lowercase `j` and `k` move one visual line. In the reader, arrow keys and
+wheel events sent by the terminal follow the same bounds. `G` reaches
+the last visible line, including live architect and subagent progress. Consecutive reader motions can
 share a screen update. Moving past the last line keeps focus in the reader. Press `v`, move to the
 end of the selection, and press `y` to copy. Use `yy` to copy a line or
-`yi(` to copy the contents of a pair of parentheses.
+`yi(` to copy the contents of a pair of parentheses. With a single
+collapsed status heading, `G`, `j` and Down stop on the final reply.
+When there are additional progress rows, you can reach the last one.
 
 Press Ctrl+J to focus the draft in NORMAL mode. A scrolled conversation
 stays in place while you type, even when a new reply arrives. Ctrl+K
@@ -395,8 +407,8 @@ shows **Verification only**. **Blocked by** on a resource wait identifies
 the shared resource and the holder. The Activity panel also shows worker
 counts and claims.
 
-For a batch, select a job card with `J` or `K`. Enter on a console card
-opens its project. In the preview or pinned project, Enter toggles full
+For a batch, press Enter on the console progress row to open its project.
+Select a job card with `J` or `K`. In the preview or pinned project, Enter toggles full
 details. With the card selected in NORMAL, use `Space j` to address it.
 For a queued job, type the addition and press Enter before launch.
 For a running job that supports direction, type the correction and press
@@ -528,6 +540,12 @@ console draft already has text, Aeolus leaves it alone and asks you to
 send or clear it first. Press Esc on the empty draft to return to an
 ordinary console request. Ctrl+X and Ctrl+E do not apply to this draft.
 
+Separate conversations can work in the same directory at once. They have
+independent histories and share files, the Git index and build outputs.
+Assign different areas or use separate worktrees when edits overlap.
+Stopping one conversation leaves the others running. See
+[workspace coordination](../specs/09-workspaces.md#coordinate-writers).
+
 ## Follow an architect step
 
 A subject card names its client and short run ID. For example,
@@ -585,11 +603,24 @@ means the current turn has no recorded progress. Background work may
 continue without sending events. A quiet architect warning does not
 cancel the run.
 
+While the architect works, look above its subagents for the last public
+update and current tool. Enter in the project reader shows the selected
+attempt’s public statements, plan steps, client-provided reasoning
+summaries and child events alongside tool history. Times use UTC.
+**Subagent call** marks a tool invocation. Numbered events track the
+child itself. A child can finish while others continue. Look for a later architect
+update or tool start to see when the parent acted again. A completion
+alone says nothing about review. Private reasoning stays hidden.
+
 **Subagents** lists the architect's native helpers. The console shows the
 live list once per run. Open the conversation or `Space f` to follow each
 numbered child. The latest turn shows one line per child. On an older
 turn, press Enter to see the individual lines. A narrow pane preserves
 the state symbol and token count before the optional role and tool count.
+The caption uses a live client summary or public progress update for
+up to two minutes. Otherwise it shows the task title with a safe operation
+when available, then a tool category such as Reading, then Running.
+[Optional Claude summaries](configuration.md) can consume extra usage.
 
 `●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.
 `Resumed` or `↻` marks a child the client has continued. A restored

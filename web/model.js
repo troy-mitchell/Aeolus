@@ -203,7 +203,8 @@ export function working(state) {
       .filter(
         (r) =>
           ["waiting", "uncertain", "waiting_quota"].includes(r.status) ||
-          (r.status === "queued" && (r.slotWait || r.member?.blocked)),
+          (r.status === "queued" &&
+            (r.slotWait || r.member?.blocked || r.blockedBy?.length)),
       )
       .map((r) => r.subject),
   );
@@ -268,7 +269,112 @@ export function sendBody(text, mode, run) {
     );
   return bound;
 }
-export function messages(state, id) {
+// A turn refers to the same snapshot's entries. Keep IDs on the original
+// rows so opening a reply and acknowledging it never depend on its title.
+function consoleMessages(state, toggles) {
+  const prompts = new Map(),
+    originals = new Map();
+  for (const e of state.entries) {
+    if (e.subject !== "main") {
+      if (e.id) originals.set(e.id, e);
+    } else if (e.role === "You" && e.run && !prompts.has(e.run))
+      prompts.set(e.run, e);
+  }
+  const rows = [];
+  for (const turn of state.timeline) {
+    const x = state.exchanges[turn.exchange],
+      target = state.entries[turn.target],
+      run = state.runs[turn.run];
+    const key = x
+      ? "exchange:" + x.id
+      : target?.id
+        ? "entry:" + target.id
+        : null;
+    const folded = !!key && (!x && !!target) !== toggles.has(key);
+    const group = { turn: key, folded };
+    const project = target?.subject ?? x?.subject;
+    if (x) {
+      const prompt = prompts.get(x.id);
+      rows.push({
+        ...prompt,
+        ...group,
+        first: true,
+        id: prompt?.id ?? x.id,
+        role: "You",
+        text: x.text,
+        inputId: x.inputId,
+        stage: ["failed", "interrupted"].includes(x.kind) ? x.kind : x.status,
+        link: project,
+        source: target?.id,
+      });
+      if (!turn.entries.length && x.answer && !x.inputId)
+        rows.push({
+          ...group,
+          id: "answer:" + x.id,
+          role: "Console",
+          text: x.answer,
+          link: project,
+          source: target?.id,
+        });
+    }
+    for (const i of turn.entries) {
+      const e = state.entries[i];
+      if (!e) continue;
+      const original = originals.get(e.id);
+      const match =
+        original &&
+        original.run === e.run &&
+        original.text === e.text &&
+        (!project || project === original.subject);
+      const source = match ? original : target;
+      rows.push({
+        ...e,
+        ...group,
+        first: !x && i === turn.target,
+        link: source?.subject ?? project,
+        source: source?.id,
+        mirror: e.subject === "main" && !!match,
+      });
+    }
+    if (run && !run.parent)
+      rows.push({ ...group, id: "progress:" + run.id, progress: run });
+  }
+  return rows;
+}
+export function readable(state, e, notice) {
+  if (
+    !e?.run ||
+    e.folded ||
+    e.pendingAnswer ||
+    typeof e.text !== "string" ||
+    !notice ||
+    notice.needs ||
+    notice.muted ||
+    notice.kind !== "unread" ||
+    !notice.id ||
+    notice.id !== e.id
+  )
+    return false;
+  if (notice.subject === "main")
+    return (
+      e.subject === "main" &&
+      notice.source === e.run &&
+      state.exchanges.some(
+        (x) =>
+          x.id === e.run &&
+          x.kind === "direct" &&
+          x.status === "done" &&
+          x.answer === e.text,
+      )
+    );
+  return (
+    (notice.source === e.run || notice.source === e.id) &&
+    (e.subject === notice.subject || (e.mirror && e.link === notice.subject))
+  );
+}
+export function messages(state, id, toggles = new Set()) {
+  if (id === "main" && Array.isArray(state.timeline))
+    return consoleMessages(state, toggles);
   const entries = state.entries.filter((e) => e.subject === id);
   if (id !== "main") return entries;
   const byId = new Map(

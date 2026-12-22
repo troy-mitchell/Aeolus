@@ -12,6 +12,8 @@ serial assignment or a validated dependency graph for the worker. The parent arc
 - Offer only assigned categories. Reject client overrides of executor, directory or identity.
 - At capture omit unavailable optional executors from both the prompt and tool categories. Preserve binding identity and existing policy snapshots. Do not downgrade required delegation implicitly.
 - Keep report_wait independent of assignment and history access. Its only output is bounded wait evidence for supervision.
+- Keep workspace_sessions independent of delegation. Bind the read to the
+  live attempt and return only an aggregate count. Accept no path or ID.
 - Keep search_work and read_work independent of delegate. A history-only attempt exposes no assignment tool.
 - A staged receipt reserves an ID. The daemon owns acceptance and launch status. Preserve clarification after rejection and suppress premature acknowledgements.
 - Keep current planning guidance consistent across prior bindings. Bound serial reasons to the shared enum. Repeated serial dispatch is advisory and must never block an eligible job.

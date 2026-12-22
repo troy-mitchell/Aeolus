@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { displayNote, type NoteKind } from "../../contracts/progress.ts";
 import type { Update } from "../../contracts/architect.ts";
 import {
   counter,
@@ -68,6 +69,30 @@ export function nativeAgents(
     emit({ type: "activity", event: { kind: "subagent.update", subagent } });
   const get = (id: unknown) => (nativeHandle(id) ? rows.get(id) : undefined);
 
+  const captions = new Map<number, Partial<Record<NoteKind, string>>>();
+  // Labels are sparse so a token tick never refreshes or recopies old text.
+  function note(id: unknown, kind: NoteKind, value: unknown, replace = false) {
+    const row = get(id);
+    if (!row || row.status !== "running") return;
+    const previous = captions.get(row.slot) ?? {};
+    // An unrecognized command can replace a labelled command while the
+    // native step stays "command". Explicitly retire that earlier label.
+    const note =
+      displayNote(kind, value, row.slot) ??
+      (kind === "action" && previous.action
+        ? displayNote("action", "", row.slot)
+        : undefined);
+    if (!note) return;
+    if (
+      previous[kind] === note.text ||
+      (kind === "title" && previous.title && !replace)
+    )
+      return;
+    previous[kind] = note.text;
+    captions.set(row.slot, previous);
+    emit({ type: "activity", event: { kind: "architect.note", note } });
+  }
+
   function update(
     id: unknown,
     change: Change,
@@ -97,9 +122,27 @@ export function nativeAgents(
       if (value !== undefined || old !== undefined)
         after[key] = Math.max(value ?? 0, old ?? 0);
     }
+    const labels = captions.get(before.slot);
+    if (labels) {
+      // Two successive turns can both report running and resumed. Retire
+      // the old caption even when the next absolute sample is identical.
+      if (restart && before.status === "running" && status === "running") {
+        for (const kind of ["summary", "progress", "action"] as const)
+          if (labels[kind]) note(id, kind, "");
+      }
+      if (restart || status !== "running") {
+        delete labels.summary;
+        delete labels.progress;
+      }
+      if (restart || before.step !== after.step) delete labels.action;
+    }
     if (JSON.stringify(before) === JSON.stringify(after)) return;
     rows.set(id, after);
     publish(after);
+  }
+  function truncate() {
+    if (!truncated) publish({ truncated: true });
+    truncated = true;
   }
   function start(
     id: unknown,
@@ -112,11 +155,7 @@ export function nativeAgents(
       if (role) update(id, { role });
       return get(id);
     }
-    if (rows.size >= maxSubagents) {
-      if (!truncated) publish({ truncated: true });
-      truncated = true;
-      return;
-    }
+    if (rows.size >= maxSubagents) return truncate();
     const preferred = previousSlot(handle);
     let slot = preferred && !used.has(preferred) ? preferred : 0;
     if (!slot) {
@@ -148,7 +187,17 @@ export function nativeAgents(
       ? Array.from(slots, (x) => x ?? null)
       : undefined;
   }
-  return { get, start, update, abandon, link, previousSlot, snapshot };
+  return {
+    get,
+    start,
+    update,
+    note,
+    abandon,
+    link,
+    previousSlot,
+    snapshot,
+    truncate,
+  };
 }
 
 export type NativeAgents = ReturnType<typeof nativeAgents>;

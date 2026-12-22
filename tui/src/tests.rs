@@ -4531,6 +4531,68 @@ fn native_subagents_do_not_leak_across_runs_or_require_a_console_dispatch() {
 }
 
 #[test]
+fn native_subagent_captions_follow_evidence_age_and_physical_cell_limits() {
+    use crate::transcript::{now_ms, subagent_lines};
+    let now = now_ms();
+    let mut r = json!({"status":"running","activity":{"subagents":{"items":[{
+        "slot":1,"status":"running","step":"command","tokens":0,"tools":4,
+        "title":"Check races","action":"cargo test …","summary":{"text":"Comparing traces","at":now},
+        "progress":{"text":"Checking a snapshot","at":now}
+    }]}}});
+    let row = |r: &Value, width| {
+        let mut lines = vec![];
+        subagent_lines(&mut lines, r, width, true);
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines.iter().all(|l| l.width() <= width),
+            "{width} {lines:?}"
+        );
+        lines[1].to_string()
+    };
+    let text = row(&r, 110);
+    assert!(
+        text.contains("Comparing traces")
+            && !text.contains("Checking a snapshot")
+            && !text.contains("cargo test")
+    );
+    r["activity"]["subagents"]["items"][0]["summary"]["at"] = json!(now - 120_000);
+    r["activity"]["subagents"]["items"][0]["at"] = json!(now);
+    assert!(row(&r, 110).contains("Checking a snapshot"));
+    for value in [
+        json!("line\nhidden"),
+        json!("bad\u{202e}txt"),
+        json!(false),
+        json!("p".repeat(121)),
+        json!("raw\u{1b}[31m"),
+    ] {
+        r["activity"]["subagents"]["items"][0]["progress"]["text"] = value;
+        assert!(row(&r, 110).contains("Check races · cargo test …"));
+    }
+    r["activity"]["subagents"]["items"][0]["action"] = Value::Null;
+    assert!(row(&r, 110).contains("Check races · Running command"));
+    r["activity"]["subagents"]["items"][0]["title"] = Value::Null;
+    r["activity"]["subagents"]["items"][0]["step"] = json!("search");
+    assert!(row(&r, 110).contains("Searching"));
+    r["activity"]["subagents"]["items"][0]["step"] = Value::Null;
+    assert!(row(&r, 110).contains("Running"));
+    r["activity"]["subagents"]["items"][0]["summary"] =
+        json!({"at":now,"text":"复核🦀e\u{301}".repeat(18)});
+    for width in 1..=148 {
+        let text = row(&r, width);
+        if width >= 24 {
+            assert!(
+                text.contains("复核") && text.contains('0'),
+                "{width} {text}"
+            );
+        }
+    }
+    r["activity"]["subagents"]["items"][0]["status"] = json!("completed");
+    r["activity"]["subagents"]["items"][0]["title"] = json!("Check races");
+    let text = row(&r, 100);
+    assert!(text.contains("Completed · Check races") && !text.contains("复核"));
+}
+
+#[test]
 fn native_subagent_rows_fit_cells_and_ignore_untrusted_labels_in_both_languages() {
     use crate::transcript::subagent_lines;
     let mut r = json!({"status":"running","activity":{"subagents":{"truncated":true,"items":[
@@ -4847,6 +4909,25 @@ fn grouped_turns_keep_the_architect_on_the_parent_during_a_child_quota_wait() {
         "{frame}"
     );
     assert!(!frame.contains("Architect-Claudejob"), "{frame}");
+}
+
+#[test]
+fn activity_shows_captions_even_when_a_timestamp_would_consume_the_pane() {
+    let mut a = app(json!({"subjects":[{"id":"s","title":"Run"}],
+    "runs":[{"id":"r","attempt":"one","subject":"s","status":"running","takeover":"resumed",
+        "activity":{"latest":{"at":1000,"seq":2,"kind":"progress","text":"Checking the pending receipts"}}}]}));
+    a.feed = true;
+    a.activity.insert(
+        "r".into(),
+        json!({"run":"r","attempt":"one","tail":[],
+       "notes":[{"seq":1,"at":1000,"kind":"summary","text":"Client summary"}]}),
+    );
+    let text = screen(&a, 164).replace('│', "");
+    assert!(
+        text.contains("Clientsummary") && text.contains("Architectresumed"),
+        "{text}"
+    );
+    assert!(!text.contains("00:00:01UTC"), "{text}");
 }
 
 #[test]
@@ -7380,4 +7461,376 @@ fn a_restored_new_conversation_draft_still_creates_in_its_directory() {
         json!({"cwd":"/work/plain","text":"Survive a restart","requestId":body["requestId"]})
     );
     std::fs::remove_dir_all(state).unwrap();
+}
+
+fn timeline_app() -> App {
+    let mut a = app(json!({
+        "subjects":[
+            {"id":"s","title":"Direct","adapter":"claude","cwd":"/project","workspacePeers":1},
+            {"id":"t","title":"Routed","adapter":"codex","cwd":"/project","workspacePeers":1}
+        ],
+        "exchanges":[{"id":"x","text":"New request","subject":"t","run":"new","kind":"dispatch","status":"done"}],
+        "entries":[
+            {"id":"u","subject":"s","run":"old","role":"You","text":"Original request"},
+            {"id":"p","subject":"main","run":"x","role":"You","text":"New request"},
+            {"id":"v","subject":"t","run":"new","role":"You","text":"Compiled request"},
+            {"id":"c","subject":"main","run":"x","role":"Console","text":"Dispatched · Routed"},
+            {"id":"a","subject":"s","run":"old","role":"Architect","architect":"claude","text":format!("Late reply {} End of report", "payload ".repeat(24))},
+        ],
+        "runs":[
+            {"id":"old","subject":"s","architect":"claude","status":"delegated"},
+            {"id":"child","subject":"s","parent":"old","executor":"sample","status":"running"},
+            {"id":"new","subject":"t","architect":"codex","status":"queued","blockedBy":[]},
+            {"id":"orphan","subject":"t","architect":"codex","status":"running"}
+        ],
+        "timeline":[{"target":0,"entries":[0,4],"run":0},{"exchange":0,"target":2,"entries":[3],"run":2}],
+        "inbox":[{"id":"a","source":"old","subject":"s","kind":"unread"}]
+    }));
+    a.focus = Focus::Read;
+    a.revision = 1;
+    a
+}
+
+#[test]
+fn architect_updates_stay_with_a_live_review_across_folds_preview_and_pin() {
+    let now = crate::transcript::now_ms();
+    for pin in [false, true] {
+        let mut a = timeline_app();
+        let r = &mut a.data["runs"][0];
+        r["status"] = json!("running");
+        r["attempt"] = json!("a1");
+        r["reviewing"] = json!(true);
+        r["started"] = json!(now - 10_000);
+        r["activity"] = json!({
+            "lastProgressAt":now-1000,"latest":{"at":now,"seq":40,"kind":"progress","text":"Review first result"},
+            "current":{"label":"git status","tool":"bash","at":now},
+            "subagents":{"items":[{"slot":1,"status":"completed","tokens":7},
+             {"slot":2,"status":"running","step":"search","tokens":99,"summary":{"at":now,"text":"Checking tests"}}]}
+        });
+        let stage = screen(&a, 150);
+        assert!(
+            stage.contains("Reviewfirstresult") && stage.contains("Subagents2·Running1"),
+            "{stage}"
+        );
+        assert!(!stage.contains("Checkingtests"));
+        keys(&mut a, "ggz");
+        let stage = screen(&a, 150);
+        assert_eq!(stage.matches("Checkingtests").count(), 1, "{stage}");
+        a.open("s".into());
+        if pin {
+            press(&mut a, Char('p'));
+        }
+        let text = screen(&a, 150);
+        assert!(
+            text.contains("Reviewing")
+                && text.contains("Checkingtests")
+                && text.contains("99tokens"),
+            "{text}"
+        );
+        assert!(text.find("gitstatus").unwrap() < text.find("Checkingtests").unwrap());
+        let mut newer = a.data.clone();
+        newer["throughSeq"] = json!(2);
+        newer["runs"][0]["activity"]["latest"] =
+            json!({"at":now,"seq":41,"kind":"plan","text":"Check remaining work"});
+        newer["runs"][0]["activity"]["subagents"]["items"][1]["tokens"] = json!(100);
+        a.update_snapshot(newer);
+        let fresh = screen(&a, 150);
+        assert!(
+            fresh.contains("Checkremainingwork")
+                && fresh.contains("100tokens")
+                && !fresh.contains("Reviewfirstresult"),
+            "{fresh}"
+        );
+        press(&mut a, Enter);
+        assert_eq!(a.poll_activity(), vec![("old".to_owned(), 2)]);
+        assert!(screen(&a, 150).contains("Checkingtests"));
+        let mut next = a.data.clone();
+        next["throughSeq"] = json!(3);
+        next["runs"][0]["attempt"] = json!("a2");
+        next["runs"][0]["activity"] = json!({});
+        a.update_snapshot(next);
+        a.receive_activity(
+            "old".into(),
+            2,
+            Ok(json!({"run":"old","attempt":"a1","tail":[],
+            "notes":[{"kind":"progress","text":"Stale update","seq":2,"at":now}]})),
+        );
+        assert_eq!(a.poll_activity(), vec![("old".to_owned(), 3)]);
+        let text = screen(&a, 150);
+        assert!(
+            !text.contains("Staleupdate")
+                && !text.contains("Checkremainingwork")
+                && !text.contains("Checkingtests")
+        );
+    }
+}
+
+#[test]
+fn architect_history_merges_public_events_with_tools_by_sequence_and_keeps_separate_limits() {
+    let mut a = app(json!({"subjects":[{"id":"s"}],"runs":[
+         {"id":"p","subject":"s","status":"running","attempt":"a","activity":{}}
+    ]}));
+    a.open("s".into());
+    a.draft_mut().expanded = Some("p".into());
+    let r = json!({"id":"p","subject":"s","status":"running","attempt":"a","activity":{}});
+    let render = |a: &App, r: &Value, n| {
+        let mut lines = Vec::new();
+        crate::transcript::activity_detail_lines(&mut lines, a, r, n, "");
+        lines
+            .iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(a.poll_activity(), vec![("p".to_owned(), 0)]);
+    a.receive_activity(
+        "p".into(),
+        0,
+        Ok(json!({"run":"p","attempt":"a","notesTruncated":true,
+        "tail":[{"seq":2,"at":5000,"kind":"tool.started","label":"Read"},
+            {"seq":3,"at":4000,"kind":"tool.ended","label":"Read","startedSeq":2},
+            {"seq":7,"at":1000,"kind":"tool.started","label":"Build"},
+            {"seq":10,"at":1000,"kind":"tool.started","tool":"subagent"}],
+        "notes":[{"seq":1,"at":6000,"kind":"plan","text":"Inspect build"},
+            {"seq":4,"at":3000,"kind":"child","status":"completed","slot":1},
+            {"seq":5,"at":3000,"kind":"continued"},
+            {"seq":6,"at":2000,"kind":"summary","text":"Ready for build"},
+            {"seq":8,"at":2000,"kind":"thinking","text":"private"},
+            {"seq":9,"at":2000,"kind":"progress","text":"bad\u{1b}control"}]})),
+    );
+    let text = render(&a, &r, 12);
+    let mut rest = text.as_str();
+    for marker in [
+        "truncated or incomplete",
+        "00:00:06 UTC · Plan · Inspect build",
+        "✓ Read",
+        "Subagent #1 · Completed",
+        "Architect started another tool",
+        "Reasoning summary · Ready for build",
+        "… Build",
+        "… Subagent call",
+    ] {
+        rest = rest
+            .split_once(marker)
+            .unwrap_or_else(|| panic!("missing {marker} in {text}"))
+            .1;
+    }
+    assert!(!text.contains("… Read") && !text.contains("private") && !text.contains("control"));
+    let mut worker = r.clone();
+    worker["parent"] = json!("owner");
+    assert!(!render(&a, &worker, 12).contains("Inspect build"));
+    let tail: Vec<_> = (10..48)
+        .map(|i| json!({"seq":i,"kind":"tool.ended","label":"Shell"}))
+        .collect();
+    a.activity.get_mut("p").unwrap()["tail"] = json!(tail);
+    let text = render(&a, &r, 12);
+    assert_eq!(text.matches("✓ Shell").count(), 12);
+    assert!(text.contains("Ready for build"));
+    assert_eq!(render(&a, &r, 6).matches("✓ Shell").count(), 6);
+}
+
+#[test]
+fn console_imports_can_start_with_an_architect_and_open_without_a_run() {
+    use crate::transcript::Message;
+    let mut a = timeline_app();
+    a.data["entries"] = json!([
+        {"id":"legacy:1","subject":"s","role":"Architect","text":"From before adoption"},
+        {"id":"legacy:2","subject":"s","role":"You","text":"Second item"},
+        {"id":"legacy:3","subject":"s","role":"Architect","text":"Prior reply"}
+    ]);
+    a.data["timeline"] = json!([{"target":0,"entries":[0]},{"target":1,"entries":[1,2]}]);
+    let text = screen(&a, 114);
+    assert!(text.contains("Architect→Direct") && text.contains("You→Direct"));
+    keys(&mut a, "ggz");
+    screen(&a, 114);
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(0)));
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    screen(&a, 114);
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(0)));
+}
+
+#[test]
+fn console_timeline_places_each_status_with_its_request_and_skips_unrelated_activity() {
+    let mut a = timeline_app();
+    let text = screen(&a, 114);
+    let mut rest = text.as_str();
+    for word in [
+        "Originalrequest",
+        "Latereply",
+        "Delegating",
+        "sample",
+        "Newrequest",
+        "Dispatched",
+        "Queued",
+    ] {
+        rest = rest
+            .split_once(word)
+            .unwrap_or_else(|| panic!("{word} in {text}"))
+            .1;
+    }
+    assert!(!text.contains("orphan") && !text.contains("Compiledrequest"));
+    assert!(!text.contains("Endofreport") && !text.contains("Waitingforworkspace"));
+    let mut state = a.data.clone();
+    state["runs"][2]["status"] = json!("running");
+    a.update_snapshot(state);
+    let text = screen(&a, 114);
+    assert!(text.contains("Architect-Codexnew·Running"));
+    assert!(!text.contains("Queued"));
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "t");
+    assert!(screen(&a, 114).contains("Otheractivesessions1"));
+    assert_eq!(
+        a.draft().reader.borrow().message(),
+        Some(crate::transcript::Message::Entry(2))
+    );
+}
+
+#[test]
+fn console_timeline_fold_is_local_and_only_complete_visible_replies_count_as_read() {
+    use crate::transcript::Message;
+    let mut a = timeline_app();
+    screen(&a, 114);
+    dwell(&mut a);
+    assert!(a.take_read().is_none());
+    keys(&mut a, "ggJ");
+    assert_eq!(
+        a.draft().reader.borrow().message(),
+        Some(Message::Excerpt(4))
+    );
+    press(&mut a, Char('z'));
+    assert!(screen(&a, 114).contains("Endofreport"));
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(4)));
+    dwell(&mut a);
+    assert_eq!(a.take_read().unwrap().0, "inbox/a/read");
+    press(&mut a, Char('z'));
+    assert!(!screen(&a, 114).contains("Endofreport"));
+    assert_eq!(
+        a.draft().reader.borrow().message(),
+        Some(Message::Excerpt(4))
+    );
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    assert!(screen(&a, 114).contains("Endofreport"));
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(4)));
+    dwell(&mut a);
+    assert!(a.take_read().is_none());
+}
+
+#[test]
+fn console_timeline_survives_reordered_indices_and_renames_without_retargeting_links() {
+    use crate::transcript::Message;
+    let mut a = timeline_app();
+    screen(&a, 114);
+    keys(&mut a, "ggJz");
+    screen(&a, 114);
+    let mut next = a.data.clone();
+    next["entries"].as_array_mut().unwrap().swap(3, 4);
+    next["timeline"][0]["entries"] = json!([0, 3]);
+    next["timeline"][1]["entries"] = json!([4]);
+    next["subjects"][0]["title"] = json!("Routed");
+    a.update_snapshot(next);
+    assert!(screen(&a, 95).contains("Endofreport"));
+    assert_eq!(a.draft().reader.borrow().message(), Some(Message::Entry(3)));
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    screen(&a, 95);
+    assert!(a.take_read().is_none());
+    dwell(&mut a);
+    assert_eq!(a.take_read().unwrap().0, "inbox/a/read");
+}
+
+#[test]
+fn console_timeline_preserves_a_promoted_input_across_fold_and_delivery() {
+    let mut a = timeline_app();
+    a.data["exchanges"][0]["run"] = json!("previous");
+    a.data["exchanges"][0]["inputId"] = json!("held");
+    a.data["inputs"] = json!([{"id":"held","subject":"t","run":"new","status":"released","mode":"queue","text":"held"}]);
+    a.data["entries"][2]["inputId"] = json!("held");
+    a.data["entries"][2]["id"] = json!("held");
+    a.data["timeline"][1]["entries"] = json!([]);
+    screen(&a, 90);
+    press(&mut a, Char('z'));
+    assert!(screen(&a, 90).contains("Nextturn"));
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "t");
+    screen(&a, 90);
+    assert_eq!(
+        a.draft().reader.borrow().message(),
+        Some(crate::transcript::Message::Entry(2))
+    );
+}
+
+#[test]
+fn console_timeline_keeps_interactive_questions_and_typed_blockers_visible() {
+    let mut a = timeline_app();
+    a.data["inbox"][0] = json!({"id":"a","source":"old","questionId":"q","kind":"question","subject":"s","form":{"question":"Select one","choices":["Yes","No"]}});
+    for (reason, label) in [
+        ("session", "Waitingforsession"),
+        ("uncertain", "Waitingforworkerrecovery"),
+        ("workspace", "Waitingforworkspace"),
+    ] {
+        a.data["runs"][2]["blockedBy"] = json!(["old"]);
+        a.data["runs"][2]["blockedReason"] = json!(reason);
+        a.revision += 1;
+        assert!(screen(&a, 110).contains(label));
+    }
+    keys(&mut a, "ggJ");
+    press(&mut a, Enter);
+    assert_eq!(a.current(), "s");
+    assert_eq!(a.overlay, "Question");
+    assert!(a.take_read().is_none());
+}
+
+#[test]
+fn a_live_summary_after_a_delegation_notice_opens_the_correct_turn() {
+    for pinned in [false, true] {
+        let mut a = app(json!({
+            "subjects":[{"id":"s","title":"Build","delegation":"off"}],
+            "runs":[{"id":"first","subject":"s","status":"completed"},
+                    {"id":"second","subject":"s","status":"running","attempt":"a"}],
+            "entries":[{"subject":"s","role":"You","text":"Past ".repeat(1800),"run":"first"},
+                       {"subject":"s","role":"Delegation","kind":"status","text":"Delegation off"}]
+        }));
+        a.open("s".into());
+        if pinned {
+            press(&mut a, Char('p'));
+        }
+        screen(&a, 86);
+        keys(&mut a, "gg");
+        screen(&a, 86);
+        let mut next = a.data.clone();
+        next["runs"][1]["activity"] =
+            json!({"subagents":{"items":[{"slot":1,"status":"running","tokens":991234}]}});
+        a.update_snapshot(next);
+        screen(&a, 86);
+        press(&mut a, Char('G'));
+        assert!(screen(&a, 86).contains("991234"));
+        assert_eq!(
+            a.draft().reader.borrow().message(),
+            Some(crate::transcript::Message::Summary)
+        );
+        press(&mut a, Enter);
+        assert_eq!(a.draft().expanded.as_deref(), Some("second"));
+        assert!(screen(&a, 60).contains("991234"));
+    }
+}
+
+#[test]
+fn aggregate_takeover_never_labels_ordinary_work_as_an_executor_review() {
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Build","delegation":"off"}],
+        "runs":[{"id":"p","subject":"s","status":"running","review":"old report",
+            "reviewing":true,"takeover":"finishing","parallel":{"running":1}}]
+    }));
+    a.open("s".into());
+    let before = screen(&a, 120);
+    assert!(before.contains("Reviewing") && before.contains("Finishingexecutorjobs1"));
+    a.data["runs"][0]["reviewing"] = json!(false);
+    a.data["runs"][0]["takeover"] = json!("resumed");
+    let after = screen(&a, 120);
+    assert!(!after.contains("Reviewing"));
+    assert!(after.contains("Architectresumed"));
+    press(&mut a, Enter);
+    assert!(screen(&a, 120).contains("Architectresumed"));
 }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { displayTitle } from "../contracts/work.ts";
+import { workspaceNotice } from "../contracts/architect.ts";
 import { maxNativeRetryMs } from "../contracts/quota.ts";
 import {
   observeWait,
@@ -39,11 +40,11 @@ import {
   id,
   home,
   identity,
-  overlaps,
   workspace,
   type Config,
 } from "../core/config.ts";
 import { queueAfterReview, Store, type Subject, type Run } from "../core/db.ts";
+import { activeWorkspaces, claim, conflict, otherSessions } from "../core/workspace.ts";
 import {
   Architects,
   type Outcome,
@@ -277,12 +278,15 @@ export class Dispatcher {
         queueMicrotask(() => this.markSwitch(s.id));
         const plan = c.withdrawal?.(this.db, s);
         for (const job of plan?.jobs ?? []) this.withdraw(job, plan!.result);
-        if (plan?.summary)
+        if (plan?.summary) {
+          const owner = this.db.active().find((r) => !r.parent && r.subject === s.id);
           this.db.entry(
             s.id,
             { role: "Delegation", kind: "status" },
             plan.summary,
+            owner?.id,
           );
+        }
       }
       return { subjectId: s.id, throughSeq: this.db.seq() };
     }
@@ -732,9 +736,7 @@ export class Dispatcher {
     const writers = active.filter(
       (r) => r.status === "running" || r.status === "uncertain",
     );
-    const held = writers.map(
-      (r) => execution(this.db.subject(r.subject), r).key,
-    );
+    const held = writers.map((r) => claim(this.db.subject(r.subject), r));
     for (const snapshot of active) {
       const r =
         snapshot.member || snapshot.group ? this.db.run(snapshot.id) : snapshot;
@@ -777,11 +779,9 @@ export class Dispatcher {
       let s = execution(origin, r);
       const previous = r.attempt;
       try {
-        if (
-          r.source &&
-          !r.checkout &&
-          held.some((key) => overlaps(key, origin.key))
-        ) {
+        const candidate = claim(origin, r);
+        if (held.some((w) => conflict(w, candidate))) {
+          this.handoffs?.scans.discard(r.id);
           blocked(this.db, r, "workspace");
           continue;
         }
@@ -790,8 +790,11 @@ export class Dispatcher {
           continue;
         }
         s = execution(origin, r);
-        if (held.some((key) => overlaps(key, s.key))) {
-          this.handoffs?.scans.discard(r.id);
+        if (
+          r.source &&
+          !candidate.isolated &&
+          held.some((w) => conflict(w, claim(origin, r)))
+        ) {
           blocked(this.db, r, "workspace");
           continue;
         }
@@ -802,15 +805,13 @@ export class Dispatcher {
           this.handoffs?.scans.has(planned) ||
           (planned.status === "queued" && planned.handoffPending)
         ) {
-          held.push(s.key);
+          held.push(claim(this.db.subject(r.subject), planned));
           writers.push(planned);
         }
       } catch (e) {
         this.db.tx(() => {
           const stored = this.db.run(r.id);
           if (stored.attempt !== previous) {
-            held.push(s.key);
-            writers.push(stored);
             const pending = this.db.db
               .prepare("SELECT body FROM attempts WHERE id=?")
               .get(stored.attempt!);
@@ -823,6 +824,9 @@ export class Dispatcher {
               );
             stored.issue = "launch_failed";
             this.sessions.finish(this.db, stored, "uncertain", String(e));
+            const lost = this.db.run(r.id);
+            held.push(claim(this.db.subject(r.subject), lost));
+            writers.push(lost);
           } else if (stored.answer) this.rejectAnswer(stored, String(e));
           else {
             if (stored.parent) {
@@ -900,10 +904,12 @@ export class Dispatcher {
       return this.plan(r, s, attempt, admission);
     });
     if (!launch) return;
-    const { a, spec } = launch;
+    const { a, spec, others } = launch;
     const env = { ...process.env };
     delete env.AEOLUS_SCRATCH;
+    delete env.AEOLUS_OTHER_SESSIONS;
     if (r.parent) {
+      env.AEOLUS_OTHER_SESSIONS = String(others);
       const scratch = this.scratch.allocate(a.id, r.id);
       if (scratch) env.AEOLUS_SCRATCH = scratch;
     }
@@ -980,6 +986,10 @@ export class Dispatcher {
       !r.parent || adapter?.workProfile
         ? workProfile(this.cfg.dir, s.cwd, s.key)
         : undefined;
+    const others = otherSessions(
+      r.checkout ? this.db.subject(r.subject) : s,
+      activeWorkspaces(this.db.db),
+    );
     const executor = adapter?.launch(
       options!,
       r,
@@ -987,6 +997,7 @@ export class Dispatcher {
       work,
       adapter?.observe ? base({ ...r, attempt }) + ".service" : undefined,
       adapter?.activity ? base({ ...r, attempt }) + ".activity" : undefined,
+      others,
     );
     // The captured policy binds the native session. The conversation's
     // delegation switch only changes this attempt's guidance and tools.
@@ -1031,7 +1042,7 @@ export class Dispatcher {
           : " Use private outputs. Leave shared builds and device checks to their assigned jobs.") +
         (r.checkout
           ? " Work only in this managed checkout."
-          : " This task holds the original serial workspace. Preserve existing edits.") +
+          : " This task shares the original workspace. Preserve existing edits.") +
         (r.member.verificationOnly
           ? " Verification only. Do not edit or commit source. Report any failure with the tested revision and evidence."
           : r.checkout
@@ -1063,7 +1074,8 @@ export class Dispatcher {
         client.instructions?.(instructions, delegation, work) ??
         instructions ??
         "";
-      const limit = (this.cfg.contextWindow ?? 64000) * 0.85;
+      const limit = (this.cfg.contextWindow ?? 64000) * 0.85 -
+        this.sessions.projected(workspaceNotice(others));
       const budget = limit - this.sessions.projected(guidance);
       if (r.group?.reviewing && !r.review)
         r.review = groupReport(this.db.run(r.group.reviewing));
@@ -1116,6 +1128,7 @@ export class Dispatcher {
       tool: !r.parent
         ? {
             waitAttempt: a.id,
+            workspace: { subject: s.id, others },
             planning:
               offer === "policy" &&
               !r.discussion &&
@@ -1191,6 +1204,10 @@ export class Dispatcher {
           ? true
           : undefined,
       delegation,
+      agentProgressSummaries:
+        !r.parent && this.cfg.architect.agentProgressSummaries
+          ? true
+          : undefined,
       previousUsage: s.nativeUsage,
       adapter: s.adapter,
       effort: r.parent
@@ -1262,7 +1279,7 @@ export class Dispatcher {
       this.db.put("runs", r);
       this.db.event("run.started", r.id);
     });
-    return { a, spec };
+    return { a, spec, others };
   }
   private sessionRevision(r: Run, s: Subject) {
     if (

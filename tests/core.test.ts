@@ -68,6 +68,7 @@ test("validate configuration and private directories including symlinks", () => 
     { architect: { adapter: "claude", enabled: ["codex"] } },
     { architect: { adapter: "claude", enabled: ["claude", "claude"] } },
     { architect: { adapter: "claude", autoHandoff: 1 } },
+    { architect: { adapter: "claude", agentProgressSummaries: "true" } },
     { architect: { adapter: "a", model: 1 } },
     { executors: null },
     { executors: { bad: { command: "relative", args: [] } } },
@@ -79,11 +80,16 @@ test("validate configuration and private directories including symlinks", () => 
   writeFileSync(
     path,
     JSON.stringify({
-      architect: { adapter: "test", model: "local" },
+      architect: {
+        adapter: "test",
+        model: "local",
+        agentProgressSummaries: true,
+      },
       models: { fast: { model: "x", baseUrl: "https://localhost" } },
     }),
   );
   assert.equal(config().models?.fast.model, "x");
+  assert.equal(config().architect.agentProgressSummaries, true);
   symlinkSync(home, root + "/link");
   for (const bad of [
     root + "/link",

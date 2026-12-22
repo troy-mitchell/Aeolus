@@ -89,7 +89,13 @@ export const claude: ArchitectAdapter = {
       work.agents,
       spec.resume ? spec.session : undefined,
     );
-    const control = controls(spec.session, work.abandon);
+    // Claude can stream a final answer as text before the result frame.
+    // Only a later tool call proves the preceding statement was interim.
+    let pending: string[] = [];
+    const control = controls(spec.session, (keep) => {
+      pending = [];
+      work.abandon(keep);
+    });
     let active = false;
     let refusal: ReturnType<typeof claudeQuota> | undefined;
     let syntheticLimit = false;
@@ -118,6 +124,7 @@ export const claude: ArchitectAdapter = {
           spec.delegation,
           spec.work,
           spec.tool?.waitAttempt,
+          spec.tool?.workspace?.others,
         ),
       ],
       args,
@@ -125,8 +132,17 @@ export const claude: ArchitectAdapter = {
       bind(write, notify) {
         work.bind(notify);
         control.bind(write, notify);
+        if (spec.agentProgressSummaries === true)
+          write(
+            JSON.stringify({
+              type: "control_request",
+              request_id: "progress:init",
+              request: { subtype: "initialize", agentProgressSummaries: true },
+            }) + "\n",
+          );
       },
       input(uuid, content) {
+        pending = [];
         return control.input(uuid, content);
       },
       interrupt: control.interrupt,
@@ -138,13 +154,18 @@ export const claude: ArchitectAdapter = {
           return;
         }
         if (!e || (e.session_id && e.session_id !== spec.session)) return;
-        subagents(e);
+        if (e.type !== "assistant" || e.parent_tool_use_id) subagents(e);
         // Nested frames cannot acknowledge input, publish a parent result
         // or change the architect's counters.
         if (e.parent_tool_use_id) return;
         const paired =
           syntheticLimit && !!refusal && e.session_id === spec.session;
         if (control.read(e, paired)) return;
+        if (
+          e.type === "result" ||
+          (e.type === "command_lifecycle" && e.state === "cancelled")
+        )
+          pending = [];
         if (e.type === "system" && e.subtype === "api_retry") {
           // Plain throttling has the same error code. Only a structured
           // plan window describes a quota wait. The CLI can report this
@@ -217,13 +238,25 @@ export const claude: ArchitectAdapter = {
         }
         if (Array.isArray(e.message?.content)) {
           for (const part of e.message.content) {
-            if (e.type === "assistant" && part?.type === "text")
+            if (e.type === "assistant" && part?.type === "text") {
               work.statement("finding", e.uuid ?? e.message.id, part.text);
+              if (
+                !e.error &&
+                e.message?.model !== "<synthetic>" &&
+                typeof part.text === "string" &&
+                part.text.length <= 8192
+              ) {
+                if (pending.length === 4) pending.shift();
+                pending.push(part.text);
+              }
+            }
             if (
               e.type === "assistant" &&
               part?.type === "tool_use" &&
               typeof part.name === "string"
-            )
+            ) {
+              for (const line of pending) work.note("progress", line);
+              pending = [];
               work.tool(
                 part.id,
                 "started",
@@ -243,6 +276,7 @@ export const claude: ArchitectAdapter = {
                   command: part.input?.command,
                 },
               );
+            }
             if (e.type === "user" && part?.type === "tool_result")
               work.tool(
                 part.tool_use_id,
@@ -252,6 +286,7 @@ export const claude: ArchitectAdapter = {
           }
         }
         if (e.type === "assistant") {
+          subagents(e);
           const u = e.message?.usage;
           if (Number.isFinite(u?.input_tokens))
             context =
