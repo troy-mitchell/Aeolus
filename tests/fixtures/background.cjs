@@ -101,6 +101,10 @@ lines.on("line", (line) => {
   }
   if (text.includes("Native background work ended before final review."))
     return reply(uuid, "Verified the remaining work");
+  if (text === "drain after receipt") {
+    setInterval(() => {}, 500);
+    return reply(uuid, "Watching a background task");
+  }
   if (text === "shell") {
     shell = {
       type: "system",

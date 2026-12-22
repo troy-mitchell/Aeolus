@@ -329,7 +329,13 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
             .running_draft()
             .is_some_and(|r| r["inputClosed"] == true)
         {
-            if area.width >= 36 {
+            if app.supports_send(SendMode::StopAndSend) {
+                if area.width >= 44 {
+                    tr(" Ctrl+X stop & send · Ctrl+E queue ")
+                } else {
+                    tr(" ^X stop & send · ^E queue ")
+                }
+            } else if area.width >= 36 {
                 tr(" Input closed · Ctrl+E queue ")
             } else {
                 tr(" ^E queue ")
@@ -581,7 +587,9 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 tr("Question   j/k or Space select   Enter send   Y approve   N decline").into(),
             ]);
             if app.running_draft().is_some() {
-                let modes = if app
+                let modes = if app.supports_send(SendMode::StopAndSend) {
+                    tr("Input closed   Ctrl+X stops the client and sends next   Ctrl+E queues")
+                } else if app
                     .running_draft()
                     .is_some_and(|r| r["inputClosed"] == true)
                     && app.supports_send(SendMode::Queue)

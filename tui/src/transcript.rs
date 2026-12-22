@@ -1676,9 +1676,14 @@ pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64, width: 
     wait_lines(lines, r, now, false);
     progress::latest(lines, r, width);
     if r["inputClosed"] == true {
-        lines.push(Line::from(
-            tr("   Input closed · Ctrl+E queues the next turn").fg(WARN),
-        ));
+        let hint = if r["stoppingForInput"] == true {
+            tr("   Stopping client · correction held until exit")
+        } else if r["canStopAndSend"] == true {
+            tr("   Input closed · Ctrl+X stop & send · Ctrl+E queue")
+        } else {
+            tr("   Input closed · Ctrl+E queues the next turn")
+        };
+        lines.push(Line::from(hint.fg(WARN)));
     }
     let start = segments(r)
         .last()

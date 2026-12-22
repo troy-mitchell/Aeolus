@@ -535,3 +535,56 @@ test("a background command keeps input open across restart, previews its public 
     [run.attempt, "interrupt:" + inputId, inputId],
   );
 });
+test("stop after EOF resumes the original session exactly once ahead of held turns", async (t) => {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow("drain after receipt");
+  const state = await f.until((s) => s.runs[0]?.canStopAndSend);
+  const run = state.runs[0];
+  const path = "subjects/" + subjectId + "/send";
+  const body = {
+    expectedRun: runId,
+    expectedAttempt: run.attempt,
+    text: "correct this",
+    mode: "stopAndSend",
+    requestId: crypto.randomUUID(),
+  };
+  assert(!run.canInterrupt);
+  assert(run.inputClosed);
+  assert(!run.closedStopAttempt);
+  await assert.rejects(
+    f.api(path, { ...body, mode: "interrupt", requestId: crypto.randomUUID() }),
+    /finishing/,
+  );
+  await assert.rejects(
+    f.api(path, {
+      ...body,
+      expectedAttempt: "old",
+      requestId: crypto.randomUUID(),
+    }),
+    /turn changed/,
+  );
+  await f.api(path, {
+    ...body,
+    mode: "queue",
+    text: "after correction",
+    requestId: crypto.randomUUID(),
+  });
+  await f.restart();
+  const receipt = await f.api(path, body);
+  assert.equal(receipt.delivery, "held");
+  assert.deepEqual(await f.api(path, body), receipt);
+  const end = await f.until((s) => s.runs[2]?.status === "completed");
+  assert.equal(end.runs[0].status, "cancelled");
+  assert.equal(end.runs[0].issue, "interrupted");
+  assert(!end.runs[0].canStopAndSend);
+  assert(!end.runs[0].stoppingForInput);
+  assert(!end.runs[0].stopForInput);
+  assert.equal(end.runs[1].text, body.text);
+  assert.equal(end.runs[2].text, "after correction");
+  const [a, b, c, ...extra] = f.frames();
+  assert.equal(extra.length, 0);
+  assert.equal(b.session_id, a.session_id);
+  assert(b.args.includes("--resume"));
+  assert.equal(c.session_id, a.session_id);
+  assert.equal(end.entries.filter((e: any) => e.text === body.text).length, 1);
+});

@@ -104,7 +104,10 @@ token again. Keep the variable out of shell profiles and service settings.
   and Shift+Enter inserts a newline. Queue and Interrupt appear only for
   eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
   focused draft and no selection. A delegated interruption asks the
-  architect to decide whether to stop the child.
+  architect to decide whether to stop the child. If the client has closed
+  input and **Stop and send** appears, that action or Ctrl+X authorizes
+  stopping the client and its process group. The correction runs first
+  after a confirmed exit. Choose **Queue** to leave the client running.
 - **Activity** shows runs, delegated jobs, observed progress and declared
   waits. The **Background commands** count can stay visible after a
   launch tool returns. Read the [timing breakdown](terminal.md#diagnose-a-delay).

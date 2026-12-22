@@ -274,8 +274,10 @@ Ctrl+J (line feed) from Enter (carriage return).
 
 In a running subject with a nonblank INSERT draft and no selection, Enter
 appends at the next step. Ctrl+E holds the message for the next turn and
-Ctrl+X interrupts the current step to send a correction. Check
-`features.send` and the current worker's `canInterrupt` flag. Offer only
+Ctrl+X interrupts the current step to send a correction. For closed
+input, show **stop & send** only on a matching `canStopAndSend` offer
+and submit the distinct guarded mode. Keep ordinary Enter in the editor.
+Check `features.send` and the current worker's `canInterrupt` flag. Offer only
 supported actions in the editor and help. Consume both keys before editor and overlay
 handling. Outside these conditions, including addressed inbox replies,
 preserve the text, selection, clipboard and cursor. Ignore repeats and

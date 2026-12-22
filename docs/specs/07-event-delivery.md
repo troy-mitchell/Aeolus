@@ -183,7 +183,7 @@ callers can omit these guards. An older daemon may ignore them, so upgrade
 the daemon together with clients to protect stops across clients.
 
 Omit `mode` for an ordinary message. The snapshot advertises explicit
-modes in `features.send`. Both require the displayed top-level running
+modes in `features.send` and a conditional stop on the run. All require the displayed top-level running
 project and its exact run and attempt IDs. Reject stale or cancelling
 attempts and unsupported modes with HTTP 409. Console proposals cannot
 supply these fields.
@@ -192,6 +192,11 @@ supply these fields.
   milliseconds on the input. The correction has its own delivery receipt.
   The earlier command's `interrupted` receipt confirms consumption before
   the stop. It makes no claim about the correction.
+- `stopAndSend` requires an advertised queue and `run.canStopAndSend`
+  after input closes. Check ownership, closed input and delivery again
+  before holding the correction at the front of the queue. Return
+  `delivery: "held"`. Show `stoppingForInput` while waiting. The worker
+  signal and held ID remain private. Never promote on an uncertain exit.
 - `queue` returns `delivery: "held"`. An input in state `held` has no
   worker attempt. Promotion changes it to `released` and links it to its
   new run. Follow the new run for execution. Cancellation changes held

@@ -40,12 +40,14 @@ pub enum ShortcutMenu {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SendMode {
     Interrupt,
+    StopAndSend,
     Queue,
 }
 impl SendMode {
     fn name(self) -> &'static str {
         match self {
             Self::Interrupt => "interrupt",
+            Self::StopAndSend => "stopAndSend",
             Self::Queue => "queue",
         }
     }
@@ -599,8 +601,19 @@ impl App {
             return self.job_recipient(Some(mode)).is_some();
         }
         self.running_draft().is_some_and(|r| {
+            if mode == SendMode::StopAndSend {
+                return r["status"] == "running"
+                    && r["inputClosed"] == true
+                    && r["canStopAndSend"] == true
+                    && r["stoppingForInput"] != true
+                    && items(&self.data["features"]["send"])
+                        .iter()
+                        .any(|v| *v == "queue");
+            }
             (mode != SendMode::Interrupt
-                || ((r["status"] == "running" && r["canInterrupt"] == true)
+                || ((r["status"] == "running"
+                    && r["inputClosed"] != true
+                    && r["canInterrupt"] == true)
                     || (r["status"] == "delegated"
                         && r["directionTarget"]["job"].is_string()
                         && r["directionTarget"]["attempt"].is_string())))
@@ -645,7 +658,7 @@ impl App {
             ));
         }
         let mut recipient = self.recipient();
-        if mode != Some(SendMode::Queue)
+        if !matches!(mode, Some(SendMode::Queue | SendMode::StopAndSend))
             && recipient.0.starts_with("subjects/")
             && self.send_target().is_some_and(|r| r["inputClosed"] == true)
         {
@@ -975,7 +988,9 @@ impl App {
             if open && k.code == Char('x') && self.ctrl_x_stops() {
                 self.stop_current();
             } else if open && self.send_keys() {
-                let mode = if k.code == Char('x') {
+                let mode = if k.code == Char('x') && self.supports_send(SendMode::StopAndSend) {
+                    SendMode::StopAndSend
+                } else if k.code == Char('x') {
                     SendMode::Interrupt
                 } else {
                     SendMode::Queue

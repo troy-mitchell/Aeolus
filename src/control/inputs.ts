@@ -156,13 +156,72 @@ function closed(r: Run) {
   );
 }
 
+// EOF cannot be reversed. Check native ownership and *all* original
+// receipts again on submission, not just a prior UI observation. A missing
+// socket alone never authorizes a stop. Pre-marker workers also publish the
+// completed receipt before removing their listener.
+function stoppable(db: Store, r: Run) {
+  if (
+    !r.attempt ||
+    r.inputClosed !== r.attempt ||
+    r.interruptAttempt !== r.attempt ||
+    r.status !== "running" ||
+    r.parent ||
+    r.group ||
+    r.cancel ||
+    r.stopForInput ||
+    r.discussion ||
+    r.direction ||
+    r.interrupt ||
+    r.handoffPending ||
+    !r.session
+  )
+    return false;
+  const path = base(r);
+  if (
+    existsSync(path + ".done") ||
+    existsSync(path + ".sock") ||
+    existsSync(path + ".delegate") ||
+    existsSync(path + ".delegate.declined") ||
+    (existsSync(path + ".closed") && read(path + ".closed") !== r.attempt)
+  )
+    return false;
+  const states = read<Record<string, string>>(path + ".inputs");
+  if (
+    !states ||
+    !["completed", "interrupted"].includes(states[r.attempt]) ||
+    !Object.values(states).includes("completed") ||
+    Object.values(states).some(
+      (s) => !["completed", "interrupted", "rejected"].includes(s),
+    )
+  )
+    return false;
+  const owner = db.get<{
+    run?: string;
+    generation?: string;
+    nativeSession?: string;
+  }>("attempts", r.attempt);
+  const subject = db.subject(r.subject);
+  return (
+    !!owner.generation &&
+    owner.generation === subject.generation &&
+    owner.run === r.id &&
+    (owner.nativeSession ?? subject.session) === r.session &&
+    !db.db
+      .prepare(
+        "SELECT 1 FROM inputs WHERE json_extract(body,'$.attempt')=? AND json_extract(body,'$.status') NOT IN ('completed','interrupted','rejected') LIMIT 1",
+      )
+      .get(r.attempt)
+  );
+}
+
 export function append(
   db: Store,
   r: Run,
   text: string,
   notify: boolean,
   catalog = new Architects(),
-  mode: "step" | "queue" | "interrupt" = "step",
+  mode: "step" | "queue" | "interrupt" | "stopAndSend" = "step",
 ) {
   const capabilities = catalog.get(db.subject(r.subject).adapter).capabilities;
   const running = r.status === "running" && r.attempt && !r.cancel && !r.parent;
@@ -178,7 +237,12 @@ export function append(
     )
       throw Error("This client cannot interrupt the current step");
   }
-  if (deferred) mode = "queue";
+  const stop = mode === "stopAndSend";
+  if (stop && (!stoppable(db, r) || r.closedStopAttempt !== r.attempt))
+    throw Error(
+      "Stop and send unavailable. Check the current turn before sending.",
+    );
+  if (deferred || mode === "stopAndSend") mode = "queue";
   if (mode !== "queue" && (r.interruptTimeline?.preview || closed(r)))
     throw Error("Client is finishing. Queue the message for the next turn.");
   if (mode !== "step") db.protectDelivery();
@@ -201,7 +265,11 @@ export function append(
   db.put("inputs", input);
   const result = { runId: r.id, subjectId: r.subject, inputId: input.id };
   if (mode === "queue") {
-    (r.queuedTurns ??= []).push(input.id);
+    if (stop) {
+      r.stopForInput = { attempt: r.attempt!, input: input.id };
+      r.closedStopAttempt = undefined;
+      (r.queuedTurns ??= []).unshift(input.id);
+    } else (r.queuedTurns ??= []).push(input.id);
     db.put("runs", r);
     db.event("input.held", input.id);
     return { ...result, delivery: "held" as const };
@@ -231,9 +299,17 @@ export function append(
 // native socket or work history before its own turn becomes eligible.
 export function settleQueue(db: Store, r: Run) {
   if (r.parent || !r.queuedTurns?.length) return;
-  const cancel = r.cancel || r.status === "cancelled";
-  if (!cancel && r.status !== "completed" && r.status !== "failed") return;
   const [first, ...rest] = r.queuedTurns;
+  const stopped =
+    r.status === "cancelled" &&
+    !r.cancel &&
+    r.issue === "interrupted" &&
+    r.stopForInput?.input === first &&
+    r.stopForInput.attempt === r.attempt;
+  const cancel = r.cancel || (r.status === "cancelled" && !stopped);
+  if (!cancel && !stopped && r.status !== "completed" && r.status !== "failed")
+    return;
+  r.stopForInput = undefined;
   r.queuedTurns = undefined;
   for (const key of cancel ? [first, ...rest] : [first]) {
     const input = db.get<NativeInput>("inputs", key);
@@ -367,6 +443,20 @@ export function syncTimeline(db: Store, r: Run, terminal: boolean) {
     r.inputClosed = r.attempt;
     db.put("runs", r);
     db.event("run.input_closed", r.id);
+  }
+  const eligible =
+    !terminal &&
+    !r.cancel &&
+    !r.stopForInput &&
+    r.attempt &&
+    r.inputClosed === r.attempt &&
+    (r.closedStopAttempt === r.attempt || stoppable(db, r))
+      ? r.attempt
+      : undefined;
+  if (r.closedStopAttempt !== eligible) {
+    r.closedStopAttempt = eligible;
+    db.put("runs", r);
+    db.event("run.closed_stop", r.id);
   }
   if (
     !r.watchInterrupt ||

@@ -8062,3 +8062,23 @@ fn aggregate_takeover_never_labels_ordinary_work_as_an_executor_review() {
     press(&mut a, Enter);
     assert!(screen(&a, 120).contains("Architectresumed"));
 }
+#[test]
+fn only_a_closed_writer_with_an_explicit_stop_offer_allows_stop_and_send() {
+    use crate::shell::SendMode;
+    let mut a = running_project();
+    a.paste("correct this");
+    assert!(!a.supports_send(SendMode::StopAndSend));
+    a.data["runs"][0]["inputClosed"] = json!(true);
+    a.data["runs"][0]["canStopAndSend"] = json!(true);
+    assert!(a.supports_send(SendMode::StopAndSend));
+    assert!(!a.supports_send(SendMode::Interrupt));
+    assert!(a.request().unwrap_err().contains("Draft kept"));
+    assert!(screen(&a, 120).contains("stop&send"));
+    let req = a.request_mode(Some(SendMode::StopAndSend)).unwrap().1;
+    assert_eq!(req["mode"], "stopAndSend");
+    assert_eq!(req["expectedAttempt"], a.data["runs"][0]["attempt"]);
+    assert_eq!(req["expectedRun"], a.data["runs"][0]["id"]);
+    a.data["runs"][0]["stoppingForInput"] = json!(true);
+    assert!(!a.supports_send(SendMode::StopAndSend));
+    assert!(a.supports_send(SendMode::Queue));
+}

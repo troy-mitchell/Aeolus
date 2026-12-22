@@ -206,6 +206,19 @@ receipt and no remaining socket. Advertise `inputClosed` in either case.
 Withhold `canInterrupt` and keep late live input in the editor. Only
 the terminal receipt can settle the run and release queued turns.
 
+For an owned, closed architect with confirmed input and no staged
+assignment or conflicting decision, advertise `canStopAndSend`. This
+separate Ctrl+X action explicitly requests a process stop. Require the
+displayed run and attempt, then persist the stop and a held correction
+together. Only the worker may signal its process group. A delayed
+daemon observes this intent again on restart. Confirm receipt and group
+exit before resuming the session with that correction ahead of other
+held turns. A ready result wins the race. Normal cancellation rejects
+the queue and an uncertain exit retains it for verification. Older
+readers can show the ordinary held turn. Older daemons cannot initiate
+the new stop, and may leave the turn queued until natural exit. Never
+convert a rejected native interrupt into a signal.
+
 When the parent advertises `queueAfterReview` during delegation or
 queued review, bind Enter and Ctrl+E to the parent's queue. The console
 and ordinary subject sends use the same queue. Preserve console notification

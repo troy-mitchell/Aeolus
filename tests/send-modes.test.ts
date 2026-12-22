@@ -887,3 +887,83 @@ test("closed native input keeps the writer and queue without advertising an inte
   assert.deepEqual(f.db.snapshot().inputs, []);
   assert.equal(send({ mode: "queue", ...target(run) }).delivery, "held");
 });
+function drained(t: TestContext) {
+  const ctx = running(t);
+  const { f, run } = ctx;
+  const s = f.db.subject(run.subject);
+  s.generation ??= crypto.randomUUID();
+  s.session ||= crypto.randomUUID();
+  f.db.put("subjects", s);
+  const attempt = f.db.get<any>("attempts", run.attempt!);
+  f.db.put("attempts", { ...attempt, generation: s.generation });
+  run.session = s.session;
+  run.interruptAttempt = run.attempt;
+  run.generation = s.generation;
+  f.db.put("runs", run);
+  const file = base(run);
+  const record = (suffix: string, data: unknown) =>
+    writeFileSync(file + suffix, JSON.stringify(data));
+  record(".closed", run.attempt);
+  record(".inputs", { [run.attempt!]: "completed" });
+  const stop = () => ctx.send({ ...target(run), mode: "stopAndSend" });
+  f.dispatcher.tick();
+  assert(f.db.snapshot().runs[0].canStopAndSend);
+  return { ...ctx, record, file, stop };
+}
+
+test("a displayed stop offer cannot authorize a stale, staged or uncertain writer", (t) => {
+  const { f, run, record, stop, file } = drained(t);
+  record(".closed", "stale");
+  assert.throws(stop, /unavailable/);
+  record(".closed", run.attempt);
+  record(".inputs", { [run.attempt!]: "completed", extra: "unknown" });
+  assert.throws(stop, /unavailable/);
+  record(".inputs", { [run.attempt!]: "completed" });
+  record(".delegate", {});
+  assert.throws(stop, /unavailable/);
+  assert(!existsSync(file + ".interrupt"));
+  assert.equal(f.db.snapshot().inputs.length, 0);
+});
+
+test("a recorded stop survives restart and cancellation wins over a held correction", (t) => {
+  const { f, run, record, stop, file } = drained(t);
+  assert.equal(stop().delivery, "held");
+  assert.throws(stop, /unavailable/);
+  assert(!existsSync(file + ".interrupt"));
+  f.restart();
+  f.dispatcher.tick();
+  assert(existsSync(file + ".interrupt"));
+  assert(f.db.snapshot().runs[0].stoppingForInput);
+  f.dispatcher.action("/v1/runs/" + run.id + "/cancel", {});
+  record(".done", { result: "", issue: "interrupted", error: "interrupted" });
+  f.dispatcher.tick();
+  assert.equal(f.db.run(run.id).status, "cancelled");
+  assert.equal(f.db.snapshot().inputs[0].status, "rejected");
+  assert.equal(f.db.active().length, 0);
+});
+
+test("an unconfirmed exit cannot release a correction or a second writer", (t) => {
+  const { f, run, record, stop } = drained(t);
+  stop();
+  record(".done", {
+    result: "",
+    issue: "process_alive",
+    unconfirmed: true,
+    error: "still alive",
+  });
+  f.dispatcher.tick();
+  assert.equal(f.db.run(run.id).status, "uncertain");
+  assert.equal(f.db.snapshot().inputs[0].status, "held");
+  assert.equal(f.db.snapshot().runs.length, 1);
+});
+
+test("a ready result wins before the stop marker and the next turn remains ordered", (t) => {
+  const { f, run, file, stop, record } = drained(t);
+  stop();
+  record(".done", { result: "finished first" });
+  f.dispatcher.observe(f.db.run(run.id));
+  assert(!existsSync(file + ".interrupt"));
+  assert.equal(f.db.run(run.id).status, "completed");
+  assert.equal(f.db.snapshot().inputs[0].status, "released");
+  assert.equal(f.db.active()[0].text, "new request");
+});

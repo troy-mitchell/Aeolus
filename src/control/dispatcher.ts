@@ -308,7 +308,7 @@ export class Dispatcher {
       key &&
       action === "send" &&
       !notify &&
-      (b.mode === "interrupt" || b.mode === "queue")
+      (b.mode === "interrupt" || b.mode === "queue" || b.mode === "stopAndSend")
         ? b.mode
         : undefined;
     const text = typeof b.text === "string" && b.text.trim() ? b.text : "";
@@ -1232,6 +1232,8 @@ export class Dispatcher {
       r.session = s.session;
       r.interruptTimeline = undefined;
       r.inputClosed = undefined;
+      r.closedStopAttempt = undefined;
+      r.stopForInput = undefined;
       r.interimReply = undefined;
       r.watchInterrupt = undefined;
       r.progress = undefined;
@@ -1309,6 +1311,10 @@ export class Dispatcher {
     r.group = current.group;
     r.direction = current.direction;
     r.interrupt = current.interrupt;
+    r.inputClosed = current.inputClosed;
+    r.closedStopAttempt = current.closedStopAttempt;
+    r.stopForInput = current.stopForInput;
+    r.watchInterrupt = current.watchInterrupt;
     const path = base(r),
       a = this.db.get<Attempt>("attempts", r.attempt!);
     if (
@@ -1332,7 +1338,14 @@ export class Dispatcher {
       return;
     if (r.cancel && !out) writeFileSync(path + ".cancel", "", { mode: 0o600 });
     // Signal an approved stop only after it was recorded for this attempt.
-    if (r.interrupt?.attempt === r.attempt && !r.cancel && !out)
+    const stopping =
+      !!r.stopForInput &&
+      r.stopForInput.attempt === a.id &&
+      r.stopForInput.input === r.queuedTurns?.[0] &&
+      r.inputClosed === a.id &&
+      !r.parent &&
+      !r.cancel;
+    if ((r.interrupt?.attempt === r.attempt || stopping) && !r.cancel && !out)
       writeFileSync(path + ".interrupt", "", { mode: 0o600 });
     const lost =
       !out && !this.recovery.alive(a) && Date.now() - a.started > 2000;
@@ -1502,7 +1515,7 @@ export class Dispatcher {
         }
       }
       if (
-        (out.exhausted || out.nativeReview || r.parent) &&
+        (out.exhausted || out.nativeReview || r.parent || stopping) &&
         this.recovery.childGroupAlive(read(path + ".pid"))
       ) {
         out.issue = "process_alive";
@@ -1520,6 +1533,18 @@ export class Dispatcher {
         out.issue = "delivery_unknown";
         out.error =
           "Cannot verify the interrupted session. Check the result before continuing.";
+      }
+      if (
+        stopping &&
+        out.issue === "interrupted" &&
+        (!received ||
+          !a.generation ||
+          (out.nativeSession && out.nativeSession !== r.session))
+      ) {
+        out.issue = "delivery_unknown";
+        out.unconfirmed = true;
+        out.error =
+          "Cannot verify the stopped session. Check the run before continuing.";
       }
       r.issue = out.issue;
       if (r.status === "uncertain") {
@@ -1836,6 +1861,13 @@ export class Dispatcher {
           r,
           "cancelled",
           out.delegate ? "Delegation cancelled" : out.result || "Cancelled",
+        );
+      if (stopping && out.issue === "interrupted" && confirmed)
+        return this.sessions.finish(
+          this.db,
+          r,
+          "cancelled",
+          "Stopped to send a correction.",
         );
       if (out.error) {
         if (r.parent)

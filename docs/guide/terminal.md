@@ -657,9 +657,13 @@ by itself supplies no deadline.
 
 If the client closes its input while a command is still outstanding,
 the card shows **Background work**. Without a confirmed count, it shows
-**Waiting for client exit**. In either case, Enter and Ctrl+X keep
-your draft. Ctrl+E queues it for
-the next turn. Cancelling the run discards queued turns. A rejected
+**Waiting for client exit**. Enter keeps the draft. Ctrl+E queues it
+for the next turn. When the draft says **Ctrl+X stop & send**, Ctrl+X
+with text authorizes stopping the client and its process group. After
+a confirmed stop the architect resumes with your correction first.
+Earlier queued messages keep their relative order. Without this offer
+Ctrl+X with text keeps the draft. A failed native interrupt never
+triggers a stop. Cancelling the run discards queued turns. A rejected
 message is never resent automatically.
 
 **Waiting externally** shows a reason, an absolute UTC deadline, the time

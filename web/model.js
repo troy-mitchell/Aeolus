@@ -266,13 +266,22 @@ export function modes(state, run) {
     !(run.status === "running" || run.queueAfterReview)
   )
     return [];
-  return (state.features?.send ?? []).filter(
+  const allowed = (state.features?.send ?? []).filter(
     (m) =>
       m === "queue" ||
       (m === "interrupt" &&
-        (run.canInterrupt ||
+        ((!run.inputClosed && run.canInterrupt) ||
           (run.status === "delegated" && run.directionTarget?.attempt))),
   );
+  if (
+    run.status === "running" &&
+    run.inputClosed &&
+    run.canStopAndSend &&
+    !run.stoppingForInput &&
+    allowed.includes("queue")
+  )
+    allowed.unshift("stopAndSend");
+  return allowed;
 }
 function redirectBody(text, parent, expectedJob, expectedJobAttempt) {
   return {

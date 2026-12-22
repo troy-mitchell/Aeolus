@@ -257,8 +257,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   const start = Date.now();
   const check = setInterval(() => {
     if (cancelled()) cancel();
-    // A user-approved recoverable stop. Unlike cancellation, the daemon
-    // returns the partial work to the architect for review.
+    // The daemon records the target before requesting a recoverable
+    // stop for executor review or an explicit correction after EOF.
     if (existsSync(base + ".interrupt")) stop("interrupted");
     // Only an explicit operator limit ends an attempt by elapsed time.
     if (spec.timeoutMs !== undefined && Date.now() - start >= spec.timeoutMs)

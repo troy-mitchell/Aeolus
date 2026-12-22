@@ -769,8 +769,14 @@ function editor() {
       draft.value.trim() &&
       draft.selectionStart === draft.selectionEnd
     ) {
-      const mode = e.key === "x" ? "interrupt" : "queue";
-      if (modes(state, active(state, id)).includes(mode)) {
+      const offered = modes(state, active(state, id));
+      const mode =
+        e.key === "x"
+          ? offered.includes("stopAndSend")
+            ? "stopAndSend"
+            : "interrupt"
+          : "queue";
+      if (offered.includes(mode)) {
         e.preventDefault();
         send(mode);
       }
@@ -810,7 +816,14 @@ function controls() {
     controls.push(btn(tr("Answer"), () => decision(question, context())));
   for (const mode of modes(state, run))
     controls.push(
-      btn(mode === "queue" ? tr("Queue") : tr("Interrupt"), () => send(mode)),
+      btn(
+        mode === "queue"
+          ? tr("Queue")
+          : mode === "stopAndSend"
+            ? tr("Stop and send")
+            : tr("Interrupt"),
+        () => send(mode),
+      ),
     );
   const sendButton = btn(tr("Send"), () => send(""), "send", "round primary");
   const blocked =

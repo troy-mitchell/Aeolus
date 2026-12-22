@@ -435,3 +435,27 @@ test("batch cards retain sibling order, guarded controls and live attention with
   assert.equal(web.jobAction(state, b, "redirect", "late"), undefined);
   assert.deepEqual(web.working(state), []);
 });
+test("closed clients require an explicit stop offer tied to the displayed writer", () => {
+  const state = { features: { send: ["queue", "interrupt"] } };
+  const closed = {
+    id: "r",
+    attempt: "a",
+    status: "running",
+    inputClosed: true,
+    canInterrupt: true,
+  };
+  assert.deepEqual(web.modes(state, closed), ["queue"]);
+  const offered = { ...closed, canStopAndSend: true };
+  assert.deepEqual(web.modes(state, offered), ["stopAndSend", "queue"]);
+  assert.deepEqual(web.sendBody("correction", "stopAndSend", offered), {
+    text: "correction",
+    mode: "stopAndSend",
+    expectedRun: "r",
+    expectedAttempt: "a",
+  });
+  assert.deepEqual(web.modes(state, { ...offered, stoppingForInput: true }), [
+    "queue",
+  ]);
+  assert.deepEqual(web.modes(state, { ...offered, cancel: true }), []);
+  assert.deepEqual(web.modes({}, offered), []);
+});
