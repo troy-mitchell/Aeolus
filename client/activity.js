@@ -200,6 +200,7 @@ export function activityHistory(run) {
   let reading;
   /** @type {string | undefined} */
   let settled;
+  let failed = false;
   /** @type {{ notice?: string, tools?: Line, note?: string, events: Event[] }} */
   let view = { events: [] };
   const retire = () => {
@@ -230,6 +231,10 @@ export function activityHistory(run) {
         a?.gap,
       ]);
     },
+    /** Read once more if the last request failed, for example offline. */
+    again() {
+      if (failed) settled = undefined;
+    },
     /** @returns {string | undefined} The path to read */
     begin() {
       if (view.notice || reading || wanted === settled) return;
@@ -245,6 +250,7 @@ export function activityHistory(run) {
       reading = undefined;
       if (view.notice || !current) return;
       settled = wanted;
+      failed = !data;
       if (data && (!latest || !sameCommand(run, latest))) return retire();
       if (
         !latest ||
