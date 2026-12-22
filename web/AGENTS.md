@@ -2,7 +2,8 @@
 
 Keep application state in the daemon. Render untrusted text with DOM text
 nodes, including Markdown. Never interpret model HTML, fetch remote images
-or put credentials in URLs. Pin submit and question identity across refresh.
+or put credentials in URLs. Pin submit and question identity across refresh
+with `client/commands.js` and `client/compose.js`.
 Use the daemon timeline for console grouping and stable entry IDs for
 folds and links. Keep decisions that another client would repeat in
 [client](../client/AGENTS.md). The page reaches the daemon through
@@ -17,8 +18,9 @@ Separate explicit `previousSession` child rows from current counts in
 compact cards and dialogs. Keep unmarked unknown rows visible.
 Use [shared interface labels](../ui/AGENTS.md) and preserve keyboard and
 touch access. Run the web tests and inspect both themes at phone and desktop
-widths. Keep navigation and activity in `workspace.js`. Reuse model grouping
-and safe progress labels for the sidebar, cards and detail dialogs.
+widths. `workspace.js` draws the navigation and activity cards that
+`client/navigation.js` describes. Reuse model grouping and safe progress
+labels for the sidebar, cards and detail dialogs.
 Keep covered messages and rows crossed by an animated jump out of read
 receipts. Follow the [terminal's coverage rule](../docs/specs/05-tui.md#interaction).
 Check keyboard focus, drawer dismissal and resizing in the

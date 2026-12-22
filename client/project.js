@@ -1,19 +1,10 @@
 import { tr } from "./text.js";
 
-/**
- * @typedef {{
- *   adapter: string, model?: string | null, preferred?: boolean,
- *   effort?: string, levels: string[],
- * }} Profile
- * @typedef {{ value: string, label: string }} Option
- */
+/** @typedef {{ value: string, label: string }} Option */
 
 /**
  * The choices for a new project. With a `notice` the daemon cannot start one.
- * @param {{
- *   mainstage?: boolean, profiles?: Profile[],
- *   features?: Record<string, string[] | undefined>,
- * }} state
+ * @param {import("./snapshot.js").State} state
  * @returns {{
  *   title: string, notice?: string,
  *   architects: (Option & { levels: Option[] })[], architect?: string,

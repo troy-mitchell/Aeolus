@@ -8,8 +8,8 @@ import {
 import { date, number, tr } from "./text.js";
 
 /**
- * @typedef {import("./run.js").Run} Run
- * @typedef {import("./run.js").Subagent} Subagent
+ * @typedef {import("./snapshot.js").Run} Run
+ * @typedef {import("./snapshot.js").Subagent} Subagent
  */
 /**
  * One line of text, or a caption and its value if there is a label. A clock
@@ -76,7 +76,7 @@ export function plain(value, limit) {
 }
 
 /**
- * @param {import("./run.js").PublicLine | null} [item]
+ * @param {import("./snapshot.js").PublicLine | null} [item]
  * @returns {string | undefined}
  */
 export function milestone(item) {
@@ -315,7 +315,7 @@ export function live(run, brief = false, now = Date.now()) {
     add(
       lines,
       "background",
-      count && tr("Background commands") + " " + number(count),
+      !!count && tr("Background commands") + " " + number(count),
     );
     add(lines, "update", !run.parent && published(run));
     const { children, total, running, earlier, more } = childGroups(run);

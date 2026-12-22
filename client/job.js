@@ -3,7 +3,7 @@ import { add } from "./progress.js";
 import { number, tr } from "./text.js";
 
 /**
- * @typedef {import("./run.js").Run} Run
+ * @typedef {import("./snapshot.js").Run} Run
  * @typedef {import("./run.js").Action} Action
  * @typedef {import("./progress.js").Line} Line
  */
@@ -121,7 +121,7 @@ function jobState(run) {
 }
 
 /**
- * @param {import("./run.js").State} state
+ * @param {import("./snapshot.js").State} state
  * @param {Run} run
  * @returns {Action[]}
  */
@@ -168,7 +168,7 @@ export function withText({ request: { path, body } }, text) {
 }
 
 /**
- * @param {import("./run.js").State} state
+ * @param {import("./snapshot.js").State} state
  * @param {Run} run
  * @returns {Job | undefined}
  */

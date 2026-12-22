@@ -1,5 +1,4 @@
-import { remaining } from "./model.js";
-import { agentName } from "./names.js";
+import { agentName, remaining } from "./model.js";
 import { add, period } from "./progress.js";
 import { date, number, tr } from "./text.js";
 
@@ -193,7 +192,7 @@ function budget(item, key) {
 
 /**
  * The usage page.
- * @param {{ profiles: { adapter: string }[], runs?: import("./run.js").Run[] }} state
+ * @param {import("./snapshot.js").State} state
  * @param {Quota} quota Empty until the first answer
  * @param {string} [pending] The target being read
  * @returns {UsageSection[]}

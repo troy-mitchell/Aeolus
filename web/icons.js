@@ -250,4 +250,4 @@ export function agentIcon(id) {
   }
   return svg;
 }
-export { agentName } from "../client/names.js";
+export { agentName } from "../client/model.js";

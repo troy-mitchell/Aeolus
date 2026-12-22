@@ -1,4 +1,66 @@
+import { tr } from "./text.js";
+
 // Read a snapshot without a page. Every function takes the state it needs.
+
+/**
+ * @typedef {import("./snapshot.js").State} State
+ * @typedef {import("./snapshot.js").Subject} Subject
+ * @typedef {import("./snapshot.js").Entry} Entry
+ * @typedef {import("./snapshot.js").Notice} Notice
+ * @typedef {import("./snapshot.js").Run} Run
+ *
+ * @typedef {object} Row
+ * An entry with its place in the conversation, an earlier command of the
+ * same attempt or the progress of a run.
+ * @property {string} [id]
+ * @property {string} [subject]
+ * @property {string} [role]
+ * @property {string} [text]
+ * @property {number} [at]
+ * @property {string} [run]
+ * @property {string} [inputId]
+ * @property {string} [architect]
+ * @property {boolean} [pendingAnswer]
+ * @property {string | null} [turn] The key that folds the turn.
+ * @property {boolean} [folded]
+ * @property {boolean} [first] The row that carries the turn's controls.
+ * @property {string} [stage] Of a console request without a native input.
+ * @property {string} [link] The conversation this row came from.
+ * @property {string} [source] The entry there.
+ * @property {boolean} [mirror]
+ * @property {{ actor?: string, id: string, superseded: boolean, elapsed: number }} [previous]
+ * @property {Run} [progress]
+ */
+
+const names = new Map([
+  ["claude", "Claude"],
+  ["codex", "Codex"],
+  ["agy", "AGY"],
+]);
+/**
+ * The product name of an architect adapter. Other names stay as they are.
+ * @template {string | undefined} T
+ * @param {T} [name]
+ * @returns {T | string}
+ */
+export function agentName(name) {
+  return names.get(name ?? "") ?? /** @type {T} */ (name);
+}
+/** The last part of a directory. @param {string} [cwd] */
+export function folder(cwd) {
+  return cwd?.split("/").filter(Boolean).at(-1);
+}
+/** @param {State} state @param {string} id */
+export function title(state, id) {
+  return id === "main"
+    ? tr("Console")
+    : (state.subjects.find((s) => s.id === id)?.title ?? tr("Subject"));
+}
+/** @param {State} state @param {string} id */
+export function known(state, id) {
+  return id === "main" || state.subjects.some((s) => s.id === id);
+}
+/** @param {State} state @param {string} id */
 export function active(state, id) {
   return state.runs.find(
     (r) =>
@@ -14,6 +76,7 @@ export function active(state, id) {
       ].includes(r.status),
   );
 }
+/** @param {State} state @param {Run} [parent] @returns {Run[]} */
 export function jobs(state, parent) {
   if (!parent || parent.parent) return [];
   const selected = parent.group?.jobs;
@@ -22,12 +85,19 @@ export function jobs(state, parent) {
       .filter((r) => r.subject === parent.subject && r.parent === parent.id)
       .map((r) => [r.id, r]),
   );
-  if (selected) return selected.map((id) => byId.get(id)).filter(Boolean);
-  const job = byId.get(parent.child);
+  if (selected) return selected.flatMap((id) => byId.get(id) ?? []);
+  const job = byId.get(parent.child ?? "");
   return job && (parent.status === "delegated" || job.status === "uncertain")
     ? [job]
     : [];
 }
+/**
+ * @param {State} state
+ * @param {Run} run
+ * @param {string} action
+ * @param {string} [text]
+ * @returns {[path: string, body: object] | undefined}
+ */
 export function jobAction(state, run, action, text) {
   const parent = active(state, run.subject);
   if (
@@ -71,6 +141,7 @@ export function jobAction(state, run, action, text) {
   )
     return ["runs/" + run.id + "/cancel", guard];
 }
+/** @param {State} state */
 export function working(state) {
   const blocked = new Set(
     state.runs
@@ -93,6 +164,10 @@ export function working(state) {
           !blocked.has(r.subject)),
   );
 }
+/**
+ * @param {State} state
+ * @returns {[needs: Notice[], unread: Notice[], running: Run[]]}
+ */
 export function attention(state) {
   const items = state.inbox.filter((i) => !i.muted);
   return [
@@ -101,6 +176,7 @@ export function attention(state) {
     working(state),
   ];
 }
+/** @param {Run} [run] @returns {run is Run & { attempt: string }} */
 function activeArchitect(run) {
   return (
     run?.status === "running" &&
@@ -111,9 +187,11 @@ function activeArchitect(run) {
     !!run.attempt
   );
 }
+/** @param {Run} [run] @returns {run is Run & { attempt: string }} */
 export function inputClosed(run) {
   return activeArchitect(run) && run.inputClosed === true;
 }
+/** @param {Run} [run] */
 export function waitingForClientExit(run) {
   return (
     inputClosed(run) &&
@@ -122,17 +200,20 @@ export function waitingForClientExit(run) {
       run.endingForInput === true)
   );
 }
+/** @param {Run} [run] */
 export function backgroundCommands(run) {
   const count = run?.activity?.backgroundCommands;
   if (
     activeArchitect(run) &&
     !run.activity?.gap &&
+    count !== undefined &&
     Number.isSafeInteger(count) &&
     count > 0 &&
     count <= 16
   )
     return count;
 }
+/** @param {Run} [run] */
 export function quietReview(run) {
   const notice = run?.quietReview;
   if (
@@ -144,6 +225,7 @@ export function quietReview(run) {
   )
     return notice;
 }
+/** @param {State} state @param {Run} [run] @returns {string[]} */
 export function modes(state, run) {
   if (
     !run?.attempt ||
@@ -173,6 +255,7 @@ export function modes(state, run) {
 }
 // Held turns keep their delivery order in the snapshot. Only the first can
 // run next when the user ends the current turn without a new message.
+/** @param {State} state @param {Run} [run] */
 export function releasable(state, run) {
   if (
     !inputClosed(run) ||
@@ -186,9 +269,18 @@ export function releasable(state, run) {
     state.inputs.filter((i) => i.status === "held").map((i) => i.id),
   );
   return state.entries.find(
-    (e) => e.subject === run.subject && e.run === run.id && held.has(e.inputId),
+    (e) =>
+      e.subject === run.subject &&
+      e.run === run.id &&
+      held.has(e.inputId ?? ""),
   )?.inputId;
 }
+/**
+ * @param {string | undefined} text
+ * @param {Run} parent
+ * @param {string} expectedJob
+ * @param {string} [expectedJobAttempt]
+ */
 function redirectBody(text, parent, expectedJob, expectedJobAttempt) {
   return {
     text,
@@ -199,6 +291,12 @@ function redirectBody(text, parent, expectedJob, expectedJobAttempt) {
     expectedJobAttempt,
   };
 }
+/**
+ * @param {string | undefined} text
+ * @param {string | undefined} mode Without one the message needs no run.
+ * @param {Run} run
+ * @returns {{ text?: string, mode?: string, expectedRun?: string, expectedAttempt?: string, expectedJob?: string, expectedJobAttempt?: string }}
+ */
 export function sendBody(text, mode, run) {
   if (!mode) return { text };
   const bound = {
@@ -207,15 +305,12 @@ export function sendBody(text, mode, run) {
     expectedRun: run.id,
     expectedAttempt: run.attempt,
   };
-  if (mode === "interrupt" && run.status === "delegated")
-    return redirectBody(
-      text,
-      run,
-      run.directionTarget.job,
-      run.directionTarget.attempt,
-    );
+  const target = run.directionTarget;
+  if (mode === "interrupt" && run.status === "delegated" && target)
+    return redirectBody(text, run, target.job, target.attempt);
   return bound;
 }
+/** @param {Run} [run] */
 function segments(run) {
   const line = run?.interruptTimeline;
   return !run?.parent &&
@@ -225,20 +320,20 @@ function segments(run) {
     ? line.segments
     : [];
 }
+/** @param {Run} run @returns {{ id: string, started?: number, ended?: number }} */
 export function command(run) {
   const current = segments(run).at(-1);
-  if (!Number.isSafeInteger(current?.started)) return run;
-  const line = run.interruptTimeline;
+  if (!current || !Number.isSafeInteger(current.started)) return run;
+  const { answeredAt, preview } = run.interruptTimeline ?? {};
   const answered =
-    line.preview && line.preview.id === current.id
-      ? line.preview.at
-      : line.answeredAt;
+    preview && preview.id === current.id ? preview.at : answeredAt;
   return {
     id: current.id || run.id,
     started: current.started,
     ended: answered ?? run.ended,
   };
 }
+/** @param {Run} run @param {number} index */
 function previous(run, index) {
   const parts = segments(run);
   const before = index === 0 ? run : parts[index - 1],
@@ -246,6 +341,7 @@ function previous(run, index) {
   if (
     !before?.id ||
     !after ||
+    before.started === undefined ||
     !Number.isSafeInteger(before.started) ||
     !Number.isSafeInteger(after.started)
   )
@@ -260,6 +356,7 @@ function previous(run, index) {
     },
   };
 }
+/** @param {Run} run */
 function progressRow(run) {
   const current = command(run);
   return {
@@ -269,6 +366,7 @@ function progressRow(run) {
 }
 // A turn refers to the same snapshot's entries. Keep IDs on the original
 // rows so opening a reply and acknowledging it never depend on its title.
+/** @param {State} state @param {Set<string | null>} toggles */
 function consoleMessages(state, toggles) {
   const prompts = new Map(),
     originals = new Map();
@@ -278,11 +376,12 @@ function consoleMessages(state, toggles) {
     } else if (e.role === "You" && e.run && !prompts.has(e.run))
       prompts.set(e.run, e);
   }
+  /** @type {Row[]} */
   const rows = [];
-  for (const turn of state.timeline) {
-    const x = state.exchanges[turn.exchange],
-      target = state.entries[turn.target],
-      run = state.runs[turn.run];
+  for (const turn of state.timeline ?? []) {
+    const x = state.exchanges[turn.exchange ?? -1],
+      target = state.entries[turn.target ?? -1],
+      run = state.runs[turn.run ?? -1];
     const key = x
       ? "exchange:" + x.id
       : target?.id
@@ -301,7 +400,10 @@ function consoleMessages(state, toggles) {
         role: "You",
         text: x.text,
         inputId: x.inputId,
-        stage: ["failed", "interrupted"].includes(x.kind) ? x.kind : x.status,
+        stage:
+          x.kind && ["failed", "interrupted"].includes(x.kind)
+            ? x.kind
+            : x.status,
         link: project,
         source: target?.id,
       });
@@ -345,6 +447,7 @@ function consoleMessages(state, toggles) {
   }
   return rows;
 }
+/** @param {State} state @param {string} id @param {Entry[]} entries */
 function projectMessages(state, id, entries) {
   if (!state.runs) return entries;
   const live = active(state, id);
@@ -354,15 +457,17 @@ function projectMessages(state, id, entries) {
       .map((r) => [r.id, r]),
   );
   if (!runs.size) return entries;
-  const rows = [],
-    queued = [],
-    held = new Set(
-      (state.inputs ?? []).filter((i) => i.status === "held").map((i) => i.id),
-    );
+  /** @type {Row[]} */
+  const rows = [];
+  /** @type {Row[]} */
+  const queued = [];
+  const held = new Set(
+    (state.inputs ?? []).filter((i) => i.status === "held").map((i) => i.id),
+  );
   let placed = false;
   for (const entry of entries) {
-    const run = runs.get(entry.run);
-    if (live && run === live && held.has(entry.inputId)) {
+    const run = runs.get(entry.run ?? "");
+    if (live && run === live && held.has(entry.inputId ?? "")) {
       queued.push(entry);
       continue;
     }
@@ -371,12 +476,17 @@ function projectMessages(state, id, entries) {
       entry.role === "You" && entry.inputId
         ? parts.findIndex((s) => s.id === entry.inputId)
         : -1;
-    if (index >= 0) {
+    if (run && index >= 0) {
       const old = previous(run, index);
       if (old) rows.push(old);
     }
     rows.push(entry);
-    if (index >= 0 && index === parts.length - 1 && (run !== live || !placed)) {
+    if (
+      run &&
+      index >= 0 &&
+      index === parts.length - 1 &&
+      (run !== live || !placed)
+    ) {
       rows.push(progressRow(run));
       if (run === live) placed = true;
     }
@@ -384,18 +494,29 @@ function projectMessages(state, id, entries) {
   if (live && !placed) rows.push(progressRow(live));
   return rows.concat(queued);
 }
+/**
+ * @param {State} state
+ * @param {string} id
+ * @param {Set<string | null>} [toggles] Turns folded differently than usual.
+ * @returns {Row[]}
+ */
 export function messages(state, id, toggles = new Set()) {
   if (id === "main" && Array.isArray(state.timeline))
     return consoleMessages(state, toggles);
   const entries = state.entries.filter((e) => e.subject === id);
   if (id !== "main") return projectMessages(state, id, entries);
+  /** @typedef {{ x: State["exchanges"][number], prompt?: Entry, replies: Entry[], after: Entry[] }} Group */
   const byId = new Map(
-    state.exchanges.map((x) => [x.id, { x, replies: [], after: [] }]),
+    state.exchanges.map((x) => [
+      x.id,
+      /** @type {Group} */ ({ x, replies: [], after: [] }),
+    ]),
   );
+  /** @type {Row[]} */
   const head = [];
   let after = head;
   for (const entry of entries) {
-    const group = byId.get(entry.run);
+    const group = byId.get(entry.run ?? "");
     if (!group) after.push(entry);
     else if (entry.role === "You") {
       group.prompt = entry;
@@ -422,14 +543,17 @@ export function messages(state, id, toggles = new Set()) {
     ]),
   );
 }
+/** @param {number} ms */
 export function duration(ms) {
   let s = Math.max(0, Math.floor(ms / 1000));
-  return [
+  /** @type {[number, string][]} */
+  const units = [
     [86400, "d"],
     [3600, "h"],
     [60, "m"],
     [1, "s"],
-  ]
+  ];
+  return units
     .map(([unit, label]) => {
       const n = Math.floor(s / unit);
       s %= unit;
@@ -438,18 +562,24 @@ export function duration(ms) {
     .filter(Boolean)
     .join(" ");
 }
-export function remaining(item) {
+/** @param {{ type?: string, unit?: string, total?: number, remaining?: number }} item */
+export function remaining({ type, unit = "", total = 0, remaining }) {
   if (
-    item.type === "subscription" &&
-    ["USD", "CNY"].includes(item.unit) &&
-    item.total > 0 &&
-    item.remaining >= 0 &&
-    item.remaining < 0.005
+    type === "subscription" &&
+    ["USD", "CNY"].includes(unit) &&
+    total > 0 &&
+    remaining !== undefined &&
+    remaining >= 0 &&
+    remaining < 0.005
   )
     return 0;
-  return item.remaining;
+  return remaining;
 }
 
+/**
+ * @param {Run} run
+ * @returns {{ label: string, ms: number, partial?: boolean, since?: number }[]}
+ */
 export function timeRows(run) {
   const rows = [],
     a = run.activity,
@@ -494,6 +624,7 @@ export function timeRows(run) {
 }
 // Keep direct inbox targets separate from the set of executing subjects.
 // A waiting turn is reachable even if its notice was muted.
+/** @param {State} state */
 export function workspaceGroups(state) {
   const [needs, unread, running] = attention(state);
   const busy = new Set(running.map((r) => r.subject));

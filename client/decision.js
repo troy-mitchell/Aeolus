@@ -1,20 +1,10 @@
-import { attention, quietReview } from "./model.js";
-import { agentName, folder, title } from "./names.js";
+import { agentName, attention, folder, quietReview, title } from "./model.js";
 import { date, number, tr } from "./text.js";
 
 /**
  * @typedef {import("./run.js").Request} Request
- * @typedef {{
- *   id: string, subject: string, source: string, kind: string, text: string,
- *   at?: number, questionId?: string, needs?: boolean, muted?: boolean,
- *   requiresResolution?: boolean, replyOptions?: boolean,
- *   form?: { choices: string[], multiple?: boolean, custom?: boolean },
- * }} Notice An inbox item of the snapshot
- * @typedef {import("./run.js").State & {
- *   inbox: Notice[],
- *   entries: { id?: string, text: string }[],
- *   exchanges: { id: string, answer?: string }[],
- * }} State
+ * @typedef {import("./snapshot.js").State} State
+ * @typedef {import("./snapshot.js").Notice} Notice An inbox item
  * @typedef {{ subject: string, entry: string }} Target
  *   A message to open in its conversation
  */
@@ -195,7 +185,7 @@ export function decisionForm(state, item) {
 /**
  * @param {State} state
  * @param {Notice & { started?: number }} item
- * @param {import("./run.js").Run} [run] The item itself if it is a turn
+ * @param {import("./snapshot.js").Run} [run] The item itself if it is a turn
  * @returns {InboxRow}
  */
 function row(state, item, run) {

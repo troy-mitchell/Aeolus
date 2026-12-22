@@ -288,6 +288,8 @@ test("a corrected live card moves once, with a fresh clock and a separate held t
   );
   run.attempt = "new";
   assert.equal(web.command(run).started, 10);
+  // An open card asks about a run that the snapshot no longer holds.
+  assert.equal(web.command(undefined), undefined);
   assert.deepEqual(
     web.messages(state, "p").map((e: any) => e.id),
     ["original", "next", "progress:parent", "held"],
@@ -335,6 +337,11 @@ test("queue and redirect pin their distinct attempts and disappear when unavaila
     expectedJobAttempt: "child",
   });
   assert.equal(web.sendBody("go", "queue", run).mode, "queue");
+  // Never redirect a job without naming it. The daemon refuses the rest.
+  assert.equal(
+    web.sendBody("go", "interrupt", { ...run, directionTarget: null }).mode,
+    "interrupt",
+  );
   assert.deepEqual(web.modes({}, run), []);
   assert.deepEqual(web.modes(state, { ...run, cancel: true }), []);
   assert.deepEqual(web.modes(state, { ...run, directionTarget: null }), [
