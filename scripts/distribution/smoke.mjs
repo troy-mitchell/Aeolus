@@ -227,6 +227,7 @@ try {
     "/",
     "/license",
     "/app.js",
+    "/access.js",
     "/style.css",
     "/render.js",
     "/icons.js",

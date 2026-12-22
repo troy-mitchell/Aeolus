@@ -103,6 +103,7 @@ test(
     for (const file of [
       "/",
       "/app.js",
+      "/access.js",
       "/model.js",
       "/render.js",
       "/icons.js",

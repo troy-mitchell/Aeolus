@@ -218,14 +218,18 @@ button.primary,
   color: var(--bg);
   font-weight: 550;
 }
-#login {
+#access,
+#login,
+#access-retry {
   display: grid;
   gap: 13px;
+}
+#access {
   width: min(380px, 100% - 36px);
   margin: clamp(22px, 21dvh, 220px) auto;
   padding: 20px;
 }
-#login h1 {
+#access h1 {
   display: flex;
   gap: 12px;
   align-items: center;
@@ -233,9 +237,28 @@ button.primary,
   letter-spacing: -0.7px;
   margin-bottom: 20px;
 }
-#login svg {
+#access svg {
   height: 32px;
   width: 32px;
+}
+#access-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mid);
+}
+#access-status::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--edge);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+#login button:disabled {
+  opacity: 0.85;
+  cursor: progress;
 }
 #login label {
   font-weight: 500;

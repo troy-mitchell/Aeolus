@@ -18,3 +18,8 @@ dismissal and resizing in the [browser suite](../tests/browser.mjs).
 Keep the static allowlist in `src/server/web.ts`, the distribution layout
 and its asset smoke tests synchronized. Bundle fonts and icons with
 their licenses.
+
+Keep login and restoration in `access.js` independent of workspace
+loading. Bind handlers before exposing the form and keep connection
+failures distinct from credential rejection. Exercise startup with
+[delayed browser requests](../tests/browser-access.mjs).
