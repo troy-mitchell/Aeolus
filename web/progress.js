@@ -113,7 +113,7 @@ export function subagents(run) {
   return list;
 }
 
-function childGroups(run) {
+export function childGroups(run) {
   const group = run?.activity?.subagents;
   const items = !run?.parent && Array.isArray(group?.items) ? group.items : [];
   const children = [],
@@ -155,6 +155,43 @@ function childGroups(run) {
   };
 }
 
+const steps = new Map([
+  ["read", "Reading"],
+  ["write", "Writing"],
+  ["edit", "Editing"],
+  ["search", "Searching"],
+  ["command", "Running command"],
+  ["tool", "Running tool"],
+  ["reply", "Replying"],
+  ["wait", "Waiting"],
+]);
+const childStates = new Map([
+  ["completed", "Completed"],
+  ["failed", "Failed"],
+  ["stopped", "Stopped"],
+]);
+export function childCaption(child, active, now = Date.now()) {
+  const step = active
+    ? tr(steps.get(child.step) ?? "Running")
+    : tr(childStates.get(child.status) ?? "Unconfirmed");
+  return {
+    ...caption(child, active, step, now),
+    title: plain(child.title, 80),
+    step,
+  };
+}
+
+export function currentAction(run) {
+  const a = run.activity;
+  const from =
+    (run.interruptTimeline?.attempt === run.attempt &&
+      run.interruptTimeline?.segments?.at(-1)?.started) ||
+    run.started ||
+    0;
+  const update = a?.latest?.at >= from && milestone(a.latest);
+  return update || plain(a?.current?.label, 120) || plain(a?.current?.tool, 80);
+}
+
 function renderChildren(list, run, now = Date.now()) {
   const { children, previous, total, running, earlier, more } =
     childGroups(run);
@@ -172,29 +209,11 @@ function renderChildren(list, run, now = Date.now()) {
     ["worker", tr("Worker")],
     ["general", tr("General")],
   ]);
-  const steps = new Map([
-    ["read", tr("Reading")],
-    ["write", tr("Writing")],
-    ["edit", tr("Editing")],
-    ["search", tr("Searching")],
-    ["command", tr("Running command")],
-    ["tool", tr("Running tool")],
-    ["reply", tr("Replying")],
-    ["wait", tr("Waiting")],
-  ]);
-  const states = new Map([
-    ["completed", tr("Completed")],
-    ["failed", tr("Failed")],
-    ["stopped", tr("Stopped")],
-  ]);
   const count = (n) =>
     Number.isSafeInteger(n) && n >= 0 ? number(n) : undefined;
   for (const child of children) {
     const active = live && child.status === "running";
-    const step = active
-      ? (steps.get(child.step) ?? tr("Running"))
-      : (states.get(child.status) ?? tr("Unconfirmed"));
-    const { text: phase, until } = caption(child, active, step, now);
+    const { text: phase, until } = childCaption(child, active, now);
     if (
       until &&
       (!list.dataset.captionUntil || until < Number(list.dataset.captionUntil))

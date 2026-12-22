@@ -230,6 +230,8 @@ try {
     "/style.css",
     "/render.js",
     "/icons.js",
+    "/workspace.js",
+    "/workspace.css",
     "/mark.svg",
     "/geist-license.txt",
     "/mono-license.txt",

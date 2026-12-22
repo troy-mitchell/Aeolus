@@ -4,6 +4,23 @@ The desktop and phone views share the terminal's daemon. Closing a browser
 leaves work running. Open **Projects** on a phone to find a conversation,
 or pick one from the sidebar on a desktop.
 
+The sidebar lists **Inbox** notices directly above **Running** and
+**Idle** conversations. A question opens its choices. An unread reply
+opens the original message. A project can have an unread reply while
+another turn runs. **Waiting** keeps queued or blocked work reachable
+when there is no decision to answer. Select the Inbox heading for the
+full list, including ignored decisions.
+
+The right **Activity** panel follows all active projects in Console or
+only the open project. Select a run, native helper or worker to inspect
+its current attempt. Open **Actions → Activity history** for older runs.
+Use Ctrl+K or Command+K to find a title, directory or message.
+
+On a wide screen, hide either panel to give the conversation more space.
+On a phone, use the left and right header buttons. Swipe the panel toward
+its edge, tap outside it or press Esc to close it. A sheet or drawer
+pauses automatic reading. The interface respects reduced motion.
+
 Open **Settings → Environment** to see the running daemon's local checks
 for Fast, architects and optional executors. Expand the summary to see
 repair commands. The checks never start an inference or refresh a login.
@@ -98,7 +115,7 @@ token again. Keep the variable out of shell profiles and service settings.
 - **New project** requires a directory on the daemon host and an initial
   message. Select an architect to see its configured model. Choose a
   supported reasoning level or keep the configured default. Later sends
-  cannot override the model. The project list shows the running model or
+  cannot override the model. The editor shows the running model or
   the [next configured model](configuration.md#per-architect-models) when
   idle. The actions menu can request session rotation.
   Multiple conversations can run in the same checkout. The project editor
@@ -130,6 +147,7 @@ token again. Keep the variable out of shell profiles and service settings.
   and platforms. Refresh a card or use Refresh all. A provider refresh
   can update several groups at once. Missing observations are unavailable.
 - **Settings** stores [browser preferences](configuration.md#browser-preferences).
+  Choose **General** for appearance, language and sign-out.
   About shows daemon version and commit, links to the repository and
   opens the root LICENSE read during daemon startup.
 

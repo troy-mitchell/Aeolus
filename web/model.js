@@ -521,3 +521,41 @@ export function timeRows(run) {
   }
   return rows;
 }
+// Keep direct inbox targets separate from the set of executing subjects.
+// A waiting turn is reachable even if its notice was muted.
+export function workspaceGroups(state) {
+  const [needs, unread, running] = attention(state);
+  const busy = new Set(running.map((r) => r.subject));
+  const pending = new Set(needs.map((i) => i.subject));
+  const waiting = new Map();
+  for (const r of state.runs) {
+    if (
+      r.parent ||
+      busy.has(r.subject) ||
+      ![
+        "waiting",
+        "waiting_quota",
+        "uncertain",
+        "queued",
+        "delegated",
+      ].includes(r.status)
+    )
+      continue;
+    waiting.set(r.subject, r);
+  }
+  const inbox = [...needs, ...unread];
+  const linked = new Set(inbox.map((i) => i.subject));
+  const idle = state.subjects
+    .filter((s) => !busy.has(s.id) && !waiting.has(s.id) && !linked.has(s.id))
+    .reverse();
+  return {
+    inbox,
+    needs,
+    unread,
+    running: [...running].reverse(),
+    waiting: [...waiting.values()]
+      .filter((r) => !pending.has(r.subject))
+      .reverse(),
+    idle,
+  };
+}

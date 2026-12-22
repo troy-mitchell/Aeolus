@@ -1,3 +1,4 @@
+import { agentIcon, agentName } from "./icons.js";
 import {
   clientRetry,
   period,
@@ -9,6 +10,7 @@ import {
 } from "./progress.js";
 import {
   el,
+  icon,
   row,
   small,
   heading,
@@ -29,7 +31,7 @@ import {
   backgroundCommands,
 } from "./model.js";
 
-function checks(api) {
+function checks(api, onIssue) {
   const card = el("article", "readiness");
   const summary = el("summary", "", tr("Checking local settings…"));
   const body = el("div", "");
@@ -62,6 +64,7 @@ function checks(api) {
         ? tr("Local requirements met")
         : tr("Setup required");
       section.open = !ready;
+      if (!ready) onIssue();
       for (const check of checks) {
         const [role, alias] = check.id.split(".");
         const title = [roles[role] ?? role, alias].filter(Boolean).join(" · ");
@@ -76,18 +79,27 @@ function checks(api) {
       body.append(small(tr("These checks do not verify sign-in or quota.")));
     })
     .catch(() => {
+      onIssue();
       summary.textContent = tr("Checks unavailable");
       body.replaceChildren(small("aeolus doctor"));
     });
   return card;
 }
 
-export function settings({ state, api, preferences, redraw, logout }) {
+export function settings({
+  state,
+  api,
+  preferences,
+  redraw,
+  logout,
+  section = "general",
+  choose,
+}) {
   const change = (key) => (value) => {
     localStorage.setItem("aeolus." + key, value);
     redraw();
   };
-  const about = el("article", "", heading("Aeolus"));
+  const about = el("article", "about", heading("Aeolus"));
   api("health")
     .then((info) => {
       const repo = el("a", "", tr("Source repository"));
@@ -133,45 +145,114 @@ export function settings({ state, api, preferences, redraw, logout }) {
       about.append(credits);
     })
     .catch(() => about.append(tr("Offline")));
-  return [
-    heading(tr("Preferences")),
+  const tabs = el("div", "settings-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", tr("Settings"));
+  const panels = [];
+  function selectPanel(key) {
+    for (const item of tabs.children) {
+      const selected = item.dataset.panel === key;
+      item.setAttribute("aria-selected", String(selected));
+      item.tabIndex = selected ? 0 : -1;
+    }
+    for (const panel of panels) panel.hidden = panel.id !== "prefs-" + key;
+    choose?.(key);
+  }
+  function tab(key, label, content) {
+    const button = btn(label, () => selectPanel(key));
+    button.id = "tab-" + key;
+    button.dataset.panel = key;
+    button.setAttribute("role", "tab");
+    content.id = "prefs-" + key;
+    button.setAttribute("aria-controls", content.id);
+    content.setAttribute("role", "tabpanel");
+    content.setAttribute("aria-labelledby", button.id);
+    tabs.append(button);
+    panels.push(content);
+    return button;
+  }
+  tabs.onkeydown = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = Array.from(tabs.children);
+    const next = all[(all.indexOf(e.target) + step + all.length) % all.length];
+    next.focus();
+    next.click();
+  };
+  const set = (key, value, label, cls, glyph) => {
+    const b = btn(
+      label,
+      () => {
+        change(key)(value);
+        document.getElementById(b.id)?.focus({ preventScroll: true });
+      },
+      glyph,
+      cls,
+    );
+    b.id = "choose-" + key + "-" + value;
+    b.setAttribute("aria-pressed", String(value === preferences[key]));
+    return b;
+  };
+  const theme = (key, label, glyph) => {
+    const card = set("theme", key, label, "sample " + key, glyph);
+    const illustration = el(
+      "span",
+      "mini",
+      el("span", ""),
+      el("span", ""),
+      el("span", ""),
+    );
+    illustration.setAttribute("aria-hidden", "true");
+    const caption = el("span", "caption", ...card.childNodes);
+    if (key === preferences.theme) caption.append(icon("check"));
+    card.replaceChildren(illustration, caption);
+    return card;
+  };
+  const general = el(
+    "div",
+    "general",
+    row(
+      heading(tr("Appearance")),
+      set("theme", "system", tr("System"), "option"),
+    ),
     el(
-      "article",
-      "",
-      row(
-        tr("Appearance"),
-        select(
-          tr("Appearance"),
-          [
-            ["system", tr("System")],
-            ["light", tr("Light")],
-            ["dark", tr("Dark")],
-          ],
-          preferences.theme,
-          change("theme"),
-        ),
-      ),
-      row(
-        tr("Language"),
-        select(
-          tr("Language"),
-          [
-            ["default", tr("Daemon default")],
-            ["en", "English"],
-            ["zh-CN", "简体中文"],
-          ],
-          preferences.language,
-          change("language"),
-        ),
+      "div",
+      "samples",
+      theme("light", tr("Light"), "sun"),
+      theme("dark", tr("Dark"), "moon"),
+    ),
+    row(
+      heading(tr("Language")),
+      el(
+        "div",
+        "languages",
+        set("language", "default", tr("Daemon default"), "option"),
+        set("language", "en", "English", "option"),
+        set("language", "zh-CN", "简体中文", "option"),
       ),
     ),
-    ...(state?.features?.environment?.includes("checks")
-      ? [heading(tr("Environment")), checks(api)]
-      : []),
-    heading(tr("About")),
-    about,
-    ...(logout ? [btn(tr("Sign out"), logout)] : []),
-  ];
+    logout &&
+      el(
+        "section",
+        "session-settings",
+        heading(tr("Session")),
+        btn(tr("Sign out"), logout, "logout"),
+      ),
+  );
+  tab("general", tr("General"), general);
+  if (state?.features?.environment?.includes("checks")) {
+    const health = tab(
+      "environment",
+      tr("Environment"),
+      checks(api, () => health.classList.add("issue")),
+    );
+  }
+  tab("about", tr("About"), about);
+  selectPanel(
+    panels.some((p) => p.id === "prefs-" + section) ? section : "general",
+  );
+  return [tabs, ...panels];
 }
 export function newProject({ state, submit, open }) {
   if (
@@ -263,10 +344,35 @@ export function decision(item, ctx) {
     custom = el("textarea", ""),
     actions = row(),
     error = el("small", "error");
+  const subject = state.subjects.find((s) => s.id === item.subject);
+  const label = item.kind === "confirmation" ? tr("Confirm") : tr("Question");
   const d = dialog(
-    item.kind === "confirmation" ? tr("Confirm") : tr("Question"),
+    subject?.title || label,
+    subject &&
+      el(
+        "div",
+        "row source",
+        agentIcon(subject.adapter),
+        small(
+          [
+            agentName(subject.adapter),
+            subject.cwd?.split("/").filter(Boolean).at(-1),
+            label,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      ),
     prompt,
   );
+  d.classList.add("decision");
+  if (subject)
+    actions.append(
+      btn(tr("Open conversation"), () => {
+        d.close();
+        ctx.open(item.subject, item.id);
+      }),
+    );
   const choices = (form?.choices || []).map((name, i) => {
     const input = el("input", "");
     input.type = form.multiple ? "checkbox" : "radio";
@@ -278,14 +384,20 @@ export function decision(item, ctx) {
   const key = "aeolus.answer." + item.id + "." + item.questionId;
   if (item.kind === "question" && (!form || form.custom)) {
     custom.value = sessionStorage.getItem(key) ?? "";
-    custom.placeholder = tr("Answer");
+    custom.placeholder = tr("Or write your own answer…");
+    custom.setAttribute("aria-label", tr("Answer"));
     custom.oninput = () => sessionStorage.setItem(key, custom.value);
     d.append(custom);
   }
   async function answer(body) {
     const live = ctx
       .current()
-      .inbox.find((i) => i.id === item.id && i.questionId === item.questionId);
+      ?.inbox.find(
+        (i) =>
+          i.id === item.id &&
+          i.subject === item.subject &&
+          i.questionId === item.questionId,
+      );
     if (!live) {
       error.textContent = tr("Question changed. Esc to close.");
       return;
@@ -693,14 +805,75 @@ export function refreshSubagents(state) {
   refreshLive(state, status);
 }
 
+function actor(run, state) {
+  if (run.parent) return run.executor || tr("Executor");
+  return (
+    run.architect ||
+    state.subjects?.find((s) => s.id === run.subject)?.adapter ||
+    tr("Architect")
+  );
+}
+export function inspectActivity(run, ctx) {
+  const { title } = ctx;
+  const latest = ctx.current()?.runs.find((r) => r.id === run.id);
+  if (
+    !latest ||
+    latest.subject !== run.subject ||
+    latest.parent !== run.parent ||
+    latest.attempt !== run.attempt
+  ) {
+    dialog(
+      title(run.subject),
+      small(tr("Activity no longer matches this attempt")),
+    );
+    return;
+  }
+  run = latest;
+  const task = agentName(actor(run, ctx.current()));
+  const d = dialog(
+    title(run.subject),
+    el("h2", "", task + " · ", el("span", "attempt-status", status(run))),
+    el("p", "question", run.text),
+    small(run.category),
+    small(run.id),
+    liveInfo(run),
+    subagents(run),
+  );
+  if (run.parent) executionInfo(d, run, true);
+  const limits = run.parallel?.limits;
+  if (limits) {
+    d.append(
+      row(
+        tr("Limits (global/project/account)"),
+        small(
+          [limits.global, limits.project, limits.account].map(number).join("/"),
+        ),
+      ),
+    );
+  }
+  const reason = serialLabel(run.serialReason);
+  if (reason) d.append(row(tr("Serial"), small(reason)));
+  if (run.member) {
+    if (run.isolation)
+      d.append(
+        small(run.isolation.branch + " · " + run.isolation.base.slice(0, 12)),
+      );
+    if (run.member.evidence)
+      d.append(
+        heading(tr("Review evidence")),
+        el("p", "question", run.member.evidence),
+      );
+  }
+  if (run.result) d.append(markdown(run.result));
+  followActivity(d, run, ctx);
+}
+
 export function activity(run, ctx, compact = false) {
-  const { state, title, submit } = ctx;
-  const p = state.subjects.find((s) => s.id === run.subject);
-  const a = run.activity || {},
-    task = run.parent
-      ? run.executor || tr("Executor")
-      : run.architect || p?.adapter || tr("Architect");
-  const head = activityHead(run, task, status(run), details);
+  const { state, submit } = ctx;
+  const a = run.activity || {};
+  const head = activityHead(run, actor(run, state), status(run), () =>
+    inspectActivity(run, ctx),
+  );
   if (compact) {
     const card = el("article", "job brief", head, liveInfo(run, true));
     if (
@@ -810,62 +983,6 @@ export function activity(run, ctx, compact = false) {
       ),
       markdown(run.interimReply.text),
     );
-  function details() {
-    const latest = ctx.current()?.runs.find((r) => r.id === run.id);
-    if (
-      !latest ||
-      latest.subject !== run.subject ||
-      latest.parent !== run.parent ||
-      latest.attempt !== run.attempt
-    ) {
-      dialog(
-        title(run.subject),
-        small(tr("Activity no longer matches this attempt")),
-      );
-      return;
-    }
-    showDetails(latest);
-  }
-  function showDetails(run) {
-    const d = dialog(
-      title(run.subject),
-      el("h2", "", task + " · ", el("span", "attempt-status", status(run))),
-      el("p", "question", run.text),
-      small(run.category),
-      small(run.id),
-      liveInfo(run),
-      subagents(run),
-    );
-    if (run.parent) executionInfo(d, run, true);
-    const limits = run.parallel?.limits;
-    if (limits) {
-      d.append(
-        row(
-          tr("Limits (global/project/account)"),
-          small(
-            [limits.global, limits.project, limits.account]
-              .map(number)
-              .join("/"),
-          ),
-        ),
-      );
-    }
-    const reason = serialLabel(run.serialReason);
-    if (reason) d.append(row(tr("Serial"), small(reason)));
-    if (run.member) {
-      if (run.isolation)
-        d.append(
-          small(run.isolation.branch + " · " + run.isolation.base.slice(0, 12)),
-        );
-      if (run.member.evidence)
-        d.append(
-          heading(tr("Review evidence")),
-          el("p", "question", run.member.evidence),
-        );
-    }
-    if (run.result) d.append(markdown(run.result));
-    followActivity(d, run, ctx);
-  }
   if (run.status === "uncertain")
     section.append(
       btn(tr("Review interrupted run"), () => {
@@ -909,6 +1026,13 @@ export function activity(run, ctx, compact = false) {
   return section;
 }
 
+function quotaPercent(ratio) {
+  const pct = ratio * 100;
+  if (pct > 0 && pct < 0.01) return "<" + number(0.01);
+  if (pct > 99.99 && pct < 100) return ">" + number(99.99);
+  return number(Math.round(pct * 100) / 100);
+}
+
 export function usage(ctx, quota, pending, refresh) {
   const panels = [];
   function card(title, target, q) {
@@ -926,7 +1050,10 @@ export function usage(ctx, quota, pending, refresh) {
       "refresh",
     );
     b.disabled = !!pending;
-    const node = el("article", "quota", row(heading(title), b));
+    const head = heading(title);
+    if (target.startsWith("architect="))
+      head.prepend(agentIcon(target.slice("architect=".length)));
+    const node = el("article", "quota", row(head, b));
     panels.push(node);
     return node;
   }
@@ -935,24 +1062,27 @@ export function usage(ctx, quota, pending, refresh) {
       Number.isFinite(left) && total > 0
         ? Math.max(0, Math.min(1, left / total))
         : null;
+    const display =
+      ratio === null
+        ? tr("unavailable")
+        : quotaPercent(ratio) + "% " + tr("left");
     node.append(
-      row(
-        label,
-        small(
-          ratio === null
-            ? tr("unavailable")
-            : number(Math.round(100 * ratio)) + "% " + tr("left"),
-        ),
+      el(
+        "div",
+        "row meter",
+        el("span", "", label),
+        note && small(note),
+        el("b", "", display),
       ),
     );
     if (ratio !== null) {
       const p = el("progress", "");
       p.value = ratio;
       p.max = 1;
+      if (ratio <= 0.2) p.className = "low";
       p.setAttribute("aria-label", label);
       node.append(p);
     }
-    if (note) node.append(small(note));
   }
   const all = btn(
     pending === "all" ? tr("Refreshing") : tr("Refresh all"),
@@ -965,17 +1095,19 @@ export function usage(ctx, quota, pending, refresh) {
     const value = quota[adapter] || {};
     for (const q of value.groups?.length ? value.groups : [value]) {
       const node = card(
-        adapter + (q.name ? " · " + q.name : ""),
+        agentName(adapter) + (q.name ? " · " + q.name : ""),
         "architect=" + adapter,
         q,
       );
-      const windows = (q.windows || []).filter(
+      const periods = (q.windows || []).filter(
         (w) => !w.cached || !w.resetsAt || w.resetsAt * 1000 > Date.now(),
       );
+      const expired = (w) => w.resetsAt && w.resetsAt * 1000 <= Date.now();
+      const windows = periods.filter((w) => !expired(w));
       const stale = !q.checkedAt || Date.now() - q.checkedAt > 60000;
       node.append(
         small(
-          windows.some((w) => w.resetsAt * 1000 <= Date.now())
+          periods.some(expired)
             ? tr("reset · refresh")
             : q.pendingConfirmation
               ? tr("confirming")

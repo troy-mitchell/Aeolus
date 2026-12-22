@@ -412,6 +412,11 @@ A browser renders the same [timeline](#read-state) as the terminal. Keep
 the prompt, replies and progress together across paging. Use entry IDs
 for links and retain fold choices in the current client only. Skip
 automatic read receipts for previews, mismatched mirrors and decisions.
+A browser drawer or modal prevents a receipt from the covered transcript.
+Start a new visibility interval after closing it. Keep notification and
+execution counts independent, including for a shared working directory.
+The activity panel follows the same attempt identity and public summaries
+as the inline cards. A replaced attempt retires its open details.
 A project view filters by subject ID. An
 interrupt on a delegated run requires the current direction target and both
 attempt IDs. A browser hides unavailable send modes and checks the question

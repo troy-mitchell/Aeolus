@@ -1,3 +1,5 @@
+import { mountWorkspace } from "./workspace.js";
+import { agentIcon, agentName } from "./icons.js";
 import { expireCaptions } from "./progress.js";
 import { connection } from "./model.js";
 const tailnet = document.documentElement.hasAttribute("data-tailnet");
@@ -54,9 +56,9 @@ let state,
   draft,
   thread,
   stream,
-  sidebar,
-  header,
-  dock,
+  shell,
+  controlsKey,
+  preferenceTab,
   composer,
   recipient;
 let limit = 36,
@@ -77,6 +79,7 @@ const preferences = {
 const applyTheme = () =>
   (document.documentElement.dataset.theme = preferences.theme);
 applyTheme();
+login.querySelector("h1").prepend(icon("wind"));
 const title = (key) =>
   key === "main"
     ? tr("Console")
@@ -107,8 +110,11 @@ function logout() {
   quota = {};
   id = "main";
   page = "chat";
+  preferenceTab = undefined;
   pending = "";
   online = false;
+  shell?.dispose();
+  shell = stream = composer = draft = recipient = thread = undefined;
   workspace.replaceChildren();
   workspace.hidden = true;
   login.hidden = false;
@@ -193,6 +199,8 @@ async function submit(path, data) {
   }
 }
 function go(name) {
+  shell?.close();
+  if (page !== name) preferenceTab = undefined;
   page = name;
   draw(true);
   if (name === "usage" && !pending) void refresh("poll=1");
@@ -203,157 +211,35 @@ function open(key, entry) {
   jump = entry;
   go("chat");
 }
-function navigation(mobile) {
-  const groups = attention(state);
-  const nav = el("nav", mobile ? "dock" : "");
-  for (const [name, label, image] of [
-    ["chat", tr("Console"), "chat"],
-    ["inbox", tr("Inbox"), "inbox"],
-    ["usage", tr("Usage"), "usage"],
-    ["settings", tr("Settings"), "settings"],
-  ]) {
-    if (name === "usage" && !state.quotaEnabled) continue;
-    const selected = name === page && (name !== "chat" || id === "main");
-    const b = btn(
-      label,
-      () => (name === "chat" ? open("main") : go(name)),
-      image,
-      selected ? "selected" : "",
+function more() {
+  const d = dialog(tr("Actions"));
+  const action = (label, glyph, fn) =>
+    d.append(
+      btn(
+        label,
+        () => {
+          d.close();
+          fn();
+        },
+        glyph,
+      ),
     );
-    if (name === "inbox" && groups[0].length + groups[1].length)
-      b.append(el("b", "badge", groups[0].length + groups[1].length));
-    nav.append(b);
+  action(tr("New project"), "new", () => newProject(context()));
+  action(tr("Search"), "search", searchMessages);
+  action(tr("Inbox"), "inbox", () => go("inbox"));
+  action(tr("Activity history"), "history", historyDialog);
+  if (id !== "main" && page === "chat") {
+    const subject = state.subjects.find((s) => s.id === id);
+    d.append(
+      small(subject.cwd),
+      small([subject.adapter, subject.model].filter(Boolean).join(" · ")),
+    );
+    action(tr("Rotate session"), "rotate", () => {
+      if (confirm(tr("Rotate this session at the next idle point?")))
+        submit("subjects/" + subject.id + "/rotate", {});
+    });
   }
-  return nav;
-}
-function projects(close = () => {}) {
-  const list = el("div", "projects");
-  for (const s of [...state.subjects].reverse()) {
-    const b = btn(
-      "",
-      () => {
-        close();
-        open(s.id);
-      },
-      "project",
-      s.id === id && page === "chat" ? "active" : "",
-    );
-    b.title = s.cwd;
-    b.setAttribute("aria-label", s.title);
-    const count = state.inbox.filter(
-      (i) => i.subject === s.id && !i.muted,
-    ).length;
-    b.append(
-      el("span", "truncate", s.title),
-      count
-        ? el("b", "badge", count)
-        : active(state, s.id)
-          ? el("i", "dot")
-          : "",
-    );
-    list.append(b);
-  }
-  return list;
-}
-function picker() {
-  const d = dialog(tr("Projects"));
-  const search = el("input", "");
-  search.placeholder = tr("Search projects");
-  const list = projects(() => d.close());
-  search.oninput = () => {
-    for (const b of list.children)
-      b.hidden = !(b.title + " " + b.textContent)
-        .toLowerCase()
-        .includes(search.value.toLowerCase());
-  };
-  d.append(
-    search,
-    list,
-    btn(
-      tr("New project"),
-      () => {
-        d.close();
-        newProject(context());
-      },
-      "add",
-    ),
-  );
-  search.focus();
-}
-function refreshNav() {
-  const previous = sidebar.querySelector(".projects")?.scrollTop || 0;
-  const brand = row(el("b", "logo", icon("wind")), el("strong", "", "Aeolus"));
-  sidebar.replaceChildren(
-    brand,
-    navigation(false),
-    row(
-      small(tr("Projects")),
-      btn(tr("New project"), () => newProject(context()), "add", "round"),
-    ),
-    projects(),
-    btn(
-      tr("Settings"),
-      () => go("settings"),
-      "settings",
-      page === "settings" ? "selected" : "",
-    ),
-  );
-  sidebar.querySelector(".projects").scrollTop = previous;
-  dock.replaceChildren(navigation(true));
-  const groups = attention(state);
-  const head =
-    page === "chat"
-      ? title(id)
-      : { settings: tr("Settings"), inbox: tr("Inbox"), usage: tr("Usage") }[
-          page
-        ];
-  const more = btn(
-    tr("Actions"),
-    () => {
-      const d = dialog(head);
-      const action = (text, fn) =>
-        d.append(
-          btn(text, () => {
-            d.close();
-            fn();
-          }),
-        );
-      action(tr("New project"), () => newProject(context()));
-      action(tr("Activity"), () => historyDialog());
-      if (id !== "main" && page === "chat") {
-        const subject = state.subjects.find((s) => s.id === id);
-        d.append(
-          small(subject.cwd),
-          small([subject.adapter, subject.model].filter(Boolean).join(" · ")),
-        );
-        action(tr("Rotate session"), () => {
-          if (confirm(tr("Rotate this session at the next idle point?")))
-            submit("subjects/" + subject.id + "/rotate", {});
-        });
-      }
-      action(tr("Settings"), () => go("settings"));
-    },
-    "more",
-    "round",
-  );
-  const stats = btn("", () => go("inbox"), null, "stats");
-  stats.setAttribute("aria-label", tr("Inbox"));
-  stats.append(
-    ...[tr("Needs you"), tr("Unread"), tr("Running")].map((v, i) =>
-      el("span", "", v + " " + groups[i].length),
-    ),
-  );
-  header.replaceChildren(
-    btn(tr("Projects"), picker, "menu", "round glass"),
-    el("strong", "truncate", head),
-    online ? stats : el("small", "error", tr("Offline")),
-    el(
-      "div",
-      "glass row tools",
-      btn(tr("Search"), searchMessages, "search", "round"),
-      more,
-    ),
-  );
+  action(tr("Settings"), "settings", () => go("settings"));
 }
 function historyDialog() {
   const d = dialog(tr("Activity"));
@@ -369,28 +255,45 @@ function searchMessages() {
     q = el("input", ""),
     results = el("div", "projects");
   q.placeholder = tr("Search messages");
+  q.setAttribute("aria-label", tr("Search"));
   d.append(q, results);
   q.focus();
   q.oninput = () => {
     const query = q.value.trim().toLowerCase();
     results.replaceChildren();
-    if (query)
-      for (const e of [...state.entries]
-        .reverse()
-        .filter((e) => e.text.toLowerCase().includes(query))
-        .slice(0, 60)) {
-        const b = btn(
-          title(e.subject),
-          () => {
-            d.close();
-            open(e.subject, e.id);
-          },
-          null,
-          "summary",
-        );
-        b.append(small(e.text.slice(0, 140)));
-        results.append(b);
-      }
+    if (!query) return;
+    for (const subject of [...state.subjects]
+      .reverse()
+      .filter((s) => (s.title + " " + s.cwd).toLowerCase().includes(query))
+      .slice(0, 30)) {
+      const result = btn(
+        subject.title,
+        () => {
+          d.close();
+          open(subject.id);
+        },
+        "project",
+        "summary",
+      );
+      result.append(small(subject.cwd));
+      results.append(result);
+    }
+    for (const e of [...state.entries]
+      .reverse()
+      .filter((e) => e.text.toLowerCase().includes(query))
+      .slice(0, 60)) {
+      const b = btn(
+        title(e.subject),
+        () => {
+          d.close();
+          open(e.subject, e.id);
+        },
+        null,
+        "summary",
+      );
+      b.append(small(e.text.slice(0, 140)));
+      results.append(b);
+    }
   };
 }
 function turnControls(e) {
@@ -408,21 +311,21 @@ function turnControls(e) {
           node.scrollIntoView({ block: "start" });
       }
     },
-    null,
-    "fold",
+    e.folded ? "right" : "down",
+    "round fold",
   );
   toggle.setAttribute("aria-expanded", String(!e.folded));
-  const tools = el("div", "row turn-tools", toggle);
-  if (e.link)
-    tools.append(
-      btn(
-        title(e.link),
-        () => open(e.link, e.source),
-        "project",
-        "turn-source",
-      ),
-    );
-  return tools;
+  return el("div", "row turn-tools", toggle, e.link && sourceLink(e));
+}
+function sourceLink(e) {
+  const cwd = state.subjects.find((s) => s.id === e.link)?.cwd;
+  const dir = cwd?.split("/").filter(Boolean).at(-1);
+  const label = [dir, title(e.link)].filter(Boolean).join(" · ");
+  const link = btn("", () => open(e.link, e.source), null, "turn-source");
+  link.setAttribute("aria-label", label);
+  link.title = label;
+  link.append(el("span", "truncate", label), icon("link"));
+  return link;
 }
 function excerpt(text) {
   const prefix = Array.from(text.slice(0, 400)).slice(0, 180).join("");
@@ -479,27 +382,30 @@ function item(e) {
     box.append(preview);
     if (receipt) box.append(small(receipt));
   } else {
-    box.append(
-      row(
-        el("b", "", who),
-        small(date(e.at, true)),
-        small(receipt),
-        btn(tr("Copy"), () => copy(e.text), "copy", "round copy"),
+    const actor =
+      typeof e.architect === "string"
+        ? e.architect.replace(/^architect-/i, "").toLowerCase()
+        : null;
+    const meta = el(
+      "div",
+      "row message-meta",
+      !mine && agentIcon(actor),
+      el(
+        "b",
+        "",
+        actor && ["claude", "codex", "agy"].includes(actor)
+          ? agentName(actor)
+          : who,
       ),
-      mine ? el("div", "bubble", e.text) : markdown(e.text),
+      e.link && !e.first && (!e.turn || e.source) && sourceLink(e),
+      el("time", "", date(e.at, true)),
+      receipt && small(receipt),
+      btn(tr("Copy"), () => copy(e.text), "copy", "round copy"),
     );
+    box.append(meta, mine ? el("div", "bubble", e.text) : markdown(e.text));
   }
   if (e.id) box.dataset.entry = e.id;
   if (input?.reason) box.append(small(input.reason));
-  if (e.link && !e.first && (!e.turn || (!e.folded && e.source)))
-    box.append(
-      btn(
-        title(e.link),
-        () => open(e.link, e.source),
-        "project",
-        "turn-source",
-      ),
-    );
   if (notice?.questionId)
     box.append(
       btn(tr("Answer"), () => decision(notice, context()), null, "primary"),
@@ -597,6 +503,7 @@ function feed(force, anchor) {
     const sig = JSON.stringify([
       e,
       e.link && title(e.link),
+      e.link && state.subjects.find((s) => s.id === e.link)?.cwd,
       state.inputs.find((i) => i.id === e.inputId),
       state.inbox.find((n) => n.id === e.id),
     ]);
@@ -611,7 +518,7 @@ function feed(force, anchor) {
         "section",
         "empty",
         el("b", "logo", icon("wind")),
-        el("h1", "", tr("Console")),
+        el("h1", "", title(id)),
         small(
           state.mainstage
             ? tr("What would you like to work on?")
@@ -656,7 +563,13 @@ function stopObserving() {
   reading = null;
 }
 function observe() {
-  if (!online || document.hidden || !document.hasFocus())
+  if (
+    !online ||
+    shell?.isCovered() ||
+    document.querySelector("dialog[open]") ||
+    document.hidden ||
+    !document.hasFocus()
+  )
     return stopObserving();
   // A different project can stream activity several times per second.
   // Keep the dwell timer only for identical, still-mounted message nodes.
@@ -677,6 +590,7 @@ function observe() {
               seen !== reading?.observer ||
               !targets.has(node) ||
               observing.get(node) !== e ||
+              shell?.isCovered() ||
               document.hidden ||
               !document.hasFocus() ||
               document.querySelector("dialog[open]") ||
@@ -738,8 +652,6 @@ function editor() {
   draft.value = stored?.text ?? "";
   if (stored) draft.dataset.address = stored.address;
   draft.rows = 2;
-  draft.placeholder = tr("Message") + " " + title(id) + "…";
-  draft.setAttribute("aria-label", tr("Message"));
   draft.oninput = () => {
     if (!draft.value) {
       delete draft.dataset.address;
@@ -782,6 +694,7 @@ function editor() {
       }
     }
   };
+  controlsKey = null;
   recipient = row();
   composer.replaceChildren(draft, recipient);
 }
@@ -793,12 +706,41 @@ function controls() {
     sub?.effortPreference && sub.effortPreference.adapter === sub.adapter
       ? sub?.effortPreference?.level
       : profile?.effort;
+  const question = state.inbox.find(
+    (i) => i.subject === id && i.questionId && !i.muted,
+  );
+  const offered = modes(state, run);
+  const key = JSON.stringify([
+    id,
+    sub?.adapter,
+    sub?.model,
+    sub?.title,
+    run?.id,
+    run?.attempt,
+    run?.directionTarget,
+    sub?.workspacePeers,
+    effort,
+    question,
+    offered,
+    online,
+    state.mainstage,
+    state.features?.environment,
+    !!run,
+    document.documentElement.lang,
+  ]);
+  if (controlsKey === key) return;
+  controlsKey = key;
+  draft.placeholder =
+    id === "main"
+      ? tr("Ask anything across your projects…")
+      : tr("Message") + " " + title(id) + "…";
+  draft.setAttribute("aria-label", tr("Message"));
   const controls = [
     btn(tr("New project"), () => newProject(context()), "add", "round"),
     small(
       sub
         ? [
-            sub.adapter,
+            agentName(sub.adapter),
             sub.model,
             effort,
             sub.workspacePeers > 0 &&
@@ -809,12 +751,9 @@ function controls() {
         : tr("Console"),
     ),
   ];
-  const question = state.inbox.find(
-    (i) => i.subject === id && i.questionId && !i.muted,
-  );
   if (question)
     controls.push(btn(tr("Answer"), () => decision(question, context())));
-  for (const mode of modes(state, run))
+  for (const mode of offered)
     controls.push(
       btn(
         mode === "queue"
@@ -822,7 +761,9 @@ function controls() {
           : mode === "stopAndSend"
             ? tr("Stop and send")
             : tr("Interrupt"),
-        () => send(mode),
+        () => {
+          if (controlsKey === key) send(mode);
+        },
       ),
     );
   const sendButton = btn(tr("Send"), () => send(""), "send", "round primary");
@@ -909,47 +850,73 @@ async function refresh(target) {
 function draw(force = false) {
   if (!state) return;
   applyTheme();
-  language(
-    preferences.language === "default" ? state.language : preferences.language,
-  );
+  const lang =
+    preferences.language === "default" ? state.language : preferences.language;
+  force ||= document.documentElement.lang !== lang;
+  language(lang);
   if (id !== "main" && !state.subjects.some((s) => s.id === id)) {
     id = "main";
     force = true;
   }
-  if (force || view !== page + id) {
-    force = true;
+  const switched = view !== page + id;
+  if (switched) {
     view = page + id;
-    rendered.clear();
     stopObserving();
     limit = 36;
-    sidebar = el("aside", "glass");
-    header = el("header", "row");
-    thread = el("div", page === "chat" ? "thread" : "page");
-    stream = el("main", "", thread);
-    composer = el("div", "glass composer");
+  }
+  shell ??= mountWorkspace(workspace, {
+    go,
+    search: searchMessages,
+    more,
+    history: historyDialog,
+    theme(value) {
+      localStorage.setItem("aeolus.theme", value);
+      draw(page === "settings");
+    },
+    cover(covered) {
+      if (covered) stopObserving();
+      else if (state && stream && page === "chat") observe();
+    },
+  });
+  if (switched) {
+    stream?.remove();
+    composer?.remove();
+    thread = el("div", page === "chat" ? "thread" : "page " + page);
+    stream = el("main", "arriving", thread);
+    stream.addEventListener("animationend", (e) => {
+      if (e.target === e.currentTarget)
+        e.currentTarget.classList.remove("arriving");
+    });
+    composer = el("footer", "composer");
     composer.hidden = page !== "chat";
-    dock = el("footer", "");
-    workspace.replaceChildren(
-      sidebar,
-      el("div", "work", header, stream, composer),
-      dock,
-    );
+    shell.work.append(stream, composer);
     if (page === "chat") editor();
   }
-  refreshNav();
+  force ||= switched;
+  if (force) rendered.clear();
+  shell.render({ ctx: context(), page, id, online });
   if (page === "chat") {
     controls();
     feed(force);
   } else if (page === "inbox")
     thread.replaceChildren(...inbox(context(), attention(state)));
   else if (page === "settings" && force)
-    thread.replaceChildren(...settings(context()));
+    thread.replaceChildren(
+      ...settings({
+        ...context(),
+        section: preferenceTab,
+        choose: (k) => {
+          preferenceTab = k;
+        },
+      }),
+    );
   else if (page === "usage")
     thread.replaceChildren(...usage(context(), quota, pending, refresh));
 }
 setInterval(() => {
   if (!state || document.hidden) return;
   expireCaptions(state);
+  shell.tick();
   for (const item of document.querySelectorAll("[data-after]"))
     item.hidden = Date.now() < Number(item.dataset.after);
   for (const clock of document.querySelectorAll("[data-since]"))
@@ -961,6 +928,9 @@ setInterval(() => {
     void refresh("poll=1");
 }, 1000);
 window.addEventListener("blur", stopObserving);
+document.addEventListener("aeolus-modal", () => {
+  if (state && page === "chat") observe();
+});
 document.addEventListener("visibilitychange", () => {
   if (state && page === "chat") observe();
 });

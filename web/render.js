@@ -62,9 +62,46 @@ export function dialog(title, ...nodes) {
     ),
     ...nodes,
   );
-  d.onclose = () => d.remove();
+  const changed = () => document.dispatchEvent(new Event("aeolus-modal"));
+  d.addEventListener(
+    "close",
+    () => {
+      changed();
+      // Allow the native top layer to finish fading without keeping a closed
+      // dialog interactive. Older engines remove it immediately.
+      const exits = d.getAnimations().map((a) => a.finished);
+      if (!exits.length) d.remove();
+      else Promise.allSettled(exits).then(() => d.remove());
+    },
+    { once: true },
+  );
+  const handle = d.firstElementChild;
+  const label = handle.firstElementChild;
+  d.setAttribute("aria-label", title);
+  label.classList.add("truncate");
+  let start;
+  handle.addEventListener(
+    "touchstart",
+    (e) => {
+      start = e.touches.length === 1 ? e.touches[0] : null;
+    },
+    { passive: true },
+  );
+  handle.addEventListener(
+    "touchend",
+    (e) => {
+      if (!start || !matchMedia("(max-width: 800px)").matches) return;
+      const touch = e.changedTouches[0],
+        dy = touch.clientY - start.clientY;
+      if (dy > 60 && dy > Math.abs(touch.clientX - start.clientX) * 1.5)
+        d.close();
+      start = null;
+    },
+    { passive: true },
+  );
   document.body.append(d);
   d.showModal();
+  changed();
   return d;
 }
 export async function copy(text) {

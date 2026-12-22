@@ -2,11 +2,23 @@
 import { chromium } from "playwright-core";
 import { setup } from "./fixture.ts";
 import { router } from "./router-fixture.ts";
+import { workspaceScenarios } from "./browser-workspace.mjs";
 import { activityScenarios } from "./browser-progress.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { once } from "node:events";
+async function settle(page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((a) => Number.isFinite(a.effect.getTiming().iterations))
+        .map((a) => a.finished),
+    );
+  });
+}
 async function address() {
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
@@ -45,7 +57,7 @@ async function consoleProgress(browser) {
       const label = width === 390 ? "主台 · 处理中…" : "Console · Processing…";
       clients.push({
         page,
-        processing: page.getByText(label, { exact: true }),
+        processing: page.locator(".thread").getByText(label, { exact: true }),
       });
     }
     // No send action in either tab can force a local refresh.
@@ -55,6 +67,7 @@ async function consoleProgress(browser) {
     gate.resolve();
     for (const { page, processing } of clients) {
       await page
+        .locator(".thread")
         .getByText("Console response shared", { exact: true })
         .waitFor();
       await processing.waitFor({ state: "detached" });
@@ -88,6 +101,7 @@ writeFileSync(
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+  await workspaceScenarios(browser, listen, settle);
   await consoleProgress(browser);
   const errors = [];
   for (const width of [1360, 390]) {
@@ -100,13 +114,27 @@ try {
     page.on("console", (m) => {
       if (m.type() === "error") console.error(m.text());
     });
-    const click = (name) =>
-      page.getByRole("button", { name, exact: true }).first().click();
+    const button = (name) =>
+      page.getByRole("button", { name, exact: true }).first();
+    const click = async (name) => {
+      if (
+        width <= 800 &&
+        ["Console", "Inbox", "Usage", "Settings", "设置"].includes(name)
+      ) {
+        await button(name === "设置" ? "项目" : "Projects").click();
+      }
+      await button(name).click();
+    };
     const check = async (name) => {
+      await settle(page);
       assert.ok(
         await page.evaluate(
           () =>
             document.documentElement.scrollWidth <= innerWidth &&
+            document.querySelector("#workspace").scrollLeft === 0 &&
+            document.querySelector("main").getBoundingClientRect().left >= 0 &&
+            document.querySelector("main").getBoundingClientRect().right <=
+              innerWidth + 1 &&
             !document.querySelector("main").hidden,
         ),
       );
@@ -195,13 +223,11 @@ try {
     );
     await click("Connect");
     await page.waitForSelector("#workspace:not([hidden])");
-    if (width < 760) await click("Projects");
-    if (width < 760)
-      await page
-        .locator("dialog")
-        .getByRole("button", { name: "New project" })
-        .click();
-    else await click("New project");
+    if (width <= 800) await click("Projects");
+    await page
+      .locator("#navigator")
+      .getByRole("button", { name: "New project" })
+      .click();
     await page.getByLabel("Directory").fill(f.cwd);
     await page.getByLabel("Title (optional)").fill("Reader " + width);
     await page.getByLabel("First message").fill("select");
@@ -558,23 +584,21 @@ try {
       s.runs.some((r) => r.parent === solo.runId && r.slotWait === "account"),
     );
     assert(!held.runs.find((r) => r.parent === solo.runId).attempt);
-    // The project picker captures its list when opened. Wait for the live
-    // revision before switching away from the project holding the slot.
+    // The same directory can have several sessions, including one
+    // currently visible only as a notification in the navigation list.
     const choose = async (path, label, chinese = false) => {
       const selector =
         '.projects button[title="' +
         path +
         '"]' +
-        (label ? '[aria-label="' + label + '"]' : "");
+        (label ? '[aria-label$="' + label + '"]' : "");
       await page
-        .locator("aside")
+        .locator("#navigator")
         .locator(selector)
+        .first()
         .waitFor({ state: "attached" });
-      if (width < 760) await click(chinese ? "项目" : "Projects");
-      await page
-        .locator(width < 760 ? "dialog" : "aside")
-        .locator(selector)
-        .click();
+      if (width <= 800) await click(chinese ? "项目" : "Projects");
+      await page.locator("#navigator").locator(selector).first().click();
     };
     await choose(second);
     await page
@@ -582,8 +606,12 @@ try {
       .first()
       .waitFor();
     assert.equal(
-      await page.locator("header .stats span").last().textContent(),
-      "Running 1",
+      await page
+        .locator(".nav-group h2")
+        .filter({ hasText: "Running" })
+        .locator(".numbers")
+        .textContent(),
+      "1",
     );
     await page
       .getByText(/Serial ×1.*One outcome/)
@@ -635,7 +663,10 @@ try {
     await page.waitForSelector(".quota");
     await check("usage");
     await click("Settings");
-    await page.waitForSelector("article a");
+    const panel = (name) =>
+      page.getByRole("tab", { name, exact: true }).click();
+    await check("settings");
+    await panel("Environment");
     await page.getByText("Local requirements met", { exact: true }).click();
     await page
       .locator(".readiness")
@@ -648,7 +679,9 @@ try {
     assert(!(await page.textContent(".readiness")).includes(f.dir));
     await check("environment");
     await page.locator(".readiness summary").click();
-    await check("settings");
+    await page.keyboard.press("Escape");
+    await panel("About");
+    await page.waitForSelector("article a");
     assert(
       await page.evaluate(async () => {
         const { settings, newProject } = await import("/panels.js");
@@ -691,11 +724,13 @@ try {
       readFileSync("LICENSE", "utf8"),
     );
     await click("Close");
-    await page.getByLabel("Appearance").selectOption("dark");
-    await page.getByLabel("Language").selectOption("zh-CN");
+    await panel("General");
+    await page.locator(".sample.dark").click();
+    await page.getByRole("button", { name: "简体中文" }).click();
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");
-    await page.getByText("本机条件已满足", { exact: true }).waitFor();
     await check("dark");
+    await panel("运行环境");
+    await page.getByText("本机条件已满足", { exact: true }).waitFor();
     const translated = await page.evaluate(async (activityData) => {
       const { activity } = await import("/panels.js");
       const run = {
@@ -718,11 +753,7 @@ try {
     await nativeQuota(true);
     await page.reload();
     await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");
-    await page
-      .locator(".thread .fold")
-      .filter({ hasText: "展开此轮" })
-      .last()
-      .waitFor();
+    await page.locator('.thread .fold[aria-label="展开此轮"]').last().waitFor();
     await check("timeline-dark");
     await click("设置");
     await click("退出登录");

@@ -83,6 +83,8 @@ export async function startWeb(d: Dispatcher, listen: string) {
     "model.js",
     "render.js",
     "icons.js",
+    "workspace.js",
+    "workspace.css",
     "panels.js",
     "progress.js",
   ]) {

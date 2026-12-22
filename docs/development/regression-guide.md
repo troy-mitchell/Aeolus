@@ -237,9 +237,12 @@ Verify that the receiver can find a report without reading each position.
 
 ## Browser rendering and reconnect
 
-Use `tests/browser.mjs` for the mobile project picker, literal HTML in
+Use `tests/browser.mjs` for the responsive sidebar, literal HTML in
 Markdown, table layout, a multi-choice response and a restart with an unsent
-draft. The mobile picker is a modal, so target its own creation control.
+draft. Target the creation control inside the navigation panel. The
+[workspace scenarios](../../tests/browser-workspace.mjs) replace an
+attempt and a question under an open view and check that closing a phone
+drawer starts a new read interval.
 Drive an open activity dialog from a fixture worker. A synthetic attempt
 outside the daemon snapshot disappears on the next refresh. Keep the
 dialog open through a quota retry and verify the child and its new status

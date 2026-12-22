@@ -211,3 +211,39 @@ export function icon(name) {
   }
   return svg;
 }
+// The glyph is decoration. Labels and behavior always come from the snapshot.
+export function agentIcon(id) {
+  const kind = typeof id === "string" ? id.toLowerCase() : "";
+  if (!["claude", "codex", "agy"].includes(kind)) return icon("wind");
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("viewBox", kind === "claude" ? "0 0 22 22" : "0 0 24 24");
+  svg.setAttribute("class", "agent-icon " + kind);
+  const count = kind === "claude" ? 13 : kind === "codex" ? 6 : 1;
+  const center = kind === "claude" ? 11 : 12;
+  for (let i = 0; i < count; i++) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute(
+      "d",
+      kind === "claude"
+        ? `M10 10 9.6 ${i % 2 ? 1 : 2.4}l2.35 -.5L11.7 12Z`
+        : kind === "codex"
+          ? "M9 13.7V6.4a4.4 4.4 0 0 1 8.2-2.1"
+          : "M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0Z",
+    );
+    path.setAttribute(
+      "transform",
+      `rotate(${(i * 360) / count} ${center} ${center})`,
+    );
+    svg.append(path);
+  }
+  return svg;
+}
+const names = new Map([
+  ["claude", "Claude"],
+  ["codex", "Codex"],
+  ["agy", "AGY"],
+]);
+export function agentName(name) {
+  return names.get(name) ?? name;
+}

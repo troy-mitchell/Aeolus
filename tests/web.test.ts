@@ -90,6 +90,8 @@ test(
       "/model.js",
       "/render.js",
       "/icons.js",
+      "/workspace.js",
+      "/workspace.css",
       "/mark.svg",
       "/panels.js",
       "/progress.js",
