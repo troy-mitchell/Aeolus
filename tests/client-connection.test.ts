@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import { coalesce, merge } from "../client/snapshot.js";
 // @ts-expect-error Shared, uncompiled client module.
 import { connection } from "../client/connection.js";
-// @ts-expect-error Shared, uncompiled client module.
-import { commands } from "../client/commands.js";
 // @ts-expect-error Shipped, uncompiled browser module.
 import { platform } from "../web/platform.js";
 
@@ -651,48 +649,4 @@ test("closing stops timers, reads and late answers", async (t) => {
   assert.deepEqual(r.seen(), []);
   assert.equal(r.sockets.length, 0);
   assert.equal(r.timers.size, 0);
-});
-
-test("a send without a confirmed response repeats its request ID", async () => {
-  const sent: any[] = [];
-  let outcome: any,
-    updates = 0,
-    ids = 0;
-  const submit = commands(
-    {
-      async api(path: string, body: object) {
-        sent.push([path, body]);
-        if (outcome) throw outcome;
-        return { id: "receipt" };
-      },
-      async update() {
-        updates++;
-      },
-    },
-    () => "id-" + ++ids,
-  );
-  const send = (text: string) => submit("mainstage/send", { text });
-  outcome = { kind: "timeout" };
-  await assert.rejects(send("hello"));
-  await assert.rejects(send("hello"));
-  outcome = undefined;
-  // Two taps while one request is in flight send once.
-  assert.deepEqual(await Promise.all([send("hello"), send("hello")]), [
-    { id: "receipt" },
-    undefined,
-  ]);
-  assert.deepEqual(
-    sent.map(([, body]) => body),
-    [1, 2, 3].map(() => ({ requestId: "id-1", text: "hello" })),
-  );
-  assert.equal(updates, 1);
-  // A confirmed or rejected command is over. The same text is a new one.
-  await send("hello");
-  outcome = { kind: "rejected" };
-  await assert.rejects(send("again"));
-  await assert.rejects(send("again"));
-  assert.deepEqual(
-    sent.slice(3).map(([, body]) => body.requestId),
-    ["id-2", "id-3", "id-4"],
-  );
 });

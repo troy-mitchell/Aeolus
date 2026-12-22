@@ -1,13 +1,12 @@
-import { command } from "./model.js";
+import { agentName, command, title } from "./model.js";
 import { serialLabel } from "./job.js";
-import { agentName, title } from "./names.js";
 import { add, live, milestone, subagents, toolCounts } from "./progress.js";
 import { actor, executorFacts, status } from "./run.js";
 import { date, number, tr } from "./text.js";
 
 /**
- * @typedef {import("./run.js").Run} Run
- * @typedef {import("./run.js").State} State
+ * @typedef {import("./snapshot.js").Run} Run
+ * @typedef {import("./snapshot.js").State} State
  * @typedef {import("./progress.js").Line} Line
  */
 /**
@@ -35,7 +34,7 @@ import { date, number, tr } from "./text.js";
  * @property {string} run
  * @property {string} [attempt]
  * @property {(Entry | null)[]} tail
- * @property {(import("./run.js").PublicLine | null)[]} [notes]
+ * @property {(import("./snapshot.js").PublicLine | null)[]} [notes]
  * @property {boolean} [notesTruncated]
  * @property {{ completed?: number, failed?: number, gap?: boolean }} [summary]
  */

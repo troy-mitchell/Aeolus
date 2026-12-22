@@ -32,7 +32,7 @@ type Phase =
 export function App() {
   const [view, setView] = useState<Phase>({ name: "starting" });
   const client = useRef<ReturnType<typeof connection>>(undefined);
-  const submit = useRef<ReturnType<typeof commands>>(undefined);
+  const submit = useRef<ReturnType<typeof commands>["submit"]>(undefined);
 
   // `typed` is a connection from the setup form. It replaces the saved one
   // only after an authenticated snapshot.
@@ -73,7 +73,16 @@ export function App() {
         setView({ name: "setup", saved, checking: false, problem: "token" }),
     });
     client.current = current;
-    submit.current = commands(current, newRequestId);
+    const unconfirmed = new Map<string, string>();
+    submit.current = commands({
+      ...current,
+      store: {
+        get: (key) => unconfirmed.get(key),
+        set: (key, value) => unconfirmed.set(key, value),
+        remove: (key) => unconfirmed.delete(key),
+      },
+      newId: newRequestId,
+    }).submit;
   }
 
   useEffect(() => {
@@ -144,11 +153,13 @@ export function App() {
               state={view.state}
               online={view.online}
               send={async (text) => {
-                try {
-                  return !!(await submit.current?.("mainstage/send", { text }));
-                } catch {
-                  return false;
-                }
+                // The spike has no prompt for an earlier unconfirmed send.
+                const outcome = await submit.current?.(
+                  "mainstage/send",
+                  { text },
+                  true,
+                );
+                return !!outcome?.result;
               }}
             />
           )}

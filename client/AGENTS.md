@@ -30,6 +30,10 @@ The app's `tsc` checks their JSDoc types.
 - Change a color in `theme.js` and in `web/style.css` together.
 - List a module that the browser imports as a `modulepreload` in
   `web/index.html`. The web test compares that list with the actual imports.
+- An open conversation takes its rows from `transcript.js` and its composer
+  from `compose.js`. `navigation.js` describes what surrounds it. Submit
+  every request through `commands.js`, which repeats an unconfirmed one
+  under its own ID.
 
 ## Connection
 

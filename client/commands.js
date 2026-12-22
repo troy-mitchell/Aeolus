@@ -1,42 +1,89 @@
+// Send each command once. The daemon records request IDs, so a send whose
+// response was lost can repeat safely under its own ID.
+import { tr } from "./text.js";
+
 /**
- * Send commands so that a lost response cannot repeat one. The daemon
- * records a request ID once. Until a response arrives, the same command
- * keeps its ID.
- * @param {{ api(path: string, body: object): Promise<any>, update(): Promise<void> }} client
- * @param {() => string} newId A fresh, unguessable request ID
+ * @typedef {{ subjectId?: string, runId?: string, throughSeq?: number }} Receipt
+ *
+ * What became of a send. It is empty if the path already has a send in
+ * flight or the client was abandoned.
+ * @typedef {object} Outcome
+ * @property {Receipt} [result] The snapshot already includes the command.
+ * @property {string} [note] A message for the user. The draft stays.
+ * @property {string} [confirm] Nothing was sent. Ask this question and, if
+ * the user agrees, submit the same command again with `replace`.
  */
-export function commands(client, newId) {
-  /** @type {Map<string, { body: string, requestId: string }>} */
-  const unconfirmed = new Map();
-  const busy = new Set();
-  /**
-   * Resolve after the snapshot includes the command. Resolve to undefined
-   * without sending while the same path has one in flight.
-   * @param {string} path
-   * @param {object} data
-   */
-  return async function submit(path, data) {
-    if (busy.has(path)) return;
-    const body = JSON.stringify(data);
-    let saved = unconfirmed.get(path);
-    if (saved?.body !== body) {
-      saved = { body, requestId: newId() };
-      unconfirmed.set(path, saved);
-    }
-    busy.add(path);
+
+/**
+ * The daemon's message if it refused a request. After any other failure the
+ * outcome is unknown and the request must keep its ID.
+ * @param {any} error
+ * @returns {string | undefined}
+ */
+export function refusal(error) {
+  if (error?.rejected) return error.message;
+}
+
+/**
+ * Commands of one connection. The store keeps an unconfirmed request, also
+ * across a reload or the end of the process. Its methods may return promises.
+ * @param {object} client
+ * @param {(path: string, body: object) => Promise<Receipt>} client.api
+ * @param {() => Promise<unknown>} client.update Read a snapshot that includes the command.
+ * @param {{ get(key: string): any, set(key: string, value: string): any, remove(key: string): any }} client.store
+ * @param {() => string} client.newId A fresh, unguessable ID.
+ */
+export function commands({ api, update, store, newId }) {
+  const inFlight = new Set();
+  let abandoned = false;
+
+  /** @param {string} path @param {object} body @returns {Promise<Outcome>} */
+  async function send(path, body, replace = false) {
+    const key = "aeolus.retry." + path;
+    const data = JSON.stringify(body);
+    const old = await store.get(key);
+    const saved = old ? JSON.parse(old) : undefined;
+    const same = !!saved && JSON.stringify(saved.data) === data;
+    if (saved && !same && !replace)
+      return {
+        confirm: tr(
+          "Previous send unconfirmed. Check the turn before editing this draft.",
+        ),
+      };
+    const requestId = same ? saved.requestId : newId();
+    if (abandoned) return {};
+    await store.set(key, JSON.stringify({ requestId, data: body }));
+    if (abandoned) return {};
+    let result;
     try {
-      const result = await client.api(path, {
-        requestId: saved.requestId,
-        ...data,
-      });
-      unconfirmed.delete(path);
-      await client.update();
-      return result;
+      result = await api(path, { requestId, ...body });
     } catch (e) {
-      if (/** @type {any} */ (e)?.kind === "rejected") unconfirmed.delete(path);
-      throw e;
-    } finally {
-      busy.delete(path);
+      if (abandoned) return {};
+      const refused = refusal(e);
+      if (refused !== undefined) await store.remove(key);
+      return { note: refused ?? tr("Response not confirmed") };
     }
+    if (abandoned) return {};
+    await store.remove(key);
+    await update();
+    return abandoned ? {} : { result };
+  }
+
+  return {
+    /** @type {typeof send} */
+    async submit(path, body, replace) {
+      if (abandoned || inFlight.has(path)) return {};
+      inFlight.add(path);
+      try {
+        return await send(path, body, replace);
+      } finally {
+        inFlight.delete(path);
+      }
+    },
+    // Sign out or connect elsewhere. Later results are ignored and leave
+    // the stored request as it is.
+    abandon() {
+      abandoned = true;
+    },
   };
 }
