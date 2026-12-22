@@ -18,8 +18,9 @@ Use Ctrl+K or Command+K to find a title, directory or message.
 
 On a wide screen, hide either panel to give the conversation more space.
 On a phone, use the left and right header buttons. Swipe the panel toward
-its edge, tap outside it or press Esc to close it. A sheet or drawer
-pauses automatic reading. The interface respects reduced motion.
+its edge, tap outside it or press Esc to close it. A sheet, a drawer
+or a text selection pauses automatic reading. The interface respects
+reduced motion.
 
 Open **Settings → Environment** to see the running daemon's local checks
 for Fast, architects and optional executors. Expand the summary to see
@@ -179,8 +180,12 @@ token again. Keep the variable out of shell profiles and service settings.
   final answer.
 - **Inbox** separates decisions, ordinary unread replies and running
   projects. Open a decision to review its prompt before approving or
-  answering. Use Mark read for long replies. Short fully visible replies
-  can be acknowledged while the tab is focused. Ignoring a decision
+  answering. A reply becomes read once you have scrolled from its heading
+  through the end and paused there for 300 ms in the focused tab. Jumping
+  past unseen text keeps it unread. Opening a reply or a failure from the
+  sidebar or this list reads it after the same pause, without scrolling.
+  A failure opened any other way stays unread until you select **Mark
+  read**, which also works on any reply. Ignoring a decision
   leaves its underlying work intact. A **Quiet** reminder appears on the
   running project. Open it to inspect the step or use **Dismiss reminder**
   to clear that reminder while the project continues.

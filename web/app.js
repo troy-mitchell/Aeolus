@@ -19,9 +19,9 @@ import {
   modes,
   sendBody,
   messages,
-  readable,
   duration,
 } from "./model.js";
+import { receipts } from "./reading.js";
 import {
   el,
   row,
@@ -62,7 +62,9 @@ let state,
 let limit = 36,
   jump,
   view = "",
-  reading,
+  reads = receipts(),
+  frame,
+  pause,
   refreshAt = 0,
   rendered = new Map();
 const toggles = new Set();
@@ -74,6 +76,7 @@ const threadSize = new ResizeObserver(() => {
   const atEnd = Math.abs(stream.scrollTop - lastEnd) < 2;
   lastEnd = Math.max(0, stream.scrollHeight - stream.clientHeight);
   if (atEnd) stream.scrollTop = lastEnd;
+  observe();
 });
 const preferences = {
   get theme() {
@@ -95,7 +98,7 @@ function context() {
   return {
     state,
     title,
-    open,
+    open: (key, entry) => open(key, entry, true),
     preferences,
     logout: client.logout,
     redraw: () => draw(true),
@@ -111,6 +114,7 @@ export function reset() {
   inFlight.clear();
   threadSize.disconnect();
   stopObserving();
+  reads = receipts();
   for (const d of document.querySelectorAll("dialog")) d.remove();
   state = null;
   toggles.clear();
@@ -197,11 +201,14 @@ function go(name) {
   draw(true);
   if (name === "usage" && !pending) void refresh("poll=1");
 }
-function open(key, entry) {
+// Only the inbox opens an entry as a visit. A source link or a search
+// result shows the same message and still leaves it to be read.
+function open(key, entry, visited = false) {
   if (key !== "main" && !state.subjects.some((s) => s.id === key)) return;
   id = key;
   jump = entry;
   go("chat");
+  reads.visit(visited ? entry : undefined);
 }
 function more() {
   const d = dialog(tr("Actions"));
@@ -557,7 +564,10 @@ function feed(force, anchor) {
   while (thread.children.length > nodes.length) thread.lastChild.remove();
   if (jump && next.has(jump)) {
     const target = next.get(jump).node;
-    target.scrollIntoView({ block: "center" });
+    // Centering a message taller than the reader would hide its heading.
+    target.scrollIntoView({
+      block: target.offsetHeight > stream.clientHeight ? "start" : "center",
+    });
     target.classList.add("highlight");
   } else if (offset !== undefined && next.has(anchor))
     stream.scrollTop +=
@@ -568,86 +578,46 @@ function feed(force, anchor) {
   lastEnd = Math.max(0, stream.scrollHeight - stream.clientHeight);
   observe();
 }
-function stopObserving() {
-  reading?.disconnect();
-  reading = null;
-}
-function observe() {
-  if (
-    !online ||
-    shell?.isCovered() ||
-    document.querySelector("dialog[open]") ||
-    document.hidden ||
-    !document.hasFocus()
-  )
-    return stopObserving();
-  // A different project can stream activity several times per second.
-  // Keep the dwell timer only for identical, still-mounted message nodes.
-  if (reading) return reading.update();
-  const targets = new Set();
-  const observing = new WeakMap();
-  const seen = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        observing.set(e.target, e);
-        if (e.intersectionRatio >= 0.995) {
-          const node = e.target,
-            key = node.dataset.entry;
-          setTimeout(() => {
-            if (
-              !state ||
-              !online ||
-              seen !== reading?.observer ||
-              !targets.has(node) ||
-              observing.get(node) !== e ||
-              shell?.isCovered() ||
-              document.hidden ||
-              !document.hasFocus() ||
-              document.querySelector("dialog[open]") ||
-              !getSelection().isCollapsed ||
-              !node.isConnected
-            )
-              return;
-            const a = node.getBoundingClientRect(),
-              b = stream.getBoundingClientRect();
-            if (
-              a.top >= b.top - 1 &&
-              a.bottom <= b.bottom + 1 &&
-              state.inbox.some(
-                (i) =>
-                  i.id === key && readable(state, rendered.get(key)?.entry, i),
-              )
-            )
-              void submit("inbox/" + key + "/read", {});
-          }, 900);
-        }
-      }
-    },
-    { root: stream, threshold: 0.995 },
+function foreground() {
+  return (
+    online &&
+    !shell?.isCovered() &&
+    !document.querySelector("dialog[open]") &&
+    !document.hidden &&
+    document.hasFocus() &&
+    getSelection().isCollapsed
   );
-  reading = {
-    observer: seen,
-    disconnect: () => seen.disconnect(),
-    update() {
-      const next = new Set();
-      for (const i of state.inbox) {
-        const row = rendered.get(i.id);
-        if (readable(state, row?.entry, i)) next.add(row.node);
-      }
-      for (const node of targets)
-        if (!next.has(node)) {
-          targets.delete(node);
-          observing.delete(node);
-          seen.unobserve(node);
-        }
-      for (const node of next)
-        if (!targets.has(node)) {
-          targets.add(node);
-          seen.observe(node);
-        }
-    },
-  };
-  reading.update();
+}
+function stopObserving() {
+  cancelAnimationFrame(frame);
+  clearTimeout(pause);
+  frame = undefined;
+  reads.observe([], false);
+}
+// Scrolling, reflow and snapshots can all arrive within one frame. Measure
+// once and leave the decision to the reading rules.
+function observe() {
+  if (!foreground()) return stopObserving();
+  frame ??= requestAnimationFrame(measure);
+}
+function measure() {
+  if (!foreground()) return stopObserving();
+  clearTimeout(pause);
+  frame = undefined;
+  const box = stream.getBoundingClientRect(),
+    exposures = [];
+  for (const key of reads.targets(state, (key) => rendered.get(key)?.entry)) {
+    const { top, height } = rendered.get(key).node.getBoundingClientRect();
+    const first = Math.max(0, box.top - top),
+      end = Math.min(height, box.bottom - top);
+    if (end > first) exposures.push({ id: key, first, end, total: height });
+  }
+  const { read, wait } = reads.observe(exposures, true, performance.now());
+  for (const key of read) void acknowledge(key);
+  if (wait !== undefined) pause = setTimeout(observe, wait);
+}
+async function acknowledge(key) {
+  if (!(await submit("inbox/" + key + "/read", {}))) reads.failed(key);
 }
 function answerAddress() {
   const question = state.inbox.find(
@@ -893,6 +863,7 @@ function draw(force = false) {
   if (switched) {
     view = page + id;
     stopObserving();
+    reads.leave();
     limit = 36;
   }
   shell ??= mountWorkspace(workspace, {
@@ -924,6 +895,7 @@ function draw(force = false) {
     shell.work.append(stream, composer);
     if (page === "chat") {
       editor();
+      stream.addEventListener("scroll", observe, { passive: true });
       threadSize.observe(stream);
       threadSize.observe(thread);
     }
@@ -968,6 +940,9 @@ document.addEventListener("aeolus-modal", () => {
   if (state && page === "chat") observe();
 });
 document.addEventListener("visibilitychange", () => {
+  if (state && page === "chat") observe();
+});
+document.addEventListener("selectionchange", () => {
   if (state && page === "chat") observe();
 });
 window.addEventListener("focus", () => {

@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error Browser modules run directly without a compilation step.
 import * as web from "../web/model.js";
+// @ts-expect-error Browser modules run directly without a compilation step.
+import { readable } from "../web/reading.js";
 test("console uses request order and exact original IDs for direct, routed and mirrored rows", () => {
   const first = { role: "You", id: "u", run: "r", subject: "p", text: "same" };
   const compiled = {
@@ -63,7 +65,7 @@ test("console uses request order and exact original IDs for direct, routed and m
   assert.equal(rows[5].source, "answer");
   assert.equal(rows[5].link, "q");
   const notice = { kind: "unread", id: "answer", subject: "q", source: "r2" };
-  assert.equal(web.readable(state, rows[5], notice), true);
+  assert.equal(readable(state, rows[5], notice), true);
   for (const change of [
     { source: "other" },
     { kind: "review" },
@@ -71,17 +73,14 @@ test("console uses request order and exact original IDs for direct, routed and m
     { muted: true },
     { subject: "p" },
   ])
-    assert.equal(web.readable(state, rows[5], { ...notice, ...change }), false);
+    assert.equal(readable(state, rows[5], { ...notice, ...change }), false);
   const stale = structuredClone(state);
   stale.entries[5].text = "stale";
-  assert.equal(
-    web.readable(stale, web.messages(stale, "main")[5], notice),
-    false,
-  );
+  assert.equal(readable(stale, web.messages(stale, "main")[5], notice), false);
   assert.equal(rows[1].source, "late");
   const toggles = new Set([rows[0].turn, rows[3].turn]);
   const changed = web.messages(state, "main", toggles);
-  assert.equal(web.readable(state, changed[5], notice), false);
+  assert.equal(readable(state, changed[5], notice), false);
   assert.deepEqual(
     changed.map((e: any) => e.folded),
     [false, false, false, true, true, true, true],
@@ -119,16 +118,16 @@ test("only a completed direct answer with the same text can acknowledge the cons
     id: "answer",
     kind: "unread",
   };
-  assert.equal(web.readable(state, e, notice), true);
+  assert.equal(readable(state, e, notice), true);
   for (const change of [
     { pendingAnswer: true },
     { id: "other" },
     { text: "stale" },
     { subject: "project" },
   ])
-    assert.equal(web.readable(state, { ...e, ...change }, notice), false);
+    assert.equal(readable(state, { ...e, ...change }, notice), false);
   state.exchanges[0].status = "running";
-  assert.equal(web.readable(state, e, notice), false);
+  assert.equal(readable(state, e, notice), false);
 });
 
 test("a receipt replaces the native acknowledgement and orphan runs add no console cards", () => {
