@@ -66,22 +66,17 @@ test("an occupied non-socket path aborts startup without deleting user data", as
   assert.deepEqual(readdirSync(socket), []);
 });
 
-test("existing subjects stay available without optional services and never probes or transfers", async (t) => {
+test("existing subjects work without quota or delegation and never probe or transfer", async (t) => {
   const { follow, api, close, cwd, until, dir } = await setup({
     architect: { adapter: "claude", autoHandoff: true },
     modules: {
       quota: { enabled: false },
-      mainstage: { enabled: false },
       delegation: { enabled: false },
     },
   });
   t.after(close);
   assert.equal((await api()).quotaEnabled, false);
   await assert.rejects(api("quota?poll=1"), /disabled/);
-  await assert.rejects(
-    api("mainstage/send", { text: "hello" }),
-    /disabled|Configure/,
-  );
   for (const [text, status] of [
     ["quota-report", "completed"],
     ["limited", "failed"],

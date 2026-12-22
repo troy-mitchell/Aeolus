@@ -238,6 +238,12 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  }, slow?1500:input==="block"?30000:30)
 })
 `;
+// Tests that exercise only project work still need a configured console.
+// Give routing tests their own loopback service and negative tests an
+// explicit `models: undefined` instead of relying on an incomplete install.
+export const fixtureModels = {
+  fast: { baseUrl: "http://127.0.0.1:1/v1", model: "fixture" },
+};
 export async function setup(
   config?: object,
   environment: NodeJS.ProcessEnv = process.env,
@@ -245,8 +251,10 @@ export async function setup(
   const dir = mkdtempSync("/tmp/aeolus-test-");
   mkdirSync(dir + "/config");
   mkdirSync(dir + "/project");
-  if (config)
-    writeFileSync(dir + "/config/config.json", JSON.stringify(config));
+  writeFileSync(
+    dir + "/config/config.json",
+    JSON.stringify({ models: fixtureModels, ...config }),
+  );
   writeFileSync(dir + "/claude", fixture, { mode: 0o700 });
   const env = {
     ...environment,
@@ -254,7 +262,7 @@ export async function setup(
     AEOLUS_TEST_SECRET: "private",
     AEOLUS_CONFIG: dir + "/config/config.json",
     AEOLUS_HOME: dir + "/state",
-    PATH: dir + ":" + process.env.PATH,
+    PATH: dir + ":" + (environment.PATH ?? process.env.PATH),
   };
   const launch = (cwd = dir) =>
     spawn(

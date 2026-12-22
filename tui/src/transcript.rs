@@ -476,10 +476,10 @@ pub fn stage(app: &App, width: usize) -> (Lines, Starts) {
     if app.data["mainstage"] == false {
         starts.push((lines.len(), Message::System));
         lines.push(Line::from(
-            tr(" Console disabled. Check settings and restart the daemon.").fg(WARN),
+            tr(" Console disabled. Run aeolus setup console.").fg(WARN),
         ));
         lines.push(Line::from(
-            tr(" Provide models.fast and enable the console to start work.").fg(ACCENT),
+            tr(" Check aeolus doctor. Restart the daemon when idle.").fg(ACCENT),
         ));
     }
     (lines, starts)

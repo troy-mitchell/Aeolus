@@ -165,12 +165,14 @@ git push "${remote:?Set the GitHub remote name}" "refs/tags/v$version"
 Creating a stable `vMAJOR.MINOR.PATCH` tag starts the
 [release workflow](../../.github/workflows/release.yml). It checks that
 the tagged commit is on main and that all three package versions match.
-It runs the same Runtime and Terminal suites against that commit, even
-when main already passed. After both succeed, it checks the GitHub
-signature verification result, the signed annotation and the current tag
-object, then creates the latest GitHub Release. The workflow leaves
-existing releases intact. It does not upload prebuilt binaries.
+It runs the Runtime and Terminal suites and the [Linux distribution
+checks](distribution.md) against that commit, even when main already
+passed. After all three succeed, it checks the GitHub signature verification
+result, the signed annotation, the tested assets and the current tag
+object. It publishes the five tested files with the release notes and marks
+the release as latest. Existing releases are left intact.
 
 Inspect the failed job before retrying. Rerun the workflow for a transient
-failure with an unchanged tag. Never move an already published tag to
-deliver a fix.
+failure with an unchanged tag. If a transfer expired, rerun all jobs.
+If an upload left a draft, review its files and signature evidence before
+taking any further action. Never move a published tag to deliver a fix.

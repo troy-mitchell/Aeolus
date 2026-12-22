@@ -13,6 +13,9 @@ import type { Run, Store, Subject } from "../../core/db.ts";
 const nativeWork =
   "You remain the architect. Own the design, interfaces, task split, integration, review and final verification. Actively use available native subagents for focused, independent work. Give each a clear scope and acceptance check. Parallelize disjoint work, avoid competing writes and verify the results yourself. Use the client's default reasoning effort for each subagent. Omit model and effort overrides. Respect user and project restrictions. If native subagents are unavailable or the task is trivial, proceed directly.";
 
+export const noAssignments =
+  "No Aeolus assignments. Own design, review and verification as architect. Use available native subagents at default reasoning effort for independent work when permitted. Avoid competing writes.";
+
 // Neither notice may start with the generated "# Delegation rules" heading.
 export const offNotice =
   "Only Aeolus executor delegation is off for this conversation. This replaces earlier Aeolus delegation instructions, including mandatory assignments and previous Aeolus guidance to work alone. Do not request Aeolus assignments. " +

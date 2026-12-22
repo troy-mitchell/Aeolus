@@ -1,3 +1,4 @@
+import { entry } from "../../core/runtime.ts";
 import { Worker } from "node:worker_threads";
 import type { Run, Subject } from "../../core/db.ts";
 import { fingerprint } from "../recovery/workspace.ts";
@@ -80,7 +81,7 @@ export class Scans {
       if (this.jobs.get(r.id) !== scan) return;
       try {
         const worker = (scan.worker = new Worker(
-          new URL("../recovery/scan.ts", import.meta.url),
+          entry(import.meta.url, "../recovery/scan.ts"),
           {
             workerData: { cwd, key },
             execArgv: [],

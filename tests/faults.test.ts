@@ -688,6 +688,7 @@ test("a missing Codex executable preserves the original question for another ans
 test("thread-bound instructions rotate only at the next run boundary", async (t) => {
   const { db, d, s, close } = fixture();
   const { codex } = await import("../src/modules/architects/codex/adapter.ts");
+  const { noAssignments } = await import("../src/modules/delegation/setting.ts");
   const specs: any[] = [];
   const fake = Object.assign(new EventEmitter(), {
     stdin: Object.assign(new EventEmitter(), {
@@ -707,6 +708,7 @@ test("thread-bound instructions rotate only at the next run boundary", async (t)
       ["initial", true],
       ["revised", false],
       [undefined, false],
+      [undefined, true],
     ] as const) {
       s.resume = true;
       s.sessionKey = codex.sessionKey!(rules);
@@ -714,8 +716,16 @@ test("thread-bound instructions rotate only at the next run boundary", async (t)
       rules = next;
       const r = db.run(db.enqueue(s, "inspect").runId);
       d.start(r, s);
-      assert.equal(specs.at(-1).resume, resume);
-      assert.equal(specs.at(-1).instructions, next);
+      const spec = specs.at(-1);
+      assert.equal(spec.resume, resume);
+      // Native guidance is per attempt. It must not enter the binding key
+      // or introduce another rotation on the next unassigned request.
+      assert.equal(spec.instructions, next ?? noAssignments);
+      if (!next) {
+        assert.equal(spec.delegation, false);
+        assert.deepEqual(spec.tool.categories, []);
+        assert.equal(spec.tool.planning, undefined);
+      }
       assert.equal(db.subject(s.id).sessionKey, codex.sessionKey!(next));
     }
   } finally {

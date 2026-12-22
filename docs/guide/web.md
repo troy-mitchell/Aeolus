@@ -4,11 +4,29 @@ The desktop and phone views share the terminal's daemon. Closing a browser
 leaves work running. Open **Projects** on a phone to find a conversation,
 or pick one from the sidebar on a desktop.
 
+Open **Settings → Environment** to see the running daemon's local checks
+for Fast, architects and optional executors. Expand the summary to see
+repair commands. The checks never start an inference or refresh a login.
+Use `aeolus doctor` on the host to check settings for the next start.
+
 ## Start on loopback
 
-Install the locked dependencies from the source checkout. Add these
-optional keys to the existing configuration object, keeping the architect,
-model and executor settings intact.
+The Linux release includes the Web UI. After [setup](setup.md), run
+`aeolus web enable` for loopback, or `aeolus web enable 127.0.0.1:8769`
+with a chosen local port. To turn it off use `aeolus web disable`.
+These commands update the settings for the next daemon start. They
+leave the current listener and token alone.
+
+`aeolus web status [--json]` compares the saved configuration with the
+running daemon, including its current authentication mode. An older
+daemon can report an unknown state. Setup (including `--check`),
+`aeolus web enable` and `aeolus doctor` check the existing token file
+and can detect a conflicting IPv4 listener on Linux when procfs is
+available. You can keep a port already used by the current daemon.
+The address is only reserved when the daemon starts.
+
+For a source checkout install the locked dependencies. You can also edit
+these keys in the configuration directly.
 
 ```json
 {

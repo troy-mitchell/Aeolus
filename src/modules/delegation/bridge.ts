@@ -1,16 +1,16 @@
 import { serialReasons } from "../../contracts/parallel.ts";
 import { complexities } from "../../contracts/executor.ts";
 import { proposal, taskDescription } from "./proposal.ts";
-import { fileURLToPath } from "node:url";
+import { nodeCommand, entry } from "../../core/runtime.ts";
 import { readFileSync } from "node:fs";
 import type { DelegationTool, Outcome } from "../../contracts/architect.ts";
 import { duration, minute } from "../../contracts/supervision.ts";
 
 export function stdio(tool: DelegationTool) {
   return {
-    command: process.execPath,
+    command: nodeCommand,
     args: [
-      fileURLToPath(new URL("./mcp.ts", import.meta.url)),
+      entry(import.meta.url, "./mcp.ts"),
       JSON.stringify(tool),
     ],
   };

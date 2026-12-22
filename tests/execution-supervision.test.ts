@@ -424,7 +424,7 @@ test("a delegated wait arms a planned check and a quiet job shows the missing in
         ],
       },
     },
-    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+    modules: { quota: { enabled: false } },
   });
   t.after(f.close);
   writeFileSync(
@@ -482,7 +482,7 @@ test("executor progress observed by the daemon moves the next check", async (t) 
   const { profile } = await import("./executor-routing-fixture.ts");
   const f = await setup({
     executors: { worker: { adapter: "pi" } },
-    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+    modules: { quota: { enabled: false } },
   });
   t.after(f.close);
   profile(f.dir + "/state", "worker");

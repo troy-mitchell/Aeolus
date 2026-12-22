@@ -154,8 +154,8 @@ test("answers consume a single question, cancellation and manual rotation", asyn
     s.runs.slice(2).every((r: any) => r.status === "cancelled"),
   );
 });
-test("only the console can initiate project work", async (t) => {
-  const { api, close, cwd } = await setup();
+test("an unconfigured console rejects new work and overrides", async (t) => {
+  const { api, close, cwd } = await setup({ models: undefined });
   t.after(close);
   await assert.rejects(api("subjects", { cwd, text: "work" }), /not found/);
   for (const body of [
@@ -257,6 +257,8 @@ test("preflight failures keep the original pending question and never launch an 
   );
   assert.equal(calls(cwd).length, 1);
   assert.equal(calls(cwd)[0].secret, false);
+  assert.doesNotMatch(calls(cwd)[0].system, /No Aeolus assignments/);
+  assert.match(calls(cwd)[0].system, /AGENTS.md/);
   await api("runs/" + a.runId + "/answer", { questionId: q, text: "yes" });
   await until((s) => s.runs[0].status === "completed");
 });

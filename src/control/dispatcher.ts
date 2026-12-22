@@ -24,13 +24,15 @@ import { fingerprint } from "../modules/recovery/workspace.ts";
 import { interruptReview, reviewReady } from "../modules/recovery/review.ts";
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
+import { requirements } from "../modules/environment/index.ts";
+import { noAssignments } from "../modules/delegation/setting.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
 import type { Quotas, Quota } from "../modules/quota/index.ts";
 import type { ExecutorRouting } from "../modules/executor-routing/index.ts";
 import type { Admission, ExecutorObservation } from "../contracts/executor.ts";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { nodeCommand, entry } from "../core/runtime.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import {
   architectModel,
@@ -147,7 +149,7 @@ interface Collaboration {
     s: Subject,
   ): { jobs: Run[]; result: string; summary?: string } | undefined;
   reviewBatch?(db: Store, parent: Run, out: Outcome, cfg: Config): boolean;
-  prepare(r: Run, cfg: Config): string | undefined;
+  prepare(r: Run, cfg: Config, subject?: Subject): string | undefined;
   resumeCategory?(db: Store, parent: Run, cfg: Config): string | null;
   delegate(
     db: Store,
@@ -236,6 +238,22 @@ export class Dispatcher {
       effort: this.cfg.architect.efforts?.[adapter],
       levels: this.catalog.get(adapter).capabilities.efforts ?? [],
     }));
+  }
+  // Run inside the command receipt transaction, only for new user work.
+  // An existing turn (including its held inputs) retains its own admission.
+  private requireSetup(adapter?: string) {
+    const issue = requirements(this.cfg, this.catalog).find(
+      (c) =>
+        c.level === "required" ||
+        (c.issue && adapter && c.id === "architect." + adapter),
+    );
+    if (issue)
+      throw Error(
+        "Setup required (" + issue.id + " " + issue.issue + "). Run " + issue.action,
+      );
+    if (!this.stage)
+      throw Error("Main console module unavailable. Run aeolus doctor");
+    return this.stage;
   }
   action(
     path: string,
@@ -359,11 +377,7 @@ export class Dispatcher {
         throw Error("Answer or cancel the waiting run");
       return this.action("/v1/runs/" + item.source + "/answer", b, notify);
     }
-    if (kind === "mainstage") {
-      if (!this.stage)
-        throw Error("Main console module disabled or unavailable");
-      return this.stage.accept(text);
-    }
+    if (kind === "mainstage") return this.requireSetup().accept(text);
     if (kind === "subjects") {
       if (action === "rotate") {
         const s = this.db.managed(key);
@@ -393,6 +407,7 @@ export class Dispatcher {
                   .capabilities.efforts?.includes(b.level))))
         )
           throw Error("Unknown project profile or effort");
+        if (create) this.requireSetup(adapter);
         s = {
           id: id(),
           naming: "awaiting",
@@ -446,6 +461,7 @@ export class Dispatcher {
           return { subjectId: key, runId: active.id, delivery: "waiting" };
         if (active)
           return append(this.db, active, text, notify, this.catalog, mode);
+        if (!notify) this.requireSetup(s.adapter);
       }
       const receipt = this.db.enqueue(s, text, notify);
       return create ? { ...receipt, throughSeq: this.db.seq() } : receipt;
@@ -893,8 +909,8 @@ export class Dispatcher {
     }
     for (const name of this.cfg.models?.secretNames ?? []) delete env[name];
     const worker = spawn(
-      process.execPath,
-      [fileURLToPath(new URL("./worker.ts", import.meta.url)), base(r)],
+      nodeCommand,
+      [entry(import.meta.url, "./worker.ts"), base(r)],
       { cwd: s.cwd, detached: true, stdio: ["pipe", "ignore", "ignore"], env },
     );
     worker.on("error", () => {});
@@ -976,9 +992,12 @@ export class Dispatcher {
     // delegation switch only changes this attempt's guidance and tools.
     const policy = r.parent
       ? undefined
-      : this.collaboration?.prepare(r, this.cfg);
+      : this.collaboration?.prepare(r, this.cfg, s);
     const client = this.catalog.get(s.adapter);
-    const sessionKey = client.sessionKey?.(policy, !!this.collaboration);
+    const sessionKey = client.sessionKey?.(
+      r.policy?.bindingInstructions ?? policy,
+      !!this.collaboration,
+    );
     const gated = r.parent
       ? undefined
       : this.collaboration?.launchGuidance?.(
@@ -987,8 +1006,8 @@ export class Dispatcher {
           s,
           r.group?.reviewing,
         );
-    const instructions = gated ? gated.instructions : policy;
-    const delegation = gated ? gated.delegation : !!this.collaboration;
+    let instructions = gated ? gated.instructions : policy;
+    let delegation = gated ? gated.delegation : !!this.collaboration;
     const offer = gated ? gated.offer : policy ? "policy" : undefined;
     const a: Attempt = {
       id: attempt,
@@ -1040,15 +1059,12 @@ export class Dispatcher {
       this.db.put("subjects", s);
       r.generation = a.generation = s.generation;
       a.resume = s.resume;
-      const guidance =
+      let guidance =
         client.instructions?.(instructions, delegation, work) ??
         instructions ??
         "";
-      // An older binding has no revision even if the user has no work file.
-      a.workRevision = createHash("sha256").update(guidance).digest("hex");
-      const budget =
-        (this.cfg.contextWindow ?? 64000) * 0.85 -
-        this.sessions.projected(guidance);
+      const limit = (this.cfg.contextWindow ?? 64000) * 0.85;
+      const budget = limit - this.sessions.projected(guidance);
       if (r.group?.reviewing && !r.review)
         r.review = groupReport(this.db.run(r.group.reviewing));
       const prepared = this.sessions.prepare(
@@ -1062,6 +1078,21 @@ export class Dispatcher {
       a.packet = prepared.packet;
       a.request = prepared.source;
       prompt = prepared.prompt;
+      // Optional hints must never displace the request, project rules or
+      // continuity evidence. A mandatory policy or switch takes precedence.
+      if (!instructions && !offer && !r.discussion && !r.review) {
+        const suggested = client.instructions?.(noAssignments, false, work);
+        if (
+          suggested &&
+          this.sessions.projected(suggested) + this.sessions.projected(prompt) < limit
+        ) {
+          instructions = noAssignments;
+          delegation = false;
+          guidance = suggested;
+        }
+      }
+      // An older binding has no revision even if the user has no work file.
+      a.workRevision = createHash("sha256").update(guidance).digest("hex");
     }
     const evidence =
       a.packet && a.packet.mode !== "direct"

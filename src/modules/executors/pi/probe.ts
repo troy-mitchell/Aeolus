@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { entry } from "../../../core/runtime.ts";
 import { runBounded } from "../../../core/program.ts";
 import { observation } from "./routing.ts";
 
@@ -13,6 +13,7 @@ export async function probe(
   timeout: number,
   signal: AbortSignal,
   launch = runBounded,
+  command = "pi",
 ) {
   const cwd = mkdtempSync(join(tmpdir(), "aeolus-pi-check-"));
   const settings = join(cwd, "settings.json");
@@ -35,7 +36,7 @@ export async function probe(
       settings,
       join(dir, "settings.json"),
       "--",
-      "pi",
+      command,
       "--agent-dir",
       dir,
       "--model",
@@ -50,7 +51,7 @@ export async function probe(
       "--no-mcp",
       "--no-approve",
       "--extension",
-      fileURLToPath(new URL("./routing.ts", import.meta.url)),
+      entry(import.meta.url, "./routing.ts"),
       "--aeolus-target",
       selected,
       "--aeolus-observation",

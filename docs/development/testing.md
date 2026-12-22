@@ -15,6 +15,31 @@ and behavior check, not a subscription call.
 
 ## Local loop
 
+`node --test tests/distribution.test.ts` emits the runtime into a temporary
+tree. It exercises both launcher layouts, child processes, manifest
+validation and the built terminal boundary without starting a provider.
+The [Linux distribution job](distribution.md) tests the actual archives
+in a PTY and an empty container. Recheck it when changing assets, runtime
+dependencies, the Pi CLI contract or any child process.
+Use `node --test tests/pi-runtime.test.ts tests/pi-profiles.test.ts tests/executor-probes.test.ts`
+for executable selection, pinned job compatibility, overlays and probes.
+`node --test tests/environment.test.ts tests/native-console.test.ts` checks
+that diagnosis runs no clients or inference, omits private values, and
+uses the same local prerequisites as the native Fast sandbox.
+Run `node --test tests/installation.test.ts` for upgrades, refusal of
+unsafe archives, concurrent switches, incompatible state and rollback.
+`node --test tests/setup-plan.test.ts` checks setup previews, required
+roles, credential handling, policy generation, file conflicts and rollback.
+`node --test tests/setup-interactive.test.ts` drives the first start and
+resume through a Linux PTY, checking hidden input and terminal restoration.
+Use `node --test tests/admission.test.ts tests/optional-execution.test.ts`
+to check the same requirements on new work across entry points and
+preserve existing work. Run `node --test tests/pi-auth.test.ts` for the
+private login wrapper and non-refreshing status check. Use
+`node --test tests/web-command.test.ts tests/web.test.ts` for saved and
+active settings and the browser API. Confirm that the browser suite checks
+readiness and the terminal tests keep drafts when setup is incomplete.
+
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.
    Verify the intended case ran. Preserve an assertion that fails on the old behavior.
@@ -273,7 +298,11 @@ Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
 suite includes these cases. They execute the workflow commands with
 temporary repositories and a local GitHub CLI stub. Check the stable tag
 filter, version fields, main ancestry, signature results, unchanged tag
-identity and preservation of Markdown headings.
+identity and preservation of Markdown headings. Test the five fixed asset
+names, the digest passed between jobs, mismatched versions and commits,
+incorrect installer pins, missing archives, symlinks and extra files.
+Run the [Linux distribution checks](distribution.md) on an x86_64 host
+with Docker. Keep the publish job free of repository and archive code.
 
 For a full rehearsal, use an isolated clone with a matching `origin/main`,
 an annotated stable tag and an act push event with `created: true`.

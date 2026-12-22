@@ -1,6 +1,11 @@
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { setup } from "./fixture.ts";
 import type { TestContext } from "node:test";
+// Pure admission tests must not depend on a personal Pi installation.
+export function stubPi(root: string) {
+  writeFileSync(root + "/pi", "#!/bin/sh\nexit 1\n", {mode: 0o700});
+  process.env.PATH = root + ":" + process.env.PATH;
+}
 export const aliases = {
   first: { adapter: "pi" },
   second: { adapter: "pi" },
@@ -59,7 +64,7 @@ export async function routedDaemon(
 ) {
   const f = await setup({
     executors: aliases,
-    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+    modules: { quota: { enabled: false } },
   });
   t.after(f.close);
   for (const alias of ["first", "second"]) profile(f.dir + "/state", alias);

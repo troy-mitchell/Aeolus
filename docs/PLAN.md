@@ -6,6 +6,10 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
 
 ## What v0.1 covers
 
+- A [per-user Linux x86_64 package](development/distribution.md) with the
+  terminal, daemon, browser assets, private runtime and optional Pi.
+- [First-run setup](guide/setup.md) and local checks for the required Fast
+  model and default architect, optional executors and browser access.
 - One global conversation with overlapping turns, explicit project targets,
   and follow-ups tied to existing subjects.
 - Private drafts for the console and each subject.
@@ -27,6 +31,7 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
 
 | Need | Current behavior |
 | --- | --- |
+| Install on another architecture | Build from source with the appropriate host dependencies. |
 | Change the architect during a task | [Opt-in transfers](guide/configuration.md#automatic-quota-handoff) require fresh evidence and a safe boundary. |
 | Edit the same checkout in parallel | Aeolus serializes writers with overlapping workspace keys. |
 | Run several delegated tasks for one parent | The parent hands off one task at a time. |

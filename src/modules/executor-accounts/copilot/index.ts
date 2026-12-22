@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { nodeCommand, entry } from "../../../core/runtime.ts";
 import { z } from "zod";
 import { runBounded } from "../../../core/program.ts";
 import type { CopilotConfig } from "../config.ts";
@@ -67,8 +67,8 @@ export async function readCopilot(
   const home = await mkdtemp(join(tmpdir(), "aeolus-account-"));
   try {
     const { code, stdout } = await runBounded(
-      process.execPath,
-      [fileURLToPath(new URL("./sdk.ts", import.meta.url))],
+      nodeCommand,
+      [entry(import.meta.url, "./sdk.ts")],
       home,
       token,
       config.timeout,

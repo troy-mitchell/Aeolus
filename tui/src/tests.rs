@@ -7066,7 +7066,7 @@ fn new_here_creates_in_the_selected_directory_without_console_routing() {
         return;
     }
     let mut data = configurable();
-    // Direct creation needs no console model.
+    // An older daemon allowed direct creation without a console model.
     data["mainstage"] = json!(false);
     let mut a = app(data);
     tree_focus(&mut a);
@@ -7170,6 +7170,32 @@ fn new_here_creates_in_the_selected_directory_without_console_routing() {
     press(&mut a, Enter);
     assert_eq!(a.current(), "main");
     mark("end");
+}
+
+#[test]
+fn missing_console_preserves_direct_drafts_and_explicit_recipients() {
+    let mut data = configurable();
+    data["mainstage"] = json!(false);
+    data["features"]["environment"] = json!(["checks", "requiresConsole"]);
+    let mut a = app(data);
+    assert!(rows(&a, 128).contains("aeolus setup console"));
+    tree_focus(&mut a);
+    select_subject(&mut a, "idle");
+    press(&mut a, Char('n'));
+    a.paste("new turn");
+    press(&mut a, Enter);
+    assert!(a.info.contains("aeolus setup console"), "{}", a.info);
+    assert!(creating(&a).is_some());
+    assert_eq!(a.editor().lines(), ["new turn"]);
+    let mut b = app(a.data.clone());
+    tree_focus(&mut b);
+    select_subject(&mut b, "idle");
+    press(&mut b, Enter);
+    press(&mut b, Char('i'));
+    b.paste("follow up");
+    press(&mut b, Enter);
+    assert!(b.info.contains("aeolus setup console"), "{}", b.info);
+    assert_eq!(b.editor().lines(), ["follow up"]);
 }
 
 #[test]

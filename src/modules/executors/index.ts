@@ -1,3 +1,5 @@
+import type { Config } from "../../core/config.ts";
+import { installed } from "../../core/commands.ts";
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import type {
@@ -21,6 +23,9 @@ const command: ExecutorModule = {
       throw Error(
         "An executor needs an absolute command path and an argument array",
       );
+  },
+  localIssue(_, options) {
+    if (!installed(options.command as string)) return "missing";
   },
   launch(o) {
     return { command: o.command as string, args: o.args as string[] };
@@ -54,7 +59,7 @@ export class Executors {
         throw Error("Executor does not support model selection");
       adapter.validateModel(target.modelId, target.effort);
     }
-    const fingerprint = adapter.fingerprint?.(alias, home, target);
+    const fingerprint = adapter.fingerprint?.(alias, home, target, options);
     // Keep the exact pre-routing tuple for existing fixed sessions.
     const parts: unknown[] = [alias, options, fingerprint];
     if (target)
@@ -70,3 +75,16 @@ export class Executors {
   }
 }
 export const executors = new Executors();
+
+export function executorIssue(
+  cfg: Config,
+  alias: string,
+  routed: boolean,
+  state: string,
+) {
+  const options = Object.hasOwn(cfg.executors, alias)
+    ? cfg.executors[alias]
+    : undefined;
+  if (!options) return "unconfigured" as const;
+  return executors.get(options).localIssue?.(alias, options, state, routed);
+}

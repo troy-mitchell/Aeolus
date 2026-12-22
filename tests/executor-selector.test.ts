@@ -17,8 +17,10 @@ import {
   assignments,
   routing,
   routedDaemon,
+  stubPi,
 } from "./executor-routing-fixture.ts";
 const root = mkdtempSync("/tmp/aeolus-selector-");
+stubPi(root);
 const home = (process.env.AEOLUS_HOME = root + "/state");
 const dir = root + "/config";
 mkdirSync(dir);

@@ -101,6 +101,11 @@ def test_attention():
         node = shutil.which("node")
         config = home / "config.json"
         (home / "tmux").symlink_to(shutil.which("tmux"))
+        # Console-only replies require an installed architect, but must
+        # never launch it or dispatch a project.
+        architect = home / "claude"
+        architect.write_text('#!/bin/sh\n: > "$HOME/unexpected-launch"\nexit 1\n')
+        architect.chmod(0o700)
         tmux = ["tmux", "-S", tmp + "/tmux.sock"]
         env = dict(HOME=tmp, PATH=tmp, SHELL="/bin/sh", LC_ALL="C.UTF-8",
                    TERM="xterm-256color", AEOLUS_HOME=tmp + "/state",
@@ -203,6 +208,7 @@ def test_attention():
             assert restored["inbox"][0]["id"] == muted[0]["id"]
             assert "muted" not in restored["inbox"][0]
             assert not restored["runs"] and not restored["inputs"]
+            assert not (home / "unexpected-launch").exists()
         finally:
             subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
             for process in [client, daemon, router]:

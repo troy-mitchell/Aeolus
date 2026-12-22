@@ -4,11 +4,13 @@ import { versionInfo } from "../core/version.ts";
 import { createServer, type RequestListener } from "node:http";
 import type { Dispatcher } from "../control/dispatcher.ts";
 import { createHash } from "node:crypto";
-export function api(d: Dispatcher) {
-  return createServer(application(d, true));
+import type { WebStatus } from "../contracts/environment.ts";
+import { readiness } from "../modules/environment/index.ts";
+export function api(d: Dispatcher, web?: () => WebStatus) {
+  return createServer(application(d, true, web));
 }
 
-export function application(d: Dispatcher, local = false): RequestListener {
+export function application(d: Dispatcher, local = false, web?: () => WebStatus): RequestListener {
   const health = { ok: true, ...versionInfo() };
   const db = d.db;
   return async (req, res) => {
@@ -62,6 +64,10 @@ export function application(d: Dispatcher, local = false): RequestListener {
               : undefined,
           });
         }
+        if (url === "/v1/environment")
+          return json(readiness(d.cfg));
+        if (local && url === "/v1/web/status")
+          return json(web?.() ?? {enabled: false});
         if (local && url === "/v1/metrics/handoff")
           return json(handoffMetrics(db));
         if (local && url === "/v1/snapshot") return json(snapshot(d));

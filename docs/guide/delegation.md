@@ -15,18 +15,49 @@ from a built-in reader or a trusted local program. See the
 
 ## Use Pi Coding Agent
 
-Install the `pi` CLI on the daemon's `PATH`. The native integration has
-been tested with Pi 1.9.1. Register only the adapter in `config.json`.
+Pi is optional. The integration has been tested with Pi 1.9.1. Use
+`aeolus pi status` to list system and managed installations and configured
+aliases. This command runs no discovered program. To check a trusted
+executable, run `aeolus pi check /absolute/path/to/pi`. It reads the
+version and required command options in an empty temporary home with
+startup networking disabled. It cannot certify login or model access.
+Both commands accept `--json`.
+
+An alias with just the adapter keeps using `pi` on the daemon's `PATH`.
+To select a particular installation, give that alias an absolute
+`runtime` path. The same selection applies to direct launches, shared
+MCP views and explicit recovery probes. Point at a versioned executable,
+not a moving link. Replacing the pinned executable invalidates its queued
+work and revisions. Review outstanding work before changing it. An older
+daemon rejects the additional field. Keep the original configuration to
+restore it after the pinned jobs have settled.
 
 ```json
 {
   "executors": {
-    "worker-a": { "adapter": "pi" }
+    "worker-a": { "adapter": "pi" },
+    "worker-b": { "adapter": "pi", "runtime": "/opt/pi/bin/pi" }
   }
 }
 ```
 
-Configure each alias in its own Pi agent directory. Use the same state
+After [setup](setup.md) you can use the selected runtime directly.
+Use only trusted clients, including any wrappers and profile extensions.
+
+```sh
+aeolus pi login worker-a
+aeolus pi auth worker-a
+```
+
+For device login add `--no-browser`. For key-based providers use
+`--api-key` and enter the key at Pi's prompt. Never pass a key as an
+argument. For `aeolus pi auth ALIAS [--json]` the native check runs
+with `--no-refresh`. A `ready` result only describes local credential
+resolution. It cannot establish provider access, freshness or quota.
+The wrapper requires an owned private profile and Pi's auth subcommands.
+
+To configure a system Pi manually, use its own Pi agent directory for
+each alias. Use the same state
 root as the daemon. Replace `PROVIDER` and `MODEL_ID` with the identifiers
 for your provider.
 
@@ -48,8 +79,8 @@ Set the following fields in that directory's `settings.json`.
 
 For a custom endpoint, define the provider and its models in Pi's
 `models.json` in the same directory. Pi manages credentials in `auth.json`.
-Keep credential files private (mode 0600). Aeolus never generates or
-rewrites these files. Fixed assignments require both settings. [Routed assignments](executor-routing.md#route-an-assignment)
+Keep credential files private (mode 0600). Only the native Pi client
+handles login credentials. Fixed assignments require both settings. [Routed assignments](executor-routing.md#route-an-assignment)
 use the private provider and an exact configured model ID. Neither uses
 console model roles. Changing the selected provider, model or
 contents of `models.json` invalidates a pending execution or revision.
@@ -130,6 +161,15 @@ With this policy, the architect may handle small, low-risk changes directly.
 An explicit request to delegate still applies. Set `requireDelegation` to
 `true` to instruct the architect to delegate even minor execution work.
 That setting requires at least one assignment.
+
+For a new turn Aeolus checks each executable and each private Pi model
+profile locally. An optional category is omitted if none of its executors
+is usable. With no assignments the architect can do the work directly and
+use its native subagents at their default effort where supported. When a
+required category is unavailable the turn stops before launching the
+architect. Run `aeolus doctor` and repair the listed prerequisite. The
+per-conversation switch below can override the policy explicitly.
+Local checks cannot confirm an account login or predict remaining quota.
 
 To choose by model across platforms, see [executor routing](executor-routing.md#route-an-assignment).
 For separate coding, test, verification and documentation preferences, see

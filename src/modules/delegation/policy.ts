@@ -1,4 +1,6 @@
 import { assignmentPolicy } from "../../contracts/parallel.ts";
+import { localAssignments } from "./availability.ts";
+import { delegationOff } from "./setting.ts";
 import { limits } from "./proposal.ts";
 import { parse } from "yaml";
 import {
@@ -13,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { home, type Config } from "../../core/config.ts";
-import type { Run, Store } from "../../core/db.ts";
+import type { Run, Store, Subject } from "../../core/db.ts";
 import {
   beforeRanges,
   capture,
@@ -45,7 +47,7 @@ function fields(obj: unknown, allowed: string[], name: string) {
   )
     throw Error("Invalid assignment field " + name);
 }
-function parsePolicy(text: string, cfg: Config) {
+function parsePolicy(text: string, cfg: Config, local = false) {
   const doc = parse(text, { maxAliasCount: 0, prettyErrors: false });
   fields(
     doc,
@@ -79,7 +81,7 @@ function parsePolicy(text: string, cfg: Config) {
   )
     throw Error("Invalid assignments");
   const targets: NonNullable<Run["policy"]>["targets"] = Object.create(null);
-  const lines: string[] = [];
+  const lines = new Map<string, string>();
   for (const [category, item] of Object.entries<any>(assignments)) {
     const fixedAlias = item && Object.hasOwn(item, "executor");
     fields(
@@ -99,7 +101,10 @@ function parsePolicy(text: string, cfg: Config) {
     if (!fixedAlias) {
       const target = capture(item, routing);
       targets[category] = target;
-      lines.push("- " + category + " · " + item.scope + " → " + target.model);
+      lines.set(
+        category,
+        "- " + category + " · " + item.scope + " → " + target.model,
+      );
       continue;
     }
     if (
@@ -108,13 +113,36 @@ function parsePolicy(text: string, cfg: Config) {
     )
       throw Error("Unknown executor assignments." + category + ".executor");
     targets[category] = item.executor;
-    lines.push("- " + category + " · " + item.scope + " → " + item.executor);
+    lines.set(
+      category,
+      "- " + category + " · " + item.scope + " → " + item.executor,
+    );
   }
-  if (requireDelegation && !lines.length)
+  if (requireDelegation && !lines.size)
     throw Error("Required delegation needs assignments");
   const execution = requireDelegation
     ? "Delegate all execution work, including minor changes."
     : optional;
+  const render = () =>
+    lines.size ? [fixed, execution, "", ...lines.values()].join("\n") : "";
+  const original = render();
+  let reduced = false;
+  if (local && lines.size) {
+    const { available, incomplete } = localAssignments(
+      cfg,
+      targets,
+      routing,
+      home,
+    );
+    if (incomplete && requireDelegation)
+      throw Error("Required executor unavailable. Run aeolus doctor");
+    for (const category of lines.keys()) {
+      if (available.has(category)) continue;
+      lines.delete(category);
+      delete targets[category];
+      reduced = true;
+    }
+  }
   return {
     routing,
     policy: {
@@ -127,9 +155,8 @@ function parsePolicy(text: string, cfg: Config) {
         ? {}
         : { supervision: supervisionPolicy(supervision) }),
       targets,
-      instructions: lines.length
-        ? [fixed, execution, "", ...lines].join("\n")
-        : "",
+      ...(reduced ? { bindingInstructions: original } : {}),
+      instructions: reduced ? render() : original,
     },
   };
 }
@@ -157,9 +184,10 @@ export function loadPolicy(cfg: Config) {
   return parsePolicy(policyText(join(cfg.dir, "delegation.yaml")), cfg);
 }
 // Whether a new run would capture any assignment. New runs read the file
-// at launch, so this follows the file: it is parsed again only when its
-// identity, size or change time differ from the cached observation.
-let observed: { cfg: Config; stamp: string; available: boolean } | undefined;
+// at launch. Refresh display metadata immediately on edits and at most
+// once a second otherwise, since installed clients can also change.
+let observed:
+  { cfg: Config; stamp: string; available: boolean; until: number } | undefined;
 export function policyAvailable(cfg: Config) {
   try {
     const file = join(cfg.dir, "delegation.yaml");
@@ -175,16 +203,20 @@ export function policyAvailable(cfg: Config) {
       info.mtimeNs,
       info.ctimeNs,
     ].join(":");
-    if (observed?.cfg === cfg && observed.stamp === stamp)
+    if (
+      observed?.cfg === cfg &&
+      observed.stamp === stamp &&
+      performance.now() < observed.until
+    )
       return observed.available;
     const text = policyText(file);
     let available = false;
     try {
-      available = !!parsePolicy(text, cfg).policy.instructions;
+      available = !!parsePolicy(text, cfg, true).policy.instructions;
     } catch {
       // Invalid contents stay unavailable until the file changes.
     }
-    observed = { cfg, stamp, available };
+    observed = { cfg, stamp, available, until: performance.now() + 1000 };
     return available;
   } catch {
     // Even checking metadata can fail. Keep snapshots available and retry
@@ -307,8 +339,12 @@ export function answered(db: Store, r: Run, cfg: Config, revision: string) {
   db.event("delegation.effort_enabled", r.id);
 }
 
-export function preparePolicy(r: Run, cfg: Config) {
-  r.policy ??= loadPolicy(cfg).policy;
+export function preparePolicy(r: Run, cfg: Config, subject?: Subject) {
+  r.policy ??= parsePolicy(
+    policyText(join(cfg.dir, "delegation.yaml")),
+    cfg,
+    !subject || !delegationOff(subject),
+  ).policy;
   if (!r.policy.instructions) return;
   const dir = join(home, "instructions", r.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });

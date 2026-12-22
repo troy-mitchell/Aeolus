@@ -10,6 +10,7 @@ serial assignment or a validated dependency graph for the worker. The parent arc
 - The architect specifies observable acceptance criteria and reviews whether tests catch faults. The executor implements and runs the checks. Verify the assignment, executor input and review packet separately.
 - Keep prompt policy distinct from native tool permissions. Do not edit global client files.
 - Offer only assigned categories. Reject client overrides of executor, directory or identity.
+- At capture omit unavailable optional executors from both the prompt and tool categories. Preserve binding identity and existing policy snapshots. Do not downgrade required delegation implicitly.
 - Keep report_wait independent of assignment and history access. Its only output is bounded wait evidence for supervision.
 - Keep search_work and read_work independent of delegate. A history-only attempt exposes no assignment tool.
 - A staged receipt reserves an ID. The daemon owns acceptance and launch status. Preserve clarification after rejection and suppress premature acknowledgements.

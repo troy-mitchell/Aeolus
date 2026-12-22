@@ -1,4 +1,9 @@
-# Version maintenance
+# Release tooling
+
+Follow [the distribution rules](distribution/AGENTS.md) for binary
+builds, installation and artifact validation.
+
+## Version maintenance
 
 Keep release metadata consistent across the Node and Rust packages.
 

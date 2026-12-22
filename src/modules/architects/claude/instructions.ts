@@ -1,3 +1,4 @@
+import { nodeCommand } from "../../../core/runtime.ts";
 // This file also runs as a short-lived Claude Code hook. Avoid loading the daemon.
 import { revisions } from "../../profiles/revisions.ts";
 import { appendFileSync, existsSync, readFileSync, unlinkSync } from "node:fs";
@@ -34,7 +35,7 @@ export function projectSettings(work?: WorkProfile, state?: string) {
     work && {
       type: "command",
       command: [
-        process.execPath,
+        nodeCommand,
         fileURLToPath(import.meta.url),
         work.root,
         work.cwd,

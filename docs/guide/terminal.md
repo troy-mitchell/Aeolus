@@ -1,6 +1,6 @@
 # Using the terminal
 
-Run `./bin/aeolus` from the source checkout. The console and new subjects
+Run `aeolus`, or `./bin/aeolus` from a source checkout. The console and new subjects
 open in NORMAL mode with both sidebars closed. Press Space to display
 the shortcut menu in the lower-right corner. It stays open until you
 choose an available action or press Esc. Press `Space h` for help.
@@ -9,6 +9,11 @@ pane. It changes with the focus, the mode and the selected run. When the
 row is narrow, the least important hints are dropped first.
 
 ## Start and follow work
+
+If the console is disabled, run `aeolus setup console` in a shell and
+check `aeolus doctor`. Restart the daemon when idle. The terminal keeps
+drafts for new projects and idle conversations while setup is incomplete.
+Use the inbox for questions attached to an existing turn.
 
 Press `i` in the console and send a request with the project path.
 The [console](configuration.md#configure-the-main-console) routes the request

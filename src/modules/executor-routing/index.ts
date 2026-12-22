@@ -1,6 +1,6 @@
 import type { Store, Run, Subject } from "../../core/db.ts";
 import { home, id, type Config } from "../../core/config.ts";
-import { executors } from "../executors/index.ts";
+import { executors, executorIssue } from "../executors/index.ts";
 import { candidates } from "./selection.ts";
 import { Selectors } from "./selector.ts";
 import { digest } from "./state.ts";
@@ -81,7 +81,21 @@ export class ExecutorRouting {
       (r.quotaWait.checkAt ?? 0) > Date.now()
     )
       return;
-    const choices = candidates(this.policy, this.budgets, r, this.health);
+    const usable = new Set<string>();
+    for (const id of route.priority) {
+      const p = this.policy.platforms[id];
+      if (r.executorResume && r.executorTarget?.platform !== id) continue;
+      if (![assignment.model, ...assignment.fallbackModels].some(
+        (model) => Object.hasOwn(p.models, model),
+      )) continue;
+      if (!executorIssue(this.cfg, p.executor, true, home)) usable.add(id);
+    }
+    if (!usable.size) {
+      this.selectors.cancel(r.id);
+      throw Error("Executor configuration changed. Run aeolus doctor and review the assignment.");
+    }
+    const choices = candidates(this.policy, this.budgets, r, this.health)
+      .filter((c) => usable.has(c.platform));
     if (!choices.length) {
       this.selectors.cancel(r.id);
       if (route.onUnavailable === "ask")

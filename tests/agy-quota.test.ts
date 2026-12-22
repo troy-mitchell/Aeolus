@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Config } from "../src/core/config.ts";
-import { setup } from "./fixture.ts";
+import { fixtureModels, setup } from "./fixture.ts";
 
 const root = mkdtempSync(join(tmpdir(), "aeolus-agy-quota-"));
 process.env.HOME = process.env.AEOLUS_HOME = root;
@@ -509,6 +509,7 @@ test("resets expire only the affected pool and incomplete or conflicting buckets
 test("priority transfers use Carbon only with Gemini capacity and resume the parked binding with a delta", async (t) => {
   const carbon = "gemini-4-carbon-high";
   const cfg = {
+    models: fixtureModels,
     architect: {
       adapter: "claude",
       enabled: ["claude", "codex", "agy"],

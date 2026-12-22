@@ -1,0 +1,69 @@
+name: Linux distribution
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      upload:
+        type: boolean
+        default: false
+    outputs:
+      artifact:
+        value: ${{ jobs.package.outputs.artifact }}
+      checksum:
+        value: ${{ jobs.package.outputs.checksum }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      checksum: ${{ steps.verify.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare locked build tools
+        run: |
+          prefix="$RUNNER_TEMP/aeolus-tools"
+          npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund pnpm@12.15.0
+          export PATH="$prefix/node_modules/.bin:$PATH"
+          echo "$prefix/node_modules/.bin" >> "$GITHUB_PATH"
+          pnpm install --frozen-lockfile --ignore-scripts
+          export RUSTUP_TOOLCHAIN=1.100.1
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-update --no-self-update
+          # --no-update skips requested targets on a preinstalled toolchain.
+          rustup component add rustfmt
+          rustup target add x86_64-unknown-linux-musl
+          echo "RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
+          rustfmt --edition 2024 --check scripts/distribution/launcher.rs
+      - name: Build Linux archives
+        run: |
+          git diff --exit-code HEAD
+          scripts/distribution/build.sh "$RUNNER_TEMP/dist"
+      - name: Exercise the archives without a host runtime
+        id: verify
+        run: |
+          scripts/distribution/smoke.sh "$RUNNER_TEMP/dist"
+          echo "checksum=$(sha256sum "$RUNNER_TEMP/dist/SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Transfer tested files to the release job
+        if: inputs.upload
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-x86-64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5

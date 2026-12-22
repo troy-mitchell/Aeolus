@@ -47,19 +47,33 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/ci.yml
 
+  distribution:
+    needs: prepare
+    uses: ./.github/workflows/distribution.yml
+    with:
+      upload: true
+
   publish:
-    needs: [prepare, ci]
+    needs: [prepare, ci, distribution]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - name: Publish the verified tag annotation
+      - name: Download this run's tested Linux files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.distribution.outputs.artifact }}
+          path: ${{ runner.temp }}/dist
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Publish the verified tag annotation and tested archives
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_OBJECT: ${{ needs.prepare.outputs.tag }}
           COMMIT: ${{ needs.prepare.outputs.commit }}
+          CHECKSUM: ${{ needs.distribution.outputs.checksum }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
@@ -76,6 +90,29 @@ jobs:
             fail "Expected a GitHub-verified OpenPGP tag on the tested commit."
           grep -q '[^[:space:]]' "$notes" || fail "The signed tag has no release notes."
 
+          # Use a fixed list. Never execute the installer or interpret names
+          # supplied by an incoming checksums file in the writable job.
+          cd "$RUNNER_TEMP/dist"
+          core=aeolus-linux-x86_64.tar.gz
+          pi=aeolus-pi-linux-x86_64.tar.gz
+          assets=("$core" "$pi" release.txt install.sh SHA256SUMS)
+          shopt -s dotglob nullglob
+          files=(*)
+          [[ ${#files[@]} == ${#assets[@]} ]] || fail "Unexpected release files."
+          for file in "${assets[@]}"; do
+            [[ -f $file && ! -L $file && -s $file ]] || fail "Missing or invalid asset."
+          done
+          [[ $(sha256sum SHA256SUMS) == "$CHECKSUM  SHA256SUMS" ]] || fail "Unexpected checksums."
+          sha256sum "$core" "$pi" release.txt install.sh | cmp - SHA256SUMS ||
+            fail "Release files changed after testing."
+          read -r version commit core_sha pi_sha pi_version core_size pi_size extra < release.txt
+          [[ "v$version" == "$GITHUB_REF_NAME" && "$commit" == "$COMMIT" && -z $extra &&
+             $pi_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $core_size =~ ^[1-9][0-9]*$ &&
+             $pi_size =~ ^[1-9][0-9]*$ && $(wc -l <release.txt) == 1 &&
+             $(sha256sum "$core") == "$core_sha  $core" && $(sha256sum "$pi") == "$pi_sha  $pi" ]] ||
+            fail "Release descriptor does not match the tested tag and archives."
+          grep -Fxq "  pinned='$(cat release.txt)'" install.sh || fail "Installer targets another release."
+
           # Recheck the live ref after CI. Never recreate a removed tag.
           current=$(gh api "$repo/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
           test "$current" = "$TAG_OBJECT" || fail "Tag changed while CI was running."
@@ -84,4 +121,4 @@ jobs:
             exit 0
           fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "Aeolus $GITHUB_REF_NAME" --notes-file "$notes" --latest
+            --verify-tag --title "Aeolus $GITHUB_REF_NAME" --notes-file "$notes" --latest "${assets[@]}"

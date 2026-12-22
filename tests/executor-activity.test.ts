@@ -82,7 +82,6 @@ for (const mode of ["fixed", "routed"] as const)
             const f = await setup({
               executors: { worker: { adapter: "pi" } },
               modules: {
-                mainstage: { enabled: false },
                 quota: { enabled: false },
               },
             });
@@ -169,7 +168,7 @@ test("a generic command executor keeps its report and exposes no tool timeline",
         ],
       },
     },
-    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+    modules: { quota: { enabled: false } },
   });
   t.after(f.close);
   writeFileSync(
@@ -198,7 +197,7 @@ test("a generic command executor keeps its report and exposes no tool timeline",
 test("hostile activity records never reach snapshots, events or the endpoint", async (t) => {
   const f = await setup({
     executors: { worker: { adapter: "pi" } },
-    modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+    modules: { quota: { enabled: false } },
   });
   t.after(f.close);
   profile(f.dir + "/state", "worker");
@@ -289,7 +288,7 @@ for (const stop of ["exit", "output_limit"])
     async (t) => {
       const f = await setup({
         executors: { worker: { adapter: "pi" } },
-        modules: { mainstage: { enabled: false }, quota: { enabled: false } },
+        modules: { quota: { enabled: false } },
       });
       t.after(f.close);
       profile(f.dir + "/state", "worker");

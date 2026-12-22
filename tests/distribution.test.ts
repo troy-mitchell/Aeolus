@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+import { promisify } from "node:util";
+import { entry, nodeCommand, packaged } from "../src/core/runtime.ts";
+
+const exec = promisify(execFile);
+test(
+  "packaging refuses unrelated files and corrupt cached inputs before extraction",
+  {
+    skip:
+      process.platform !== "linux" || process.arch !== "x64"
+        ? "Linux x86_64 only"
+        : false,
+  },
+  async (t) => {
+    const tmp = mkdtempSync(join(tmpdir(), "ae build-"));
+    t.after(() => rmSync(tmp, { recursive: true, force: true }));
+    const out = join(tmp, "artifacts");
+    const build = (path: string) =>
+      exec("scripts/distribution/build.sh", [path], {
+        env: { ...process.env, AEOLUS_BUILD_CACHE: tmp },
+      });
+    for (const line of readFileSync("scripts/distribution/inputs.tsv", "utf8")
+      .trim()
+      .split("\n")) {
+      if (line.startsWith("#")) continue;
+      const [, name] = line.split(/\s+/);
+      writeFileSync(join(tmp, name), "corrupt");
+    }
+    await assert.rejects(build(tmp), /must be empty/);
+    await assert.rejects(build(out), /checksum did NOT match/);
+    assert.deepEqual(readdirSync(out), []);
+  },
+);
+
+test("entry points follow the parent module, including paths with spaces", () => {
+  assert.equal(packaged, false);
+  assert.equal(nodeCommand, process.execPath);
+  for (const suffix of ["ts", "js"]) {
+    const parent = pathToFileURL("/example.ts 1/#/app." + suffix);
+    assert.equal(
+      entry(parent.href, "./worker.ts"),
+      "/example.ts 1/#/worker." + suffix,
+    );
+  }
+});
+
+test("emitted CLI starts the matching daemon and terminal without Git or Cargo", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "ae dist-"));
+  const home = join(root, "state");
+  const app = join(root, "app");
+  const bin = join(root, "runtime");
+  const cli = (...args: string[]) =>
+    exec(process.execPath, [join(app, "cli/main.js"), ...args], {
+      cwd: tmpdir(),
+      env: { HOME: root, AEOLUS_HOME: home, PATH: bin },
+      timeout: 12000,
+    });
+  t.after(async () => {
+    await cli("daemon", "stop").catch(() => {});
+    rmSync(root, { recursive: true, force: true });
+  });
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, "node"));
+  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+  const version = "1.2.3-dev";
+  const info = { version, commit: "abcdef01".repeat(5) };
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ type: "module", version }),
+  );
+  const manifest = join(root, "build-info.json");
+  writeFileSync(manifest, JSON.stringify(info));
+  await exec(process.execPath, [
+    resolve("node_modules/typescript/bin/tsc"),
+    "-p",
+    "scripts/distribution",
+    "--outDir",
+    app,
+  ]).catch((e) => {
+    throw Error(e.stdout + e.stderr);
+  });
+  assert.equal((await cli("-V")).stdout, "aeolus 1.2.3-dev (abcdef0)\n");
+  await assert.rejects(cli("tui", "--debug"), /source checkout/);
+  writeFileSync(
+    join(bin, "aeolus-tui"),
+    '#!/bin/sh\nprintf "%s" "$AEOLUS_SOCKET"\n',
+    { mode: 0o700 },
+  );
+  assert.equal((await cli("tui")).stdout, join(home, "aeolusd.sock"));
+  assert.deepEqual(JSON.parse((await cli("daemon", "status")).stdout), {
+    ok: true,
+    version,
+    commit: "abcdef0",
+    dirty: false,
+  });
+  await cli("daemon", "stop");
+  for (const bad of [
+    { ...info, version: "other" },
+    { ...info, commit: "not-a-commit" },
+  ]) {
+    writeFileSync(manifest, JSON.stringify(bad));
+    await assert.rejects(cli("--version"), /Invalid build metadata/);
+  }
+});

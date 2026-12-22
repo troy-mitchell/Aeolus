@@ -10,7 +10,9 @@ commit IDs and record the major version next to each pin.
   subscription probes, personal profiles and signing material.
 - Use the commands in the [test matrix](../docs/development/testing.md).
   Report skipped capabilities and keep builds out of the source tree.
-- Reuse both CI suites for stable tags. Only the final release job may
+- Reuse both CI suites and the Linux archive checks for stable tags.
+  Transfer the tested assets by artifact ID and validate the checksums
+  and descriptor before publishing. Only the final release job may
   request `contents: write`. Keep repository code, checkouts and package
   installation out of that job. Treat signed release notes as data.
 

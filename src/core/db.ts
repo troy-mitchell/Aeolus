@@ -16,6 +16,7 @@ import type { Interruption } from "../contracts/supervision.ts";
 import { delegationViews } from "./delegation.ts";
 import { migrateInbox, type Notice } from "./inbox.ts";
 import { DatabaseSync } from "node:sqlite";
+import { supportedSchema } from "./schema.ts";
 import { join } from "node:path";
 import { home, id, identity, overlaps } from "./config.ts";
 export type Subject = {
@@ -214,6 +215,9 @@ export type Run = {
   executorBinding?: string;
   policy?: {
     instructions: string;
+    // Original policy for native session identity when capture omitted
+    // unavailable optional categories. Never pass it to the client.
+    bindingInstructions?: string;
     targets: Record<string, string | RoutedAssignment>;
     required: boolean;
     supervision?: SupervisionPolicy;
@@ -434,7 +438,7 @@ export class Store {
     const version = Number(
       this.db.prepare("PRAGMA user_version").get()?.user_version,
     );
-    if (version > 12) throw Error("Database created by a newer version");
+    if (version > supportedSchema) throw Error("Database created by a newer version");
     return version;
   }
   // Old writers can strand siblings or release a dependent job early.
@@ -779,6 +783,7 @@ export class Store {
         send: ["queue", "interrupt"],
         jobs: ["amend", "redirect", "cancel"],
         subjects: ["configure"],
+        environment: ["checks", "requiresConsole"],
       },
       inbox: notices.map(({ action, ...item }) => {
         const report = reports.get(item.source);

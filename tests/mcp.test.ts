@@ -693,7 +693,6 @@ test("concurrent project waits survive restart and retire independently without 
     modules: {
       delegation: { enabled: false },
       quota: { enabled: false },
-      mainstage: { enabled: false },
     },
   });
   const clients: Client[] = [];

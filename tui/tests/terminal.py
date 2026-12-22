@@ -564,7 +564,10 @@ def send_modes(home):
     project.mkdir()
     config = home / "config/config.json"
     config.parent.mkdir(mode=0o700)
-    config.write_text(json.dumps({"architect": {"adapter": "codex"}, "timeoutMs": 40000}))
+    config.write_text(json.dumps({
+        "architect": {"adapter": "codex"}, "timeoutMs": 40000,
+        "models": {"fast": {"baseUrl": "http://127.0.0.1:1/v1", "model": "fixture"}},
+    }))
     client = home / "codex"
     client.write_bytes((ROOT / "tests/fixtures/interrupt.cjs").read_bytes())
     client.chmod(0o700)

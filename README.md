@@ -51,11 +51,42 @@ with `Space u`, including separate Gemini and Claude/GPT pools for `agy`.
 > Use a trusted environment and review the
 > [trust boundary](docs/ARCHITECTURE.md#trust-boundary).
 
+## Install on Linux x86_64
+
+Use this command once the [latest stable release](https://github.com/TroyMitchell911/Aeolus/releases/latest)
+includes `install.sh`. For an older release, [build from source](docs/guide/getting-started.md#build-from-source).
+
+```sh
+curl -fsSL https://github.com/TroyMitchell911/Aeolus/releases/latest/download/install.sh | sh
+```
+
+To include a private Pi executor, use this command instead. It leaves
+any Pi already on your PATH and its personal profile alone.
+
+```sh
+curl -fsSL https://github.com/TroyMitchell911/Aeolus/releases/latest/download/install.sh | sh -s -- --with-pi
+```
+
+The installer uses `~/.local/bin`. Add it to your PATH if needed. The
+package includes the daemon, TUI, Web UI and private runtime. Aeolus
+needs no system Node.js, glibc, Rust or pnpm. See [installation
+requirements and offline verification](docs/guide/maintenance.md#manage-an-installed-build)
+before running a downloaded script.
+
+1. Install and sign in to at least one supported architect CLI.
+2. Run `aeolus`. [Setup](docs/guide/setup.md) requires an architect and
+   a Fast model for the shared console. Use a compatible endpoint or
+   a supported local client. Both roles can use the same native client.
+3. Run `aeolus doctor` to check local requirements. Add a private Pi later
+   with `aeolus install pi` or [select your own Pi](docs/guide/delegation.md#use-pi-coding-agent).
+   With no configured executor, the architect can work directly.
+
 ## User guide
 
 | Guide | Topics |
 | --- | --- |
-| [Getting started](docs/guide/getting-started.md) | Build from source and start your first project conversation |
+| [Getting started](docs/guide/getting-started.md) | Install a release or build from source and start your first conversation |
+| [Setup](docs/guide/setup.md) | Configure required roles, optional executors and browser access interactively or from JSON |
 | [Configuration](docs/guide/configuration.md) | Configure models, credentials, and local storage |
 | [Agent profiles](docs/guide/profiles.md) | Separate console skills from shared project instructions, skills and MCP servers |
 | [Browser](docs/guide/web.md) | Enable private access, connect a phone and manage preferences |
@@ -63,7 +94,7 @@ with `Space u`, including separate Gemini and Claude/GPT pools for `agy`.
 | [Command line](docs/guide/cli.md) | Submit tasks, inspect runs, and manage the daemon |
 | [Delegation](docs/guide/delegation.md) | Configure Pi or a command and assign work categories |
 | [Executor routing](docs/guide/executor-routing.md) | Inspect balances and select models across platforms with shared allowances |
-| [Updates and recovery](docs/guide/maintenance.md) | Check versions, update a checkout, and recover interrupted work |
+| [Updates and recovery](docs/guide/maintenance.md) | Check versions, update or roll back an installation, and recover interrupted work |
 
 ## Development
 
@@ -90,10 +121,12 @@ the system and links to the component specifications. See the
 
 ### Build and distribution
 
-- [ ] Build the CLI, daemon, workers, and terminal with a single command.
-- [ ] Support user and system installations with a clean uninstall.
-- [ ] Publish prebuilt Linux packages with a bundled Node.js runtime and signed checksums.
-- [ ] Test release packages on x86_64 and AArch64.
+- [x] Build and test [Linux x86_64 packages](docs/development/distribution.md) for the CLI, daemon, workers, terminal and browser.
+- [x] Include a private Node.js runtime and offer a separate Pi package.
+- [x] Install, update, roll back and uninstall a per-user build.
+- [x] Attach tested packages and checksums to verified stable releases.
+- [ ] Provide separately signed checksums.
+- [ ] Support system-wide installations and AArch64 packages.
 
 ### Sessions and recovery
 

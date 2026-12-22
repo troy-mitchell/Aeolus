@@ -6,6 +6,7 @@ through [bootstrap](../bootstrap/AGENTS.md). Keep optional dependencies explicit
 - Keep [profile discovery](profiles/AGENTS.md) scoped to the console or project clients.
 - Follow [mainstage](mainstage/AGENTS.md) for routing and [models](models/AGENTS.md) for inference.
 - Keep derived subject memory and local ranking in [topics](topics/AGENTS.md).
+- Aggregate safe local prerequisites through [environment](environment/AGENTS.md).
 - Use [architects](architects/AGENTS.md) for project clients and [sessions](sessions/AGENTS.md) for durable continuity.
 - Keep assignment in [delegation](delegation/AGENTS.md) and launch details in [executors](executors/AGENTS.md).
 - Keep managed Git identity, integration checks and removal proofs in [worktrees](worktrees/AGENTS.md). Control owns the launch and cleanup journal.

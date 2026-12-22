@@ -3,7 +3,9 @@ import { networkInterfaces } from "node:os";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { timingSafeEqual, randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync, lstatSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { readWebToken } from "../core/web-token.ts";
+import type { WebStatus } from "../contracts/environment.ts";
 import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { home } from "../core/config.ts";
@@ -35,11 +37,8 @@ function secret() {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
   }
-  const stat = lstatSync(path);
-  if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
-    throw Error("Protect web.token with mode 0600");
-  const value = readFileSync(path, "utf8").trim();
-  if (!/^[a-f0-9]{64}$/.test(value)) throw Error("Invalid web.token");
+  const value = readWebToken(path);
+  if (!value) throw Error("Missing web.token");
   return (token: string) =>
     /^[a-f0-9]{64}$/.test(token) &&
     timingSafeEqual(Buffer.from(token), Buffer.from(value));
@@ -210,6 +209,9 @@ export async function startWeb(d: Dispatcher, listen: string) {
     }
   }, 250);
   return {
+    status: {
+      enabled: true, listen, authentication: trusted ? "trusted" : "token",
+    } satisfies WebStatus,
     close() {
       clearInterval(timer);
       for (const client of ws.clients) client.terminate();

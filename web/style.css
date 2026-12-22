@@ -422,6 +422,26 @@ article a {
   display: inline-block;
   padding: 8px;
 }
+.readiness summary {
+  cursor: pointer;
+  padding: 10px 0;
+  color: var(--accent);
+}
+.readiness {
+  padding-block: 9px;
+  overflow-wrap: anywhere;
+}
+.readiness .row {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.readiness code {
+  font-size: 0.88em;
+}
+.readiness details > div > small {
+  display: block;
+  padding: 12px 0;
+}
 a {
   color: var(--accent);
 }

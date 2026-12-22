@@ -1,3 +1,5 @@
+import type { DependencyIssue } from "../../contracts/environment.ts";
+import { localIssue, type Client } from "./native/local.ts";
 import type {
   ModelInput,
   ModelProvider,
@@ -83,6 +85,10 @@ const native: Catalog<NativeSettings> = new Map([
   ["claude", async () => (await import("./native/claude.ts")).claude],
 ]);
 
+export function nativeProviders() {
+  return [...native.keys()] as Client[];
+}
+
 export function createInspectionService() {
   return new ModelService(native, 120000);
 }
@@ -97,4 +103,16 @@ export function createModelService() {
       ],
     ]),
   );
+}
+
+// Resolve the same prerequisites as the selected provider without creating
+// a sandbox, reading personal login material or contacting a service.
+export function modelIssue(settings: ModelSettings): DependencyIssue | undefined {
+  const provider = settings.provider;
+  if (provider === "codex" || provider === "claude") return localIssue(provider);
+  try {
+    if (settings.apiKeyEnv && !settings.key()?.trim()) return "credential";
+  } catch {
+    return "credential";
+  }
 }

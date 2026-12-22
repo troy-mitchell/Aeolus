@@ -10,6 +10,8 @@ project work. Keep the directory and socket private.
 | GET path | Response |
 | --- | --- |
 | `/v1/health` | Daemon availability and startup version |
+| `/v1/environment` | On-demand local checks with stable IDs, levels, issue codes and suggested commands. No token, paths, endpoints or native command output. |
+| `/v1/web/status` | Active listener and authentication mode or `enabled: false`. Local socket only. Never returns a token. |
 | `/v1/quota?poll=1` | Shared automatic usage snapshot with per-adapter reset and retry times |
 | `/v1/quota?architect=ID` | Refresh one enabled architect, including all its model groups |
 | `/v1/quota?account=ID` | Refresh one configured executor account |

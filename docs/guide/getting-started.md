@@ -1,7 +1,8 @@
 # Getting started
 
-Build Aeolus on Linux and use Claude Code, Codex CLI or Antigravity CLI to inspect a project.
-Configure a [fast model](configuration.md#configure-the-main-console) for routing.
+Install Aeolus on Linux and use Claude Code, Codex CLI or Antigravity CLI
+to inspect a project. One [Fast model](configuration.md#configure-the-main-console)
+routes your requests across all projects.
 
 > [!WARNING]
 > Project architects run Claude Code with `bypassPermissions`, Codex CLI with
@@ -11,17 +12,52 @@ Configure a [fast model](configuration.md#configure-the-main-console) for routin
 > Choose a trusted checkout. A request to inspect files does not enforce
 > [read-only access](../ARCHITECTURE.md#trust-boundary).
 
+## Install a release
+
+Use the [one-line installer](../../README.md#install-on-linux-x86_64)
+on Linux x86_64, or [verify and install the downloads offline](maintenance.md#manage-an-installed-build).
+Run `~/.local/bin/aeolus --version` to check the installation. If needed,
+add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile.
+The Web UI is included and initially disabled. You can enable it during
+setup or later with [the web command](web.md).
+
+## Prepare your clients
+
+Install at least one architect CLI on your `PATH` and sign in to each
+CLI you plan to use. For [Codex](profiles.md#codex-cli) or
+[Antigravity](profiles.md#antigravity-cli), install Bubblewrap with Linux
+user namespaces. Antigravity quota checks also require temporary overlay
+support. Project tools such as Git and compilers remain local prerequisites
+for the work that uses them.
+
+Run `aeolus` in a terminal and follow [setup](setup.md). Select an architect
+and configure Fast. If you choose a native Fast provider, use a supported
+full model ID and the default login. Native Fast also needs Bubblewrap.
+To use an API instead, have your endpoint, model and credential ready.
+Review the settings before applying them. The terminal starts in NORMAL
+mode after setup.
+
+| Situation | Next step |
+| --- | --- |
+| No architect is installed | Install and sign in to one, then recheck or resume setup. Pi cannot fill this role. |
+| Fast is missing or disabled | Run `aeolus setup console`. New work requires both roles, including work started from a subject. |
+| No Pi, or no assignments | Leave execution optional. The architect can handle work directly. |
+| You already use Pi | Run `aeolus pi status`, check a trusted path with `aeolus pi check PATH` and select it in `aeolus setup executor`. |
+| You chose private Pi | Select its managed path during setup. Configure a separate [alias login](delegation.md#use-pi-coding-agent) and assignments. |
+| An executor is unavailable | Check `aeolus doctor`. Optional assignments can be omitted. A required policy needs usable assignments. |
+| The daemon is already running | Review `aeolus status`. Apply changes with a restart when work is idle. |
+
+Local checks cannot establish account access or available quota. Setup
+never sends a model request. New work and provider usage checks may
+contact the configured services.
+
 ## Build from source
 
 Start in the Aeolus repository root, where `bin/aeolus`, `package.json`,
 and `tui/` are present. Install Git, Node.js 24.12 or later, pnpm, and a
-Rust toolchain that supports the 2024 edition. Install at least one architect CLI on
-your `PATH` and sign in to each CLI you plan to use.
-For [Codex](profiles.md#codex-cli) or [Antigravity](profiles.md#antigravity-cli),
-install Bubblewrap with Linux user namespaces. Antigravity quota checks
-also require temporary overlay support.
-Aeolus defaults to `claude`. To use `codex` or `agy` by default,
-[configure the architect](configuration.md#configure-the-architect).
+Rust toolchain that supports the 2024 edition. Follow the same
+[client and setup instructions](#prepare-your-clients). Use
+`./bin/aeolus` wherever this guide uses `aeolus`.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -30,10 +66,9 @@ cargo build --release --locked --manifest-path tui/Cargo.toml
 ./bin/aeolus
 ```
 
-The last command starts the local daemon if necessary and opens the
-terminal in NORMAL mode. If you see **Console disabled**, check the
-[console settings](configuration.md#configure-the-main-console) and restart
-the daemon. You can still view and reply to existing subjects.
+If setup is incomplete, you can still inspect previous work, answer
+pending questions and cancel active runs. Run `./bin/aeolus doctor` for
+local diagnostics.
 
 ## Start a project conversation
 
@@ -60,7 +95,7 @@ Press Ctrl+C to quit. The daemon keeps accepted work running. Aeolus saves
 [unsent drafts](terminal.md#manage-a-subject) locally and restores them
 when you reopen the same editor. It never submits them automatically.
 
-Launch `./bin/aeolus` again and press `Space e`. On wide screens, press
+Launch `aeolus` again and press `Space e`. On wide screens, press
 Ctrl+H to focus the subject tree. Select a subject with `j` or `k`, then
 press Enter to open its history.
 

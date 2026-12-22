@@ -1,8 +1,10 @@
+import { installed } from "../../../core/commands.ts";
 import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { entry } from "../../../core/runtime.ts";
 import { projectArgs, withServers } from "./profile.ts";
 import { observation } from "./routing.ts";
+import { binary, identity } from "./binary.ts";
 import { revision } from "./session.ts";
 import { probe } from "./probe.ts";
 import { verificationLevels } from "./evidence.ts";
@@ -33,7 +35,7 @@ function validateModel(id: string, effort?: string) {
     throw Error("Unsupported Pi reasoning effort for " + id);
 }
 
-function model(dir: string, target?: ExecutorTarget) {
+function model(dir: string, target?: ExecutorTarget, routed = false) {
   const path = join(dir, "settings.json");
   const { defaultProvider, defaultModel } = JSON.parse(
     readFileSync(path, "utf8"),
@@ -41,7 +43,7 @@ function model(dir: string, target?: ExecutorTarget) {
   if (
     typeof defaultProvider !== "string" ||
     !/^[\w.-]+$/.test(defaultProvider) ||
-    (!target &&
+    (!target && !routed &&
       (typeof defaultModel !== "string" ||
         !defaultModel.trim() ||
         defaultModel !== defaultModel.trim()))
@@ -62,28 +64,46 @@ export const pi: ExecutorModule = {
     return revision(directory(home, alias), session, cwd);
   },
   observe: observation,
-  probe(alias, home, target, timeout, signal) {
+  probe(alias, home, target, timeout, signal, options) {
     const dir = directory(home, alias);
-    return probe(dir, model(dir, target), timeout, signal);
+    return probe(
+      dir,
+      model(dir, target),
+      timeout,
+      signal,
+      undefined,
+      binary(options),
+    );
   },
   validate(options) {
-    if (Object.keys(options).some((k) => k !== "adapter"))
+    binary(options);
+    if (Object.keys(options).some((k) => !["adapter", "runtime"].includes(k)))
       throw Error("Configure Pi in its private agent directory");
   },
-  fingerprint(alias, home, target) {
+  localIssue(alias, options, home, routed) {
+    if (!installed(binary(options))) return "missing";
+    try {
+      model(directory(home, alias), undefined, routed);
+    } catch {
+      return "profile";
+    }
+  },
+  fingerprint(alias, home, target, options) {
     const dir = directory(home, alias);
     const file = join(dir, "models.json");
     try {
       return JSON.stringify([
         model(dir, target),
         existsSync(file) ? readFileSync(file, "utf8") : null,
+        ...identity(options),
       ]);
     } catch {
       // Keep assignment capture safe. Launch reports the configuration error.
       return "unconfigured";
     }
   },
-  launch(_options, run, home, work, observationFile, activityFile) {
+  launch(options, run, home, work, observationFile, activityFile) {
+    const command = binary(options);
     const dir = directory(home, run.executor!);
     const selected = model(dir, run.executorTarget);
     const sessions = join(dir, "sessions");
@@ -107,10 +127,7 @@ export const pi: ExecutorModule = {
       verification,
     ];
     if (run.executorTarget || observationFile)
-      args.push(
-        "--extension",
-        fileURLToPath(new URL("./routing.ts", import.meta.url)),
-      );
+      args.push("--extension", entry(import.meta.url, "./routing.ts"));
     if (run.executorTarget) args.push("--aeolus-target", selected);
     const effort = run.executorTarget?.effort;
     if (effort !== undefined)
@@ -125,7 +142,7 @@ export const pi: ExecutorModule = {
     if (activityFile)
       args.push(
         "--extension",
-        fileURLToPath(new URL("./activity.ts", import.meta.url)),
+        entry(import.meta.url, "./activity.ts"),
         "--aeolus-activity",
         activityFile,
       );
@@ -136,8 +153,8 @@ export const pi: ExecutorModule = {
     }
     if (work) args.push(...projectArgs(work));
     const launch = work?.mcp
-      ? withServers(args, dir, sessions, work.mcp)
-      : { command: "pi", args: [...args, "--no-mcp"] };
+      ? withServers(args, dir, sessions, work.mcp, command)
+      : { command, args: [...args, "--no-mcp"] };
     return observationFile ? { ...launch, observed: true } : launch;
   },
 };
