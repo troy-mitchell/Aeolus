@@ -1,5 +1,6 @@
 # Drives the installed app on an emulator or a simulator against stub.mjs.
-# HOST and TOKEN come from smoke.mjs. The port keeps its default.
+# HOST and TOKEN come from smoke.mjs. The port keeps its default. A hosted
+# simulator can take half a minute for one step.
 appId: io.github.troymitchell911.aeolus
 ---
 - launchApp:
@@ -8,7 +9,7 @@ appId: io.github.troymitchell911.aeolus
 - extendedWaitUntil:
     visible:
       id: "host"
-    timeout: 60000
+    timeout: 120000
 
 # An address outside the private ranges is explained locally.
 - tapOn:
@@ -18,7 +19,9 @@ appId: io.github.troymitchell911.aeolus
     id: "token"
 - inputText: "wrong"
 - pressKey: Enter
-- assertVisible: "Use a loopback address.*"
+- extendedWaitUntil:
+    visible: "Use a loopback address.*"
+    timeout: 120000
 
 # The listener refuses a wrong token.
 - tapOn:
@@ -31,21 +34,31 @@ appId: io.github.troymitchell911.aeolus
 - pressKey: Enter
 - extendedWaitUntil:
     visible: "Invalid access token"
-    timeout: 30000
+    timeout: 120000
 
+# Start again instead of erasing a secure field, whose contents are hidden.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: "host"
+    timeout: 120000
+- tapOn:
+    id: "host"
+- inputText: ${HOST}
 - tapOn:
     id: "token"
-- eraseText: 10
 - inputText: ${TOKEN}
 - pressKey: Enter
 - extendedWaitUntil:
     visible: "Stub ready"
-    timeout: 30000
+    timeout: 120000
 
 # The stub adds this once the event socket is authenticated.
 - extendedWaitUntil:
     visible: "Message from another client"
-    timeout: 30000
+    timeout: 120000
 
 - tapOn:
     id: "draft"
@@ -55,8 +68,10 @@ appId: io.github.troymitchell911.aeolus
 # Only a confirmed send clears the draft and shows the placeholder again.
 - extendedWaitUntil:
     visible: "What would you like to work on.*"
-    timeout: 30000
-- assertVisible: "Hello from the app"
+    timeout: 120000
+- extendedWaitUntil:
+    visible: "Hello from the app"
+    timeout: 120000
 - takeScreenshot: console
 
 # A new process finds the saved connection.
@@ -64,7 +79,7 @@ appId: io.github.troymitchell911.aeolus
 - launchApp
 - extendedWaitUntil:
     visible: "Hello from the app"
-    timeout: 60000
+    timeout: 120000
 - assertNotVisible:
     id: "token"
 - takeScreenshot: relaunched
