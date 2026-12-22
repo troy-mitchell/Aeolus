@@ -54,7 +54,7 @@ export function folder(cwd) {
 export function title(state, id) {
   return id === "main"
     ? tr("Console")
-    : (state.subjects.find((s) => s.id === id)?.title ?? tr("Subject"));
+    : (state.subjects?.find((s) => s.id === id)?.title ?? tr("Subject"));
 }
 /** @param {State} state @param {string} id */
 export function known(state, id) {

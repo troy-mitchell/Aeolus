@@ -74,9 +74,14 @@ export async function readingScenarios(browser, listen) {
       await page.clock.runFor(1500);
       await frames();
     };
+    // The daemon's heartbeat. A stream that stays silent counts as lost, which
+    // on a slow machine would happen in the middle of a message. Send it only
+    // after a check, because it also makes the page measure again.
+    const heartbeat = () => stream.send(String(state.throughSeq));
     const unread = async (label) => {
       await rest();
       assert.deepEqual(writes, [], width + " " + label);
+      heartbeat();
     };
     const read = async (id, label) => {
       await rest();
@@ -87,6 +92,7 @@ export async function readingScenarios(browser, listen) {
         [id + "/read"],
         width + " " + label,
       );
+      heartbeat();
       return writes.pop();
     };
     const arrive = async (id, notice, body = text) => {
