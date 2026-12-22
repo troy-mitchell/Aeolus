@@ -1,8 +1,19 @@
-import { overlaps } from "./config.ts";
 import type { Run, Subject } from "./db.ts";
 import type { DatabaseSync } from "node:sqlite";
 
 type Workspace = Pick<Subject, "id" | "key">;
+
+// Also used by read-only MCP tools. Keep this module independent of
+// startup configuration, which captures the daemon's state directory.
+export function overlaps(a: string, b: string) {
+  return (
+    a === b ||
+    a === "/" ||
+    b === "/" ||
+    a.startsWith(b + "/") ||
+    b.startsWith(a + "/")
+  );
+}
 
 // Count conversations rather than processes. A reviewing parent and its
 // parallel workers share one project identity, even in temporary trees.

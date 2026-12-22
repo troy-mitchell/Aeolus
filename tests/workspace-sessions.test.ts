@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { claim, conflict } from "../src/core/workspace.ts";
 import type { Run, Subject } from "../src/core/db.ts";
 import { calls, setup } from "./fixture.ts";
@@ -23,6 +24,27 @@ const subject: Subject = {
 const other = { ...subject, id: "other", session: "s2" };
 const running: Run = { id: "one", subject: "s", text: "a", status: "running" };
 const queued: Run = { ...running, id: "two", status: "queued" };
+
+test("loading workspace tools does not capture the daemon state directory before startup", () => {
+  const code = `
+    await import("./src/modules/delegation/mcp.ts");
+    process.env.AEOLUS_HOME = process.argv[1];
+    const { home } = await import("./src/core/config.ts");
+    process.stdout.write(home);
+  `;
+  const expected = join(tmpdir(), "configured-later");
+  assert.equal(
+    execFileSync(
+      process.execPath,
+      ["--input-type=module", "-e", code, expected],
+      {
+        env: { ...process.env, AEOLUS_HOME: join(tmpdir(), "before-start") },
+        encoding: "utf8",
+      },
+    ),
+    expected,
+  );
+});
 
 test("the native identity remains exclusive across directories, including a newly reported ID", () => {
   const live = claim(subject, { ...running, session: "observed" });
