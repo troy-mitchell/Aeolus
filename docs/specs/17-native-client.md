@@ -1,0 +1,71 @@
+# Native client
+
+The mobile app is a client of the private HTTP and WebSocket listener. It
+draws native controls through React Native. It never embeds a web page.
+Android, iOS and, after the [web transition](#web-transition), the browser
+render one set of components.
+
+## Layers
+
+| Directory | Owns | Must not contain |
+| --- | --- | --- |
+| `client/` | Connection, snapshot merging, commands and retry identity, eligibility rules, read coverage, grouping, labels and theme tokens. Plain ES modules without a build step. | DOM, React, storage, `fetch` or platform globals. The caller injects them. |
+| `ui/` | Translations shared with the terminal and setup | Logic |
+| `app/` | Expo project, components, screens and platform adapters | Decisions that another client would need to repeat |
+| `web/` | The current browser DOM client, until the transition | A second copy of anything in `client/` |
+
+The daemon, not a client, owns durable work, routing and permission
+checks. A client hides an action the snapshot does not advertise.
+
+## Connection
+
+One saved connection holds a host, a port and the primary token. The first
+start shows the setup screen and saves only after an authenticated snapshot
+succeeds. **Settings → Connection** edits it with the same check. A failed
+edit keeps the working connection. The storage format is a versioned object
+with a list of connections, although this version uses exactly one.
+
+- Accept the addresses the listener accepts: IPv4 loopback and
+  100.64.0.0/10. Explain a rejected address before sending the token.
+- Keep the token in the Android Keystore or iOS Keychain. Never put it in
+  a URL, log, crash text, backup or ordinary preferences.
+- Send `Origin: http://host:port` on writes and on the event socket. It is
+  the listener's own origin, so the listener needs no wider policy.
+- Permit cleartext HTTP in both platform manifests. The private network
+  encrypts the traffic. Never follow a redirect.
+- Distinguish an unreachable host, a refused token (401), a refused origin
+  or host (403) and an unexpected server. Do not discard a token because of
+  a network failure.
+- Close the socket in the background. On return read the snapshot before
+  resuming the stream. Drafts and unconfirmed sends keep their request ID
+  across process death.
+
+## Interaction
+
+The phone layout follows the browser at phone width: a header with the
+project drawer on the left and activity on the right, sheets for dialogs
+and a composer above the keyboard. The system back action closes the
+topmost sheet, then a drawer, then returns to the console. Wide screens
+show the side panels permanently. Render untrusted Markdown as native text
+nodes. Open only `http` and `https` links, in the system browser.
+
+## Builds
+
+`expo prebuild` generates the native projects. They are never committed.
+The application ID is `io.github.troymitchell911.aeolus` on both platforms.
+
+| Artifact | Signing | Evidence |
+| --- | --- | --- |
+| `aeolus-android.apk` | A key supplied by the environment. Development builds use a disposable key and say so in the file name. | Emulator scenarios against a fixture daemon |
+| `aeolus-ios-unsigned.ipa` | None. The person installing it signs it with their own Apple ID. | Compilation and a simulator smoke test. Never tested on a device. |
+
+A stable release fails without the production Android key. It never falls
+back to a disposable one, because Android refuses an update signed by a
+different key.
+
+## Web transition
+
+The browser moves to the shared components only when they pass the existing
+browser suite at phone and desktop widths. Until then a visual change needs
+both clients. The daemon keeps serving static files under the same content
+security policy. The terminal shares the API and translations only.
