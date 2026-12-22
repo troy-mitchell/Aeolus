@@ -143,7 +143,8 @@ effective progress, completes a foreground request or adds a tool result.
 Clear the count at a gap or on attempt settlement.
 
 An architect can also publish a bounded `architect.note` with a `note`
-object. Admit only filtered public `progress`, `plan` and `summary` text.
+object. Admit only public `progress`, `plan` and `summary` text that
+passes the [name filter](16-architect-turns.md#names-in-public-progress).
 An explicit child slot permits progress, summary, title and a canonical
 operation label. A display note cannot close a request, advance effective
 progress or withdraw a quiet-step reminder. Retain up to 40 milestones
@@ -157,8 +158,8 @@ partial updates and ignore duplicates. A new native run can start fresh
 counters. The update contains a fixed role, phase, status, optional
 `resumed` flag and numeric counters. Keep a filtered task title across
 updates. Clear transient captions on settlement. Never copy native child
-IDs, prompts, tool arguments, paths, arbitrary messages or answers into
-this channel.
+IDs, prompts, tool arguments, absolute paths, arbitrary messages or
+answers into this channel.
 A [previous-session row](07-event-delivery.md#run-diagnostics) is display
 history. It preserves the parent request and quiet-step claim without
 advancing activity or progress clocks, opening work or adding a milestone.

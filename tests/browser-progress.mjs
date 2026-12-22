@@ -33,7 +33,7 @@ export async function activityScenarios(page) {
       latest: {
         seq: 1,
         kind: "progress",
-        text: "Checking dependencies",
+        text: "Checking web/app.js, observe() and --json",
         at: now,
       },
       subagents: { items: [one, two] },
@@ -202,7 +202,7 @@ export async function activityScenarios(page) {
       true,
     );
     check(
-      !interrupted.textContent.includes("Checking dependencies"),
+      !interrupted.textContent.includes("Checking web/app.js"),
       "previous turn hidden on correction",
     );
     const list = dialog("Activity", activity(run, ctx));
@@ -230,6 +230,12 @@ export async function activityScenarios(page) {
         .compareDocumentPosition(d.querySelector(".native-child")) &
         Node.DOCUMENT_POSITION_FOLLOWING,
       "architect before helpers",
+    );
+    check(
+      text(".public-update") ===
+        "Progress · Checking web/app.js, observe() and --json" &&
+        !d.querySelector(".public-update").childElementCount,
+      "names stay plain text",
     );
     check(
       card().includes("Inspecting the build") && !card().includes("cargo"),
@@ -404,7 +410,7 @@ export async function activityScenarios(page) {
       }),
     );
     check(
-      /truncated.*Checking dependencies.*Read.*Subagent #1 · Completed.*another tool.*Reasoning summary.*Reviewing public changes/s.test(
+      /truncated.*Checking web\/app\.js, observe\(\) and --json.*Read.*Subagent #1 · Completed.*another tool.*Reasoning summary.*Reviewing public changes/s.test(
         content(),
       ),
       "ordered milestones",
