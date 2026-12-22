@@ -8,8 +8,8 @@ import { WebSocket } from "ws";
 import { trustedListener } from "../src/server/web.ts";
 import { setup } from "./fixture.ts";
 import { config } from "../src/core/config.ts";
-// @ts-expect-error Shipped, uncompiled browser module.
-import { merge } from "../web/connection.js";
+// @ts-expect-error Shared, uncompiled client module.
+import { merge } from "../client/snapshot.js";
 test("browser requires a private listener and validated configuration", async (t) => {
   const f = await setup();
   t.after(f.close);
@@ -106,6 +106,7 @@ test(
       "/",
       "/app.js",
       "/access.js",
+      "/platform.js",
       "/render.js",
       "/icons.js",
       "/workspace.js",

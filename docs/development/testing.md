@@ -426,7 +426,7 @@ does not verify sideloading, the device keychain or a VPN. Mobile runs on
 
 | Change | Check |
 | --- | --- |
-| `client/` | `node --test tests/client-*.test.ts` and the App suite |
+| `client/` | `node --test tests/client-*.test.ts tests/browser-*.test.ts`, the [browser suite](#web-client) and the App suite |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
 | Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
 | iOS, native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) for both platforms |
@@ -439,6 +439,10 @@ The `tests/client-*.test.ts` files check the decisions of the
 [shared modules](../../client/AGENTS.md) without a page: rows and their
 order, both languages, exact requests, replaced attempts, lost responses
 and snapshots from an older daemon.
+`tests/client-connection.test.ts` drives the connection with the browser's
+adapter beside the app's. The [access scenarios](../../tests/browser-access.mjs)
+repeat a hidden tab, a redirect, a malformed reply and a timeout in Chromium
+and fail on any console message about the connection.
 The browser script checks native child rows at phone and desktop widths.
 It also runs [workspace scenarios](../../tests/browser-workspace.mjs)
 for both themes, keyboard and drawer navigation, attempt replacement,

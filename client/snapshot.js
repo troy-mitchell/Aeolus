@@ -1,9 +1,55 @@
 /**
- * The state fields a snapshot always carries. Screens read more of them.
+ * The daemon's state as a snapshot carries it. src/server/browser-state.ts
+ * selects the fields and src/core/ defines them. The daemon sends more than
+ * this. Add a field here when a shared module or a screen starts to read it.
+ * A daemon can be older or newer than its client. Mark a field optional when
+ * an older one omits it, and expect values that are not listed.
+ *
+ * @typedef {object} Subject
+ * @property {string} id
+ * @property {string} title
+ * @property {string} [delegation] "off", or missing while delegation.yaml applies.
+ *
+ * @typedef {object} Entry
+ * @property {string} [id] Unique within a subject. A mirrored reply shares it.
+ * @property {string} subject
+ * @property {string} role
+ * @property {string} text
+ * @property {string} [run] The exchange's ID for a console entry.
+ * @property {boolean} [pendingAnswer]
+ *
+ * @typedef {object} Run
+ * @property {string} id
+ * @property {string} subject
+ * @property {string} [parent] The delegated turn that owns this job.
+ * @property {string} status queued, running, waiting_quota, delegated,
+ *   waiting, uncertain, completed, cancelled or failed.
+ *
+ * @typedef {object} Notice
+ * @property {string} id The entry it announces.
+ * @property {string} source The run or step that raised it.
+ * @property {string} subject
+ * @property {string} kind unread, question, confirmation or review.
+ * @property {boolean} [needs] It waits for a decision.
+ * @property {boolean} [requiresResolution]
+ * @property {boolean} [muted]
+ *
+ * @typedef {object} Exchange
+ * @property {string} id
+ * @property {string} status queued, running or done.
+ * @property {string} [kind] How the console answered, such as direct.
+ * @property {string} [answer]
+ *
  * @typedef {object} State
  * @property {number} throughSeq
  * @property {string} [language]
- * @property {{ id?: string, subject: string, role: string, text: string }[]} entries
+ * @property {{ subjects?: string[] }} [features] The commands this daemon offers.
+ * @property {boolean} [delegationAvailable]
+ * @property {Subject[]} subjects
+ * @property {Entry[]} entries
+ * @property {Run[]} runs
+ * @property {Notice[]} inbox
+ * @property {Exchange[]} exchanges
  *
  * @typedef {object} Snapshot
  * @property {string} revision

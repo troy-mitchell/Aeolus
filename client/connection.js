@@ -14,6 +14,8 @@ export class ConnectionError extends Error {
     super(message);
     this.name = "ConnectionError";
     this.kind = kind;
+    // The daemon refused this command. Anything else leaves a write in doubt.
+    this.rejected = kind === "rejected";
   }
 }
 
@@ -25,20 +27,24 @@ export class ConnectionError extends Error {
  * @property {(data: string) => void} send
  * @property {() => void} close
  *
- * The caller supplies every platform API. `visibility` reports whether the
- * client is in the foreground and returns a function that stops reporting.
+ * The caller supplies every platform API. `visibility` receives two callbacks
+ * and returns a function that stops both. A client that loses its stream in
+ * the background reports `visible`: false closes the stream, true reads and
+ * then resumes it. A client that keeps the stream calls `refresh` on return
+ * to read once.
  * @typedef {object} Platform
- * @property {string} origin The listener's origin from parseAddress().
+ * @property {string} origin The listener's own origin, http://host:port.
  * @property {(url: string, init: any) => Promise<{ status: number, text(): Promise<string> }>} fetch
  * @property {new (url: string, protocols: string[], options: { headers: Record<string, string> }) => Socket} WebSocket
  * @property {new () => { signal: any, abort(): void }} AbortController
  * @property {{ setTimeout(run: () => void, ms: number): any, clearTimeout(id: any): void }} timers
- * @property {(listener: (visible: boolean) => void) => () => void} visibility
+ * @property {(visible: (visible: boolean) => void, refresh: () => void) => () => void} visibility
  *
  * @typedef {object} Handlers
  * @property {(state: State) => unknown} render Also called on a heartbeat with the same state.
  * @property {(error?: ConnectionError) => void} offline The connection keeps retrying until close().
  * @property {() => void} logout The daemon refused the token. The connection is closed.
+ * @property {() => void} [loading] The daemon accepted the token and is sending the first snapshot.
  */
 
 /** @param {unknown} error */
@@ -55,7 +61,11 @@ function asConnectionError(error) {
  * @param {string} token
  * @param {Handlers} handlers
  */
-export function connection(platform, token, { render, offline, logout }) {
+export function connection(
+  platform,
+  token,
+  { render, offline, logout, loading },
+) {
   const { origin, timers } = platform;
   /** @type {Snapshot | undefined} */
   let snapshot;
@@ -106,12 +116,15 @@ export function connection(platform, token, { render, offline, logout }) {
         headers,
         body: body && JSON.stringify(body),
         // Never follow a redirect with the token. A manual one is reported
-        // with its own status, unlike an indistinct network error.
+        // with its own status, or 0 in a browser, unlike an indistinct
+        // network error.
         redirect: "manual",
         signal: abort.signal,
       });
       status = res.status;
-      text = await res.text();
+      if (status === 200 && path === "snapshot" && !closed) loading?.();
+      // A refused token ends the connection whatever the body says.
+      text = status === 401 ? "" : await res.text();
     } catch (e) {
       throw new ConnectionError(expired ? "timeout" : "unreachable", String(e));
     } finally {
@@ -224,12 +237,15 @@ export function connection(platform, token, { render, offline, logout }) {
     // A read is safe to repeat. Leave a write in flight to learn its outcome.
     reading?.abort();
   }
-  const stop = platform.visibility((visible) => {
-    if (closed || hidden === !visible) return;
-    hidden = !visible;
-    if (hidden) pause();
-    else void update();
-  });
+  const stop = platform.visibility(
+    (visible) => {
+      if (closed || hidden === !visible) return;
+      hidden = !visible;
+      if (hidden) pause();
+      else void update();
+    },
+    () => void update(),
+  );
   function close() {
     if (closed) return;
     closed = true;
