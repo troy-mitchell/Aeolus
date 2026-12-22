@@ -1,13 +1,20 @@
 import { refusal } from "../client/commands.js";
-import { delegationSwitch, supported } from "../client/delegation.js";
-import { agentIcon, agentName } from "./icons.js";
+import { delegationSwitch } from "../client/delegation.js";
+import { configurable, facts } from "../client/navigation.js";
+import { agentIcon } from "./icons.js";
 import { dialog, el, row, small, tr } from "./render.js";
 
 export const requestId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
-const fact = (label, node) => row(el("span", "", label), node);
+const fact = ({ key, label, text, actor }) =>
+  row(
+    el("span", "", label),
+    key === "architect"
+      ? el("span", "row", agentIcon(actor), small(text))
+      : small(text),
+  );
 // Avoid repeating an unchanged live region or description.
 function put(node, text = "") {
   if (node.textContent !== text) node.textContent = text;
@@ -22,11 +29,10 @@ export function refreshConversation(state, online) {
 export function conversationSettings(ctx, id, online) {
   let state = ctx.current(),
     shown;
-  const offered = (s) => supported(s) && s.subjects.some((x) => x.id === id);
-  if (!offered(state)) return;
+  if (!configurable(state, id)) return;
   const opener = document.activeElement;
   const change = delegationSwitch(id);
-  const facts = el("div", "facts"),
+  const about = el("div", "facts"),
     value = el("span", ""),
     effect = el("small", ""),
     note = el("small", "error");
@@ -48,21 +54,11 @@ export function conversationSettings(ctx, id, online) {
   control.setAttribute("aria-describedby", effect.id);
 
   function paint() {
-    const { title, cwd, adapter, model } = state.subjects.find(
-      (s) => s.id === id,
-    );
-    const key = JSON.stringify([title, cwd, adapter, model]);
+    const { title, rows } = facts(state, id),
+      key = JSON.stringify([title, rows]);
     if (shown !== key) {
       shown = key;
-      facts.replaceChildren(
-        el("b", "", title),
-        fact(tr("Directory"), small(cwd ?? "")),
-        fact(
-          tr("Architect"),
-          el("span", "row", agentIcon(adapter), small(agentName(adapter))),
-        ),
-        fact(tr("Model"), small(model || tr("Default model"))),
-      );
+      about.replaceChildren(el("b", "", title), ...rows.map(fact));
     }
     const now = change.describe(state, online);
     put(value, tr(now.label));
@@ -88,14 +84,14 @@ export function conversationSettings(ctx, id, online) {
   };
 
   paint();
-  const d = dialog(tr("Conversation settings"), facts, control, effect, note);
+  const d = dialog(tr("Conversation settings"), about, control, effect, note);
   function update(next, connected) {
     // Signing out removes dialogs without closing them.
     if (!d.isConnected) {
       follow = undefined;
       return;
     }
-    if (!offered(next)) return d.close();
+    if (!configurable(next, id)) return d.close();
     state = next;
     online = connected;
     change.observe(state);
