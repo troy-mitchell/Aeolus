@@ -107,7 +107,17 @@ jobs:
           keytool -genkeypair -keystore "$AEOLUS_ANDROID_TEST_KEYSTORE" -storetype PKCS12 \
             -storepass:env AEOLUS_ANDROID_TEST_KEYSTORE_PASSWORD -alias aeolus-test \
             -keyalg RSA -keysize 3072 -validity 30 -dname 'CN=Aeolus test build'
-          app/scripts/build-android.sh "$RUNNER_TEMP/dist"
+          set -o pipefail
+          app/scripts/build-android.sh "$RUNNER_TEMP/dist" 2>&1 | tee "$RUNNER_TEMP/android.log"
+      - name: Publish the end of the Android log as annotations
+        if: failure()
+        shell: python3 {0}
+        run: |
+          import os
+          text = open(os.environ["RUNNER_TEMP"] + "/android.log", errors="replace").read()[-14000:]
+          for n in range(0, len(text), 3000):
+              part = text[n:n + 3000].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+              print(f"::notice title=android {n // 3000 + 1}::{part}")
       - name: Build the release APK
         if: inputs.release
         env:
@@ -244,7 +254,7 @@ jobs:
         run: |
           import glob, os, re, subprocess
           temp = os.environ["RUNNER_TEMP"]
-          def emit(kind, title, text, limit=10):
+          def emit(kind, title, text, limit=4):
               parts = [text[i:i + 3000] for i in range(0, len(text), 3000)][-limit:]
               for n, part in enumerate(parts):
                   part = part.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
@@ -259,6 +269,29 @@ jobs:
               errors = [l[:300] for l in lines if re.search(r"(?:^|\s)(?:fatal )?error[: ]|FAILED|\[!\]|❌", l)]
               text += f"== {name}: {len(lines)} lines\n" + "\n".join(errors[:25] + ["--"] + [l[:300] for l in lines[-25:]]) + "\n"
           emit("notice", "logs", text)
+          # How long each Maestro step took and what a failed one saw.
+          import json
+          steps = ""
+          def texts(node, out):
+              if isinstance(node, dict):
+                  a = node.get("attributes") or {}
+                  t = [f"{k}={v}" for k, v in a.items() if v and k in ("text", "accessibilityText", "resource-id", "hintText", "value")]
+                  if t:
+                      out.append(" ".join(t)[:160])
+                  for v in node.values():
+                      texts(v, out)
+              elif isinstance(node, list):
+                  for v in node:
+                      texts(v, out)
+          for path in glob.glob(temp + "/evidence/maestro/**/commands-*.json", recursive=True):
+              for c in json.load(open(path)):
+                  m = c.get("metadata", {})
+                  steps += f'{m.get("timestamp")} {m.get("duration")} {m.get("status")} {json.dumps(c.get("command"))[:150]}\n'
+                  if m.get("status") == "FAILED":
+                      out = []
+                      texts(m.get("error"), out)
+                      steps += "\n".join(out[:80]) + "\n"
+          emit("notice", "steps", steps)
       - name: Publish a small screenshot as annotations
         if: ${{ !cancelled() && env.SIMULATOR }}
         shell: bash
