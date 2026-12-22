@@ -416,8 +416,9 @@ through a disposable daemon with the fixture architect. The default of 960
 seconds crosses the former 900-second limit. It makes no model calls and
 takes the requested time. Keep it out of CI. It records the process ID,
 start, milestone, finish, parent and child outcomes and architect calls.
-Check for one edit, one review, no surviving executor process group and
-a single unread result that survives a daemon restart.
+Check for an empty inbox during normal execution, one edit, one review,
+no surviving executor process group and a single unread result that
+survives a daemon restart.
 
 ### Interrupted continuation
 

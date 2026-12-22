@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
-import { calls, setup } from "../tests/fixture.ts";
+import { calls, fixtureModels, setup } from "../tests/fixture.ts";
 
 const seconds = Number(process.argv[2] ?? 960);
 assert(Number.isSafeInteger(seconds) && seconds > 0, "Expected seconds");
@@ -35,6 +35,7 @@ try {
   writeFileSync(
     f.dir + "/config/config.json",
     JSON.stringify({
+      models: fixtureModels,
       executors: {
         long: {
           command: process.execPath,
@@ -56,6 +57,7 @@ try {
     const parent = last.runs.find((r: any) => r.id === a.runId);
     if (["completed", "waiting", "failed", "cancelled"].includes(parent.status))
       break;
+    assert.deepEqual(last.inbox, [], "Premature notice during healthy work");
     assert(Date.now() - started < (seconds + 120) * 1000, "Review overdue");
     await wait(1000);
   }
