@@ -25,6 +25,7 @@ export type Config = {
     models?: Record<string, string>;
     enabled?: string[];
     autoHandoff?: boolean;
+    agentProgressSummaries?: boolean;
     idleTimeout?: string;
     priorities?: Record<string, Priority>;
     efforts?: Record<string, string>;
@@ -154,6 +155,8 @@ export function parseConfig(raw: any, dir: string): Config {
         new Set(architect.enabled).size !== architect.enabled.length)) ||
     (architect.autoHandoff !== undefined &&
       typeof architect.autoHandoff !== "boolean") ||
+    (architect.agentProgressSummaries !== undefined &&
+      typeof architect.agentProgressSummaries !== "boolean") ||
     !adapterSettings(architect.models, architect.enabled, (value) =>
       /^[a-zA-Z0-9][a-zA-Z0-9._+:/@\[\]-]*$/.test(value),
     ) ||
@@ -171,6 +174,7 @@ export function parseConfig(raw: any, dir: string): Config {
           "models",
           "enabled",
           "autoHandoff",
+          "agentProgressSummaries",
           "idleTimeout",
           "priorities",
           "efforts",

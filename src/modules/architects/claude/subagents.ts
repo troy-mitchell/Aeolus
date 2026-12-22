@@ -165,25 +165,44 @@ export function claudeAgents(agents: NativeAgents, resumedSession?: string) {
         tools: counter(info.usage?.tool_uses),
         tokens: counter(info.usage?.total_tokens),
       });
+      // Only task_progress.summary is a live caption. The notification's
+      // summary can contain the complete, private result of the child.
+      if (event.subtype === "task_started" && event.task_type === "local_agent")
+        agents.note(id, "title", event.description);
+      if (event.subtype === "task_progress" && nativeHandle(task))
+        agents.note(id, "summary", event.summary);
       return;
     }
     const parts = event.message?.content;
     if (!Array.isArray(parts)) return;
     if (event.parent_tool_use_id) {
       const call = event.parent_tool_use_id;
-      const id = tasks.get(calls.get(call) ?? "")?.key ?? call;
-      if (event.type !== "assistant" || !agents.get(id)) return;
+      const linked = tasks.get(calls.get(call) ?? "");
+      const id = linked?.key ?? call;
+      if (
+        event.type !== "assistant" ||
+        agents.get(id)?.status !== "running" ||
+        (!linked && agents.get(id)?.resumed) ||
+        (linked?.run && event.run_id && linked.run !== event.run_id)
+      )
+        return;
       for (const block of parts) {
-        if (block?.type === "tool_use")
+        if (block?.type === "tool_use") {
           agents.update(id, { step: step(block.name) });
+          if (block.name === "Bash")
+            agents.note(id, "action", block.input?.command);
+        }
       }
       return;
     }
     for (const part of parts) {
       if (event.type === "assistant" && part?.type === "tool_use") {
-        if (part.name === "Agent" || part.name === "Task")
-          agents.start(part.id, nativeRole(part.input?.subagent_type));
-        else if (
+        if (part.name === "Agent" || part.name === "Task") {
+          if (!agents.get(part.id)) {
+            agents.start(part.id, nativeRole(part.input?.subagent_type));
+            agents.note(part.id, "title", part.input?.description);
+          }
+        } else if (
           part.name === "SendMessage" &&
           nativeHandle(part.id) &&
           messages.size < maxSubagents

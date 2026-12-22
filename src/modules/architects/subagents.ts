@@ -69,13 +69,19 @@ export function nativeAgents(
     emit({ type: "activity", event: { kind: "subagent.update", subagent } });
   const get = (id: unknown) => (nativeHandle(id) ? rows.get(id) : undefined);
 
+  const captions = new Map<number, Partial<Record<NoteKind, string>>>();
   // Labels are sparse so a token tick never refreshes or recopies old text.
   function note(id: unknown, kind: NoteKind, value: unknown) {
     const row = get(id);
     if (!row || row.status !== "running") return;
     const note = displayNote(kind, value, row.slot);
-    if (note)
-      emit({ type: "activity", event: { kind: "architect.note", note } });
+    if (!note) return;
+    const previous = captions.get(row.slot) ?? {};
+    if (previous[kind] === note.text || (kind === "title" && previous.title))
+      return;
+    previous[kind] = note.text;
+    captions.set(row.slot, previous);
+    emit({ type: "activity", event: { kind: "architect.note", note } });
   }
 
   function update(
@@ -106,6 +112,14 @@ export function nativeAgents(
       const old = restart === "new-run" ? undefined : before[key];
       if (value !== undefined || old !== undefined)
         after[key] = Math.max(value ?? 0, old ?? 0);
+    }
+    const labels = captions.get(before.slot);
+    if (labels) {
+      if (restart || status !== "running") {
+        delete labels.summary;
+        delete labels.progress;
+      }
+      if (restart || before.step !== after.step) delete labels.action;
     }
     if (JSON.stringify(before) === JSON.stringify(after)) return;
     rows.set(id, after);

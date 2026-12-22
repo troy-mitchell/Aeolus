@@ -47,6 +47,8 @@ export type Spec = {
   trackQuota?: boolean;
   // The scheduler has no alternative architect for this attempt.
   preferNativeWait?: true;
+  // Opt in to native per-agent summaries. Some clients charge for these.
+  agentProgressSummaries?: true;
   // Private display hints from the same run and native binding only.
   previousAgentSlots?: (string | null)[];
   delegation?: boolean;

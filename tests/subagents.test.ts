@@ -16,13 +16,18 @@ import { architect, type Update } from "../src/modules/architects/index.ts";
 import { offNotice } from "../src/modules/delegation/setting.ts";
 import { setup } from "./fixture.ts";
 
-function harness(adapter: string, previousAgentSlots?: (string | null)[]) {
+function harness(
+  adapter: string,
+  previousAgentSlots?: (string | null)[],
+  summaries = false,
+) {
   const session = crypto.randomUUID();
   const client = architect({
     adapter,
     session,
     resume: !!previousAgentSlots,
     previousAgentSlots,
+    agentProgressSummaries: summaries ? true : undefined,
     commandId: "one",
     prompt: "Task",
     instructions: offNotice,
@@ -43,6 +48,154 @@ function harness(adapter: string, previousAgentSlots?: (string | null)[]) {
     );
   return { session, client, feed, events, sent, updates };
 }
+
+function captions(events: Update[]) {
+  return events.flatMap((e) =>
+    e.type === "activity" && e.event.note ? [e.event.note] : [],
+  );
+}
+
+test("Claude only requests paid captions on opt-in and keeps the command lane independent", (t) => {
+  for (const enabled of [false, true]) {
+    const { client, sent, feed, session, events } = harness(
+      "claude",
+      undefined,
+      enabled,
+    );
+    t.after(() => client.dispose?.());
+    assert.equal(sent.length, enabled ? 1 : 0);
+    if (enabled) {
+      const init = JSON.parse(sent[0]);
+      assert.deepEqual(init.request, {
+        subtype: "initialize",
+        agentProgressSummaries: true,
+      });
+      assert.equal(init.type, "control_request");
+      assert.equal(
+        feed({
+          type: "control_response",
+          response: {
+            request_id: init.request_id,
+            subtype: "error",
+            error: "unsupported",
+          },
+        }),
+        undefined,
+      );
+    }
+    client.input!("fresh", "text");
+    const reply = feed({
+      session_id: session,
+      type: "command_lifecycle",
+      state: "started",
+      command_uuid: "fresh",
+    });
+    assert.deepEqual(reply, { type: "receipt", id: "fresh", state: "started" });
+    assert.equal(sent.length, enabled ? 1 : 0);
+    assert.deepEqual(captions(events), []);
+  }
+});
+
+test("Claude separates interim remarks from final answers, private reasoning and terminal reports", (t) => {
+  const { client, feed, session, events, updates } = harness("claude");
+  t.after(() => client.dispose?.());
+  const assistant = (content: object[], extra: object = {}) =>
+    feed({
+      type: "assistant",
+      session_id: session,
+      message: { content },
+      ...extra,
+    });
+  const text = (text: string) => ({ type: "text", text });
+  const tool = (id: string, name: string, input?: object) => ({
+    type: "tool_use",
+    id,
+    name,
+    input,
+  });
+  const system = (subtype: string, more: object) =>
+    feed({
+      type: "system",
+      session_id: session,
+      task_id: "task",
+      tool_use_id: "op",
+      run_id: "run",
+      subtype,
+      ...more,
+    });
+  assistant([
+    { type: "thinking", thinking: "private reasoning" },
+    text("Checking ordering"),
+  ]);
+  assert.deepEqual(captions(events), []);
+  assistant([
+    tool("op", "Agent", {
+      description: "Verify ordering",
+      prompt: "private prompt",
+    }),
+  ]);
+  system("task_started", {
+    task_type: "local_agent",
+    description: "Verify ordering",
+  });
+  system("task_progress", {
+    description: "private title",
+    summary: "Comparing timestamps",
+    last_tool_name: "Read",
+  });
+  system("task_progress", {
+    summary: "Comparing timestamps",
+    usage: { total_tokens: 17 },
+  });
+  system("task_progress", { summary: "private stale", run_id: "old" });
+  system("task_progress", {
+    summary: "private mismatch",
+    tool_use_id: "other",
+  });
+  system("task_progress", { summary: "private session", session_id: "other" });
+  system("task_progress", { summary: "curl https://private.example" });
+  assistant(
+    [
+      text("private text"),
+      tool("nest", "Bash", { command: "git diff private-path" }),
+    ],
+    { parent_tool_use_id: "op", run_id: "run" },
+  );
+  assistant([tool("bad", "Bash", { command: "git status" })], {
+    parent_tool_use_id: "op",
+    run_id: "old",
+  });
+  system("task_notification", {
+    status: "completed",
+    summary: "private report",
+  });
+  system("task_progress", { summary: "private late" });
+  assistant([tool("late", "Bash", { command: "git status" })], {
+    parent_tool_use_id: "op",
+  });
+  assistant([text("private final")]);
+  feed({ type: "result", session_id: session, result: "private final" });
+  assistant([text("private cancelled")]);
+  feed({
+    type: "command_lifecycle",
+    state: "cancelled",
+    command_uuid: "one",
+    session_id: session,
+  });
+  assistant([tool("after", "Read")]);
+  assert.equal(updates().at(-1)?.status, "completed");
+  assert.equal(updates().at(-1)?.tokens, 17);
+  assert.deepEqual(captions(events), [
+    { kind: "progress", text: "Checking ordering" },
+    { slot: 1, kind: "title", text: "Verify ordering" },
+    { slot: 1, kind: "summary", text: "Comparing timestamps" },
+    { slot: 1, kind: "action", text: "git diff …" },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(events.filter((e) => e.type === "activity")),
+    /private/,
+  );
+});
 
 test("Claude associates interleaved task receipts, nested tools and final usage once", (t) => {
   const { session, client, feed, updates, events } = harness("claude");
@@ -181,6 +334,7 @@ test("Claude associates interleaved task receipts, nested tools and final usage 
 
 test("a live native row survives daemon restart and settles without an executor job", async (t) => {
   const f = await setup({
+    architect: { adapter: "claude", agentProgressSummaries: true },
     modules: { quota: { enabled: false } },
   });
   t.after(f.close);
@@ -188,13 +342,21 @@ test("a live native row survives daemon restart and settles without an executor 
     f.dir + "/claude",
     String.raw`#!/usr/bin/env node
 const fs=require("node:fs");
+let enabled=false;
 require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
-  const {uuid,session_id}=JSON.parse(line);
+  const {uuid,session_id,type,request,request_id}=JSON.parse(line);
+  if(type==="control_request"){
+    if(enabled || request.subtype!=="initialize" || request.agentProgressSummaries!==true)process.exit(3);
+    enabled=true;
+    console.log(JSON.stringify({type:"control_response",response:{subtype:"success",request_id}}));
+    return;
+  }
+  if(!enabled)process.exit(4);
   const send=x=>console.log(JSON.stringify({...x,session_id}));
   send({type:"command_lifecycle",command_uuid:uuid,state:"started"});
-  send({type:"assistant",message:{content:[{type:"tool_use",name:"Agent",id:"op",input:{prompt:"private task"}}]}});
+  send({type:"assistant",message:{content:[{type:"text",text:"Reviewing the build"},{type:"tool_use",name:"Agent",id:"op",input:{description:"Check build",prompt:"private task"}}]}});
   send({type:"system",subtype:"task_started",tool_use_id:"op",task_id:"hiddenChild",subagent_type:"explore"});
-  send({type:"system",subtype:"task_progress",task_id:"hiddenChild",usage:{total_tokens:27,tool_uses:2},last_tool_name:"Read"});
+  send({type:"system",subtype:"task_progress",task_id:"hiddenChild",summary:"Reading test cases",usage:{total_tokens:27,tool_uses:2},last_tool_name:"Read"});
   const limit=setTimeout(()=>process.exit(2),20000);
   const ready=setInterval(()=>{
     if(!fs.existsSync("release"))return;
@@ -208,13 +370,27 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   );
   const { runId } = await f.follow("Inspect");
   const before = await f.until(
-    (s) => s.runs[0]?.activity?.subagents?.items[0]?.tokens === 27,
+    (s) =>
+      s.runs[0]?.activity?.subagents?.items[0]?.summary?.text ===
+      "Reading test cases",
   );
   assert.equal(before.runs.length, 1);
   assert.equal(before.runs[0].status, "running");
   const path = "runs/" + runId + "/activity";
   const live = await f.api(path);
   assert.equal(live.summary.subagents.items[0].step, "read");
+  assert.equal(live.summary.subagents.items[0].title, "Check build");
+  assert.equal(live.summary.subagents.items[0].tokens, 27);
+  assert.equal(
+    live.summary.subagents.items[0].summary.text,
+    "Reading test cases",
+  );
+  assert(
+    live.notes.some(
+      (entry: any) =>
+        entry.kind === "progress" && entry.text === "Reviewing the build",
+    ),
+  );
   assert.equal(live.summary.current.tool, "subagent");
   assert.equal(live.summary.current.label, "Subagent");
   await f.restart();
@@ -227,6 +403,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   assert.equal(run.activity.completed, 1);
   assert.equal(run.activity.subagents.items.length, 1);
   assert.equal(run.activity.subagents.items[0].tokens, 39);
+  assert.equal(run.activity.subagents.items[0].summary, undefined);
+  assert.equal(run.activity.subagents.items[0].title, "Check build");
   assert.equal(run.activity.subagents.items[0].status, "completed");
   assert.equal(run.usage.input_tokens, 75);
   assert.doesNotMatch(

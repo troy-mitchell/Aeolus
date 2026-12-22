@@ -1204,6 +1204,10 @@ export class Dispatcher {
           ? true
           : undefined,
       delegation,
+      agentProgressSummaries:
+        !r.parent && this.cfg.architect.agentProgressSummaries
+          ? true
+          : undefined,
       previousUsage: s.nativeUsage,
       adapter: s.adapter,
       effort: r.parent

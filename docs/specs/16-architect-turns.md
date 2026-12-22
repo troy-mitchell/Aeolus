@@ -9,7 +9,7 @@ and [regression tests](../../tests/architect-turns.test.ts).
 The adapter translates native evidence into paired tool starts and ends.
 Claude Code supplies `tool_use` and `tool_result`. Codex supplies
 `item/started` and `item/completed`. An adapter may report a tool without
-command details. No progress prompt goes to a model. A missing end leaves
+command details. Aeolus sends no progress prompt. A native client can generate progress summaries when explicitly enabled. A missing end leaves
 the outcome unverified. A retired attempt has no running clock.
 
 Apply the [activity bounds](15-execution-supervision.md#persistence) to
@@ -45,8 +45,11 @@ The native client owns child transcripts and decides which can resume.
 Claude Code starts a row for an `Agent` or `Task` call. Match task events
 using the tool call and task IDs. Accept task progress, updates and final
 notifications, and the associated tool result. An asynchronous launch
-receipt leaves the child running. Nested tools can change its displayed
-step. A shell task, a foreign session and unrelated messages cannot.
+receipt leaves the child running. An Agent call or matched local task can supply a short display title.
+Only a matched `task_progress` summary is a live caption. Never treat
+the notification report as a progress summary. Nested tools can change
+the displayed step. Keep private thoughts and child messages out of the
+parent. A later tool confirms that preceding public text was interim. A shell task, a foreign session and unrelated messages cannot.
 
 On session restore, a local agent stopped as `unfinished_at_resume` is
 unconfirmed. Ignore its empty, unaddressed zero-turn result. Correlate
