@@ -264,6 +264,20 @@ button.primary,
   font-weight: 500;
   margin-bottom: -7px;
 }
+#login .remember {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-block: 1px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.remember input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
 #login button {
   min-height: 42px;
   font-size: 14px;
@@ -1010,6 +1024,20 @@ dialog .attempt-live .row,
 .session-settings button {
   margin-top: 12px;
   border: 1px solid var(--edge);
+}
+.devices:not(:empty) {
+  border-top: 1px solid var(--line);
+  margin-top: 22px;
+  padding-top: 18px;
+  display: grid;
+  gap: 12px;
+}
+.devices small {
+  display: block;
+}
+.devices button {
+  flex: none;
+  margin: 0 0 0 auto;
 }
 .settings article > h2 {
   font-size: 20px;

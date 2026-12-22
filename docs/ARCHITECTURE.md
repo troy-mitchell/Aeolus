@@ -195,6 +195,11 @@ Chinese catalog in `ui/`. Only the presentation layer translates them.
 The optional HTTP listener grants a bearer token holder access to project
 history and command submission. Use an encrypted private network and keep
 the token private. The daemon checks the host, origin and credential.
+Only the primary token can issue [remembered browser grants](guide/web.md#remember-a-browser)
+or revoke other devices. The listener validates the cookie and origin-local
+proof together, including on the notification socket. Its private registry
+contains keyed digests. The dispatcher, database and project workers
+never receive device credentials.
 [Temporary network access](guide/web.md#temporary-network-access) delegates
 authorization to the private network for one daemon lifetime.
 The browser treats conversation content as data and constructs Markdown

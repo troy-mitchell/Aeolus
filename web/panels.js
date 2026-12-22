@@ -89,6 +89,55 @@ function checks(api, onIssue) {
   return card;
 }
 
+function deviceSettings(api) {
+  const list = el("div", "devices");
+  api("web/devices")
+    .then(({ devices }) => {
+      if (!devices?.length) return;
+      list.append(heading(tr("Remembered devices")));
+      for (const { current, id, createdAt, expiresAt } of devices) {
+        const label =
+          (current ? tr("This browser") + " · " : "") + id.slice(0, 8);
+        const info = el(
+          "div",
+          "",
+          el("b", "", label),
+          small(
+            date(createdAt, true) +
+              " · " +
+              tr("Expires") +
+              " " +
+              date(expiresAt, true),
+          ),
+        );
+        if (current) {
+          list.append(
+            info,
+            small(tr("Sign in with your token to manage other devices.")),
+          );
+          continue;
+        }
+        const remove = btn(tr("Revoke"), async () => {
+          if (!confirm(tr("Revoke access for this device?") + " " + label))
+            return;
+          remove.disabled = true;
+          try {
+            await api("web/devices", { action: "revoke", id });
+            entry.remove();
+            if (!list.querySelector("button")) list.replaceChildren();
+          } catch {
+            remove.disabled = false;
+            remove.textContent = tr("Retry");
+          }
+        });
+        const entry = row(info, remove);
+        list.append(entry);
+      }
+    })
+    .catch(() => list.append(small(tr("Device list unavailable"))));
+  return list;
+}
+
 export function settings({
   state,
   api,
@@ -241,6 +290,7 @@ export function settings({
         "session-settings",
         heading(tr("Session")),
         btn(tr("Sign out"), logout, "logout"),
+        deviceSettings(api),
       ),
   );
   tab("general", tr("General"), general);

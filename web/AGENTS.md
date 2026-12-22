@@ -23,3 +23,5 @@ Keep login and restoration in `access.js` independent of workspace
 loading. Bind handlers before exposing the form and keep connection
 failures distinct from credential rejection. Exercise startup with
 [delayed browser requests](../tests/browser-access.mjs).
+Keep the primary token out of persistent browser storage. Require
+explicit enrollment and clear only the matching device grant on sign-out.

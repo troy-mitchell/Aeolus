@@ -89,7 +89,7 @@ before running a downloaded script.
 | [Setup](docs/guide/setup.md) | Configure required roles, optional executors and browser access interactively or from JSON |
 | [Configuration](docs/guide/configuration.md) | Configure models, credentials, and local storage |
 | [Agent profiles](docs/guide/profiles.md) | Separate console skills from shared project instructions, skills and MCP servers |
-| [Browser](docs/guide/web.md) | Enable private access, connect a phone and manage preferences |
+| [Browser](docs/guide/web.md) | Connect a phone, manage remembered browsers and change preferences |
 | [Terminal](docs/guide/terminal.md) | Navigate subjects, pin tabs, and copy text |
 | [Command line](docs/guide/cli.md) | Submit tasks, inspect runs, and manage the daemon |
 | [Delegation](docs/guide/delegation.md) | Configure Pi or a command and assign work categories |
