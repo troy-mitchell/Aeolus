@@ -142,8 +142,9 @@ jobs:
           retention-days: 5
 
   ios:
-    # Expo SDK 58 needs Xcode 26.4. This image defaults to a newer one.
-    runs-on: macos-26
+    # Expo SDK 58 needs Xcode 26.4. This image defaults to a newer one. The
+    # arm64 image builds the same IPA but was out of capacity for hours.
+    runs-on: macos-26-intel
     timeout-minutes: 90
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -180,9 +181,12 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 5
+      # A release repeats the build of a commit that a test branch has started.
       - name: Build for the simulator
+        if: ${{ !inputs.release }}
         run: app/scripts/build-ios.sh simulator "$RUNNER_TEMP/simulator"
       - name: Prepare Maestro and a simulator
+        if: ${{ !inputs.release }}
         run: |
           curl --proto '=https' --fail --silent --show-error --location --retry 3 \
             -o "$RUNNER_TEMP/maestro.zip" \
@@ -207,14 +211,20 @@ jobs:
         env:
           MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
       - name: Set up, follow and send in the simulator
+        if: ${{ !inputs.release }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/evidence"
           cd "$RUNNER_TEMP/evidence"
-          node "$GITHUB_WORKSPACE/app/tests/smoke.mjs" 100.64.0.1:8769 \
-            --udid "$SIMULATOR" | tee smoke.log
+          for attempt in 1 2; do
+            if node "$GITHUB_WORKSPACE/app/tests/smoke.mjs" 100.64.0.1:8769 \
+              --udid "$SIMULATOR" 2>&1 | tee smoke.log; then exit 0; fi
+            # Repeat only if Maestro never got to operate the app.
+            ! grep -q COMPLETED smoke.log || exit 1
+          done
+          exit 1
         env:
-          MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "900000"
       - name: Collect simulator evidence
         if: ${{ !cancelled() && env.SIMULATOR }}
         run: |
@@ -224,7 +234,7 @@ jobs:
             --predicate 'process == "Aeolus"' > app.log || true
           cp -R ~/Library/Logs/DiagnosticReports/Aeolus* . 2>/dev/null || true
       - name: Keep simulator evidence
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SIMULATOR }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ios-evidence-${{ github.run_id }}-${{ github.run_attempt }}

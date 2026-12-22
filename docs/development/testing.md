@@ -439,7 +439,8 @@ phone's Tailscale connection.
 the unsigned IPA and drives a simulator with Maestro against
 `app/tests/stub.mjs`, on an address in the Tailscale range. A simulator
 does not verify sideloading, the device keychain or a VPN. Mobile runs on
-`test/mobile-*` branches and for a stable release.
+`test/mobile-*` branches and for a stable release, which skips the
+simulator.
 
 | Change | Check |
 | --- | --- |
