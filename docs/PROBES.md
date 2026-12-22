@@ -271,6 +271,18 @@ instruction files have been read.
 
 ## Native CLI compatibility
 
+Run `node probes/native-lifecycle.ts` in a disposable Linux environment
+with only loopback networking, with both `claude` and `codex` on `PATH`.
+The probe refuses non-loopback interfaces. It starts real project workers
+with full tool permissions, temporary homes, synthetic streaming replies
+and no subscription credentials. For each client it changes the requested
+model on resume and checks that the outgoing request contains the earlier
+answer. With Claude Code it also holds a native child past an interim
+reply. It exercises append, interrupt and interruption of the notification
+review through the worker socket. It checks command receipts, task state,
+prior reports, request counts and socket cleanup. These checks establish
+client behavior only. They cannot confirm access to a hosted model.
+
 Run `node probes/native-quota.ts` with `claude` on `PATH` in a
 disposable environment with only loopback access. The real client runs
 with full tool permissions, a temporary home and a placeholder key.

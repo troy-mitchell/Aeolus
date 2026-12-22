@@ -70,7 +70,7 @@ export function reply(
       true,
     );
   } else {
-    const tool = b.tools.find((x: any) => x.name?.includes("aeolus"));
+    const tool = b.tools?.find((x: any) => x.name?.includes("aeolus"));
     const item = call
       ? {
           type: "function_call",
