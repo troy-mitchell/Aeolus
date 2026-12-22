@@ -1,0 +1,125 @@
+# Mobile app
+
+The Aeolus app for Android and iOS connects to the daemon on your computer
+through the same private listener as the [browser](web.md). It draws native
+controls and embeds no web page. The daemon keeps all conversations and
+work. Closing or removing the app leaves them intact.
+
+> [!WARNING]
+> The iOS app is only compiled and started in a simulator. It has **never
+> been tested on a real device**. The Android app has been exercised only
+> in an emulator.
+
+The app is at an early stage. It shows the console and sends messages to
+it. Use the browser on your phone for everything else.
+
+## Prepare the daemon
+
+The app needs a web listener that your phone can reach. Put the computer
+and the phone in the same Tailscale network, or another encrypted private
+network that uses addresses in 100.64.0.0/10. Restrict the port to your own
+devices. The connection itself uses HTTP without TLS.
+
+1. Find the address of the computer, for example with `tailscale ip -4`.
+2. Run `aeolus web enable 100.64.0.1:8769` with that address.
+3. Restart the daemon [when it is idle](web.md#start-on-loopback).
+4. Read the token on the computer. Anyone who has it can read your
+   conversations and submit work with your permissions.
+
+```sh
+cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"
+```
+
+## Install on Android
+
+You need Android 7.0 or later on an arm64 device. Stable releases that
+include the app attach `aeolus-android.apk` to the
+[latest release](https://github.com/TroyMitchell911/Aeolus/releases/latest).
+There is no store version.
+
+1. Download the APK on the phone. To check it on a computer first, download
+   `SHA256SUMS-mobile` to the same directory and run
+   `sha256sum --check --ignore-missing SHA256SUMS-mobile`.
+2. Open the file. Android asks once whether the browser or file manager may
+   [install unknown apps](https://developer.android.com/distribute/marketing-tools/alternative-distribution#unknown-sources).
+   Allow it for that source and withdraw the permission afterwards.
+3. Open **Aeolus**.
+
+Install a newer APK over the old one to update. The saved connection stays.
+Android accepts an update only when it carries the same signature. A file
+named `aeolus-android-test.apk` comes from a development build with a
+different key. Uninstall a test build before you install a release, and the
+other way around. Uninstalling removes the saved connection from the phone.
+
+Google plans to check apps from every source [from 2027](https://developer.android.com/developer-verification/guides/faq).
+Android may then ask for additional steps before it installs or updates an
+app from an unregistered developer.
+
+## Install on iOS
+
+You need iOS 16.4 or later. `aeolus-ios-unsigned.ipa` carries no signature,
+and iOS refuses it as it is. Each person signs it with their own Apple
+Account and installs it on their own device. A sideloading tool on a computer
+does both. Aeolus does not provide or recommend one. Such a tool asks for
+your Apple Account, so choose one you trust.
+
+Apple [limits an account without a paid membership](https://developer.apple.com/support/compare-memberships/):
+
+- The signature expires after 7 days. Sign and install the app again to
+  keep using it. Your conversations stay on the computer.
+- You can install up to three such apps on a device and register up to three
+  devices and ten app identifiers.
+
+iOS can ask you to turn on
+[Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
+under **Settings → Privacy & Security**, and to trust your own account under
+**Settings → General → VPN & Device Management**.
+
+## Connect
+
+Connect the phone to the private network, then enter the listener exactly
+as the daemon uses it.
+
+| Field | Value |
+| --- | --- |
+| **Address** | The IPv4 address, for example `100.64.0.1`. Host names are not accepted. `127.0.0.1` means the phone itself. |
+| **Port** | The port of the listener. The default is 8769. Port 80 does not work. |
+| **Access token** | The contents of `web.token` |
+
+Select **Connect**. The app saves the connection after the daemon has
+accepted the token. It keeps the token in the Android Keystore or the iOS
+Keychain and opens the console directly the next time.
+
+| Message | What to do |
+| --- | --- |
+| **Connection failed** or **Connection timed out** | Check that the daemon runs and that both devices are in the private network. The app keeps trying a saved connection. |
+| **Invalid access token** | Enter the current `web.token`. |
+| **The daemon refused this address** | Enter the address and port from `aeolus web status`, not a forwarded one. |
+| **No Aeolus daemon answered here** | Another service uses this address and port. |
+
+## Change the connection
+
+If the saved daemon does not answer when the app starts, select **Edit
+connection**. A refused token opens the same form. The new values replace
+the saved ones only after the daemon has accepted them.
+
+A lost phone still holds the token. iOS can keep it in the Keychain even
+after the app is removed. [Replace `web.token`](web.md#start-on-loopback)
+to revoke it, and enter the new token on your other devices.
+
+## Use the console
+
+The console shows the same messages as the terminal and the browser. A
+message from another client appears by itself. **Response not confirmed**
+means that the daemon may or may not have received your message. Send the
+unchanged text again. The daemon records it once, as long as the app has
+not been closed in between.
+
+The app closes its connection in the background and reads the current state
+when you return. It sends no notifications.
+
+<!-- GAP: describe project conversations, activity, the inbox and settings,
+     including a change of a working connection, when the app shows them. -->
+> [!NOTE]
+> This guide does not describe other screens yet. Project conversations,
+> activity, the inbox and settings are not in the app.

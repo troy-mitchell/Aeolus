@@ -32,5 +32,7 @@ Install with `pnpm install --frozen-lockfile` in this directory, then run
 release build with `tests/emulator.mjs` or `tests/smoke.mjs`. `tests/stub.mjs`
 mirrors the listener's checks. `tests/client-stub.test.ts` compares the two.
 
-See the [test matrix](../docs/development/testing.md#mobile-client) and
+Update the [user guide](../docs/guide/mobile.md) when a screen, message or
+requirement changes. See the
+[test matrix](../docs/development/testing.md#mobile-client) and
 [repository rules](../AGENTS.md).
