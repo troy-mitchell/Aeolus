@@ -278,7 +278,9 @@ switch, withheld continuation, withdrawal evidence and refusal to open
 batch databases. A local checkout without that tag reports a skip.
 Terminal runs Rust formatting, Clippy and tests, builds the debug
 binary and drives it through a PTY and tmux. Both install the daemon's
-dependencies from the lockfile. Neither suite needs a model login.
+dependencies from the lockfile. App installs the mobile app's own lockfile,
+then checks its types and build scripts without Gradle or Xcode. No suite
+needs a model login.
 
 For a local workflow check, use a disposable checkout containing only the
 intended files. Install actionlint, Docker and act. Map ubuntu-latest to
@@ -291,11 +293,11 @@ act push -W .github/workflows/ci.yml --container-daemon-socket - \
   -P "ubuntu-latest=${RUNNER_IMAGE:?Set the local runner image}"
 ```
 
-For an image built locally, add `--pull=false`. Append `--matrix suite:Runtime`
-or `--matrix suite:Terminal` to isolate a failure. Check the test summary for
-skipped cases. A simple read-only bind can succeed even when the container
-denies the private devpts, proc or temporary overlay mounts needed by the
-native client. When these checks skip, run
+For an image built locally, add `--pull=false`. Append `--matrix suite:Runtime`,
+`--matrix suite:Terminal` or `--matrix suite:App` to isolate a failure.
+Check the test summary for skipped cases. A simple read-only bind can
+succeed even when the container denies the private devpts, proc or temporary
+overlay mounts needed by the native client. When these checks skip, run
 `node --test tests/native-console.test.ts tests/inspection.test.ts tests/execution-reliability.test.ts tests/agy-quota.test.ts tests/codex-profiles.test.ts tests/pi-profiles.test.ts`
 separately on a Linux host with Bubblewrap, user namespaces, temporary overlay
 support and /usr/bin/node. Verify the sandbox cases ran.
