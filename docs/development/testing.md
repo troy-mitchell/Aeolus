@@ -428,6 +428,31 @@ CHROME_BIN="$(command -v google-chrome)" node app/tests/web.mjs \
   /absolute/gallery /absolute/screenshots
 ```
 
+The screens have their own scenarios. They use a normal export in front of a
+fixture daemon and also fail on any warning or violation.
+`app/tests/settings.mjs` covers setup, connection and settings: each failure
+at its field, a check that is given up, a failed edit, a lost revocation and
+the daemon's checks after a reconnect.
+
+```sh
+(cd app && node_modules/.bin/expo export --platform web \
+  --output-dir /absolute/app)
+CHROME_BIN="$(command -v google-chrome)" node app/tests/settings.mjs \
+  /absolute/app /absolute/screenshots
+```
+
+A listener without sign-in needs an address of a `tailscale0` interface. Add
+that case in a network namespace of its own, never on a real tailnet.
+
+```sh
+AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
+  ip link set lo up &&
+  ip link add tailscale0 type dummy &&
+  ip address add 100.64.0.1/10 dev tailscale0 &&
+  ip link set tailscale0 up &&
+  exec node app/tests/settings.mjs /absolute/app /absolute/screenshots'
+```
+
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
 client, one recorded send, a new process, an unreachable daemon, a daemon
