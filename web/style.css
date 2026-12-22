@@ -533,6 +533,7 @@ a {
 .activity small {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .job {
   max-width: 100%;

@@ -758,7 +758,8 @@ def delegation_cards(home, quiet=False):
                    "at": now_ms, "text": "Check for background work"}
         snapshot["runs"] = [{"id": "current", "subject": "s1", "status": "running",
                              "attempt": "active", "started": now_ms - 620_000,
-                             "inputClosed": True, "quietReview": warning}]
+                             "inputClosed": True, "quietReview": warning,
+                             "activity": {"backgroundCommands": 1}}]
         snapshot["entries"] = [{**warning, "kind": "status", "role": "Supervision", "run": "current"}]
     activity_payload = {
         "run": "c1",
@@ -851,10 +852,10 @@ def delegation_cards(home, quiet=False):
         expect("●")
         if quiet:
             send(" n")
-            expect("Running 1", "Quiet · Waiting for client exit", "Device check")
+            expect("Running 1", "Quiet · Background work", "Device check")
             assert not viewed.is_set()
             send("\r")
-            expect("Check for background work", "Input closed")
+            expect("Check for background work", "Input closed", "Background commands 1")
             assert viewed.wait(timeout=3)
             send("\x03")
             assert ui.wait(timeout=4) == 0

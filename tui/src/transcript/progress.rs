@@ -69,6 +69,11 @@ fn milestone(row: &Value) -> Option<(String, Color)> {
 }
 
 pub(super) fn latest(lines: &mut Lines, run: &Value, width: usize) {
+    if let Some(count) = super::background_commands(run) {
+        lines.push(Line::from(
+            format!("   {} {count}", tr("Background commands")).fg(MUTED),
+        ));
+    }
     let start = super::segments(run)
         .last()
         .and_then(|s| s["started"].as_u64())

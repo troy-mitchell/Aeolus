@@ -100,6 +100,34 @@ export async function activityScenarios(page) {
     for (const button of groups[2].querySelectorAll("button")) button.click();
     check(clicked.join("|") === "s/w|inbox/w/read", "addressed reminder");
     check(status(closed) === "Waiting for client exit", "closed input");
+    const shell = { ...closed, activity: { backgroundCommands: 2 } };
+    check(status(shell) === "Background work", "confirmed command");
+    for (const brief of [true, false]) {
+      const content = activity(shell, ctx, brief).textContent;
+      check(
+        content.includes("Background commands 2") &&
+          !content.includes("Subagents"),
+        "command count and child rows are independent",
+      );
+    }
+    for (const change of [
+      { attempt: null },
+      { cancel: true },
+      { parent: "other" },
+      { ended: now },
+      { status: "completed" },
+      { activity: { backgroundCommands: 1, gap: true } },
+      ...[0, -1, 1.5, 17, "2"].map((backgroundCommands) => ({
+        activity: { backgroundCommands },
+      })),
+    ]) {
+      const invalid = { ...shell, ...change };
+      check(
+        status(invalid) !== "Background work" &&
+          !activity(invalid, ctx).textContent.includes("Background commands"),
+        "invalid or stale command count",
+      );
+    }
     check(
       activity(closed, ctx).textContent.includes("Check background work"),
       "live reminder",

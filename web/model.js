@@ -227,14 +227,31 @@ export function attention(state) {
     working(state),
   ];
 }
-export function quietReview(run) {
-  const notice = run?.quietReview;
-  if (
+function activeArchitect(run) {
+  return (
     run?.status === "running" &&
     !run.parent &&
     !run.cancel &&
     run.ended == null &&
-    run.attempt &&
+    typeof run.attempt === "string" &&
+    !!run.attempt
+  );
+}
+export function backgroundCommands(run) {
+  const count = run?.activity?.backgroundCommands;
+  if (
+    activeArchitect(run) &&
+    !run.activity?.gap &&
+    Number.isSafeInteger(count) &&
+    count > 0 &&
+    count <= 16
+  )
+    return count;
+}
+export function quietReview(run) {
+  const notice = run?.quietReview;
+  if (
+    activeArchitect(run) &&
     notice?.attempt === run.attempt &&
     notice.subject === run.subject &&
     typeof notice.id === "string" &&

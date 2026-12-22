@@ -7607,6 +7607,53 @@ fn timeline_app() -> App {
 }
 
 #[test]
+fn background_commands_survive_folding_but_never_appear_as_children_or_finished_work() {
+    use crate::transcript::{architect_progress, state};
+    let mut a = timeline_app();
+    let r = &mut a.data["runs"][0];
+    r["status"] = json!("running");
+    r["attempt"] = json!("a1");
+    r["inputClosed"] = json!(true);
+    r["activity"] = json!({"backgroundCommands": 2});
+    let run = r.clone();
+    assert_eq!(state(&run), "Background work");
+    let check = |a: &App, width| {
+        let view = screen(a, width);
+        assert_eq!(view.matches("Backgroundcommands2").count(), 1, "{view}");
+        assert!(!view.contains("Subagents"));
+    };
+    check(&a, 150);
+    keys(&mut a, "ggz");
+    check(&a, 150);
+    a.open("s".into());
+    check(&a, 48);
+    press(&mut a, Char('p'));
+    check(&a, 150);
+    for (field, value) in [
+        ("cancel", json!(true)),
+        ("ended", json!(12)),
+        ("attempt", json!("")),
+        ("parent", json!("owner")),
+        ("status", json!("completed")),
+        ("activity", json!({"backgroundCommands":2,"gap":true})),
+        ("activity", json!({"backgroundCommands":0})),
+        ("activity", json!({"backgroundCommands":17})),
+        ("activity", json!({"backgroundCommands":"2"})),
+    ] {
+        let mut other = run.clone();
+        other[field] = value;
+        let mut lines = Vec::new();
+        architect_progress(&mut lines, &other, 20, 100);
+        assert_ne!(state(&other), "Background work");
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.to_string().contains("Background commands"))
+        );
+    }
+}
+
+#[test]
 fn architect_updates_stay_with_a_live_review_across_folds_preview_and_pin() {
     let now = crate::transcript::now_ms();
     for pin in [false, true] {

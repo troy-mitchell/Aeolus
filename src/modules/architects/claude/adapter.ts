@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { controls } from "./controls.ts";
+import { backgroundCommands } from "./commands.ts";
 import { claudeAgents } from "./subagents.ts";
 import { restoredTitles } from "./history.ts";
 import { projectSettings } from "./instructions.ts";
@@ -87,6 +88,12 @@ export const claude: ArchitectAdapter = {
     if (spec.effort) args.push("--effort", spec.effort);
     const work = observations(spec.previousAgentSlots);
     let emit: ((update: Update) => void) | undefined;
+    const commands = backgroundCommands((count) =>
+      emit?.({
+        type: "activity",
+        event: { kind: "background.commands", backgroundCommands: count },
+      }),
+    );
     const subagents = claudeAgents(
       work.agents,
       spec.resume ? spec.session : undefined,
@@ -172,6 +179,8 @@ export const claude: ArchitectAdapter = {
         // Nested frames cannot acknowledge input, publish a parent result
         // or change the architect's counters.
         if (e.parent_tool_use_id) return;
+        if (e.type === "system" && e.session_id === spec.session)
+          commands.system(e);
         const paired =
           syntheticLimit && !!refusal && e.session_id === spec.session;
         if (control.read(e, paired)) return;
@@ -271,6 +280,8 @@ export const claude: ArchitectAdapter = {
             ) {
               for (const line of pending) work.note("progress", line);
               pending = [];
+              if (part.name === "Bash" && e.session_id === spec.session)
+                commands.bash(part.id);
               work.tool(
                 part.id,
                 "started",

@@ -643,9 +643,15 @@ toward neither **Subagents** nor **Running**. If the client confirms a
 restart, the same number moves into **Subagents**. A child that started
 this turn but never reported an outcome stays **? Unconfirmed**.
 
-**Waiting for client exit** means the native input channel has closed
-while the client is still running. Background work can continue during
-this time. Enter and Ctrl+X keep your draft. Ctrl+E queues it for
+**Background commands** counts commands the client launched in the
+background and has yet to report as finished. A tool can return as soon
+as it launches a command. The command may keep running for much longer.
+The count is separate from the native subagent list.
+
+If the client closes its input while a command is still outstanding,
+the card shows **Background work**. Without a confirmed count, it shows
+**Waiting for client exit**. In either case, Enter and Ctrl+X keep
+your draft. Ctrl+E queues it for
 the next turn. Cancelling the run discards queued turns. A rejected
 message is never resent automatically.
 

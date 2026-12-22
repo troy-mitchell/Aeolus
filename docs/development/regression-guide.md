@@ -139,6 +139,11 @@ input channel with a still-running client. The reminder belongs only to
 that attempt in Running and must leave earlier unread replies intact.
 Check the [terminal reader](../../tui/src/tests.rs) and the
 [browser](../../tests/browser-progress.mjs) against a replacement attempt.
+For a shell launch, pair simultaneous starts with out-of-order terminal
+patches and notifications. Count each command once and leave the parent
+request intact. See [adapter tests](../../tests/architect-activity.test.ts),
+[activity checks](../../tests/activity.test.ts) and the
+[installed client probe](../PROBES.md#native-cli-compatibility).
 
 A client can finish a turn without the matching tool end. Stop the
 display clock and keep evidence of the gap. Cover overlapping starts,

@@ -79,6 +79,98 @@ test("activity records reject unknown fields, values and unsafe text", () => {
   );
 });
 
+test("background command samples are bounded, architect-only and independent of progress", (t) => {
+  const frame = {
+    v: 1,
+    seq: 1,
+    at: t0,
+    kind: "background.commands",
+    backgroundCommands: 2,
+  };
+  const parse = (changes: object) =>
+    parseActivity(JSON.stringify({ ...frame, ...changes }));
+  for (const count of [0, 1, activityLimits.open])
+    assert(parse({ backgroundCommands: count }));
+  for (const count of [
+    null,
+    undefined,
+    false,
+    "1",
+    -1,
+    1.2,
+    activityLimits.open + 1,
+  ])
+    assert(!parse({ backgroundCommands: count }));
+  for (const extra of [
+    { task: "private" },
+    { operation: "name" },
+    { tool: "bash" },
+    { label: "Bash" },
+    { kind: "request.started" },
+    { kind: "message.completed" },
+  ])
+    assert(!parse(extra));
+  const folder = mkdtempSync(join(tmpdir(), "command-sample-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const path = join(folder, "activity");
+  writeFileSync(path, JSON.stringify(frame) + "\n");
+  const executor = ingest(path, undefined, t0, t0);
+  assert(executor.activity.gap);
+  assert.equal(summary(executor.activity).backgroundCommands, undefined);
+  const initial = track(path, undefined, t0, t0, false, false, "architect")!;
+  assert.equal(summary(initial.activity).backgroundCommands, 2);
+  assert.equal(initial.progress, false);
+  const ended = track(
+    path,
+    initial.activity,
+    t0,
+    t0 + 1,
+    true,
+    false,
+    "architect",
+  )!;
+  assert.equal(summary(ended.activity).backgroundCommands, undefined);
+  assert.equal(ended.activity.completed, 0);
+  assert.equal(ended.activity.failed, 0);
+  assert.equal(ended.activity.lastProgressAt, undefined);
+  appendFileSync(path, JSON.stringify({ ...frame, seq: 3 }) + "\n");
+  const gap = ingest(
+    path,
+    initial.activity,
+    t0,
+    t0 + 2,
+    undefined,
+    false,
+    "architect",
+  );
+  assert(gap.activity.gap);
+  assert.equal(summary(gap.activity).backgroundCommands, undefined);
+});
+
+test("parallel background updates preserve a model request and cannot renew a quiet interval by replay", () => {
+  const a = emptyActivity();
+  next = 0;
+  const step = (r: ActivityRecord) => apply(a, r, t0, t0 + 10000);
+  step(rec({ kind: "request.started" }));
+  const start = a.request?.at;
+  step(rec({ kind: "background.commands", backgroundCommands: 1 }));
+  const since = a.lastActivityAt!;
+  a.review = { step: 0, through: 2, since };
+  step(rec({ kind: "background.commands", backgroundCommands: 1 }));
+  assert.equal(a.lastActivityAt, since);
+  assert.equal(a.review.through, 3);
+  assert.equal(summary(a).requestStartedAt, start);
+  step(rec({ kind: "background.commands", backgroundCommands: 0 }));
+  assert.equal(summary(a).backgroundCommands, undefined);
+  assert.equal(summary(a).requestStartedAt, start);
+  assert.equal(a.lastProgressAt, undefined);
+  assert.equal(a.open.length, 0);
+  step(rec({ kind: "request.usage", tokens: { context: 12, output: 4 } }));
+  assert.equal(a.timing?.tokens?.samples, 1);
+  assert.equal(a.timing?.modelMs, 4000);
+  assert.equal(a.timing?.toolMs, 0);
+});
+
 test("overlapping tools close independently and each distinct result is progress once", () => {
   const a = emptyActivity();
   next = 0;

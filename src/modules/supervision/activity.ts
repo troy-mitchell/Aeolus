@@ -86,6 +86,7 @@ function display(
 function gap(a: AttemptActivity, at: number) {
   if (!a.gap) remember(a, { seq: a.seq, at, kind: "gap" });
   a.request = undefined;
+  delete a.backgroundCommands;
   a.gap = true;
 }
 
@@ -143,10 +144,18 @@ export function apply(
   }
   a.seq = r.seq;
   const at = Math.min(Math.max(r.at, started), now);
-  // Neither captions nor a child sample can close a concurrent parent
-  // request. Preserve its timing and usage across the new sequence.
-  if (r.kind === "architect.note" || r.kind === "subagent.update") {
+  // Display evidence cannot close a concurrent parent request.
+  const concurrent =
+    r.kind === "subagent.update" || r.kind === "background.commands";
+  if (r.kind === "architect.note" || concurrent) {
     if (a.request?.seq === r.seq - 1) a.request.seq = r.seq;
+  }
+  if (
+    r.kind === "background.commands" &&
+    (a.gap || r.backgroundCommands === (a.backgroundCommands ?? 0))
+  ) {
+    if (a.review?.through === r.seq - 1) a.review.through = r.seq;
+    return out;
   }
   const previous =
     r.subagent && "previousSession" in r.subagent && r.subagent.previousSession;
@@ -165,8 +174,12 @@ export function apply(
     if ((a.lastProgressAt ?? 0) < at) a.lastProgressAt = at;
     out.progress = true;
   };
-  if (r.kind !== "subagent.update") a.request = undefined;
+  if (!concurrent) a.request = undefined;
   switch (r.kind) {
+    case "background.commands":
+      if (r.backgroundCommands) a.backgroundCommands = r.backgroundCommands;
+      else delete a.backgroundCommands;
+      break;
     case "subagent.update": {
       const record = r.subagent!;
       const group = (a.subagents ??= { items: [] });
@@ -401,6 +414,7 @@ export function ingest(
       if (
         !record ||
         ((record.kind === "subagent.update" ||
+          record.kind === "background.commands" ||
           record.kind === "architect.note") &&
           source !== "architect")
       ) {
@@ -467,6 +481,10 @@ export function track(
     source,
   );
   if (source === "architect" && final) {
+    if (result.activity.backgroundCommands) {
+      delete result.activity.backgroundCommands;
+      result.changed = true;
+    }
     // A clean parent exit does not attest to a background child's result.
     for (const row of result.activity.subagents?.items ?? []) {
       if (row.status !== "running") continue;

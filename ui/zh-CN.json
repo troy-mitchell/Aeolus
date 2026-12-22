@@ -344,6 +344,8 @@
   "Waiting for": "等待",
   "Waiting for model": "等待模型",
   "Waiting for client exit": "等待客户端退出",
+  "Background work": "后台执行中",
+  "Background commands": "后台命令",
   "Architect checked": "架构师已检查",
   "Pending": "待处理",
   "Last activity": "最后活动",

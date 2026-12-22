@@ -25,6 +25,7 @@ import {
   timeRows,
   jobAction,
   quietReview,
+  backgroundCommands,
 } from "./model.js";
 
 function checks(api) {
@@ -580,7 +581,9 @@ export function status(run) {
   )
     return tr("Waiting externally");
   if (run.status === "running" && !run.parent && run.inputClosed === true)
-    return tr("Waiting for client exit");
+    return backgroundCommands(run)
+      ? tr("Background work")
+      : tr("Waiting for client exit");
   if (run.status === "running" && (run.reviewing ?? run.review))
     return tr("Reviewing");
   return (

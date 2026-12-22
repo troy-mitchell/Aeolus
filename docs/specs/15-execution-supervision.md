@@ -125,7 +125,7 @@ is visible in both launch variants. No descriptor is inherited.
 | `v` | `1` |
 | `seq` | Positive safe integer, strictly increasing per attempt |
 | `at` | Unix milliseconds from the writer clock. Clamped to the attempt start and the daemon observation time. |
-| `kind` | `session.started`, `request.started`, `request.usage`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `subagent.update`, `architect.note`, `overflow` |
+| `kind` | `session.started`, `request.started`, `request.usage`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `subagent.update`, `background.commands`, `architect.note`, `overflow` |
 | `operation` | Tool call ID or its digest, at most 128 characters, required for tool records |
 | `tool` | Built-in tool name or `tool` for other tools. Accepted input matches `[A-Za-z0-9_.:-]` up to 64 characters |
 | `label` | Optional on starts. The daemon derives fixed labels and accepts only [recognized shell summaries](16-architect-turns.md#activity-and-time) after revalidation. |
@@ -135,6 +135,12 @@ is visible in both launch variants. No descriptor is inherited.
 | `error` | `timeout`, `aborted`, `provider` or `other` for `request.failed` |
 | `session` | Native session ID for `session.started` |
 | `subagent` | Required only on `subagent.update` from an architect. A bounded row or `{"truncated":true}`. |
+| `backgroundCommands` | Required only on `background.commands` from an architect. An absolute count from 0 through 16. Zero clears the display. |
+
+Changes to the reported command count advance observable activity.
+Duplicate samples preserve the quiet interval. Neither case advances
+effective progress, completes a foreground request or adds a tool result.
+Clear the count at a gap or on attempt settlement.
 
 An architect can also publish a bounded `architect.note` with a `note`
 object. Admit only filtered public `progress`, `plan` and `summary` text.

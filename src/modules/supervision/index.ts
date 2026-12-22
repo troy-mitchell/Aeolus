@@ -136,23 +136,27 @@ export class Supervisor {
         tool === "bash" && label !== name && label !== activityLabel(tool)
           ? " · " + label
           : "";
-      const closing = !step && r.inputClosed === a.id;
-      const text =
-        (step
-          ? name + " has produced no activity for "
-          : closing
-            ? "Waiting for client exit. No observable activity for "
-            : "No observable architect activity or open tool for ") +
-        quietDuration(now - since);
+      const age = quietDuration(now - since);
+      const count = activity.backgroundCommands;
+      let text: string, advice: string;
+      if (step) {
+        text = name + " has produced no activity for " + age;
+        advice = "Review the running step.";
+      } else if (count) {
+        const noun = count === 1 ? "command" : "commands";
+        text = `No observable activity for ${age}. The client last reported ${count} background ${noun}`;
+        advice = "Check the background work.";
+      } else if (r.inputClosed === a.id) {
+        text = "Waiting for client exit. No observable activity for " + age;
+        advice = "The input channel is closed. Check for background work.";
+      } else {
+        text = "No observable architect activity or open tool for " + age;
+        advice = "The model may still be thinking.";
+      }
       const key = this.db.entry(
         r.subject,
         { role: "Supervision", kind: "status" },
-        text +
-          (step
-            ? ". Review the running step."
-            : closing
-              ? ". The input channel is closed. Check for background work."
-              : ". The model may still be thinking."),
+        text + ". " + advice,
         r.id,
       );
       publish(this.db, {

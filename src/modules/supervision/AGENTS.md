@@ -12,6 +12,7 @@ records, clocks and limits.
   overflow. A gap never means completion or permission to retry.
 - Keep display notes separate from tool evidence. Preserve the parent request and inspection clocks when a label changes.
 - Accept native subagent rows only on architect attempts. Keep them out of executor scheduling, progress decisions and continuity records.
+- Accept background command counts only for architects. Preserve the foreground request and clear the display on gaps or settlement.
 - Keep reads bounded per tick. Persist only the summary and a short tail.
   Keep raw activity out of transcripts, work records and model input.
   Only the bounded inspection packet can include safe activity summaries.

@@ -259,6 +259,65 @@ test("a quiet architect is shown on Running only, without hiding any other notic
   );
 });
 
+test("a returned shell tool with background work stays live through restart and silence", (t) => {
+  const { f, tick, emit, file, run, notices } = watch(t, 10000);
+  const count = (seq: number, backgroundCommands: number, elapsed: number) =>
+    appendFileSync(
+      file + ".activity",
+      JSON.stringify({
+        v: 1,
+        seq,
+        kind: "background.commands",
+        at: start + elapsed,
+        backgroundCommands,
+      }) + "\n",
+    );
+  emit("tool.started");
+  emit("tool.ended");
+  count(3, 2, 0);
+  writeFileSync(file + ".closed", JSON.stringify(run.attempt));
+  tick(0);
+  const current = () => f.db.snapshot().runs[0];
+  assert.equal(current().activity?.operations, 0);
+  assert.equal(current().activity?.backgroundCommands, 2);
+  f.restart();
+  tick(10000);
+  const reminder = current().quietReview!;
+  assert.match(reminder.text, /last reported 2 background commands/);
+  assert.deepEqual(f.db.snapshot().inbox, []);
+  assert.equal(current().inputClosed, true);
+  assert.equal(current().status, "running");
+  count(4, 2, 11000);
+  tick(11000);
+  assert.deepEqual(current().quietReview, reminder);
+  count(5, 1, 12000);
+  tick(12000);
+  assert.deepEqual(notices(), []);
+  assert.equal(current().activity?.backgroundCommands, 1);
+  assert.equal(current().activity?.lastProgressAt, start);
+  tick(22000);
+  assert.match(
+    current().quietReview!.text,
+    /last reported 1 background command$/,
+  );
+  count(6, 0, 23000);
+  tick(23000);
+  assert.deepEqual(notices(), []);
+  assert.equal(current().activity?.backgroundCommands, undefined);
+  assert.equal(current().status, "running");
+  assert.deepEqual(f.db.snapshot().inbox, []);
+  writeFileSync(file + ".done", JSON.stringify({ result: "Finished once" }));
+  tick(24000);
+  f.restart();
+  tick(25000);
+  assert.equal(current().status, "completed");
+  const [reply] = f.db.pendingNotices();
+  assert.equal(reply.kind, "unread");
+  assert.equal(reply.source, run.id);
+  assert.equal(f.db.snapshot().inbox.length, 1);
+  assert.equal(f.requests.length, 0);
+});
+
 test("a matching end at the deadline wins and the next step can warn independently", (t) => {
   const { emit, tick, notices, f } = watch(t, 10000);
   emit("tool.started");

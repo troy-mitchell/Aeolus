@@ -347,6 +347,11 @@ derived from the tool name or a [safe command summary](16-architect-turns.md#act
 an outcome or an error class. It never contains raw arguments, output,
 prompts or paths. Runs of a detached subject return 404.
 
+An active architect can also supply `activity.backgroundCommands`. This
+optional count describes [native commands](16-architect-turns.md#native-background-commands)
+with a confirmed launch and no matching end. It is independent of the
+foreground tool count and the ability to accept input.
+
 ## Discussion before a decision
 
 A project question accepting text and its console preview advertise

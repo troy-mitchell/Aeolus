@@ -348,6 +348,7 @@ fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
         .iter()
         .filter_map(|r| {
             if !live_children(r)
+                && background_commands(r).is_none()
                 && native_retry_at(r, now).is_none()
                 && !(r["parallel"].is_object() && r["group"].is_null() && r["ended"].is_null())
             {
@@ -456,7 +457,7 @@ fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
             if r["group"].is_null() {
                 parallel_lines(&mut lines, r, false);
             }
-            if live_children(r) {
+            if live_children(r) || background_commands(r).is_some() {
                 progress::latest(&mut lines, r, width);
                 if let Some(step) = current_step(r, now) {
                     lines.push(Line::from(format!("   {step}").fg(FG)));
@@ -469,7 +470,9 @@ fn legacy_stage(app: &App, width: usize) -> (Lines, Starts) {
     let runs = items(&app.data["runs"]);
     // A project started in its own tab has no console dispatch to attach to.
     for (index, run) in runs.iter().enumerate() {
-        if (live_children(run) || native_retry_at(run, now).is_some())
+        if (live_children(run)
+            || background_commands(run).is_some()
+            || native_retry_at(run, now).is_some())
             && let (Some(id), Some(subject)) = (run["id"].as_str(), run["subject"].as_str())
             && !last_dispatch.contains_key(id)
         {
@@ -653,18 +656,31 @@ fn wait_lines(lines: &mut Lines, r: &Value, now: u64, console: bool) {
     }
 }
 
-pub(crate) fn quiet_review(r: &Value) -> Option<&Value> {
-    let item = &r["quietReview"];
-    (r["status"] == "running"
+fn active_architect(r: &Value) -> bool {
+    r["status"] == "running"
         && r["parent"].is_null()
         && r["cancel"] != true
         && r["ended"].is_null()
-        && r["attempt"].is_string()
+        && r["attempt"].as_str().is_some_and(|id| !id.is_empty())
+}
+
+pub(crate) fn quiet_review(r: &Value) -> Option<&Value> {
+    let item = &r["quietReview"];
+    (active_architect(r)
         && item["attempt"] == r["attempt"]
         && item["subject"] == r["subject"]
         && item["id"].is_string()
         && item["text"].is_string())
     .then_some(item)
+}
+
+fn background_commands(r: &Value) -> Option<u64> {
+    if !active_architect(r) || r["activity"]["gap"] == true {
+        return None;
+    }
+    r["activity"]["backgroundCommands"]
+        .as_u64()
+        .filter(|n| (1..=16).contains(n))
 }
 
 pub fn state(r: &Value) -> &'static str {
@@ -713,6 +729,9 @@ pub fn state(r: &Value) -> &'static str {
         Some("queued") if !items(&r["blockedBy"]).is_empty() => tr("Waiting for workspace"),
         Some("queued") if review => tr("Review queued"),
         Some("running") if preview(r).is_some() => tr("Reply ready · finishing"),
+        Some("running") if r["inputClosed"] == true && background_commands(r).is_some() => {
+            tr("Background work")
+        }
         Some("running") if r["inputClosed"] == true => tr("Waiting for client exit"),
         Some("running") if review => tr("Reviewing"),
         Some("queued") => tr("Queued"),
