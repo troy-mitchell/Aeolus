@@ -72,7 +72,7 @@ export function conversationSettings(ctx, id, online) {
     const request = change.begin(state, online, requestId);
     if (!request) return;
     paint();
-    await ctx.api("subjects/" + id + "/configure", request).then(
+    await ctx.api(change.path, request).then(
       (receipt) => change.accept(state, receipt),
       (e) => change.fail(state, refusal(e)),
     );
