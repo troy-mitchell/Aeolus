@@ -72,6 +72,8 @@ their own fonts.
 
 `expo prebuild` generates the native projects. They are never committed.
 The application ID is `io.github.troymitchell911.aeolus` on both platforms.
+The icon and the splash show the shared mark in the shared colors. The splash
+follows the system's light or dark mode and stays until the first screen.
 
 | Artifact | Signing | Evidence |
 | --- | --- | --- |
