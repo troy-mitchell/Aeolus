@@ -21,6 +21,11 @@ to a matching subject. If none fits and the directory is clear, it creates
 a subject and starts work with the configured architect. You can include
 a review link alongside the directory. The architect receives the link
 with the request.
+
+**Console · Received** means the daemon has saved your message.
+**Console · Processing…** means the console is working on it. The console
+can answer directly while the project **Running** count stays at zero.
+
 After dispatch, press Ctrl+K and Enter to open the selected message's
 project. Select an earlier dispatch, direct message or mirrored reply to
 revisit that turn. **Dispatched** confirms routing. Read the status below

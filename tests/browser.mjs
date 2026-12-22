@@ -1,17 +1,73 @@
 // Offline browser exercise with an installed Chromium executable.
 import { chromium } from "playwright-core";
 import { setup } from "./fixture.ts";
+import { router } from "./router-fixture.ts";
 import { activityScenarios } from "./browser-progress.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { once } from "node:events";
-const probe = createServer();
-probe.listen(0, "127.0.0.1");
-await once(probe, "listening");
-const listen = "127.0.0.1:" + probe.address().port;
-probe.close();
-await once(probe, "close");
+async function address() {
+  const probe = createServer();
+  probe.listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const listen = "127.0.0.1:" + probe.address().port;
+  probe.close();
+  await once(probe, "close");
+  return listen;
+}
+
+// Keep the working Fast fixture separate from tests of unavailable title generation.
+async function consoleProgress(browser) {
+  const listen = await address();
+  const gate = Promise.withResolvers();
+  const fast = await router(() => gate.promise);
+  let service;
+  const clients = [];
+  try {
+    service = await setup({
+      models: fast.models,
+      web: { enabled: true, listen },
+    });
+    const token = readFileSync(service.dir + "/state/web.token", "utf8").trim();
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 852 } });
+      page.setDefaultTimeout(6000);
+      await page.goto("http://" + listen);
+      if (width === 390)
+        await page.evaluate(() => {
+          localStorage.setItem("aeolus.language", "zh-CN");
+          localStorage.setItem("aeolus.theme", "dark");
+        });
+      await page.fill("#token", token);
+      await page.getByRole("button", { name: "Connect" }).click();
+      await page.waitForSelector("#workspace:not([hidden])");
+      const label = width === 390 ? "主台 · 处理中…" : "Console · Processing…";
+      clients.push({
+        page,
+        processing: page.getByText(label, { exact: true }),
+      });
+    }
+    // No send action in either tab can force a local refresh.
+    await service.api("mainstage/send", { text: "Local reply shared" });
+    for (const { processing } of clients) await processing.waitFor();
+    assert.equal((await service.api()).runs.length, 0);
+    gate.resolve();
+    for (const { page, processing } of clients) {
+      await page
+        .getByText("Console response shared", { exact: true })
+        .waitFor();
+      await processing.waitFor({ state: "detached" });
+      await page.close();
+    }
+  } finally {
+    gate.resolve();
+    fast.close();
+    await service?.close();
+  }
+}
+
+const listen = await address();
 const f = await setup({
   web: { enabled: true, listen },
   executors: {
@@ -32,6 +88,7 @@ writeFileSync(
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+  await consoleProgress(browser);
   const errors = [];
   for (const width of [1360, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 852 } });

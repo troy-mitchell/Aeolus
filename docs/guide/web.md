@@ -81,8 +81,10 @@ token again. Keep the variable out of shell profiles and service settings.
 
 ## Work with conversations
 
-- **Console** sends requests to the configured fast model. It also shows
-  direct project messages in submission order. Each request keeps its
+- **Console** sends requests to the configured fast model. **Console · Received**
+  confirms receipt. **Console · Processing…** stays with the request until
+  the console responds. Project progress appears after dispatch. The console
+  also shows direct project messages in submission order. Each request keeps its
   replies and progress, even when a newer request finishes first.
   Direct project turns start folded. Use **Expand turn** or **Fold turn**
   to change one turn in this tab. Select the project name to open the

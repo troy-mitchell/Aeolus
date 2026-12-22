@@ -142,6 +142,12 @@ Events describe changes. The recent list in a snapshot is only a preview.
 Starting the stream from the snapshot cursor recovers changes that occurred
 between the two requests.
 
+When the console starts processing a queued exchange, it commits the
+`running` status and an `exchange.started` event together before inference.
+The entity is the exchange ID. A client can observe that change even when
+there are no active project runs. The next snapshot may already contain
+the answer. Always render the snapshot's current status.
+
 See [architect turns](16-architect-turns.md#delivery-while-running) for
 how native delivery evidence differs from a command receipt.
 

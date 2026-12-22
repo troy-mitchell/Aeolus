@@ -1,6 +1,8 @@
 {
   "queued": "已排队",
   "Console": "主台",
+  "Console · Received": "主台 · 已接收",
+  "Console · Processing…": "主台 · 处理中…",
   "Inbox": "收件箱",
   "Usage": "用量",
   "Needs you": "待处理",
@@ -246,7 +248,6 @@
   "Client retry in": "距客户端重试",
   "Client retry at": "客户端重试时间",
   "Resumed": "已续接",
-  "◐ Running": "◐ 运行中",
   "Console disabled. Check settings and restart the daemon.": "主台已禁用，请检查设置并重启服务。",
   "Provide models.fast and enable the console to start work.": "请配置 models.fast 并启用主台。",
   "Next turn": "下一轮",

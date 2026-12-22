@@ -233,6 +233,51 @@ async function fixture(
   };
 }
 
+test("an idle console publishes processing before the direct answer, once per exchange", async (t) => {
+  const gate = Promise.withResolvers<void>();
+  const f = await fixture(t, async () => {
+    await gate.promise;
+    return "direct reply";
+  });
+  t.after(() => gate.resolve());
+  const key = f.send("explain the estimate", "request");
+  const queued = f.db.snapshot();
+  assert.equal(queued.exchanges[0].status, "queued");
+  f.stage.tick();
+  await until(() => f.requests.length === 1);
+  assert.equal(f.send("explain the estimate", "request"), key);
+  f.stage.tick();
+  const running = f.db.snapshot();
+  assert.equal(running.exchanges[0].status, "running");
+  assert.equal(running.runs.length, 0);
+  assert.equal(running.inbox.length, 0);
+  assert.deepEqual(
+    f.db.events(queued.throughSeq).map(({ topic, entity }) => [topic, entity]),
+    [["exchange.started", key]],
+  );
+  assert.equal(running.throughSeq, queued.throughSeq + 1);
+  gate.resolve();
+  assert.equal((await f.done(key)).kind, "direct");
+  assert.ok(f.db.seq() > running.throughSeq);
+  assert.equal(f.requests.length, 1);
+  assert.deepEqual(f.actions, []);
+});
+
+test("an exchange cannot start inference without committing its start event", async (t) => {
+  const f = await fixture(t, async () => "answer");
+  const key = f.send("first question");
+  const seq = f.db.seq();
+  f.db.db.exec(`CREATE TEMP TRIGGER reject_start BEFORE INSERT ON events
+    WHEN NEW.topic='exchange.started' BEGIN SELECT RAISE(ABORT,'start rejected'); END`);
+  assert.throws(() => f.stage.tick(), /start rejected/);
+  assert.equal(f.get(key).status, "queued");
+  assert.equal(f.db.seq(), seq);
+  f.restart();
+  f.stage.tick();
+  assert.equal((await f.done(key)).answer, "answer");
+  assert.equal(f.requests.length, 1);
+});
+
 for (const a of [false, true])
   for (const b of [false, true])
     test(`parallel Pi branches merge in input order, A dispatch=${a}, B dispatch=${b}`, async (t) => {
@@ -253,10 +298,18 @@ for (const a of [false, true])
       assert.equal(f.send(first, "same"), ka);
       assert.throws(() => f.send(second, "same"));
       const kb = f.send(second);
+      const cursor = f.db.seq();
       f.stage.tick();
       const xb = await f.done(kb);
       assert.equal(xb.kind, b ? "dispatch" : "direct", xb.answer);
       assert.equal(f.get(ka).status, "running");
+      assert.deepEqual(
+        f.db
+          .events(cursor)
+          .filter((event) => event.topic === "exchange.started")
+          .map((event) => event.entity),
+        [ka, kb],
+      );
       const prompt = JSON.stringify(
         f.requests.find((r) => r.messages.at(-1).content[0].text === second)
           .messages,

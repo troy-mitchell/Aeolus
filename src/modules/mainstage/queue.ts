@@ -251,8 +251,12 @@ export class MainStage {
   tick() {
     for (const x of this.db.pendingExchanges()) {
       if (x.status !== "queued") continue;
-      x.status = "running";
-      this.db.put("exchanges", x);
+      // An idle console may have no other event until the answer arrives.
+      this.db.tx(() => {
+        x.status = "running";
+        this.db.put("exchanges", x);
+        this.db.event("exchange.started", x.id);
+      });
       void this.prepare(x)
         .then((plan) => this.merge(x.id, plan))
         .catch((error) => {
