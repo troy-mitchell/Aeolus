@@ -68,6 +68,22 @@ test(
     for (const secret of [token, f.dir, listen, "127.0.0.1", "private"])
       assert(!JSON.stringify(checks).includes(secret));
     assert.equal((await fetch(origin + "/v1/snapshot")).status, 401);
+    for (const [encoding, expected] of [
+      ["identity", null],
+      ["br, gzip;q=0, *", null],
+      ["GZip; q=0.000", null],
+      ["br, gzip; q=0.7", "gzip"],
+    ] as const) {
+      const response = await fetch(origin + "/style.css", {
+        headers: { "accept-encoding": encoding },
+      });
+      assert.equal(response.headers.get("vary"), "Accept-Encoding");
+      assert.equal(response.headers.get("content-encoding"), expected);
+      assert.equal(
+        await response.text(),
+        readFileSync("web/style.css", "utf8"),
+      );
+    }
     assert.equal(
       (
         await fetch(origin + "/v1/health", {
@@ -165,6 +181,25 @@ test(
     );
     assert.ok(Number((await next)[0]) > initial.state.throughSeq);
     const local = await f.until((s) => s.runs[0]?.status === "completed");
+    const full = (encoding: string) =>
+      fetch(origin + "/v1/snapshot", {
+        headers: { ...headers, "accept-encoding": encoding },
+      });
+    const [raw, zipped, concurrent] = await Promise.all([
+      full("identity"),
+      full("gzip"),
+      full("gzip"),
+    ]);
+    assert.equal(raw.headers.get("content-encoding"), null);
+    assert.equal(zipped.headers.get("content-encoding"), "gzip");
+    assert.equal(zipped.headers.get("cache-control"), "no-store");
+    assert(
+      Number(zipped.headers.get("content-length")) <
+        Number(raw.headers.get("content-length")),
+    );
+    const original = await raw.text();
+    assert.equal(await zipped.text(), original);
+    assert.equal(await concurrent.text(), original);
     const url = "/v1/snapshot?since=" + initial.revision;
     const delta = (await (await get(url)).json()) as any;
     assert.deepEqual(delta.patch.timeline.edits, [[0, local.timeline[0]]]);

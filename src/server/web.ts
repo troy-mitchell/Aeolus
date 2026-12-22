@@ -1,6 +1,12 @@
 import { BlockList } from "node:net";
 import { networkInterfaces } from "node:os";
-import { createServer } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { once } from "node:events";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -13,6 +19,40 @@ import { sourceRoot } from "../core/version.ts";
 import type { Dispatcher } from "../control/dispatcher.ts";
 import { application } from "./http.ts";
 import { browserState } from "./browser-state.ts";
+
+const compress = promisify(gzip);
+const compressed = new WeakMap<Buffer, Promise<Buffer>>();
+// Share immutable assets and identical full revisions across readers. Let
+// obsolete revisions go and keep compression off the dispatcher's thread.
+function send(
+  req: IncomingMessage,
+  res: ServerResponse,
+  type: string,
+  raw: Buffer,
+) {
+  res.setHeader("Vary", "Accept-Encoding");
+  res.setHeader("Content-Type", type);
+  function finish(body: Buffer) {
+    if (res.destroyed) return;
+    if (body !== raw) res.setHeader("Content-Encoding", "gzip");
+    res.setHeader("Content-Length", body.length);
+    res.end(body);
+  }
+  const accepted = req.headers["accept-encoding"]?.split(",").some((value) => {
+    const entry = /^gzip(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(
+      value.trim(),
+    );
+    return entry && Number(entry[1] ?? 1) > 0;
+  });
+  if (!accepted || raw.length < 1024 || type === "font/woff2")
+    return finish(raw);
+  let packed = compressed.get(raw);
+  if (!packed) {
+    packed = compress(raw, { level: 2 }).catch(() => raw);
+    compressed.set(raw, packed);
+  }
+  void packed.then(finish);
+}
 
 const tailnet = new BlockList();
 tailnet.addSubnet("100.64.0.0", 10);
@@ -107,6 +147,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
   }
   const allowed = (peer?: string) =>
     !trusted || (!!peer && tailnet.check(peer));
+  let full: { revision: string; body: Buffer } | undefined;
   const server = createServer((req, res) => {
     const path = req.url ?? "";
     res.setHeader("Cache-Control", "no-store");
@@ -130,9 +171,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
       return reject(403);
     const file = assets.get(path);
     if (file && req.method === "GET") {
-      res.writeHead(200, { "Content-Type": file[0] });
-      res.end(file[1]);
-      return;
+      return send(req, res, file[0], file[1]);
     }
     if (!path.startsWith("/v1/")) return reject(404);
     const bearer = req.headers.authorization ?? "";
@@ -150,9 +189,13 @@ export async function startWeb(d: Dispatcher, listen: string) {
     const match = /^\/v1\/snapshot(?:\?since=([a-f0-9-]{36}))?$/.exec(path);
     if (match && req.method === "GET") {
       try {
-        const data = JSON.stringify(state(match[1] ?? ""));
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(data);
+        const data = state(match[1] ?? "");
+        const body =
+          !data.base && full?.revision === data.revision
+            ? full.body
+            : Buffer.from(JSON.stringify(data));
+        if (!data.base) full = { revision: data.revision, body };
+        send(req, res, "application/json", body);
       } catch {
         reject(503);
       }
@@ -226,7 +269,9 @@ export async function startWeb(d: Dispatcher, listen: string) {
   }, 250);
   return {
     status: {
-      enabled: true, listen, authentication: trusted ? "trusted" : "token",
+      enabled: true,
+      listen,
+      authentication: trusted ? "trusted" : "token",
     } satisfies WebStatus,
     close() {
       clearInterval(timer);

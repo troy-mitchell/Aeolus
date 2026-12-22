@@ -415,6 +415,9 @@ frame and sends the latest sequence number on changes and heartbeats.
 Clients fetch `/v1/snapshot` on connect. With `?since=REVISION` they can
 apply array replacements to that revision only. Expired revisions and
 restarts return full state. Reconnects never resubmit a command.
+Browsers that advertise gzip can receive compressed interface files and
+snapshots. The listener shares the current encoded full revision in memory
+and sends `Cache-Control: no-store`. Authentication precedes revision lookup.
 
 A browser renders the same [timeline](#read-state) as the terminal. Keep
 the prompt, replies and progress together across paging. Use entry IDs
