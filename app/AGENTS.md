@@ -33,6 +33,7 @@ release build with `tests/emulator.mjs` or `tests/smoke.mjs`. `tests/stub.mjs`
 mirrors the listener's checks. `tests/client-stub.test.ts` compares the two.
 
 Update the [user guide](../docs/guide/mobile.md) when a screen, message or
-requirement changes. See the
+requirement changes. The [release guide](../docs/development/mobile-release.md)
+owns the signing key and test builds. See the
 [test matrix](../docs/development/testing.md#mobile-client) and
 [repository rules](../AGENTS.md).

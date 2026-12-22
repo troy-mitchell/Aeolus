@@ -309,9 +309,12 @@ Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
 suite includes these cases. They execute the workflow commands with
 temporary repositories and a local GitHub CLI stub. Check the stable tag
 filter, version fields, main ancestry, signature results, unchanged tag
-identity and preservation of Markdown headings. Test the five fixed asset
-names, the digest passed between jobs, mismatched versions and commits,
-incorrect installer pins, missing archives, symlinks and extra files.
+identity and preservation of Markdown headings. Test the five Linux and
+two mobile file names, the digests passed between jobs, mismatched versions
+and commits, incorrect installer pins, missing files, symlinks and extra
+files. Check that a missing signing secret stops the first job, that only
+the Android release step names one and that its keystore is private and gone
+after a failed build. Actionlint covers the calls between workflows.
 Run the [Linux distribution checks](distribution.md) on an x86_64 host
 with Docker. Keep the publish job free of repository and archive code.
 
@@ -320,8 +323,11 @@ an annotated stable tag and an act push event with `created: true`.
 Run act against `.github/workflows/release.yml` using the same runner
 settings and an image with a stub `gh` on its PATH. Keep real tokens and
 signing keys out of the rehearsal. Confirm that a failed check prevents
-publication. Only GitHub can exercise the actual signature verification
-service and grant the release job its scoped permissions.
+publication. Use a synthetic key for the four signing secrets. act has no
+macOS runner, so a complete rehearsal has no IPA and must not publish. The
+tests above cover the publishing script. Only GitHub can exercise the iOS
+job, the actual signature verification service and the release job's scoped
+permissions.
 
 ## Evidence to record
 
@@ -416,7 +422,15 @@ phone's Tailscale connection.
 the unsigned IPA and drives a simulator with Maestro against
 `app/tests/stub.mjs`, on an address in the Tailscale range. A simulator
 does not verify sideloading, the device keychain or a VPN. Mobile runs on
-`test/mobile-*` branches and on calls from another workflow.
+`test/mobile-*` branches and for a stable release.
+
+| Change | Check |
+| --- | --- |
+| `client/` | `node --test tests/client-*.test.ts` and the App suite |
+| `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
+| Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
+| iOS, native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) for both platforms |
+| Signing, artifacts or publication | `node --test tests/release.test.ts` and actionlint |
 
 ### Web client
 

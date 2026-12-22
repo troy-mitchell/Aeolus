@@ -66,5 +66,8 @@ and are not a separate maintainer signature.
 | `release.txt` | Version, commit, both hashes, Pi version and two space estimates in KiB |
 | `SHA256SUMS` | Checksums for the other four files |
 
+The release also carries the [mobile files](mobile-release.md#what-a-release-does)
+with their own `SHA256SUMS-mobile`. The installer does not read them.
+
 See [maintenance](../guide/maintenance.md) for offline installation,
 upgrades and rollback. No additional Aeolus source bundle is built.
