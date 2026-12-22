@@ -155,7 +155,11 @@ async function exercise(adapter: Client) {
             },
           });
         if (parents === 2) return send("One command still running");
-        assert.equal(parents, 3);
+        if (parents === 3) {
+          assert(history.includes(extra));
+          return send("Correction received");
+        }
+        assert.equal(parents, 4);
         assert(existsSync(join(home, "release-command")));
         return send("Verified");
       }
@@ -194,12 +198,13 @@ async function exercise(adapter: Client) {
     if (mode === "command") {
       try {
         await receipt(commandId);
-        const deadline = Date.now() + 5000;
-        while (!existsSync(base + ".closed") && Date.now() < deadline)
-          await delay(10);
-        assert.equal(load(".closed"), commandId);
+        assert(!existsSync(base + ".closed"));
+        assert(existsSync(base + ".sock"));
         assert(!existsSync(base + ".done"));
         assert.deepEqual(counts(), [1]);
+        assert.equal(load(".interim").text, "One command still running");
+        await append();
+        await receipt(added);
       } finally {
         writeFileSync(join(home, "release-command"), "ok");
         await worker;
@@ -221,12 +226,16 @@ async function exercise(adapter: Client) {
       session = done.nativeSession;
     }
     if (mode === "command") {
-      assert.equal(parents, 3);
+      assert.equal(parents, 4);
       assert.equal(children, 0);
       assert.deepEqual(counts(), [1, 0]);
-      assert.deepEqual(load(".inputs"), { [commandId]: "completed" });
+      assert.deepEqual(load(".inputs"), {
+        [commandId]: "completed",
+        [added]: "completed",
+      });
       assert.deepEqual(done.replies, [
         { commandIds: [commandId], text: "One command still running" },
+        { commandIds: [added], text: "Correction received" },
       ]);
       return;
     }
@@ -301,7 +310,7 @@ async function exercise(adapter: Client) {
       }
       await turn("command");
       console.log(
-        "Verified a background command across input closure and final review",
+        "Verified live input during a background command and final review",
       );
     }
   } finally {

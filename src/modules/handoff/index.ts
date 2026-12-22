@@ -113,7 +113,14 @@ export class Handoffs {
     return (
       enabled.some((name) => {
         const group = this.group(name, architectModel(cfg, name));
+        // A later observation can move the next check forward while
+        // a run is asleep. Republish that deadline without probing early.
+        const at = quotas.retryAt(name, group);
         return (
+          (at !== undefined &&
+            at > Date.now() &&
+            r.quotaWait?.checkAt !== undefined &&
+            at < r.quotaWait.checkAt) ||
           (quotas.current(name, group).state === "available" &&
             !quotas.blocked(name, group)) ||
           quotas.due(name, group, true)

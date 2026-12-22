@@ -38,9 +38,22 @@ and at least one of the call and run IDs. Reject any conflicting ID.
 Never infer a launch or an exit from arguments, output or an interim reply.
 
 Publish only the bounded count. Omit it if the adapter lacks this
-evidence or loses track of the total. Keep this display independent
-of subagents, native input, billing, handoff and settlement. A closed
-input channel can coexist with active background commands.
+evidence or loses track of the total. The display count cannot
+authorize input. The adapter separately retains the addressed native
+launch and return receipts. Going over the visible count limit hides
+the count until it fits again. Keep tracking the work independently.
+If the adapter loses a live handle at its private limit, close input.
+Treat settlement as uncertain and disable automatic replay for that
+attempt. Otherwise keep input open until both the shell and
+subagent groups have returned. A correction during a background
+review must match its control response. Never retire a completed
+command or infer that a process stopped from that acknowledgement.
+
+While waiting, show the latest confirmed, nonempty public reply as a
+provisional preview. Never derive it from tool output, a finding or
+private reasoning. Clear it on cancellation, replacement or settlement.
+Only settlement can post a report, publish an unread or advance work.
+A closed channel from an earlier worker remains closed.
 
 ### Native subagent evidence
 
@@ -196,6 +209,30 @@ closes native input. Older interrupt-capable workers may have a completed
 receipt and no remaining socket. Advertise `inputClosed` in either case.
 Withhold `canInterrupt` and keep late live input in the editor. Only
 the terminal receipt can settle the run and release queued turns.
+
+Advertise `canStopAndSend` only for an owned, closed architect with
+confirmed input and an ordinary, nonempty public reply. The worker
+publishes the attempt ID in a private `.stoppable` file at EOF. Questions,
+staged assignments, unresolved work and errors prevent this offer.
+New work or a later reply revokes it by replacing the ID with `null`.
+Older workers without this proof still support queuing and cancellation.
+Neither a preview nor a completed input receipt authorizes a stop.
+
+This separate Ctrl+X action requires the displayed run and attempt.
+Persist the stop and a held correction together. Check the proof on
+submission and again before requesting the signal, including on restart.
+Only the worker may signal its process group. It checks the proof and
+its current result again before doing so. A ready result wins the race.
+Revocation leaves the correction first in the queue for natural settlement.
+A question arriving during the stop still requires an explicit answer.
+Keep the choices and any preceding review. Never use held text as an answer.
+
+Confirm receipt and group exit before resuming the session with the
+correction ahead of other held turns. Normal cancellation rejects
+the queue and an uncertain exit retains it for verification. Older
+readers can show the ordinary held turn. Older daemons may leave it
+queued until natural exit. Never convert a rejected native interrupt
+into a signal.
 
 When the parent advertises `queueAfterReview` during delegation or
 queued review, bind Enter and Ctrl+E to the parent's queue. The console

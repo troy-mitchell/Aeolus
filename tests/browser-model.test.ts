@@ -435,3 +435,69 @@ test("batch cards retain sibling order, guarded controls and live attention with
   assert.equal(web.jobAction(state, b, "redirect", "late"), undefined);
   assert.deepEqual(web.working(state), []);
 });
+test("closed clients require an explicit stop offer tied to the displayed writer", () => {
+  const state = { features: { send: ["queue", "interrupt"] } };
+  const closed = {
+    id: "r",
+    attempt: "a",
+    status: "running",
+    inputClosed: true,
+    canInterrupt: true,
+  };
+  assert.deepEqual(web.modes(state, closed), ["queue"]);
+  const offered = { ...closed, canStopAndSend: true };
+  assert.deepEqual(web.modes(state, offered), ["stopAndSend", "queue"]);
+  assert.deepEqual(web.sendBody("correction", "stopAndSend", offered), {
+    text: "correction",
+    mode: "stopAndSend",
+    expectedRun: "r",
+    expectedAttempt: "a",
+  });
+  assert.deepEqual(web.modes(state, { ...offered, stoppingForInput: true }), [
+    "queue",
+  ]);
+  assert.deepEqual(web.modes(state, { ...offered, cancel: true }), []);
+  assert.deepEqual(web.modes({}, offered), []);
+});
+test("workspace groups keep notices independent from working sessions and exclude blocked jobs from running", () => {
+  const subjects = [
+    "shared",
+    "question",
+    "muted",
+    "waiting",
+    "blocked",
+    "idle",
+  ].map((id) => ({ id, title: id, cwd: "/same" }));
+  const runs = [
+    {
+      id: "root",
+      subject: "shared",
+      status: "delegated",
+      group: { jobs: ["worker", "next"] },
+    },
+    { id: "worker", subject: "shared", parent: "root", status: "running" },
+    {
+      id: "next",
+      subject: "shared",
+      parent: "root",
+      status: "queued",
+      slotWait: "account",
+    },
+    { id: "wait", subject: "waiting", status: "waiting_quota" },
+    { id: "question", subject: "question", status: "waiting" },
+    { id: "lock", subject: "blocked", status: "queued", blockedBy: ["root"] },
+  ];
+  const inbox = [
+    { id: "reply", subject: "shared", kind: "unread" },
+    { id: "decision", subject: "question", needs: true, questionId: "id" },
+    { id: "muted", subject: "muted", needs: true, muted: true },
+  ];
+  const state = { subjects, inbox, runs };
+  const unchanged = structuredClone(state);
+  const groups = web.workspaceGroups(state);
+  assert.deepEqual(groups.inbox, [inbox[1], inbox[0]]);
+  assert.deepEqual(groups.running, [runs[0]]);
+  assert.deepEqual(groups.waiting, [runs[5], runs[3]]);
+  assert.deepEqual(groups.idle, [subjects[5], subjects[2]]);
+  assert.deepEqual(state, unchanged);
+});

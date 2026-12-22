@@ -73,10 +73,18 @@ export function claudeQuota(info: any, model?: string): Quota {
   for (const [key, minutes] of periods) {
     const item =
       info?.unifiedWindows?.[key] ?? (minutes === mins ? info : undefined);
-    if (item?.status === "rejected") q.state = "exhausted";
-    q.windows.push(
-      ...window(fraction(item?.utilization), reset(item?.resetsAt), minutes),
+    const limited =
+      item?.status === "rejected" ||
+      (minutes === mins && info?.status === "rejected");
+    const [row] = window(
+      fraction(item?.utilization),
+      reset(item?.resetsAt ?? (minutes === mins ? info?.resetsAt : undefined)),
+      minutes,
     );
+    if (limited) {
+      q.state = "exhausted";
+      q.windows.push({ ...row, minutes, limited: true });
+    } else if (row) q.windows.push(row);
   }
   if (
     info?.status === "rejected" &&
@@ -110,9 +118,9 @@ function reset(value: unknown) {
     : value;
 }
 function fraction(value: unknown) {
-  return typeof value === "number"
-    ? Math.round(value * 10000) / 100
-    : undefined;
+  // Rounding here can turn a usable sibling into a 100% refusal or
+  // manufacture an unexplained zero before reset.
+  return typeof value === "number" ? value * 100 : undefined;
 }
 
 // Control responses use percentages. Streamed events use fractions.

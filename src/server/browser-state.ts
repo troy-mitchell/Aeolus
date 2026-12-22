@@ -98,7 +98,7 @@ function project(d: Dispatcher) {
   };
 }
 const fields = new Set(
-  "id subject architect parent child group member slotWait parallel serialReason resourceHolders dependencies isolation canAmend canDirectJob status text result attempt started ended activityAt activity question questionId issue cancel review reviewing takeover reviewStartedAt executor executorTarget category complexity recoveryOf interruptTimeline quotaWait quotaWaitMs nativeQuotaRetryAt externalWait blockedBy blockedReason supervision directing directionTarget canInterrupt queueAfterReview inputClosed quietReview earlierVersion".split(
+  "id subject architect parent child group member slotWait parallel serialReason resourceHolders dependencies isolation canAmend canDirectJob status text result attempt started ended activityAt activity question questionId issue cancel review reviewing takeover reviewStartedAt executor executorTarget category complexity recoveryOf interruptTimeline quotaWait quotaWaitMs nativeQuotaRetryAt nativeQuotaWindowMinutes externalWait blockedBy blockedReason supervision directing directionTarget canInterrupt canStopAndSend stoppingForInput queueAfterReview inputClosed interimReply quietReview earlierVersion".split(
     " ",
   ),
 );

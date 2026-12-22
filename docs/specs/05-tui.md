@@ -21,7 +21,10 @@ NORMAL if the active editor disappeared. Keep other drafts intact.
 ## Panels and tabs
 
 Press Space to show available actions in the lower-right corner. The menu
-waits for a valid action or Esc. Unrelated keys leave it open.
+waits for a valid action or Esc. Unrelated keys leave it open. When the
+next unmodified key is already queued, the client handles it before
+drawing the menu.
+For example, pressing `Space e` together draws the new panel layout directly.
 
 | Keys | Action |
 | --- | --- |
@@ -53,6 +56,13 @@ A subject marked `Waiting for quota` keeps its draft. Enter expands the
 run details with the next check when known. Press `X` in NORMAL mode to
 cancel the run. Use [Usage](../guide/cli.md#inspect-architect-quota) for
 individual availability.
+
+In Usage, remove each period at its own reset and retain other valid
+periods, including their cache labels. Show `reset · refresh` for an
+expired current measurement. A refusal for a named period without a
+measurement shows `0% left` for that period only. Use inequality labels
+near the ends of the scale so rounding preserves the difference between
+a small remainder, an empty period and a full period.
 
 For a live, uncancelled architect with a future `nativeQuotaRetryAt`,
 show `Client quota wait` with the time until the next client retry.
@@ -248,6 +258,13 @@ the surrounding content, even briefly. The cell diff also handles unknown
 terminals, resizes, overlays, large jumps and changes cheaper to redraw.
 Both paths use the same visual rows and read receipts.
 
+On terminal families that support region scrolling, the client requests
+synchronized updates (DEC private mode 2026) for each nonempty repaint.
+This keeps the top and bottom of a sidebar change together even when a
+large update arrives in several reads. Terminals that ignore this mode
+can still show partial updates. Unknown terminal types receive the
+ordinary cell diff without synchronization commands.
+
 | Keys | Action |
 | --- | --- |
 | `h j k l` or arrows | Move the cursor |
@@ -258,6 +275,19 @@ Both paths use the same visual rows and read receipts.
 | `v` / `V`, motion, `y` | Copy a character or line selection |
 | `yy`, `y0`, `y$` | Copy the line or copy to a line boundary |
 | `yiw`, `yi(`, `ya(` | Copy a word, the inside of parentheses, or the enclosing pair |
+
+During `v` or `V` selection, keep the displayed logical lines, message
+addresses and clock values fixed across motions and resizes. Rewrap the
+same text to fit. Drain the event stream and keep only the latest accepted
+snapshot. Honor sequence checks within each connection and reset the
+sequence floor on disconnect. Capture the selected text before applying
+the update on `y`. Esc resumes without copying. A frozen reader cannot
+send commands against stale targets.
+
+Suppress automatic redraws and read receipts during draft selection.
+Keep recipient and removal checks current. Suspend background redraws
+while tmux reports a pane in copy mode and resume on exit. Leave native
+mouse selection to the terminal.
 
 Copying uses OSC 52 or the tmux buffer. Clipboard forwarding depends on the
 terminal and tmux settings. The client limits a single copy to 1 MiB.
@@ -274,8 +304,10 @@ Ctrl+J (line feed) from Enter (carriage return).
 
 In a running subject with a nonblank INSERT draft and no selection, Enter
 appends at the next step. Ctrl+E holds the message for the next turn and
-Ctrl+X interrupts the current step to send a correction. Check
-`features.send` and the current worker's `canInterrupt` flag. Offer only
+Ctrl+X interrupts the current step to send a correction. For closed
+input, show **stop & send** only on a matching `canStopAndSend` offer
+and submit the distinct guarded mode. Keep ordinary Enter in the editor.
+Check `features.send` and the current worker's `canInterrupt` flag. Offer only
 supported actions in the editor and help. Consume both keys before editor and overlay
 handling. Outside these conditions, including addressed inbox replies,
 preserve the text, selection, clipboard and cursor. Ignore repeats and

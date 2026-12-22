@@ -367,11 +367,17 @@ reader places its heading at the top when there is enough text below it.
 Lowercase `j` and `k` move one visual line. In the reader, arrow keys and
 wheel events sent by the terminal follow the same bounds. `G` reaches
 the last visible line, including live architect and subagent progress. Consecutive reader motions can
-share a screen update. Moving past the last line keeps focus in the reader. Press `v`, move to the
-end of the selection, and press `y` to copy. Use `yy` to copy a line or
-`yi(` to copy the contents of a pair of parentheses. With a single
-collapsed status heading, `G`, `j` and Down stop on the final reply.
-When there are additional progress rows, you can reach the last one.
+share a screen update. Moving past the last line keeps focus in the reader.
+With a single collapsed status heading, `G`, `j` and Down stop on the final
+reply. When there are additional progress rows, you can reach the last one.
+
+Press `v` to select characters or `V` to select whole lines, then move to
+the end of the selection. Live text and timers such as **Last progress**
+pause in the console, previews and pinned tabs. You can move the cursor
+or resize the window while work continues in the background. Press `y`
+to copy the displayed text or Esc to cancel. Either key brings the view
+up to date. Use `yy` to copy one line or `yi(` to copy the contents of
+a pair of parentheses.
 
 Press Ctrl+J to focus the draft in NORMAL mode. A scrolled conversation
 stays in place while you type, even when a new reply arrives. Ctrl+K
@@ -504,7 +510,12 @@ Waiting for availability means a transfer still needs confirmation.
 Check the next retry time and any sign-in or setup warning.
 
 `Client quota wait` means the current architect is still open and has
-scheduled a subscription retry. Its countdown refers to the next request.
+scheduled a subscription retry. Its countdown and UTC time refer to
+the next request. A period such as `5h` or `7d` identifies the reported
+limit. A separate period's reset does not set this countdown.
+In `Space u`, a period with a confirmed limit and no reported percentage
+shows `0% left`. A dash means the remaining amount is unknown. Each
+period disappears at its own reset until a fresh observation arrives.
 Other native children can still make progress. If the client exits with
 a confirmed limit, Aeolus can [check availability and continue](configuration.md#when-all-architects-are-exhausted).
 
@@ -648,11 +659,24 @@ background and has yet to report as finished. A tool can return as soon
 as it launches a command. The command may keep running for much longer.
 The count is separate from the native subagent list.
 
+A matched background command can keep input open after a reply.
+**Reply preview** shows the latest public response while work continues.
+It does not count as unread. Ctrl+X requests a native interruption when
+available. Check the next response before assuming the command stopped.
+A declared external wait supplies its own deadline. A background command
+by itself supplies no deadline.
+
 If the client closes its input while a command is still outstanding,
 the card shows **Background work**. Without a confirmed count, it shows
-**Waiting for client exit**. In either case, Enter and Ctrl+X keep
-your draft. Ctrl+E queues it for
-the next turn. Cancelling the run discards queued turns. A rejected
+**Waiting for client exit**. Enter keeps the draft. Ctrl+E queues it
+for the next turn. When the draft says **Ctrl+X stop & send**, Ctrl+X
+with text authorizes stopping the client and its process group. After
+a confirmed stop the architect resumes with your correction first.
+Earlier queued messages keep their relative order. Without this offer
+Ctrl+X with text keeps the draft. Older workers can lack the evidence
+required to offer a stop. If a question arrives during a stop, answer
+it separately. Your correction stays queued. A failed native interrupt never
+triggers a stop. Cancelling the run discards queued turns. A rejected
 message is never resent automatically.
 
 **Waiting externally** shows a reason, an absolute UTC deadline, the time

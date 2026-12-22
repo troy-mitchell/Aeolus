@@ -123,7 +123,9 @@ export type Update =
   | { type: "drain"; finish(): Update }
   // Correlated background work keeps a live input channel open across
   // intermediate replies. Independent of presentation and input receipts.
-  | { type: "background"; active: boolean }
+  // Unknown means return evidence was lost for this invocation. No
+  // later result can re-establish that all work was accounted for.
+  | { type: "background"; active: boolean | "unknown" }
   | { type: "activity"; event: Omit<ActivityRecord, "v" | "seq" | "at"> }
   | { type: "observation"; event: Observation }
   | {

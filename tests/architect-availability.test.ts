@@ -631,3 +631,454 @@ test("a premature zero stream event does not suppress a concurrent confirming re
   assert.equal(q.current("codex").state, "available");
   assert.equal(q.current("codex").windows[0].usedPercent, 23);
 });
+test("sparse denials preserve sibling balances for display only across restart", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const db = new Store();
+  try {
+    const catalog = clients(async () => {
+      throw Error("unexpected query");
+    });
+    let q = new Quotas(undefined, catalog, db);
+    const checkedAt = now;
+    const weekly = now / 1000 + 3600;
+    q.record("claude", {
+      ...sample("available"),
+      accountScope: "same",
+      windows: [
+        { minutes: 300, usedPercent: 99, resetsAt: now / 1000 + 300 },
+        { minutes: 10080, usedPercent: 31.125, resetsAt: weekly },
+      ],
+    });
+    now += 90000;
+    const blocked = {
+      ...sample("exhausted"),
+      accountScope: "same",
+      windows: [
+        { minutes: 300, resetsAt: now / 1000 + 210, limited: true as const },
+      ],
+    };
+    q.observe("claude", blocked);
+    for (const restart of [false, true]) {
+      if (restart) q = new Quotas(undefined, catalog, db);
+      assert(q.blocked("claude"));
+      assert.equal(q.current("claude").windows.length, 1);
+      const windows = q.snapshot(cfg).claude.windows;
+      assert.equal(windows.length, 2);
+      assert.equal(windows[0].usedPercent, undefined);
+      assert.equal(windows[0].limited, true);
+      assert.deepEqual(windows[1], {
+        minutes: 10080,
+        usedPercent: 31.125,
+        resetsAt: weekly,
+        observedAt: checkedAt,
+        cached: true,
+      });
+      assert.equal(q.retryAt("claude"), checkedAt + 300000);
+    }
+    now += 1000;
+    q.observe("claude", { ...blocked, checkedAt: now });
+    assert.equal(q.snapshot(cfg).claude.windows[1].observedAt, checkedAt);
+    now++;
+    q.observe("claude", {
+      ...blocked,
+      accountScope: "different",
+      checkedAt: now,
+    });
+    assert.equal(q.snapshot(cfg).claude.windows.length, 1);
+    assert(!JSON.stringify(q.snapshot(cfg)).includes("different"));
+  } finally {
+    close(db);
+  }
+});
+
+test("a shorter quota boundary updates an existing wait and later sparse reports cannot postpone it", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const db = new Store();
+  try {
+    const catalog = clients(async () => {
+      throw Error("unexpected lookup");
+    });
+    const only = {
+      ...cfg,
+      architect: { ...cfg.architect, enabled: ["claude"] },
+    };
+    const h = new Handoffs(catalog);
+    const q = new Quotas(undefined, catalog);
+    const s = project();
+    db.create(s);
+    const r = db.run(db.enqueue(s, "sample").runId);
+    const far = now / 1000 + 7200,
+      near = now / 1000 + 300;
+    const deny = (minutes: number, resetsAt?: number) =>
+      q.observe("claude", {
+        ...sample("exhausted"),
+        windows: [{ minutes, resetsAt, limited: true }],
+      });
+    deny(10080, far);
+    assert(!h.prepare(db, only, q, s, r));
+    assert.equal(r.quotaWait?.checkAt, far * 1000);
+    now += 65000;
+    deny(300, near);
+    assert(h.ready(only, q, ["claude"], r));
+    assert(!h.prepare(db, only, q, s, r));
+    assert.equal(r.quotaWait?.checkAt, near * 1000);
+    for (let i = 0; i < 2; i++) {
+      now += 65000;
+      deny(10080, far);
+      assert.equal(q.retryAt("claude"), near * 1000);
+      assert(!h.ready(only, q, ["claude"], r));
+    }
+    now = near * 1000;
+    assert(h.ready(only, q, ["claude"], r));
+    assert(q.blocked("claude"));
+    now++;
+    q.record("claude", sample("available", 0));
+    assert(!q.blocked("claude"));
+    assert(h.prepare(db, only, q, s, r));
+    assert.equal(s.adapter, "claude");
+  } finally {
+    close(db);
+  }
+});
+
+test("an undated refused period never borrows the reset of a usable period", (t) => {
+  const now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas();
+  q.observe("source", {
+    ...sample("exhausted"),
+    windows: [
+      { minutes: 300, limited: true },
+      { minutes: 10080, resetsAt: now / 1000 + 900, usedPercent: 15 },
+    ],
+  });
+  assert.equal(q.retryAt("source"), now + 60000);
+});
+
+test("sparse refusals isolate even recently measured sibling periods", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas();
+  const start = now;
+  const reset = now / 1000 + 20;
+  q.record("claude", {
+    ...sample("available"),
+    windows: [{ minutes: 10080, usedPercent: 31, resetsAt: reset }],
+  });
+  now += 10000;
+  q.observe("claude", {
+    ...sample("exhausted"),
+    windows: [{ minutes: 300, limited: true, resetsAt: reset + 300 }],
+  });
+  assert.equal(q.current("claude").windows.length, 1);
+  assert.deepEqual(q.snapshot(cfg).claude.windows[1], {
+    minutes: 10080,
+    usedPercent: 31,
+    resetsAt: reset,
+    observedAt: start,
+    cached: true,
+  });
+  now = reset * 1000;
+  assert.equal(q.current("claude").state, "exhausted");
+  assert.equal(q.snapshot(cfg).claude.windows.length, 1);
+  assert.equal(q.retryAt("claude"), (reset + 300) * 1000);
+});
+
+for (const period of [300, 10080]) {
+  test(`sparse refusals guard a premature zero for ${period} minutes across restart`, (t) => {
+    let now = 1700000000000;
+    t.mock.method(Date, "now", () => now);
+    const db = new Store();
+    try {
+      let q = new Quotas(undefined, undefined, db);
+      const reset = now / 1000 + 600;
+      if (period === 10080) {
+        q.record("claude", {
+          ...sample("available"),
+          windows: [{ minutes: period, usedPercent: 31, resetsAt: reset }],
+        });
+      }
+      now += 90000;
+      q.observe("claude", {
+        ...sample("exhausted"),
+        windows: [{ minutes: 300, limited: true, resetsAt: reset }],
+      });
+      q = new Quotas(undefined, undefined, db);
+      const zero = () =>
+        q.record("claude", {
+          ...sample("available"),
+          windows: [300, 10080].map((minutes) =>
+            minutes === period
+              ? { minutes, usedPercent: 0 }
+              : { minutes, usedPercent: 25, resetsAt: reset },
+          ),
+        });
+      for (const delay of [1, 15000]) {
+        now += delay;
+        zero();
+        assert(q.blocked("claude"));
+        assert(q.current("claude").pendingConfirmation);
+        assert.equal(q.retryAt("claude"), now + 15000);
+      }
+      now = reset * 1000;
+      q.record("claude", {
+        ...sample("available"),
+        windows: [{ minutes: period, usedPercent: 0 }],
+      });
+      assert(!q.blocked("claude"));
+      assert.equal(q.current("claude").state, "available");
+    } finally {
+      close(db);
+    }
+  });
+}
+
+test("sparse refusals cannot postpone an already due check or cause a polling loop", async (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  for (const delay of [0, 5000]) {
+    let calls = 0;
+    const near = now / 1000 + 30;
+    const far = near + 3600;
+    const denied = (minutes: number, resetsAt: number): Quota => ({
+      ...sample("exhausted"),
+      windows: [{ minutes, resetsAt, limited: true }],
+    });
+    const q = new Quotas(
+      () => true,
+      clients(async () => {
+        calls++;
+        return denied(10080, far);
+      }),
+    );
+    q.observe("codex", denied(300, near));
+    now = near * 1000 + delay;
+    q.observe("codex", denied(10080, far));
+    // Handoff may replay the worker receipt before the independent read.
+    q.record("codex", denied(10080, far));
+    assert.equal(q.retryAt("codex"), near * 1000);
+    await demand(q);
+    await demand(q);
+    assert.equal(calls, 1);
+    assert(q.blocked("codex"));
+    assert.equal(q.retryAt("codex"), far * 1000);
+  }
+});
+
+test("sparse refusals need strictly newer recovery even during a due read", async (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  let calls = 0;
+  const q = new Quotas(
+    () => true,
+    clients(async () => {
+      calls++;
+      return sample("available", 5);
+    }),
+  );
+  const deny = () => q.observe("codex", sample("exhausted", 100));
+  deny();
+  now += 60000;
+  deny();
+  await demand(q);
+  await demand(q);
+  assert.equal(calls, 1);
+  assert(q.blocked("codex"));
+  now += 60000;
+  await demand(q);
+  assert.equal(calls, 2);
+  assert(!q.blocked("codex"));
+});
+
+test("a replayed native wait can identify a legacy refusal without refreshing it", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const db = new Store();
+  try {
+    const report = {
+      ...sample("exhausted"),
+      windows: [{ minutes: 300, resetsAt: now / 1000 + 300 }],
+    };
+    const prior = new Quotas(undefined, undefined, db);
+    prior.observe("claude", report);
+    now += 61000;
+    const q = new Quotas(undefined, undefined, db);
+    const denied = {
+      ...report,
+      windows: [{ ...report.windows[0], limited: true as const }],
+    };
+    q.observe("claude", { ...denied, accountScope: "unrelated" });
+    assert(!q.snapshot(cfg).claude.windows[0].limited);
+    q.observe("claude", denied);
+    const card = q.snapshot(cfg).claude;
+    assert.equal(card.windows[0].limited, true);
+    assert.equal(card.windows[0].usedPercent, undefined);
+    assert.equal(card.checkedAt, report.checkedAt);
+    assert.equal(card.state, "unknown");
+    assert(q.blocked("claude"));
+    assert.equal(q.retryAt("claude"), report.windows[0].resetsAt * 1000);
+    const reopened = new Quotas(undefined, undefined, db);
+    reopened.observe("claude", report);
+    reopened.observe("claude", denied);
+    assert.deepEqual(reopened.snapshot(cfg).claude, card);
+  } finally {
+    close(db);
+  }
+});
+
+test("simultaneous denials keep both periods and the earliest check in either order", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const near = now / 1000 + 60;
+  const denied = (minutes: number, resetsAt: number): Quota => ({
+    ...sample("exhausted"),
+    windows: [{ minutes, resetsAt, limited: true }],
+  });
+  const short = denied(300, near);
+  const long = denied(10080, near + 7200);
+  for (const order of [
+    [long, short],
+    [short, long],
+  ]) {
+    const q = new Quotas();
+    for (const r of [...order, ...order]) q.observe("claude", r);
+    q.observe("claude", { ...sample("available"), checkedAt: short.checkedAt });
+    assert(q.blocked("claude"));
+    assert.equal(q.retryAt("claude"), near * 1000);
+    assert.deepEqual(
+      q.snapshot(cfg).claude.windows.map((w) => w.minutes),
+      [300, 10080],
+    );
+    now = near * 1000;
+    q.observe("claude", long);
+    assert(q.due("claude"));
+    now = short.checkedAt;
+  }
+});
+
+test("matching timestamps cannot replace conflicting balances or cross pool boundaries", (t) => {
+  const now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas();
+  const measured = {
+    minutes: 300,
+    usedPercent: 75,
+    resetsAt: now / 1000 + 300,
+  };
+  const initial = { ...sample("exhausted"), windows: [measured] };
+  q.observe("claude", initial);
+  const prior = q.snapshot(cfg).claude;
+  const sibling = {
+    minutes: 10080,
+    limited: true as const,
+    resetsAt: now / 1000 + 60,
+  };
+  const report = { ...sample("exhausted"), windows: [sibling] };
+  for (const incoming of [
+    { ...report, checkedAt: now - 1 },
+    { ...report, accountScope: "other" },
+    { ...report, setupRequired: true as const },
+    { ...report, groups: [{ ...report, id: "one", name: "One" }] },
+    { ...report, windows: [{ ...sibling, cached: true as const }] },
+    {
+      ...report,
+      windows: [{ ...measured, limited: true as const, usedPercent: 25 }],
+    },
+    {
+      ...report,
+      windows: [
+        { ...measured, limited: true as const, resetsAt: now / 1000 + 60 },
+      ],
+    },
+  ]) {
+    q.observe("claude", incoming);
+    assert.deepEqual(q.snapshot(cfg).claude, prior);
+    assert.equal(q.retryAt("claude"), measured.resetsAt * 1000);
+  }
+});
+
+test("sparse refusal history stays within the original account and group", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const q = new Quotas();
+  const group = (
+    id: string,
+    state: Quota["state"],
+    windows: Quota["windows"],
+  ) => ({ id, name: id, ...sample(state), windows });
+  const zero = [{ minutes: 300, usedPercent: 0 }];
+  q.record("agy", {
+    ...sample("unknown"),
+    accountScope: "first",
+    groups: [
+      group("a", "exhausted", [
+        { minutes: 300, limited: true, resetsAt: now / 1000 + 300 },
+      ]),
+    ],
+  });
+  now++;
+  q.record("agy", {
+    ...sample("available"),
+    accountScope: "first",
+    groups: [
+      group("a", "available", zero),
+      group("b", "available", zero),
+      group("c", "exhausted", [
+        { minutes: 300, limited: true, resetsAt: now / 1000 + 420 },
+      ]),
+    ],
+  });
+  assert(q.blocked("agy", "a"));
+  assert(q.blocked("agy", "c"));
+  assert.equal(q.current("agy", "b").state, "available");
+  now++;
+  q.record("agy", {
+    ...sample("available"),
+    accountScope: "second",
+    groups: [group("a", "available", zero)],
+  });
+  assert(!q.blocked("agy", "a"));
+  assert(!q.blocked("agy", "c"));
+  assert.equal(q.current("agy", "a").state, "available");
+  now++;
+  q.observe("claude", {
+    ...sample("exhausted"),
+    windows: [{ minutes: 300, limited: true, resetsAt: now / 1000 + 300 }],
+  });
+  now++;
+  q.record("claude", { ...sample("unknown"), setupRequired: true });
+  assert(q.blocked("claude"));
+  assert.deepEqual(q.snapshot(cfg).claude.windows, []);
+  now++;
+  q.record("claude", sample("available", 0));
+  assert(!q.blocked("claude"));
+});
+
+test("display-only windows in an older quota record cannot reject a first zero", (t) => {
+  let now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const db = new Store();
+  try {
+    db.db.prepare("INSERT INTO quota_state VALUES(?,?)").run(
+      "claude",
+      JSON.stringify({
+        sample: sample("unknown"),
+        failures: 0,
+        retryAt: now,
+        cachedWindows: [
+          { minutes: 300, usedPercent: 49, resetsAt: now / 1000 + 120 },
+        ],
+      }),
+    );
+    const q = new Quotas(undefined, undefined, db);
+    now++;
+    q.record("claude", sample("available", 0));
+    assert.equal(q.current("claude").state, "available");
+    assert(!q.current("claude").pendingConfirmation);
+    assert.equal(q.snapshot(cfg).claude.windows.length, 1);
+  } finally {
+    close(db);
+  }
+});

@@ -10,7 +10,13 @@ import {
 } from "../../contracts/quota.ts";
 export type { Quota } from "../../contracts/quota.ts";
 
-import { combine, fresh, type Evidence } from "./samples.ts";
+import {
+  combine,
+  displayWindows,
+  fresh,
+  jointRefusal,
+  type Evidence,
+} from "./samples.ts";
 
 // Native deadlines are shorter. Keep the shared slot bounded even if
 // a reader disconnects without settling its promise.
@@ -75,12 +81,18 @@ export class Quotas {
     this.active = active;
   }
   observe(adapter: string, q: Quota) {
-    this.store(adapter, q, true);
+    this.store(adapter, q, "report");
   }
   record(adapter: string, q: Quota) {
-    this.store(adapter, q, false);
+    this.store(adapter, q, "record");
   }
-  private store(adapter: string, q: Quota, report: boolean, during?: number) {
+  private store(
+    adapter: string,
+    q: Quota,
+    source: "report" | "record" | "lookup",
+    during?: number,
+  ) {
+    const report = source === "report";
     const previous = this.values.get(adapter);
     const denied = q.creditLimit;
     if (denied) {
@@ -128,10 +140,28 @@ export class Quotas {
       return;
     }
     const last = previous?.latest ?? previous?.sample.checkedAt;
+    const joined =
+      report && previous && last === q.checkedAt
+        ? jointRefusal(previous.sample, q)
+        : undefined;
+    if (joined) q = joined;
     const partial =
       report &&
       q.state === "unknown" &&
       !q.groups?.some((g) => g.state !== "unknown");
+    // Only a completed lookup can settle a due check in the same
+    // millisecond as a refusal. A replayed worker receipt cannot do so.
+    const settling =
+      source === "lookup" &&
+      previous &&
+      previous.sample.state === "exhausted" &&
+      last === q.checkedAt &&
+      previous.sample.checkedAt === q.checkedAt &&
+      previous.retryAt <= q.checkedAt;
+    // A tie cannot confirm recovery. Treat a contradictory result as
+    // inconclusive and use the ordinary lookup backoff for each pool.
+    if (settling && q.state === "available")
+      q = { ...unknown(), checkedAt: q.checkedAt };
     if (
       previous &&
       last !== undefined &&
@@ -140,6 +170,8 @@ export class Quotas {
           q.checkedAt < during ||
           q.checkedAt <= previous.sample.checkedAt)) ||
         (q.checkedAt === last &&
+          !settling &&
+          !joined &&
           ((previous.sample.state === "exhausted" &&
             previous.sample.checkedAt === last) ||
             (q.state !== "exhausted" &&
@@ -298,7 +330,7 @@ export class Quotas {
             this.store(
               adapter,
               q,
-              false,
+              "lookup",
               current !== previous ? start : undefined,
             );
           })
@@ -310,15 +342,27 @@ export class Quotas {
   }
   snapshot(cfg: Config) {
     return Object.fromEntries(
-      this.catalog.enabled(cfg).map(({ id, quotaGroup }) => [
-        id,
-        {
-          ...this.current(id, quotaGroup?.(architectModel(cfg, id))),
-          ...(this.values.get(id)?.credits
-            ? { creditLimits: this.values.get(id)?.credits }
-            : {}),
-        },
-      ]),
+      this.catalog.enabled(cfg).map(({ id, quotaGroup }) => {
+        const group = quotaGroup?.(architectModel(cfg, id));
+        const q = this.current(id, group);
+        const evidence = this.values.get(id);
+        return [
+          id,
+          {
+            ...q,
+            windows: displayWindows(q, this.gate(id, group)),
+            ...(q.groups
+              ? {
+                  groups: q.groups.map((g) => ({
+                    ...g,
+                    windows: displayWindows(g, evidence?.groups?.[g.id]),
+                  })),
+                }
+              : {}),
+            ...(evidence?.credits ? { creditLimits: evidence.credits } : {}),
+          },
+        ];
+      }),
     );
   }
 }

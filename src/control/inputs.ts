@@ -156,13 +156,70 @@ function closed(r: Run) {
   );
 }
 
+// A completed input can have produced a question. Only the owning worker
+// can distinguish an ordinary reply from a decision before publishing .done.
+export function stoppable(db: Store, r: Run) {
+  if (
+    !r.attempt ||
+    r.inputClosed !== r.attempt ||
+    r.interruptAttempt !== r.attempt ||
+    r.status !== "running" ||
+    r.parent ||
+    r.group ||
+    r.cancel ||
+    r.discussion ||
+    r.direction ||
+    r.interrupt ||
+    r.handoffPending ||
+    !r.session
+  )
+    return false;
+  const path = base(r);
+  if (
+    existsSync(path + ".done") ||
+    existsSync(path + ".sock") ||
+    existsSync(path + ".delegate") ||
+    existsSync(path + ".delegate.declined") ||
+    read(path + ".closed") !== r.attempt ||
+    read(path + ".stoppable") !== r.attempt
+  )
+    return false;
+  const states = read<Record<string, string>>(path + ".inputs");
+  if (
+    !states ||
+    !["completed", "interrupted"].includes(states[r.attempt]) ||
+    !Object.values(states).includes("completed") ||
+    Object.values(states).some(
+      (s) => !["completed", "interrupted", "rejected"].includes(s),
+    )
+  )
+    return false;
+  const owner = db.get<{
+    run?: string;
+    generation?: string;
+    nativeSession?: string;
+  }>("attempts", r.attempt);
+  const subject = db.subject(r.subject);
+  return (
+    !!owner.generation &&
+    owner.generation === subject.generation &&
+    owner.run === r.id &&
+    (owner.nativeSession ?? subject.session) === r.session &&
+    !db.db
+      .prepare(
+        "SELECT 1 FROM inputs WHERE json_extract(body,'$.attempt')=? AND json_extract(body,'$.status') NOT IN ('completed','interrupted','rejected') LIMIT 1",
+      )
+      .get(r.attempt)
+  );
+}
+
 export function append(
   db: Store,
   r: Run,
   text: string,
   notify: boolean,
   catalog = new Architects(),
-  mode: "step" | "queue" | "interrupt" = "step",
+  mode: "step" | "queue" | "interrupt" | "stopAndSend" = "step",
 ) {
   const capabilities = catalog.get(db.subject(r.subject).adapter).capabilities;
   const running = r.status === "running" && r.attempt && !r.cancel && !r.parent;
@@ -178,7 +235,15 @@ export function append(
     )
       throw Error("This client cannot interrupt the current step");
   }
-  if (deferred) mode = "queue";
+  const stop = mode === "stopAndSend";
+  if (
+    stop &&
+    (r.stopForInput || r.closedStopAttempt !== r.attempt || !stoppable(db, r))
+  )
+    throw Error(
+      "Stop and send unavailable. Check the current turn before sending.",
+    );
+  if (deferred || mode === "stopAndSend") mode = "queue";
   if (mode !== "queue" && (r.interruptTimeline?.preview || closed(r)))
     throw Error("Client is finishing. Queue the message for the next turn.");
   if (mode !== "step") db.protectDelivery();
@@ -201,7 +266,11 @@ export function append(
   db.put("inputs", input);
   const result = { runId: r.id, subjectId: r.subject, inputId: input.id };
   if (mode === "queue") {
-    (r.queuedTurns ??= []).push(input.id);
+    if (stop) {
+      r.stopForInput = { attempt: r.attempt!, input: input.id };
+      r.closedStopAttempt = undefined;
+      (r.queuedTurns ??= []).unshift(input.id);
+    } else (r.queuedTurns ??= []).push(input.id);
     db.put("runs", r);
     db.event("input.held", input.id);
     return { ...result, delivery: "held" as const };
@@ -231,9 +300,17 @@ export function append(
 // native socket or work history before its own turn becomes eligible.
 export function settleQueue(db: Store, r: Run) {
   if (r.parent || !r.queuedTurns?.length) return;
-  const cancel = r.cancel || r.status === "cancelled";
-  if (!cancel && r.status !== "completed" && r.status !== "failed") return;
   const [first, ...rest] = r.queuedTurns;
+  const stopped =
+    r.status === "cancelled" &&
+    !r.cancel &&
+    r.issue === "interrupted" &&
+    r.stopForInput?.input === first &&
+    r.stopForInput.attempt === r.attempt;
+  const cancel = r.cancel || (r.status === "cancelled" && !stopped);
+  if (!cancel && !stopped && r.status !== "completed" && r.status !== "failed")
+    return;
+  r.stopForInput = undefined;
   r.queuedTurns = undefined;
   for (const key of cancel ? [first, ...rest] : [first]) {
     const input = db.get<NativeInput>("inputs", key);
@@ -316,9 +393,47 @@ export function reconcile(db: Store, r: Run, ended: boolean, lost = false) {
   return unresolved;
 }
 
+// Do not infer a reply from a finding, a tool result or a quiet period.
+// Only the owning worker can publish an interim client result.
+function syncInterim(db: Store, r: Run, terminal: boolean) {
+  const prior = r.interimReply;
+  let next: Run["interimReply"];
+  if (!terminal && !r.cancel && r.attempt && r.status === "running") {
+    const file = base(r) + ".interim";
+    const p = existsSync(file)
+      ? read<NonNullable<Run["interimReply"]>>(file)
+      : undefined;
+    if (
+      p?.attempt === r.attempt &&
+      typeof p.id === "string" &&
+      p.id.startsWith(r.attempt + ":") &&
+      /^\d{1,10}$/.test(p.id.slice(r.attempt.length + 1)) &&
+      Number.isSafeInteger(p.at) &&
+      p.at >= (r.started ?? 0) &&
+      p.at <= Date.now() &&
+      typeof p.text === "string" &&
+      p.text.length <= 32768 &&
+      p.text.trim() &&
+      typeof p.truncated === "boolean"
+    )
+      next = {
+        attempt: p.attempt,
+        id: p.id,
+        at: p.at,
+        text: p.text,
+        truncated: p.truncated,
+      };
+  }
+  if (prior?.id === next?.id && prior?.at === next?.at) return;
+  r.interimReply = next;
+  db.put("runs", r);
+  db.event("run.interim", r.id);
+}
+
 // A worker may finish a correction while its native client drains an
 // earlier background process. Only .done can settle the run or its queue.
 export function syncTimeline(db: Store, r: Run, terminal: boolean) {
+  if (!r.parent) syncInterim(db, r, terminal);
   if (
     !terminal &&
     !r.cancel &&
@@ -329,6 +444,20 @@ export function syncTimeline(db: Store, r: Run, terminal: boolean) {
     r.inputClosed = r.attempt;
     db.put("runs", r);
     db.event("run.input_closed", r.id);
+  }
+  const eligible =
+    !terminal &&
+    !r.cancel &&
+    !r.stopForInput &&
+    r.attempt &&
+    r.inputClosed === r.attempt &&
+    stoppable(db, r)
+      ? r.attempt
+      : undefined;
+  if (r.closedStopAttempt !== eligible) {
+    r.closedStopAttempt = eligible;
+    db.put("runs", r);
+    db.event("run.closed_stop", r.id);
   }
   if (
     !r.watchInterrupt ||

@@ -211,6 +211,8 @@ until the retry time or an earlier update. Keep cancellation and explicit
 timeouts active. A retry hint can never settle a command, start a second
 writer or prove that every background task paused.
 
+The optional `nativeQuotaWindowMinutes` names the single affected
+period, independently of the client's retry clock. Clear both together.
 The hint is additive and reconstructed from the worker quota observation.
 Existing runs without it keep normal supervision. Older readers and
 writers can ignore it and may issue a quiet notice during the wait.
@@ -232,6 +234,21 @@ for display only. Do not carry them across an account change or login error.
 Availability becomes unknown and an existing block remains in force. Share one lookup per adapter with a 16-second outer limit.
 Keep partial usage by account and group on its own observation clock.
 It cannot renew availability, count as a failed read or remove a block.
+An explicitly refused subscription period can set `limited` without a
+numeric balance. Keep `usedPercent` absent in that case. When such an
+update omits another measured period with a future reset, keep it in a
+bounded display cache for that account and group. Project it as `cached`
+with its original observation time, never as decision evidence. Older
+daemons can ignore these optional fields and omit the cached row.
+Use the refused period's boundary or a short check if it is missing.
+A newly earlier check must update an existing wait. Repeated sparse
+denials cannot postpone that check, even when it is already due. A
+completed control lookup reschedules it. An availability report from
+the same millisecond as a refusal cannot clear the block. For simultaneous
+refusals from the same ungrouped account, retain each explicitly refused
+period and the earliest check. A matching worker receipt can add the
+missing refusal marker after an upgrade. Keep the original observation
+age, reset and numeric measurement.
 Reject superseded results. Ignore legacy partial-report failure counts
 once when a busy candidate needs confirmation. A confirmed alternative
 takes precedence over waiting. Without one, unresolved preflight can
@@ -244,6 +261,12 @@ known reset, retain the previous snapshot and its age. Mark availability
 unknown and preserve blocks. Explicit denials still take precedence.
 Schedule the next eligible check in 15 seconds or at reset, whichever
 comes first. A complete consistent reading can restore availability.
+A named refusal with a future reset also contradicts an undated zero
+for that period. If a report omits a used period, the quota module can
+retain its duration and original reset seconds in the optional private
+`usedUntil` field. This check survives a restart. It cannot extend a
+decision or schedule a check by itself. Earlier records use the periods
+still present in the sample. Older writers may drop the extra boundaries.
 The optional `pendingConfirmation` hint shares the existing quota row.
 Older readers see unknown availability. Older writers can drop the hint
 and do not validate subsequent readings.

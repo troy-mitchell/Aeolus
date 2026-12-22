@@ -4,10 +4,31 @@ The desktop and phone views share the terminal's daemon. Closing a browser
 leaves work running. Open **Projects** on a phone to find a conversation,
 or pick one from the sidebar on a desktop.
 
+The sidebar lists **Inbox** notices directly above **Running** and
+**Idle** conversations. A question opens its choices. An unread reply
+opens the original message. A project can have an unread reply while
+another turn runs. **Waiting** keeps queued or blocked work reachable
+when there is no decision to answer. Select the Inbox heading for the
+full list, including ignored decisions.
+
+The right **Activity** panel follows all active projects in Console or
+only the open project. Select a run, native helper or worker to inspect
+its current attempt. Open **Actions → Activity history** for older runs.
+Use Ctrl+K or Command+K to find a title, directory or message.
+
+On a wide screen, hide either panel to give the conversation more space.
+On a phone, use the left and right header buttons. Swipe the panel toward
+its edge, tap outside it or press Esc to close it. A sheet or drawer
+pauses automatic reading. The interface respects reduced motion.
+
 Open **Settings → Environment** to see the running daemon's local checks
 for Fast, architects and optional executors. Expand the summary to see
 repair commands. The checks never start an inference or refresh a login.
 Use `aeolus doctor` on the host to check settings for the next start.
+
+The browser loads Geist, Geist Mono and Lucide assets locally, including
+in the Linux package. Open **Settings → About → Fonts and icons** to read
+their licenses separately from the Aeolus license.
 
 ## Start on loopback
 
@@ -94,7 +115,7 @@ token again. Keep the variable out of shell profiles and service settings.
 - **New project** requires a directory on the daemon host and an initial
   message. Select an architect to see its configured model. Choose a
   supported reasoning level or keep the configured default. Later sends
-  cannot override the model. The project list shows the running model or
+  cannot override the model. The editor shows the running model or
   the [next configured model](configuration.md#per-architect-models) when
   idle. The actions menu can request session rotation.
   Multiple conversations can run in the same checkout. The project editor
@@ -104,7 +125,12 @@ token again. Keep the variable out of shell profiles and service settings.
   and Shift+Enter inserts a newline. Queue and Interrupt appear only for
   eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
   focused draft and no selection. A delegated interruption asks the
-  architect to decide whether to stop the child.
+  architect to decide whether to stop the child. If the client has closed
+  input and **Stop and send** appears, that action or Ctrl+X authorizes
+  stopping the client and its process group. The correction runs first
+  after a confirmed exit. If a question arrives during shutdown, answer
+  it separately. The correction stays queued. Older workers may only
+  offer **Queue**, which leaves the client running.
 - **Activity** shows runs, delegated jobs, observed progress and declared
   waits. The **Background commands** count can stay visible after a
   launch tool returns. Read the [timing breakdown](terminal.md#diagnose-a-delay).
@@ -123,6 +149,7 @@ token again. Keep the variable out of shell profiles and service settings.
   and platforms. Refresh a card or use Refresh all. A provider refresh
   can update several groups at once. Missing observations are unavailable.
 - **Settings** stores [browser preferences](configuration.md#browser-preferences).
+  Choose **General** for appearance, language and sign-out.
   About shows daemon version and commit, links to the repository and
   opens the root LICENSE read during daemon startup.
 

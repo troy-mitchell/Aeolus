@@ -614,3 +614,28 @@ test("only positive credit evidence clears a denial, independent of subscription
     assert.equal(q.blocked("claude", key), state !== "available");
   }
 });
+
+test("stream fractions near either endpoint cannot invent a full or empty period", (t) => {
+  const now = 1700000000000;
+  t.mock.method(Date, "now", () => now);
+  const usage = claudeQuota({
+    status: "rejected",
+    rateLimitType: "seven_day",
+    unifiedWindows: {
+      five_hour: { utilization: 0.99999, resetsAt: now / 1000 + 10 },
+      seven_day: { resetsAt: now / 1000 + 3600 },
+    },
+  });
+  const q = new Quotas();
+  q.observe("claude", usage);
+  assert.equal(q.retryAt("claude"), now + 3600000);
+  assert.equal(usage.windows[0].usedPercent, 0.99999 * 100);
+  assert.equal(
+    claudeQuota({
+      status: "allowed",
+      rateLimitType: "five_hour",
+      utilization: 0.00001,
+    }).windows[0].usedPercent,
+    0.001,
+  );
+});

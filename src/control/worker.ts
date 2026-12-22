@@ -97,7 +97,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     settledTool = false;
   let outcome: Outcome | undefined;
   let terminal: (() => Update) | undefined;
-  let background: "running" | "returned" | undefined;
+  let background: "running" | "returned" | "unknown" | undefined;
   let drainInput: NodeJS.Timeout | undefined;
   let conflict = false;
   let reportAfterError = false;
@@ -223,6 +223,44 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     socket.on("data", consume);
   });
   let drained: Promise<void> | undefined;
+  // EOF alone says nothing about the reply. Offer a stop only once, for
+  // an ordinary confirmed result while the client drains after EOF.
+  let offered = false;
+  function canStopForInput() {
+    return (
+      invocation.live &&
+      closing &&
+      !stopped &&
+      !cancelled() &&
+      !pending() &&
+      !!outcome?.result?.trim() &&
+      !outcome.error &&
+      !outcome.issue &&
+      !outcome.question &&
+      !outcome.delegate &&
+      !outcome.unconfirmed &&
+      !outcome.exhausted &&
+      !background &&
+      !terminal &&
+      !incomplete &&
+      !openTools.size &&
+      !conflict &&
+      !limitRejected &&
+      !proposalReply &&
+      !proposed() &&
+      ["completed", "interrupted"].includes(receipts[spec.commandId]) &&
+      Object.values(receipts).includes("completed")
+    );
+  }
+  function revokeStop() {
+    if (!offered || stopped) return;
+    offered = false;
+    try {
+      publish(".stoppable", null);
+    } catch {
+      // The in-memory veto still prevents a stale marker from signalling.
+    }
+  }
   function closeInput() {
     if (closing) return;
     closing = true;
@@ -230,6 +268,10 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (invocation.live && !spec.executor) {
       try {
         publish(".closed", spec.commandId);
+        if (canStopForInput() && !existsSync(base + ".interrupt")) {
+          publish(".stoppable", spec.commandId);
+          offered = true;
+        }
       } catch {
         // Losing a display hint must not prevent closing the native channel.
       }
@@ -257,9 +299,21 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   const start = Date.now();
   const check = setInterval(() => {
     if (cancelled()) cancel();
-    // A user-approved recoverable stop. Unlike cancellation, the daemon
-    // returns the partial work to the architect for review.
-    if (existsSync(base + ".interrupt")) stop("interrupted");
+    // The daemon records the target before requesting a recoverable
+    // stop for executor review or an explicit correction after EOF.
+    if (!stopped && existsSync(base + ".interrupt")) {
+      if (spec.executor) stop("interrupted");
+      else if (offered) {
+        let proof: unknown;
+        try {
+          proof = JSON.parse(readFileSync(base + ".stoppable", "utf8"));
+        } catch {
+          // A missing or incomplete proof cannot authorize a signal.
+        }
+        if (proof === spec.commandId && canStopForInput()) stop("interrupted");
+        else revokeStop();
+      }
+    }
     // Only an explicit operator limit ends an attempt by elapsed time.
     if (spec.timeoutMs !== undefined && Date.now() - start >= spec.timeoutMs)
       stop("timeout");
@@ -293,6 +347,42 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (event) handle(event);
     });
   }
+  let shown: Outcome | undefined;
+  let previewTimer: NodeJS.Timeout | undefined;
+  function interim() {
+    if (
+      !outcome ||
+      shown === outcome ||
+      spec.executor ||
+      !invocation.live ||
+      !outcome.result?.trim() ||
+      outcome.error ||
+      outcome.unconfirmed ||
+      outcome.question ||
+      outcome.delegate ||
+      conflict ||
+      proposed() ||
+      stopped ||
+      cancelled() ||
+      pending() ||
+      timeline.preview ||
+      receipts[spec.commandId] !== "completed"
+    )
+      return;
+    const limit = 32768;
+    try {
+      publish(".interim", {
+        attempt: spec.commandId,
+        id: spec.commandId + ":" + replies.length,
+        at: Date.now(),
+        text: outcome.result.slice(0, limit).toWellFormed(),
+        truncated: outcome.result.length > limit,
+      });
+      shown = outcome;
+    } catch {
+      // Display evidence is independent of the exit and input receipts.
+    }
+  }
   function settleInput() {
     clearTimeout(drainInput);
     if (closing || !outcome) return;
@@ -310,6 +400,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     }
   }
   function handle(event: Update) {
+    // Never apply an older stop request to new work or a later decision.
+    if (event.type !== "activity" && event.type !== "receipt") revokeStop();
     if (
       terminalRefusal &&
       (event.type === "observation" || event.type === "progress")
@@ -328,6 +420,12 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       return;
     }
     if (event.type === "background") {
+      if (background === "unknown") return;
+      if (event.active === "unknown") {
+        background = "unknown";
+        incomplete = true;
+        return closeInput();
+      }
       background = event.active ? "running" : "returned";
       settleInput();
       return;
@@ -449,7 +547,11 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       if (background === "returned") background = undefined;
       if (outcome) {
         if (proposalReply) conflict = true;
-        else if (outcome.result && outcome.result !== outcome.error)
+        else if (
+          !outcome.question &&
+          outcome.result &&
+          outcome.result !== outcome.error
+        )
           replies.push({ commandIds: last, text: outcome.result });
         if (outcome.error && event.commandIds?.length === 0)
           reportAfterError = true;
@@ -462,6 +564,14 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       for (const id of ids) answered.add(id);
     }
     updateTimeline();
+    // A native result is public, but cannot release the writer. Avoid
+    // producing a preview file on the normal fast path to process exit.
+    if (background) interim();
+    else if (outcome && !pending() && !previewTimer)
+      previewTimer = setTimeout(() => {
+        previewTimer = undefined;
+        if (closing) interim();
+      }, 450).unref();
     // Tool-interleaved inputs may complete before a shared result, or after it.
     settleInput();
   }
@@ -478,6 +588,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   } else child.stdin.end(invocation.input(spec.commandId, spec.prompt));
 
   const code = await exit;
+  clearTimeout(previewTimer);
   clearTimeout(refusalDeadline);
   closeInput();
   clearInterval(check);
@@ -654,6 +765,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     !outcome.question &&
     !stopped;
   const unconfirmed =
+    (background === "unknown" && !stopped) ||
     (missingReview &&
       (incomplete ||
         !!openTools.size ||
@@ -672,7 +784,17 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     conflict ||
     (!stopped && pending()) ||
     (stopped !== "cancelled" && Object.values(receipts).includes("unknown"));
-  let error = stopped || outcome?.error;
+  // A signal can race a complete decision already buffered on stdout.
+  // Preserve its address and choices. The held correction is not an answer.
+  const decision =
+    stopped === "interrupted" &&
+    !!outcome?.question &&
+    !outcome.error &&
+    !unconfirmed &&
+    !pending() &&
+    !proposed() &&
+    !cancelled();
+  let error = decision ? undefined : stopped || outcome?.error;
   if (pid && !error && receipts[spec.commandId] === "rejected")
     error = "CLI rejected the input";
   if (alive) error = "Child processes remain. Check the run.";
@@ -684,7 +806,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       "Additional input conflicts with a handoff, question, or error. Check the run.";
   else if (missingReview)
     error = "Native background work ended without a final architect review.";
-  else if (!error && (code !== 0 || !outcome))
+  else if (!error && !decision && (code !== 0 || !outcome))
     error = spec.executor?.observed
       ? "Executor failed or did not return a report"
       : err || "Missing run result";
@@ -692,7 +814,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     error = "Check native input or reply delivery";
   const done: Outcome = error
     ? {
-        result: outcome?.result ?? "",
+        result: outcome?.question ? "" : (outcome?.result ?? ""),
         error,
         usage: outcome?.usage,
         nativeSession: outcome?.nativeSession,
@@ -732,7 +854,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   else if (spec.executor && !pid) done.issue = "launch_failed";
   else if (conflict) done.issue = "conflicting_reply";
   else if (stopped === "timeout") done.issue = "timeout";
-  else if (stopped === "interrupted") done.issue = "interrupted";
+  else if (stopped === "interrupted" && !decision) done.issue = "interrupted";
   else if (unconfirmed) done.issue = "delivery_unknown";
   else if (
     !stopped &&
@@ -747,6 +869,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   if (
     error &&
     outcome?.result &&
+    !outcome.question &&
     outcome.result !== error &&
     outcome.result !== outcome.error &&
     !spec.executor

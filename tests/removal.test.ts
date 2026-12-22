@@ -143,12 +143,15 @@ test("deleting one local conversation retires its draft and receipts and preserv
     "workers/target.work",
     "workers/target.rules",
     "workers/target.activity",
+    "workers/target.interim",
+    "workers/target.stoppable",
     "drafts/draft-" + s.id + ".json",
     "drafts/draft-" + s.id + "." + crypto.randomUUID() + ".tmp",
     "instructions/" + runId + "/delegation.md",
   ];
   const untouched = [
     "workers/keep.done",
+    "workers/keep.interim",
     "workers/target.notes",
     "drafts/draft-main.json",
     "drafts/draft-" + other.id + ".json",

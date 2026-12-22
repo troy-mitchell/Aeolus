@@ -578,6 +578,7 @@ impl App {
         self.disarm_stop();
         self.online = false;
         self.snapshot_floor = 0;
+        self.activity_seq.clear();
         self.reading = Reading::default();
         self.list.batch.clear();
         self.read_sent.clear();

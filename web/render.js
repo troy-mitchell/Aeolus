@@ -1,3 +1,5 @@
+import { icon } from "./icons.js";
+export { icon };
 import { lexer } from "./marked.js";
 const zh = await (await fetch("/zh-CN.json")).json();
 let locale = "en";
@@ -29,35 +31,6 @@ export function el(tag, cls, ...children) {
 export const row = (...c) => el("div", "row", ...c),
   small = (t) => el("small", "", t),
   heading = (t) => el("h2", "", t);
-const paths = {
-  wind: "M3 8h10a3 3 0 1 0-3-3 M2 12h17a3 3 0 1 0-3-3 M5 16h9a3 3 0 1 1-3 3",
-  chat: "M6 4h12q3 0 3 3v8q0 3-3 3H9l-6 4V7q0-3 3-3Z M8 10h8M8 14h5",
-  inbox: "M3 13l3-9h12l3 9v7H3z M3 13h5l2 3h4l2-3h5",
-  usage: "M10 3a9 9 0 1 0 11 11H10z M14 2v8h8a9 9 0 0 0-8-8Z",
-  project: "M2 7q0-2 2-2h5l2 2h9q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z",
-  add: "M12 4v16M4 12h16",
-  settings:
-    "M3 6h4m4 0h10M7 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M3 17h10m4 0h4M13 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
-  menu: "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM9 4v16",
-  send: "M12 20V4M5 11l7-7 7 7",
-  copy: "M9 9h12v12H9ZM15 5V3H3v12h2",
-  close: "M5 5l14 14M19 5 5 19",
-  more: "M4 12h.8M12 12h.8M20 12h.8",
-  pulse: "M2 12h5l3-8 4 16 3-8h5",
-  refresh: "M20 10a8 8 0 1 0 0 5M20 4v6h-6",
-  search: "M16 16l5 5M18 10a8 8 0 1 0-16 0a8 8 0 1 0 16 0",
-  back: "M15 5l-7 7 7 7",
-};
-export function icon(name) {
-  const ns = "http://www.w3.org/2000/svg",
-    svg = document.createElementNS(ns, "svg"),
-    path = document.createElementNS(ns, "path");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  path.setAttribute("d", paths[name]);
-  svg.append(path);
-  return svg;
-}
 export function btn(label, fn, name, cls = "") {
   const b = el(
     "button",
@@ -89,9 +62,46 @@ export function dialog(title, ...nodes) {
     ),
     ...nodes,
   );
-  d.onclose = () => d.remove();
+  const changed = () => document.dispatchEvent(new Event("aeolus-modal"));
+  d.addEventListener(
+    "close",
+    () => {
+      changed();
+      // Allow the native top layer to finish fading without keeping a closed
+      // dialog interactive. Older engines remove it immediately.
+      const exits = d.getAnimations().map((a) => a.finished);
+      if (!exits.length) d.remove();
+      else Promise.allSettled(exits).then(() => d.remove());
+    },
+    { once: true },
+  );
+  const handle = d.firstElementChild;
+  const label = handle.firstElementChild;
+  d.setAttribute("aria-label", title);
+  label.classList.add("truncate");
+  let start;
+  handle.addEventListener(
+    "touchstart",
+    (e) => {
+      start = e.touches.length === 1 ? e.touches[0] : null;
+    },
+    { passive: true },
+  );
+  handle.addEventListener(
+    "touchend",
+    (e) => {
+      if (!start || !matchMedia("(max-width: 800px)").matches) return;
+      const touch = e.changedTouches[0],
+        dy = touch.clientY - start.clientY;
+      if (dy > 60 && dy > Math.abs(touch.clientX - start.clientX) * 1.5)
+        d.close();
+      start = null;
+    },
+    { passive: true },
+  );
   document.body.append(d);
   d.showModal();
+  changed();
   return d;
 }
 export async function copy(text) {

@@ -53,7 +53,7 @@ export function rules(
     "\nAt milestones report decision, revision, checks, results, evidence and open risks." +
     (delegation && instructions ? "\n" + verification : "") +
     (waitAttempt
-      ? "\nUse report_wait before a long external wait with reason and duration. End it promptly. Prefer foreground notifications. Never renew, poll after replying or use for delegation."
+      ? "\nUse report_wait before a long external wait, including a background command. Declare reason, duration and any known check interval before starting it. End it promptly. Prefer foreground notifications. Never renew, poll after replying or use for delegation."
       : "") +
     workspaceNotice(others)
   );

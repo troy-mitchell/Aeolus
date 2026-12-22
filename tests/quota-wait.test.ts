@@ -1,4 +1,5 @@
 import { test, after } from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import {
   existsSync,
@@ -161,6 +162,48 @@ test("restart and quota recovery preserve native child slots without replaying c
   assert.doesNotMatch(sent[1].input, /private-helper|window-helpers/);
 });
 
+test("upgrading during a live quota wait restores the refused period without a new request", async (t) => {
+  const f = await setup(settings, { PATH: process.env.PATH });
+  t.after(f.close);
+  await f.follow("native-wait");
+  const run = (await f.until((s) => s.runs[0]?.nativeQuotaRetryAt > Date.now()))
+    .runs[0];
+  const path = f.dir + "/state/workers/" + run.attempt + ".quota";
+  const receipt = JSON.parse(readFileSync(path, "utf8"));
+  assert.equal(receipt.windows[0].limited, true);
+  // Both records predate the period marker. Only the private worker
+  // receipt contains a validated native retry alongside its window.
+  await f.restart(() => {
+    delete receipt.windows[0].limited;
+    writeFileSync(path, JSON.stringify(receipt));
+    const db = new DatabaseSync(f.dir + "/state/state.sqlite");
+    try {
+      db.exec(
+        "UPDATE quota_state SET body=json_remove(body,'$.sample.windows[0].limited') WHERE adapter='claude'",
+      );
+      db.exec(
+        "UPDATE runs SET body=json_remove(body,'$.nativeQuotaWindowMinutes')",
+      );
+    } finally {
+      db.close();
+    }
+  });
+  const restored = (
+    await f.until((s) => s.runs[0]?.nativeQuotaWindowMinutes === 300)
+  ).runs[0];
+  assert.equal(restored.nativeQuotaRetryAt, run.nativeQuotaRetryAt);
+  assert.equal(restored.attempt, run.attempt);
+  const quota = (await f.api("quota?poll=1")).claude;
+  assert.equal(quota.checkedAt, receipt.checkedAt);
+  assert.equal(quota.windows[0].limited, true);
+  assert.equal(quota.windows[0].usedPercent, undefined);
+  assert.equal(quota.windows[0].resetsAt, receipt.windows[0].resetsAt);
+  assert(!existsSync(f.dir + "/lookups"));
+  writeFileSync(f.cwd + "/available", "");
+  await f.until((s) => s.runs[0]?.status === "completed");
+  assert.equal(calls(f.cwd).length, 1);
+});
+
 for (const cancel of [false, true])
   test(
     "live native quota wait retains the worker across restart and " +
@@ -177,6 +220,7 @@ for (const cancel of [false, true])
       );
       const run = waiting.runs[0];
       assert.equal(run.status, "running");
+      assert.equal(run.nativeQuotaWindowMinutes, 300);
       assert.equal(run.quotaWait, undefined);
       assert.equal(readFileSync(cwd + "/watchdog", "utf8"), "1");
       assert.equal(readFileSync(cwd + "/ceiling", "utf8"), "0");
@@ -191,6 +235,7 @@ for (const cancel of [false, true])
         (s) => s.runs[0]?.status === (cancel ? "cancelled" : "completed"),
       );
       assert.equal(end.runs[0].nativeQuotaRetryAt, undefined);
+      assert.equal(end.runs[0].nativeQuotaWindowMinutes, undefined);
       assert.equal(end.runs[0].attempt, run.attempt);
       if (!cancel) {
         assert.equal(end.runs[0].result, "Resumed once");

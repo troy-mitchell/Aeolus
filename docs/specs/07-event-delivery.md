@@ -183,7 +183,7 @@ callers can omit these guards. An older daemon may ignore them, so upgrade
 the daemon together with clients to protect stops across clients.
 
 Omit `mode` for an ordinary message. The snapshot advertises explicit
-modes in `features.send`. Both require the displayed top-level running
+modes in `features.send` and a conditional stop on the run. All require the displayed top-level running
 project and its exact run and attempt IDs. Reject stale or cancelling
 attempts and unsupported modes with HTTP 409. Console proposals cannot
 supply these fields.
@@ -192,6 +192,13 @@ supply these fields.
   milliseconds on the input. The correction has its own delivery receipt.
   The earlier command's `interrupted` receipt confirms consumption before
   the stop. It makes no claim about the correction.
+- `stopAndSend` requires an advertised queue and `run.canStopAndSend`
+  after input closes. Check ownership, delivery and the
+  [worker's stop proof](16-architect-turns.md#delivery-while-running)
+  before holding the correction at the front of the queue. Return
+  `delivery: "held"`. Show `stoppingForInput` while waiting. The worker
+  signal, proof and held ID remain private. A late decision keeps the
+  correction held until the run settles. Never promote on an uncertain exit.
 - `queue` returns `delivery: "held"`. An input in state `held` has no
   worker attempt. Promotion changes it to `released` and links it to its
   new run. Follow the new run for execution. Cancellation changes held
@@ -352,6 +359,11 @@ optional count describes [native commands](16-architect-turns.md#native-backgrou
 with a confirmed launch and no matching end. It is independent of the
 foreground tool count and the ability to accept input.
 
+Optional `interimReply` contains the attempt, display ID, time in Unix
+milliseconds, at most 32,768 UTF-16 code units of public reply text and
+a truncation flag. Only render it on the matching active attempt, outside
+inbox and read tracking. Old workers omit it. Old readers can ignore it.
+
 ## Discussion before a decision
 
 A project question accepting text and its console preview advertise
@@ -402,6 +414,11 @@ A browser renders the same [timeline](#read-state) as the terminal. Keep
 the prompt, replies and progress together across paging. Use entry IDs
 for links and retain fold choices in the current client only. Skip
 automatic read receipts for previews, mismatched mirrors and decisions.
+A browser drawer or modal prevents a receipt from the covered transcript.
+Start a new visibility interval after closing it. Keep notification and
+execution counts independent, including for a shared working directory.
+The activity panel follows the same attempt identity and public summaries
+as the inline cards. A replaced attempt retires its open details.
 A project view filters by subject ID. An
 interrupt on a delegated run requires the current direction target and both
 attempt IDs. A browser hides unavailable send modes and checks the question

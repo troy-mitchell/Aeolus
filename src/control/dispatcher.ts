@@ -56,6 +56,7 @@ import {
   read,
   reconcile,
   settleQueue,
+  stoppable,
   syncTimeline,
 } from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
@@ -308,7 +309,7 @@ export class Dispatcher {
       key &&
       action === "send" &&
       !notify &&
-      (b.mode === "interrupt" || b.mode === "queue")
+      (b.mode === "interrupt" || b.mode === "queue" || b.mode === "stopAndSend")
         ? b.mode
         : undefined;
     const text = typeof b.text === "string" && b.text.trim() ? b.text : "";
@@ -1232,9 +1233,13 @@ export class Dispatcher {
       r.session = s.session;
       r.interruptTimeline = undefined;
       r.inputClosed = undefined;
+      r.closedStopAttempt = undefined;
+      r.stopForInput = undefined;
+      r.interimReply = undefined;
       r.watchInterrupt = undefined;
       r.progress = undefined;
       r.nativeQuotaRetryAt = undefined;
+      r.nativeQuotaWindowMinutes = undefined;
       r.activity = undefined;
       if (!r.parent) {
         r.architect = s.adapter;
@@ -1308,6 +1313,10 @@ export class Dispatcher {
     r.group = current.group;
     r.direction = current.direction;
     r.interrupt = current.interrupt;
+    r.inputClosed = current.inputClosed;
+    r.closedStopAttempt = current.closedStopAttempt;
+    r.stopForInput = current.stopForInput;
+    r.watchInterrupt = current.watchInterrupt;
     const path = base(r),
       a = this.db.get<Attempt>("attempts", r.attempt!);
     if (
@@ -1321,7 +1330,24 @@ export class Dispatcher {
     const out = read<Outcome>(path + ".done");
     const sample = read<Quota & { nativeRetryAt?: number }>(path + ".quota");
     const retryAt = sample?.nativeRetryAt;
-    if (sample) delete sample.nativeRetryAt;
+    if (sample) {
+      delete sample.nativeRetryAt;
+      // Earlier workers named the refused window only in the structured
+      // retry envelope. Never infer it from a general balance or credit gate.
+      const only = sample.windows?.length === 1 ? sample.windows[0] : undefined;
+      if (
+        sample.state === "exhausted" &&
+        !sample.creditLimit &&
+        retryAt !== undefined &&
+        Number.isSafeInteger(retryAt) &&
+        retryAt > sample.checkedAt &&
+        retryAt - sample.checkedAt <= maxNativeRetryMs &&
+        only?.minutes &&
+        only.resetsAt &&
+        only.resetsAt * 1000 > sample.checkedAt
+      )
+        only.limited = true;
+    }
     let quota = sample;
     if (quota && !r.parent)
       this.quotas?.observe(this.db.subject(r.subject).adapter, quota);
@@ -1331,12 +1357,37 @@ export class Dispatcher {
       return;
     if (r.cancel && !out) writeFileSync(path + ".cancel", "", { mode: 0o600 });
     // Signal an approved stop only after it was recorded for this attempt.
-    if (r.interrupt?.attempt === r.attempt && !r.cancel && !out)
+    const stopping =
+      !!r.stopForInput &&
+      r.stopForInput.attempt === a.id &&
+      r.stopForInput.input === r.queuedTurns?.[0] &&
+      r.inputClosed === a.id &&
+      !r.parent &&
+      !r.cancel;
+    const requestStop = stopping && !out && stoppable(this.db, r);
+    if (
+      (r.interrupt?.attempt === r.attempt || requestStop) &&
+      !r.cancel &&
+      !out
+    )
       writeFileSync(path + ".interrupt", "", { mode: 0o600 });
     const lost =
       !out && !this.recovery.alive(a) && Date.now() - a.started > 2000;
     this.db.tx(() => {
       const s = execution(this.db.subject(r.subject), r);
+      // A revoked offer leaves the correction at the head of the ordinary
+      // queue. After signalling, retain the intent until the worker either
+      // explicitly revokes its proof or reports how the attempt ended.
+      if (
+        stopping &&
+        !out &&
+        !requestStop &&
+        (!existsSync(path + ".interrupt") || read(path + ".stoppable") === null)
+      ) {
+        r.stopForInput = undefined;
+        this.db.put("runs", r);
+        this.db.event("run.closed_stop", r.id);
+      }
       if (!r.parent) {
         const offset = ingest(
           this.db,
@@ -1445,8 +1496,15 @@ export class Dispatcher {
           retryAt - quota.checkedAt <= maxNativeRetryMs
             ? retryAt
             : undefined;
-        if (r.nativeQuotaRetryAt !== retry) {
+        const limited = retry && quota?.windows?.filter((w) => w.limited);
+        const minutes =
+          limited && limited.length === 1 ? limited[0].minutes : undefined;
+        if (
+          r.nativeQuotaRetryAt !== retry ||
+          r.nativeQuotaWindowMinutes !== minutes
+        ) {
           r.nativeQuotaRetryAt = retry;
+          r.nativeQuotaWindowMinutes = minutes;
           r.activityAt = now;
           this.db.put("runs", r);
           this.db.event("run.native_quota_wait", r.id);
@@ -1501,7 +1559,7 @@ export class Dispatcher {
         }
       }
       if (
-        (out.exhausted || out.nativeReview || r.parent) &&
+        (out.exhausted || out.nativeReview || r.parent || stopping) &&
         this.recovery.childGroupAlive(read(path + ".pid"))
       ) {
         out.issue = "process_alive";
@@ -1519,6 +1577,18 @@ export class Dispatcher {
         out.issue = "delivery_unknown";
         out.error =
           "Cannot verify the interrupted session. Check the result before continuing.";
+      }
+      if (
+        stopping &&
+        out.issue === "interrupted" &&
+        (!received ||
+          !a.generation ||
+          (out.nativeSession && out.nativeSession !== r.session))
+      ) {
+        out.issue = "delivery_unknown";
+        out.unconfirmed = true;
+        out.error =
+          "Cannot verify the stopped session. Check the run before continuing.";
       }
       r.issue = out.issue;
       if (r.status === "uncertain") {
@@ -1834,7 +1904,18 @@ export class Dispatcher {
         return this.end(
           r,
           "cancelled",
-          out.delegate ? "Delegation cancelled" : out.result || "Cancelled",
+          out.delegate
+            ? "Delegation cancelled"
+            : out.question
+              ? "Cancelled"
+              : out.result || "Cancelled",
+        );
+      if (stopping && out.issue === "interrupted" && confirmed)
+        return this.sessions.finish(
+          this.db,
+          r,
+          "cancelled",
+          "Stopped to send a correction.",
         );
       if (out.error) {
         if (r.parent)
@@ -1940,6 +2021,7 @@ export class Dispatcher {
         return;
       }
       if (!r.parent && out.question) {
+        r.stopForInput = undefined;
         if (out.questionContext)
           this.sessions.questionContext(
             this.db,

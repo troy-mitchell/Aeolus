@@ -114,7 +114,7 @@ fn section(
     let stale = elapsed.is_none_or(|ms| ms > 60000);
     let reset_due = windows
         .iter()
-        .any(|w| w["resetsAt"].as_u64().is_some_and(|t| t <= now / 1000));
+        .any(|w| w["cached"] != true && w["resetsAt"].as_u64().is_some_and(|t| t <= now / 1000));
     let state = match q["state"].as_str() {
         Some("available") if !stale && !reset_due => tr("available").fg(ACCENT),
         Some("exhausted") if !stale && !reset_due => tr("exhausted").fg(DANGER),
@@ -168,36 +168,49 @@ fn section(
             ));
         }
     }
-    if reset_due {
-        return;
-    }
     for w in windows {
+        if w["resetsAt"].as_u64().is_some_and(|at| at <= now / 1000) {
+            continue;
+        }
         let label = match w["minutes"].as_u64() {
             Some(300) => "5h".to_owned(),
             Some(10080) => "7d".to_owned(),
             Some(n) => format!("{n}m"),
             None => "—".to_owned(),
         };
+        let cached = w["cached"] == true
+            || w["observedAt"]
+                .as_u64()
+                .is_some_and(|at| now.saturating_sub(at) >= 60000 && !stale);
         let left = w["usedPercent"]
             .as_f64()
-            .map(|n| (100.0 - n).clamp(0., 100.));
+            .map(|n| (100.0 - n).clamp(0., 100.))
+            .or_else(|| (w["limited"] == true).then_some(0.0));
         let until = w["resetsAt"]
             .as_u64()
             .map(|t| reset(t.saturating_sub(now / 1000)));
         let mut row = vec![format!("  {label:<6}").fg(FG)];
         if let Some(n) = left {
             let color = if n <= 10.0 { WARN } else { ACCENT };
-            let count = width.saturating_sub(39).min(22);
+            let extra = if cached { tr(" (cached)").width() } else { 0 };
+            let count = width.saturating_sub(39 + extra).min(22);
             if count >= 4 {
                 let fill = (count as f64 * n / 100.).round() as usize;
                 row.push("━".repeat(fill).fg(color));
                 row.push("━".repeat(count - fill).fg(SELECT));
                 row.push("  ".into());
             }
-            let percent = quantity(n);
+            let percent = if n > 99.99 && n < 100. {
+                ">99.99".to_owned()
+            } else {
+                quantity(n)
+            };
             row.push(format!("{percent:>3}% {loc0}", loc0 = tr("left")).fg(FG));
         } else {
             row.push("—".fg(MUTED));
+        }
+        if cached {
+            row.push(tr(" (cached)").fg(MUTED));
         }
         if let Some(t) = until {
             row.push(
@@ -269,6 +282,9 @@ fn progress(
     let ratio = ratio.clamp(0., 1.);
     let pct = if ratio > 0. && ratio < 0.001 {
         "<0.1%".to_owned()
+    } else if ratio > 0.999 + f64::EPSILON && ratio < 1. {
+        // Dividing a displayed 99.9 by 100 can round one ULP above 0.999.
+        ">99.9%".to_owned()
     } else {
         format!("{:.1}%", ratio * 100.)
     };
@@ -851,6 +867,65 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn limited_window_without_utilization_and_older_sibling_have_distinct_evidence() {
+        let now = 1_700_000_000_000u64;
+        let q = json!({"state":"exhausted","checkedAt":now,"windows":[
+            {"minutes":300,"resetsAt":now/1000+60,"limited":true},
+            {"minutes":10080,"resetsAt":now/1000+3600,"usedPercent":31,"cached":true},
+            {"minutes":90,"resetsAt":now/1000+240},
+            {"minutes":30,"resetsAt":now/1000-1,"cached":true,"usedPercent":42},
+        ]});
+        let mut lines = vec![];
+        section(&mut lines, "Example", &q, 68, now, Refresh::Idle);
+        let rows: Vec<_> = lines.iter().map(ToString::to_string).collect();
+        assert!(rows[0].contains("exhausted"));
+        assert!(rows[1].contains("0% left") && rows[1].contains("resets in 1m"));
+        assert!(rows[2].contains("69% left (cached)"));
+        assert!(!rows[3].contains('%') && rows[3].contains('—'));
+        assert_eq!(rows.len(), 4);
+    }
+    #[test]
+    fn an_expired_window_does_not_hide_a_sibling_or_make_it_fresh() {
+        let now = 1_700_000_000_000u64;
+        let q = json!({"state":"exhausted","checkedAt":now,"windows":[
+            {"minutes":300,"resetsAt":now/1000+60,"limited":true},
+            {"minutes":10080,"resetsAt":now/1000,"usedPercent":31},
+            {"minutes":90,"resetsAt":now/1000+240,"usedPercent":3,"cached":true},
+        ]});
+        let mut lines = vec![];
+        section(&mut lines, "Example", &q, 68, now, Refresh::Idle);
+        let rows: Vec<_> = lines.iter().map(ToString::to_string).collect();
+        assert!(rows[0].contains("reset · refresh"));
+        assert_eq!(rows.len(), 3);
+        assert!(rows[1].contains("5h") && rows[1].contains("0% left"));
+        assert!(rows[2].contains("97% left (cached)"));
+    }
+
+    #[test]
+    fn percentages_distinguish_both_endpoints_from_small_differences() {
+        for (used, left, budget) in [
+            (0., "100%", "100.0%"),
+            (0.001, ">99.99%", ">99.9%"),
+            (0.1, "99.9%", "99.9%"),
+            (99.999, "<0.01%", "<0.1%"),
+            (100., "0%", "0.0%"),
+        ] {
+            let q = json!({"windows":[{"minutes":300,"usedPercent":used}]});
+            let mut lines = vec![];
+            section(&mut lines, "Example", &q, 68, 0, Refresh::Idle);
+            assert!(lines[1].to_string().contains(&format!(" {left} left")));
+            lines.clear();
+            let item = json!({"used":used, "remaining":100.-used, "total":100.});
+            counter(&mut lines, &item, 68, 0);
+            assert!(
+                lines[0].to_string().ends_with(&format!(" {budget}")),
+                "{used} {budget} {:?}",
+                lines[0].to_string()
+            );
+        }
+    }
 
     #[test]
     fn usage_rounds_amounts_and_distinguishes_small_balances_from_zero() {

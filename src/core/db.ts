@@ -142,6 +142,7 @@ export type Run = {
   quotaWaitMs?: number;
   // Display and quiet supervision only. The live client retains its writer.
   nativeQuotaRetryAt?: number;
+  nativeQuotaWindowMinutes?: number;
   quotaWait?: {
     since: number;
     checkAt?: number;
@@ -168,6 +169,18 @@ export type Run = {
   // Bound to the worker launched for this attempt. Absent on older workers.
   externalWait?: import("../contracts/wait.ts").ArchitectWait;
   inputClosed?: string;
+  // A stop after EOF is explicit. Its correction stays in the held queue
+  // until this writer has settled, including across daemon restarts.
+  closedStopAttempt?: string;
+  stopForInput?: { attempt: string; input: string };
+  // Provisional text only. Replies enter history at settlement.
+  interimReply?: {
+    attempt: string;
+    id: string;
+    at: number;
+    text: string;
+    truncated: boolean;
+  };
   interruptAttempt?: string;
   interruptTimeline?: InterruptTimeline;
   watchInterrupt?: boolean;
@@ -852,6 +865,8 @@ export class Store {
           queuedTurns,
           answerReceipt,
           inputClosed,
+          closedStopAttempt,
+          stopForInput,
           interruptAttempt,
           watchInterrupt,
           direction,
@@ -958,6 +973,22 @@ export class Store {
               inputClosed &&
               inputClosed === fields.attempt &&
               fields.status === "running"
+                ? true
+                : undefined,
+            canStopAndSend:
+              fields.attempt &&
+              inputClosed === fields.attempt &&
+              closedStopAttempt === fields.attempt &&
+              fields.status === "running" &&
+              !stopForInput &&
+              !fields.cancel
+                ? true
+                : undefined,
+            stoppingForInput:
+              fields.attempt &&
+              stopForInput?.attempt === fields.attempt &&
+              fields.status === "running" &&
+              !fields.cancel
                 ? true
                 : undefined,
             canInterrupt:

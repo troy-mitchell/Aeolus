@@ -229,6 +229,13 @@ try {
     "/app.js",
     "/style.css",
     "/render.js",
+    "/icons.js",
+    "/workspace.js",
+    "/workspace.css",
+    "/mark.svg",
+    "/geist-license.txt",
+    "/mono-license.txt",
+    "/lucide-license.txt",
     "/panels.js",
     "/progress.js",
     "/model.js",
@@ -241,6 +248,14 @@ try {
     assert.ok(body.length, file);
     if (file === "/license")
       assert.equal(body, readFileSync("LICENSE", "utf8"));
+  }
+  for (const font of ["geist", "mono"]) {
+    const response = await fetch(origin + "/" + font + ".woff2");
+    assert.equal(response.headers.get("content-type"), "font/woff2");
+    assert.equal(
+      Buffer.from(await response.arrayBuffer()).toString("ascii", 0, 4),
+      "wOF2",
+    );
   }
   assert.equal((await fetch(origin + "/v1/snapshot")).status, 401);
   const token = readFileSync(

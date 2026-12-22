@@ -556,6 +556,16 @@ fn preview(r: &Value) -> Option<&Value> {
             .is_some_and(|s| s["id"].is_string() && s["id"] == reply["id"]))
     .then_some(reply)
 }
+fn interim(r: &Value) -> Option<&Value> {
+    let reply = &r["interimReply"];
+    (r["status"] == "running"
+        && r["cancel"] != true
+        && r["attempt"].is_string()
+        && r["attempt"] == reply["attempt"]
+        && reply["text"].is_string()
+        && reply["id"].is_string())
+    .then_some(reply)
+}
 fn native_retry_at(r: &Value, now: u64) -> Option<u64> {
     let at = r["nativeQuotaRetryAt"].as_u64()?;
     (at > now
@@ -580,12 +590,22 @@ fn external_wait(r: &Value) -> Option<(&str, u64)> {
     Some((wait["reason"].as_str()?, wait["deadline"].as_u64()?))
 }
 
+fn retry_period(r: &Value) -> String {
+    match r["nativeQuotaWindowMinutes"].as_u64() {
+        Some(m @ 1..) if m % 1440 == 0 => format!(" · {}d", m / 1440),
+        Some(m @ 1..) if m % 60 == 0 => format!(" · {}h", m / 60),
+        Some(m @ 1..) => format!(" · {m}m"),
+        _ => String::new(),
+    }
+}
+
 pub(crate) fn wait_status(r: &Value, now: u64) -> Option<String> {
     if let Some(at) = native_retry_at(r, now) {
         return Some(format!(
-            "{} {}",
+            "{} {}{}",
             tr("Client retry in"),
-            span_precise(at - now)
+            span_precise(at - now),
+            retry_period(r)
         ));
     }
     let (reason, deadline) = external_wait(r)?;
@@ -613,7 +633,14 @@ fn wait_lines(lines: &mut Lines, r: &Value, now: u64, console: bool) {
             ));
         }
         lines.push(Line::from(
-            format!("   {} {}", tr("Client retry in"), span_precise(at - now)).fg(WARN),
+            format!(
+                "   {} {}{} · {}",
+                tr("Client retry in"),
+                span_precise(at - now),
+                retry_period(r),
+                utc_time(at)
+            )
+            .fg(WARN),
         ));
     }
     if let Some((reason, deadline)) = external_wait(r) {
@@ -729,7 +756,10 @@ pub fn state(r: &Value) -> &'static str {
         Some("queued") if !items(&r["blockedBy"]).is_empty() => tr("Waiting for workspace"),
         Some("queued") if review => tr("Review queued"),
         Some("running") if preview(r).is_some() => tr("Reply ready · finishing"),
-        Some("running") if r["inputClosed"] == true && background_commands(r).is_some() => {
+        Some("running")
+            if background_commands(r).is_some()
+                && (r["inputClosed"] == true || interim(r).is_some()) =>
+        {
             tr("Background work")
         }
         Some("running") if r["inputClosed"] == true => tr("Waiting for client exit"),
@@ -821,11 +851,24 @@ pub(crate) fn supervision(r: &Value, absolute: bool) -> Option<String> {
         span(at.saturating_sub(now))
     ))
 }
+// All relative labels in one draw use the same instant, including side
+// panels. Restore the clock before handling input or processing replies.
+thread_local! {
+    static FRAME_MS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+pub(crate) fn at_time<T>(ms: u64, draw: impl FnOnce() -> T) -> T {
+    let previous = FRAME_MS.replace(Some(ms));
+    let result = draw();
+    FRAME_MS.set(previous);
+    result
+}
 pub(crate) fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
+    FRAME_MS.get().unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64
+    })
 }
 fn elapsed_ms(r: &Value) -> Option<u64> {
     let now = now_ms();
@@ -1663,9 +1706,14 @@ pub(crate) fn architect_progress(lines: &mut Lines, r: &Value, now: u64, width: 
     wait_lines(lines, r, now, false);
     progress::latest(lines, r, width);
     if r["inputClosed"] == true {
-        lines.push(Line::from(
-            tr("   Input closed · Ctrl+E queues the next turn").fg(WARN),
-        ));
+        let hint = if r["stoppingForInput"] == true {
+            tr("   Stopping client · correction held until exit")
+        } else if r["canStopAndSend"] == true {
+            tr("   Input closed · Ctrl+X stop & send · Ctrl+E queue")
+        } else {
+            tr("   Input closed · Ctrl+E queues the next turn")
+        };
+        lines.push(Line::from(hint.fg(WARN)));
     }
     let start = segments(r)
         .last()
@@ -2095,7 +2143,10 @@ pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) ->
             starts.push((lines.len(), Message::Input(index)));
             input_message(&mut lines, inputs[index]);
         }
-        if let Some(reply) = turn.parent.and_then(|index| preview(&runs[index])) {
+        if let Some(reply) = turn
+            .parent
+            .and_then(|index| preview(&runs[index]).or_else(|| interim(&runs[index])))
+        {
             starts.push((lines.len(), Message::Preview));
             let role = if reply["truncated"] == true {
                 tr("Reply preview · truncated")

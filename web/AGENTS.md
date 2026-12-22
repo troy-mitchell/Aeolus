@@ -11,4 +11,10 @@ Separate explicit `previousSession` child rows from current counts in
 compact cards and dialogs. Keep unmarked unknown rows visible.
 Use [shared interface labels](../ui/AGENTS.md) and preserve keyboard and
 touch access. Run the web tests and inspect both themes at phone and desktop
-widths. Keep the static allowlist in src/server/web.ts synchronized.
+widths. Keep navigation and activity in `workspace.js`. Reuse model grouping
+and safe progress labels for the sidebar, cards and detail dialogs.
+Keep covered messages out of read receipts. Check keyboard focus, drawer
+dismissal and resizing in the [browser suite](../tests/browser.mjs).
+Keep the static allowlist in `src/server/web.ts`, the distribution layout
+and its asset smoke tests synchronized. Bundle fonts and icons with
+their licenses.

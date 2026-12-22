@@ -89,6 +89,10 @@ test(
       "/app.js",
       "/model.js",
       "/render.js",
+      "/icons.js",
+      "/workspace.js",
+      "/workspace.css",
+      "/mark.svg",
       "/panels.js",
       "/progress.js",
       "/style.css",
@@ -96,6 +100,22 @@ test(
       "/zh-CN.json",
     ])
       assert.equal((await get(file)).status, 200, file);
+    for (const name of ["geist", "mono", "lucide"]) {
+      const file = name + "-license.txt";
+      assert.equal(
+        await (await get("/" + file)).text(),
+        readFileSync("web/" + file, "utf8"),
+      );
+      if (name === "lucide") continue;
+      const font = await get("/" + name + ".woff2");
+      assert.equal(font.headers.get("content-type"), "font/woff2");
+      assert.deepEqual(
+        Buffer.from(await font.arrayBuffer()),
+        readFileSync("web/" + name + ".woff2"),
+      );
+    }
+    for (const file of ["/other.woff2", "/AGENTS.md", "/other-license.txt"])
+      assert.equal((await get(file)).status, 404);
     assert.equal((await get("/web.token")).status, 404);
     assert.equal((await get("/v1/runs/private")).status, 404);
     const denied = await fetch(origin + "/v1/mainstage/send", {

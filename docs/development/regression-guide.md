@@ -66,11 +66,23 @@ offset by one column leaves no highlighted space in the sidebar.
 Compare the resulting styled cells against the fallback in
 the [scroll probe](../../tui/tests/scroll.py).
 
+If the Subjects panel appears or disappears in sections, inspect the
+entire `Space e` response in that probe. A single write can span several
+PTY reads. Check for one synchronized update around the heading through
+the footer and no intermediate menu when both keys arrive together.
+Press Space alone to check that the menu still opens. In the
+[reader tests](../../tui/src/reader.rs), check that a width change
+reuses grapheme boundaries while rewrapping selections and styled text.
+
 ## Console and inference
 
 | Failure mechanism | Required observation | Check |
 | --- | --- | --- |
 | An idle console shows a queued message until the answer arrives | Hold the provider response. Check the event cursor from receipt, processing on connected clients without a project run, rollback on event failure and one direct answer. | [Console](../../tests/stage-daemon.test.ts), [terminal](../../tui/tests/terminal.py) and [browser](../../tests/browser.mjs) |
+| A correction cannot get through after EOF | Require an explicit stop, restart between recording and signalling it and resume once ahead of queued turns. Race cancellation, a late result, changed identity and an unconfirmed exit. | [Send modes](../../tests/send-modes.test.ts), [native lifecycle](../../tests/native-background.test.ts) and [PTY](../../tui/tests/terminal.py) |
+| A correction bypasses a pending question | Withhold the stop offer for a decision or an older worker without proof. Revoke the proof before the signal and deliver a question during shutdown. Require the original choices after restart and release the correction only after an explicit answer settles. | [Native lifecycle](../../tests/native-background.test.ts) and [send modes](../../tests/send-modes.test.ts) |
+| A refused period becomes blank or a different period postpones a check | Omit utilization from a named refusal, preserve the other period as a dated display row across restart, and move the durable check forward. Test account changes and unknown resets. | [Availability](../../tests/architect-availability.test.ts) and [quota display](../../tui/src/view/quota.rs) |
+| A background command returns before its work is done | Keep input open across shell and child returns in both orders, preserve a provisional reply over restart and deliver exactly one correction. | [Native lifecycle](../../tests/native-background.test.ts) and [loopback probe](../PROBES.md#native-cli-compatibility) |
 | A client closes with only a progress report | Cross the background wait limit, return agents in waves, inject a stop and lose the client. Count one verification, check cancellation and reject a silent session replacement. | [Native background lifecycle](../../tests/native-background.test.ts) |
 | Background helpers keep a quota refusal open | Advance the drain clock with both orders of the API failure and command receipt. Preserve an established interruption through restart. Block uncertain or cancelled work and count the single continuation. | [Worker](../../tests/native.test.ts), [quota wait](../../tests/quota-wait.test.ts) |
 | A background report appears to answer a failed or pending request | Vary the order of the parent reply and an unaddressed task result. Preserve child completion and the report. Check missing replies and repeated errors without publishing diagnostics or retrying. | [Worker](../../tests/native.test.ts) |
@@ -234,9 +246,12 @@ Verify that the receiver can find a report without reading each position.
 
 ## Browser rendering and reconnect
 
-Use `tests/browser.mjs` for the mobile project picker, literal HTML in
+Use `tests/browser.mjs` for the responsive sidebar, literal HTML in
 Markdown, table layout, a multi-choice response and a restart with an unsent
-draft. The mobile picker is a modal, so target its own creation control.
+draft. Target the creation control inside the navigation panel. The
+[workspace scenarios](../../tests/browser-workspace.mjs) replace an
+attempt and a question under an open view and check that closing a phone
+drawer starts a new read interval.
 Drive an open activity dialog from a fixture worker. A synthetic attempt
 outside the daemon snapshot disappears on the next refresh. Keep the
 dialog open through a quota retry and verify the child and its new status

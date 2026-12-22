@@ -17,6 +17,8 @@ import threading
 import time
 
 now = time.monotonic
+BEGIN_UPDATE = b"\x1b[?2026h"
+END_UPDATE = b"\x1b[?2026l"
 
 
 def long_report():
@@ -83,6 +85,57 @@ def serve(server, report):
         stream.recv(1)
 
 
+def response(fd, keys):
+    # A single write can arrive in several PTY reads. Require exactly one
+    # complete update, including any margin changes and attribute resets.
+    start = now()
+    os.write(fd, keys)
+    frame = bytearray()
+    reads = 0
+    while not frame.endswith(END_UPDATE):
+        remaining = start + 2 - now()
+        assert remaining > 0 and select.select([fd], [], [], remaining)[0], (
+            keys, "incomplete synchronized frame", frame[-40:])
+        frame.extend(os.read(fd, 65536))
+        reads += 1
+        if reads == 1:
+            first = now()
+    end = now()
+    assert frame.startswith(BEGIN_UPDATE), (keys, "unframed output", frame[:40])
+    assert frame.count(BEGIN_UPDATE) == frame.count(END_UPDATE) == 1, (keys, "extra update")
+    return bytes(frame), 1000 * (first - start), 1000 * (end - start), reads
+
+
+def measure_sidebar(fd):
+    # Start at the last mixed reply. The large sidebar repaint includes
+    # both the heading near the top and the shortcut hints on the last row.
+    startup = bytearray()
+    deadline = now() + 5
+    while b"Entry 23" not in startup or not startup.endswith(END_UPDATE):
+        if b"Entry 23" in startup:
+            assert BEGIN_UPDATE in startup, "report rendered without synchronized updates"
+        remaining = deadline - now()
+        assert remaining > 0 and select.select([fd], [], [], remaining)[0], "incomplete report"
+        startup.extend(os.read(fd, 65536))
+    response(fd, b"\x0b")
+    # A standalone Space must show the menu. Warm both widths before timing.
+    assert "╭ Space ".encode() in response(fd, b" ")[0]
+    # An invalid key leaves the menu open and the unchanged frame silent.
+    assert b"Subjects" in response(fd, b"ze")[0]
+    assert b"Console" in response(fd, b" e")[0]
+    samples = []
+    for i in range(20):
+        frame, _, elapsed, reads = response(fd, b" e")
+        title, hint = (b"Subjects", b"q close") if i % 2 == 0 else (b"Console", b"quit")
+        assert title in frame and hint in frame, (i, "incomplete sidebar toggle")
+        assert not re.search(rb"\x1b\[[0-9;]*[rSTK]", frame), "unexpected region move"
+        samples.append((elapsed, len(frame), reads))
+    times, sizes, reads = zip(*samples)
+    print(f"mixed Space e: frame {statistics.median(times):.1f} ms, "
+          f"p95 {sorted(times)[18]:.1f} ms, median frame {statistics.median(sizes):.0f} bytes, "
+          f"{statistics.median(reads):g} PTY reads")
+
+
 def measure(fd, label, case):
     def drain(seconds):
         end = now() + seconds
@@ -116,17 +169,9 @@ def measure(fd, label, case):
     samples, frames = [], []
     sizes = []
     for i in range(20):
-        start = now()
-        os.write(fd, b"k" if i % 2 == 0 else b"\x1b[A")
-        assert select.select([fd], [], [], 2)[0], "missing cursor response"
-        frame = os.read(fd, 65536)
-        samples.append(1000 * (now() - start))
-        # The terminal resets drawing attributes after the last cell.
-        # A large repaint can be split across several PTY reads.
-        while not frame.endswith(b"\x1b[0m"):
-            assert now() - start < 2 and select.select([fd], [], [], 2)[0], "incomplete frame"
-            frame += os.read(fd, 65536)
-        frames.append(1000 * (now() - start))
+        frame, first, elapsed, _ = response(fd, b"k" if i % 2 == 0 else b"\x1b[A")
+        samples.append(first)
+        frames.append(elapsed)
         sizes.append(len(frame))
         check_motion(frame, b"T")
     # Exercise downward motion at the opposite edge, then return to the top.
@@ -161,11 +206,13 @@ def run(case, report):
         worker = threading.Thread(target=serve, args=(sock, report), daemon=True)
         worker.start()
         master, slave = pty.openpty()
-        termios.tcsetwinsize(slave, (42, 183))
+        termios.tcsetwinsize(slave, (52, 213) if case == "sidebar" else (42, 183))
         proc = subprocess.Popen([Path(sys.argv[1]).resolve()], stdin=slave, stdout=slave,
                                 stderr=slave, env=dict(HOME=home, TERM="xterm-256color",
                                                        LANG="C.UTF-8", AEOLUS_SOCKET=path))
         try:
+            if case == "sidebar":
+                return measure_sidebar(master)
             time.sleep(.3)
             for mode in ("console", "preview", "pinned"):
                 measure(master, mode, case)
@@ -225,6 +272,7 @@ def pane_frames(term):
 
 
 if __name__ == "__main__":
+    run("sidebar", long_report())
     if shutil.which("tmux"):
         reference = pane_frames("vt100")
         assert pane_frames("tmux-256color") == reference, "screen differs after region scroll"

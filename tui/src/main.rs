@@ -27,13 +27,17 @@ fn select_pane(direction: shell::PaneDirection) -> std::io::Result<()> {
 }
 
 // tmux can draw a detached or hidden pane without ever reporting focus
-// changes. Check its visibility only when a completed frame has receipts.
-fn visible_pane() -> bool {
-    if std::env::var_os("TMUX").is_none() {
-        return true;
-    }
+// changes. A failed query must neither acknowledge messages nor stall
+// the display. Only an explicit pane mode suspends background draws.
+#[derive(Default)]
+struct Pane {
+    visible: bool,
+    in_mode: bool,
+}
+
+fn pane_state() -> Pane {
     let Some(pane) = std::env::var_os("TMUX_PANE") else {
-        return false;
+        return Pane::default();
     };
     let Ok(output) = std::process::Command::new("tmux")
         .args(["display-message", "-p", "-t"])
@@ -42,12 +46,22 @@ fn visible_pane() -> bool {
         .stdin(std::process::Stdio::null())
         .output()
     else {
-        return false;
+        return Pane::default();
     };
     let status = String::from_utf8_lossy(&output.stdout);
-    output.status.success()
-        && matches!(status.split_whitespace().collect::<Vec<_>>().as_slice(),
-        ["1","1",clients,"0"] if clients.parse::<usize>().is_ok_and(|n|n>0))
+    if output.status.success()
+        && let [active, window, clients, mode] =
+            status.split_whitespace().collect::<Vec<_>>().as_slice()
+    {
+        return Pane {
+            visible: *active == "1"
+                && *window == "1"
+                && *mode == "0"
+                && clients.parse::<usize>().is_ok_and(|n| n > 0),
+            in_mode: *mode == "1",
+        };
+    }
+    Pane::default()
 }
 
 // Terminals may send cursor keys or explicit wheel events. Use the same
@@ -125,7 +139,7 @@ fn main() -> std::io::Result<()> {
         if tmux {
             std::thread::spawn(move || {
                 for frame in check_rx {
-                    if pane_tx.send((frame, visible_pane())).is_err() {
+                    if pane_tx.send((frame, pane_state())).is_err() {
                         break;
                     }
                 }
@@ -134,21 +148,30 @@ fn main() -> std::io::Result<()> {
         let mut frame = 0u64;
         let mut checking = false;
         let mut checked = None::<std::time::Instant>;
+        let mut pane_mode = false;
         let mut pending = None;
         let mut redraw = true;
         let mut clock = std::time::Instant::now();
         loop {
-            if clock.elapsed() >= Duration::from_secs(1)
+            let pane = pane_rx.try_recv().ok();
+            if let Some((_, state)) = &pane {
+                checking = false;
+                redraw |= pane_mode && !state.in_mode;
+                pane_mode = state.in_mode;
+            }
+            let mut background = false;
+            if !app.selecting()
+                && clock.elapsed() >= Duration::from_secs(1)
                 && (matches!(app.overlay.as_str(), "Architect quota" | "Inbox")
                     || app.feed
                     || app.draft().details_open()
                     || app.clock_visible(app.current()))
             {
-                redraw = true;
+                background = true;
                 clock = std::time::Instant::now();
             }
             for v in rx.try_iter() {
-                redraw = true;
+                background = true;
                 if v.is_null() {
                     app.disconnected()
                 } else {
@@ -168,7 +191,7 @@ fn main() -> std::io::Result<()> {
             }
             if let Ok(result) = change_rx.try_recv() {
                 app.receive_disposition(result);
-                redraw = true;
+                background = true;
             }
             if let Some((path, body)) = app.take_disposition() {
                 let sender = change_tx.clone();
@@ -178,7 +201,7 @@ fn main() -> std::io::Result<()> {
             }
             while app.poll_quota(std::time::Instant::now()) {
                 let path = app.quota_path().to_owned();
-                redraw |= app.overlay == "Architect quota";
+                background |= app.overlay == "Architect quota";
                 let sender = quota_tx.clone();
                 std::thread::spawn(move || {
                     let result = daemon::call(&path, None);
@@ -187,19 +210,27 @@ fn main() -> std::io::Result<()> {
             }
             while let Ok((path, result)) = quota_rx.try_recv() {
                 app.receive_quota_for(&path, result, std::time::Instant::now());
-                redraw |= app.overlay == "Architect quota";
+                background |= app.overlay == "Architect quota";
             }
-            for (run_id, seq) in app.poll_activity() {
-                let sender = activity_tx.clone();
-                std::thread::spawn(move || {
-                    let path = format!("runs/{run_id}/activity");
-                    let _ = sender.send((run_id, seq, daemon::call(&path, None)));
-                });
+            // Do not poll stale attempts. Outstanding detail responses are
+            // bounded by the in-flight slots and checked against the resumed
+            // snapshot before they can affect any panels.
+            if !app.selecting() {
+                for (run_id, seq) in app.poll_activity() {
+                    let sender = activity_tx.clone();
+                    std::thread::spawn(move || {
+                        let path = format!("runs/{run_id}/activity");
+                        let _ = sender.send((run_id, seq, daemon::call(&path, None)));
+                    });
+                }
+                while let Ok((run_id, seq, result)) = activity_rx.try_recv() {
+                    app.receive_activity(run_id, seq, result);
+                    background |= app.feed || app.draft().details_open();
+                }
             }
-            while let Ok((run_id, seq, result)) = activity_rx.try_recv() {
-                app.receive_activity(run_id, seq, result);
-                redraw |= app.feed || app.draft().details_open();
-            }
+            // Keep consuming replies during a selection. Only local input
+            // (including resize) needs a draw until the selection ends.
+            redraw |= background && !app.selecting() && !pane_mode;
             if let Some(direction) = app.pane_move.take()
                 && let Err(e) = select_pane(direction)
             {
@@ -224,30 +255,28 @@ fn main() -> std::io::Result<()> {
             let now = std::time::Instant::now();
             let visible = if !tmux {
                 Some(true)
-            } else if let Ok((seq, visible)) = pane_rx.try_recv() {
-                checking = false;
-                if !visible || seq == frame {
-                    Some(visible)
-                } else {
-                    None
-                }
             } else {
-                None
+                pane.and_then(|(seq, state)| {
+                    (!state.visible || seq == frame).then_some(state.visible)
+                })
             };
-            if app.has_reads() {
-                if let Some(ok) = visible {
-                    app.observe_frame(now, ok);
-                    while let Some(command) = app.take_read() {
-                        let _ = read_tx.send(command);
-                    }
+            let reads = app.has_reads();
+            if reads && let Some(ok) = visible {
+                app.observe_frame(now, ok);
+                while let Some(command) = app.take_read() {
+                    let _ = read_tx.send(command);
                 }
-                if tmux
-                    && !checking
-                    && checked.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(120))
-                {
-                    checking = check_tx.send(frame).is_ok();
-                    checked = Some(now);
-                }
+            }
+            // Reuse the asynchronous receipt check for live updates. No
+            // extra process per keystroke or timer in a quiet pane.
+            let interval = Duration::from_millis(if reads { 120 } else { 500 });
+            if tmux
+                && !checking
+                && (reads || pane_mode || background)
+                && checked.is_none_or(|t| now.duration_since(t) >= interval)
+            {
+                checking = check_tx.send(frame).is_ok();
+                checked = Some(now);
             }
             if pending.is_none() && !event::poll(Duration::from_millis(120))? {
                 continue;
@@ -259,6 +288,7 @@ fn main() -> std::io::Result<()> {
             let started = std::time::Instant::now();
             for count in 1..=64 {
                 let batch = motion(&input, &app);
+                let menu = app.shortcuts;
                 redraw = true;
                 if let Some(key) = reader_wheel(&input, &app) {
                     input = Event::Key(key);
@@ -270,15 +300,20 @@ fn main() -> std::io::Result<()> {
                     Event::FocusGained => app.set_blurred(false),
                     _ => {}
                 }
-                if !batch
+                // If Space opened the menu and a command is already queued,
+                // paint its result directly. Never wait for the second key.
+                let opened = menu.is_none() && app.shortcuts.is_some();
+                if (!opened && (!batch || started.elapsed() >= Duration::from_millis(3)))
                     || count == 64
-                    || started.elapsed() >= Duration::from_millis(3)
                     || !event::poll(Duration::ZERO)?
                 {
                     break;
                 }
                 input = event::read()?;
-                if !motion(&input, &app) {
+                let shortcut = opened
+                    && matches!(&input, Event::Key(k)
+                    if k.kind == KeyEventKind::Press && k.modifiers.is_empty());
+                if !shortcut && !motion(&input, &app) {
                     pending = Some(input);
                     break;
                 }
