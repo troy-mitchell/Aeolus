@@ -54,6 +54,7 @@ test("planning with history fits the previous instruction and tool budget", asyn
     ...tool,
     batch: {},
     waitAttempt: "a",
+    workspace: { subject: "s", others: 2 },
     evidence: { subject: "s", attempt: "a" },
     resumeCategory: null,
     planning: {
@@ -77,8 +78,10 @@ test("planning with history fits the previous instruction and tool budget", asyn
     "read_work",
     "report_wait",
     "search_work",
+    "workspace_sessions",
   ]);
-  const instructions = rules(policy.instructions, true, undefined, "a");
+  const instructions = rules(policy.instructions, true, undefined, "a", 2);
+  assert.match(instructions, /this turn only\): 2/);
   assert.match(
     instructions,
     /invariants and tests that expose defects yourself/,

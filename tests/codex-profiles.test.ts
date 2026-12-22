@@ -131,6 +131,23 @@ assignments:
     }
   }
 });
+test("a shared workspace on resume adds only a short turn notice before the original input", () => {
+  const { sent, send } = rpc({
+    ...spec,
+    refreshWork: false,
+    tool: { ...spec.tool!, workspace: { subject: "s", others: 2 } },
+  });
+  send("skills", {});
+  send("thread", { thread: { id: spec.session } });
+  const update = sent.at(-1);
+  assert.equal(update.method, "thread/inject_items");
+  const notice = update.params.items[0].content[0].text;
+  assert.match(notice, /this turn only\): 2/);
+  assert.doesNotMatch(notice, /Worker preferences|Original message/);
+  send("preferences", {});
+  assert.equal(sent.at(-1).method, "turn/start");
+  assert.equal(sent.at(-1).params.input[0].text, spec.prompt);
+});
 test("Codex attaches work roots before resume and acknowledges preference changes before input", () => {
   const { send, sent, cli } = rpc(spec);
   assert.equal(sent.at(-1).method, "skills/extraRoots/set");

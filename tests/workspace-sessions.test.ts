@@ -5,7 +5,10 @@ import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { claim, conflict } from "../src/core/workspace.ts";
 import type { Run, Subject } from "../src/core/db.ts";
-import { setup } from "./fixture.ts";
+import { calls, setup } from "./fixture.ts";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { delegationServer } from "../src/modules/delegation/mcp.ts";
 
 const subject: Subject = {
   id: "s",
@@ -101,6 +104,31 @@ test("real workers share a Git root through a symlink and a nested path across d
     f.api("projects/create", { cwd, text: "block" });
   const first = await start(f.cwd);
   await f.until((s) => s.runs[0]?.progress);
+  const [launch] = calls(f.cwd);
+  const config = JSON.parse(
+    launch.args[launch.args.indexOf("--mcp-config") + 1],
+  );
+  const tool = JSON.parse(config.mcpServers.aeolus.args.at(-1));
+  assert.equal(tool.workspace.others, 0);
+  const server = delegationServer(tool);
+  const client = new Client({ name: "sample", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const count = (args: Record<string, string> = {}) =>
+    client.callTool({ name: "workspace_sessions", arguments: args });
+  const check = async (otherActiveSessions: number) => {
+    const result = await count();
+    assert.deepEqual(result.content, [
+      { type: "text", text: JSON.stringify({ otherActiveSessions }) },
+    ]);
+  };
+  await check(0);
+  assert((await count({ subject: "foreign" })).isError);
   const second = await start(alias);
   const third = await start(join(f.cwd, "nested"));
   const before = await f.until(
@@ -109,12 +137,17 @@ test("real workers share a Git root through a symlink and a nested path across d
   assert.equal(new Set(before.subjects.map((s: any) => s.key)).size, 1);
   assert.equal(new Set(before.subjects.map((s: any) => s.session)).size, 3);
   assert.equal(new Set(before.runs.map((r: any) => r.attempt)).size, 3);
+  assert(before.subjects.every((s: any) => s.workspacePeers === 2));
+  await check(2);
+  assert.match(calls(f.cwd)[1].system, /this turn only\): 1/);
+  assert.match(calls(join(f.cwd, "nested"))[0].system, /this turn only\): 2/);
   assert.deepEqual(
     before.timeline.map((turn: any) => turn.run),
     [0, 1, 2],
   );
   await f.restart();
   const after = await f.api();
+  await check(2);
   assert.ok(after.runs.every((r: any) => r.status === "running"));
   assert.deepEqual(
     after.runs.map((r: any) => r.attempt),
@@ -122,6 +155,8 @@ test("real workers share a Git root through a symlink and a nested path across d
   );
   await f.api("runs/" + second.runId + "/cancel", {});
   const state = await f.until((s) => s.runs[1]?.status === "cancelled");
+  await check(1);
+  assert.equal(state.subjects[0].workspacePeers, 1);
   assert.deepEqual(
     state.runs.filter((r: any) => r.status === "running").map((r: any) => r.id),
     [first.runId, third.runId],
@@ -129,4 +164,5 @@ test("real workers share a Git root through a symlink and a nested path across d
   for (const run of [first, third])
     await f.api("runs/" + run.runId + "/cancel", {});
   await f.until((s) => s.runs.every((r: any) => r.status === "cancelled"));
+  assert((await count()).isError);
 });

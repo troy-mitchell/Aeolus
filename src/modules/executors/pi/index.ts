@@ -102,7 +102,7 @@ export const pi: ExecutorModule = {
       return "unconfigured";
     }
   },
-  launch(options, run, home, work, observationFile, activityFile) {
+  launch(options, run, home, work, observationFile, activityFile, workspacePeers) {
     const command = binary(options);
     const dir = directory(home, run.executor!);
     const selected = model(dir, run.executorTarget);
@@ -124,7 +124,10 @@ export const pi: ExecutorModule = {
       "--no-approve",
       "--print",
       "--append-system-prompt",
-      verification,
+      verification +
+        (workspacePeers
+          ? `\nOther active conversations in the source workspace at launch: ${workspacePeers}. Check for concurrent edits and preserve unrelated changes.`
+          : ""),
     ];
     if (run.executorTarget || observationFile)
       args.push("--extension", entry(import.meta.url, "./routing.ts"));

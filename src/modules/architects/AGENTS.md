@@ -5,6 +5,8 @@ behavior in [Claude](claude/AGENTS.md), [Codex](codex/AGENTS.md) and
 [Antigravity](agy/AGENTS.md).
 
 - Register adapters through the catalog. Keep dispatcher and worker independent of client names.
+- Apply the shared workspace advisory to the current turn on launch and
+  resume. Keep changing peer counts out of native compatibility keys.
 - Select from enabled adapters. Preserve a subject's binding across default changes.
 - Check model pins against the effective enabled list. A pin cannot authorize a client.
 - Declare supported reasoning levels in the adapter. Apply only the receiving architect's effort on launch and resume. Keep effort independent of priority, console settings and session fingerprints.

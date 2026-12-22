@@ -408,6 +408,7 @@ test("an off conversation gets no delegation rules or assignment tools, even whe
       .sort(),
   );
   assert(offNames.includes("report_wait"));
+  assert(offNames.includes("workspace_sessions"));
   if (offTool.evidence) {
     assert(offNames.includes("search_work"));
     assert(offNames.includes("read_work"));
@@ -761,7 +762,7 @@ test("a batch review while off records only the job decision", async (t) => {
   assert.deepEqual(toolOf(last).categories, []);
 
   const { client, names } = await toolNames(t, reviewTool);
-  assert.deepEqual(names.sort(), ["delegate_batch", "report_wait"].sort());
+  assert.deepEqual(names.sort(), ["delegate_batch", "report_wait", "workspace_sessions"].sort());
   const decision = {
     job: job.id,
     decision: "reject",

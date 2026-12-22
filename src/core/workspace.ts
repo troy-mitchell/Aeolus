@@ -1,5 +1,32 @@
 import { overlaps } from "./config.ts";
 import type { Run, Subject } from "./db.ts";
+import type { DatabaseSync } from "node:sqlite";
+
+type Workspace = Pick<Subject, "id" | "key">;
+
+// Count conversations rather than processes. A reviewing parent and its
+// parallel workers share one project identity, even in temporary trees.
+export function otherSessions(subject: Workspace, active: Workspace[]) {
+  return active.filter(
+    (s) => s.id !== subject.id && overlaps(s.key, subject.key),
+  ).length;
+}
+
+export function activeWorkspaces(db: DatabaseSync) {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT s.id, json_extract(s.body,'$.key') AS root
+    FROM runs r JOIN subjects s ON s.id=json_extract(r.body,'$.subject')
+    WHERE json_extract(r.body,'$.status')='running'
+    AND json_extract(s.body,'$.detached') IS NOT 1`,
+    )
+    .all();
+  return rows.flatMap(({ id, root }) =>
+    typeof id === "string" && typeof root === "string"
+      ? [{ id, key: root }]
+      : [],
+  );
+}
 
 // One representation for admission and snapshot diagnostics. A managed
 // checkout reserves its allocation, which contains the actual worktree.

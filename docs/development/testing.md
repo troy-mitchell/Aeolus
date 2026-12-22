@@ -351,7 +351,7 @@ panels, unchanged message text and fallback to English after reconnect.
 Runtime runs the graph, Git isolation, profile and recovery fixtures.
 Use `node --test tests/{delegation,mcp,agy,codex-profiles,continuity}.test.ts`
 to check instruction delivery, native resume, graph validation and scoped
-history. Use `node --test tests/{parallel,worktrees,batch-runtime}.test.ts`
+history. Use `node --test tests/{workspace-sessions,parallel,worktrees,batch-runtime}.test.ts`
 to exercise physical overlap, exclusive checks, linked repositories,
 daemon restart and cleanup. Confirm separate process and checkout
 identities before releasing barriers. Compare parent counts and peak
@@ -360,6 +360,11 @@ They cannot measure how often a live model chooses a batch. The MCP
 fixture compares the system instructions and serialized tool catalog
 with the previous two-category example. Its projection measures fixed
 context overhead, excluding provider formatting, caching and billing.
+
+For shared directories, check a symlink and a nested project across a
+daemon restart. Query the original attempt before and after a peer starts,
+then after cancellation. Verify distinct native sessions, one count per
+subject and independent cancellation. A stale tool must lose its access.
 
 On a disposable copy, open a normal batch with a schema 11 writer and
 check an unrelated edit preserves serial decisions and worker peaks.

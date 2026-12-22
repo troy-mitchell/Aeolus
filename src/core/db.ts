@@ -19,7 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { supportedSchema } from "./schema.ts";
 import { join } from "node:path";
 import { home, id, identity } from "./config.ts";
-import { claim, conflict } from "./workspace.ts";
+import { claim, conflict, otherSessions } from "./workspace.ts";
 export type Subject = {
   id: string;
   title: string;
@@ -685,6 +685,10 @@ export class Store {
     const owners = new Map(subjects.map((s) => [s.id, s]));
     const allRuns = this.all<Run>("runs");
     const runs = allRuns.filter((r) => !detached.has(r.subject));
+    const working = new Set(
+      runs.filter((r) => r.status === "running").map((r) => r.subject),
+    );
+    const active = subjects.filter((s) => working.has(s.id));
     // Repair only completed architect output in this snapshot. Preserve the
     // original records, user input, child reports and routing history.
     const reports = new Map<
@@ -817,11 +821,11 @@ export class Store {
         return x;
       }),
       // Report the delegation switch only when it is effectively off.
-      subjects: subjects.map((s): Subject =>
-        !Object.hasOwn(s, "delegation") || s.delegation === "off"
-          ? s
-          : { ...s, delegation: undefined },
-      ),
+      subjects: subjects.map((s) => ({
+        ...s,
+        delegation: s.delegation === "off" ? s.delegation : undefined,
+        workspacePeers: otherSessions(s, active) || undefined,
+      })),
       inputs,
       runs: runs.map(
         ({

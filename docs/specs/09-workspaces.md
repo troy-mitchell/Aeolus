@@ -41,6 +41,28 @@ snapshot `blockedBy` use the same claims. The optional `blockedReason` is
 and dependency reviews apply independently. Restart reconstructs ownership
 from the existing runs. No schema, policy or binding conversion is required.
 
+### Awareness of other conversations
+
+Count other visible subjects with at least one running attempt under an
+overlapping source key. A reviewing parent and its workers count once.
+Exclude queued work, idle sessions and quota holds without a running worker.
+The number at launch can change immediately. It cannot prove exclusive
+access or detect a process outside this daemon.
+
+An architect sees the count in the `workspace_sessions` tool description.
+When nonzero, the current launch also includes a short advisory. Resume,
+handoff and review recalculate it without changing the binding or mixing
+project instructions. The tool takes no arguments. It checks the current
+attempt and generation in one read-only transaction, then returns only
+`otherActiveSessions`. Use it on demand before a possible conflict. It
+cannot select a directory, access another subject's messages or issue work.
+This capability stays available when delegation is off. A stale or
+cancelled attempt cannot query it.
+
+Executors receive the launch count in `AEOLUS_OTHER_SESSIONS`. Pi includes
+a nonzero count in its system guidance. Command executors retain their
+original task input. Neither receives an architect's MCP tools.
+
 A [delegating parent](08-orchestration.md#serial-handoff) yields the
 workspace before its child starts. This avoids a deadlock where the parent
 waits for a result while the child waits for the parent's reservation.

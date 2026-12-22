@@ -251,7 +251,11 @@ parent cancellation drains the whole group.
 A queued run in a snapshot lists the IDs of current conflicting writers in
 `blockedBy`. An empty list means there is no workspace conflict in that
 snapshot. Resolve each ID against `runs` and then `subjects` to locate the
-owner. An uncertain writer retains its reservation until reconciled.
+owner. `blockedReason` distinguishes a native session, uncertain process or
+exclusive workspace. An uncertain writer retains its reservation until
+reconciled. A subject's optional `workspacePeers` counts other active
+conversations with overlapping keys. Omit it at zero. It grants no access
+to their transcripts and does not block a launch.
 
 Parents with delegated work may include `parallel`. It counts `running`
 workers, `uncertain` reservations, `queued` jobs, `quota` waits, pending

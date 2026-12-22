@@ -10,6 +10,7 @@ import type {
   Update,
 } from "../../../contracts/architect.ts";
 import { compatibilityRules, decode, rules } from "../protocol.ts";
+import { workspaceNotice } from "../../../contracts/architect.ts";
 import { request, initialize, initialized, frame } from "./protocol.ts";
 const threadId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const text = (value: string) => [{ type: "text", text: value }];
@@ -166,6 +167,7 @@ export const codex: ArchitectAdapter = {
       spec.delegation,
       spec.work,
       spec.tool?.waitAttempt,
+      spec.tool?.workspace?.others,
     );
     if (spec.tool && !config) {
       const server = stdio(spec.tool);
@@ -332,7 +334,8 @@ export const codex: ArchitectAdapter = {
             emit({ type: "session", id: session });
             // A resumed thread keeps its original developer message. An
             // explicit update is a separate, acknowledged context item.
-            if (spec.resume && spec.refreshWork) {
+            const shared = workspaceNotice(spec.tool?.workspace?.others);
+            if (spec.resume && (spec.refreshWork || shared)) {
               const preface = spec.work?.instructions
                 ? "Replace previous Aeolus work preferences and protocol with the following."
                 : "Clear previous Aeolus work preferences. Keep the following protocol.";
@@ -347,7 +350,9 @@ export const codex: ArchitectAdapter = {
                       content: [
                         {
                           type: "input_text",
-                          text: preface + "\n" + instructions,
+                          text: spec.refreshWork
+                            ? preface + "\n" + instructions
+                            : shared.trim(),
                         },
                       ],
                     },

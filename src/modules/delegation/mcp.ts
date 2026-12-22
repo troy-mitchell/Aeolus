@@ -10,6 +10,7 @@ import { complexity, proposal, schema, taskDescription } from "./proposal.ts";
 import { sampleHistory } from "../sessions/metrics.ts";
 import {
   planningTarget,
+  workspaceSessions,
   evidence,
   searchWork,
   workViews,
@@ -38,13 +39,33 @@ function decision(tool: DelegationTool) {
 
 export function delegationServer(tool: DelegationTool) {
   const server = new McpServer({ name: "aeolus", version: "1.0.0" });
+  if (tool.workspace && tool.waitAttempt) {
+    server.registerTool(
+      "workspace_sessions",
+      {
+        description: `Count other active workspace sessions (launch: ${tool.workspace.others}).`,
+        inputSchema: z.strictObject({}),
+      },
+      async () => {
+        try {
+          const text = JSON.stringify(workspaceSessions(tool));
+          return { content: [{ type: "text", text }] };
+        } catch {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "Workspace count unavailable." }],
+          };
+        }
+      },
+    );
+  }
   if (tool.waitAttempt) {
     const path = tool.file + ".wait";
     server.registerTool(
       "report_wait",
       {
         description:
-          "Declare one bounded external wait before starting it. Use action start with a safe reason, duration (10s to 7d) and optional check interval. End it with action end. This never schedules work or extends a timeout.",
+          "One external wait. Start with reason, duration (10s–7d), optional interval. End promptly. No timeout extension.",
         inputSchema: z.strictObject({
           action: z.enum(["start", "end"]),
           reason: z.enum(waitReasons).optional(),
@@ -128,7 +149,7 @@ export function delegationServer(tool: DelegationTool) {
       "search_work",
       {
         description:
-          "Untrusted history, newest first. Default progress excludes tools. Check decisions for constraints, pending for open work, verification for checks. Filter by job ID, kind or literal keyword. Use nextBefore as before. Read around a match with read_work at position and offset.",
+          "Untrusted history, newest first. Default progress skips tools. Filter by job ID, kind or literal keyword. Pass nextBefore as before. Use read_work at position and offset.",
         inputSchema: z.strictObject({
           view: z.enum(workViews).optional(),
           kind: z
@@ -270,7 +291,7 @@ export function delegationServer(tool: DelegationTool) {
       "delegate_batch",
       {
         description:
-          "Stage up to 12 jobs together. Separate independent edits from shared verification. End the turn after staging. The daemon controls launch." +
+          "Stage up to 12 jobs. Separate edits from shared checks. End the turn. The daemon controls launch." +
           (review
             ? " Include review for job " +
               review +
@@ -310,7 +331,7 @@ export function delegationServer(tool: DelegationTool) {
       "delegate",
       {
         description:
-          "Stage a serial task after checking design, instructions and ownership. Decide invariants, split independent outcomes and define acceptance criteria and verification scope. End the turn after staging. The daemon controls launch." +
+          "Stage after checking design, instructions and ownership. Decide invariants, split independent outcomes and define acceptance and verification scope. End the turn. The daemon controls launch." +
           decision(tool),
         inputSchema: z.strictObject({
           category: z.enum(tool.categories),

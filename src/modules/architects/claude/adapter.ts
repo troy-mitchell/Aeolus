@@ -118,6 +118,7 @@ export const claude: ArchitectAdapter = {
           spec.delegation,
           spec.work,
           spec.tool?.waitAttempt,
+          spec.tool?.workspace?.others,
         ),
       ],
       args,

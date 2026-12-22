@@ -39,6 +39,7 @@ function project(d: Dispatcher) {
         effortPreference,
         rotatePending,
         delegation,
+        workspacePeers,
       }) => ({
         id,
         title,
@@ -48,6 +49,7 @@ function project(d: Dispatcher) {
         effortPreference,
         rotatePending,
         delegation,
+        workspacePeers,
       }),
     ),
     entries: entries.map(({ routing, ...entry }) => entry),

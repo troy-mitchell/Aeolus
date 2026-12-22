@@ -11,10 +11,15 @@ let task = "";
 process.stdin.on("data", chunk => task+=chunk);
 process.stdin.on("end", () => {
   const name = task.match(/fixture-approved (\w+)/)[1];
-  const record = state => fs.appendFileSync(process.env.MARKS, JSON.stringify({name, state, pid: process.pid, cwd: process.cwd(), at: Date.now()})+"\n");
+  const record = state => fs.appendFileSync(process.env.MARKS, JSON.stringify({name, state, pid: process.pid, cwd: process.cwd(), at: Date.now(), peers: process.env.AEOLUS_OTHER_SESSIONS})+"\n");
   record("start");
   const stop = Date.now()+60000;
   function report(){
+    if (name.startsWith("shared") && !fs.existsSync(process.env.HOME+"/shared.go")) {
+      if (Date.now()>stop) process.exit(2);
+      setTimeout(report,100);
+      return;
+    }
     if (fs.existsSync(".git")) {
       if (!fs.existsSync(process.env.HOME+"/"+name+".go")) {
         if(Date.now()>stop) process.exit(2);
@@ -78,6 +83,31 @@ async function project(t: TestContext, limits = "") {
       .map((s) => JSON.parse(s));
   return { ...f, start, marks };
 }
+test("independent sessions can delegate in one directory while siblings serialize", async (t) => {
+  const f = await project(t);
+  const first = await f.start(["shared1", "shared2"]);
+  try {
+    await f.until(() => existsSync(f.dir + "/marks") && f.marks().length === 1);
+    const second = await f.start(["shared3"]);
+    const s = await f.until(() => f.marks().length >= 2);
+    assert.deepEqual(f.marks().map((m) => [m.name, m.state, m.peers]), [
+      ["shared1", "start", "0"], ["shared3", "start", "1"],
+    ]);
+    assert(s.subjects.every((subject: any) => subject.workspacePeers === 1));
+    assert.deepEqual(
+      s.runs.filter((r: Run) => r.status === "running").map((r: Run) => r.parent),
+      [first.runId, second.runId],
+    );
+    const pending = s.runs.find((r: Run) => r.status === "queued");
+    assert.equal(pending.blockedReason, "workspace");
+    assert.equal(pending.blockedBy.length, 1);
+  } finally {
+    writeFileSync(f.dir + "/shared.go", "");
+  }
+  const done = await f.until((s) => s.runs.every((r: Run) => r.status === "completed"));
+  assert(done.subjects.every((s: any) => !s.workspacePeers));
+  assert.equal(f.marks().length, 6);
+});
 test("non-Git batch serializes writers and holds the next message until all reviews finish", async (t) => {
   const f = await project(t);
   const { subjectId } = await f.start(

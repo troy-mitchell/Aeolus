@@ -91,6 +91,7 @@ test("Agy configures a private ACP session, selects the model and accepts only i
       jobId: "task",
       categories: ["test"],
       waitAttempt: "worker",
+      workspace: { subject: "s", others: 3 },
     },
   });
   const { sent, events, cli, result, read, chunk, update } = c;
@@ -125,6 +126,7 @@ test("Agy configures a private ACP session, selects the model and accepts only i
   assert.match(_meta.antigravity.systemPrompt.append, /Private preference/);
   assert.match(_meta.antigravity.systemPrompt.append, /skills/);
   assert.match(_meta.antigravity.systemPrompt.append, /report_wait/);
+  assert.match(_meta.antigravity.systemPrompt.append, /this turn only\): 3/);
   result(opened);
   assert.equal(sent[2].method, "session/set_model");
   assert.deepEqual(sent[2].params, { sessionId, modelId: model });

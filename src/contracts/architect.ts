@@ -11,7 +11,14 @@ import type { Launch } from "./executor.ts";
 import type { Limits, SerialReason } from "./parallel.ts";
 
 export const summaryLimit = 320;
+export function workspaceNotice(others?: number) {
+  return others
+    ? `\nOther active sessions sharing this workspace at launch (this turn only): ${others}. Check for concurrent edits. Preserve unrelated changes. Recheck with workspace_sessions as needed.`
+    : "";
+}
 export type DelegationTool = {
+  // Read-only, independent of assignment and work history capabilities.
+  workspace?: { subject: string; others: number };
   planning?: {
     limits: Limits;
     recentSerial: number;

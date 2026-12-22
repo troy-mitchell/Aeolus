@@ -105,5 +105,6 @@ export interface ExecutorModule {
     work?: WorkProfile,
     observationFile?: string,
     activityFile?: string,
+    workspacePeers?: number,
   ): Launch;
 }

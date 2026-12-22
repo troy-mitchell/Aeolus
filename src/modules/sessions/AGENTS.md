@@ -20,6 +20,8 @@ Console compaction has a separate lifecycle.
 - Settle the daemon's ordered queue in the parent transition. A consumed command can be interrupted before the correction finishes. Check each receipt separately.
 - Keep subject evidence ordered and scoped. Pair native tools by attempt and operation ID. Never ingest private reasoning or arbitrary tool payloads.
 - Freeze each packet before launch. Advance only its receiver on confirmed delivery. Keep evidence reads within the active subject and frozen range.
+- The read-only workspace count checks current attempt ownership in the
+  same transaction. Never expose another subject's history or identity.
 - Preserve the same acceptance review for inline results and references to large reports. Keep the current user answer visible in both cases.
 - Present an interrupted job as untrusted evidence with its own review
   instruction. Offer continuation only when recovery marks it resumable.
