@@ -20,6 +20,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 - Consume a pending answer once. Show its stable identity while queued and retain the text on rejection.
 - Bind explicit send modes to the active project attempt. Keep native interrupts separate from process signals. Serialize socket writes and never replay a write on recovery.
 - Only an explicit, guarded `stopAndSend` may request a worker stop after EOF. Require the worker's attempt-bound proof of an ordinary reply and recheck it before signalling. A late decision keeps the correction held. Never escalate an unsuccessful live interrupt. Require a confirmed exit before promoting the correction.
+- `endAndSend` is the user's confirmed cancellation of one closed attempt. Record its intent with the held turn before writing `.cancel` and never set `r.cancel`, which rejects the queue. It needs no stop proof and must never weaken the one `stopAndSend` requires. Promote only the recorded head after a confirmed exit. Keep it held on a question or an uncertain exit.
 - Promote one held turn atomically at parent settlement. Keep held text out of work packets and visibly reject the backlog on cancellation.
 - Keep live input open across interim replies while the adapter confirms active native background work. A task return cannot consume a user command. Drain input separately from process settlement.
 - Keep activity and continuity evidence separate. Coalesce activity writes during a turn and drain the final records before settlement.

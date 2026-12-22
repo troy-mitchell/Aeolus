@@ -18,6 +18,7 @@ import {
   inputClosed,
   modes,
   sendBody,
+  releasable,
   messages,
   duration,
 } from "./model.js";
@@ -407,6 +408,9 @@ function item(e) {
   }
   if (e.id) box.dataset.entry = e.id;
   if (input?.reason) box.append(small(input.reason));
+  const run = input?.status === "held" && heldNext(input.id);
+  if (run)
+    box.append(btn(tr("End turn and send now"), () => release(input.id, run)));
   if (notice?.questionId)
     box.append(
       btn(tr("Answer"), () => decision(notice, context()), null, "primary"),
@@ -416,6 +420,26 @@ function item(e) {
       btn(tr("Mark read"), () => submit("inbox/" + notice.id + "/read", {})),
     );
   return box;
+}
+// The run that would end to let this held message go next.
+function heldNext(input) {
+  const run = id !== "main" && active(state, id);
+  if (run && releasable(state, run) === input) return run;
+}
+function confirmEnd() {
+  return confirm(
+    tr(
+      "End this turn? The client's current and background work stops. Your message runs next.",
+    ),
+  );
+}
+// Send no text. The held message keeps its identity and place in the queue.
+function release(input, run) {
+  if (heldNext(input)?.attempt !== run.attempt || !confirmEnd()) return;
+  void submit(
+    "subjects/" + run.subject + "/send",
+    sendBody(undefined, "endAndSend", run),
+  );
 }
 function feed(force, anchor) {
   let rows = messages(state, id, toggles);
@@ -519,12 +543,14 @@ function feed(force, anchor) {
       nodes.push(node);
       continue;
     }
+    const input = state.inputs.find((i) => i.id === e.inputId);
     const sig = JSON.stringify([
       e,
       e.link && title(e.link),
       e.link && state.subjects.find((s) => s.id === e.link)?.cwd,
-      state.inputs.find((i) => i.id === e.inputId),
+      input,
       state.inbox.find((n) => n.id === e.id),
+      input?.status === "held" && heldNext(input.id)?.attempt,
     ]);
     const node = last?.sig === sig ? last.node : item(e);
     next.set(key, { sig, node, entry: e });
@@ -665,9 +691,8 @@ function editor() {
       const offered = modes(state, run);
       const mode =
         e.key === "x"
-          ? offered.includes("stopAndSend")
-            ? "stopAndSend"
-            : "interrupt"
+          ? (["stopAndSend", "endAndSend"].find((m) => offered.includes(m)) ??
+            "interrupt")
           : "queue";
       if (offered.includes(mode)) {
         e.preventDefault();
@@ -682,12 +707,24 @@ function editor() {
   recipient = row();
   composer.replaceChildren(draft, recipient);
 }
+function modeLabel(mode) {
+  return mode === "queue"
+    ? tr("Queue")
+    : mode === "stopAndSend"
+      ? tr("Stop and send")
+      : mode === "endAndSend"
+        ? tr("End turn and send")
+        : tr("Interrupt");
+}
+// Name the actions that still deliver a message to this conversation.
+function closedInput(offered) {
+  return [
+    tr("This client no longer accepts input"),
+    ...offered.map(modeLabel),
+  ].join(" · ");
+}
 function closedNotice(run) {
-  flash(
-    modes(state, run).includes("queue")
-      ? tr("Input closed. Draft kept. Ctrl+E queues the next turn.")
-      : tr("Input closed"),
-  );
+  flash(tr("Draft kept.") + " " + closedInput(modes(state, run)));
 }
 function controls() {
   const sub = state.subjects.find((s) => s.id === id),
@@ -724,9 +761,7 @@ function controls() {
   if (controlsKey === key) return;
   controlsKey = key;
   draft.placeholder = closed
-    ? offered.includes("queue")
-      ? tr("Input closed · Ctrl+E queue")
-      : tr("Input closed")
+    ? closedInput(offered)
     : id === "main"
       ? tr("Ask anything across your projects…")
       : tr("Message") + " " + title(id) + "…";
@@ -751,16 +786,9 @@ function controls() {
     controls.push(btn(tr("Answer"), () => decision(question, context())));
   for (const mode of offered)
     controls.push(
-      btn(
-        mode === "queue"
-          ? tr("Queue")
-          : mode === "stopAndSend"
-            ? tr("Stop and send")
-            : tr("Interrupt"),
-        () => {
-          if (controlsKey === key) send(mode);
-        },
-      ),
+      btn(modeLabel(mode), () => {
+        if (controlsKey === key) send(mode);
+      }),
     );
   const sendButton = btn(tr("Send"), () => send(""), "send", "round primary");
   const blocked =
@@ -801,6 +829,7 @@ async function send(mode) {
     }
   }
   if (mode && !modes(state, run).includes(mode)) return;
+  if (mode === "endAndSend" && !confirmEnd()) return;
   const answer = question && id !== "main" && !mode;
   if (!mode && !answer && inputClosed(run)) {
     closedNotice(run);

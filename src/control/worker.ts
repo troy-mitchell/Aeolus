@@ -619,9 +619,8 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   clearTimeout(timer);
   // A client may exit just before its native helpers or MCP servers.
   // Keep the workspace until they drain, even without a delegation tool.
-  if (!stopped) {
-    for (let n = 0; n < 40 && groupAlive(); n++) await delay(50);
-  }
+  // A killed helper also needs a moment before its exit can be confirmed.
+  for (let n = 0; n < 40 && groupAlive(); n++) await delay(50);
   const alive = groupAlive();
   if (terminal && !conflict && code === 0 && !alive && !stopped && !cancelled())
     handle(terminal());
@@ -798,14 +797,14 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     (stopped !== "cancelled" && Object.values(receipts).includes("unknown"));
   // A signal can race a complete decision already buffered on stdout.
   // Preserve its address and choices. The held correction is not an answer.
+  // An ordinary cancellation discards the decision when the daemon settles.
   const decision =
-    stopped === "interrupted" &&
+    (stopped === "interrupted" || stopped === "cancelled") &&
     !!outcome?.question &&
     !outcome.error &&
     !unconfirmed &&
     !pending() &&
-    !proposed() &&
-    !cancelled();
+    !proposed();
   let error = decision ? undefined : stopped || outcome?.error;
   if (pid && !error && receipts[spec.commandId] === "rejected")
     error = "CLI rejected the input";

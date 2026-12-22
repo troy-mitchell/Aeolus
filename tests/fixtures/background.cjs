@@ -46,6 +46,16 @@ function review(id, result) {
     result,
   });
 }
+// Whether the process group of an earlier client is still running.
+function survivors() {
+  if (!fs.existsSync("group")) return false;
+  try {
+    process.kill(-Number(fs.readFileSync("group", "utf8")), 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 let initial, shell;
 lines.on("line", (line) => {
   const { uuid, message, request_id, session_id, request } = JSON.parse(line);
@@ -64,7 +74,13 @@ lines.on("line", (line) => {
     return;
   }
   const text = message.content;
-  record({ id: uuid, text, session_id, args: process.argv.slice(2) });
+  record({
+    id: uuid,
+    text,
+    session_id,
+    args: process.argv.slice(2),
+    overlap: survivors(),
+  });
   if (fs.existsSync("reject-resume") && process.argv.includes("--resume")) {
     return send({
       type: "result",
@@ -104,6 +120,31 @@ lines.on("line", (line) => {
   if (text === "drain after receipt") {
     setInterval(() => {}, 500);
     return reply(uuid, "Watching a background task");
+  }
+  if (text === "drain with helper" || text === "drain with stubborn helper") {
+    // The helper shares the client's process group but none of its pipes.
+    const ignore = text.includes("stubborn")
+      ? "process.on('SIGTERM',()=>{});"
+      : "";
+    fs.writeFileSync("group", String(process.pid));
+    require("node:child_process")
+      .spawn(
+        process.execPath,
+        ["-e", ignore + "setInterval(()=>{},500);console.log('ready')"],
+        { stdio: ["ignore", "pipe", "ignore"] },
+      )
+      .stdout.once("data", () => reply(uuid, "Watching a background task"));
+    return;
+  }
+  if (text === "work after EOF") {
+    setInterval(() => {}, 500);
+    lines.once("close", () =>
+      send({
+        type: "assistant",
+        message: { content: [{ type: "tool_use", id: "late", name: "Read" }] },
+      }),
+    );
+    return reply(uuid, "Started one more check");
   }
   if (text === "drain question" || text === "question on stop") {
     const decision = JSON.stringify({
