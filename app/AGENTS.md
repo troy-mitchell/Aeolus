@@ -19,6 +19,9 @@ and the [client rules](../client/AGENTS.md) first.
   The template sets the second, so `app.config.js` replaces the whole entry.
 - Read signing keys from the environment during the Gradle build. A release
   build without one fails. Never generate or store a key in the checkout.
+- Draw the icon and the splash with `scripts/icons.mjs` and commit the
+  images. `plugins/splash.js` puts the splash into both platforms without
+  another dependency.
 - Shared modules outside this directory resolve helper imports through
   `metro.config.js`. Import them by relative path.
   The type check follows each import, so an imported module needs JSDoc
@@ -103,7 +106,8 @@ node app/tests/web.mjs /absolute/gallery /absolute/screenshots
 `tests/web.mjs` operates the components in Chromium under the listener's
 content security policy and fails on any violation or warning. `serveExport`
 in `tests/serve.mjs` also puts an export of the app in front of a fixture
-daemon. Check gestures, the keyboard and the system bars on a device.
+daemon. `tests/settings.mjs` operates the setup and the settings that way.
+Check gestures, the keyboard and the system bars on a device.
 `uiautomator` finds nothing on a screen that changes every second. Set the
 global `transition_animation_scale` to 0, which is Android's reduced motion,
 to stop the spinners. A running `Elapsed` still blocks it, so open such a

@@ -145,4 +145,31 @@ when you return. It sends no notifications.
 
 ## Settings
 
-<!-- GAP I: appearance, language, connection, environment, devices, about -->
+Open **Settings** at the bottom of the projects panel.
+
+**General** holds what belongs to this device and its connection.
+
+- **Appearance** and **Language** take effect at once and stay on the phone.
+- **Connection** shows the address and whether the daemon answers. **Edit
+  connection** opens the form of the first start. Enter the token again, even
+  if only the address changes. **Cancel** stops a running check. If the check
+  fails, the message says why and the saved connection stays in use.
+- **Sign out** asks first.
+- **Remembered devices** lists the browsers that
+  [stay signed in](web.md#remember-a-browser). Select **Revoke** to end the
+  access of one. **Not confirmed** means that the answer was lost. Select
+  **Retry**. The app holds the token itself and is not in this list.
+
+You can paste a whole address such as `http://100.64.0.1:8769/` or the line
+that `aeolus web status` prints into **Address**. The port moves to its own
+field when you go on to the next one. The eye beside the token shows what you
+entered. If the daemon runs with
+[temporary network access](web.md#temporary-network-access), leave the token
+empty.
+
+**Environment** shows the local checks of the running daemon and the command
+that repairs a problem. A dot marks the tab when something needs attention.
+Run the command on the computer. An older daemon has no such tab.
+
+**About** shows the version of the daemon, not of the app. It opens the
+matching source, the license and the license of the icons.

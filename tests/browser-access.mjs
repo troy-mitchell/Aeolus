@@ -231,9 +231,28 @@ export async function rememberedScenarios(browser, listen, token) {
     master.once("dialog", (dialog) => dialog.dismiss());
     await revoke.click();
     await revoke.waitFor();
-    master.once("dialog", (dialog) => dialog.accept());
+    // A lost answer leaves the device listed until a retry confirms it.
+    await master.route(
+      "**/v1/web/devices",
+      async (route) => {
+        await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    master.on("dialog", (dialog) => dialog.accept());
     await revoke.click();
-    await revoke.waitFor({ state: "detached" });
+    const retry = master.getByRole("button", { name: "Retry", exact: true });
+    await retry.waitFor();
+    await master.getByText("may still have access", { exact: false }).waitFor();
+    assert.equal(
+      await retry.evaluate((node) => node === document.activeElement),
+      true,
+    );
+    await retry.click();
+    // While it is sent the button stays disabled.
+    await master.locator(".devices button").waitFor({ state: "detached" });
+    assert.equal(await master.locator(".devices").innerText(), "");
     await next.locator("#login").waitFor();
     await peer.locator("#login").waitFor();
     assert.equal(await master.locator("#workspace").isVisible(), true);

@@ -124,8 +124,11 @@ function createSession() {
     commands: ReturnType<typeof commands>;
   };
   let live: Live | undefined;
-  // A connection that has not shown a snapshot yet.
-  let attempt: { client: Client; end: (outcome: Outcome) => void } | undefined;
+  // A connection that has not shown a snapshot yet. While it is `saving` the
+  // stored connection may already be the new one.
+  let attempt:
+    | { client: Client; end: (outcome: Outcome) => void; saving?: boolean }
+    | undefined;
   let count = 0;
 
   /** Without `problem` a newer attempt took over. */
@@ -163,6 +166,7 @@ function createSession() {
           if (!ready) {
             if (typed)
               try {
+                if (attempt?.client === client) attempt.saving = true;
                 await save(saved);
               } catch {
                 if (attempt?.client === client) fail("storage");
@@ -268,6 +272,13 @@ function createSession() {
        * problem.
        */
       connect: (saved: Saved) => dial(saved, true),
+      /**
+       * Stop a connect() on its way. It then ends without a problem. Once the
+       * daemon has accepted the token it is too late, and connect() succeeds.
+       */
+      cancel() {
+        if (!attempt?.saving) abandon();
+      },
       /** Forget the token and leave. Drafts stay for the same daemon. */
       async signOut() {
         abandon();

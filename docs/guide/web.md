@@ -115,7 +115,8 @@ Open **Settings → General → Session** to see the device ID and expiration.
 tabs using that grant. A tab signed in separately with the main token
 keeps its own session. To revoke another device, sign in with the main
 token without remembering it, for example in a private window. Match its
-short ID and sign-in time, then select **Revoke**. Check the list after
+short ID and sign-in time, then select **Revoke**. If the answer is lost,
+the device stays in the list with **Retry**. Check the list after
 an offline sign-out if the browser could not confirm revocation.
 Up to 32 unexpired grants can coexist. At the limit, sign in without
 remembering the device and revoke an old grant first.

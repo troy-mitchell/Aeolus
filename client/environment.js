@@ -14,6 +14,8 @@ import { tr } from "./text.js";
  * @property {string} [command] What to run on the daemon's host
  */
 
+export const repository = "https://github.com/TroyMitchell911/Aeolus";
+
 /** @param {{ features?: Record<string, string[] | undefined> } | null} [state] */
 export function hasChecks(state) {
   return !!state?.features?.environment?.includes("checks");
@@ -93,8 +95,6 @@ export function version({ version, commit, dirty }) {
   const exact = !dirty && commit && /^[a-f0-9]{7,40}$/.test(commit);
   return {
     lines,
-    source:
-      "https://github.com/TroyMitchell911/Aeolus" +
-      (exact ? "/tree/" + commit : ""),
+    source: repository + (exact ? "/tree/" + commit : ""),
   };
 }

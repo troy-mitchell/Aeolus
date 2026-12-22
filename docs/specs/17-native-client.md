@@ -28,7 +28,10 @@ once on return. The rest of this section describes the app.
 One saved connection holds a host, a port and the primary token. The first
 start shows the setup screen and saves only after an authenticated snapshot
 succeeds. **Settings → Connection** edits it with the same check. A failed
-edit keeps the working connection. The storage format is a versioned object
+edit keeps the working connection. A
+[trusted listener](../guide/web.md#temporary-network-access) accepts requests
+without a token. The form cannot know that, so it checks an empty token too
+and asks for one only after a 401. The storage format is a versioned object
 with a list of connections, although this version uses exactly one.
 
 - Accept the addresses the listener accepts: IPv4 loopback and
@@ -69,6 +72,8 @@ their own fonts.
 
 `expo prebuild` generates the native projects. They are never committed.
 The application ID is `io.github.troymitchell911.aeolus` on both platforms.
+The icon and the splash show the shared mark in the shared colors. The splash
+follows the system's light or dark mode and stays until the first screen.
 
 | Artifact | Signing | Evidence |
 | --- | --- | --- |
