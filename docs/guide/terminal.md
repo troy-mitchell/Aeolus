@@ -357,7 +357,9 @@ visual selection highlights the text you choose.
 Use uppercase `J` and `K` in NORMAL mode to jump to the next or previous
 visible message or card in the console, a preview or a pinned tab. The
 reader places its heading at the top when there is enough text below it.
-Lowercase `j` and `k` move one visual line. Consecutive reader motions can
+Lowercase `j` and `k` move one visual line. In the reader, arrow keys and
+wheel events sent by the terminal follow the same bounds. `G` reaches
+the last visible line, including live architect and subagent progress. Consecutive reader motions can
 share a screen update. Moving past the last line keeps focus in the reader. Press `v`, move to the
 end of the selection, and press `y` to copy. Use `yy` to copy a line or
 `yi(` to copy the contents of a pair of parentheses.

@@ -50,9 +50,34 @@ fn visible_pane() -> bool {
         ["1","1",clients,"0"] if clients.parse::<usize>().is_ok_and(|n|n>0))
 }
 
+// Terminals may send cursor keys or explicit wheel events. Use the same
+// reader motion without taking over native mouse selection and copy.
+fn reader_wheel(event: &Event, app: &shell::App) -> Option<event::KeyEvent> {
+    let Event::Mouse(mouse) = event else {
+        return None;
+    };
+    if app.focus != shell::Focus::Read
+        || app.insert_mode
+        || !app.overlay.is_empty()
+        || app.shortcuts.is_some()
+        || !mouse.modifiers.is_empty()
+    {
+        return None;
+    }
+    let code = match mouse.kind {
+        event::MouseEventKind::ScrollDown => event::KeyCode::Down,
+        event::MouseEventKind::ScrollUp => event::KeyCode::Up,
+        _ => return None,
+    };
+    Some(event::KeyEvent::new(code, event::KeyModifiers::NONE))
+}
+
 // Only adjacent, plain reader motions share a draw. Keep edit, focus and
 // command boundaries in order even when a terminal sends one large burst.
 fn motion(event: &Event, app: &shell::App) -> bool {
+    if reader_wheel(event, app).is_some() {
+        return true;
+    }
     matches!(event, Event::Key(k)
         if k.kind != KeyEventKind::Release && ((k.modifiers.is_empty()
         && matches!(k.code,event::KeyCode::Char('j'|'k')|event::KeyCode::Down|event::KeyCode::Up))
@@ -235,6 +260,9 @@ fn main() -> std::io::Result<()> {
             for count in 1..=64 {
                 let batch = motion(&input, &app);
                 redraw = true;
+                if let Some(key) = reader_wheel(&input, &app) {
+                    input = Event::Key(key);
+                }
                 match input {
                     Event::Key(k) if k.kind != KeyEventKind::Release && app.key(k) => return Ok(()),
                     Event::Paste(s) => app.paste(&s),
@@ -264,6 +292,34 @@ fn main() -> std::io::Result<()> {
     );
     ratatui::restore();
     result
+}
+
+#[test]
+fn wheel_never_moves_a_draft_or_a_background_reader() {
+    use event::{KeyCode, KeyModifiers, MouseEvent, MouseEventKind::*};
+    let mut app = shell::App::default();
+    app.open("main".into());
+    let mouse = |kind| {
+        Event::Mouse(MouseEvent {
+            kind,
+            column: 4,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    assert!(reader_wheel(&mouse(ScrollDown), &app).is_none());
+    app.focus = shell::Focus::Read;
+    assert_eq!(
+        reader_wheel(&mouse(ScrollDown), &app).unwrap().code,
+        KeyCode::Down
+    );
+    assert_eq!(
+        reader_wheel(&mouse(ScrollUp), &app).unwrap().code,
+        KeyCode::Up
+    );
+    assert!(reader_wheel(&mouse(Moved), &app).is_none());
+    app.overlay = "Inbox".into();
+    assert!(reader_wheel(&mouse(ScrollUp), &app).is_none());
 }
 
 #[test]

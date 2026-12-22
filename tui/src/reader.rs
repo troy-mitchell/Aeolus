@@ -220,6 +220,7 @@ impl Reader {
                 Message::Excerpt(i) => Message::Entry(i),
                 Message::Entry(i) => Message::Excerpt(i),
                 Message::Prompt(i) => Message::Prompt(i),
+                Message::Summary => Message::Summary,
                 _ => return None,
             };
             let mut best = None;
@@ -234,7 +235,13 @@ impl Reader {
             best
         };
         let anchor = self.anchor.and_then(restore_exact);
+        // A live summary can gain rows without a new chat message.
+        let follow_summary = matches!(self.viewport, Viewport::Tail)
+            && self.anchor.is_none()
+            && self.message() == Some(Message::Summary)
+            && self.cursor == self.row_end(self.bottom());
         let cursor = match self.viewport {
+            Viewport::Tail if follow_summary => None,
             Viewport::Unseen => None,
             _ => restore_exact(self.cursor).or_else(|| {
                 if self.anchor.is_none() {
@@ -282,7 +289,11 @@ impl Reader {
             }
         } else {
             self.cancel();
-            self.cursor = self.end();
+            self.cursor = if follow_summary {
+                self.jump_end()
+            } else {
+                self.end()
+            };
             self.viewport = Viewport::Unseen;
         }
     }
@@ -318,7 +329,30 @@ impl Reader {
         }
     }
     fn end(&self) -> Pos {
-        let r = self.bottom();
+        // Prefer the last reply for copy and selection while the trailing
+        // activity still fits on screen. Navigation can enter the card.
+        let r = self
+            .rows
+            .iter()
+            .rposition(|r| !r.text.is_empty() && r.message != Message::Summary)
+            .unwrap_or_else(|| self.bottom());
+        self.row_end(r)
+    }
+    fn jump_end(&self) -> Pos {
+        let last = self.bottom();
+        // A single collapsed heading has no detail rows. Keep the last
+        // reply selected in that case, as for an ordinary completed turn.
+        if self
+            .rows
+            .get(last)
+            .is_some_and(|row| row.message == Message::Summary && row.offset > 0)
+        {
+            self.row_end(last)
+        } else {
+            self.end()
+        }
+    }
+    fn row_end(&self, r: usize) -> Pos {
         (
             r,
             self.rows
@@ -331,7 +365,7 @@ impl Reader {
     fn bottom(&self) -> usize {
         self.rows
             .iter()
-            .rposition(|r| !r.text.is_empty() && r.message != Message::Summary)
+            .rposition(|r| !r.text.is_empty())
             .unwrap_or_default()
     }
     fn selection(&self) -> Option<(Pos, Pos)> {
@@ -558,7 +592,10 @@ impl Reader {
             Char('l') | Right => self.cursor.1 = (c + 1).min(row.last()),
             Char('0') | Home => self.cursor.1 = 0,
             Char('$') | End => self.cursor.1 = row.last(),
-            Char('G') => self.cursor = self.end(),
+            Char('G') => {
+                self.cursor = self.jump_end();
+                self.viewport = Viewport::Tail;
+            }
             Char('w' | 'b' | 'e') => {
                 let mut i = c;
                 if key == Char('b') {
@@ -626,6 +663,13 @@ impl Reader {
             if cursor_y < tail && self.anchor.is_none() {
                 self.cursor = self.end();
             }
+            return tail;
+        }
+        // A tall or newly extended summary may hide the last reply. At
+        // the tail keep the cursor visible without pulling history back.
+        if cursor_y < tail && self.following() && self.cursor == self.end() {
+            self.cursor = self.row_end(self.bottom());
+            self.viewport = Viewport::Tail;
             return tail;
         }
         let top = match self.viewport {
@@ -878,4 +922,52 @@ fn jump_between_visible_messages_skips_wraps_and_preserves_selection() {
     reader.key(Char('J'));
     reader.key(Char('J'));
     assert_eq!(reader.cursor, (502, 0));
+}
+
+#[test]
+fn reader_can_reach_every_line_below_a_switch_notice() {
+    let mut reader = Reader::default();
+    let mut lines = vec![
+        Line::from("old reply ".repeat(120)),
+        Line::from("Delegation turned off"),
+        Line::default(),
+        Line::from("Architect"),
+        Line::from("Subagents"),
+    ];
+    let marks = vec![
+        (0, Message::Entry(0)),
+        (1, Message::Entry(1)),
+        (3, Message::Summary),
+    ];
+    reader.sync(&lines, &marks, 12);
+    reader.locate(Message::Entry(0));
+    reader.viewport_top(4, true);
+    lines.extend((1..=4).map(|n| Line::from(format!("Child {n} is checking results"))));
+    reader.sync(&lines, &marks, 12);
+    assert_eq!(reader.viewport_top(4, true), 0);
+    for key in [Char('G'), Down, Char('j')] {
+        reader.locate(Message::Entry(1));
+        for _ in 0..48 {
+            reader.key(key);
+        }
+        reader.viewport_top(4, true);
+        assert_eq!(reader.message(), Some(Message::Summary));
+        assert_eq!(
+            reader.viewport_top(4, true) + 4,
+            *reader.starts.last().unwrap()
+        );
+        assert!(reader.following());
+    }
+    lines.push(Line::from("Checking current results"));
+    reader.sync(&lines, &marks, 12);
+    assert_eq!(
+        reader.viewport_top(4, true) + 4,
+        *reader.starts.last().unwrap()
+    );
+    reader.locate(Message::Summary);
+    let top = reader.viewport_top(3, true);
+    lines[3] = Line::from("Architect 1s");
+    reader.sync(&lines, &marks, 12);
+    assert_eq!(reader.viewport_top(3, true), top);
+    assert_eq!(reader.message(), Some(Message::Summary));
 }

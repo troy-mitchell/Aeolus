@@ -7562,3 +7562,37 @@ fn console_timeline_keeps_interactive_questions_and_typed_blockers_visible() {
     assert_eq!(a.overlay, "Question");
     assert!(a.take_read().is_none());
 }
+
+#[test]
+fn a_live_summary_after_a_delegation_notice_opens_the_correct_turn() {
+    for pinned in [false, true] {
+        let mut a = app(json!({
+            "subjects":[{"id":"s","title":"Build","delegation":"off"}],
+            "runs":[{"id":"first","subject":"s","status":"completed"},
+                    {"id":"second","subject":"s","status":"running","attempt":"a"}],
+            "entries":[{"subject":"s","role":"You","text":"Past ".repeat(1800),"run":"first"},
+                       {"subject":"s","role":"Delegation","kind":"status","text":"Delegation off"}]
+        }));
+        a.open("s".into());
+        if pinned {
+            press(&mut a, Char('p'));
+        }
+        screen(&a, 86);
+        keys(&mut a, "gg");
+        screen(&a, 86);
+        let mut next = a.data.clone();
+        next["runs"][1]["activity"] =
+            json!({"subagents":{"items":[{"slot":1,"status":"running","tokens":991234}]}});
+        a.update_snapshot(next);
+        screen(&a, 86);
+        press(&mut a, Char('G'));
+        assert!(screen(&a, 86).contains("991234"));
+        assert_eq!(
+            a.draft().reader.borrow().message(),
+            Some(crate::transcript::Message::Summary)
+        );
+        press(&mut a, Enter);
+        assert_eq!(a.draft().expanded.as_deref(), Some("second"));
+        assert!(screen(&a, 60).contains("991234"));
+    }
+}
