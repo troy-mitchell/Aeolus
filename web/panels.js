@@ -1,4 +1,4 @@
-import { agentIcon, agentName } from "./icons.js";
+import { agentIcon } from "./icons.js";
 import {
   subagents,
   liveInfo,
@@ -20,8 +20,8 @@ import {
   date,
   markdown,
 } from "./render.js";
-import { quietReview } from "../client/model.js";
 import { details } from "../client/activity.js";
+import { decisionForm, inbox as sections } from "../client/decision.js";
 import { withText } from "../client/job.js";
 import { status, card } from "../client/run.js";
 import { usage as usageSections } from "../client/usage.js";
@@ -374,199 +374,92 @@ export function newProject({ state, submit, open }) {
 }
 
 export function decision(item, ctx) {
-  const { state, submit } = ctx;
-  const entry = state.entries.find((e) => e.id === item.id);
-  if (item.kind === "confirmation" && !entry) {
-    dialog(tr("Confirm"), tr("Full confirmation unavailable. Esc to close."));
+  const form = decisionForm(ctx.state, item);
+  if (form.notice) {
+    dialog(form.title, form.notice);
     return;
   }
-  const prompt = el(
-    "div",
-    "question",
-    entry?.text ??
-      state.exchanges.find((x) => x.id === item.source)?.answer ??
-      item.text,
-  );
-  const form = item.form,
-    custom = el("textarea", ""),
-    actions = row(),
-    error = el("small", "error");
-  const subject = state.subjects.find((s) => s.id === item.subject);
-  const label = item.kind === "confirmation" ? tr("Confirm") : tr("Question");
+  const { source, custom, open } = form;
+  const error = el("small", "error"),
+    key = "aeolus.answer." + form.key;
   const d = dialog(
-    subject?.title || label,
-    subject &&
-      el(
-        "div",
-        "row source",
-        agentIcon(subject.adapter),
-        small(
-          [
-            agentName(subject.adapter),
-            subject.cwd?.split("/").filter(Boolean).at(-1),
-            label,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        ),
-      ),
-    prompt,
+    form.title,
+    source &&
+      el("div", "row source", agentIcon(source.agent), small(source.text)),
+    el("div", "question", form.prompt),
   );
   d.classList.add("decision");
-  if (subject)
-    actions.append(
-      btn(tr("Open conversation"), () => {
-        d.close();
-        ctx.open(item.subject, item.id);
-      }),
-    );
-  const choices = (form?.choices || []).map((name, i) => {
+  for (const [i, name] of form.choices.entries()) {
     const input = el("input", "");
     input.type = form.multiple ? "checkbox" : "radio";
-    input.value = i;
     input.name = "answer";
+    input.onchange = () => form.choose(i);
     d.append(el("label", "choice", input, name));
-    return input;
-  });
-  const key = "aeolus.answer." + item.id + "." + item.questionId;
-  if (item.kind === "question" && (!form || form.custom)) {
-    custom.value = sessionStorage.getItem(key) ?? "";
-    custom.placeholder = tr("Or write your own answer…");
-    custom.setAttribute("aria-label", tr("Answer"));
-    custom.oninput = () => sessionStorage.setItem(key, custom.value);
-    d.append(custom);
   }
-  async function answer(body) {
-    const live = ctx
-      .current()
-      ?.inbox.find(
-        (i) =>
-          i.id === item.id &&
-          i.subject === item.subject &&
-          i.questionId === item.questionId,
-      );
-    if (!live) {
-      error.textContent = tr("Question changed. Esc to close.");
-      return;
-    }
-    if (
-      await submit("inbox/" + item.id + "/answer", {
-        questionId: item.questionId,
-        ...body,
-      })
-    ) {
-      sessionStorage.removeItem(key);
-      d.close();
-    } else error.textContent = tr("Response not confirmed");
+  if (custom) {
+    const text = el("textarea", "");
+    text.value = sessionStorage.getItem(key) ?? "";
+    text.placeholder = custom.placeholder;
+    text.setAttribute("aria-label", custom.label);
+    text.oninput = () => {
+      form.write(text.value);
+      sessionStorage.setItem(key, text.value);
+    };
+    form.write(text.value);
+    d.append(text);
   }
-  if (
-    item.subject === "main" ||
-    /^(inspection|direction|architect-wait):/.test(item.source)
-  )
-    actions.append(btn(tr("Decline"), () => answer({ decision: "decline" })));
-  if (item.kind === "confirmation")
-    actions.append(
-      btn(
-        tr("Approve"),
-        () => answer({ decision: "approve" }),
-        null,
-        "primary",
-      ),
-    );
-  else {
-    function send(mode) {
-      const selected = choices.filter((c) => c.checked).map((c) => +c.value);
-      if (!!selected.length === !!custom.value.trim()) {
-        error.textContent = tr("Choose an option or enter an answer");
+  async function answer(action) {
+    const request = form.begin(action, ctx.current());
+    if (request) {
+      if (await ctx.submit(request.path, request.body)) {
+        sessionStorage.removeItem(key);
+        d.close();
         return;
       }
-      answer(
-        selected.length
-          ? { choices: selected, mode }
-          : { text: custom.value, mode },
-      );
+      form.fail();
     }
-    if (item.replyOptions)
-      actions.append(
-        btn(tr("Clarify"), () => send("clarify")),
-        btn(tr("Supplement"), () => send("supplement")),
-      );
-    actions.append(btn(tr("Send"), () => send(), null, "primary"));
+    error.textContent = form.view().error;
   }
+  const actions = row(
+    open &&
+      btn(tr("Open conversation"), () => {
+        d.close();
+        ctx.open(open.subject, open.entry);
+      }),
+    ...form.actions.map(({ key, label, primary }) =>
+      btn(label, () => answer(key), null, primary ? "primary" : ""),
+    ),
+  );
   d.append(error, actions);
 }
 
-export function inbox(ctx, groups) {
-  const { state, title, open, submit } = ctx;
-  const muted = state.inbox.filter((i) => i.muted);
-  return [...groups, muted].flatMap((items, index) => {
-    if (index === 3 && !items.length) return [];
-    const section = el(
+export function inbox(ctx) {
+  return sections(ctx.state).map(({ label, empty, rows }) =>
+    el(
       "article",
       "group",
-      heading(
-        [tr("Needs you"), tr("Unread"), tr("Running"), tr("Ignored")][index] +
-          " · " +
-          items.length,
-      ),
-    );
-    if (!items.length)
-      section.append(
-        small(
-          [
-            tr("No pending items"),
-            tr("No unread replies"),
-            tr("No active work"),
-          ][index],
-        ),
-      );
-    for (const item of items) {
-      const warning = index === 2 ? quietReview(item) : undefined;
-      const view = () => open(item.subject, warning?.id ?? item.id);
-      const primary = btn(
-        title(item.subject),
-        item.questionId && !item.requiresResolution
-          ? () => decision(item, ctx)
-          : view,
-        null,
-        "summary",
-      );
-      primary.append(
-        small(item.text),
-        small(date(item.at || item.started, true)),
-      );
-      const actions = row();
-      if (warning) {
-        primary.append(small(tr("Quiet") + " · " + warning.text));
-        actions.append(
-          btn(tr("Dismiss reminder"), () =>
-            submit("inbox/" + warning.id + "/read", {}),
+      heading(label),
+      empty && small(empty),
+      ...rows.map((item) => {
+        const view = () => ctx.open(item.open.subject, item.open.entry);
+        const primary = btn(
+          item.title,
+          item.decide ? () => decision(item.decide, ctx) : view,
+          null,
+          "summary",
+        );
+        primary.append(small(item.text), small(item.time));
+        if (item.reminder) primary.append(small(item.reminder));
+        const actions = item.actions.map(({ label, request }) =>
+          btn(
+            label,
+            request ? () => ctx.submit(request.path, request.body) : view,
           ),
         );
-      } else if (index !== 2) {
-        if (!item.needs)
-          actions.append(
-            btn(tr("Mark read"), () =>
-              submit("inbox/" + item.id + "/read", {}),
-            ),
-          );
-        else if (item.questionId) {
-          actions.append(btn(tr("Open"), view));
-          const action = item.muted ? "restore" : "ignore";
-          if (state.features.inbox.includes(action))
-            actions.append(
-              btn(item.muted ? tr("Restore") : tr("Ignore"), () =>
-                submit("inbox/" + item.id + "/" + action, {
-                  questionId: item.questionId,
-                }),
-              ),
-            );
-        }
-      }
-      section.append(el("section", "item", primary, actions));
-    }
-    return [section];
-  });
+        return el("section", "item", primary, row(...actions));
+      }),
+    ),
+  );
 }
 
 function workerSummary(run, { total, notes }) {
