@@ -65,6 +65,7 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
                 (true, tr("Space menu")),
             ]
         }
+        Focus::Read if app.selecting() => vec![(true, tr("y copy")), (true, tr("Esc cancel"))],
         Focus::Read if console => {
             let card = matches!(
                 app.draft().reader.borrow().message(),

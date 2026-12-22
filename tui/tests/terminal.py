@@ -759,7 +759,7 @@ def delegation_cards(home, quiet=False):
         snapshot["runs"] = [{"id": "current", "subject": "s1", "status": "running",
                              "attempt": "active", "started": now_ms - 620_000,
                              "inputClosed": True, "quietReview": warning,
-                             "activity": {"backgroundCommands": 1}}]
+                             "activity": {"backgroundCommands": 1, "lastProgressAt": now_ms - 5_000}}]
         snapshot["entries"] = [{**warning, "kind": "status", "role": "Supervision", "run": "current"}]
     activity_payload = {
         "run": "c1",
@@ -773,6 +773,8 @@ def delegation_cards(home, quiet=False):
     }
     activity_hits = []
     viewed = threading.Event()
+    refresh = threading.Event()
+    fetched = threading.Event()
     stop = threading.Event()
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(str(sock_path))
@@ -801,11 +803,15 @@ def delegation_cards(home, quiet=False):
                 try:
                     conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n: connected\n\n")
                     while not stop.is_set():
-                        time.sleep(0.1)
+                        if refresh.wait(0.1):
+                            refresh.clear()
+                            conn.sendall(b"id: 4\n\n")
                 except OSError:
                     return
             elif "GET /v1/snapshot" in first:
                 body = json.dumps(snapshot).encode()
+                if snapshot["throughSeq"] == 4:
+                    fetched.set()
                 conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
             elif "POST /v1/inbox/reminder/read " in first:
                 viewed.set()
@@ -857,6 +863,31 @@ def delegation_cards(home, quiet=False):
             send("\r")
             expect("Check for background work", "Input closed", "Background commands 1")
             assert viewed.wait(timeout=3)
+            send("GV")
+            expect("VISU")
+            # Capture the selected logical line and let the clock cross a second.
+            buf.clear()
+            termios.tcsetwinsize(master, (29, 102))
+            ui.send_signal(signal.SIGWINCH)
+            frame = expect("VISUAL LINE", "Last progress")
+            selected = re.search(rb"Last progress \d+s ago", frame).group()
+            snapshot["throughSeq"] = 4
+            snapshot["runs"][0]["activity"]["latest"] = {
+                "at": now_ms, "seq": 4, "kind": "progress", "text": "Fresh evidence"}
+            refresh.set()
+            assert fetched.wait(timeout=3)
+            assert not select.select([master], [], [], 1.4)[0], "redraw during selection"
+            send("0$")
+            expect("o")
+            buf.clear()
+            termios.tcsetwinsize(master, (25, 94))
+            ui.send_signal(signal.SIGWINCH)
+            frame = expect("VISUAL LINE", selected.decode())
+            assert b"Fresh evidence" not in frame
+            send("y")
+            frame = expect("Fresh evidence", "Sent to clipboard")
+            copied = re.search(rb"\x1b]52;c;([^\x07]+)\x07", frame)
+            assert copied and base64.b64decode(copied.group(1)).strip() == selected, frame
             send("\x03")
             assert ui.wait(timeout=4) == 0
             return

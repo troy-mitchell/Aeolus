@@ -586,6 +586,8 @@
   "q close": "q 关闭",
   "q quit": "q 退出",
   "Space menu": "Space 菜单",
+  "y copy": "y 复制",
+  "Esc cancel": "Esc 取消",
   "Esc normal": "Esc 普通模式",
   "Alt+Enter newline": "Alt+Enter 换行",
   "i insert": "i 输入",

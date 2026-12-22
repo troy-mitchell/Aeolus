@@ -367,11 +367,17 @@ reader places its heading at the top when there is enough text below it.
 Lowercase `j` and `k` move one visual line. In the reader, arrow keys and
 wheel events sent by the terminal follow the same bounds. `G` reaches
 the last visible line, including live architect and subagent progress. Consecutive reader motions can
-share a screen update. Moving past the last line keeps focus in the reader. Press `v`, move to the
-end of the selection, and press `y` to copy. Use `yy` to copy a line or
-`yi(` to copy the contents of a pair of parentheses. With a single
-collapsed status heading, `G`, `j` and Down stop on the final reply.
-When there are additional progress rows, you can reach the last one.
+share a screen update. Moving past the last line keeps focus in the reader.
+With a single collapsed status heading, `G`, `j` and Down stop on the final
+reply. When there are additional progress rows, you can reach the last one.
+
+Press `v` to select characters or `V` to select whole lines, then move to
+the end of the selection. Live text and timers such as **Last progress**
+pause in the console, previews and pinned tabs. You can move the cursor
+or resize the window while work continues in the background. Press `y`
+to copy the displayed text or Esc to cancel. Either key brings the view
+up to date. Use `yy` to copy one line or `yi(` to copy the contents of
+a pair of parentheses.
 
 Press Ctrl+J to focus the draft in NORMAL mode. A scrolled conversation
 stays in place while you type, even when a new reply arrives. Ctrl+K

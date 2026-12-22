@@ -8086,3 +8086,129 @@ fn only_a_closed_writer_with_an_explicit_stop_offer_allows_stop_and_send() {
     assert!(!a.supports_send(SendMode::StopAndSend));
     assert!(a.supports_send(SendMode::Queue));
 }
+
+#[test]
+fn copy_freezes_progress_through_motion_resize_and_stream_updates() {
+    use crate::transcript::at_time;
+    for surface in ["console", "preview", "pinned"] {
+        for mode in ['v', 'V'] {
+            let mut a = app(json!({}));
+            a.update_snapshot(json!({
+                "throughSeq": 4,
+                "subjects":[{"id":"s","title":"Task"}],
+                "runs":[{"id":"r","subject":"s","status":"running","attempt":"a",
+                    "started":1000,"activity":{"lastProgressAt":3000}}],
+                "timeline":[{"run":0}]
+            }));
+            if surface != "console" {
+                a.open("s".into());
+                if surface == "pinned" {
+                    press(&mut a, Char('p'));
+                }
+            }
+            ctrl(&mut a, 'k');
+            a.feed = true;
+            let visible = at_time(12000, || screen(&a, 140));
+            assert!(visible.contains("Lastprogress9sago"), "{surface} {visible}");
+            keys(&mut a, "G0");
+            press(&mut a, Char(mode));
+            keys(&mut a, "l$");
+            for seq in [5, 9, 8] {
+                let mut next = a.data.clone();
+                next["throughSeq"] = json!(seq);
+                next["runs"][0]["activity"]["lastProgressAt"] = json!(seq * 1000);
+                a.update_snapshot(next);
+            }
+            assert_eq!(a.data["throughSeq"], 4);
+            let before = a.revision;
+            let hints = bottom(&a, 140);
+            assert!(hints.ends_with("y copy · Esc cancel"), "{hints}");
+            assert!(!hints.contains("X stop"));
+            for width in [140, 51, 96] {
+                let text = at_time(29000, || screen(&a, width));
+                assert!(a.selecting(), "{surface} {text}");
+                assert!(text.contains("Lastprogress9sago"), "{surface} {text}");
+                assert!(!text.contains("Lastprogress26sago"));
+            }
+            press(&mut a, Char('y'));
+            assert_eq!(
+                a.clipboard.as_deref().map(str::trim),
+                Some("Last progress 9s ago")
+            );
+            assert_eq!(a.data["throughSeq"], 9);
+            assert_eq!(a.revision, before + 1);
+            assert!(!a.selecting());
+            let fresh = at_time(29000, || screen(&a, 140));
+            assert!(fresh.contains("Lastprogress20sago"), "{surface} {fresh}");
+        }
+    }
+}
+
+#[test]
+fn copy_survives_reconnect_but_releases_removed_subject_on_escape() {
+    let mut a = app(json!({}));
+    a.update_snapshot(json!({"throughSeq":42,"subjects":[{"id":"s"}],
+        "runs":[{"id":"r","subject":"s","attempt":"old","status":"running"}],
+        "entries":[{"subject":"s","role":"You","text":"Original"}]}));
+    a.open("s".into());
+    press(&mut a, Enter);
+    assert_eq!(a.poll_activity(), vec![("r".into(), 42)]);
+    screen(&a, 100);
+    press(&mut a, Char('V'));
+    a.update_snapshot(json!({"throughSeq":43,"subjects":[]}));
+    press(&mut a, Enter);
+    assert!(a.draft().details_open());
+    assert!(a.selecting());
+    a.disconnected();
+    a.disconnected();
+    assert!(!a.online);
+    a.online = true;
+    a.update_snapshot(json!({"throughSeq":1,"subjects":[{"id":"s"}],
+        "runs":[{"id":"r","subject":"s","attempt":"new","status":"running"}]}));
+    a.receive_activity(
+        "r".into(),
+        42,
+        Ok(json!({"run":"r","attempt":"old","tail":[]})),
+    );
+    assert!(a.activity.is_empty());
+    assert!(screen(&a, 72).contains("Original"));
+    press(&mut a, Esc);
+    assert_eq!(a.current(), "s");
+    assert_eq!(a.data["throughSeq"], 1);
+    assert_eq!(a.poll_activity(), vec![("r".into(), 1)]);
+    assert!(a.clipboard.is_none());
+    screen(&a, 100);
+    press(&mut a, Char('v'));
+    a.update_snapshot(json!({"throughSeq":2,"subjects":[]}));
+    assert_eq!(a.current(), "s");
+    press(&mut a, Esc);
+    assert_eq!(a.current(), "main");
+    assert!(a.preview.is_none());
+    assert!(a.clipboard.is_none());
+}
+
+#[test]
+fn copy_in_editor_blocks_reads_but_keeps_recipient_checks_live() {
+    let mut a = console_receipts();
+    press(&mut a, Char('i'));
+    a.paste("Keep me");
+    screen(&a, 100);
+    a.draft_mut().text.start_selection();
+    a.draft_mut()
+        .text
+        .move_cursor(ratatui_textarea::CursorMove::Back);
+    let mut next = a.data.clone();
+    next["throughSeq"] = json!(9);
+    a.update_snapshot(next);
+    screen(&a, 100);
+    dwell(&mut a);
+    assert!(a.selecting());
+    assert!(a.take_read().is_none());
+    assert_eq!(a.data["throughSeq"], 9);
+    press(&mut a, Esc);
+    assert!(!a.selecting());
+    assert_eq!(a.editor().lines(), ["Keep me"]);
+    screen(&a, 100);
+    dwell(&mut a);
+    assert!(a.take_read().is_some());
+}

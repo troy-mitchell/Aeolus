@@ -151,6 +151,13 @@ impl Reader {
     pub fn pending(&self) -> &str {
         &self.pending
     }
+    pub(crate) fn rewrap(&mut self, lines: &[Line<'_>], starts: &Starts, width: usize) {
+        if self.width != width {
+            self.sync(lines, starts, width);
+            // Restore width-dependent formatting after the selection ends.
+            self.layout = None;
+        }
+    }
     pub fn sync(&mut self, lines: &[ratatui::text::Line<'_>], starts: &Starts, width: usize) {
         // Navigation redraws an unchanged transcript. Reuse its grapheme index.
         if self.width == width

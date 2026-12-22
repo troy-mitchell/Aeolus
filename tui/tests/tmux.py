@@ -163,8 +163,15 @@ def test_attention():
             client = subprocess.Popen(tmux + ["attach-session"], env=env,
                                       stdin=slave, stdout=slave, stderr=slave)
             expect(first, "Inbox", "Unread 2")
+            run("copy-mode", "-t", first)
+            # Allow the live Inbox clock to sample pane_in_mode. capture-pane
+            # without -M reads the underlying application screen.
+            time.sleep(1.6)
             api("Local reply three")
             expect(second, "Console response three", "Unread 3")
+            time.sleep(0.4)
+            assert "Unread 2" in run("capture-pane", "-p", "-t", first)
+            run("send-keys", "-t", first, "-X", "cancel")
             expect(first, "Inbox", "Unread 3")
             assert len(api()["inbox"]) == 3
             run("send-keys", "-t", first, "Escape")

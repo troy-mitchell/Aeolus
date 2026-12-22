@@ -91,6 +91,9 @@ pub struct App {
     pub(crate) frames: [std::cell::RefCell<Option<crate::view::TranscriptFrame>>; 2],
     pub(crate) markdown: std::cell::RefCell<crate::transcript::Bodies>,
     pub(crate) revision: u64,
+    pub(crate) frame_ms: std::cell::Cell<Option<u64>>,
+    // Keep the selected reader's message addresses valid until the copy ends.
+    pub(crate) deferred_snapshot: Option<Value>,
     pub(crate) drafts: Option<std::path::PathBuf>,
     pub clipboard: Option<String>,
     pub data: Value,
@@ -156,6 +159,16 @@ impl App {
             }
             self.snapshot_floor = seq;
         }
+        // Drain the stream even while selecting. Only the most recent accepted
+        // snapshot can supersede the visible one. Editors still need current
+        // recipients and removal checks before accepting input.
+        if self.focus == Focus::Read && self.draft().reader.borrow().selecting() {
+            self.deferred_snapshot = Some(next);
+            return;
+        }
+        self.apply_snapshot(next);
+    }
+    fn apply_snapshot(&mut self, next: Value) {
         crate::i18n::select(next["language"].as_str());
         // Other clients can detach or delete a subject. Drop its in-memory
         // editors without saving a stale draft or targeting the next tab.
@@ -271,6 +284,13 @@ impl App {
     }
     pub fn editor(&self) -> &TextArea<'static> {
         &self.draft().text
+    }
+    pub fn selecting(&self) -> bool {
+        match self.focus {
+            Focus::Read => self.draft().reader.borrow().selecting(),
+            Focus::Input => self.editor().is_selecting(),
+            _ => false,
+        }
     }
     pub fn inserting(&self) -> bool {
         self.focus == Focus::Input && self.insert_mode
@@ -408,6 +428,7 @@ impl App {
     }
     fn focus(&mut self, focus: Focus) {
         self.draft_mut().reader.get_mut().cancel();
+        self.draft_mut().text.cancel_selection();
         // A selection may change under the draft. Preserve that guard on
         // the way down, across editing mode changes and on the way back.
         if self.draft_return != Some(Focus::Tree) || !matches!(focus, Focus::Input | Focus::Tree) {
@@ -962,6 +983,18 @@ impl App {
     }
 
     pub fn key(&mut self, k: KeyEvent) -> bool {
+        let quit = self.handle_key(k);
+        if !self.selecting()
+            && let Some(next) = self.deferred_snapshot.take()
+        {
+            // The reader has already captured any clipboard text. Do not
+            // recheck the sequence after a disconnect reset the stream floor.
+            self.apply_snapshot(next);
+        }
+        quit
+    }
+
+    fn handle_key(&mut self, k: KeyEvent) -> bool {
         if self.tabs.is_empty() {
             self.open("main".into())
         }
@@ -1148,6 +1181,7 @@ impl App {
             return false;
         }
         if self.focus == Focus::Read
+            && !self.selecting()
             && k.code == Enter
             && let Some(item) = self.question_here()
         {
@@ -1157,6 +1191,16 @@ impl App {
         if self.focus == Focus::Read {
             use crate::reader::Action;
             match self.draft_mut().reader.get_mut().key(k.code) {
+                Action::Pass if self.selecting() => {
+                    // Leave visual mode before changing surfaces. Never issue
+                    // an action against a run or notice behind a frozen view.
+                    match k.code {
+                        Char(' ' | 'H' | 'L' | 'p' | 'q') | Tab | BackTab => {
+                            self.draft_mut().reader.get_mut().cancel();
+                        }
+                        _ => return false,
+                    }
+                }
                 Action::Pass => {}
                 Action::Handled => {
                     self.info.clear();

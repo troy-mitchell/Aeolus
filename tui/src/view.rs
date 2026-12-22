@@ -150,6 +150,7 @@ pub(crate) struct TranscriptFrame {
     id: String,
     key: LayoutKey,
     lines: Vec<Line<'static>>,
+    starts: crate::transcript::Starts,
 }
 fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> (Rect, usize) {
     let id = draft.id.as_str();
@@ -193,6 +194,7 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
     // selection change the reader, never the immutable transcript layout.
     let slot = usize::from(app.preview.as_ref().is_some_and(|d| std::ptr::eq(d, draft)));
     let mut cached = app.frames[slot].borrow_mut();
+    let selecting = app.selecting();
     let mut reader = draft.reader.borrow_mut();
     let expanded = draft.expanded_index(&app.data);
     let tick = if expanded.is_some() || (std::ptr::eq(draft, app.draft()) && app.clock_visible(id))
@@ -202,7 +204,11 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
         0
     };
     let key = (app.revision, width, expanded, app.online, tick);
-    if app.revision == 0
+    if selecting && let Some(frame) = cached.as_ref().filter(|c| c.id == id) {
+        // Keep the original logical lines. Re-rendering width-sensitive
+        // Markdown or a truncated progress label can move either endpoint.
+        reader.rewrap(&frame.lines, &frame.starts, width);
+    } else if app.revision == 0
         || reader.layout != Some(key)
         || cached.as_ref().is_none_or(|c| c.id != id || c.key != key)
     {
@@ -228,13 +234,15 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
             id: id.to_owned(),
             key,
             lines,
+            starts,
         });
     }
     if inner.is_empty() {
         return (inner, 0);
     }
     let lines = &cached.as_ref().unwrap().lines;
-    let unobscured = app.online
+    let unobscured = !selecting
+        && app.online
         && !app.blurred
         && app.overlay.is_empty()
         && app.shortcuts.is_none()
@@ -646,6 +654,16 @@ pub struct ReaderViewport {
 }
 
 pub fn render_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
+    let now = if app.selecting() {
+        app.frame_ms.get().unwrap_or_else(crate::transcript::now_ms)
+    } else {
+        crate::transcript::now_ms()
+    };
+    app.frame_ms.set(Some(now));
+    crate::transcript::at_time(now, || draw_frame(f, app))
+}
+
+fn draw_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
     app.viewed.borrow_mut().clear();
     app.begin_frame();
     let area = f.area();

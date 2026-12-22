@@ -269,6 +269,19 @@ ordinary cell diff without synchronization commands.
 | `yy`, `y0`, `y$` | Copy the line or copy to a line boundary |
 | `yiw`, `yi(`, `ya(` | Copy a word, the inside of parentheses, or the enclosing pair |
 
+During `v` or `V` selection, keep the displayed logical lines, message
+addresses and clock values fixed across motions and resizes. Rewrap the
+same text to fit. Drain the event stream and keep only the latest accepted
+snapshot. Honor sequence checks within each connection and reset the
+sequence floor on disconnect. Capture the selected text before applying
+the update on `y`. Esc resumes without copying. A frozen reader cannot
+send commands against stale targets.
+
+Suppress automatic redraws and read receipts during draft selection.
+Keep recipient and removal checks current. Suspend background redraws
+while tmux reports a pane in copy mode and resume on exit. Leave native
+mouse selection to the terminal.
+
 Copying uses OSC 52 or the tmux buffer. Clipboard forwarding depends on the
 terminal and tmux settings. The client limits a single copy to 1 MiB.
 

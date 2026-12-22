@@ -851,11 +851,24 @@ pub(crate) fn supervision(r: &Value, absolute: bool) -> Option<String> {
         span(at.saturating_sub(now))
     ))
 }
+// All relative labels in one draw use the same instant, including side
+// panels. Restore the clock before handling input or processing replies.
+thread_local! {
+    static FRAME_MS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+pub(crate) fn at_time<T>(ms: u64, draw: impl FnOnce() -> T) -> T {
+    let previous = FRAME_MS.replace(Some(ms));
+    let result = draw();
+    FRAME_MS.set(previous);
+    result
+}
 pub(crate) fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
+    FRAME_MS.get().unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64
+    })
 }
 fn elapsed_ms(r: &Value) -> Option<u64> {
     let now = now_ms();
