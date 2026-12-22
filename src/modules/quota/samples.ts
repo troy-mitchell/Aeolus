@@ -9,6 +9,9 @@ type Gate = {
   validUntil?: number;
   // The panel can show a prior period without extending its decision clock.
   cachedWindows?: Quota["windows"];
+  // Omitted used periods only guard against an unexplained zero. These
+  // reset seconds cannot establish availability or extend a decision.
+  usedUntil?: [minutes: number, resetsAt: number][];
 };
 
 export type Evidence = Gate & {
@@ -96,22 +99,6 @@ function windows(next: Quota, old?: Quota, during?: number) {
   return rows.sort((a, b) => (a.minutes ?? 0) - (b.minutes ?? 0));
 }
 
-// A period with no usage can legitimately lack a reset on first use.
-// Once usage has started, an unexplained zero before that boundary
-// makes the whole reading suspect, including its other periods.
-function prematureZero(next: Quota, old: Quota) {
-  return old.windows.find(
-    (w) =>
-      w.minutes &&
-      (w.usedPercent ?? 0) > 0 &&
-      w.resetsAt &&
-      w.resetsAt * 1000 > next.checkedAt &&
-      next.windows.some(
-        (v) => v.minutes === w.minutes && v.usedPercent === 0 && !v.resetsAt,
-      ),
-  );
-}
-
 function update(
   next: Quota,
   old: Quota | undefined,
@@ -119,9 +106,57 @@ function update(
   report: boolean,
   during?: number,
 ) {
-  const boundary =
-    old && !next.setupRequired && prematureZero(next, old)?.resetsAt;
-  if (old && boundary && next.state !== "exhausted") {
+  // Derive the guard from actual observations, never from the UI cache.
+  // Existing records without usedUntil still carry their visible windows.
+  const used = new Map<number, number>();
+  if (old && !next.setupRequired) {
+    if (Array.isArray(gate?.usedUntil)) {
+      for (const pair of gate.usedUntil) {
+        if (!Array.isArray(pair)) continue;
+        const [minutes, at] = pair;
+        if (
+          Number.isFinite(minutes) &&
+          minutes > 0 &&
+          Number.isSafeInteger(at) &&
+          at * 1000 > next.checkedAt
+        )
+          used.set(minutes, at);
+      }
+    }
+    for (const w of old.windows)
+      if (
+        w.minutes &&
+        w.resetsAt &&
+        w.resetsAt * 1000 > next.checkedAt &&
+        (w.limited || (w.usedPercent ?? 0) > 0)
+      )
+        used.set(w.minutes, w.resetsAt);
+  }
+  const change = merge(next, old, gate, report, during, used);
+  const omitted = [...used].filter(
+    ([minutes]) =>
+      !change.sample.windows.some((w) => w.minutes === minutes && w.resetsAt),
+  );
+  if (omitted.length)
+    change.gate = { ...change.gate, usedUntil: omitted.slice(-16) };
+  return change;
+}
+
+function merge(
+  next: Quota,
+  old: Quota | undefined,
+  gate: Gate | undefined,
+  report: boolean,
+  during: number | undefined,
+  used: Map<number, number>,
+): { sample: Quota; gate: Gate } {
+  const boundary = Math.min(
+    ...next.windows.flatMap((w) => {
+      const at = w.minutes && used.get(w.minutes);
+      return at && !w.resetsAt && w.usedPercent === 0 ? [at] : [];
+    }),
+  );
+  if (old && Number.isFinite(boundary) && next.state !== "exhausted") {
     const retryAt = Math.min(next.checkedAt + 15000, boundary * 1000);
     return {
       sample: {
@@ -131,6 +166,7 @@ function update(
       },
       gate: {
         blockedAt: gate?.blockedAt,
+        cachedWindows: gate?.cachedWindows,
         failures: 0,
         retryAt: report ? Math.min(gate?.retryAt ?? retryAt, retryAt) : retryAt,
       },
@@ -145,12 +181,10 @@ function update(
     next.state !== "exhausted" &&
     !next.setupRequired &&
     (next.state === "unknown" ||
-      old.windows.some(
-        (w) =>
-          w.resetsAt &&
-          w.resetsAt * 1000 > next.checkedAt &&
+      [...used.keys()].some(
+        (minutes) =>
           !next.windows.some(
-            (v) => v.minutes === w.minutes && v.usedPercent !== undefined,
+            (v) => v.minutes === minutes && v.usedPercent !== undefined,
           ),
       ))
   )
@@ -172,7 +206,11 @@ function update(
   }
   const sample = partial && old ? { ...old } : { ...next };
   if (report || during !== undefined)
-    sample.windows = windows(next, old, during);
+    sample.windows = windows(
+      next,
+      next.state === "exhausted" ? undefined : old,
+      during,
+    );
   if (!partial) {
     const decision = track(sample, gate);
     if (report && old && next.state === "exhausted" && !next.setupRequired) {
@@ -193,13 +231,9 @@ function update(
       }
       if (retained.size)
         decision.cachedWindows = [...retained.values()].slice(-16);
-      // Repeated denials of another period cannot postpone an earlier
-      // scheduled check. A check still requires fresh positive evidence.
-      if (
-        gate?.blockedAt &&
-        old.state === "exhausted" &&
-        gate.retryAt > next.checkedAt
-      )
+      // A repeated denial cannot postpone a scheduled check, even
+      // after its deadline. Only a completed lookup can reschedule it.
+      if (gate?.blockedAt !== undefined)
         decision.retryAt = Math.min(decision.retryAt, gate.retryAt);
     }
     return { sample, gate: decision };
@@ -255,8 +289,15 @@ export function combine(
     !q.windows.length &&
     !q.groups &&
     !q.usageCredits;
+  if (
+    previous?.sample.accountScope &&
+    q.accountScope &&
+    previous.sample.accountScope !== q.accountScope
+  )
+    previous = undefined;
   const old =
-    emptyFailure || previous?.sample.accountScope === q.accountScope
+    !q.setupRequired &&
+    (emptyFailure || previous?.sample.accountScope === q.accountScope)
       ? previous?.sample
       : undefined;
   const { sample, gate } = update(q, old, previous, report, during);

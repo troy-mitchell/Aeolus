@@ -118,9 +118,9 @@ function reset(value: unknown) {
     : value;
 }
 function fraction(value: unknown) {
-  return typeof value === "number"
-    ? Math.round(value * 10000) / 100
-    : undefined;
+  // Rounding here can turn a usable sibling into a 100% refusal or
+  // manufacture an unexplained zero before reset.
+  return typeof value === "number" ? value * 100 : undefined;
 }
 
 // Control responses use percentages. Streamed events use fractions.

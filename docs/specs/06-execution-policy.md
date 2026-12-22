@@ -242,7 +242,9 @@ with its original observation time, never as decision evidence. Older
 daemons can ignore these optional fields and omit the cached row.
 Use the refused period's boundary or a short check if it is missing.
 A newly earlier check must update an existing wait. Repeated sparse
-denials cannot postpone that check. A deadline alone never clears a block.
+denials cannot postpone that check, even when it is already due. A
+completed control lookup reschedules it. An availability report from
+the same millisecond as a refusal cannot clear the block.
 Reject superseded results. Ignore legacy partial-report failure counts
 once when a busy candidate needs confirmation. A confirmed alternative
 takes precedence over waiting. Without one, unresolved preflight can
@@ -255,6 +257,12 @@ known reset, retain the previous snapshot and its age. Mark availability
 unknown and preserve blocks. Explicit denials still take precedence.
 Schedule the next eligible check in 15 seconds or at reset, whichever
 comes first. A complete consistent reading can restore availability.
+A named refusal with a future reset also contradicts an undated zero
+for that period. If a report omits a used period, the quota module can
+retain its duration and original reset seconds in the optional private
+`usedUntil` field. This check survives a restart. It cannot extend a
+decision or schedule a check by itself. Earlier records use the periods
+still present in the sample. Older writers may drop the extra boundaries.
 The optional `pendingConfirmation` hint shares the existing quota row.
 Older readers see unknown availability. Older writers can drop the hint
 and do not validate subsequent readings.
