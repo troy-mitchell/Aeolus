@@ -21,6 +21,8 @@ and the [client rules](../client/AGENTS.md) first.
   build without one fails. Never generate or store a key in the checkout.
 - Shared modules outside this directory resolve helper imports through
   `metro.config.js`. Import them by relative path.
+  The type check follows each import, so an imported module needs JSDoc
+  types.
 
 ## Verification
 

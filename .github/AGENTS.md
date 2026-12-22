@@ -8,9 +8,12 @@ commit IDs and record the major version next to each pin.
   locked dependencies because PTY tests launch the CLI.
 - Keep models and architect commands on fixtures. Exclude live tests,
   subscription probes, personal profiles and signing material.
+- Keep Gradle and Xcode builds out of pull requests. The App suite checks
+  the app's lockfile, types and scripts. Mobile builds it on `test/mobile-*`
+  branches.
 - Use the commands in the [test matrix](../docs/development/testing.md).
   Report skipped capabilities and keep builds out of the source tree.
-- Reuse both CI suites and the Linux archive checks for stable tags.
+- Reuse the CI suites and the Linux archive checks for stable tags.
   Transfer the tested assets by artifact ID and validate the checksums
   and descriptor before publishing. Only the final release job may
   request `contents: write`. Keep repository code, checkouts and package
@@ -18,7 +21,7 @@ commit IDs and record the major version next to each pin.
 
 ## Verification
 
-For workflow changes, run actionlint and exercise both suites with act in
+For workflow changes, run actionlint and exercise the suites with act in
 a disposable checkout. Check job conditions, test discovery and runner
 prerequisites. Confirm the new cases actually ran and investigate unexpected
 skips. Distinguish local runner limitations from results on GitHub-hosted

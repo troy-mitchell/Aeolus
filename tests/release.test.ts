@@ -38,7 +38,7 @@ const tag = "v1.12.3";
 const notes =
   "Release summary.\n\n## Changelog\n\n- Keep `code` and $(touch unexpected) as text.\n";
 
-test("only new stable tags can publish after both read-only CI suites", () => {
+test("only new stable tags can publish after the read-only CI suites", () => {
   assert.deepEqual(release.on, { push: { tags: ["v[0-9]+.[0-9]+.[0-9]+"] } });
   assert.equal(
     prepare.if,
@@ -50,6 +50,7 @@ test("only new stable tags can publish after both read-only CI suites", () => {
   assert.deepEqual(ci.jobs.check.strategy.matrix.suite, [
     "Runtime",
     "Terminal",
+    "App",
   ]);
   assert.deepEqual(release.jobs.ci, {
     needs: "prepare",
