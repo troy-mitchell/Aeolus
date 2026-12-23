@@ -252,16 +252,15 @@ try {
     await tap("more");
     await tap("action-search");
     await keyboard(true);
-    for (const { x, y } of keys) {
+    for (const [n, { x, y }] of keys.entries()) {
       shell("input", "tap", String(x), String(y));
-      // Without a pause the keyboard itself can miss the second key.
-      await wait(300);
+      // On a busy machine the keyboard itself misses a key that comes soon.
+      const typed = "ok".slice(0, n + 1);
+      await find(
+        "typed text " + typed,
+        (n) => n["resource-id"] === "search" && n.text === typed,
+      );
     }
-    await wait(400);
-    await find(
-      "typed text",
-      (n) => n["resource-id"] === "search" && n.text === "ok",
-    );
     back();
     await keyboard(false);
     back();
