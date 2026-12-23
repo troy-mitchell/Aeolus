@@ -47,9 +47,21 @@ appId: io.github.troymitchell911.aeolus
 - tapOn:
     id: "host"
 - inputText: ${HOST}
+# A slow simulator can lose what is typed. A shown token can be checked, and
+# typed again.
 - tapOn:
-    id: "token"
-- inputText: ${TOKEN}
+    id: "show-token"
+- repeat:
+    times: 4
+    while:
+      notVisible: ${TOKEN}
+    commands:
+      - tapOn:
+          id: "token"
+      - eraseText: 20
+      - inputText: ${TOKEN}
+- assertVisible: ${TOKEN}
+- assertVisible: ${HOST}
 - pressKey: Enter
 - extendedWaitUntil:
     visible: "Stub ready"

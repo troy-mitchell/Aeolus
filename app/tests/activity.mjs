@@ -1,0 +1,932 @@
+// Operate the activity, run details, history and usage of the exported app
+// against a fixture daemon. No provider is involved: the daemon finds only
+// the fixture's client on its PATH, and usage is answered here.
+// Usage from the checkout root, with the daemon's dependencies installed:
+//   (cd app && node_modules/.bin/expo export --platform web --output-dir DIR)
+//   CHROME_BIN=/usr/bin/chromium node app/tests/activity.mjs DIR SCREENSHOTS
+import assert from "node:assert/strict";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { chromium } from "playwright-core";
+import { encodeSaved } from "../../client/saved.js";
+import { freeAddress } from "../../tests/client-fixture.ts";
+import { setup } from "../../tests/fixture.ts";
+import { serveExport } from "./serve.mjs";
+
+const [dir, screenshots] = process.argv.slice(2);
+assert(dir && screenshots, "usage: activity.mjs EXPORT SCREENSHOTS");
+const chinese = JSON.parse(readFileSync("ui/zh-CN.json", "utf8"));
+
+const bin = mkdtempSync("/tmp/aeolus-bin-");
+symlinkSync(process.execPath, bin + "/node");
+const listen = await freeAddress();
+const f = await setup(
+  {
+    web: { enabled: true, listen },
+    executors: {
+      worker: {
+        command: process.execPath,
+        args: ["-e", "process.stdin.resume(); setTimeout(() => {}, 120000)"],
+      },
+    },
+    architect: { adapter: "claude", enabled: ["claude"] },
+  },
+  { PATH: bin + ":/usr/bin:/bin" },
+);
+writeFileSync(
+  f.dir + "/config/delegation.yaml",
+  "assignments:\n  code: {scope: Execute fixture, executor: worker}\nconcurrency: {account: 1}\n",
+);
+const token = readFileSync(f.dir + "/state/web.token", "utf8").trim();
+const served = await serveExport(dir, listen);
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium",
+});
+const problems = [];
+
+/** A signed-in app in a page of its own. */
+async function open(name, { width = 390, dark = false, change } = {}) {
+  const page = await browser.newPage({
+    viewport: { width, height: 844 },
+    colorScheme: dark ? "dark" : "light",
+    deviceScaleFactor: width < 800 ? 2 : 1,
+    hasTouch: width < 800,
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(8000);
+  // Requests that this scenario breaks. Chromium reports each of them.
+  const broken = new Set();
+  page.on("console", (message) => {
+    const { url } = message.location();
+    if (["error", "warning"].includes(message.type()) && !broken.has(url))
+      problems.push(`${name}: ${message.text()} ${url}`);
+  });
+  page.on("pageerror", (error) => problems.push(`${name}: ${error}`));
+  const [host, port] = served.listen.split(":");
+  await page.addInitScript(
+    ([saved, language]) => {
+      sessionStorage.setItem("aeolus.connections", saved);
+      localStorage.setItem("aeolus.language", language);
+    },
+    [encodeSaved({ host, port: Number(port), token }), dark ? "zh-CN" : "en"],
+  );
+  const t = (key) => (dark ? chinese[key] : key);
+  const app = {
+    page,
+    t,
+    item: (id) => page.getByTestId(id),
+    text: (value, exact = true) => page.getByText(value, { exact }),
+    button: (label) => page.getByRole("button", { name: label, exact: true }),
+    broken: (path) => broken.add(`http://${served.listen}/v1/${path}`),
+    capture: async (part) => {
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        width,
+        part + " is wider than the screen",
+      );
+      await page.screenshot({ path: `${screenshots}/${name}-${part}.png` });
+    },
+    async closeSheet() {
+      const sheets = await page.getByTestId("close").count();
+      await page.getByTestId("close").last().click();
+      await page.waitForFunction(
+        (n) => document.querySelectorAll("[data-testid=close]").length < n,
+        sheets,
+      );
+    },
+    async history() {
+      await page.getByTestId("more").click();
+      const entry = app.text(t("Activity history"));
+      await entry.filter({ visible: true }).click();
+      await app.item("close").waitFor();
+    },
+  };
+  const writes = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST")
+      writes.push({
+        path: new URL(request.url()).pathname.slice("/v1/".length),
+        body: request.postDataJSON(),
+      });
+  });
+  Object.assign(app, { writes, snapshots: 0, unreachable: false });
+  // The daemon's stream and snapshots pass through here.
+  let stream;
+  await page.routeWebSocket("**/events", (ws) => {
+    if (app.unreachable) return ws.close();
+    stream = ws;
+    ws.connectToServer();
+  });
+  await page.route("**/v1/snapshot*", async (route) => {
+    app.snapshots++;
+    if (!change) return route.continue();
+    const url = new URL(route.request().url());
+    url.search = "";
+    const data = await (await route.fetch({ url: url.href })).json();
+    change(data.state);
+    await route.fulfill({ json: data });
+  });
+  // Another sequence than the last one, so the app reads a snapshot.
+  app.publish = () => stream.send("-1");
+  app.disconnect = () => stream.close();
+  await page.goto("http://" + served.listen);
+  await app.item("status").getByText(t("Connected")).waitFor();
+  return app;
+}
+
+// Runs that no fixture client produces. They join the daemon's snapshot on
+// its way to the app, and `publish` announces a change of them.
+function example(now) {
+  const architect = {
+    subject: "atlas",
+    architect: "claude",
+    attempt: "one",
+    status: "running",
+    started: now - 222000,
+    text: "Check duplicate submissions and retries.",
+  };
+  const job = {
+    ...architect,
+    subject: "queue",
+    architect: undefined,
+    parent: "batch",
+    executor: "Neon",
+    category: "code",
+    started: now - 61000,
+  };
+  return [
+    {
+      ...architect,
+      id: "done",
+      status: "completed",
+      ended: now - 100000,
+      result: "All **18** tests pass.\n\n- Retries reuse one key",
+      activity: {
+        completed: 7,
+        failed: 1,
+        timing: { modelMs: 61000, toolMs: 9000 },
+      },
+    },
+    {
+      ...architect,
+      id: "stuck",
+      subject: "board",
+      status: "uncertain",
+      issue: "lost",
+      result: "The daemon stopped while this run was active.",
+    },
+    {
+      ...architect,
+      id: "batch",
+      subject: "queue",
+      architect: "codex",
+      status: "delegated",
+      group: { jobs: ["writer", "failed"] },
+      parallel: {
+        limits: { global: 3, project: 3, account: 1 },
+        running: 1,
+        peak: 2,
+        queued: 1,
+        consecutiveSerial: 1,
+        serialReason: "single_outcome",
+      },
+    },
+    {
+      ...job,
+      id: "writer",
+      text: "Implement the retry backoff with jitter, keep the public API and cover every boundary of the schedule with a test.",
+      member: { name: "Retry backoff", revision: 0, resources: ["test-rig"] },
+      executorTarget: { modelId: "sample-model", effort: "high" },
+      complexity: "standard",
+      isolation: {
+        state: "ready",
+        branch: "aeolus/job-1",
+        base: "0123456789ab",
+      },
+      canDirectJob: true,
+      externalWait: {
+        attempt: "one",
+        reason: "Waiting for the board to boot",
+        deadline: now + 600000,
+      },
+    },
+    {
+      ...job,
+      id: "failed",
+      status: "failed",
+      ended: now - 1000,
+      text: "Check the remaining files",
+      recoveryOf: "12345678-rest",
+      member: {
+        name: "Recovery",
+        review: "accepted",
+        evidence: "Read the diff and ran the suite.",
+      },
+      interruption: {
+        cause: "output_limit",
+        unknownEffects: true,
+        recovery: { action: "take_over", change: "unchanged" },
+      },
+    },
+    {
+      ...architect,
+      id: "live",
+      interimReply: {
+        attempt: "one",
+        text: "I found a race in `submitOrder()`.\n\n1. Disable the button\n2. Reuse the order key",
+      },
+      supervision: { attempt: "one", quietThreshold: now + 4000 },
+      activity: {
+        completed: 3,
+        failed: 0,
+        latest: {
+          seq: 1,
+          kind: "progress",
+          text: "Verifying duplicate submissions and retries in web/app.js",
+          at: now,
+        },
+        current: { tool: "Bash", label: "Running node --test" },
+        lastActivityAt: now - 5000,
+        lastProgressAt: now - 5000,
+        timing: { modelMs: 61000, toolMs: 9000 },
+        subagents: {
+          items: [
+            {
+              slot: 1,
+              title: "Double-click tests",
+              status: "running",
+              step: "command",
+              action: "cargo test",
+              role: "worker",
+              tools: 4,
+              tokens: 12400,
+              // It holds for two minutes.
+              summary: {
+                text: "Checking concurrent submissions",
+                at: now - 116000,
+              },
+            },
+            {
+              slot: 2,
+              title: "Network retries",
+              status: "failed",
+              role: "explore",
+              tokens: 8100,
+            },
+            {
+              slot: 3,
+              title: "Check earlier changes",
+              status: "unknown",
+              previousSession: true,
+            },
+          ],
+        },
+      },
+    },
+  ];
+}
+
+const step = (message) => console.log("ok", message);
+/** Poll something other than the page, for example a list of requests. */
+async function eventually(check, label) {
+  for (let i = 0; i < 160; i++) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail("Never happened: " + label);
+}
+
+/** Follow a run of the fixture's client from the panel to its end. */
+async function followed(project) {
+  const app = await open("run");
+  const { runId } = await f.api("subjects/" + project.id + "/send", {
+    text: "fixture-native-1",
+  });
+  await app.item("activity").click();
+  const work = app.item("work-" + runId);
+  await work.getByText("Subagents 4").waitFor();
+  assert.equal(await work.getByTestId(/^step-/).count(), 4);
+  await app.capture("panel");
+  await work.getByRole("button").first().click();
+  await app.item("panel-right").waitFor({ state: "hidden" });
+  const heading = app.item("attempt");
+  await heading.getByText("Claude · Running").waitFor();
+  const child = (label) => app.page.getByLabel(label);
+  await child(/^#1 · Reading · Explore · Tools 3 · 11,085 tokens$/).waitFor();
+  await child(/^#3 · Failed .*— tokens$/).waitFor();
+  await child(/Subagent call · Started$/)
+    .nth(3)
+    .waitFor();
+  await app.text("Completed 0 · Failed 0").waitFor();
+  await app.capture("attempt");
+  writeFileSync(f.dir + "/fixture-native-1", "");
+  await heading.getByText("Claude · Completed").waitFor();
+  await child(/^#1 · Completed .* · 21,007 tokens$/).waitFor();
+  await child(/ · Subagent #4 · Stopped$/).waitFor();
+  await app.text("Completed 4 · Failed 0").waitFor();
+  assert.equal(await child(/Subagent call · Started$/).count(), 0);
+  await app.text("Verified").waitFor();
+  await app.closeSheet();
+  await app.item("activity").click();
+  await app.item("panel-right").getByText("No active work").waitFor();
+  await app.button("Activity history").click();
+  await app
+    .item("run-" + runId)
+    .getByText("claude · Completed")
+    .waitFor();
+  assert.deepEqual(app.writes, []);
+  await app.page.close();
+  step("the panel and the details follow one attempt to its result");
+}
+
+/** Change and cancel the jobs of a real batch, also when an answer is lost. */
+async function batch(project) {
+  const app = await open("batch");
+  const { runId } = await f.api("subjects/" + project.id + "/send", {
+    text:
+      "fixture-graph " +
+      JSON.stringify({
+        jobs: [
+          {
+            name: "writer",
+            category: "code",
+            task: "Prepare synthetic interface",
+            resources: ["test-rig"],
+          },
+          {
+            name: "consumer",
+            category: "code",
+            task: "Check synthetic interface",
+            after: ["writer"],
+          },
+          {
+            name: "probe",
+            category: "code",
+            task: "Run synthetic verification",
+            verificationOnly: true,
+            resources: ["TEST-RIG"],
+          },
+        ],
+      }),
+  });
+  const started = await f.until((s) =>
+    s.runs.some((r) => r.parent === runId && r.status === "running"),
+  );
+  const [writer, consumer, probe] = started.runs.filter(
+    (r) => r.parent === runId,
+  );
+  const job = async (id) => (await f.api()).runs.find((r) => r.id === id);
+  await app.history();
+  const parent = app.item("run-" + runId);
+  for (const text of ["Workers 1/3", "Peak 1", "Queued 2"])
+    await parent.getByText(text, { exact: true }).waitFor();
+  await app
+    .item("run-" + probe.id)
+    .getByText("test-rig · writer · " + writer.id.slice(0, 8))
+    .waitFor();
+  const card = app.item("run-" + consumer.id);
+  await card.getByText("Waiting for prerequisites").waitFor();
+
+  // Closing the sheet by accident and a refusal both keep the message.
+  const amend = app.item("amend-" + consumer.id);
+  const field = app.item("job-text");
+  await amend.click();
+  assert(await app.item("job-send").isDisabled());
+  await field.fill("Cover <b>every</b> boundary");
+  await app.page.keyboard.press("Escape");
+  await field.waitFor({ state: "detached" });
+  await amend.click();
+  assert.equal(await field.inputValue(), "Cover <b>every</b> boundary");
+  await f.api(`runs/${consumer.id}/amend`, {
+    text: "From another client",
+    expectedParent: runId,
+    expectedStatus: "queued",
+    expectedAttempt: null,
+    expectedRevision: 0,
+  });
+  await card.getByText(/From another client/).waitFor();
+  app.broken(`runs/${consumer.id}/amend`);
+  await app.item("job-send").click();
+  await app.text(/changed/i).waitFor();
+  assert.equal(await field.inputValue(), "Cover <b>every</b> boundary");
+  assert.equal((await job(consumer.id)).member.revision, 1);
+  await app.capture("refused");
+  await app.closeSheet();
+  await amend.click();
+  await app.item("job-send").click();
+  await field.waitFor({ state: "detached" });
+  await card.getByText(/Cover <b>every<\/b> boundary/).waitFor();
+  assert.equal((await job(consumer.id)).member.revision, 2);
+  await amend.click();
+  assert.equal(await field.inputValue(), "");
+  await app.closeSheet();
+  step("an amendment survives a closed sheet and a refusal, and is sent once");
+
+  const path = `runs/${consumer.id}/cancel`;
+  const cancel = app.item("cancel-" + consumer.id);
+  const sent = () => app.writes.filter((w) => w.path === path);
+  await cancel.click();
+  await app.text("Cancel job · consumer?").waitFor();
+  await app.item("dismiss").click();
+  await app.item("dismiss").waitFor({ state: "detached" });
+  assert.equal(sent().length, 0);
+  // The request does not reach the daemon and the app cannot know.
+  app.broken(path);
+  await app.page.route("**/v1/" + path, (route) => route.abort(), { times: 1 });
+  await cancel.click();
+  await app.item("confirm").click();
+  await app.text("Response not confirmed").waitFor();
+  assert.equal((await job(consumer.id)).status, "queued");
+  await cancel.click();
+  await app.item("confirm").last().click();
+  await card.getByText(/· Cancelled$/).waitFor();
+  assert.equal(sent().length, 2);
+  assert.deepEqual(sent()[0], sent()[1]);
+  assert.equal((await job(writer.id)).status, "running");
+  assert.equal(await cancel.count(), 0);
+  await app.item("cancel-" + runId).click();
+  await app.text("Cancel run?").waitFor();
+  const { status, attempt } = await job(runId);
+  await app.item("confirm").last().click();
+  await parent.getByText("claude · Cancelled").waitFor();
+  const { expectedStatus, expectedAttempt } = app.writes.at(-1).body;
+  assert.deepEqual([expectedStatus, expectedAttempt], [status, attempt]);
+  await app.page.close();
+  step("a job and its run are cancelled after a question, and only once");
+}
+
+/** Every part of a card, from runs that the daemon does not have. */
+async function synthetic() {
+  let runs = [];
+  const asked = [];
+  const app = await open("cards", { change: (state) => join(state, runs) });
+  let answer = () => ({ json: {} });
+  await app.page.route("**/v1/runs/*/activity", async (route) => {
+    const id = route.request().url().split("/").at(-2);
+    asked.push(id);
+    await route.fulfill(await answer(id));
+  });
+  const child = (label) => app.page.getByLabel(label);
+
+  // A caption expires and a line appears without news from the daemon.
+  await app.item("activity").click();
+  runs = example(Date.now());
+  app.publish();
+  const step1 = app.item("step-live-1");
+  await step1.getByText("Checking concurrent submissions").waitFor();
+  const { snapshots } = app;
+  const clock = app.item("work-live").getByText(/^3m \d+s$/);
+  const before = await clock.innerText();
+  await step1.getByText("cargo test").waitFor();
+  assert.notEqual(await clock.innerText(), before);
+  assert.equal(app.snapshots, snapshots);
+  await app.item("step-writer").click();
+  await app.item("attempt").getByText("Neon · Waiting externally").waitFor();
+  await app.closeSheet();
+  await app.history();
+  runs = example(Date.now());
+  app.publish();
+  const live = app.item("run-live");
+  await child(/^#1 · Checking concurrent submissions/).waitFor();
+  assert.equal(await live.getByText("Beyond idle limit").count(), 0);
+  await live.getByText("Beyond idle limit").waitFor();
+  await child(/^#1 · Double-click tests · cargo test/).waitFor();
+  await live.getByText("submitOrder()", { exact: true }).waitFor();
+  await app.capture("history");
+  const failed = app.item("run-failed");
+  for (const text of [
+    "Output limit · unknown effects",
+    "Architect takeover · No workspace change",
+    "Accepted",
+  ])
+    await failed.getByText(text, { exact: true }).waitFor();
+  assert.equal(await failed.getByRole("button").count(), 1);
+  step("captions expire, lines appear and clocks run without a snapshot");
+
+  // The daemon knows none of these runs, so it refuses both commands.
+  app.broken("runs/stuck/resolve");
+  await app.item("resolve-stuck").click();
+  await app.text(/^The daemon stopped while this run was active/).waitFor();
+  await app.capture("question");
+  await app.item("confirm").click();
+  await eventually(() => app.writes.length === 1, "a resolved run");
+  assert.deepEqual(
+    { ...app.writes[0].body, requestId: undefined },
+    {
+      confirmStopped: true,
+      expectedAttempt: "one",
+      expectedIssue: "lost",
+      requestId: undefined,
+    },
+  );
+  app.broken("subjects/queue/send");
+  await app.item("redirect-writer").click();
+  // The run ends below the sheet. It stays with its text.
+  await app.item("job-text").fill("Keep the current schedule");
+  const batch = runs.find((r) => r.id === "batch");
+  batch.cancel = true;
+  app.publish();
+  await app.item("run-batch").getByText("codex · Cancelling").waitFor();
+  assert.equal(await app.item("redirect-writer").count(), 0);
+  await app.item("job-send").click();
+  await eventually(() => app.writes.length === 2, "a redirected job");
+  const { mode, text, expectedRun, expectedJob } = app.writes[1].body;
+  assert.deepEqual(
+    [mode, text, expectedRun, expectedJob],
+    ["redirect", "Keep the current schedule", "batch", "writer"],
+  );
+  assert.equal(
+    await app.item("job-text").inputValue(),
+    "Keep the current schedule",
+  );
+  await app.closeSheet();
+  await app.closeSheet();
+  step("a card sends the attempt it shows, and a refusal keeps the text");
+
+  // One request at a time, and none for counters of subagents.
+  const now = Date.now();
+  const tail = (count, label) =>
+    Array.from({ length: count }, (_, i) => ({
+      seq: i + 2,
+      kind: "tool.ended",
+      label: `${label} ${i}`,
+      at: now + i * 1000,
+      outcome: "succeeded",
+    }));
+  const reply = (tail) => ({ json: { run: "live", attempt: "one", tail } });
+  let release;
+  answer = () => new Promise((resolve) => (release = resolve));
+  runs = example(now);
+  app.publish();
+  await app.item("activity").click();
+  asked.length = 0;
+  await app.item("work-live").getByRole("button").first().click();
+  await app.item("attempt").getByText("Claude · Running").waitFor();
+  await eventually(() => release, "a request");
+  const run = runs.find((r) => r.id === "live");
+  run.activity.completed = 4;
+  app.publish();
+  await app.text("Completed 4 · Failed 0").waitFor();
+  assert.deepEqual(asked, ["live"]);
+  answer = () => reply(tail(30, "Reading file"));
+  release(reply(tail(1, "Stale file")));
+  await child(/Reading file 29 · Completed$/).waitFor();
+  assert.equal(await child(/Stale file/).count(), 0);
+  assert.deepEqual(asked, ["live", "live"]);
+  const [helper] = run.activity.subagents.items;
+  helper.tokens = 20000;
+  helper.summary.at = Date.now() - 117000;
+  app.publish();
+  await child(/^#1 · Checking concurrent .* 20,000 tokens$/).waitFor();
+  await child(/^#1 · Double-click tests · cargo test .* tokens$/).waitFor();
+  assert.equal(asked.length, 2);
+
+  // What the reader looks at stays in place while lines come and go above.
+  const row = child(/Reading file 12 · Completed$/);
+  await row.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  const { y } = await row.boundingBox();
+  delete run.activity.lastProgressAt;
+  delete run.activity.current;
+  run.activity.latest.text = "Done";
+  run.activity.completed = 5;
+  answer = () => reply(tail(31, "Reading file"));
+  app.publish();
+  await child(/Reading file 30 · Completed$/).waitFor();
+  assert(Math.abs((await row.boundingBox()).y - y) < 2, "the row moved");
+  await app.capture("scrolled");
+  run.attempt = "two";
+  app.publish();
+  await app.text("Activity no longer matches this attempt").waitFor();
+  assert.equal(await row.count(), 0);
+  assert.equal(await app.item("attempt").count(), 0);
+  assert.equal(asked.length, 3);
+  await app.closeSheet();
+  step("the details discard late answers and end with their attempt");
+
+  // Unavailable until the connection is back.
+  app.broken("runs/done/activity");
+  answer = () => ({ status: 404, json: { error: "not found" } });
+  await app.history();
+  await app.item("run-done").getByRole("button").click();
+  await app.text("Activity details unavailable").waitFor();
+  await app.text("Retries reuse one key").waitFor();
+  assert.equal(asked.filter((id) => id === "done").length, 1);
+  answer = () => ({
+    json: { run: "done", attempt: "one", tail: tail(1, "Reading file") },
+  });
+  app.disconnect();
+  await child(/Reading file 0 · Completed$/).waitFor();
+  assert.equal(asked.filter((id) => id === "done").length, 2);
+  await app.closeSheet();
+  await app.closeSheet();
+  step("an unavailable history is read again after a reconnect");
+
+  // Twenty at a time. A new run pushes none of them out.
+  const past = (i) => ({ ...runs[0], id: "past" + i });
+  runs = Array.from({ length: 45 }, (_, i) => past(i));
+  app.publish();
+  await app.history();
+  const shown = app.page.getByTestId(/^run-/);
+  await app.item("run-past44").waitFor();
+  assert.equal(await shown.count(), 20);
+  runs.push(past(45));
+  app.publish();
+  await app.item("run-past45").waitFor();
+  assert.equal(await shown.count(), 21);
+  await app.item("run-past25").waitFor();
+  await app.item("earlier").click();
+  await app.item("run-past5").waitFor();
+  await app.item("earlier").click();
+  // The daemon has runs of its own.
+  await app.item("run-past0").waitFor();
+  assert.equal(await app.item("earlier").count(), 0);
+  await app.page.close();
+  step("the history opens page by page");
+}
+function join(state, runs) {
+  state.quotaEnabled = true;
+  state.profiles = ["claude", "codex", "agy"].map((adapter) => ({
+    adapter,
+    levels: [],
+  }));
+  state.features = { ...state.features, jobs: ["amend", "redirect", "cancel"] };
+  for (const [id, title, adapter] of [
+    ["atlas", "Checkout retries", "claude"],
+    ["queue", "Queue backoff", "codex"],
+    ["board", "Board support", "agy"],
+  ])
+    state.subjects.push({ id, title, adapter, model: "Sample 5" });
+  state.runs.push(...runs);
+}
+
+function quota(now) {
+  const window = (minutes, usedPercent, change) => ({
+    minutes,
+    usedPercent,
+    resetsAt: Math.floor(now / 1000) + minutes * 30,
+    ...change,
+  });
+  const sample = (windows, change) => ({
+    state: "available",
+    checkedAt: now,
+    windows,
+    ...change,
+  });
+  const budget = (total, remaining, change) => ({
+    name: "Daily budget",
+    unit: "USD",
+    total,
+    remaining,
+    ...change,
+  });
+  return {
+    claude: sample(
+      [
+        window(300, undefined, { limited: true }),
+        window(10080, 31, { cached: true }),
+      ],
+      {
+        state: "exhausted",
+        usageCredits: { state: "available" },
+        creditLimits: [{ model: "Sample 5", resetsAt: now / 1000 + 7200 }],
+      },
+    ),
+    codex: sample([window(300, 47.6), window(10080, 37)]),
+    agy: {
+      groups: [
+        { name: "Gemini", ...sample([window(300, 14)]) },
+        {
+          name: "Claude / GPT",
+          ...sample([window(300, 82), window(10080, 74)]),
+        },
+      ],
+    },
+    executorAccounts: [
+      {
+        id: "Copilot",
+        billing: "Subscription",
+        checkedAt: now,
+        budgets: [budget(10, 6.2, { used: 3.8, reserved: 0.4 })],
+        items: [
+          { name: "Requests", unlimited: true },
+          { name: "Balance", remaining: 12.5, unit: "USD" },
+        ],
+      },
+      {
+        id: "GLM",
+        failed: true,
+        checkedAt: now,
+        budgets: [budget(20, 2.6, { emergencyRemaining: 5 })],
+      },
+    ],
+    executorPlatforms: [
+      {
+        id: "neon",
+        phase: "healthy",
+        models: [{ id: "sample-model", blocked: "quota" }],
+      },
+      { id: "glm", phase: "healthy" },
+    ],
+  };
+}
+
+async function openUsage(app) {
+  if (app.page.viewportSize().width < 800) await app.item("projects").click();
+  await app.button(app.t("Usage")).click();
+  await app.item("usage").waitFor();
+}
+
+/** Usage is asked for on opening, then every half minute, or by a press. */
+async function usage() {
+  const app = await open("usage", { change: (state) => join(state, []) });
+  // Counts the pause between two checks without waiting for it.
+  await app.page.clock.install();
+  const asked = [];
+  let release;
+  const hold = () => new Promise((resolve) => (release = resolve));
+  let answer = hold;
+  await app.page.route("**/v1/quota*", async (route) => {
+    asked.push(route.request().url().split("/v1/")[1]);
+    await route.fulfill(await answer());
+  });
+  const refresh = (target) => app.item("refresh-" + target);
+  const card = (id) => app.item(id);
+  const now = async () => quota(await app.page.evaluate(() => Date.now()));
+
+  await openUsage(app);
+  await refresh("architect=claude").getByText("Refreshing").waitFor();
+  await card("architect=claude:0").getByText("no current data").waitFor();
+  assert(await refresh("all").isDisabled());
+  // The request outlives the page.
+  await app.item("projects").click();
+  await app.button("Console").click();
+  await app.item("usage").waitFor({ state: "detached" });
+  await openUsage(app);
+  await refresh("architect=claude").getByText("Refreshing").waitFor();
+  release({ json: await now() });
+  for (const [id, ...texts] of [
+    ["architect=claude:0", "exhausted", "0% left", "7d (cached)", "69% left"],
+    ["architect=claude:0", "Usage credits", "available"],
+    ["architect=codex:0", "52.4% left", "63% left"],
+    ["architect=agy:1", "AGY · Claude / GPT", "18% left", "26% left"],
+    ["account=Copilot", "Subscription", "62% left", "6.2 / 10 USD", "3.8"],
+    ["account=Copilot", "Unlimited", "12.5 USD"],
+    ["account=GLM", "Refresh failed", "13% left", "Emergency up to"],
+    ["platforms", "neon", "sample-model", "quota"],
+  ])
+    for (const text of texts)
+      await card(id).getByText(text, { exact: true }).waitFor();
+  assert.deepEqual(asked, ["quota?poll=1"]);
+  step("usage asks once, even if its page closes before the answer");
+
+  // One request blocks the others. A failure keeps the numbers.
+  answer = hold;
+  await refresh("architect=codex").click();
+  await refresh("architect=codex").getByText("Refreshing").waitFor();
+  for (const target of ["all", "architect=claude", "account=GLM"])
+    assert(await refresh(target).isDisabled(), target);
+  assert.equal(await app.text("Refreshing").count(), 1);
+  app.broken("quota?architect=codex");
+  release({ status: 503, json: { error: "unavailable" } });
+  await app.text("Refresh failed").nth(1).waitFor();
+  await card("architect=codex:0").getByText("52.4% left").waitFor();
+  answer = async () => ({ json: await now() });
+  for (const target of ["all", "account=GLM", "platforms=1"]) {
+    await refresh(target).click();
+    await eventually(() => asked.length > 2, "a request");
+    await refresh(target).and(app.page.locator(":enabled")).waitFor();
+  }
+  assert.deepEqual(asked.splice(0), [
+    "quota?poll=1",
+    "quota?architect=codex",
+    "quota",
+    "quota?account=GLM",
+    "quota?platforms=1",
+  ]);
+  step("a press reads its own target, one at a time");
+
+  const { clock } = app.page;
+  await clock.fastForward(25000);
+  assert.deepEqual(asked, []);
+  await clock.fastForward(7000);
+  await eventually(() => asked.length, "a check");
+  await refresh("all").and(app.page.locator(":enabled")).waitFor();
+  assert.deepEqual(asked.splice(0), ["quota?poll=1"]);
+  const visibility = (state) =>
+    app.page.evaluate((state) => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => state,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await visibility("hidden");
+  await clock.fastForward(60000);
+  await clock.fastForward(60000);
+  assert.deepEqual(asked, []);
+  await visibility("visible");
+  await clock.fastForward(1000);
+  await eventually(() => asked.length, "a check on return");
+  await refresh("all").and(app.page.locator(":enabled")).waitFor();
+  assert.deepEqual(asked.splice(0), ["quota?poll=1"]);
+
+  app.unreachable = true;
+  app.disconnect();
+  await app.item("status").getByText("Offline").waitFor();
+  await refresh("all").click();
+  await app.text("Offline. Try again after reconnecting.").waitFor();
+  await clock.fastForward(60000);
+  assert.deepEqual(asked, []);
+  await app.page.close();
+  step("usage checks twice a minute at most, never hidden or offline");
+}
+
+/** The same screens in dark Chinese and beside docked panels. */
+async function looks(name, options) {
+  const runs = example(Date.now());
+  const app = await open(name, {
+    ...options,
+    change: (state) => join(state, runs),
+  });
+  const { t } = app;
+  const phone = !options.width;
+  await app.page.route("**/v1/quota*", (route) =>
+    route.fulfill({ json: quota(Date.now()) }),
+  );
+  await app.page.route("**/v1/runs/*/activity", (route) =>
+    route.fulfill({
+      json: {
+        run: "live",
+        attempt: "one",
+        notes: [{ ...runs.at(-1).activity.latest, seq: 1 }],
+        tail: ["succeeded", "failed"].map((outcome, i) => ({
+          seq: 2 + i,
+          kind: "tool.ended",
+          label: "node --test",
+          at: Date.now(),
+          outcome,
+        })),
+      },
+    }),
+  );
+  if (phone) await app.item("activity").click();
+  const work = app.item("work-live");
+  await work.getByText(t("Subagents") + " 2").waitFor();
+  assert.equal(await app.item("hide-activity").count(), phone ? 1 : 0);
+  await app.capture("panel");
+  await work.getByRole("button").first().click();
+  await app.page.getByLabel(new RegExp(t("Failed") + "$")).waitFor();
+  // The role of a subagent needs a wide row. It is always announced.
+  await app.page.getByLabel(new RegExp("#2 .*" + t("Explore"))).waitFor();
+  assert.equal(await app.text(t("Explore")).count(), phone ? 0 : 1);
+  await app.capture("attempt");
+  await app.closeSheet();
+  await app.history();
+  await app.item("run-batch").scrollIntoViewIfNeeded();
+  await app.capture("history");
+  await app.item("redirect-writer").click();
+  await app.text(t("The architect may stop this job.")).waitFor();
+  await app.capture("message");
+  await app.closeSheet();
+  await app.closeSheet();
+  await openUsage(app);
+  await app.text("52.4% " + t("left")).waitFor();
+  await app.capture("usage");
+  const [a, b] = await Promise.all(
+    ["claude", "codex"].map((id) =>
+      app.item(`architect=${id}:0`).boundingBox(),
+    ),
+  );
+  assert.equal(a.y === b.y, !phone, "columns");
+  await app.page.close();
+  step(name + " shows every screen");
+}
+
+try {
+  await f.follow("ready");
+  const { subjects } = await f.until((s) =>
+    s.runs.some((r) => r.status === "completed"),
+  );
+  await followed(subjects[0]);
+  await batch(subjects[0]);
+  await synthetic();
+  await usage();
+  await looks("dark", { dark: true });
+  await looks("desktop", { width: 1360 });
+  assert.deepEqual(problems, []);
+} catch (error) {
+  for (const context of browser.contexts())
+    for (const page of context.pages())
+      await page.screenshot({ path: `${screenshots}/failure.png` });
+  throw error;
+} finally {
+  await browser.close();
+  served.close();
+  await f.close();
+  rmSync(bin, { recursive: true, force: true });
+}

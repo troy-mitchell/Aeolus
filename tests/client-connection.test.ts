@@ -609,17 +609,18 @@ test("only the daemon's 409 is a rejection, and an error body keeps its message"
     reply(r.requests.at(-1));
     return sent.then(
       () => assert.fail("accepted"),
-      (e: any) => [e.kind, e.rejected, e.message],
+      (e: any) => [e.kind, e.rejected, e.message, e.status],
     );
   }
   for (const [status, body, expected] of [
-    [409, { error: "Busy" }, ["rejected", true, "Busy"]],
-    [409, "<!doctype html>", ["unexpected", false, "HTTP 409"]],
-    [503, { error: "Disabled" }, ["unexpected", false, "Disabled"]],
-    [400, "", ["unexpected", false, "HTTP 400"]],
-    [403, "", ["refused", false, "refused"]],
+    [409, { error: "Busy" }, ["rejected", true, "Busy", 409]],
+    [409, "<!doctype html>", ["unexpected", false, "HTTP 409", 409]],
+    [503, { error: "Disabled" }, ["unexpected", false, "Disabled", 503]],
+    [404, "", ["unexpected", false, "HTTP 404", 404]],
+    [400, "", ["unexpected", false, "HTTP 400", 400]],
+    [403, "", ["refused", false, "refused", undefined]],
     // A browser reports a redirect that it did not follow without a status.
-    [0, "", ["unexpected", false, "HTTP 0"]],
+    [0, "", ["unexpected", false, "HTTP 0", 0]],
   ] as const)
     assert.deepEqual(await fail((q) => q.answer(status, body)), expected);
   // A write whose reply breaks off is in doubt, whatever its status.

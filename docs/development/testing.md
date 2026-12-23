@@ -277,10 +277,11 @@ delegation test can exercise the actual `v0.1.5` writer. It checks the
 switch, withheld continuation, withdrawal evidence and refusal to open
 batch databases. A local checkout without that tag reports a skip.
 Terminal runs Rust formatting, Clippy and tests, builds the debug
-binary and drives it through a PTY and tmux. Both install the daemon's
-dependencies from the lockfile. App installs the mobile app's own lockfile,
-then checks its types and build scripts without Gradle or Xcode. No suite
-needs a model login.
+binary and drives it through a PTY and tmux. App installs the mobile app's
+own lockfile and checks its types and build scripts without Gradle or Xcode.
+It then exports the app and the component gallery for the web and runs their
+[browser scenarios](#mobile-client). All suites install the daemon's
+dependencies from the lockfile. None needs a model login.
 
 For a local workflow check, use a disposable checkout containing only the
 intended files. Install actionlint, Docker and act. Map ubuntu-latest to
@@ -428,6 +429,34 @@ CHROME_BIN="$(command -v google-chrome)" node app/tests/web.mjs \
   /absolute/gallery /absolute/screenshots
 ```
 
+The screens have their own scenarios. They use a normal export in front of a
+fixture daemon and also fail on any warning or violation. App in
+[CI](#continuous-integration) runs all of them.
+
+| Scenario | Covers |
+| --- | --- |
+| `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, a lost revocation and the daemon's checks after a reconnect |
+| `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, clocks without a snapshot and one usage check at a time |
+
+```sh
+(cd app && node_modules/.bin/expo export --platform web \
+  --output-dir /absolute/app)
+CHROME_BIN="$(command -v google-chrome)" node app/tests/settings.mjs \
+  /absolute/app /absolute/screenshots
+```
+
+A listener without sign-in needs an address of a `tailscale0` interface. Add
+that case in a network namespace of its own, never on a real tailnet.
+
+```sh
+AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
+  ip link set lo up &&
+  ip link add tailscale0 type dummy &&
+  ip address add 100.64.0.1/10 dev tailscale0 &&
+  ip link set tailscale0 up &&
+  exec node app/tests/settings.mjs /absolute/app /absolute/screenshots'
+```
+
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
 client, one recorded send, a new process, an unreachable daemon, a daemon
@@ -446,6 +475,7 @@ simulator.
 | --- | --- |
 | `client/` | `node --test tests/client-*.test.ts tests/browser-*.test.ts`, the [browser suite](#web-client) and the App suite |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
+| A screen of the app | Its browser scenario above |
 | Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
 | iOS, native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) for both platforms |
 | Signing, artifacts or publication | `node --test tests/release.test.ts` and actionlint |

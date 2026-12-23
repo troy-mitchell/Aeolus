@@ -14,11 +14,17 @@ module.exports = {
   web: { bundler: "metro", output: "single" },
   orientation: "default",
   userInterfaceStyle: "automatic",
+  icon: "./assets/icon.png",
   android: {
     package: id,
     versionCode: code,
     allowBackup: false,
     backgroundColor: light.bg,
+    adaptiveIcon: {
+      foregroundImage: "./assets/icon-mark.png",
+      monochromeImage: "./assets/icon-mark.png",
+      backgroundColor: light.ink,
+    },
     blockedPermissions: [
       "android.permission.SYSTEM_ALERT_WINDOW",
       "android.permission.VIBRATE",
@@ -53,7 +59,7 @@ module.exports = {
         },
       },
     ],
-    "./plugins/window.js",
+    "./plugins/splash.js",
     "./plugins/signing.js",
   ],
 };

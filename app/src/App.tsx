@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, StyleSheet, View } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  initialWindowMetrics,
+  SafeAreaProvider,
+  SafeAreaView,
+} from "react-native-safe-area-context";
 import { problems } from "../../client/labels.js";
 import { tr } from "../../client/text.js";
 import { useSystemTheme } from "./platform";
@@ -38,7 +42,8 @@ function Main() {
         {phase === "ready" ? (
           <Shell />
         ) : phase === "setup" ? (
-          <SafeAreaView style={styles.fill}>
+          // The page keeps clear of the lower edge, or of the keyboard.
+          <SafeAreaView edges={["top", "left", "right"]} style={styles.fill}>
             <Setup />
           </SafeAreaView>
         ) : (
@@ -52,7 +57,8 @@ function Main() {
 /** Theme, safe areas, keyboard, back action and overlays around any content. */
 export function Root(props: { theme: Theme; children: ReactNode }) {
   return (
-    <SafeAreaProvider>
+    // Without them the first frame would lie below the system's bars.
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <ThemeProvider theme={props.theme}>
         <Window {...props} />
       </ThemeProvider>

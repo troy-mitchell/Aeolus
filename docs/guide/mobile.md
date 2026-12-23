@@ -141,8 +141,55 @@ when you return. It sends no notifications.
 
 ## Activity and usage
 
-<!-- GAP L: current work, details of an attempt, history, quota -->
+The panel on the right shows the current work of all projects, or of the
+project that is open. Each card shows the latest progress with the
+subagents and workers below it. Press a card or a row to open its details:
+the task, times, tool calls and the result as far as they are known. The
+details follow the attempt while it runs. If another attempt replaces it,
+a note says so. Close the details and open the current card.
+
+**Activity history** in the menu of the header lists the latest 20 runs.
+**Earlier runs** at its end adds more. You can also cancel a run there,
+review an interrupted one, or amend, redirect or cancel a
+[delegated job](web.md#inspect-a-batch). The app asks before it cancels.
+A message to a job stays on the phone until the daemon has accepted it,
+even if you close the sheet. If a job has changed in the meantime, the
+daemon refuses the message. Open the action again and send it once more.
+
+**Usage** in the panel on the left shows what the architects and the
+executor accounts have left. **Refresh all** or the time on a card reads it
+again. An open page checks by itself, at most every half minute and only
+while the app is in front. If a check fails, the last numbers stay.
+[Inspect architect quota](cli.md#inspect-architect-quota) explains the
+numbers. The entry is missing if the daemon reads no usage.
 
 ## Settings
 
-<!-- GAP I: appearance, language, connection, environment, devices, about -->
+Open **Settings** at the bottom of the projects panel.
+
+**General** holds what belongs to this device and its connection.
+
+- **Appearance** and **Language** take effect at once and stay on the phone.
+- **Connection** shows the address and whether the daemon answers. **Edit
+  connection** opens the form of the first start. Enter the token again, even
+  if only the address changes. **Cancel** stops a running check. If the check
+  fails, the message says why and the saved connection stays in use.
+- **Sign out** asks first.
+- **Remembered devices** lists the browsers that
+  [stay signed in](web.md#remember-a-browser). Select **Revoke** to end the
+  access of one. **Not confirmed** means that the answer was lost. Select
+  **Retry**. The app holds the token itself and is not in this list.
+
+You can paste a whole address such as `http://100.64.0.1:8769/` or the line
+that `aeolus web status` prints into **Address**. The port moves to its own
+field when you go on to the next one. The eye beside the token shows what you
+entered. If the daemon runs with
+[temporary network access](web.md#temporary-network-access), leave the token
+empty.
+
+**Environment** shows the local checks of the running daemon and the command
+that repairs a problem. A dot marks the tab when something needs attention.
+Run the command on the computer. An older daemon has no such tab.
+
+**About** shows the version of the daemon, not of the app. It opens the
+matching source, the license and the license of the icons.

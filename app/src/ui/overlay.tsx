@@ -41,12 +41,13 @@ type Layer = {
   question?: boolean;
   footer?: ReactNode;
   children?: ReactNode;
+  steady?: boolean;
   /** Its owner is gone. It only finishes its animation. */
   leaving?: boolean;
 };
 
 const layers = store<Layer[]>([]);
-const messages = store<{ text: string } | undefined>(undefined);
+const messages = store<{ text: string; above: boolean } | undefined>(undefined);
 
 function put(layer: Layer) {
   const list = layers.get();
@@ -77,6 +78,11 @@ export function Sheet(props: {
   onClose: () => void;
   footer?: ReactNode;
   children?: ReactNode;
+  /**
+   * Hold the first visible child in place while those above it change. On
+   * the web the browser does this by itself.
+   */
+  steady?: boolean;
 }) {
   const id = useId();
   useLayoutEffect(() => put({ id, ...props }));
@@ -125,8 +131,11 @@ export function confirm(question: {
   });
 }
 
-/** A short message that disappears by itself. A newer one replaces it. */
-export const toast = (text: string) => messages.set({ text });
+/**
+ * A short message that disappears by itself. A newer one replaces it. It
+ * keeps clear of the composer, or of the fields of an open sheet.
+ */
+export const toast = (text: string) => messages.set({ text, above: covered() });
 
 /** True while something covers the screen, for example to pause read receipts. */
 export const useCovered = () =>
@@ -302,6 +311,9 @@ const LayerView = memo(function LayerView(props: {
               contentContainerStyle={styles.content}
               keyboardShouldPersistTaps="handled"
               scrollEnabled={scrolls}
+              maintainVisibleContentPosition={
+                layer.steady ? { minIndexForVisible: 0 } : undefined
+              }
               onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
               onContentSizeChange={(_, height) => setContent(height)}
             >
@@ -321,6 +333,7 @@ const LayerView = memo(function LayerView(props: {
 
 function Toast() {
   const themedStyles = useStyles();
+  const { top } = useSafeAreaInsets();
   const bottom = useBottom();
   const message = useSyncExternalStore(
     messages.subscribe,
@@ -341,7 +354,10 @@ function Toast() {
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.message, { bottom: bottom + 128 }]}
+      style={[
+        styles.message,
+        shown.above ? { top: top + 10 } : { bottom: bottom + 128 },
+      ]}
     >
       <Animated.View
         style={{

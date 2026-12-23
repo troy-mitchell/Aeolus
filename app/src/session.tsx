@@ -14,6 +14,7 @@ import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
 import { known } from "../../client/model.js";
 import { reuse } from "../../client/reuse.js";
+import type { Action } from "../../client/run.js";
 import type { Saved } from "../../client/saved.js";
 import type { State } from "../../client/snapshot.js";
 import { language, tr, translations } from "../../client/text.js";
@@ -39,6 +40,8 @@ export type Sheets = {
   /** `run` and the attempt it showed when it was opened */
   AttemptDetail: { run: string; attempt?: string };
   History: {};
+  /** An `action` of the job `run` that asks for a message */
+  JobMessage: { run: string; action: Action };
 };
 export type OpenSheet = {
   [Name in keyof Sheets]: { key: number; name: Name; params: Sheets[Name] };
@@ -124,8 +127,11 @@ function createSession() {
     commands: ReturnType<typeof commands>;
   };
   let live: Live | undefined;
-  // A connection that has not shown a snapshot yet.
-  let attempt: { client: Client; end: (outcome: Outcome) => void } | undefined;
+  // A connection that has not shown a snapshot yet. While it is `saving` the
+  // stored connection may already be the new one.
+  let attempt:
+    | { client: Client; end: (outcome: Outcome) => void; saving?: boolean }
+    | undefined;
   let count = 0;
 
   /** Without `problem` a newer attempt took over. */
@@ -163,6 +169,7 @@ function createSession() {
           if (!ready) {
             if (typed)
               try {
+                if (attempt?.client === client) attempt.saving = true;
                 await save(saved);
               } catch {
                 if (attempt?.client === client) fail("storage");
@@ -268,6 +275,13 @@ function createSession() {
        * problem.
        */
       connect: (saved: Saved) => dial(saved, true),
+      /**
+       * Stop a connect() on its way. It then ends without a problem. Once the
+       * daemon has accepted the token it is too late, and connect() succeeds.
+       */
+      cancel() {
+        if (!attempt?.saving) abandon();
+      },
       /** Forget the token and leave. Drafts stay for the same daemon. */
       async signOut() {
         abandon();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { config } from "../src/core/config.ts";
 // @ts-expect-error Shared, uncompiled client module.
-import { parseAddress } from "../client/address.js";
+import { parseAddress, splitAddress } from "../client/address.js";
 // @ts-expect-error Shared, uncompiled client module.
 import { decodeSaved, encodeSaved } from "../client/saved.js";
 // @ts-expect-error Shared, uncompiled client module.
@@ -68,11 +68,53 @@ test("setup accepts exactly the addresses the listener accepts", (t) => {
   assert.deepEqual(parseAddress("127.0.0.1", "0"), { problem: "port" });
 });
 
+test("a pasted address is taken apart, and nothing else becomes one", () => {
+  const full = { host: "100.64.0.1", port: "8769" };
+  for (const text of [
+    "100.64.0.1:8769",
+    " http://100.64.0.1:8769/ ",
+    "HTTP://100.64.0.1:8769",
+    "http://100.64.0.1:8769/?from=mail#top",
+    "Active      http://100.64.0.1:8769 (token)",
+    "Open http://100.64.0.1:8769.",
+    '"listen": "100.64.0.1:8769"',
+  ])
+    assert.deepEqual(splitAddress(text), full, text);
+  for (const text of ["100.64.0.1", "http://100.64.0.1/", " 100.64.0.1\n"])
+    assert.deepEqual(splitAddress(text), { ...full, port: undefined }, text);
+  // A wrong address is still taken apart. parseAddress() explains it.
+  assert.deepEqual(splitAddress("192.168.1.5:99999"), {
+    host: "192.168.1.5",
+    port: "99999",
+  });
+  for (const text of [
+    "",
+    "localhost:8769",
+    "http://host.example:8769/",
+    "https://100.64.0.1:8769/",
+    "http://127.0.0.1:8769@evil.example/",
+    "http://name@127.0.0.1:8769/",
+    "http://name:127.0.0.1@evil.example/",
+    "127.0.0.1.evil.example",
+    "x127.0.0.1",
+    "1.127.0.0.1",
+    "[::ffff:127.0.0.1]",
+    "127.0.0.1:port",
+    "100.64.0.1:",
+  ]) {
+    assert.deepEqual(splitAddress(text), { host: text }, text);
+    assert.deepEqual(parseAddress(text, "8769"), { problem: "address" }, text);
+  }
+});
+
 test("a saved connection keeps its format and refuses an unknown one", () => {
   const saved = { host: "100.64.0.1", port: 8769, token: "secret" };
   const text = encodeSaved({ ...saved, extra: 1 });
   assert.deepEqual(JSON.parse(text), { version: 1, connections: [saved] });
   assert.deepEqual(decodeSaved(text), saved);
+  // A trusted listener asks for no token.
+  const open = { ...saved, token: "" };
+  assert.deepEqual(decodeSaved(encodeSaved(open)), open);
   for (const empty of [null, undefined, ""])
     assert.equal(decodeSaved(empty), undefined);
   for (const other of [

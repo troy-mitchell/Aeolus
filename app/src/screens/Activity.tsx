@@ -1,60 +1,55 @@
-import { ScrollView, View } from "react-native";
-import { title } from "../../../client/model.js";
-import { status } from "../../../client/run.js";
+import { memo } from "react";
+import { Pressable, ScrollView, View } from "react-native";
+import { cards } from "../../../client/navigation.js";
+import type { Run } from "../../../client/snapshot.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
 import {
+  AgentMark,
   Badge,
   bar,
+  Dot,
   Elapsed,
   Empty,
   Icon,
-  Row,
+  IconButton,
+  radius,
   Spinner,
   Text,
   themed,
+  touch,
+  usePanels,
 } from "../ui";
+import { useRepaint } from "./RunCardLines";
 
-/** The right panel. Placeholder of the activity task. */
+/** The right panel: what runs in the open conversation, or everywhere. */
 export function Activity() {
   const styles = useStyles();
-  const { show } = useActions();
-  const runs = useSession((s) =>
-    s.state.runs
-      .filter(
-        (r) =>
-          !r.parent &&
-          ["running", "delegated"].includes(r.status) &&
-          (s.subject === "main" || r.subject === s.subject),
-      )
-      .map((r) => ({
-        id: r.id,
-        attempt: r.attempt,
-        since: r.started,
-        title: title(s.state, r.subject),
-        status: status(r),
-      })),
-  );
+  const { show, drawer } = useActions();
+  const { docked } = usePanels().right;
+  const work = useSession((s) => cards(s.state, s.page, s.subject).map(lean));
+  const expiry = work.flatMap((c) => c.until ?? []);
+  useRepaint(expiry.length ? Math.min(...expiry) : undefined);
   return (
     <View style={styles.panel}>
       <View style={styles.head}>
         <Icon name="pulse" tone="mid" />
         <Text kind="heading">{tr("Activity")}</Text>
-        <Badge count={runs.length} />
+        <Badge count={work.length} />
+        <View style={styles.fill} />
+        {!docked && (
+          <IconButton
+            id="hide-activity"
+            label={tr("Hide activity")}
+            icon="panel"
+            onPress={() => drawer(undefined)}
+          />
+        )}
       </View>
-      {runs.length ? (
-        <ScrollView>
-          {runs.map((r) => (
-            <Row
-              key={r.id}
-              title={r.title}
-              detail={r.status}
-              leading={<Spinner />}
-              trailing={<Elapsed since={r.since} />}
-              onPress={() =>
-                show("AttemptDetail", { run: r.id, attempt: r.attempt })
-              }
-            />
+      {work.length ? (
+        <ScrollView testID="work" contentContainerStyle={styles.list}>
+          {work.map((card, i) => (
+            <WorkCard key={card.key} card={card} first={!i} />
           ))}
         </ScrollView>
       ) : (
@@ -72,13 +67,150 @@ export function Activity() {
   );
 }
 
-const useStyles = themed(() => ({
-  panel: { flex: 1, paddingHorizontal: 8 },
+// A press opens the attempt that the row shows. The rest of a run changes
+// with every token and is in the row's text.
+type Card = ReturnType<typeof cards>[number];
+type Part = NonNullable<Card["workers"]>;
+const target = ({ id, attempt }: Run) => ({ run: id, attempt });
+const steps = (part: Part | undefined) =>
+  part && {
+    label: part.label,
+    rows: part.rows.map(({ run, ...row }) => ({ ...row, open: target(run) })),
+  };
+const lean = ({ run, children, workers, ...card }: Card) => ({
+  ...card,
+  open: target(run),
+  children: steps(children),
+  workers: steps(workers),
+});
+type Work = ReturnType<typeof lean>;
+type Step = NonNullable<Work["workers"]>["rows"][number];
+
+const WorkCard = memo(function WorkCard(props: { card: Work; first: boolean }) {
+  const styles = useStyles();
+  const { show } = useActions();
+  const { card } = props;
+  const { since, elapsed, children, earlier, workers } = card;
+  return (
+    <View
+      testID={"work-" + card.key}
+      style={[styles.card, !props.first && styles.next]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={card.label}
+        onPress={() => show("AttemptDetail", card.open)}
+        style={({ pressed }) => [styles.line, pressed && styles.pressed]}
+      >
+        <AgentMark agent={card.actor} size={17} />
+        <View style={styles.fill}>
+          <Text kind="label" lines={1} style={styles.title}>
+            {card.title}
+          </Text>
+          <Text kind="small" lines={1}>
+            {card.caption}
+          </Text>
+        </View>
+        {(since ?? elapsed) !== undefined && (
+          <Elapsed since={since} elapsed={elapsed} />
+        )}
+      </Pressable>
+      <Text tone="mid" lines={4}>
+        {card.text}
+      </Text>
+      {children && <Steps {...children} />}
+      {!!earlier && <Text kind="small">{earlier}</Text>}
+      {workers && <Steps {...workers} />}
+    </View>
+  );
+});
+
+function Steps({ label, rows }: { label: string; rows: Step[] }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.steps}>
+      <Text kind="small" accessibilityRole="header">
+        {label}
+      </Text>
+      {rows.map((step) => (
+        <StepRow key={step.key} step={step} />
+      ))}
+    </View>
+  );
+}
+
+const StepRow = memo(function StepRow({ step }: { step: Step }) {
+  const styles = useStyles();
+  const { show } = useActions();
+  return (
+    <Pressable
+      testID={"step-" + step.key}
+      accessibilityRole="button"
+      accessibilityLabel={step.label}
+      onPress={() => show("AttemptDetail", step.open)}
+      style={({ pressed }) => [styles.step, pressed && styles.pressed]}
+    >
+      <View style={styles.mark}>
+        {step.running ? <Spinner size={10} /> : <Dot tone="muted" />}
+      </View>
+      <View style={styles.fill}>
+        <Text kind="label" lines={1}>
+          {step.title}
+        </Text>
+        <Text kind="small" lines={2}>
+          {step.text}
+        </Text>
+      </View>
+      <Text kind="small" lines={1} style={styles.tail}>
+        {step.tail}
+      </Text>
+    </Pressable>
+  );
+});
+
+const useStyles = themed((c) => ({
+  panel: { flex: 1 },
+  fill: { flex: 1, minWidth: 0 },
   head: {
     minHeight: bar,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingHorizontal: 11,
+    paddingLeft: 19,
+    paddingRight: 8,
   },
+  list: { paddingHorizontal: 19, paddingBottom: 16 },
+  card: { gap: 10, paddingTop: 8, paddingBottom: 20 },
+  next: { paddingTop: 16, borderTopWidth: 1, borderTopColor: c.line },
+  line: {
+    minHeight: touch,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginHorizontal: -8,
+    padding: 8,
+    paddingBottom: 4,
+    borderRadius: radius.control,
+  },
+  pressed: { backgroundColor: c.active },
+  title: { fontWeight: "600" },
+  steps: { gap: 2, paddingTop: 4 },
+  step: {
+    minHeight: touch,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginHorizontal: -8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: radius.control,
+  },
+  // Beside the first line of text.
+  mark: {
+    width: 12,
+    height: 21,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tail: { maxWidth: "31%", paddingTop: 2, fontVariant: ["tabular-nums"] },
 }));

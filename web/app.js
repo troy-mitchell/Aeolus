@@ -31,6 +31,7 @@ import { history, menu } from "../client/navigation.js";
 import { receipts } from "../client/reading.js";
 import { search } from "../client/search.js";
 import { read, transcript } from "../client/transcript.js";
+import { quotaReader } from "../client/usage.js";
 import {
   el,
   row,
@@ -57,8 +58,7 @@ let state,
   online = false,
   page = "chat",
   id = "main",
-  quota = {},
-  pending = "",
+  quotas = quotaReader(),
   draft,
   thread,
   stream,
@@ -74,7 +74,6 @@ let pages = transcript(),
   reads = receipts(),
   frame,
   pause,
-  refreshAt = 0,
   rendered = new Map();
 // Reflowing the same messages after a font, drawer or viewport change can
 // move the last reply below the composer. Only follow an existing end position.
@@ -124,11 +123,10 @@ export function reset() {
   pages = transcript();
   view = "";
   rendered.clear();
-  quota = {};
+  quotas = quotaReader();
   id = "main";
   page = "chat";
   preferenceTab = undefined;
-  pending = "";
   online = false;
   shell?.dispose();
   shell = stream = composer = draft = recipient = thread = undefined;
@@ -188,7 +186,7 @@ function go(name) {
   if (page !== name) preferenceTab = undefined;
   page = name;
   draw(true);
-  if (name === "usage" && !pending) void refresh("poll=1");
+  if (name === "usage") void refresh("poll=1");
 }
 function open({ id: key, entry, visit }) {
   if (!known(state, key)) return;
@@ -555,24 +553,16 @@ async function send(mode) {
   }
 }
 async function refresh(target) {
-  if (pending || !online) return;
-  pending = target;
-  refreshAt = Date.now();
-  const original = client;
+  const reader = quotas,
+    path = online && reader.begin(target);
+  if (!path) return;
   draw();
-  try {
-    const value = await client.api(
-      "quota" + (target === "all" ? "" : "?" + target),
-    );
-    if (original === client) quota = value;
-  } catch {
-    flash(tr("Refresh failed"));
-  } finally {
-    if (original === client) {
-      pending = "";
-      if (state && page === "usage") draw();
-    }
-  }
+  const value = await client.api(path).catch(() => {});
+  // Signed out meanwhile.
+  if (reader !== quotas) return;
+  if (!value) flash(tr("Refresh failed"));
+  reader.settle(value);
+  if (page === "usage") draw();
 }
 function draw(force = false) {
   if (!state) return;
@@ -646,8 +636,10 @@ function draw(force = false) {
         },
       }),
     );
-  else if (page === "usage")
+  else if (page === "usage") {
+    const { quota, pending } = quotas.view();
     thread.replaceChildren(...usage(context(), quota, pending, refresh));
+  }
 }
 setInterval(() => {
   if (!state || document.hidden) return;
@@ -660,8 +652,7 @@ setInterval(() => {
       Math.max(0, Date.now() - Number(clock.dataset.since)) +
         Number(clock.dataset.elapsed || 0),
     );
-  if (page === "usage" && Date.now() - refreshAt > 30000)
-    void refresh("poll=1");
+  if (page === "usage" && quotas.due()) void refresh("poll=1");
 }, 1000);
 window.addEventListener("blur", stopObserving);
 document.addEventListener("aeolus-modal", () => {
