@@ -1,0 +1,169 @@
+// Decide when a reply counts as read. A client measures which part of each
+// pending message is on screen and supplies its own monotonic clock.
+export const PAUSE = 300;
+// Fractional layout can leave part of a pixel uncovered at an edge.
+const SLACK = 1;
+
+/**
+ * @typedef {import("./snapshot.js").State} State
+ * @typedef {import("./snapshot.js").Entry} Entry
+ * @typedef {import("./snapshot.js").Notice} Notice
+ *
+ * One row of an open conversation as messages() in model.js returns it. A
+ * row without a message, such as a progress card, has no text.
+ * @typedef {Partial<Entry> & { folded?: boolean, mirror?: boolean, link?: string }} Message
+ *
+ * The part of a message on screen, in the client's length unit from the top
+ * of its heading.
+ * @typedef {{ id: string, first: number, end: number, total: number }} Exposure
+ *
+ * @typedef {{ first: number, end: number, at: number }} View
+ * @typedef {{ total: number, seen: number, views: View[] }} Progress
+ */
+
+/**
+ * Match the exact reply address and text. A failure report needs an
+ * explicit visit and a decision always needs its own response.
+ * @param {Pick<State, "exchanges">} state
+ * @param {Message | null | undefined} e
+ * @param {Notice | null | undefined} notice
+ * @param {boolean} [visited]
+ * @returns {boolean | undefined}
+ */
+export function readable(state, e, notice, visited = false) {
+  if (
+    !e?.run ||
+    e.folded ||
+    e.pendingAnswer ||
+    typeof e.text !== "string" ||
+    !notice ||
+    notice.needs ||
+    notice.requiresResolution ||
+    notice.muted ||
+    !(notice.kind === "unread" || (visited && notice.kind === "review")) ||
+    !notice.id ||
+    notice.id !== e.id
+  )
+    return false;
+  if (notice.kind === "unread" && notice.subject === "main")
+    return (
+      e.subject === "main" &&
+      notice.source === e.run &&
+      state.exchanges.some(
+        (x) =>
+          x.id === e.run &&
+          x.kind === "direct" &&
+          x.status === "done" &&
+          x.answer === e.text,
+      )
+    );
+  return (
+    (notice.source === e.run || notice.source === e.id) &&
+    (e.subject === notice.subject || (e.mirror && e.link === notice.subject))
+  );
+}
+
+// Track one open conversation. A row counts once it stays on screen for the
+// pause, so an animated jump covers nothing on its way. Coverage grows from
+// the heading without gaps and the view of the end must then hold still.
+export function receipts() {
+  /** @type {Map<string, Progress>} */
+  const progress = new Map();
+  /** @type {Set<string>} */
+  const sent = new Set();
+  /** @type {Set<string>} */
+  const lost = new Set();
+  /** @type {Set<string>} */
+  let shown = new Set();
+  /** @type {string | undefined} */
+  let visited;
+  /**
+   * Return the IDs to acknowledge once and, while the view has yet to
+   * settle, the milliseconds until it needs another check.
+   * @param {Exposure[]} exposures
+   * @param {boolean} visible
+   * @param {number} [now] Milliseconds. Required while visible
+   * @returns {{ read: string[], wait?: number }}
+   */
+  function observe(exposures, visible, now) {
+    shown = new Set(visible ? exposures.map((e) => e.id) : []);
+    // Never repeat a failed write under a reader who has not moved.
+    for (const id of lost)
+      if (!shown.has(id)) {
+        lost.delete(id);
+        sent.delete(id);
+      }
+    // An interruption restarts the pause. Rows seen before it stay seen.
+    if (!visible) {
+      for (const p of progress.values()) p.views = [];
+      return { read: [] };
+    }
+    for (const id of progress.keys()) if (!shown.has(id)) progress.delete(id);
+    /** @type {string[]} */
+    const read = [];
+    const at = /** @type {number} */ (now),
+      due = at - PAUSE;
+    /** @type {number | undefined} */
+    let wait;
+    for (const { id, first, end, total } of exposures) {
+      if (sent.has(id)) continue;
+      let p = progress.get(id);
+      if (!p || Math.abs(p.total - total) >= SLACK) {
+        p = { total, seen: 0, views: [] };
+        progress.set(id, p);
+      }
+      const { views } = p,
+        last = views.at(-1);
+      if (
+        !last ||
+        Math.abs(last.first - first) >= SLACK ||
+        Math.abs(last.end - end) >= SLACK
+      )
+        views.push({ first, end, at });
+      // Keep the views since the pause began and the one it began with.
+      while (views[1]?.at <= due) views.shift();
+      const left = /** @type {View} */ (views.at(-1)).at - due;
+      if (left > 0) wait = Math.min(wait ?? left, left);
+      if (views[0].at > due) continue;
+      if (Math.max(...views.map((v) => v.first)) <= p.seen + SLACK)
+        p.seen = Math.max(p.seen, Math.min(...views.map((v) => v.end)));
+      if (
+        id === visited ||
+        (left <= 0 && Math.min(p.seen, end) >= total - SLACK)
+      ) {
+        sent.add(id);
+        read.push(id);
+      }
+    }
+    return { read, wait };
+  }
+  return {
+    observe,
+    /**
+     * @param {Pick<State, "inbox" | "exchanges">} state
+     * @param {(id: string) => Message | undefined} entry
+     */
+    targets: (state, entry) =>
+      state.inbox
+        .filter((i) => readable(state, entry(i.id), i, i.id === visited))
+        .map((i) => i.id),
+    /**
+     * Opening an inbox item acknowledges it after one pause on screen.
+     * @param {string} [id] Without one, no item is open
+     */
+    visit(id) {
+      visited = id;
+      if (id !== undefined && lost.delete(id)) sent.delete(id);
+    },
+    /** @param {string} id */
+    failed(id) {
+      if (shown.has(id)) lost.add(id);
+      else sent.delete(id);
+    },
+    leave() {
+      observe([], false);
+      progress.clear();
+      visited = undefined;
+    },
+  };
+}

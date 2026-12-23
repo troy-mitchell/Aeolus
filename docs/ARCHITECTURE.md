@@ -170,6 +170,7 @@ a run can wait for quota without holding a workspace.
 | `src/modules/mainstage` | Console context, routing, validation, and history | [Main console](specs/03-mainstage.md) |
 | `src/contracts`, `src/modules/architects` | Native architect protocol | [Adapter contract](specs/04-module-system.md) and [architect turns](specs/16-architect-turns.md) |
 | `tui/src`, `src/cli` | Interactive and command-line clients | [Terminal](specs/05-tui.md) |
+| `app`, `client` | Mobile and browser client and the decisions they share | [Native client](specs/17-native-client.md) |
 | `src/modules/delegation/policy.ts` | Assignment rules and instruction generation | [Execution policy](specs/06-execution-policy.md) |
 | `src/server`, `src/daemon.ts` | Local API and event stream | [Event delivery](specs/07-event-delivery.md) |
 | `src/modules/executor-accounts` | Account readers and observation validation | [Executor accounts](guide/executor-routing.md) |
@@ -186,9 +187,12 @@ The [browser](guide/web.md) uses the same application request handler as
 the terminal. The dispatcher owns validation, idempotent effects and
 attempt identity. The browser transport projects visible state and tracks
 revision hashes for incremental updates. The Unix event stream retains
-its independent cursor. The browser ships as static source modules served
-from a fixed allowlist. Both clients use the English keys and Simplified
-Chinese catalog in `ui/`. Only the presentation layer translates them.
+its independent cursor. The browser client is the web export of `app/`. A
+release contains it, and [`pnpm build:web`](guide/maintenance.md#build-the-browser-client)
+creates it in a checkout. The daemon reads the exported files at startup,
+serves exactly those and never builds or downloads one. Both clients use the
+English keys and Simplified Chinese catalog in `ui/`. Only the presentation
+layer translates them.
 
 ## Trust boundary
 
@@ -202,8 +206,8 @@ contains keyed digests. The dispatcher, database and project workers
 never receive device credentials.
 [Temporary network access](guide/web.md#temporary-network-access) delegates
 authorization to the private network for one daemon lifetime.
-The browser treats conversation content as data and constructs Markdown
-elements without injecting HTML. See [browser transport](specs/07-event-delivery.md#browser-transport).
+The browser treats conversation content as data and draws Markdown without
+injecting HTML. See [browser transport](specs/07-event-delivery.md#browser-transport).
 
 
 The console has proposal tools and no direct project shell or file tools. The daemon

@@ -163,14 +163,16 @@ git push "${remote:?Set the GitHub remote name}" "refs/tags/v$version"
 ```
 
 Creating a stable `vMAJOR.MINOR.PATCH` tag starts the
-[release workflow](../../.github/workflows/release.yml). It checks that
-the tagged commit is on main and that all three package versions match.
-It runs the Runtime and Terminal suites and the [Linux distribution
-checks](distribution.md) against that commit, even when main already
-passed. After all three succeed, it checks the GitHub signature verification
-result, the signed annotation, the tested assets and the current tag
-object. It publishes the five tested files with the release notes and marks
-the release as latest. Existing releases are left intact.
+[release workflow](../../.github/workflows/release.yml). It first checks
+that the [Android signing secrets](mobile-release.md#store-the-four-secrets)
+exist, that the tagged commit is on main and that all three package versions
+match. It runs the CI suites, the [Linux distribution checks](distribution.md)
+and the [Android build](mobile-release.md#what-a-release-does) against that
+commit, even when main already passed. After all of them succeed, it checks
+the GitHub signature verification result, the signed annotation, the tested
+assets and the current tag object. It publishes the five Linux files, the
+APK and its checksum file with the release notes and marks the release as
+latest. Existing releases are left intact.
 
 Inspect the failed job before retrying. Rerun the workflow for a transient
 failure with an unchanged tag. If a transfer expired, rerun all jobs.

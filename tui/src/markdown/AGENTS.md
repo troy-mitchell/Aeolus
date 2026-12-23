@@ -7,6 +7,8 @@ Convert transcript content into styled terminal lines. Preserve the
 - Handle widths zero and one, incomplete markup and long unbroken identifiers.
 - Preserve code fences, nested indentation, escaped table delimiters and alignment.
 - Use the narrow table fallback when columns cannot fit. Include indentation and separators in width calculations.
+- Draw one line of public progress with `emphasis`, never with the full parser.
+  It shares its cases with the other clients through `tests/fixtures/emphasis.json`.
 - Keep rendering repeatable across partial updates and resize.
 
 ## Verification

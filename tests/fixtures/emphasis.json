@@ -1,0 +1,236 @@
+[
+  {
+    "source": "Plain text",
+    "parts": [["Plain text", ""]]
+  },
+  {
+    "source": "先回答两个问题。 **\"一整段文字\"是什么意思**：把它想成纸条",
+    "parts": [
+      ["先回答两个问题。 ", ""],
+      ["\"一整段文字\"是什么意思", "strong"],
+      ["：把它想成纸条", ""]
+    ]
+  },
+  {
+    "source": "**滑动是不是同一份代码**：是（…）。",
+    "parts": [
+      ["滑动是不是同一份代码", "strong"],
+      ["：是（…）。", ""]
+    ]
+  },
+  {
+    "source": "这是**“重点”**部分",
+    "parts": [
+      ["这是", ""],
+      ["“重点”", "strong"],
+      ["部分", ""]
+    ]
+  },
+  {
+    "source": "先看**（一）**再看*《二》*吧",
+    "parts": [
+      ["先看", ""],
+      ["（一）", "strong"],
+      ["再看", ""],
+      ["《二》", "em"],
+      ["吧", ""]
+    ]
+  },
+  {
+    "source": "结论：~~“旧方案”~~不用了",
+    "parts": [
+      ["结论：", ""],
+      ["“旧方案”", "del"],
+      ["不用了", ""]
+    ]
+  },
+  {
+    "source": "Use **bold**, *italic* and ~~old~~ text",
+    "parts": [
+      ["Use ", ""],
+      ["bold", "strong"],
+      [", ", ""],
+      ["italic", "em"],
+      [" and ", ""],
+      ["old", "del"],
+      [" text", ""]
+    ]
+  },
+  {
+    "source": "***Both*** at once",
+    "parts": [
+      ["Both", "strong em"],
+      [" at once", ""]
+    ]
+  },
+  {
+    "source": "**bold with *inner* text**",
+    "parts": [
+      ["bold with ", "strong"],
+      ["inner", "strong em"],
+      [" text", "strong"]
+    ]
+  },
+  {
+    "source": "**bold *both***",
+    "parts": [
+      ["bold ", "strong"],
+      ["both", "strong em"]
+    ]
+  },
+  {
+    "source": "*em **both***",
+    "parts": [
+      ["em ", "em"],
+      ["both", "strong em"]
+    ]
+  },
+  {
+    "source": "**~~gone~~** now",
+    "parts": [
+      ["gone", "strong del"],
+      [" now", ""]
+    ]
+  },
+  {
+    "source": "**one** and **two**",
+    "parts": [
+      ["one", "strong"],
+      [" and ", ""],
+      ["two", "strong"]
+    ]
+  },
+  {
+    "source": "A **label that never …",
+    "parts": [
+      ["A ", ""],
+      ["label that never …", "strong"]
+    ]
+  },
+  {
+    "source": "A **label that nev…",
+    "parts": [
+      ["A ", ""],
+      ["label that nev…", "strong"]
+    ]
+  },
+  {
+    "source": "A **label*…",
+    "parts": [
+      ["A ", ""],
+      ["label", "strong"],
+      ["…", "strong em"]
+    ]
+  },
+  {
+    "source": "**Done**: next **…",
+    "parts": [
+      ["Done", "strong"],
+      [": next ", ""],
+      ["…", "strong"]
+    ]
+  },
+  {
+    "source": "A **label without an end",
+    "parts": [["A **label without an end", ""]]
+  },
+  {
+    "source": "Note* and more",
+    "parts": [["Note* and more", ""]]
+  },
+  {
+    "source": "2 ** 3 ** 4",
+    "parts": [["2 ** 3 ** 4", ""]]
+  },
+  {
+    "source": "2*3 and 4*5",
+    "parts": [["2*3 and 4*5", ""]]
+  },
+  {
+    "source": "a * b * c",
+    "parts": [["a * b * c", ""]]
+  },
+  {
+    "source": "** spaced **",
+    "parts": [["** spaced **", ""]]
+  },
+  {
+    "source": "**** and ~~~ and ~",
+    "parts": [["**** and ~~~ and ~", ""]]
+  },
+  {
+    "source": "About ~5 or ~6 files",
+    "parts": [["About ~5 or ~6 files", ""]]
+  },
+  {
+    "source": "Read __init__.py and _private_",
+    "parts": [["Read __init__.py and _private_", ""]]
+  },
+  {
+    "source": "**__init__.py** changed",
+    "parts": [
+      ["__init__.py", "strong"],
+      [" changed", ""]
+    ]
+  },
+  {
+    "source": "1. First 2. Second",
+    "parts": [["1. First 2. Second", ""]]
+  },
+  {
+    "source": "- First - Second",
+    "parts": [["- First - Second", ""]]
+  },
+  {
+    "source": "## Plan",
+    "parts": [["## Plan", ""]]
+  },
+  {
+    "source": "a | b | c",
+    "parts": [["a | b | c", ""]]
+  },
+  {
+    "source": "See [the guide](docs/guide/web.md) first",
+    "parts": [["See the guide first", ""]]
+  },
+  {
+    "source": "See **[the guide](docs/web.md)** first",
+    "parts": [
+      ["See ", ""],
+      ["the guide", "strong"],
+      [" first", ""]
+    ]
+  },
+  {
+    "source": "[one](a) ![two](b) [three](c d)",
+    "parts": [["one two [three](c d)", ""]]
+  },
+  {
+    "source": "[x [y](z) items[0] [](w)",
+    "parts": [["[x y items[0] [](w)", ""]]
+  },
+  {
+    "source": "2 \\* 3 and \\[x\\] and \\_y\\_",
+    "parts": [["2 * 3 and [x] and _y_", ""]]
+  },
+  {
+    "source": "\\**not bold** end",
+    "parts": [["**not bold** end", ""]]
+  },
+  {
+    "source": "a \\ b",
+    "parts": [["a \\ b", ""]]
+  },
+  {
+    "source": "🙂**好**🙂",
+    "parts": [
+      ["🙂", ""],
+      ["好", "strong"],
+      ["🙂", ""]
+    ]
+  },
+  {
+    "source": "",
+    "parts": []
+  }
+]

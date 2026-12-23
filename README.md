@@ -8,8 +8,12 @@ Aeolus brings project conversations into one console. Ask an agent to trace
 a failing test in one repository, start a review in another, and return to
 either conversation when it needs your input. A local daemon keeps work
 running when you close a client. The optional [browser workspace](docs/guide/web.md)
-works on a desktop or phone. Both interfaces default to English and support
-[Simplified Chinese](docs/guide/configuration.md#interface-language).
+works on a desktop or phone. A native [mobile app](docs/guide/mobile.md)
+for Android offers the same conversations. The interfaces default to English
+and support [Simplified Chinese](docs/guide/configuration.md#interface-language).
+
+> [!NOTE]
+> The iOS code in this repository is **untested**. There is no iOS package.
 
 ## How it works
 
@@ -90,6 +94,7 @@ before running a downloaded script.
 | [Configuration](docs/guide/configuration.md) | Configure models, credentials, and local storage |
 | [Agent profiles](docs/guide/profiles.md) | Separate console skills from shared project instructions, skills and MCP servers |
 | [Browser](docs/guide/web.md) | Connect a phone, manage remembered browsers and change preferences |
+| [Mobile app](docs/guide/mobile.md) | Install the Android app and connect it to the daemon |
 | [Terminal](docs/guide/terminal.md) | Navigate subjects, pin tabs, and copy text |
 | [Command line](docs/guide/cli.md) | Submit tasks, inspect runs, and manage the daemon |
 | [Delegation](docs/guide/delegation.md) | Configure Pi or a command and assign work categories |
@@ -101,7 +106,8 @@ before running a downloaded script.
 Start with [contributing](docs/development/contributing.md) and the
 [repository rules](AGENTS.md). Use the [test matrix](docs/development/testing.md)
 to select checks and the [Git workflow](docs/development/git-workflow.md)
-to prepare a series for review.
+to prepare a series for review. Maintainers sign the Android app as
+described in [mobile release](docs/development/mobile-release.md).
 
 The [architecture overview](docs/ARCHITECTURE.md) traces a request through
 the system and links to the component specifications. See the
@@ -144,9 +150,19 @@ the system and links to the component specifications. See the
 - [x] [Detach and restore](docs/guide/terminal.md#detach-and-restore) a subject without losing its history.
 - [x] [Resume a local session](docs/guide/terminal.md#adopt-a-local-session) with a saved or updated request when the original client closes.
 - [x] [Turn delegation off](docs/guide/delegation.md#turn-delegation-off-for-one-conversation) for one conversation, also while its jobs are running.
-- [ ] Offer the conversation's delegation switch in the browser.
+- [x] Offer the conversation's delegation switch [in the browser](docs/guide/web.md#configure-a-conversation).
 - [x] [Stop a run](docs/guide/terminal.md#stop-a-run) from the subject list, the inbox or an empty draft.
 - [x] [Configure a conversation](docs/guide/terminal.md#configure-a-conversation) and [start another](docs/guide/terminal.md#start-another-conversation-in-the-same-directory) in the same directory.
+
+### Mobile app
+
+- [x] Read the console and send messages from a [native Android app](docs/guide/mobile.md).
+- [x] Build a [signed Android package](docs/development/mobile-release.md) for test branches and stable releases.
+- [x] Open [project conversations, activity, the inbox and settings](docs/guide/mobile.md#find-your-way).
+- [x] [Change a working connection](docs/guide/mobile.md#change-the-connection) in the app.
+- [x] Keep [unsent and unconfirmed messages](docs/guide/mobile.md#use-the-console) when the app is closed.
+- [x] Draw the app and the browser with [one set of components](docs/specs/17-native-client.md).
+- [ ] Test the [iOS code](docs/development/mobile-release.md#ios).
 
 ### Architect support
 

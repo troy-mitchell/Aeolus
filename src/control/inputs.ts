@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { home, id } from "../core/config.ts";
+import { parseQuestion } from "../contracts/question.ts";
+import type { Outcome } from "../contracts/architect.ts";
 import {
   queueAfterReview,
   type Store,
@@ -156,13 +158,12 @@ function closed(r: Run) {
   );
 }
 
-// A completed input can have produced a question. Only the owning worker
-// can distinguish an ordinary reply from a decision before publishing .done.
-export function stoppable(db: Store, r: Run) {
+// Both kinds of stop need the same writer: a top-level turn with closed input
+// and nothing staged, still owned by the conversation's current session.
+function closedWriter(db: Store, r: Run) {
   if (
     !r.attempt ||
     r.inputClosed !== r.attempt ||
-    r.interruptAttempt !== r.attempt ||
     r.status !== "running" ||
     r.parent ||
     r.group ||
@@ -179,19 +180,7 @@ export function stoppable(db: Store, r: Run) {
     existsSync(path + ".done") ||
     existsSync(path + ".sock") ||
     existsSync(path + ".delegate") ||
-    existsSync(path + ".delegate.declined") ||
-    read(path + ".closed") !== r.attempt ||
-    read(path + ".stoppable") !== r.attempt
-  )
-    return false;
-  const states = read<Record<string, string>>(path + ".inputs");
-  if (
-    !states ||
-    !["completed", "interrupted"].includes(states[r.attempt]) ||
-    !Object.values(states).includes("completed") ||
-    Object.values(states).some(
-      (s) => !["completed", "interrupted", "rejected"].includes(s),
-    )
+    existsSync(path + ".delegate.declined")
   )
     return false;
   const owner = db.get<{
@@ -204,12 +193,43 @@ export function stoppable(db: Store, r: Run) {
     !!owner.generation &&
     owner.generation === subject.generation &&
     owner.run === r.id &&
-    (owner.nativeSession ?? subject.session) === r.session &&
+    (owner.nativeSession ?? subject.session) === r.session
+  );
+}
+
+// A completed input can have produced a question. Only the owning worker
+// can distinguish an ordinary reply from a decision before publishing .done.
+export function stoppable(db: Store, r: Run) {
+  if (r.interruptAttempt !== r.attempt || !closedWriter(db, r)) return false;
+  const path = base(r);
+  if (
+    read(path + ".closed") !== r.attempt ||
+    read(path + ".stoppable") !== r.attempt
+  )
+    return false;
+  const states = read<Record<string, string>>(path + ".inputs");
+  return (
+    !!states &&
+    ["completed", "interrupted"].includes(states[r.attempt!]) &&
+    Object.values(states).includes("completed") &&
+    !Object.values(states).some(
+      (s) => !["completed", "interrupted", "rejected"].includes(s),
+    ) &&
     !db.db
       .prepare(
         "SELECT 1 FROM inputs WHERE json_extract(body,'$.attempt')=? AND json_extract(body,'$.status') NOT IN ('completed','interrupted','rejected') LIMIT 1",
       )
-      .get(r.attempt)
+      .get(r.attempt!)
+  );
+}
+
+// Ending an attempt is the user's explicit cancellation of its remaining
+// work. It needs neither the stop proof nor completed input receipts.
+export function endable(db: Store, r: Run) {
+  return (
+    !r.stopForInput &&
+    r.endForInput?.attempt !== r.attempt &&
+    closedWriter(db, r)
   );
 }
 
@@ -219,7 +239,7 @@ export function append(
   text: string,
   notify: boolean,
   catalog = new Architects(),
-  mode: "step" | "queue" | "interrupt" | "stopAndSend" = "step",
+  mode: "step" | "queue" | "interrupt" | "stopAndSend" | "endAndSend" = "step",
 ) {
   const capabilities = catalog.get(db.subject(r.subject).adapter).capabilities;
   const running = r.status === "running" && r.attempt && !r.cancel && !r.parent;
@@ -243,7 +263,28 @@ export function append(
     throw Error(
       "Stop and send unavailable. Check the current turn before sending.",
     );
-  if (deferred || mode === "stopAndSend") mode = "queue";
+  const end = mode === "endAndSend";
+  if (end) {
+    if (!endable(db, r))
+      throw Error(
+        "End turn and send unavailable. Check the current turn before sending.",
+      );
+    // Without text the oldest held turn goes next. Never invent a message.
+    const input = r.queuedTurns?.[0];
+    if (!text) {
+      if (!input) throw Error("Enter a message");
+      db.protectDelivery();
+      endFor(db, r, input);
+      return {
+        runId: r.id,
+        subjectId: r.subject,
+        inputId: input,
+        delivery: "held" as const,
+      };
+    }
+  }
+  if (deferred || mode === "stopAndSend" || mode === "endAndSend")
+    mode = "queue";
   if (mode !== "queue" && (r.interruptTimeline?.preview || closed(r)))
     throw Error("Client is finishing. Queue the message for the next turn.");
   if (mode !== "step") db.protectDelivery();
@@ -270,6 +311,9 @@ export function append(
       r.stopForInput = { attempt: r.attempt!, input: input.id };
       r.closedStopAttempt = undefined;
       (r.queuedTurns ??= []).unshift(input.id);
+    } else if (end) {
+      (r.queuedTurns ??= []).unshift(input.id);
+      endFor(db, r, input.id);
     } else (r.queuedTurns ??= []).push(input.id);
     db.put("runs", r);
     db.event("input.held", input.id);
@@ -296,21 +340,48 @@ export function append(
   };
 }
 
+// Record the intent with the held turn, before the worker is asked to exit.
+function endFor(db: Store, r: Run, input: string) {
+  r.endForInput = { attempt: r.attempt!, input };
+  r.closedEndAttempt = r.closedStopAttempt = undefined;
+  db.put("runs", r);
+  db.event("run.closed_stop", r.id);
+}
+
+// A worker reports an honoured cancellation as an error, not as a decision.
+// Older ones return the raw question as their result, later ones withhold
+// it. Restore the first form. The second leaves a reply without its text.
+export function endedReply(out: Outcome) {
+  if (!out.result)
+    return out.commandIds?.length || out.replies?.length ? "withheld" : "none";
+  let prompt;
+  try {
+    prompt = parseQuestion(JSON.parse(out.result));
+  } catch {
+    return "report";
+  }
+  if (!prompt) return "report";
+  if (out.replies?.at(-1)?.text === out.result) out.replies.pop();
+  Object.assign(out, prompt, { result: prompt.question, error: undefined });
+  return "question";
+}
+
 // Called inside the run transition. Held text must never reach a packet,
 // native socket or work history before its own turn becomes eligible.
 export function settleQueue(db: Store, r: Run) {
   if (r.parent || !r.queuedTurns?.length) return;
   const [first, ...rest] = r.queuedTurns;
+  const approved = r.stopForInput ?? r.endForInput;
   const stopped =
     r.status === "cancelled" &&
     !r.cancel &&
     r.issue === "interrupted" &&
-    r.stopForInput?.input === first &&
-    r.stopForInput.attempt === r.attempt;
+    approved?.input === first &&
+    approved.attempt === r.attempt;
   const cancel = r.cancel || (r.status === "cancelled" && !stopped);
   if (!cancel && !stopped && r.status !== "completed" && r.status !== "failed")
     return;
-  r.stopForInput = undefined;
+  r.stopForInput = r.endForInput = undefined;
   r.queuedTurns = undefined;
   for (const key of cancel ? [first, ...rest] : [first]) {
     const input = db.get<NativeInput>("inputs", key);
@@ -445,17 +516,11 @@ export function syncTimeline(db: Store, r: Run, terminal: boolean) {
     db.put("runs", r);
     db.event("run.input_closed", r.id);
   }
-  const eligible =
-    !terminal &&
-    !r.cancel &&
-    !r.stopForInput &&
-    r.attempt &&
-    r.inputClosed === r.attempt &&
-    stoppable(db, r)
-      ? r.attempt
-      : undefined;
-  if (r.closedStopAttempt !== eligible) {
-    r.closedStopAttempt = eligible;
+  const end = !terminal && endable(db, r) ? r.attempt : undefined;
+  const stop = end && stoppable(db, r) ? end : undefined;
+  if (r.closedStopAttempt !== stop || r.closedEndAttempt !== end) {
+    r.closedStopAttempt = stop;
+    r.closedEndAttempt = end;
     db.put("runs", r);
     db.event("run.closed_stop", r.id);
   }

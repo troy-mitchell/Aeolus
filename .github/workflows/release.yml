@@ -16,6 +16,23 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
       commit: ${{ steps.check.outputs.commit }}
     steps:
+      - name: Check that the Android signing secrets exist
+        shell: bash
+        env:
+          # Only whether each one is set. This job needs no value.
+          AEOLUS_ANDROID_KEYSTORE_BASE64: ${{ secrets.AEOLUS_ANDROID_KEYSTORE_BASE64 != '' }}
+          AEOLUS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.AEOLUS_ANDROID_KEYSTORE_PASSWORD != '' }}
+          AEOLUS_ANDROID_KEY_ALIAS: ${{ secrets.AEOLUS_ANDROID_KEY_ALIAS != '' }}
+          AEOLUS_ANDROID_KEY_PASSWORD: ${{ secrets.AEOLUS_ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          missing=
+          for name in AEOLUS_ANDROID_{KEYSTORE_BASE64,KEYSTORE_PASSWORD,KEY_ALIAS,KEY_PASSWORD}; do
+            [[ ${!name} == true ]] || missing+=" $name"
+          done
+          [[ -z $missing ]] || {
+            echo "::error::Missing repository secrets:$missing. See docs/development/mobile-release.md."
+            exit 1
+          }
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
@@ -53,8 +70,19 @@ jobs:
     with:
       upload: true
 
+  mobile:
+    needs: prepare
+    uses: ./.github/workflows/mobile.yml
+    with:
+      release: true
+    secrets:
+      AEOLUS_ANDROID_KEYSTORE_BASE64: ${{ secrets.AEOLUS_ANDROID_KEYSTORE_BASE64 }}
+      AEOLUS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.AEOLUS_ANDROID_KEYSTORE_PASSWORD }}
+      AEOLUS_ANDROID_KEY_ALIAS: ${{ secrets.AEOLUS_ANDROID_KEY_ALIAS }}
+      AEOLUS_ANDROID_KEY_PASSWORD: ${{ secrets.AEOLUS_ANDROID_KEY_PASSWORD }}
+
   publish:
-    needs: [prepare, ci, distribution]
+    needs: [prepare, ci, distribution, mobile]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -67,6 +95,13 @@ jobs:
           path: ${{ runner.temp }}/dist
           merge-multiple: true
           digest-mismatch: error
+      - name: Download this run's APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.mobile.outputs.android_artifact }}
+          path: ${{ runner.temp }}/mobile
+          merge-multiple: true
+          digest-mismatch: error
       - name: Publish the verified tag annotation and tested archives
         shell: bash
         env:
@@ -74,6 +109,7 @@ jobs:
           TAG_OBJECT: ${{ needs.prepare.outputs.tag }}
           COMMIT: ${{ needs.prepare.outputs.commit }}
           CHECKSUM: ${{ needs.distribution.outputs.checksum }}
+          APK_CHECKSUM: ${{ needs.mobile.outputs.android_checksum }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
@@ -113,6 +149,16 @@ jobs:
             fail "Release descriptor does not match the tested tag and archives."
           grep -Fxq "  pinned='$(cat release.txt)'" install.sh || fail "Installer targets another release."
 
+          # The installer reads SHA256SUMS, so the APK has a file of its own.
+          cd "$RUNNER_TEMP/mobile"
+          apk=aeolus-android.apk
+          files=(*)
+          [[ ${#files[@]} == 1 ]] || fail "Unexpected mobile files."
+          [[ -f $apk && ! -L $apk && -s $apk ]] || fail "Missing or invalid APK."
+          printf '%s  %s\n' "$APK_CHECKSUM" "$apk" > ../SHA256SUMS-mobile
+          sha256sum "$apk" | cmp - ../SHA256SUMS-mobile || fail "The APK changed after the build."
+          cd "$RUNNER_TEMP/dist"
+
           # Recheck the live ref after CI. Never recreate a removed tag.
           current=$(gh api "$repo/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
           test "$current" = "$TAG_OBJECT" || fail "Tag changed while CI was running."
@@ -121,4 +167,5 @@ jobs:
             exit 0
           fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "Aeolus $GITHUB_REF_NAME" --notes-file "$notes" --latest "${assets[@]}"
+            --verify-tag --title "Aeolus $GITHUB_REF_NAME" --notes-file "$notes" --latest \
+            "${assets[@]}" "../mobile/$apk" ../SHA256SUMS-mobile

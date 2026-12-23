@@ -1,0 +1,380 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import * as web from "../client/navigation.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { date, language, translations } from "../client/text.js";
+
+translations(JSON.parse(readFileSync("ui/zh-CN.json", "utf8")));
+after(() => language("en"));
+
+function snapshot(change: object = {}): any {
+  return {
+    quotaEnabled: true,
+    features: { subjects: ["configure"] },
+    subjects: ["one", "two", "three"].map((id) => ({
+      id,
+      title: "Project " + id,
+      cwd: "/work/" + id,
+      adapter: "claude",
+    })),
+    runs: [],
+    inbox: [],
+    entries: [],
+    ...change,
+  };
+}
+const run = (id: string, change: object = {}): any => ({
+  id: "run-" + id,
+  subject: id,
+  status: "running",
+  attempt: "a",
+  ...change,
+});
+const notice = (id: string, change: object = {}): any => ({
+  id: "note-" + id,
+  subject: id,
+  kind: "unread",
+  text: "Done",
+  ...change,
+});
+const current = (groups: any[]) =>
+  groups.flatMap((g) =>
+    g.rows.filter((r: any) => r.current).map((r: any) => r.key),
+  );
+
+test("the drawer groups conversations and hides an empty waiting group", () => {
+  const state = snapshot({
+    runs: [run("one"), run("two", { status: "waiting_quota" })],
+    inbox: [notice("one"), notice("two", { muted: true })],
+  });
+  const groups = web.sidebar(state, "chat", "main");
+  assert.deepEqual(
+    groups.map((g: any) => [g.key, g.count, g.rows.map((r: any) => r.key)]),
+    [
+      ["inbox", "1", ["notice-note-one"]],
+      ["running", "1", ["subject-one"]],
+      ["waiting", "1", ["subject-two"]],
+      ["idle", "1", ["subject-three"]],
+    ],
+  );
+  assert.deepEqual(groups[1].rows[0].status, {
+    label: "Running",
+    waiting: false,
+  });
+  assert.deepEqual(groups[2].rows[0].status, {
+    label: "Waiting for quota",
+    waiting: true,
+  });
+  const quiet = web.sidebar(snapshot({ subjects: [] }), "inbox", "main");
+  assert.deepEqual(
+    quiet.map((g: any) => [g.key, g.count, g.empty]),
+    [
+      ["inbox", "0", "All caught up"],
+      ["running", "0", "No active work"],
+      ["idle", "0", "No idle sessions"],
+    ],
+  );
+  // A client that waits for its quota has not stopped, but it does not work.
+  const [, running] = web.sidebar(
+    snapshot({
+      runs: [run("one", { nativeQuotaRetryAt: Date.now() + 60000 })],
+    }),
+    "chat",
+    "main",
+  );
+  assert.equal(running.rows[0].status.waiting, true);
+});
+
+test("one row at most is current, and never outside the chat", () => {
+  const state = snapshot({
+    runs: [run("one")],
+    inbox: [notice("one"), notice("two"), notice("main")],
+  });
+  const at = (page: string, id: string) =>
+    current(web.sidebar(state, page, id));
+  assert.deepEqual(at("chat", "one"), ["subject-one"]);
+  assert.deepEqual(at("chat", "two"), ["notice-note-two"]);
+  assert.deepEqual(at("chat", "three"), ["subject-three"]);
+  assert.deepEqual(at("chat", "main"), []);
+  assert.deepEqual(at("inbox", "one"), []);
+  const links = (page: string, id: string, state = snapshot()) =>
+    web.links(state, page, id).map((l: any) => [l.key, l.current]);
+  assert.deepEqual(links("chat", "main"), [
+    ["main", true],
+    ["usage", false],
+    ["settings", false],
+  ]);
+  assert.deepEqual(links("usage", "main", snapshot({ quotaEnabled: false })), [
+    ["main", false],
+    ["settings", false],
+  ]);
+});
+
+test("a notice opens its question or visits its entry", () => {
+  const row = (change: object) =>
+    web.sidebar(snapshot({ inbox: [notice("one", change)] }), "chat", "main")[0]
+      .rows[0];
+  const unread = row({ text: " All\n done " });
+  assert.equal(unread.label, "Unread · Project one");
+  assert.equal(unread.question, undefined);
+  assert.deepEqual(unread.open, { id: "one", entry: "note-one", visit: true });
+  assert.deepEqual(unread.notice, { mark: "unread", text: "All done" });
+  const asked = { needs: true, questionId: "q" };
+  assert.equal(row(asked).label, "Needs you · Project one");
+  assert.equal(row(asked).notice.mark, "question");
+  assert.equal(row(asked).question.questionId, "q");
+  // A decision that needs more than an answer opens the conversation.
+  assert.equal(row({ ...asked, requiresResolution: true }).question, undefined);
+  assert.deepEqual(row({ needs: true, text: undefined }).notice, {
+    mark: "alert",
+    text: "Needs you",
+  });
+  const [idle] = web.sidebar(snapshot(), "chat", "main").at(-1).rows;
+  assert.deepEqual(idle.open, { id: "three" });
+  const [gone] = web.sidebar(
+    snapshot({ subjects: [], inbox: [notice("old")] }),
+    "chat",
+    "main",
+  )[0].rows;
+  assert.deepEqual([gone.title, gone.hint], ["Subject", undefined]);
+});
+
+test("a pressed question opens only while the same one waits", () => {
+  const asked = notice("one", { needs: true, questionId: "q" });
+  const pending = (change: object) =>
+    web.pending(snapshot({ inbox: [{ ...asked, ...change }] }), asked);
+  assert.equal(pending({ text: "Reworded" }).text, "Reworded");
+  for (const change of [
+    { questionId: "q2" },
+    { muted: true },
+    { requiresResolution: true },
+    { subject: "two" },
+    { id: "other" },
+  ])
+    assert.equal(pending(change), undefined);
+});
+
+test("delegation marks say whether jobs still run", (t) => {
+  t.after(() => language("en"));
+  const state = snapshot({ runs: [run("one", { status: "delegated" })] });
+  for (const s of state.subjects.slice(0, 2)) s.delegation = "off";
+  const rows = () => {
+    const [, running, idle] = web.sidebar(state, "chat", "main");
+    return [running.rows[0], ...idle.rows.toReversed()];
+  };
+  const [busy, quiet, on] = rows();
+  assert.deepEqual(busy.delegation, {
+    label: "Delegation off · Finishing executor jobs",
+    finishing: true,
+  });
+  assert.equal(quiet.label, "Project two · Delegation off");
+  assert.equal(quiet.delegation.finishing, false);
+  assert.equal(on.delegation, undefined);
+  language("zh-CN");
+  assert.equal(rows()[0].label, "Project one · 委派已关闭 · 等待执行器结束");
+});
+
+test("the header and the menu describe the open conversation", () => {
+  const state = snapshot();
+  assert.deepEqual(web.header(state, "chat", "two"), {
+    title: "Project two",
+    crumb: "two",
+    hint: "/work/two",
+    configurable: true,
+  });
+  for (const [page, id, title] of [
+    ["chat", "main", "Console"],
+    ["usage", "two", "Usage"],
+    ["settings", "two", "Settings"],
+  ])
+    assert.deepEqual(web.header(state, page, id), {
+      title,
+      crumb: undefined,
+      hint: title,
+      configurable: false,
+    });
+  const keys = (state: any, page: string, id: string) =>
+    web.menu(state, page, id).map((r: any) => r.key);
+  const general = ["new", "search", "inbox", "history", "settings"];
+  assert.deepEqual(keys(state, "chat", "main"), general);
+  assert.deepEqual(keys(state, "inbox", "two"), general);
+  const conversation = ["directory", "model", "configure", "rotate"];
+  assert.deepEqual(keys(state, "chat", "two"), [
+    ...general.slice(0, 4),
+    ...conversation,
+    "settings",
+  ]);
+  const older = snapshot({ features: undefined });
+  assert(!keys(older, "chat", "two").includes("configure"));
+  assert.equal(web.header(older, "chat", "two").configurable, false);
+  assert.equal(web.configurable(older, "two"), false);
+  assert.equal(web.configurable(state, "gone"), false);
+  const rotate = web.menu(state, "chat", "two").find((r: any) => r.request);
+  assert.deepEqual(rotate.request, {
+    path: "subjects/two/rotate",
+    body: {},
+    confirm: "Rotate this session at the next idle point?",
+  });
+  assert.deepEqual(
+    web.facts(state, "two").rows.map((r: any) => r.text),
+    ["/work/two", "Claude", "Default model"],
+  );
+});
+
+test("history holds the open conversation or everything, the latest first", () => {
+  const state = snapshot({
+    runs: [run("one"), run("two"), run("one", { id: "late" })],
+  });
+  const keys = (page: string, id: string) =>
+    web.history(state, page, id).map((r: any) => r.key);
+  assert.deepEqual(keys("chat", "one"), ["late", "run-one"]);
+  assert.deepEqual(keys("chat", "main"), ["late", "run-two", "run-one"]);
+  assert.deepEqual(keys("inbox", "one"), ["late", "run-two", "run-one"]);
+  const latest = web.history(state, "chat", "main", 2);
+  assert.deepEqual(
+    latest.map((r: any) => r.key),
+    ["late", "run-two"],
+  );
+});
+
+test("a card names its client, its clock and what the attempt does", () => {
+  const now = 1000000;
+  const card = (change: object, page = "chat", id = "one") =>
+    web.cards(
+      snapshot({ runs: [run("one", { started: 1000, ...change })] }),
+      page,
+      id,
+      now,
+    )[0];
+  const plain = card({});
+  assert.deepEqual(
+    [plain.title, plain.label, plain.caption, plain.text],
+    ["Project one", "Project one · Running", "Claude", "Running"],
+  );
+  assert.deepEqual([plain.since, plain.elapsed], [1000, undefined]);
+  assert(card({}, "chat", "main"));
+  assert.equal(card({}, "chat", "two"), undefined);
+  assert.equal(card({}, "inbox"), undefined);
+  assert.equal(card({ started: undefined }).since, undefined);
+  // A corrected command has a clock of its own, which stops at its answer.
+  const interruptTimeline = {
+    attempt: "a",
+    segments: [{ id: "fix", started: 5000 }],
+    answeredAt: 7000,
+  };
+  const answered = card({ interruptTimeline });
+  assert.deepEqual([answered.since, answered.elapsed], [undefined, 2000]);
+
+  assert.equal(card({ cancel: true }).text, "Cancelling");
+  assert.equal(
+    card({ inputClosed: true, architect: "codex" }).caption,
+    "Input closed · Codex",
+  );
+  const activity = { current: { label: "Reading" }, backgroundCommands: 2 };
+  assert.equal(
+    card({ activity: { current: { label: "Reading" } } }).text,
+    "Reading",
+  );
+  // The card draws the emphasis of an update. A row repeats its words.
+  const latest = { at: 2000, kind: "progress", text: "**Next**: tests" };
+  const updated = card({ activity: { latest } });
+  assert.equal(updated.text, "Progress · Next: tests");
+  assert.deepEqual(updated.nodes, [
+    "Progress · ",
+    { type: "strong", children: ["Next"] },
+    ": tests",
+  ]);
+  assert.match(card({ activity }).text, / · Background commands 2$/);
+  const wait = { attempt: "a", reason: "CI run", deadline: 90000 };
+  assert.equal(
+    card({ activity, externalWait: wait }).text,
+    "CI run · " + date(90000, true),
+  );
+  // The wait of a replaced attempt no longer counts.
+  assert.match(
+    card({ activity, externalWait: { ...wait, attempt: "old" } }).text,
+    /Background commands/,
+  );
+});
+
+test("card lines avoid repeating names and expire with their captions", () => {
+  const now = 1000000,
+    at = now - 20000;
+  const child = (slot: number, change: object) => ({
+    slot,
+    status: "running",
+    step: "read",
+    ...change,
+  });
+  const state = snapshot({
+    runs: [
+      run("one", {
+        group: { jobs: ["j", "k"] },
+        activity: {
+          subagents: {
+            items: [
+              child(1, {
+                title: "Tests",
+                tokens: 12008,
+                progress: { text: "Tests · retry", at },
+              }),
+              child(2, {
+                summary: { text: "Comparing results", at: at - 1000 },
+              }),
+              child(3, { title: "Docs", status: "completed", tokens: -1 }),
+              child(4, { status: "unknown", previousSession: true }),
+            ],
+          },
+        },
+      }),
+      {
+        ...run("one"),
+        id: "j",
+        parent: "run-one",
+        member: { name: "writer" },
+        executor: "Neon",
+      },
+      {
+        ...run("one"),
+        id: "k",
+        parent: "run-one",
+        status: "queued",
+        category: "checks",
+      },
+    ],
+  });
+  const view = (time = now) => web.cards(state, "chat", "one", time)[0];
+  const { children, workers, earlier, until } = view();
+  assert.equal(children.label, "Subagents 3");
+  assert.deepEqual(
+    children.rows.map((r: any) => [r.title, r.text, r.tail, r.running]),
+    [
+      ["Tests", "retry", "12,008", true],
+      ["Subagent #2", "Comparing results", "—", true],
+      ["Docs", "Completed", "—", false],
+    ],
+  );
+  assert.equal(
+    children.rows[1].label,
+    "Subagent #2 · Comparing results · — tokens",
+  );
+  assert.equal(earlier, "Previous session · 1 unfinished");
+  // The earliest caption decides when to draw the card again.
+  assert.equal(until, at - 1000 + 120000);
+  assert.equal(view(until).children.rows[1].text, "Reading");
+  assert.equal(view(until).until, at + 120000);
+  assert.equal(view(until + 1000).until, undefined);
+  assert.equal(view(until + 1000).children.rows[0].text, "Reading");
+  assert.equal(workers.label, "Workers 2");
+  assert.deepEqual(
+    workers.rows.map((r: any) => [r.key, r.title, r.text, r.tail, r.running]),
+    [
+      ["j", "writer", "Running", "Neon", true],
+      ["k", "checks", "Queued", "", false],
+    ],
+  );
+  assert.equal(workers.rows[0].run.id, "j");
+  assert.equal(children.rows[0].run.id, "run-one");
+});

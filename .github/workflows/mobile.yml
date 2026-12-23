@@ -1,0 +1,135 @@
+name: Mobile
+
+on:
+  push:
+    branches: ["test/mobile-*"]
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    secrets:
+      # Read by one step of the Android job, and only for a release.
+      AEOLUS_ANDROID_KEYSTORE_BASE64: { required: false }
+      AEOLUS_ANDROID_KEYSTORE_PASSWORD: { required: false }
+      AEOLUS_ANDROID_KEY_ALIAS: { required: false }
+      AEOLUS_ANDROID_KEY_PASSWORD: { required: false }
+    outputs:
+      android_artifact:
+        value: ${{ jobs.android.outputs.artifact }}
+      android_checksum:
+        value: ${{ jobs.android.outputs.checksum }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_NO_TELEMETRY: "1"
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      checksum: ${{ steps.checksum.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Prepare the Android SDK
+        run: |
+          # GitHub's image has an SDK. A local runner image starts without one.
+          sdk=${ANDROID_HOME:-$RUNNER_TEMP/android-sdk}
+          manager=$sdk/cmdline-tools/latest/bin/sdkmanager
+          if [ ! -x "$manager" ]; then
+            command -v unzip || { sudo apt-get update && sudo apt-get install -y unzip; }
+            file=commandlinetools-linux-17093898_latest.zip
+            curl --proto '=https' --fail --silent --show-error --retry 3 \
+              -o "$RUNNER_TEMP/$file" "https://dl.google.com/android/repository/$file"
+            echo "$TOOLS_SHA256  $RUNNER_TEMP/$file" | sha256sum --check -
+            mkdir -p "$sdk/cmdline-tools"
+            unzip -q "$RUNNER_TEMP/$file" -d "$sdk/cmdline-tools"
+            mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+          fi
+          yes | "$manager" --licenses >/dev/null || true
+          # The versions that React Native 0.88 and Expo 58 pin.
+          packages=('platform-tools' 'platforms;android-37.0' 'build-tools;37.0.0'
+            'ndk;27.1.12297006' 'cmake;3.30.5' 'cmake;3.22.1')
+          # A download can fail halfway. The manager keeps what is complete.
+          for attempt in 1 2 3; do
+            "$manager" "${packages[@]}" > "$RUNNER_TEMP/sdk.log" && break
+            tail -n 5 "$RUNNER_TEMP/sdk.log"
+            [ "$attempt" != 3 ] || { echo '::error::Could not install the Android SDK packages.'; exit 1; }
+          done
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+        env:
+          TOOLS_SHA256: c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3
+      - name: Install the locked app dependencies
+        run: |
+          prefix="$RUNNER_TEMP/aeolus-tools"
+          npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund pnpm@12.15.0
+          cd app
+          "$prefix/node_modules/.bin/pnpm" install --frozen-lockfile
+      - name: Check types
+        working-directory: app
+        run: node_modules/.bin/tsc --noEmit
+      - name: Build the test APK
+        if: ${{ !inputs.release }}
+        run: |
+          # Sign with a key that exists only for this run. Android will not
+          # install the result over a build from another run.
+          AEOLUS_ANDROID_TEST_KEYSTORE_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$AEOLUS_ANDROID_TEST_KEYSTORE_PASSWORD"
+          export AEOLUS_ANDROID_TEST_KEYSTORE_PASSWORD
+          export AEOLUS_ANDROID_TEST_KEY_PASSWORD=$AEOLUS_ANDROID_TEST_KEYSTORE_PASSWORD
+          export AEOLUS_ANDROID_TEST_KEYSTORE=$RUNNER_TEMP/test.keystore
+          export AEOLUS_ANDROID_TEST_KEY_ALIAS=aeolus-test
+          keytool -genkeypair -keystore "$AEOLUS_ANDROID_TEST_KEYSTORE" -storetype PKCS12 \
+            -storepass:env AEOLUS_ANDROID_TEST_KEYSTORE_PASSWORD -alias aeolus-test \
+            -keyalg RSA -keysize 3072 -validity 30 -dname 'CN=Aeolus test build'
+          app/scripts/build-android.sh "$RUNNER_TEMP/dist"
+      - name: Build the release APK
+        if: inputs.release
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AEOLUS_ANDROID_KEYSTORE_BASE64 }}
+          AEOLUS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.AEOLUS_ANDROID_KEYSTORE_PASSWORD }}
+          AEOLUS_ANDROID_KEY_ALIAS: ${{ secrets.AEOLUS_ANDROID_KEY_ALIAS }}
+          AEOLUS_ANDROID_KEY_PASSWORD: ${{ secrets.AEOLUS_ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "::error::Missing AEOLUS_ANDROID_KEYSTORE_BASE64."; exit 1; }
+          export AEOLUS_ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore
+          trap 'rm -f "$AEOLUS_ANDROID_KEYSTORE"' EXIT
+          (umask 077; printf %s "$KEYSTORE_BASE64" | base64 --decode > "$AEOLUS_ANDROID_KEYSTORE")
+          unset KEYSTORE_BASE64
+          app/scripts/build-android.sh "$RUNNER_TEMP/dist"
+      - name: Remove the signing key
+        # A cancelled step cannot run its own cleanup.
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/test.keystore"
+      - name: Record the checked APK
+        id: checksum
+        run: echo "checksum=$(sha256sum "$RUNNER_TEMP"/dist/*.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Keep the APK
+        id: upload
+        # act has no artifact service by default.
+        if: ${{ inputs.release || !env.ACT }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5

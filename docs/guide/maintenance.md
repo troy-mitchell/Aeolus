@@ -84,10 +84,33 @@ conversations. No separate migration command is needed.
 ```sh
 pnpm install --frozen-lockfile
 cargo build --release --locked --manifest-path tui/Cargo.toml
+pnpm build:web
 ./bin/aeolus daemon start
 ./bin/aeolus daemon status
 ./bin/aeolus
 ```
+
+### Build the browser client
+
+A release contains the browser client. In a source checkout run
+`pnpm build:web` after each update, then restart the daemon when it is idle.
+The command installs the locked dependencies in `app/` and writes the client
+to `web/`, which Git ignores. The first build downloads them and takes the
+longest. A failed build keeps the previous client.
+
+The daemon never builds anything itself. It reads `web/` once when it starts.
+
+| Situation | What you see |
+| --- | --- |
+| No client was built | The browser shows the command to run. The terminal, the mobile app and the API work. |
+| The sources changed after the build | The daemon serves the older client. **Settings → Environment** and the daemon's error output ask for a rebuild. |
+| The client was built after the daemon started | The daemon serves what it read before. Restart it when it is idle. |
+
+`./bin/aeolus doctor` checks the client that the next start would serve. The
+build does not touch settings, state or what a browser has stored.
+
+Before you check out a version from before this command, delete `web/`. Those
+versions keep their client's sources there.
 
 Built-in [executor account readers](executor-routing.md#read-an-account)
 use the existing schema 7 cache. A command-only policy retains its
@@ -123,6 +146,13 @@ reader rejects new note frames and may record a gap. Drain active workers
 and remove `architect.agentProgressSummaries` before a downgrade to
 v0.1.5. Its settings parser rejects that key even when the value is false.
 The database revision, work history and delivery receipts are unchanged.
+
+Progress notes can name relative paths and options. Notes from an earlier
+worker stay valid. A daemon that predates these names rejects such a note
+and records a gap for that attempt. The answer still arrives, but checks
+that need complete evidence, such as quiet reminders between tools, are
+skipped. Restart the daemon after an update so that it matches new
+workers, and drain active workers before a downgrade.
 
 Architect activity and client labels add optional fields to runs, attempts
 and replies in schema 7. Earlier readers can omit the extra detail. A

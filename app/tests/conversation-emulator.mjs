@@ -1,0 +1,600 @@
+// Read and write conversations in the release APK in a running emulator. It
+// covers what a browser cannot show: the native scroll view, the keyboard,
+// the back action, the system's text size and the dark mode.
+// Usage from the checkout root, with the daemon's dependencies installed:
+//   ANDROID_SERIAL=emulator-5580 \
+//     node app/tests/conversation-emulator.mjs APK SCREENSHOTS [case,…]
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
+import { setTimeout as wait } from "node:timers/promises";
+import { freeAddress } from "../../tests/client-fixture.ts";
+import { setup } from "../../tests/fixture.ts";
+import { router } from "../../tests/router-fixture.ts";
+import { database, long, reply, turn } from "./conversation-data.mjs";
+
+const app = "io.github.troymitchell911.aeolus";
+const [apk, screenshots, only] = process.argv.slice(2);
+assert(apk && screenshots, "usage: conversation-emulator.mjs APK SCREENSHOTS");
+assert.match(process.env.ANDROID_SERIAL ?? "", /^emulator-/);
+const adb = (...args) =>
+  execFileSync("adb", args, { encoding: "utf8", maxBuffer: 64 << 20 });
+const shell = (...args) => adb("shell", ...args.map(String));
+const ok = (text) => console.log("ok " + text);
+let count = 0;
+const fresh = (name) => name + "-" + ++count;
+
+/** What is on screen. `top` and `bottom` end at the edge of a scroll view. */
+function nodes() {
+  let xml = "";
+  // The dump fails while an animation runs.
+  try {
+    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty");
+  } catch {}
+  return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) => {
+    const node = Object.fromEntries(
+      [...source.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]),
+    );
+    const [left, top, right, bottom] = node.bounds.match(/\d+/g).map(Number);
+    return {
+      id: node["resource-id"],
+      text: node.text.replaceAll("&#10;", "\n"),
+      label: node["content-desc"],
+      top,
+      bottom,
+      x: (left + right) >> 1,
+      y: (top + bottom) >> 1,
+    };
+  });
+}
+function capture(name) {
+  writeFileSync(
+    `${screenshots}/${name}.png`,
+    execFileSync("adb", ["exec-out", "screencap", "-p"], {
+      maxBuffer: 64 << 20,
+    }),
+  );
+}
+async function until(label, check, seconds = 20) {
+  const end = Date.now() + seconds * 1000;
+  for (;;) {
+    const found = await check();
+    if (found) return found;
+    if (Date.now() > end) {
+      capture("failure");
+      assert.fail("Timeout: " + label);
+    }
+    await wait(150);
+  }
+}
+const seen = (check) => nodes().find(check);
+const find = (label, check, seconds) =>
+  until(label, () => seen(check), seconds);
+const byId = (id, seconds) => find(id, (n) => n.id === id, seconds);
+const byText = (text, seconds) =>
+  find(text, (n) => n.text === text || n.text.startsWith(text), seconds);
+const gone = (label, check) =>
+  until("no " + label, () => {
+    const list = nodes();
+    return list.length > 0 && !list.some(check);
+  });
+const press = ({ x, y }) => shell("input", "tap", x, y);
+const tap = async (id) => press(await byId(id));
+const back = () => shell("input", "keyevent", 4);
+const keyboard = () =>
+  /mInputShown=true/.test(shell("dumpsys", "input_method"));
+const launch = () => shell("am", "start", "-W", "-n", app + "/.MainActivity");
+const input = (text) => shell("input", "text", text.replaceAll(" ", "%s"));
+const draft = async (text) =>
+  until("the draft " + text, () =>
+    seen((n) => n.id === "draft" && n.text === text),
+  );
+
+const density = Number(shell("wm", "density").match(/\d+/)[0]) / 160;
+/** Drag the list by `points` without a fling. Down shows earlier text. */
+async function drag(points) {
+  const { x, y } = seen((n) => n.id === "entries");
+  const by = Math.round((points * density) / 2);
+  shell("input", "swipe", x, y - by, x, y + by, 900);
+  await wait(700);
+}
+async function fling() {
+  const { x, top, bottom } = seen((n) => n.id === "entries");
+  const third = (bottom - top) / 3;
+  const from = Math.round(top + third);
+  shell("input", "swipe", x, from, x, Math.round(bottom - 40), 60);
+  await wait(250);
+}
+/** A line of text well inside the list, which no edge cuts. */
+function reading() {
+  const list = nodes();
+  const { top, bottom } = list.find((n) => n.id === "entries");
+  const room = (bottom - top) / 4;
+  const line = list.find(
+    (n) =>
+      n.text &&
+      n.top > top + room &&
+      n.bottom < bottom - room &&
+      list.filter((other) => other.text === n.text).length === 1,
+  );
+  assert(line, "No text to follow");
+  return line;
+}
+/** One line of text stays where it is on the glass. */
+async function still(label, line, change, time = 1500) {
+  await change();
+  await wait(time);
+  const now = await byText(line.text);
+  const moved = now.top - line.top;
+  assert(Math.abs(moved) <= 2, `${label}: "${line.text}" moved by ${moved}`);
+}
+
+// Count the requests between the app and the unchanged listener.
+const listen = await freeAddress();
+const port = Number(listen.split(":")[1]);
+const posts = [];
+// Android repeats a request on a new connection, with the same ID, when the
+// daemon has closed an idle one.
+const requests = new Set();
+const peers = new Set();
+const proxy = createServer((peer) => {
+  const upstream = connect(port, "127.0.0.1");
+  peers.add(peer);
+  peer.on("close", () => peers.delete(peer));
+  peer.on("data", (data) => {
+    for (const [, path, id] of data
+      .toString("latin1")
+      .matchAll(/^POST \/v1\/(\S+) HTTP[^]*?"requestId":"([^"]+)/gm))
+      if (!requests.has(id)) {
+        requests.add(id);
+        posts.push(path);
+      }
+  });
+  for (const [from, to] of [
+    [peer, upstream],
+    [upstream, peer],
+  ]) {
+    from.pipe(to);
+    from.on("error", () => to.destroy());
+    from.on("close", () => to.destroy());
+  }
+});
+proxy.listen(0, "127.0.0.1");
+await once(proxy, "listening");
+
+const fast = await router();
+const f = await setup({
+  models: fast.models,
+  web: { enabled: true, listen },
+  architect: { adapter: "claude", enabled: ["claude"] },
+});
+const token = readFileSync(f.dir + "/state/web.token", "utf8").trim();
+const data = database(f);
+// The first turn on the console stands far back in its project.
+long(data, "notes", 1000, [5, ...Array.from({ length: 8 }, (_, i) => 992 + i)]);
+data.subject("reads", "Reading list");
+data.entries(...turn("reads", "old", "An older request", reply("old", 6)));
+const add = (id, text) => data.entries(turn("notes", id, "", text)[1]);
+const project = async (id) => {
+  await tap("projects");
+  await byId("panel-left");
+  await wait(500);
+  press(
+    await until("project " + id, async () => {
+      // The console renames a new project after a while.
+      const { title } = (await f.api()).subjects.find((s) => s.id === id);
+      // The screen behind the drawer can have this title as well.
+      const list = nodes();
+      const from = list.findIndex((n) => n.id === "panel-left");
+      return list.find((n, i) => i > from && n.text === title);
+    }),
+  );
+  await gone("drawer", (n) => n.id === "panel-left");
+};
+const atEnd = () => gone("button to the end", (n) => n.id === "latest");
+const setting = (...args) => shell("settings", "put", ...args);
+
+const cases = {
+  async scrolling() {
+    await project("notes");
+    await byText("Reply notes999 ends here.");
+    await atEnd();
+    capture("end");
+    ok("a conversation of 2,000 entries opens at its end");
+    const last = fresh("follow");
+    add(last, reply(last, 3));
+    await byText(`Reply ${last} ends here.`);
+    data.text("reply-" + last, reply(last, 9));
+    await wait(1200);
+    await byText(`Reply ${last} ends here.`);
+    data.text("reply-" + last, reply(last, 2));
+    await wait(1200);
+    await byText(`Reply ${last} ends here.`);
+    await atEnd();
+    ok("the end follows text that is added, grows and shrinks");
+
+    await drag(420);
+    await drag(420);
+    await byId("latest");
+    let line = reading();
+    const below = fresh("below");
+    await still("a new message", line, () => add(below, reply(below, 9)));
+    assert.match((await byId("latest")).label, /^New messages/);
+    capture("new");
+    // 14 of these replies stand above the reader, some of them mounted.
+    for (const [name, blocks] of [
+      ["a longer reply", 25],
+      ["a shorter reply", 1],
+    ])
+      await still(name + " above", line, () => {
+        for (const i of [990, 993, 995, 996])
+          data.text("reply-notes" + i, reply("notes" + i, blocks));
+      });
+    await tap("latest");
+    await byText(`Reply ${below} ends here.`);
+    await atEnd();
+    ok("other changes leave the visible text in place");
+
+    capture("fling-0");
+    for (let i = 0; i < 40; i++) {
+      if (seen((n) => n.id === "earlier")) break;
+      await fling();
+      if (i < 3) capture("fling-" + (i + 1));
+    }
+    await wait(800);
+    await byId("earlier");
+    line = reading();
+    const earlier = await byId("earlier");
+    await still("earlier messages", line, () => press(earlier));
+    capture("earlier");
+    ok("earlier messages appear above the text");
+  },
+
+  async folding() {
+    await tap("projects");
+    await tap("main-link");
+    await wait(1000);
+    // A source on the console leads to an entry almost 2,000 rows back.
+    const first = "fold-ask-notes5";
+    for (let i = 0; i < 20 && !seen((n) => n.id === first); i++) await fling();
+    await wait(800);
+    const { bottom } = await byId(first);
+    press(seen((n) => /Field notes/.test(n.label) && n.bottom <= bottom));
+    await byId("highlight");
+    await byText("Request 5: check");
+    capture("opened");
+    await gone("highlight", (n) => n.id === "highlight");
+    const line = reading();
+    const later = fresh("later");
+    await still("a message after an opened entry", line, () =>
+      add(later, reply(later, 4)),
+    );
+    ok("a source opens its entry far back and stays there");
+
+    await tap("projects");
+    await tap("main-link");
+    await wait(1000);
+    await atEnd();
+    const folds = () => nodes().filter((n) => n.id.startsWith("fold-"));
+    const pressed = async (label, row, act = () => press(row)) => {
+      act();
+      await wait(1200);
+      const now = await byId(row.id);
+      assert(Math.abs(now.top - row.top) <= 2, `${label} moved ${row.id}`);
+      return now;
+    };
+    let row = folds().at(-1);
+    await pressed("unfolding at the end", row);
+    capture("unfolded");
+    await pressed("folding at the end", row);
+    await drag(300);
+    await drag(300);
+    const list = await byId("entries");
+    row = folds().find((n) => n.top > list.top + (list.bottom - list.top) / 4);
+    await pressed("unfolding in the middle", row);
+    await pressed("folding in the middle", row);
+    ok("the pressed row stays while its turn unfolds and folds");
+  },
+
+  async reading() {
+    // Only the app's own requests count.
+    const arrive = (name, blocks, kind) => {
+      data.entries(
+        ...turn("reads", name, "Request " + name, reply(name, blocks)),
+      );
+      data.notice("reply-" + name, "reads", name, kind);
+    };
+    const receipts = () => posts.filter((path) => path.endsWith("/read"));
+    const unread = async (label, time = 1500) => {
+      await wait(time);
+      assert.deepEqual(receipts(), [], label);
+    };
+    const reads = async (name, label) => {
+      await until(label, () => receipts().length);
+      await wait(1000);
+      assert.deepEqual(receipts(), [`inbox/reply-${name}/read`], label);
+      posts.length = 0;
+    };
+    // The panel opens an unread reply at its beginning, so be there first.
+    await project("reads");
+    const tall = fresh("tall");
+    posts.length = 0;
+    arrive(tall, 14);
+    await byText(`Reply ${tall} ends here.`);
+    await unread("the end of a long reply alone");
+    // Its name belongs to it, so go on until the request above is there.
+    while (!seen((n) => n.text.startsWith("Request " + tall))) await drag(300);
+    await drag(60);
+    await unread("its beginning");
+    while (!seen((n) => n.text.startsWith(`Reply ${tall} ends`))) {
+      await unread("a part of it", 300);
+      await drag(-300);
+    }
+    await drag(-200);
+    await reads(tall, "a reply read page by page");
+    await tap("projects");
+    await byId("panel-left");
+    const covered = fresh("drawer");
+    arrive(covered, 1);
+    await unread("behind a drawer", 2500);
+    back();
+    await reads(covered, "after a drawer");
+    await tap("more");
+    await byId("close");
+    const sheet = fresh("sheet");
+    arrive(sheet, 1);
+    await unread("behind a sheet", 2500);
+    back();
+    await reads(sheet, "after a sheet");
+    shell("cmd", "statusbar", "expand-notifications");
+    await wait(1000);
+    const shade = fresh("shade");
+    arrive(shade, 1);
+    await unread("behind the notifications", 2500);
+    shell("cmd", "statusbar", "collapse");
+    await reads(shade, "after the notifications");
+    shell("input", "keyevent", 3);
+    await wait(1500);
+    const away = fresh("away");
+    arrive(away, 1);
+    await unread("in the background", 3000);
+    launch();
+    await reads(away, "in the foreground");
+    const failed = fresh("failed");
+    arrive(failed, 1, "review");
+    await byText(`Reply ${failed} ends here.`);
+    await unread("a failure without a visit", 2500);
+    ok("a reply counts once it was visible to its end, a failure does not");
+  },
+
+  async writing() {
+    await project("reads");
+    const last = fresh("last");
+    data.entries(...turn("reads", last, "", reply(last, 1)).slice(1));
+    const end = `Reply ${last} ends here.`;
+    await byText(end);
+    posts.length = 0;
+    await tap("draft");
+    await until("the keyboard", keyboard);
+    await wait(1000);
+    await byText(end);
+    await atEnd();
+    const { height } = { height: shell("wm", "size").match(/x(\d+)/)[1] };
+    assert(
+      (await byId("send")).bottom < height * 0.7,
+      "covered by the keyboard",
+    );
+    input("One");
+    shell("input", "keyevent", 66);
+    input("Two");
+    await draft("One\nTwo");
+    assert.deepEqual(posts, [], "Enter sent the draft");
+    for (let i = 0; i < 12; i++) shell("input", "keyevent", 66);
+    await wait(500);
+    const field = await byId("draft");
+    const entries = await byId("entries");
+    assert(entries.bottom <= field.top + 2, "The composer covers the text");
+    assert(entries.bottom - entries.top > 80 * density, "No room for the text");
+    capture("keyboard");
+    await byText(end);
+    back();
+    await until("no keyboard", () => !keyboard());
+    await wait(800);
+    await byText(end);
+    ok("the composer stays above the keyboard and Enter makes a new line");
+
+    await project("notes");
+    await drag(400);
+    await drag(400);
+    // Follow a line in the upper half, which the keyboard does not cover.
+    let line = nodes().find(
+      (n) => n.text && n.top > (330 * density) / 2 && n.bottom < 330 * density,
+    );
+    await still("the keyboard", line, async () => {
+      await tap("draft");
+      await until("the keyboard", keyboard);
+    });
+    await still("a growing draft", line, () => {
+      for (let i = 0; i < 4; i++) shell("input", "keyevent", 66);
+    });
+    await still("a closing keyboard", line, async () => {
+      back();
+      await until("no keyboard", () => !keyboard());
+    });
+    ok("the keyboard moves no text that is being read");
+
+    // Select a part of a text. Its handles take the focus from the list.
+    line = reading();
+    shell("input", "swipe", line.x, line.y, line.x, line.y, 900);
+    await wait(800);
+    capture("selection");
+    const same = await byText(line.text);
+    assert(Math.abs(same.top - line.top) <= 2, "Selecting text scrolled");
+    back();
+    await wait(500);
+    ok("a part of a text can be selected in place");
+
+    await project("reads");
+    await tap("draft");
+    // Ctrl+A, then delete.
+    shell("input", "keycombination", 113, 29);
+    shell("input", "keyevent", 67);
+    await draft("Message Reading list…");
+    input("For the console");
+    await draft("For the console");
+    await project("notes");
+    shell("am", "force-stop", app);
+    launch();
+    await draft("Ask anything across your projects…");
+    await project("reads");
+    await draft("For the console");
+    ok("the draft of a conversation survives the end of the process");
+  },
+
+  async sending() {
+    const text = "Check the first limit";
+    const created = await f.api("projects/create", {
+      cwd: f.cwd,
+      title: "Compiler review",
+      text: "Check the parser",
+    });
+    const finished = (runs) =>
+      f.until(
+        (s) =>
+          s.runs.filter(
+            (r) => r.subject === created.subjectId && r.status === "completed",
+          ).length === runs,
+      );
+    await finished(1);
+    await project(created.subjectId);
+    posts.length = 0;
+    await tap("draft");
+    input(text);
+    await draft(text);
+    // Ctrl and Enter of a hardware keyboard.
+    shell("input", "keycombination", 113, 66);
+    await byText("ok " + text);
+    await finished(2);
+    await find(
+      "empty draft",
+      (n) => n.id === "draft" && /^Message/.test(n.text),
+    );
+    assert.deepEqual(
+      posts.filter((path) => path.endsWith("/send")),
+      [`subjects/${created.subjectId}/send`],
+    );
+    ok("Ctrl+Enter of a hardware keyboard sends once");
+
+    input("Kept in the dark");
+    await draft("Kept in the dark");
+    back();
+    await until("no keyboard", () => !keyboard());
+    await draft("Kept in the dark");
+    shell("cmd", "uimode", "night", "yes");
+    await wait(2500);
+    await draft("Kept in the dark");
+    // Another font size makes Android create the activity again, so the app
+    // begins at the console.
+    setting("system", "font_scale", "1.3");
+    await draft("Ask anything across your projects…");
+    await wait(1500);
+    await project(created.subjectId);
+    await draft("Kept in the dark");
+    await byText("ok " + text);
+    capture("large-dark");
+    await project("notes");
+    await atEnd();
+    capture("large-dark-notes");
+    await drag(400);
+    const line = reading();
+    const dark = fresh("dark");
+    await still("a new message in large text", line, () =>
+      add(dark, reply(dark, 5)),
+    );
+    back();
+    await draft("Ask anything across your projects…");
+    capture("large-dark-console");
+    ok("large text, the dark mode and the back action keep everything");
+  },
+
+  // Android destroys the screen for a new font size and creates another one
+  // in the same process. The app may draw the old one once more in between.
+  async restarting() {
+    const process = () => {
+      try {
+        return shell("pidof", app).trim();
+      } catch {
+        return "none";
+      }
+    };
+    const before = process();
+    const late = fresh("late");
+    add(late, reply(late, 1));
+    for (let i = 0; i < 40; i++) {
+      setting("system", "font_scale", i % 2 ? "1.0" : "1.3");
+      data.text("reply-" + late, reply(late, 1 + (i % 5)));
+      await wait((i * 97) % 700);
+      assert.equal(process(), before, `The app ended after ${i + 1} restarts`);
+    }
+    await draft("Ask anything across your projects…");
+    await project("notes");
+    await byText(`Reply ${late} ends here.`);
+    await atEnd();
+    assert.equal(process(), before);
+    ok("the app survives screens that are created again while it draws");
+  },
+};
+
+try {
+  adb("reverse", "tcp:" + port, "tcp:" + proxy.address().port);
+  // Spinners would keep the view hierarchy from being read.
+  setting("global", "transition_animation_scale", 0);
+  setting("system", "font_scale", "1.0");
+  shell("cmd", "uimode", "night", "no");
+  try {
+    adb("uninstall", app);
+  } catch {}
+  adb("install", apk);
+  adb("logcat", "-c");
+  launch();
+  for (const [name, value] of [
+    ["host", "127.0.0.1"],
+    ["port", port],
+    ["token", token],
+  ]) {
+    await tap(name);
+    await wait(300);
+    if (name === "port") shell("input", "keyevent", 123, ...Array(5).fill(67));
+    input(String(value));
+  }
+  back();
+  await tap("connect");
+  await byId("draft");
+
+  for (const [name, run] of Object.entries(cases))
+    if (!only || only.split(",").includes(name)) await run();
+
+  const log = adb("logcat", "-d");
+  assert(!log.includes(token), "The log contains the token");
+  const errors = log
+    .split("\n")
+    .filter((l) => /ReactNativeJS|AndroidRuntime/.test(l) && / [EF] /.test(l));
+  assert.deepEqual(errors, []);
+  ok("no error in the log");
+} finally {
+  await f.close();
+  fast.close();
+  proxy.close();
+  for (const peer of peers) peer.destroy();
+  for (const restore of [
+    () => setting("system", "font_scale", "1.0"),
+    () => setting("global", "transition_animation_scale", 1),
+    () => shell("cmd", "uimode", "night", "no"),
+    () => adb("reverse", "--remove", "tcp:" + port),
+  ])
+    try {
+      restore();
+    } catch {}
+}

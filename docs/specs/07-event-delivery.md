@@ -176,7 +176,7 @@ ID. The table lists additional body fields.
 | `/v1/inbox/:id/ignore` | The displayed `questionId` if present. Mark ordinary messages read or mute the individual reminder. |
 | `/v1/inbox/:id/restore` | The displayed `questionId` if present. Restore one muted reminder. |
 | `/v1/inbox/:id/answer` | `questionId` and one of `text`, `choices` (zero-based indices), or `decision` for a console prompt |
-| `/v1/subjects/:id/send` | `text`, optionally `mode` with `expectedRun` and `expectedAttempt` |
+| `/v1/subjects/:id/send` | `text`, optionally `mode` with `expectedRun` and `expectedAttempt`. Only `endAndSend` can omit `text`. |
 | `/v1/subjects/:id/rotate` | None |
 | `/v1/subjects/:id/configure` | `delegation` set to `off` or `inherit`. See [conversation settings](#conversation-settings). |
 | `/v1/runs/:id/answer` | `questionId` and either `text` or `choices` (zero-based indices) |
@@ -205,6 +205,14 @@ supply these fields.
   `delivery: "held"`. Show `stoppingForInput` while waiting. The worker
   signal, proof and held ID remain private. A late decision keeps the
   correction held until the run settles. Never promote on an uncertain exit.
+- `endAndSend` requires an advertised queue and `run.canEndAndSend`. It
+  cancels the closed attempt with its background work, so ask for an
+  explicit confirmation and prefer `stopAndSend` when both are offered.
+  With `text`, hold the message at the front of the queue. Without it,
+  release the oldest held turn and return its `inputId`. An empty request
+  with nothing held fails with HTTP 409. The receipt has
+  `delivery: "held"`. Show `endingForInput` while waiting. See the
+  [settlement rules](16-architect-turns.md#ending-a-closed-turn).
 - `queue` returns `delivery: "held"`. An input in state `held` has no
   worker attempt. Promotion changes it to `released` and links it to its
   new run. Follow the new run for execution. Cancellation changes held
@@ -407,8 +415,10 @@ cursor, read a fresh snapshot after creation.
 The optional IPv4 HTTP listener accepts the configured Host, a same-origin
 browser and a bearer token. Mutations also require Origin and JSON. The
 listener excludes daemon stop, raw run records, metrics and Unix event
-streams. The public resources are a fixed list of interface files and the
-repository license. Only the Unix socket exposes full snapshots.
+streams. The public resources are the files of the browser client, read once
+at startup, and the repository license. In a checkout without a browser client
+every other page request returns 503 with instructions, and the API works as
+usual. Only the Unix socket exposes full snapshots.
 
 The browser-only `/v1/web/devices` endpoint is disabled in temporary
 network-trust mode. With token authentication, GET lists grant IDs,
@@ -431,7 +441,9 @@ apply array replacements to that revision only. Expired revisions and
 restarts return full state. Reconnects never resubmit a command.
 Browsers that advertise gzip can receive compressed interface files and
 snapshots. The listener shares the current encoded full revision in memory
-and sends `Cache-Control: no-store`. Authentication precedes revision lookup.
+and sends `Cache-Control: no-store`. Only a script or style whose name contains
+the hash of its content may stay in a cache. Authentication precedes revision
+lookup.
 
 With `X-Aeolus-Text-Refs: 1`, a full snapshot can set `entryTextRefs: 1`.
 A numeric value in entry `text`, run `text` or `result`, or exchange
@@ -444,9 +456,15 @@ A browser renders the same [timeline](#read-state) as the terminal. Keep
 the prompt, replies and progress together across paging. Use entry IDs
 for links and retain fold choices in the current client only. Skip
 automatic read receipts for previews, mismatched mirrors and decisions.
+A receipt follows the [terminal's coverage](05-tui.md#interaction) from
+heading to end. Browsers animate jumps, so a row counts only after 300 ms
+on screen. Opening an inbox item acknowledges that reply or informational
+failure after the same interval. Other links to it still require coverage,
+and coverage alone never reads a failure.
 A browser drawer or modal prevents a receipt from the covered transcript.
-Start a new visibility interval after closing it. Keep notification and
-execution counts independent, including for a shared working directory.
+Start a new visibility interval after closing it and keep the coverage
+reached before it. Keep notification and execution counts independent,
+including for a shared working directory.
 The activity panel follows the same attempt identity and public summaries
 as the inline cards. A replaced attempt retires its open details.
 A project view filters by subject ID. An

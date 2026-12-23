@@ -455,7 +455,8 @@ The draft shows the available shortcuts. Claude Code, Codex and Antigravity supp
 native interrupts. Antigravity requires a single outstanding prompt and
 waits for confirmed cancellation. Older workers may lack that capability. Check `Space h` in NORMAL mode. Ctrl+X and Ctrl+E are reserved
 for sending. With a completely empty draft, Ctrl+X instead
-[stops the run](#stop-a-run). An unavailable key does nothing, including
+[stops the run](#stop-a-run) or, once the client has closed its input,
+[releases a queued message](#end-a-turn-that-no-longer-reads-messages). An unavailable key does nothing, including
 in the console, over a selection, with a whitespace-only draft or in an
 overlay. Even a single line break counts as text and prevents a stop. Use End or NORMAL `$` to move to the
 end of the line.
@@ -495,7 +496,7 @@ the stop key whenever the selected conversation has something to stop.
 | Subjects panel | `x` on the selected subject, then `x` again to confirm |
 | Inbox, Running group | `x` on the selected conversation, then `x` again |
 | Open conversation, NORMAL | `X` stops at once |
-| Open conversation, empty draft | Ctrl+X stops at once, in NORMAL or INSERT |
+| Open conversation, empty draft | Ctrl+X stops at once, in NORMAL or INSERT, unless it can [release a queued message](#end-a-turn-that-no-longer-reads-messages) |
 
 After the first `x` the bottom row shows **x again to stop · Esc cancel**.
 Another key, a change of selection, status or attempt, loss of focus or
@@ -640,6 +641,8 @@ the state symbol and token count before the optional role and tool count.
 The caption uses a live client summary or public progress update for
 up to two minutes. Otherwise it shows the task title with a safe operation
 when available, then a tool category such as Reading, then Running.
+Public updates can name relative files, branches, functions and options.
+`…` marks text that was withheld, such as a command or an absolute path.
 [Optional Claude summaries](configuration.md) can consume extra usage.
 
 `●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.
@@ -679,12 +682,39 @@ below the current activity, including expanded details. They move into
 the next turn when it starts. When the draft says **Ctrl+X stop & send**, Ctrl+X
 with text authorizes stopping the client and its process group. After
 a confirmed stop the architect resumes with your correction first.
-Earlier queued messages keep their relative order. Without this offer
-Ctrl+X with text keeps the draft. Older workers can lack the evidence
-required to offer a stop. If a question arrives during a stop, answer
+Earlier queued messages keep their relative order. When stopping could
+lose unfinished work, or an older worker lacks the evidence for this
+offer, the draft can say **Ctrl+X end turn & send** instead. Without
+either offer Ctrl+X with text keeps the draft. If a question arrives during a stop, answer
 it separately. Your correction stays queued. A failed native interrupt never
 triggers a stop. Cancelling the run discards queued turns. A rejected
 message is never resent automatically.
+
+### End a turn that no longer reads messages
+
+A client can close its input and keep working in the background for a long
+time. Your messages then wait for the turn to end. To go ahead now, end
+the turn. **This cancels its current and background work.** Changes already
+made stay on disk.
+
+- With text in the draft, press Ctrl+X. The status row asks for **Ctrl+X
+  again to end**. The second press sends the draft as the next message.
+- With an empty draft and a queued message, Ctrl+X twice runs the oldest
+  queued message next. Nothing new is sent and later messages keep their
+  order.
+
+Esc, another key or a change of the run cancels the confirmation. After
+the client exits, the same session continues with your message. Replies
+the client already completed stay in the conversation. If its result was
+ready first, that result is kept. If it asked a question, answer it first.
+If the exit cannot be confirmed, the run needs review and the message
+stays queued. `X` still stops the run and discards the queue.
+
+This also works for a turn that started before you updated Aeolus. Its
+older worker needs a review more often: when a helper process is slow to
+exit, or when it confirms a reply without passing on the text, since that
+can be a question. Check the session, then press `Space r`. The queued
+message runs next.
 
 **Waiting externally** shows a reason, an absolute UTC deadline, the time
 remaining and any planned check interval reported by the architect. The

@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error Browser modules run directly without a compilation step.
-import * as web from "../web/model.js";
+import * as web from "../client/model.js";
+// @ts-expect-error Browser modules run directly without a compilation step.
+import { coalesce, merge } from "../client/snapshot.js";
+// @ts-expect-error Browser modules run directly without a compilation step.
+import { readable } from "../client/reading.js";
 test("console uses request order and exact original IDs for direct, routed and mirrored rows", () => {
   const first = { role: "You", id: "u", run: "r", subject: "p", text: "same" };
   const compiled = {
@@ -63,7 +67,7 @@ test("console uses request order and exact original IDs for direct, routed and m
   assert.equal(rows[5].source, "answer");
   assert.equal(rows[5].link, "q");
   const notice = { kind: "unread", id: "answer", subject: "q", source: "r2" };
-  assert.equal(web.readable(state, rows[5], notice), true);
+  assert.equal(readable(state, rows[5], notice), true);
   for (const change of [
     { source: "other" },
     { kind: "review" },
@@ -71,17 +75,14 @@ test("console uses request order and exact original IDs for direct, routed and m
     { muted: true },
     { subject: "p" },
   ])
-    assert.equal(web.readable(state, rows[5], { ...notice, ...change }), false);
+    assert.equal(readable(state, rows[5], { ...notice, ...change }), false);
   const stale = structuredClone(state);
   stale.entries[5].text = "stale";
-  assert.equal(
-    web.readable(stale, web.messages(stale, "main")[5], notice),
-    false,
-  );
+  assert.equal(readable(stale, web.messages(stale, "main")[5], notice), false);
   assert.equal(rows[1].source, "late");
   const toggles = new Set([rows[0].turn, rows[3].turn]);
   const changed = web.messages(state, "main", toggles);
-  assert.equal(web.readable(state, changed[5], notice), false);
+  assert.equal(readable(state, changed[5], notice), false);
   assert.deepEqual(
     changed.map((e: any) => e.folded),
     [false, false, false, true, true, true, true],
@@ -119,16 +120,16 @@ test("only a completed direct answer with the same text can acknowledge the cons
     id: "answer",
     kind: "unread",
   };
-  assert.equal(web.readable(state, e, notice), true);
+  assert.equal(readable(state, e, notice), true);
   for (const change of [
     { pendingAnswer: true },
     { id: "other" },
     { text: "stale" },
     { subject: "project" },
   ])
-    assert.equal(web.readable(state, { ...e, ...change }, notice), false);
+    assert.equal(readable(state, { ...e, ...change }, notice), false);
   state.exchanges[0].status = "running";
-  assert.equal(web.readable(state, e, notice), false);
+  assert.equal(readable(state, e, notice), false);
 });
 
 test("a receipt replaces the native acknowledgement and orphan runs add no console cards", () => {
@@ -187,11 +188,11 @@ test("text references are local to a full snapshot and never survive as links in
     exchanges: [{ id: "x", answer: 0, text: "literal" }],
   };
   const wire = { revision: "first", state: rows, entryTextRefs: 1 };
-  const initial = web.merge(null, wire);
+  const initial = merge(null, wire);
   assert.equal(initial.state.entries[1].text, "3");
   assert.equal(initial.state.runs[0].result, "3");
   assert.equal(initial.state.exchanges[0].answer, "3");
-  const changed = web.merge(initial, {
+  const changed = merge(initial, {
     base: "first",
     revision: "second",
     patch: { entries: { length: 1, edits: [[0, { id: "c", text: "new" }]] } },
@@ -200,9 +201,9 @@ test("text references are local to a full snapshot and never survive as links in
   assert.equal(changed.state.entries[0].text, "new");
   for (const text of [-1, 2, 1, 0.5]) {
     const state = { ...rows, runs: [{ text }] };
-    assert.throws(() => web.merge(null, { ...wire, state }), /reference/);
+    assert.throws(() => merge(null, { ...wire, state }), /reference/);
   }
-  assert.equal(web.merge(null, { state: rows }).state.entries[1].text, 0);
+  assert.equal(merge(null, { state: rows }).state.entries[1].text, 0);
 });
 test("browser reconciles changes and deletions against the exact revision", () => {
   const old = {
@@ -215,11 +216,11 @@ test("browser reconciles changes and deletions against the exact revision", () =
     state: { throughSeq: 2 },
     patch: { entries: { length: 1, edits: [[0, { id: 2 }]] } },
   };
-  const next = web.merge(old, delta);
+  const next = merge(old, delta);
   assert.deepEqual(next.state.entries, [{ id: 2 }]);
   assert.equal(old.state.entries.length, 2);
-  assert.throws(() => web.merge(next, delta), /Stale/);
-  assert.equal(web.merge(next, old), old);
+  assert.throws(() => merge(next, delta), /Stale/);
+  assert.equal(merge(next, old), old);
 });
 test("a corrected live card moves once, with a fresh clock and a separate held turn", () => {
   const run = {
@@ -287,6 +288,8 @@ test("a corrected live card moves once, with a fresh clock and a separate held t
   );
   run.attempt = "new";
   assert.equal(web.command(run).started, 10);
+  // An open card asks about a run that the snapshot no longer holds.
+  assert.equal(web.command(undefined), undefined);
   assert.deepEqual(
     web.messages(state, "p").map((e: any) => e.id),
     ["original", "next", "progress:parent", "held"],
@@ -334,6 +337,11 @@ test("queue and redirect pin their distinct attempts and disappear when unavaila
     expectedJobAttempt: "child",
   });
   assert.equal(web.sendBody("go", "queue", run).mode, "queue");
+  // Never redirect a job without naming it. The daemon refuses the rest.
+  assert.equal(
+    web.sendBody("go", "interrupt", { ...run, directionTarget: null }).mode,
+    "interrupt",
+  );
   assert.deepEqual(web.modes({}, run), []);
   assert.deepEqual(web.modes(state, { ...run, cancel: true }), []);
   assert.deepEqual(web.modes(state, { ...run, directionTarget: null }), [
@@ -369,7 +377,7 @@ test("a creation receipt waits for the post-command snapshot even during a backg
     fresh = Promise.withResolvers<string>();
   let reads = 0,
     opened = false;
-  const update = web.coalesce(async () =>
+  const update = coalesce(async () =>
     ++reads === 1 ? old.promise : fresh.promise,
   );
   const background = update();
@@ -560,6 +568,67 @@ test("closed clients require an explicit stop offer tied to the displayed writer
   ]);
   assert.deepEqual(web.modes(state, { ...offered, cancel: true }), []);
   assert.deepEqual(web.modes({}, offered), []);
+});
+test("ending a closed turn is offered only without a proven stop and releases only the first held message", () => {
+  const run = {
+    id: "r",
+    subject: "p",
+    attempt: "a",
+    status: "running",
+    inputClosed: true,
+    canEndAndSend: true,
+  };
+  const state = {
+    features: { send: ["queue", "interrupt"] },
+    inputs: [
+      { id: "sent", status: "completed" },
+      { id: "one", status: "held" },
+      { id: "two", status: "held" },
+    ],
+    entries: ["sent", "one", "two"].map((id) => ({
+      id,
+      inputId: id,
+      run: "r",
+      subject: "p",
+    })),
+  };
+  assert.deepEqual(web.modes(state, run), ["endAndSend", "queue"]);
+  assert.deepEqual(web.modes(state, { ...run, canStopAndSend: true }), [
+    "stopAndSend",
+    "queue",
+  ]);
+  assert.equal(web.releasable(state, run), "one");
+  assert.equal(web.releasable({ ...state, inputs: [] }, run), undefined);
+  assert.equal(web.waitingForClientExit(run), false);
+  const bound = {
+    mode: "endAndSend",
+    expectedRun: "r",
+    expectedAttempt: "a",
+  };
+  assert.deepEqual(web.sendBody("next", "endAndSend", run), {
+    text: "next",
+    ...bound,
+  });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(web.sendBody(undefined, "endAndSend", run))),
+    bound,
+  );
+  for (const change of [
+    { endingForInput: true },
+    { stoppingForInput: true },
+    { cancel: true },
+    { inputClosed: false },
+    { canEndAndSend: undefined },
+    { status: "delegated" },
+    { attempt: undefined },
+  ]) {
+    const stale = { ...run, ...change };
+    assert(!web.modes(state, stale).includes("endAndSend"));
+    assert.equal(web.releasable(state, stale), undefined);
+  }
+  assert.deepEqual(web.modes({ ...state, features: {} }, run), []);
+  assert.equal(web.releasable({ ...state, features: {} }, run), undefined);
+  assert(web.waitingForClientExit({ ...run, endingForInput: true }));
 });
 test("workspace groups keep notices independent from working sessions and exclude blocked jobs from running", () => {
   const subjects = [

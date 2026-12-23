@@ -14,21 +14,25 @@ full list, including ignored decisions.
 The right **Activity** panel follows all active projects in Console or
 only the open project. Select a run, native helper or worker to inspect
 its current attempt. Open **Actions → Activity history** for older runs.
+It starts with the latest 20. **Earlier runs** shows more of them.
 Use Ctrl+K or Command+K to find a title, directory or message.
 
-On a wide screen, hide either panel to give the conversation more space.
+On a wide screen, hide either panel with the button in its upper corner to
+give the conversation more space. The browser remembers it. The same button
+in the header brings the panel back.
 On a phone, use the left and right header buttons. Swipe the panel toward
-its edge, tap outside it or press Esc to close it. A sheet or drawer
-pauses automatic reading. The interface respects reduced motion.
+its edge, tap outside it or press Esc to close it. A sheet, a drawer
+or a text selection pauses automatic reading. The interface respects
+reduced motion.
 
 Open **Settings → Environment** to see the running daemon's local checks
-for Fast, architects and optional executors. Expand the summary to see
-repair commands. The checks never start an inference or refresh a login.
+for Fast, architects and optional executors. A check that failed names its
+repair command. The checks never start an inference or refresh a login.
 Use `aeolus doctor` on the host to check settings for the next start.
 
 The browser loads Geist, Geist Mono and Lucide assets locally, including
-in the Linux package. Open **Settings → About → Fonts and icons** to read
-their licenses separately from the Aeolus license.
+in the Linux package. Open **Settings → About** to read their licenses
+separately from the Aeolus license.
 
 ## Start on loopback
 
@@ -46,8 +50,8 @@ and can detect a conflicting IPv4 listener on Linux when procfs is
 available. You can keep a port already used by the current daemon.
 The address is only reserved when the daemon starts.
 
-For a source checkout install the locked dependencies. You can also edit
-these keys in the configuration directly.
+In a source checkout [build the browser client](maintenance.md#build-the-browser-client)
+first. You can also edit these keys in the configuration directly.
 
 ```json
 {
@@ -63,6 +67,7 @@ before restarting.
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm build:web
 ./bin/aeolus daemon restart
 ./bin/aeolus daemon status
 cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"
@@ -109,12 +114,14 @@ changing the address or replacing the daemon token requires a new login.
 Only use this option on a trusted, encrypted network. Sign out before
 handing a device to anyone else.
 
-Open **Settings → General → Session** to see the device ID and expiration.
+Open **Settings → General** to see how this browser is signed in under
+**Connection**, and its device ID and expiration under **Remembered devices**.
 **Sign out** revokes this browser's remembered access and signs out other
 tabs using that grant. A tab signed in separately with the main token
 keeps its own session. To revoke another device, sign in with the main
 token without remembering it, for example in a private window. Match its
-short ID and sign-in time, then select **Revoke**. Check the list after
+short ID and sign-in time, then select **Revoke**. If the answer is lost,
+the device stays in the list with **Retry**. Check the list after
 an offline sign-out if the browser could not confirm revocation.
 Up to 32 unexpired grants can coexist. At the limit, sign in without
 remembering the device and revoke an old grant first.
@@ -138,11 +145,15 @@ token again. Keep the variable out of shell profiles and service settings.
   also shows direct project messages in submission order. Each request keeps its
   replies and progress, even when a newer request finishes first.
   A line separates turns. Direct project turns start folded, with up to
-  two lines per message and a distinct **You** label. If you're reading
-  at the bottom, the last message stays visible when the window resizes.
-  Use **Expand turn** or **Fold turn**
-  to change one turn in this tab. Select the project name to open the
-  original message. Reading a preview leaves its reply unread. Existing console
+  two lines per message and a distinct **You** label. Use **Expand turn**
+  or **Fold turn** to change one turn in this tab, or press its text. The
+  pressed row stays in place. Select the project name to open the
+  original message. Reading a preview leaves its reply unread.
+  If you're reading at the bottom, the last message stays visible when
+  the window resizes or text arrives. Scroll up to stay where you are. The
+  round button returns to the latest message. In a wide window, rest the
+  mouse on a message to see its time. On a preview it shows the full text.
+  Existing console
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
@@ -154,16 +165,21 @@ token again. Keep the variable out of shell profiles and service settings.
   Multiple conversations can run in the same checkout. The project editor
   shows the number of other active conversations sharing that workspace.
   Coordinate edits to shared files or use separate worktrees.
-- **Send** uses the normal project input path. On a desktop, Enter sends
-  and Shift+Enter inserts a newline. Queue and Interrupt appear only for
+- **Send** uses the normal project input path. With a mouse or a touchpad,
+  Enter sends and Shift+Enter inserts a newline. On a touch screen Enter
+  inserts a newline and Ctrl+Enter or Command+Enter of an attached
+  keyboard sends. Queue and Interrupt appear only for
   eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
   focused draft and no selection. A delegated interruption asks the
   architect to decide whether to stop the child. If the client has closed
   input and **Stop and send** appears, that action or Ctrl+X authorizes
   stopping the client and its process group. The correction runs first
   after a confirmed exit. If a question arrives during shutdown, answer
-  it separately. The correction stays queued. Older workers may only
-  offer **Queue**, which leaves the client running. With **Input closed**,
+  it separately. The correction stays queued. **End turn and send** appears
+  when stopping could lose unfinished work. After a confirmation it
+  [cancels the turn with its background work](terminal.md#end-a-turn-that-no-longer-reads-messages)
+  and runs your message next. A queued message offers **End turn and send
+  now** instead of a new draft. **Queue** leaves the client running. With **Input closed**,
   ordinary Send is disabled and Enter preserves the draft. The activity
   panel keeps showing current work separately from input availability.
   Once a correction starts, its activity card uses a fresh timer. The
@@ -179,8 +195,14 @@ token again. Keep the variable out of shell profiles and service settings.
   final answer.
 - **Inbox** separates decisions, ordinary unread replies and running
   projects. Open a decision to review its prompt before approving or
-  answering. Use Mark read for long replies. Short fully visible replies
-  can be acknowledged while the tab is focused. Ignoring a decision
+  answering. The arrow keys move between the offered answers. A reply
+  becomes read once you have scrolled from its heading through the end and
+  paused there for 300 ms in the focused tab. Jumping past unseen text
+  keeps it unread. Nothing counts as read while text is selected or a
+  dialog or drawer is open. Opening a reply or a failure from the
+  sidebar or this list reads it after the same pause, without scrolling.
+  A failure opened any other way stays unread until you select **Mark
+  read**, which also works on any reply. Ignoring a decision
   leaves its underlying work intact. A **Quiet** reminder appears on the
   running project. Open it to inspect the step or use **Dismiss reminder**
   to clear that reminder while the project continues.
@@ -197,11 +219,32 @@ Reconnecting fetches state without replaying writes. Keep an uncertain
 draft unchanged to reuse its request identity. A different question
 requires an explicit new answer. Signing out clears unsent tab drafts.
 
+## Configure a conversation
+
+Open a project and select the sliders button in its header, or
+**Actions → Conversation settings**. The dialog shows the title,
+directory, architect and model. The **Delegation** switch controls
+Aeolus executor jobs for this conversation only. See
+[what turning it off does](delegation.md#turn-delegation-off-for-one-conversation).
+Space or Enter toggles the focused switch.
+
+The switch moves when the daemon reports the new value. Until then it
+reads **Saving…** and accepts no other change. If the daemon refuses, its
+message appears and the value stays. After a lost response, switch again
+while the prompt is visible to retry the same change. It takes effect once.
+A change from another client appears in the open dialog. The switch is
+disabled while you are offline. Without assignments in `delegation.yaml`
+it reads **Not configured** and cannot be turned on.
+
+In the sidebar an amber **−** means executor jobs are off for that
+conversation. **◒** means earlier jobs are finishing. With an older daemon
+that has no such setting, the button and the menu entry are hidden.
+
 ## Inspect a batch
 
 Expand a console turn or open the project to see jobs under the architect. Tap a
 job header for its full goal, revision, timing, tool history and review
-evidence. Open Activity to revisit earlier jobs. A shared resource,
+evidence. Open **Activity history** to revisit earlier jobs. A shared resource,
 dependency, account limit or occupied workspace can delay one job while
 another continues. A serial assignment can also show **Waiting for
 worker slot** or **Waiting for account slot**. A project waiting only
@@ -215,7 +258,9 @@ overlap. A gap hides the latest response counters.
 
 Tap the architect header to follow public progress updates, plan steps,
 client-provided reasoning summaries and tool calls. Events use local time
-and appear in the order received. The dialog follows this attempt until
+and appear in the order received. Updates can name relative files,
+branches, functions and options. `…` marks text that was withheld, such
+as a command or an absolute path. The dialog follows this attempt until
 it closes. If the attempt changes, open the new card. A **Subagent call**
 records a tool invocation. Numbered child events track the helper itself.
 A child can finish while others run. A later architect update or tool

@@ -1,472 +1,526 @@
-// Drive snapshots and responses independently. No clock or network waits.
-export async function activityScenarios(page) {
-  await page.evaluate(async () => {
-    const { activity, inbox, refreshSubagents, status } =
-      await import("/panels.js");
-    const { attention, quietReview } = await import("/model.js");
-    const { expireCaptions } = await import("/progress.js");
-    const { dialog } = await import("/render.js");
-    const now = Date.now();
-    const check = (ok, label) => {
-      if (!ok) throw Error(label);
-    };
-    const one = {
-      slot: 1,
-      status: "running",
-      tokens: 12008,
-      step: "command",
-      summary: { text: "Inspecting the build", at: now - 50000 },
-      progress: { text: "Testing a change", at: now - 25000 },
-      action: "cargo test",
-      title: "Check routing",
-    };
-    const two = {
-      slot: 2,
-      status: "running",
-      step: "read",
-      progress: { text: "<script>hidden</script>", at: now },
-      summary: { text: "hidden", at: now + 60000 },
-    };
-    const a = {
+import assert from "node:assert/strict";
+import { connect, sheet, simulate } from "./browser-client.mjs";
+
+// Drive snapshots, responses and deadlines independently. The page has no
+// daemon, so no answer arrives before it is given.
+export async function activityScenarios(browser, listen) {
+  for (const width of [1360, 390]) {
+    await reminders(browser, listen, width);
+    await attempts(browser, listen, width);
+  }
+}
+
+/** An architect at work with two helpers. */
+function example(time) {
+  const one = {
+    slot: 1,
+    status: "running",
+    tokens: 12008,
+    step: "command",
+    summary: { text: "Inspecting the build", at: time - 50000 },
+    progress: { text: "Testing a change", at: time - 25000 },
+    action: "cargo test",
+    title: "Check routing",
+  };
+  const two = {
+    slot: 2,
+    status: "running",
+    step: "read",
+    progress: { text: "<script>hidden</script>", at: time },
+    summary: { text: "hidden", at: time + 600000 },
+  };
+  const run = {
+    id: "parent",
+    architect: "Planner",
+    subject: "s",
+    attempt: "a",
+    status: "running",
+    started: time - 80000,
+    text: "Check the routing",
+    takeover: "review",
+    reviewing: true,
+    activity: {
       completed: 0,
       failed: 0,
       latest: {
         seq: 1,
         kind: "progress",
-        text: "Checking dependencies",
-        at: now,
+        text: "**Checking** web/app.js, observe() and --json",
+        at: time,
       },
       subagents: { items: [one, two] },
-    };
-    const run = {
-      id: "parent",
-      architect: "Planner",
+    },
+  };
+  return { one, two, run };
+}
+
+/** A signed-in page. `show` replaces the runs of its only conversation. */
+async function open(browser, listen, width, runs, answer) {
+  const page = await browser.newPage({
+    viewport: { width, height: 852 },
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const entry = { subject: "s", run: "parent" };
+  const state = {
+    throughSeq: 1,
+    language: "en",
+    mainstage: true,
+    features: { send: [], inbox: [] },
+    profiles: [],
+    subjects: [{ id: "s", title: "Project", cwd: "/work/project" }],
+    runs,
+    inbox: [],
+    inputs: [],
+    exchanges: [],
+    entries: [{ ...entry, id: "ask", role: "You", text: "Check the routing" }],
+    // The folded turn has a brief card in the console.
+    timeline: [{ target: 0, entries: [0], run: 0 }],
+  };
+  const publish = await simulate(page, state, answer);
+  await connect(page, listen, "synthetic");
+  return {
+    page,
+    state,
+    errors,
+    item: (id) => page.getByTestId(id),
+    // The same run in the conversation and in the history above it.
+    brief: page.getByTestId("entries").getByTestId("run-parent"),
+    card: page.getByTestId("run-parent").last(),
+    show(...runs) {
+      state.runs = runs;
+      publish();
+    },
+    async history() {
+      await page.getByTestId("more").click();
+      await page.getByTestId("action-history").click();
+      await page.getByTestId("action-history").waitFor({ state: "detached" });
+    },
+    async close() {
+      assert.deepEqual(errors, []);
+      await page.close();
+    },
+  };
+}
+
+/** Notices that accompany a running turn without changing what it does. */
+async function reminders(browser, listen, width) {
+  const { run } = example(Date.now());
+  const closed = {
+    ...run,
+    inputClosed: true,
+    canEndAndSend: true,
+    quietReview: {
+      id: "w",
       subject: "s",
       attempt: "a",
-      status: "running",
-      started: now - 80000,
-      takeover: "review",
-      reviewing: true,
-      activity: a,
-    };
-    const view = { subjects: [], runs: [run] };
-    const requests = [];
-    const ctx = {
-      state: view,
-      current: () => view,
-      title: () => "Project",
-      api: (path) =>
-        new Promise((resolve, reject) =>
-          requests.push({ path, resolve, reject }),
-        ),
-    };
-    const update = (latest) => {
-      view.runs = latest ? [latest] : [];
-      refreshSubagents(view);
-    };
-    const reply = (data = {}) => ({
-      run: "parent",
-      attempt: "a",
-      tail: [],
-      ...data,
-    });
-    const closed = {
-      ...run,
-      inputClosed: true,
-      quietReview: {
-        id: "w",
-        subject: "s",
-        attempt: "a",
-        text: "Check background work",
-      },
-    };
-    const quiet = { ...view, inbox: [], runs: [closed] };
-    const clicked = [];
-    const groups = inbox(
-      {
-        ...ctx,
-        state: quiet,
-        submit: (path) => clicked.push(path),
-        open: (subject, entry) => clicked.push(subject + "/" + entry),
-      },
-      attention(quiet),
-    );
-    check(
-      groups[1].textContent.includes("Unread · 0") &&
-        groups[2].textContent.includes("Running · 1") &&
-        groups[2].textContent.includes("Quiet · Check background work"),
-      "quiet running group",
-    );
-    for (const button of groups[2].querySelectorAll("button")) button.click();
-    check(clicked.join("|") === "s/w|inbox/w/read", "addressed reminder");
-    check(
-      status({ ...closed, reviewing: false }) === "Running",
-      "closed input is independent of work",
-    );
-    check(status(closed) === "Reviewing", "active review");
-    for (const key of ["canStopAndSend", "stoppingForInput"]) {
-      const draining = { ...closed, activity: {}, [key]: true };
-      check(
-        status(draining) === "Waiting for client exit",
-        "confirmed exit wait",
-      );
-      for (const change of [
-        { inputClosed: false },
-        { attempt: null },
-        { parent: "executor" },
-        { ended: now },
-        { cancel: true },
-        { status: "completed" },
-      ])
-        check(
-          status({ ...draining, ...change }) !== "Waiting for client exit",
-          "stale exit",
-        );
-    }
-    check(
-      activity(closed, ctx).textContent.includes("Input closed"),
-      "separate input notice",
-    );
-    const shell = { ...closed, activity: { backgroundCommands: 2 } };
-    check(status(shell) === "Background work", "confirmed command");
-    for (const brief of [true, false]) {
-      const content = activity(shell, ctx, brief).textContent;
-      check(
-        content.includes("Background commands 2") &&
-          !content.includes("Subagents"),
-        "command count and child rows are independent",
-      );
-    }
-    for (const change of [
-      { attempt: null },
-      { cancel: true },
-      { parent: "other" },
-      { ended: now },
-      { status: "completed" },
-      { activity: { backgroundCommands: 1, gap: true } },
-      ...[0, -1, 1.5, 17, "2"].map((backgroundCommands) => ({
-        activity: { backgroundCommands },
-      })),
-    ]) {
-      const invalid = { ...shell, ...change };
-      check(
-        status(invalid) !== "Background work" &&
-          !activity(invalid, ctx).textContent.includes("Background commands"),
-        "invalid or stale command count",
-      );
-    }
-    check(
-      activity(closed, ctx).textContent.includes("Check background work"),
-      "live reminder",
-    );
-    for (const update of [
-      { attempt: "b" },
-      { subject: "x" },
-      { parent: "p" },
-      { cancel: true },
-      { ended: now },
-      { status: "completed" },
-    ]) {
-      check(!quietReview({ ...closed, ...update }), "stale quiet reminder");
-    }
-    // Older clients may send only a category or an unrecognized tool.
-    const legacy = activity(
-      {
-        ...run,
-        activity: {
-          subagents: {
-            items: ["read", "edit", "write", "search", "new_tool"].map(
-              (step, index) => ({ slot: index + 1, status: "running", step }),
-            ),
-          },
-        },
-      },
-      ctx,
-    );
-    check(
-      Array.from(
-        legacy.querySelectorAll(".native-child span"),
-        (el) => el.textContent,
-      ).join("|") === "Reading|Editing|Writing|Searching|Running",
-      "category fallback",
-    );
-    const interrupted = activity(
-      {
-        ...run,
-        interruptTimeline: {
-          attempt: run.attempt,
-          segments: [{ started: now + 1 }],
-        },
-      },
-      ctx,
-      true,
-    );
-    check(
-      !interrupted.textContent.includes("Checking dependencies"),
-      "previous turn hidden on correction",
-    );
-    const list = dialog("Activity", activity(run, ctx));
-    const open = () => {
-      list.querySelector("button.activity").click();
-      return Array.from(document.querySelectorAll("dialog[open]")).at(-1);
-    };
-    const d = open();
-    const focus = document.activeElement;
-    const text = (selector) => d.querySelector(selector)?.textContent || "";
-    const card = () => text(".native-child");
-    const content = () => text(".attempt-history");
-    check(
-      requests.length === 1 && requests[0].path === "runs/parent/activity",
-      "one history request",
-    );
-    check(
-      text(".attempt-status") === "Reviewing" &&
-        text(".attempt-live").includes("Executor review"),
-      "live review",
-    );
-    check(
-      d
-        .querySelector(".public-update")
-        .compareDocumentPosition(d.querySelector(".native-child")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      "architect before helpers",
-    );
-    check(
-      card().includes("Inspecting the build") && !card().includes("cargo"),
-      "native caption wins",
-    );
-    check(
-      !d.textContent.includes("hidden") &&
-        text(".subagents").includes("Reading"),
-      "reject invalid caption or time",
-    );
-    const earlier = {
-      slot: 1,
-      status: "unknown",
-      previousSession: true,
-      title: "Check earlier changes",
-    };
-    const recovered = (items, truncated = false) => ({
-      ...run,
-      activity: { ...a, subagents: { items, truncated } },
-    });
-    const active = [2, 3].map((slot) => ({ ...one, slot, resumed: true }));
-    const mixed = recovered([earlier, ...active]);
-    update(mixed);
-    const brief = (r) => activity(r, ctx, true).textContent;
-    check(
-      brief(mixed).includes("Subagents 2 · Running 2") &&
-        brief(mixed).includes("Previous session · 1 unfinished") &&
-        d.querySelectorAll(".native-child").length === 2 &&
-        text(".native-previous").includes(
-          "#1 ○ Not resumed · Check earlier changes",
-        ) &&
-        !text(".native-previous").includes("tokens") &&
-        !text(".subagents").includes("Unconfirmed") &&
-        list.querySelectorAll(".native-previous").length === 1,
-      "unresolved history is separate in the brief, card and open dialog",
-    );
-    const only = recovered(
-      [{ ...earlier, title: "<script>hidden</script>" }],
-      true,
-    );
-    update(only);
-    check(
-      !brief(only).includes("Subagents 1") &&
-        !brief(only).includes("Running 0") &&
-        !text(".subagents").includes("hidden") &&
-        text(".subagents").includes("More subagents not shown") &&
-        !d.querySelector(".native-child") &&
-        text(".native-previous").includes("#1 ○ Not resumed"),
-      "no empty current group or unsafe title",
-    );
-    update(recovered([{ slot: 1, status: "unknown" }, ...active]));
-    check(
-      card().includes("Unconfirmed") && !d.querySelector(".native-previous"),
-      "legacy unknown is not a previous-session notification",
-    );
-    const all = recovered([{ ...one, resumed: true }, ...active]);
-    update(all);
-    check(
-      brief(all).includes("Subagents 3 · Running 3") &&
-        !d.querySelector(".native-previous") &&
-        !list.querySelector(".native-previous") &&
-        d.querySelectorAll(".native-child").length === 3 &&
-        text(".subagents").split("#1").length === 2 &&
-        requests.length === 1 &&
-        document.activeElement === focus,
-      "revival moves one slot in place without refetching or disturbing focus",
-    );
-    const moved = {
-      ...run,
-      reviewing: false,
-      takeover: "resumed",
-      activity: {
-        ...a,
-        subagents: { items: [{ ...one, tokens: 24080 }, two] },
-      },
-    };
-    update(moved);
-    check(
-      card().includes("24,080") && requests.length === 1,
-      "counters alone do not fetch",
-    );
-    check(
-      text(".attempt-status") === "Running" &&
-        text(".attempt-live").includes("Architect resumed"),
-      "live takeover",
-    );
-    check(
-      list.querySelector(".activity").getAttribute("aria-label") ===
-        "Planner · Running",
-      "activity list stays current",
-    );
-    expireCaptions(view, now + 69999);
-    check(
-      card().includes("Inspecting the build"),
-      "first caption still current",
-    );
-    expireCaptions(view, now + 70000);
-    check(card().includes("Testing a change"), "fallback to explicit progress");
-    expireCaptions(view, now + 95000);
-    check(
-      card().includes("Check routing · cargo test") && requests.length === 1,
-      "caption expires independently of token updates",
-    );
-    const changed = {
-      ...moved,
-      activity: {
-        ...a,
-        completed: 1,
-        latest: {
-          seq: 4,
-          at: now,
-          kind: "child",
-          slot: 1,
-          status: "completed",
-        },
-      },
-    };
-    update(changed);
-    const latest = {
-      ...changed,
-      activity: {
-        ...changed.activity,
-        latest: { seq: 5, at: now, kind: "continued" },
-        current: { tool: "Read", label: "Reading" },
-        subagents: { items: [{ ...one, status: "completed" }, two] },
-      },
-    };
-    update(latest);
-    check(
-      requests.length === 1 && text(".public-update").includes("another tool"),
-      "coalesce during live parent update",
-    );
-    check(
-      card().includes("Completed · Check routing") &&
-        !card().includes("Inspecting"),
-      "finished child clears transient captions",
-    );
-    check(document.activeElement === focus, "updates keep focus");
-    await requests[0].resolve(
-      reply({ tail: [{ kind: "tool.ended", label: "stale" }] }),
-    );
-    check(
-      requests.length === 2 && !d.textContent.includes("stale"),
-      "discard superseded response and fetch once",
-    );
-    await requests[1].resolve(
-      reply({
-        tail: [
-          { seq: 2, kind: "tool.started", tool: "Read", at: now },
-          {
-            seq: 3,
-            kind: "tool.ended",
-            tool: "Read",
-            startedSeq: 2,
-            outcome: "succeeded",
-            at: now,
-          },
-        ],
-        notes: [
-          { seq: 7, kind: "internal", text: "hidden" },
-          latest.activity.latest,
-          changed.activity.latest,
-          a.latest,
-          {
-            seq: 6,
-            kind: "summary",
-            text: "Reviewing public changes",
-            at: now,
-          },
-        ],
-        notesTruncated: true,
-      }),
-    );
-    check(
-      /truncated.*Checking dependencies.*Read.*Subagent #1 · Completed.*another tool.*Reasoning summary.*Reviewing public changes/s.test(
-        content(),
-      ),
-      "ordered milestones",
-    );
-    check(
-      /^\d\d:\d\d:\d\d$/.test(text(".public-event small")),
-      "local seconds",
-    );
-    check(
-      content().split("Read").length === 2 && !content().includes("hidden"),
-      "only one paired tool and public notes",
-    );
-    update({ ...latest, activity: { ...latest.activity, completed: 2 } });
-    check(requests.length === 3, "tool completion fetches history");
-    update({ ...latest, attempt: "replacement" });
-    await requests[2].resolve(reply({ tail: [{ label: "old attempt" }] }));
-    check(
-      d.textContent.includes("no longer matches") &&
-        !d.querySelector(".native-child") &&
-        !d.textContent.includes("old attempt"),
-      "attempt replacement retires view",
-    );
-    d.close();
-    const retired = open();
-    check(
-      retired.textContent.includes("no longer matches") &&
-        requests.length === 3,
-      "old activity list cannot open replacement",
-    );
-    retired.close();
-    update(run);
-    const wrong = open();
-    await requests[3].resolve(
-      reply({ run: "another", tail: [{ label: "private" }] }),
-    );
-    check(
-      wrong.textContent.includes("unavailable") &&
-        !wrong.textContent.includes("private"),
-      "wrong run rejected",
-    );
-    update(latest);
-    await requests[4].reject(Error("private"));
-    check(
-      wrong.textContent.includes("unavailable") &&
-        !wrong.textContent.includes("private"),
-      "error does not reveal transport details",
-    );
-    update(run);
-    wrong.close();
-    await requests[5].resolve(reply({ tail: [{ label: "late" }] }));
-    check(
-      !wrong.textContent.includes("late") && requests.length === 6,
-      "late response cannot update closed dialog",
-    );
-    const detached = open();
-    update(undefined);
-    await requests[6].resolve(reply());
-    check(
-      detached.textContent.includes("no longer matches"),
-      "missing project retires open request",
-    );
-    detached.close();
-    list.close();
+      text: "Check background work",
+    },
+  };
+  const writes = [];
+  const app = await open(browser, listen, width, [closed], (path, request) => {
+    if (request.method() === "POST") writes.push(path);
+    return {};
   });
+  const { item, brief } = app;
+  const quiet = "Quiet · Check background work";
+  await brief.getByText("Planner · Reviewing", { exact: true }).waitFor();
+  await brief.getByText("Input closed", { exact: true }).waitFor();
+  await brief.getByText(quiet, { exact: true }).waitFor();
+
+  // The reminder is no unread reply. It addresses its own message.
+  if (width <= 800) await item("projects").click();
+  await item("group-inbox").click();
+  await item("inbox-unread").getByText("Unread · 0", { exact: true }).waitFor();
+  const running = item("inbox-running");
+  await running.getByText("Running · 1", { exact: true }).waitFor();
+  await running.getByText(quiet, { exact: true }).waitFor();
+  await item("dismiss-parent").click();
+  await eventually(() => writes.length, "the reminder is dismissed");
+  assert.deepEqual(writes, ["inbox/w/read"]);
+  await item("item-parent").click();
+  await item("inbox").waitFor({ state: "detached" });
+  assert.equal(await item("entry-ask").count(), 1);
+  const full = item("entries").getByTestId("run-parent");
+  await full.getByText(quiet, { exact: true }).waitFor();
+
+  // One state of each rule. The unit tests hold every combination.
+  const status = async (change, label) => {
+    app.show({ ...closed, reviewing: false, ...change });
+    await full.getByText("Planner · " + label, { exact: true }).waitFor();
+  };
+  await status({}, "Running");
+  await status(
+    { activity: {}, canStopAndSend: true },
+    "Waiting for client exit",
+  );
+  await status({ activity: { backgroundCommands: 2 } }, "Background work");
+  await full.getByText("Background commands 2", { exact: true }).waitFor();
+  assert.equal(await full.getByText(/Subagents/).count(), 0);
+  await status({ activity: { backgroundCommands: 1, gap: true } }, "Running");
+  assert.equal(await full.getByText(/Background commands/).count(), 0);
+  // Older clients may send only a category or an unrecognized tool.
+  const steps = ["read", "edit", "write", "search", "new_tool"];
+  const items = steps.map((step, i) => ({
+    slot: i + 1,
+    status: "running",
+    step,
+  }));
+  app.show({ ...run, activity: { subagents: { items } } });
+  await full.getByText("Subagents 5", { exact: true }).waitFor();
+  assert.deepEqual(
+    (await helpers(full).allInnerTexts()).map((text) => text.split("\n")[1]),
+    ["Reading", "Editing", "Writing", "Searching", "Running"],
+  );
+  await app.close();
 }
+
+const helpers = (card) => card.getByLabel(/^#\d+ · /);
+
+async function eventually(check, label) {
+  for (let i = 0; i < 300; i++) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail("never: " + label);
+}
+
+/** The details of one attempt, in every order of its answers and changes. */
+async function attempts(browser, listen, width) {
+  const { one, two, run } = example(Date.now());
+  const a = run.activity;
+  const requests = [];
+  const app = await open(
+    browser,
+    listen,
+    width,
+    [run],
+    (path) =>
+      new Promise((resolve) => requests.push({ path, answer: resolve })),
+  );
+  const { page, item, brief, card, show } = app;
+  const update = "Progress · Checking web/app.js, observe() and --json";
+  const line = (place, text) => place.getByText(text, { exact: true });
+  // Every part of the line that has a style of its own, which has to be bold.
+  const marked = (text) =>
+    text.evaluate((node) =>
+      [...node.querySelectorAll("*")].map((part) =>
+        Number(getComputedStyle(part).fontWeight) >= 600 && !part.closest("a")
+          ? part.textContent
+          : part.outerHTML,
+      ),
+    );
+  const gone = (place, text) =>
+    line(place, text).waitFor({ state: "detached" });
+  const asked = (count) =>
+    eventually(() => requests.length === count, count + " history requests");
+  const reply = (data = {}) => ({
+    run: "parent",
+    attempt: "a",
+    tail: [],
+    ...data,
+  });
+
+  // A corrected turn does not repeat the update of the earlier command.
+  await line(brief, update).waitFor();
+  const segments = [{ id: "fix", started: Date.now() + 1 }];
+  show({ ...run, interruptTimeline: { attempt: "a", segments } });
+  await gone(brief, update);
+  show(run);
+  await line(brief, update).waitFor();
+
+  if (width > 800) {
+    // A number alone names its unit to a mouse. The row around it says more.
+    const tail = line(item("step-parent-1"), "12,008");
+    await tail.hover();
+    assert.equal(await tail.getAttribute("title"), "12,008 tokens");
+    const step = await item("step-parent-1").getAttribute("title");
+    assert.match(step, /Check routing.*Inspecting the build/);
+  }
+
+  await app.history();
+  await line(card, update).waitFor();
+  const head = () => card.getByRole("button", { name: /^Planner · / });
+  const press = () => head().click();
+  await press();
+  const d = sheet(page);
+  const child = (slot) => d.getByLabel(new RegExp("^#" + slot + " · "));
+  await asked(1);
+  assert.equal(requests[0].path, "runs/parent/activity");
+  await line(d, "Planner · Reviewing").waitFor();
+  await line(d, "Delegation off · Executor review").waitFor();
+  // Names of files and functions stay plain text above the helpers.
+  for (const place of [card, d])
+    assert.deepEqual(await marked(line(place, update)), ["Checking"]);
+  const top = async (found) => (await found.boundingBox()).y;
+  assert((await top(line(d, update))) < (await top(child(1))));
+  assert.match(await child(1).innerText(), /Inspecting the build/);
+  assert.doesNotMatch(await child(1).innerText(), /cargo/);
+  // Neither markup nor a caption from the future is shown.
+  assert.match(await child(2).innerText(), /Reading/);
+  assert.doesNotMatch(await d.innerText(), /hidden/);
+  const focus = await page.evaluateHandle(() => document.activeElement);
+  const focused = async () =>
+    assert(
+      await focus.evaluate(
+        (n) => n === document.activeElement && n !== document.body,
+      ),
+      "the focus moved",
+    );
+  await focused();
+
+  // Helpers of the previous session are apart from the current ones.
+  const earlier = {
+    slot: 1,
+    status: "unknown",
+    previousSession: true,
+    title: "Check earlier changes",
+  };
+  const recovered = (items, truncated = false) => ({
+    ...run,
+    activity: { ...a, subagents: { items, truncated } },
+  });
+  const active = [2, 3].map((slot) => ({ ...one, slot, resumed: true }));
+  const previous = "Previous session · 1 unfinished";
+  show(recovered([earlier, ...active]));
+  await line(brief, "Subagents 2 · Running 2").waitFor();
+  await line(brief, previous).waitFor();
+  for (const place of [card, d]) {
+    await line(place, previous).waitFor();
+    await line(place, "#1 ○ Not resumed · Check earlier changes").waitFor();
+    assert.equal(await helpers(place).count(), 2);
+    assert.equal(await place.getByText(/tokens$/).count(), 2);
+    assert.equal(await place.getByText(/Unconfirmed/).count(), 0);
+  }
+  const unsafe = { ...earlier, title: "<script>hidden</script>" };
+  show(recovered([unsafe], true));
+  await line(brief, "More subagents not shown").waitFor();
+  assert.equal(await brief.getByText(/Subagents \d|Running \d/).count(), 0);
+  await line(d, "#1 ○ Not resumed").waitFor();
+  await line(d, "More subagents not shown").waitFor();
+  assert.equal(await helpers(d).count(), 0);
+  assert.doesNotMatch(await d.innerText(), /hidden/);
+  // An older daemon does not know where an unknown helper belongs.
+  show(recovered([{ slot: 1, status: "unknown" }, ...active]));
+  await child(1).getByText("Unconfirmed", { exact: true }).waitFor();
+  assert.equal(await d.getByText(/^Previous session/).count(), 0);
+  show(recovered([earlier, ...active]));
+  await line(d, previous).waitFor();
+  show(recovered([{ ...one, resumed: true }, ...active]));
+  await line(brief, "Subagents 3 · Running 3").waitFor();
+  for (const place of [card, d]) {
+    await gone(place, previous);
+    assert.equal(await helpers(place).count(), 3);
+    assert.equal(await place.getByLabel(/^#1 · /).count(), 1);
+  }
+  await asked(1);
+  await focused();
+
+  // Counters and the takeover change in place without another request.
+  const moved = {
+    ...run,
+    reviewing: false,
+    takeover: "resumed",
+    activity: {
+      ...a,
+      subagents: { items: [{ ...one, tokens: 24080 }, two] },
+    },
+  };
+  show(moved);
+  await child(1).getByText("24,080 tokens", { exact: true }).waitFor();
+  await line(d, "Planner · Running").waitFor();
+  await line(d, "Delegation off · Architect resumed").waitFor();
+  await card.getByRole("button", { name: "Planner · Running" }).waitFor();
+  await asked(1);
+
+  // Captions expire on their own at the exact time. The clock stands still
+  // in between, because the page draws without it.
+  const time = (await page.evaluate(() => Date.now())) + 1000;
+  await page.clock.pauseAt(time);
+  const caption = (text, age) => ({ text, at: time - 120000 + age });
+  const timed = {
+    ...one,
+    tokens: 24081,
+    summary: caption("Inspecting the build", 10000),
+    progress: caption("Testing a change", 15000),
+  };
+  show({ ...moved, activity: { ...a, subagents: { items: [timed, two] } } });
+  await child(1).getByText("24,081 tokens", { exact: true }).waitFor();
+  for (const [wait, before, after] of [
+    [9999, "Inspecting the build", "Testing a change"],
+    [4999, "Testing a change", "Check routing · cargo test"],
+  ]) {
+    await page.clock.runFor(wait);
+    for (const place of [card, d]) await line(place, before).waitFor();
+    await page.clock.runFor(1);
+    for (const place of [card, d]) await line(place, after).waitFor();
+  }
+  await page.clock.resume();
+  await asked(1);
+
+  // Changes during a request are read once, after it.
+  const changed = {
+    ...moved,
+    activity: {
+      ...a,
+      completed: 1,
+      latest: {
+        seq: 4,
+        at: Date.now(),
+        kind: "child",
+        slot: 1,
+        status: "completed",
+      },
+    },
+  };
+  show(changed);
+  await line(d, "Subagent #1 · Completed").waitFor();
+  const latest = {
+    ...changed,
+    activity: {
+      ...changed.activity,
+      latest: { seq: 5, at: Date.now(), kind: "continued" },
+      current: { tool: "Read", label: "Reading" },
+      subagents: { items: [{ ...one, status: "completed" }, two] },
+    },
+  };
+  show(latest);
+  await line(d, "Architect started another tool").waitFor();
+  await line(child(1), "Completed · Check routing").waitFor();
+  await focused();
+  await asked(1);
+  requests[0].answer(reply({ tail: [{ kind: "tool.ended", label: "stale" }] }));
+  await asked(2);
+  assert.doesNotMatch(await d.innerText(), /stale/);
+  const at = Date.now();
+  requests[1].answer(
+    reply({
+      tail: [
+        { seq: 2, kind: "tool.started", tool: "Read", at },
+        {
+          seq: 3,
+          kind: "tool.ended",
+          tool: "Read",
+          startedSeq: 2,
+          outcome: "succeeded",
+          at,
+        },
+      ],
+      notes: [
+        { seq: 7, kind: "internal", text: "hidden" },
+        latest.activity.latest,
+        changed.activity.latest,
+        a.latest,
+        { seq: 6, kind: "summary", text: "Reviewing **public** changes", at },
+      ],
+      notesTruncated: true,
+    }),
+  );
+  await line(d, "Activity history truncated or incomplete").waitFor();
+  const events = d.locator("[aria-label]", {
+    hasText: /^\d\d:\d\d:\d\d/,
+  });
+  assert.deepEqual(
+    (await events.allInnerTexts()).map((text) =>
+      text.replace(/^\d\d:\d\d:\d\d\n/, "").replaceAll("\n", " · "),
+    ),
+    [
+      update,
+      "Read · Completed",
+      "Subagent #1 · Completed",
+      "Architect started another tool",
+      "Reasoning summary · Reviewing public changes",
+    ],
+  );
+  assert.doesNotMatch(await d.innerText(), /hidden|\*/);
+  assert.deepEqual(
+    await marked(line(d, "Reasoning summary · Reviewing public changes")),
+    ["public"],
+  );
+  // Only the seconds fit. The mouse finds the date.
+  const seconds = events.first().getByText(/^\d\d:\d\d:\d\d$/);
+  assert.match(await seconds.getAttribute("title"), /\d/);
+  // With an answer in place too, counters of a helper need no other one.
+  const counted = {
+    ...latest,
+    activity: {
+      ...latest.activity,
+      subagents: {
+        items: [{ ...one, status: "completed", tokens: 24090 }, two],
+      },
+    },
+  };
+  show(counted);
+  await child(1).getByText("24,090 tokens", { exact: true }).waitFor();
+  await asked(2);
+  // A selection survives as long as its text does.
+  const selected = await selection(
+    line(d, "Reasoning summary · Reviewing public changes"),
+  );
+  show({ ...latest, activity: { ...latest.activity, completed: 2 } });
+  await line(d, "Completed 2 · Failed 0").waitFor();
+  await asked(3);
+  assert.equal(await page.evaluate(() => String(getSelection())), selected);
+
+  // A card opens the attempt it shows. Nothing of the replaced one stays.
+  const lost = "Activity no longer matches this attempt";
+  show({ ...latest, attempt: "replacement" });
+  await line(d, lost).waitFor();
+  assert.equal(await helpers(d).count(), 0);
+  requests[2].answer(reply({ tail: [{ label: "old attempt" }] }));
+  await page.keyboard.press("Escape");
+  await line(page, lost).waitFor({ state: "detached" });
+  // The card is still the same one and has the focus again.
+  await eventually(
+    () => head().evaluate((n) => n === document.activeElement),
+    "the focus returns to the card",
+  );
+  await press();
+  await asked(4);
+  requests[3].answer(reply({ tail: [{ label: "old attempt" }] }));
+  const missing = "Activity details unavailable";
+  await line(d, missing).waitFor();
+  assert.doesNotMatch(await d.innerText(), /old attempt/);
+  await page.keyboard.press("Escape");
+  await line(page, missing).waitFor({ state: "detached" });
+
+  // Another run's answer, a failure and an answer that comes too late.
+  show(run);
+  await card.getByRole("button", { name: "Planner · Reviewing" }).waitFor();
+  await press();
+  await asked(5);
+  requests[4].answer(reply({ run: "another", tail: [{ label: "private" }] }));
+  await line(d, missing).waitFor();
+  assert.doesNotMatch(await d.innerText(), /private/);
+  show(latest);
+  await asked(6);
+  requests[5].answer();
+  await line(d, "Architect started another tool").waitFor();
+  await line(d, missing).waitFor();
+  show(run);
+  await asked(7);
+  await page.keyboard.press("Escape");
+  await item("attempt").waitFor({ state: "detached" });
+  requests[6].answer(reply({ tail: [{ label: "late" }] }));
+  await press();
+  await asked(8);
+  await line(d, "Planner · Reviewing").waitFor();
+  assert.doesNotMatch(await d.innerText(), /late/);
+  show();
+  await line(d, lost).waitFor();
+  requests[7].answer(reply({ tail: [{ label: "late" }] }));
+  await page.keyboard.press("Escape");
+  await line(page, lost).waitFor({ state: "detached" });
+  await line(d, "No activity").waitFor();
+  assert.doesNotMatch(await d.innerText(), /late/);
+  assert.equal(requests.length, 8);
+  await app.close();
+}
+
+const selection = (found) =>
+  found.evaluate((node) => {
+    getSelection().selectAllChildren(node);
+    return String(getSelection());
+  });

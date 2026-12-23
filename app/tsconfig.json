@@ -1,0 +1,10 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "allowJs": true,
+    "checkJs": true,
+    "types": ["react-native", "node"]
+  },
+  "include": ["index.ts", "src", "version.js"]
+}

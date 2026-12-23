@@ -19,8 +19,8 @@ and behavior check, not a subscription call.
 tree. It exercises both launcher layouts, child processes, manifest
 validation and the built terminal boundary without starting a provider.
 The [Linux distribution job](distribution.md) tests the actual archives
-in a PTY and an empty container. Recheck it when changing assets, runtime
-dependencies, the Pi CLI contract or any child process.
+in a PTY and an empty container. Recheck it when changing the browser client's
+build, runtime dependencies, the Pi CLI contract or any child process.
 Use `node --test tests/pi-runtime.test.ts tests/pi-profiles.test.ts tests/executor-probes.test.ts`
 for executable selection, pinned job compatibility, overlays and probes.
 `node --test tests/environment.test.ts tests/native-console.test.ts` checks
@@ -229,6 +229,11 @@ optional display fields across an unrelated write. For installed Claude
 Code run [the loopback quota probe](../PROBES.md#native-cli-compatibility).
 Use isolated live checks only with approval.
 
+Run `node --test tests/architect-progress.test.ts` after changing the text
+of public updates. It covers the name allowlist, reads generated lines
+back, accepts notes under the earlier rule and follows a Claude and a
+Codex note through the fixture worker and a restart.
+
 ## Execution supervision
 
 Run `node --test tests/activity.test.ts tests/executor-activity.test.ts tests/supervision-schedule.test.ts tests/execution-supervision.test.ts`.
@@ -272,8 +277,12 @@ delegation test can exercise the actual `v0.1.5` writer. It checks the
 switch, withheld continuation, withdrawal evidence and refusal to open
 batch databases. A local checkout without that tag reports a skip.
 Terminal runs Rust formatting, Clippy and tests, builds the debug
-binary and drives it through a PTY and tmux. Both install the daemon's
-dependencies from the lockfile. Neither suite needs a model login.
+binary and drives it through a PTY and tmux. App installs the mobile app's
+own lockfile and checks its types and build scripts without Gradle.
+It [builds the browser client](#web-client) and checks the output. It then
+exports the app and the component gallery for the web and runs their
+[browser scenarios](#mobile-client). All suites install the daemon's
+dependencies from the lockfile. None needs a model login.
 
 For a local workflow check, use a disposable checkout containing only the
 intended files. Install actionlint, Docker and act. Map ubuntu-latest to
@@ -283,14 +292,18 @@ and sudo. Run these commands from the checkout root.
 ```sh
 actionlint .github/workflows/*.yml
 act push -W .github/workflows/ci.yml --container-daemon-socket - \
+  --container-options --init \
   -P "ubuntu-latest=${RUNNER_IMAGE:?Set the local runner image}"
 ```
 
-For an image built locally, add `--pull=false`. Append `--matrix suite:Runtime`
-or `--matrix suite:Terminal` to isolate a failure. Check the test summary for
-skipped cases. A simple read-only bind can succeed even when the container
-denies the private devpts, proc or temporary overlay mounts needed by the
-native client. When these checks skip, run
+The init process collects orphaned children, as on a real host. Without it a
+killed helper stays a zombie, and a turn that waits for its process group is
+never confirmed.
+For an image built locally, add `--pull=false`. Append `--matrix suite:Runtime`,
+`--matrix suite:Terminal` or `--matrix suite:App` to isolate a failure.
+Check the test summary for skipped cases. A simple read-only bind can
+succeed even when the container denies the private devpts, proc or temporary
+overlay mounts needed by the native client. When these checks skip, run
 `node --test tests/native-console.test.ts tests/inspection.test.ts tests/execution-reliability.test.ts tests/agy-quota.test.ts tests/codex-profiles.test.ts tests/pi-profiles.test.ts`
 separately on a Linux host with Bubblewrap, user namespaces, temporary overlay
 support and /usr/bin/node. Verify the sandbox cases ran.
@@ -302,9 +315,12 @@ Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
 suite includes these cases. They execute the workflow commands with
 temporary repositories and a local GitHub CLI stub. Check the stable tag
 filter, version fields, main ancestry, signature results, unchanged tag
-identity and preservation of Markdown headings. Test the five fixed asset
-names, the digest passed between jobs, mismatched versions and commits,
-incorrect installer pins, missing archives, symlinks and extra files.
+identity and preservation of Markdown headings. Test the five Linux
+file names and the APK's, the digests passed between jobs, mismatched versions
+and commits, incorrect installer pins, missing files, symlinks and extra
+files. Check that a missing signing secret stops the first job, that only
+the Android release step names one and that its keystore is private and gone
+after a failed build. Actionlint covers the calls between workflows.
 Run the [Linux distribution checks](distribution.md) on an x86_64 host
 with Docker. Keep the publish job free of repository and archive code.
 
@@ -313,8 +329,9 @@ an annotated stable tag and an act push event with `created: true`.
 Run act against `.github/workflows/release.yml` using the same runner
 settings and an image with a stub `gh` on its PATH. Keep real tokens and
 signing keys out of the rehearsal. Confirm that a failed check prevents
-publication. Only GitHub can exercise the actual signature verification
-service and grant the release job its scoped permissions.
+publication. Use a synthetic key for the four signing secrets. Only GitHub
+can exercise the actual signature verification service and the release job's
+scoped permissions.
 
 ## Evidence to record
 
@@ -377,23 +394,166 @@ older writer refuses schema 12 before changing storage. Inject a rollback
 on both a fresh database and an existing schema 11 graph. See the
 [maintenance guide](../guide/maintenance.md#database-versions-and-downgrades).
 
+### Mobile client
+
+Run `node --test tests/client-*.test.ts` from the root. The cases drive
+`client/` with a controlled clock, socket and responses, follow a real
+daemon through a restart and compare the smoke test's stub with the
+listener. Runtime discovers them. They need no mobile tools.
+
+The app has its own lockfile. Run `pnpm install --frozen-lockfile` and
+`pnpm typecheck` in `app/`. An Android build needs JDK 17, the SDK packages
+in [the workflow](../../.github/workflows/mobile.yml) and a disposable key.
+
+```sh
+export AEOLUS_ANDROID_TEST_KEYSTORE=/absolute/test.keystore
+export AEOLUS_ANDROID_TEST_KEY_ALIAS=aeolus-test
+# Read these two from a private file.
+export AEOLUS_ANDROID_TEST_KEYSTORE_PASSWORD AEOLUS_ANDROID_TEST_KEY_PASSWORD
+app/scripts/build-android.sh /absolute/output
+ANDROID_SERIAL=emulator-5580 node app/tests/emulator.mjs \
+  /absolute/output/aeolus-android-test.apk /absolute/screenshots
+```
+
+Draw the components without a device through react-native-web. The gallery
+shows each of them in every state. `app/tests/web.mjs` opens its export in
+Chromium at phone and desktop widths and in both themes, operates the
+drawers, sheets and questions, and fails on any warning or violation of the
+listener's content security policy. Look at the screenshots.
+
+```sh
+(cd app && EXPO_PUBLIC_AEOLUS_GALLERY=1 node_modules/.bin/expo export \
+  --platform web --output-dir /absolute/gallery)
+CHROME_BIN="$(command -v google-chrome)" node app/tests/web.mjs \
+  /absolute/gallery /absolute/screenshots
+```
+
+The screens have their own scenarios. They use an export in front of a
+fixture daemon and also fail on any warning or violation. App in
+[CI](#continuous-integration) runs all of them. `access.mjs` signs in like a
+browser and takes the output of `pnpm build:web`. The others operate the
+phone's form for an address, which only an export with
+`EXPO_PUBLIC_AEOLUS_ADDRESS=1` contains.
+
+| Scenario | Covers |
+| --- | --- |
+| `access.mjs` | Browser sign-in: tabs, a remembered browser, expiry, revocation, slow and refused answers, state left by the earlier page and a listener without sign-in |
+| `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, a lost revocation and the daemon's checks after a reconnect |
+| `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, clocks without a snapshot and one usage check at a time |
+| `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, read receipts, sends, lost answers and drafts. A third argument names the cases to run |
+| `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings and search: lost, late and refused answers, and names, touch sizes and overflow at every screenshot |
+
+```sh
+(cd app && EXPO_PUBLIC_AEOLUS_ADDRESS=1 node_modules/.bin/expo export \
+  --platform web --output-dir /absolute/app)
+CHROME_BIN="$(command -v google-chrome)" node app/tests/settings.mjs \
+  /absolute/app /absolute/screenshots
+```
+
+A listener without sign-in needs an address of a `tailscale0` interface. Add
+that case in a network namespace of its own, never on a real tailnet.
+
+```sh
+AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
+  ip link set lo up &&
+  ip link add tailscale0 type dummy &&
+  ip address add 100.64.0.1/10 dev tailscale0 &&
+  ip link set tailscale0 up &&
+  exec node app/tests/settings.mjs /absolute/app /absolute/screenshots'
+```
+
+The emulator scenario installs the release build and starts a fixture
+daemon. It checks rejected addresses and tokens, a message from another
+client, one recorded send, a search typed on the keyboard, a new process, an
+unreachable daemon, a daemon restart, the background and the request
+headers. It fails if the view hierarchy names a web view. Look at the
+screenshots. It cannot check a phone's Tailscale connection.
+
+`app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
+the conversation scenario with the native scroll view, the keyboard, the back
+action, larger text and the dark mode.
+
+`app/tests/smoke.mjs` needs no daemon. It sets up an installed app with
+[Maestro](https://docs.maestro.dev/), sends a message and starts the app
+again, against `app/tests/stub.mjs` on an address that the device can reach.
+Run it by hand. No workflow starts the app.
+
+The iOS code is untested. No suite or workflow builds or runs it, so a green
+result says nothing about iOS. See the [release guide](mobile-release.md#ios).
+
+| Change | Check |
+| --- | --- |
+| `client/` | `node --test tests/client-*.test.ts tests/browser-*.test.ts`, the [browser suite](#web-client) and the App suite |
+| `app/public/`, the app's configuration or `scripts/build-web.sh` | `node app/tests/build.mjs` and the [distribution job](distribution.md) |
+| `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
+| A screen of the app | Its browser scenario above |
+| Conversation or composer in the app | Also `node --test tests/client-places.test.ts` and `app/tests/conversation-emulator.mjs` |
+| Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
+| Native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) and `app/tests/emulator.mjs` |
+| Signing, artifacts or publication | `node --test tests/release.test.ts` and actionlint |
+
 ### Web client
 
+The browser client is a build of `app/`. `tests/web-client.test.ts` needs none.
+It runs a daemon from a copy of the sources without a build, with one and with
+an outdated one. It checks the instructions, content types, cache headers, the
+content security policy, paths outside the build and the reported state. The
+other Node tests pass in a checkout with or without `web/`.
+
+Check the build itself with pnpm, the daemon's dependencies and an empty
+directory. The script builds into it and checks that the output is complete,
+names no local path, contains no development screen and that every bundled
+package has a license text. App in [CI](#continuous-integration) runs it.
+
+```sh
+node app/tests/build.mjs "$(mktemp -d)"
+```
+
 Runtime discovers the browser model, catalog and HTTP transport tests.
+The `tests/client-*.test.ts` files check the decisions of the
+[shared modules](../../client/AGENTS.md) without a page: rows and their
+order, both languages, exact requests, replaced attempts, lost responses
+and snapshots from an older daemon.
+`tests/client-connection.test.ts` drives the connection like a browser tab
+beside the app. `app/tests/access.mjs` repeats a hidden tab, a redirect, a
+malformed reply and a timeout in Chromium. The
+[access scenarios](../../tests/browser-access.mjs) open the page of the
+listener itself. They sign in with the keyboard, count one snapshot, fail on
+any console message, also about the content policy, and follow the cookie of a
+remembered browser until a copy of its profile is refused.
 The browser script checks native child rows at phone and desktop widths.
-It also runs [workspace scenarios](../../tests/browser-workspace.mjs)
-for both themes, keyboard and drawer navigation, attempt replacement,
-read visibility, settings, model groups and small quota balances.
-Restore three unfinished helpers, resume two and check that the third
-stays outside current counts until the same slot resumes.
-It drives caption expiry and out-of-order activity responses before login,
-then verifies live counters, tool calls and public milestones through the
-daemon stream. Replacing the attempt retires its open detail view.
-The browser script also compares worker counts, limits and resource
-owners, amends a dependency, reconnects and cancels only the selected job
+It also runs [workspace scenarios](../../tests/browser-workspace.mjs) for
+both themes, the width of each panel, hiding a panel and its movement, drawers,
+the search, the settings, the quota page and attempt replacement. They follow
+the keyboard focus through all of it, also with a project that changes its
+group.
+The [reading scenarios](../../tests/browser-reading.mjs) scroll a reply
+several screens long at both widths with native frames, jump with End,
+select text, open the reply from the inbox and lose a receipt.
+The [thread scenarios](../../tests/browser-thread.mjs) write, read and answer
+with a mouse, a keyboard and a touch screen. They replace a run or a question
+below the pointer and compare every request, press each key of the composer,
+drag across a folded message, turn the wheel while the list moves to its end
+and keep a selection far back in a long history.
+The [activity scenarios](../../tests/browser-progress.mjs) play the daemon
+and hold each answer back. They restore three unfinished helpers, resume two
+and check that the third stays outside current counts until the same slot
+resumes. Captions expire to the millisecond on a stopped clock. Activity
+answers arrive out of order, late, for another run or not at all, and every
+request is counted. Replacing the attempt retires its open detail view.
+[Conversation scenarios](../../tests/browser-conversation.mjs) operate the
+delegation switch against a separate fixture daemon at both widths and in
+both themes. They lose a response and count one stored change, let a second
+client win, restart under the open dialog and hide the entry from an older
+daemon. The state machine behind it runs in `tests/browser-delegation.test.ts`.
+The [project scenarios](../../tests/browser-projects.mjs) follow live counters,
+tool calls and public milestones of real workers through the daemon stream.
+They compare worker counts, limits and resource
+owners, amend a dependency, reconnect and cancel only the selected job
 with a sibling still running. With
-the locked development dependencies and Chrome or Chromium installed,
-run `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
+the locked development dependencies and Chrome or Chromium installed, run
+`pnpm build:web`, then `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
+Name scenarios such as `reading activity` after it to run only those.
 CI uses the runner browser. The script starts a disposable daemon, exercises
 the desktop and phone layouts against a fixture architect, answers a
 multi-select question, checks Markdown isolation, restarts with a draft,

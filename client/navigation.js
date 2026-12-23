@@ -1,0 +1,429 @@
+// What surrounds the open conversation: the project drawer, the header, the
+// Actions menu and the activity cards. `page` is "chat", "inbox", "usage"
+// or "settings", and `id` counts only on the chat page.
+import { marks, supported } from "./delegation.js";
+import {
+  agentName,
+  backgroundCommands,
+  command,
+  folder,
+  inputClosed,
+  jobs,
+  title,
+  waitingForClientExit,
+  workspaceGroups,
+} from "./model.js";
+import {
+  childCaption,
+  childGroups,
+  clientRetry,
+  currentAction,
+  period,
+} from "./progress.js";
+import { status } from "./run.js";
+import { date, number, tr } from "./text.js";
+
+/**
+ * @typedef {import("./snapshot.js").State} State
+ * @typedef {import("./snapshot.js").Run} Run
+ * @typedef {import("./snapshot.js").Notice} Notice
+ * @typedef {import("./transcript.js").Place} Place
+ *
+ * @typedef {{ key: string, label: string, icon: string, current: boolean }} Link
+ *
+ * A conversation in the drawer. A press opens `question` or else `open`.
+ * @typedef {object} Session
+ * @property {string} key
+ * @property {string} title
+ * @property {string} label
+ * @property {string} [hint] The directory.
+ * @property {boolean} current
+ * @property {Place} open
+ * @property {Notice} [question] Pass it through pending() first.
+ * @property {{ mark: "question" | "alert" | "unread", text: string }} [notice]
+ * @property {{ label: string, finishing: boolean }} [delegation] Set while it is off.
+ * @property {{ label: string, waiting: boolean }} [status]
+ *
+ * @typedef {object} Group
+ * @property {"inbox" | "running" | "waiting" | "idle"} key The inbox heading opens its page.
+ * @property {string} label
+ * @property {string} count
+ * @property {Session[]} rows
+ * @property {string} [empty]
+ *
+ * One line of work on a card. A press opens the details of `run`.
+ * @typedef {object} Step
+ * @property {string} key
+ * @property {string} title
+ * @property {string} text
+ * @property {string} tail
+ * @property {string} [tailLabel]
+ * @property {string} label
+ * @property {boolean} running
+ * @property {Run} run
+ *
+ * @typedef {object} Card
+ * @property {string} key
+ * @property {Run} run
+ * @property {string | undefined} actor
+ * @property {string} title
+ * @property {string} label
+ * @property {string} caption
+ * @property {string} text
+ * @property {import("./markdown.js").Node[]} [nodes] The text with its emphasis
+ * @property {number} [since] When the clock started, while it runs.
+ * @property {number} [elapsed] The final time in milliseconds.
+ * @property {number} [until] When a line expires and the card needs a repaint.
+ * @property {{ label: string, rows: Step[] }} [children] Native subagents.
+ * @property {string} [earlier] Subagents of a previous session, after the current ones.
+ * @property {{ label: string, rows: Step[] }} [workers] Executor jobs.
+ */
+
+/** @param {(string | false | null | undefined)[]} parts */
+const join = (...parts) => parts.filter(Boolean).join(" · ");
+
+/** Whether a conversation offers its settings. @param {State} state @param {string} id */
+export function configurable(state, id) {
+  return supported(state) && state.subjects.some((s) => s.id === id);
+}
+
+/** @param {State} state @param {string} page @param {string} id */
+export function header(state, page, id) {
+  const subject =
+    page === "chat" ? state.subjects.find((s) => s.id === id) : undefined;
+  const name =
+    page === "chat"
+      ? title(state, id)
+      : page === "inbox"
+        ? tr("Inbox")
+        : page === "usage"
+          ? tr("Usage")
+          : tr("Settings");
+  return {
+    title: name,
+    crumb: folder(subject?.cwd),
+    hint: subject?.cwd || name,
+    configurable: !!subject && supported(state),
+  };
+}
+
+/** @param {State} state @param {string} page @param {string} id @returns {Link[]} */
+export function links(state, page, id) {
+  const main = page === "chat" && id === "main";
+  const all = [
+    { key: "main", label: tr("Console"), icon: "chat", current: main },
+    {
+      key: "usage",
+      label: tr("Usage"),
+      icon: "usage",
+      current: page === "usage",
+    },
+    {
+      key: "settings",
+      label: tr("Settings"),
+      icon: "settings",
+      current: page === "settings",
+    },
+  ];
+  return all.filter((l) => l.key !== "usage" || state.quotaEnabled);
+}
+
+/**
+ * The drawer's conversations. A notice stands beside its running session
+ * and only one of the two rows is current.
+ * @param {State} state
+ * @param {string} page
+ * @param {string} id
+ * @returns {Group[]}
+ */
+export function sidebar(state, page, id) {
+  const { inbox, running, waiting, idle } = workspaceGroups(state);
+  const selected = page === "chat" ? id : undefined;
+  const off = marks(state);
+  const subjects = new Map(state.subjects.map((s) => [s.id, s]));
+  const elsewhere =
+    selected === "main" ||
+    [...running, ...waiting].some((r) => r.subject === selected);
+  const chosen = elsewhere
+    ? undefined
+    : inbox.find((i) => i.subject === selected);
+
+  /** @param {string} id @param {{ run?: Run, notice?: Notice }} [of] @returns {Session} */
+  function session(id, { run, notice } = {}) {
+    const name = title(state, id),
+      finishing = off.get(id),
+      unread = notice && (notice.needs ? tr("Needs you") : tr("Unread"));
+    const delegation =
+      finishing !== undefined &&
+      join(tr("Delegation off"), finishing && tr("Finishing executor jobs"));
+    return {
+      key: notice ? "notice-" + notice.id : "subject-" + id,
+      title: name,
+      label: join(unread, name, delegation),
+      hint: subjects.get(id)?.cwd,
+      current: selected === id && (!notice || notice === chosen),
+      open: notice ? { id, entry: notice.id, visit: true } : { id },
+      question:
+        notice?.questionId && !notice.requiresResolution ? notice : undefined,
+      notice: notice && {
+        mark: !notice.needs
+          ? "unread"
+          : notice.questionId
+            ? "question"
+            : "alert",
+        text: notice.text?.replace(/\s+/g, " ").trim() || (unread ?? ""),
+      },
+      delegation: delegation ? { label: delegation, finishing } : undefined,
+      status: run && {
+        label: status(run),
+        waiting:
+          !["running", "delegated"].includes(run.status) || !!clientRetry(run),
+      },
+    };
+  }
+  /** @param {Group["key"]} key @param {string} label @param {Session[]} rows @param {string} [empty] @returns {Group} */
+  const group = (key, label, rows, empty) => ({
+    key,
+    label,
+    count: number(rows.length),
+    rows,
+    empty,
+  });
+  /** @param {Run[]} runs */
+  const sessions = (runs) => runs.map((run) => session(run.subject, { run }));
+  return [
+    group(
+      "inbox",
+      tr("Inbox"),
+      inbox.map((notice) => session(notice.subject, { notice })),
+      tr("All caught up"),
+    ),
+    group("running", tr("Running"), sessions(running), tr("No active work")),
+    ...(waiting.length
+      ? [group("waiting", tr("Waiting"), sessions(waiting))]
+      : []),
+    group(
+      "idle",
+      tr("Idle"),
+      idle.map((s) => session(s.id)),
+      tr("No idle sessions"),
+    ),
+  ];
+}
+
+/**
+ * The question of a pressed row as it stands now, or nothing if it was
+ * answered or replaced since the row was drawn.
+ * @param {State} state
+ * @param {Notice} question
+ */
+export function pending(state, { id, subject, questionId }) {
+  return state.inbox.find(
+    (i) =>
+      i.id === id &&
+      i.subject === subject &&
+      !i.muted &&
+      !i.requiresResolution &&
+      i.questionId === questionId,
+  );
+}
+
+/**
+ * The Actions menu. A row without an icon only informs.
+ * @param {State} state
+ * @param {string} page
+ * @param {string} id
+ * @returns {{ key: string, label: string, icon?: string, request?: import("./compose.js").Request }[]}
+ */
+export function menu(state, page, id) {
+  const subject =
+    page === "chat" ? state.subjects.find((s) => s.id === id) : undefined;
+  const conversation = subject
+    ? [
+        { key: "directory", label: subject.cwd ?? "" },
+        { key: "model", label: join(subject.adapter, subject.model) },
+        ...(supported(state)
+          ? [
+              {
+                key: "configure",
+                label: tr("Conversation settings"),
+                icon: "sliders",
+              },
+            ]
+          : []),
+        {
+          key: "rotate",
+          label: tr("Rotate session"),
+          icon: "rotate",
+          request: {
+            path: "subjects/" + id + "/rotate",
+            body: {},
+            confirm: tr("Rotate this session at the next idle point?"),
+          },
+        },
+      ]
+    : [];
+  return [
+    { key: "new", label: tr("New project"), icon: "new" },
+    { key: "search", label: tr("Search"), icon: "search" },
+    { key: "inbox", label: tr("Inbox"), icon: "inbox" },
+    { key: "history", label: tr("Activity history"), icon: "history" },
+    ...conversation,
+    { key: "settings", label: tr("Settings"), icon: "settings" },
+  ];
+}
+
+/**
+ * The runs of the open conversation, or all of them elsewhere, latest first.
+ * @param {State} state
+ * @param {string} page
+ * @param {string} id
+ * @param {number} [limit] Leave out all but the latest.
+ */
+export function history(state, page, id, limit) {
+  return state.runs
+    .filter((r) => page !== "chat" || id === "main" || r.subject === id)
+    .reverse()
+    .slice(0, limit)
+    .map((run) => ({ key: run.id, title: title(state, run.subject), run }));
+}
+
+/**
+ * What the conversation settings say about a conversation.
+ * @param {State} state
+ * @param {string} id
+ */
+export function facts(state, id) {
+  const { cwd, adapter, model } = state.subjects.find((s) => s.id === id) ?? {};
+  return {
+    title: title(state, id),
+    rows: [
+      { key: "directory", label: tr("Directory"), text: cwd ?? "" },
+      {
+        key: "architect",
+        label: tr("Architect"),
+        text: agentName(adapter) ?? "",
+        actor: adapter,
+      },
+      { key: "model", label: tr("Model"), text: model || tr("Default model") },
+    ],
+  };
+}
+
+/** @param {Run} run @returns {import("./progress.js").Update} */
+function progress(run) {
+  if (run.cancel) return { text: tr("Cancelling") };
+  const retry = clientRetry(run);
+  if (retry)
+    return {
+      text: join(
+        tr("Client retry at") + " " + date(retry, true),
+        period(run.nativeQuotaWindowMinutes),
+      ),
+    };
+  const wait = run.externalWait;
+  if (run.status === "running" && run.attempt && wait?.attempt === run.attempt)
+    return { text: wait.reason + " · " + date(wait.deadline, true) };
+  const count = backgroundCommands(run);
+  if (count || waitingForClientExit(run))
+    return {
+      text: join(
+        status(run),
+        !!count && tr("Background commands") + " " + number(count),
+      ),
+    };
+  return currentAction(run) ?? { text: status(run) };
+}
+
+/** @param {Run} run @param {any} child @param {number} now @returns {Step & { until?: number }} */
+function helper(run, child, now) {
+  const running =
+    run.status === "running" && run.ended == null && child.status === "running";
+  const caption = childCaption(child, running, now);
+  const name = caption.title || tr("Subagent") + " #" + child.slot;
+  // Do not repeat the name that already heads the line.
+  const text =
+    !running || caption.text === name
+      ? caption.step
+      : caption.text.startsWith(name + " · ")
+        ? caption.text.slice(name.length + 3)
+        : caption.text;
+  const tail =
+    Number.isSafeInteger(child.tokens) && child.tokens >= 0
+      ? number(child.tokens)
+      : "—";
+  return {
+    key: run.id + "-" + child.slot,
+    title: name,
+    text,
+    tail,
+    tailLabel: tail + " " + tr("tokens"),
+    label: join(name, text, tail) + " " + tr("tokens"),
+    running,
+    run,
+    until: caption.until,
+  };
+}
+
+/** @param {Run} run @returns {Step} */
+function worker(run) {
+  const running = run.status === "running",
+    name = run.member?.name || run.category || tr("Executor"),
+    text = running ? progress(run).text : status(run),
+    tail = run.executor || "";
+  return {
+    key: run.id,
+    title: name,
+    text,
+    tail,
+    label: join(name, text, tail),
+    running,
+    run,
+  };
+}
+
+/** @param {State} state @param {Run} run @param {number} now @returns {Card} */
+function card(state, run, now) {
+  const subject = state.subjects.find((s) => s.id === run.subject),
+    actor = run.architect || subject?.adapter,
+    name = title(state, run.subject),
+    { started, ended } = command(run);
+  const { children, total, earlier, more } = childGroups(run);
+  const helpers = children.map((c) => helper(run, c, now)),
+    workers = jobs(state, run).map(worker);
+  const expiry = helpers.flatMap((h) => h.until ?? []);
+  return {
+    key: run.id,
+    run,
+    actor,
+    title: name,
+    label: name + " · " + status(run),
+    caption: join(
+      inputClosed(run) && tr("Input closed"),
+      agentName(actor),
+      subject?.model,
+    ),
+    ...progress(run),
+    since: ended ? undefined : started || undefined,
+    elapsed: started && ended ? Math.max(0, ended - started) : undefined,
+    until: expiry.length ? Math.min(...expiry) : undefined,
+    children: total ? { label: total, rows: helpers } : undefined,
+    earlier: earlier ? earlier + (more ? " +" : "") : undefined,
+    workers: workers.length
+      ? { label: tr("Workers") + " " + number(workers.length), rows: workers }
+      : undefined,
+  };
+}
+
+/**
+ * The activity panel of the open conversation. The console shows all work.
+ * @param {State} state
+ * @param {string} page
+ * @param {string} id
+ */
+export function cards(state, page, id, now = Date.now()) {
+  if (page !== "chat") return [];
+  return workspaceGroups(state)
+    .running.filter((r) => id === "main" || r.subject === id)
+    .map((run) => card(state, run, now));
+}

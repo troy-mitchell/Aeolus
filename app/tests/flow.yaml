@@ -1,0 +1,115 @@
+# Drives the installed app on an emulator against stub.mjs. HOST and TOKEN
+# come from smoke.mjs. The port keeps its default. A slow machine can take
+# half a minute for one step. Untested on iOS.
+appId: io.github.troymitchell911.aeolus
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: "host"
+    timeout: 120000
+
+# An address outside the private ranges is explained locally.
+- tapOn:
+    id: "host"
+- inputText: "192.168.1.5"
+- tapOn:
+    id: "token"
+- inputText: "wrong"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Use a loopback address.*"
+    timeout: 120000
+
+# The listener refuses a wrong token.
+- tapOn:
+    id: "host"
+- eraseText: 20
+- inputText: ${HOST}
+- pressKey: Enter
+- tapOn:
+    id: "token"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Invalid access token"
+    timeout: 120000
+
+# Start again instead of erasing a secure field, whose contents are hidden.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: "host"
+    timeout: 120000
+- tapOn:
+    id: "host"
+- inputText: ${HOST}
+# A slow emulator can lose what is typed. A shown token can be checked, and
+# typed again.
+- tapOn:
+    id: "show-token"
+- repeat:
+    times: 4
+    while:
+      notVisible: ${TOKEN}
+    commands:
+      - tapOn:
+          id: "token"
+      - eraseText: 20
+      - inputText: ${TOKEN}
+- assertVisible: ${TOKEN}
+- assertVisible: ${HOST}
+- pressKey: Enter
+# A stalled emulator can also exceed the 16 seconds that a connection has.
+# The app says so, and a user presses the button again.
+- repeat:
+    times: 4
+    while:
+      notVisible: "Stub ready"
+    commands:
+      - extendedWaitUntil:
+          visible: "Stub ready|Connection timed out.*"
+          timeout: 120000
+      - runFlow:
+          when:
+            visible: "Connection timed out.*"
+          commands:
+            - tapOn:
+                id: "connect"
+- extendedWaitUntil:
+    visible: "Stub ready"
+    timeout: 120000
+
+# The stub adds this once the event socket is authenticated.
+- extendedWaitUntil:
+    visible: ".*Message from another client"
+    timeout: 120000
+
+- tapOn:
+    id: "draft"
+- inputText: "Hello from the app"
+- tapOn:
+    id: "send"
+# Only a confirmed send clears the draft.
+- extendedWaitUntil:
+    notVisible:
+      id: "draft"
+      text: ".*Hello from the app"
+    timeout: 120000
+- extendedWaitUntil:
+    visible: ".*Hello from the app"
+    timeout: 120000
+- takeScreenshot: console
+
+# A new process finds the saved connection.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Hello from the app"
+    timeout: 120000
+- assertNotVisible:
+    id: "token"
+- takeScreenshot: relaunched

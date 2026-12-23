@@ -1,0 +1,210 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+// @ts-expect-error Browser modules run directly without a compilation step.
+import { PAUSE, readable, receipts } from "../client/reading.js";
+
+// A reader 700 pixels tall over messages measured in CSS pixels. Time only
+// moves when a test advances it.
+const height = 700;
+function reader() {
+  const reads = receipts();
+  let now = 1000;
+  const observe = (...rows: any[]) =>
+    reads.observe(
+      rows.map(([id, top, total]) => ({
+        id,
+        first: Math.max(0, top),
+        end: Math.min(total, top + height),
+        total,
+      })),
+      true,
+      now,
+    );
+  return {
+    reads,
+    observe,
+    wait: (ms: number) => (now += ms),
+    // Move there and let the client run its own follow-up check.
+    rest(...rows: any[]): string[] {
+      const { read, wait } = observe(...rows);
+      if (wait === undefined) return read;
+      now += wait;
+      return [...read, ...observe(...rows).read];
+    },
+    interrupt(ms = 0) {
+      reads.observe([], false, now);
+      now += ms;
+    },
+  };
+}
+const total = 3000;
+const end = total - height;
+
+test("a long reply counts once every row was shown and the end holds still", () => {
+  const r = reader();
+  for (const top of [0, 600, 1200, 1800])
+    assert.deepEqual(r.rest(["long", top, total]), []);
+  assert.deepEqual(r.observe(["long", end, total]), { read: [], wait: PAUSE });
+  r.wait(PAUSE - 1);
+  assert.deepEqual(r.observe(["long", end, total]), { read: [], wait: 1 });
+  r.wait(1);
+  assert.deepEqual(r.observe(["long", end, total]).read, ["long"]);
+  r.wait(PAUSE);
+  assert.deepEqual(r.observe(["long", end, total]), {
+    read: [],
+    wait: undefined,
+  });
+});
+
+test("a jump to the end or a clipped tail leaves a long reply unread", () => {
+  const r = reader();
+  assert.deepEqual(r.rest(["long", end, total]), []);
+  assert.deepEqual(r.rest(["long", 0, total]), []);
+  assert.deepEqual(r.rest(["long", end, total]), []);
+  // Rows seen before the jump stay seen while the message is displayed.
+  for (const top of [600, 1200, 1800]) r.rest(["long", top, total]);
+  assert.deepEqual(r.rest(["long", end, total]), ["long"]);
+});
+
+test("rows crossed by an animated jump are not shown", () => {
+  const r = reader();
+  r.rest(["long", 0, total]);
+  // Consecutive frames overlap, as they do when a browser animates End.
+  for (let top = 0; top < end; top += 250) {
+    r.wait(16);
+    assert.deepEqual(r.observe(["long", top, total]).read, []);
+  }
+  assert.deepEqual(r.rest(["long", end, total]), []);
+  // The same frames at a readable speed cover the message without a stop.
+  r.rest(["long", 0, total]);
+  for (let top = 0; top < end; top += 16) {
+    r.wait(16);
+    assert.deepEqual(r.observe(["long", top, total]).read, []);
+  }
+  assert.deepEqual(r.rest(["long", end, total]), ["long"]);
+});
+
+test("scrolling back and forth keeps coverage until the message leaves the reader", () => {
+  const r = reader();
+  for (const top of [0, 600, 1200, 600, 0, 1200, 1800])
+    assert.deepEqual(r.rest(["long", top, total]), []);
+  assert.deepEqual(r.rest(["long", end, total]), ["long"]);
+  for (const top of [0, 600, 1200, 1800]) r.rest(["other", top, total]);
+  assert.deepEqual(r.rest(), []);
+  assert.deepEqual(r.rest(["other", end, total]), []);
+});
+
+test("a new message height restarts coverage and a new reader height does not", () => {
+  const r = reader();
+  for (const top of [0, 600, 1200, 1800]) r.rest(["long", top, total]);
+  assert.deepEqual(r.rest(["long", 3400 - height, 3400]), []);
+  for (const top of [0, 600, 1200, 1800, 2400]) r.rest(["long", top, 3400]);
+  const view = { id: "long", total: 3400, end: 3400 };
+  const at = (first: number, now: number) =>
+    r.reads.observe([{ ...view, first }], true, now).read;
+  // A keyboard covers part of the reader without moving the message.
+  assert.deepEqual(at(3000, 1e6), []);
+  assert.deepEqual(at(3000, 1e6 + PAUSE), ["long"]);
+});
+
+test("two replies are read independently and a short one needs the same pause", () => {
+  const r = reader();
+  assert.deepEqual(r.rest(["short", 0, 120], ["long", 0, total]), ["short"]);
+  for (const top of [600, 1200, 1800]) r.rest(["long", top, total]);
+  assert.deepEqual(r.rest(["long", end, total], ["next", 0, 80]), [
+    "long",
+    "next",
+  ]);
+  r.observe(["passed", 0, 80]);
+  r.wait(PAUSE - 1);
+  r.observe();
+  r.wait(PAUSE);
+  assert.deepEqual(r.observe(["passed", 0, 80]).read, []);
+});
+
+test("a covered, blurred or offline reader only pauses reading", () => {
+  const r = reader();
+  for (const top of [0, 600, 1200, 1800]) r.rest(["long", top, total]);
+  r.observe(["long", end, total]);
+  r.wait(PAUSE - 1);
+  r.interrupt(5000);
+  assert.deepEqual(r.observe(["long", end, total]), { read: [], wait: PAUSE });
+  r.wait(PAUSE);
+  assert.deepEqual(r.observe(["long", end, total]).read, ["long"]);
+  // Scrolling behind the interruption still leaves a gap.
+  for (const top of [0, 600]) r.rest(["other", top, total]);
+  r.interrupt(5000);
+  assert.deepEqual(r.rest(["other", end, total]), []);
+});
+
+test("an inbox visit needs one uninterrupted pause on screen", () => {
+  const r = reader();
+  r.reads.visit("long");
+  assert.deepEqual(r.observe(["other", 0, total]).read, []);
+  r.wait(PAUSE);
+  r.observe(["long", 0, total]);
+  r.wait(PAUSE - 1);
+  r.interrupt(5000);
+  assert.deepEqual(r.observe(["long", 0, total]).read, []);
+  r.wait(PAUSE - 1);
+  assert.deepEqual(r.observe(["long", 40, total]).read, []);
+  r.wait(1);
+  // Reading on during the pause keeps the visit.
+  assert.deepEqual(r.observe(["long", 80, total]).read, ["long"]);
+  r.reads.visit("gone");
+  r.reads.leave();
+  assert.deepEqual(r.rest(["gone", 0, total]), []);
+});
+
+test("each reply is written once and a failed write waits for another display", () => {
+  const r = reader();
+  assert.deepEqual(r.rest(["a", 0, 80]), ["a"]);
+  r.reads.failed("a");
+  assert.deepEqual(r.rest(["a", 0, 80]), []);
+  r.interrupt();
+  assert.deepEqual(r.rest(["a", 0, 80]), ["a"]);
+  // The response can also be lost after the reader has already gone.
+  r.interrupt();
+  assert.deepEqual(r.rest(["a", 0, 80]), []);
+  r.interrupt();
+  r.reads.failed("a");
+  assert.deepEqual(r.rest(["a", 0, 80]), ["a"]);
+  r.reads.failed("a");
+  r.reads.visit("a");
+  assert.deepEqual(r.rest(["a", 0, 80]), ["a"]);
+});
+
+test("a failure needs a visit while folded rows and decisions never count", () => {
+  const e = { id: "n", subject: "p", run: "r", role: "Aeolus", text: "Failed" };
+  const review = { id: "n", subject: "p", source: "r", kind: "review" };
+  const state = { exchanges: [], inbox: [review] };
+  assert.equal(readable(state, e, review), false);
+  assert.equal(readable(state, e, review, true), true);
+  for (const visited of [false, true]) {
+    for (const change of [
+      { needs: true },
+      { requiresResolution: true },
+      { muted: true },
+      { kind: "question", questionId: "q" },
+      { kind: "confirmation", questionId: "q" },
+      { source: "other" },
+      { subject: "other" },
+    ])
+      assert(!readable(state, e, { ...review, ...change }, visited));
+    for (const change of [
+      { folded: true },
+      { pendingAnswer: true },
+      { run: undefined },
+    ])
+      assert(!readable(state, { ...e, ...change }, review, visited));
+  }
+  const reads = receipts();
+  const targets = () => reads.targets(state, (id: string) => id === "n" && e);
+  assert.deepEqual(targets(), []);
+  reads.visit("n");
+  assert.deepEqual(targets(), ["n"]);
+  reads.visit(undefined);
+  assert.deepEqual(targets(), []);
+  state.inbox[0] = { ...review, kind: "unread" };
+  assert.deepEqual(targets(), ["n"]);
+});

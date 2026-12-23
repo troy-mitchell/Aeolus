@@ -9,9 +9,10 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
+import { clientIssue } from "../core/web-client.ts";
 import { readWebToken } from "../core/web-token.ts";
-import type { WebStatus } from "../contracts/environment.ts";
+import type { WebListener } from "../contracts/environment.ts";
 import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { home } from "../core/config.ts";
@@ -20,6 +21,7 @@ import type { Dispatcher } from "../control/dispatcher.ts";
 import { application } from "./http.ts";
 import { browserState, withTextReferences } from "./browser-state.ts";
 import { webDevices } from "./web-devices.ts";
+import { webFiles } from "./web-files.ts";
 
 const compress = promisify(gzip);
 const compressed = new WeakMap<Buffer, Promise<Buffer>>();
@@ -30,6 +32,7 @@ function send(
   res: ServerResponse,
   type: string,
   raw: Buffer,
+  level = 2,
 ) {
   res.appendHeader("Vary", "Accept-Encoding");
   res.setHeader("Content-Type", type);
@@ -49,7 +52,7 @@ function send(
     return finish(raw);
   let packed = compressed.get(raw);
   if (!packed) {
-    packed = compress(raw, { level: 2 }).catch(() => raw);
+    packed = compress(raw, { level }).catch(() => raw);
     compressed.set(raw, packed);
   }
   void packed.then(finish);
@@ -127,64 +130,29 @@ export async function startWeb(d: Dispatcher, listen: string) {
     origin = "http://" + listen;
   const trusted = trustedListener(listen, process.env.AEOLUS_TRUST_TAILSCALE);
   delete process.env.AEOLUS_TRUST_TAILSCALE;
-  const devices = trusted ? undefined : webDevices(home, secret(), listen),
-    dispatch = application(d),
-    state = browserState(d);
-  const assets = new Map<string, [string, Buffer]>();
-  function asset(path: string, type: string, source: string) {
-    assets.set(path, [
-      type + "; charset=utf-8",
-      readFileSync(join(sourceRoot, source)),
-    ]);
-  }
-  asset("/license", "text/plain", "LICENSE");
-  asset("/mark.svg", "image/svg+xml", "web/mark.svg");
-  for (const name of ["geist", "mono"]) {
-    const file = name + ".woff2";
-    assets.set("/" + file, [
-      "font/woff2",
-      readFileSync(join(sourceRoot, "web", file)),
-    ]);
-  }
-  for (const name of ["geist", "mono", "lucide"]) {
-    const file = name + "-license.txt";
-    asset("/" + file, "text/plain", "web/" + file);
-  }
-  asset("/zh-CN.json", "application/json", "ui/zh-CN.json");
-  assets.set("/marked.js", [
-    "text/javascript; charset=utf-8",
-    readFileSync(new URL(import.meta.resolve("marked"))),
-  ]);
-  for (const file of [
-    "index.html",
-    "style.css",
-    "app.js",
-    "access.js",
-    "model.js",
-    "render.js",
-    "icons.js",
-    "workspace.js",
-    "workspace.css",
-    "panels.js",
-    "progress.js",
-  ]) {
-    asset(
-      file === "index.html" ? "/" : "/" + file,
-      file.endsWith(".html")
-        ? "text/html"
-        : file.endsWith(".css")
-          ? "text/css"
-          : "text/javascript",
-      "web/" + file,
+  const running: WebListener = {
+    status: {
+      enabled: true,
+      listen,
+      authentication: trusted ? "trusted" : "token",
+    },
+    // Compared once. What the daemon serves changes only when it restarts.
+    client: clientIssue(),
+  };
+  if (running.client)
+    console.error(
+      (running.client === "missing"
+        ? "The browser client is not built."
+        : "The browser client does not match its sources.") +
+        " Run pnpm build:web in the checkout and restart the daemon.",
     );
-  }
-  if (trusted) {
-    const [type, html] = assets.get("/")!;
-    assets.set("/", [
-      type,
-      Buffer.from(html.toString().replace("<html ", "<html data-tailnet ")),
-    ]);
-  }
+  const devices = trusted ? undefined : webDevices(home, secret(), listen),
+    dispatch = application(d, false, () => running),
+    state = browserState(d);
+  const { files, unbuilt } = webFiles(sourceRoot, {
+    trusted,
+    language: d.cfg.ui?.language,
+  });
   const allowed = (peer?: string) =>
     !trusted || (!!peer && tailnet.check(peer));
   let full: { revision: string; raw?: Buffer; compact?: Buffer } | undefined;
@@ -209,11 +177,15 @@ export async function startWeb(d: Dispatcher, listen: string) {
       (req.headers.origin !== undefined && req.headers.origin !== origin)
     )
       return reject(403);
-    const file = assets.get(path);
-    if (file && req.method === "GET") {
-      return send(req, res, file[0], file[1]);
+    if (!path.startsWith("/v1/")) {
+      const file = req.method === "GET" && (files.get(path) ?? unbuilt);
+      if (!file) return reject(404);
+      if (file === unbuilt) res.statusCode = 503;
+      if (file.immutable)
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      // Each public file is compressed once and then kept.
+      return send(req, res, file.type, file.body, 9);
     }
-    if (!path.startsWith("/v1/")) return reject(404);
     const bearer = req.headers.authorization ?? "";
     const user = bearer.startsWith("Bearer ")
       ? devices?.authenticate(bearer.slice(7), req.headers.cookie)
@@ -329,11 +301,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
     }
   }, 250);
   return {
-    status: {
-      enabled: true,
-      listen,
-      authentication: trusted ? "trusted" : "token",
-    } satisfies WebStatus,
+    ...running,
     close() {
       clearInterval(timer);
       for (const client of ws.clients) client.terminate();

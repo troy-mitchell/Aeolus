@@ -4,14 +4,14 @@ import { versionInfo } from "../core/version.ts";
 import { createServer, type RequestListener } from "node:http";
 import type { Dispatcher } from "../control/dispatcher.ts";
 import { createHash } from "node:crypto";
-import type { WebStatus } from "../contracts/environment.ts";
+import type { WebListener } from "../contracts/environment.ts";
 import { readiness } from "../modules/environment/index.ts";
 import { addressEntries, projectCommands, timeline } from "./timeline.ts";
-export function api(d: Dispatcher, web?: () => WebStatus) {
+export function api(d: Dispatcher, web?: () => WebListener | undefined) {
   return createServer(application(d, true, web));
 }
 
-export function application(d: Dispatcher, local = false, web?: () => WebStatus): RequestListener {
+export function application(d: Dispatcher, local = false, web?: () => WebListener | undefined): RequestListener {
   const health = { ok: true, ...versionInfo() };
   const db = d.db;
   return async (req, res) => {
@@ -66,9 +66,9 @@ export function application(d: Dispatcher, local = false, web?: () => WebStatus)
           });
         }
         if (url === "/v1/environment")
-          return json(readiness(d.cfg));
+          return json(readiness(d.cfg, undefined, () => web?.()?.client));
         if (local && url === "/v1/web/status")
-          return json(web?.() ?? {enabled: false});
+          return json(web?.()?.status ?? {enabled: false});
         if (local && url === "/v1/metrics/handoff")
           return json(handoffMetrics(db));
         if (local && url === "/v1/snapshot") return json(snapshot(d));

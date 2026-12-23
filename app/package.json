@@ -1,0 +1,39 @@
+{
+  "name": "aeolus-app",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "main": "index.ts",
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "@expo/dom-webview",
+        "@expo/log-box"
+      ]
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "expo": "58.1.4",
+    "expo-build-properties": "58.0.12",
+    "expo-clipboard": "58.0.4",
+    "expo-navigation-bar": "58.0.4",
+    "expo-secure-store": "58.0.4",
+    "expo-sqlite": "58.0.19",
+    "marked": "17.0.1",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "5.11.1",
+    "react-native-svg": "15.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "~19.3.0",
+    "react-dom": "19.3.0",
+    "react-native-web": "0.21.4",
+    "typescript": "~6.0.3",
+    "ws": "8.23.2"
+  }
+}

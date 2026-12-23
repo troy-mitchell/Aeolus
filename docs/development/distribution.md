@@ -18,10 +18,18 @@ its musl interpreter and C++ libraries. The launcher resolves its own
 installation directory. It never adds these libraries to the user's
 shell or puts a private Node or Pi on PATH. The main archive adds the
 static terminal, emitted JavaScript, production dependencies, browser
-assets, translations and license. The optional Pi archive has its own
+client, translations and license. The optional Pi archive has its own
 lockfile and runtime so changing Aeolus cannot switch a pinned executor.
 The native Copilot quota reader and the local topic table are part of
 the main build.
+
+`scripts/build-web.sh` exports the browser client from `app/` into the archive's
+`web/`. It installs the app's own lockfile in the checkout, without lifecycle
+scripts. The packages inside the exported script are in no `node_modules` of
+the archive. The build reads their names from the bundle's source map, puts
+their license texts into `notices/browser/` and lists them in
+`THIRD-PARTY-NOTICES`. It fails for a package without a license text. The
+source map stays out of the archive.
 
 Review `scripts/distribution/inputs.tsv` when changing runtime versions.
 The Linux musl Node build comes from the Node.js unofficial-builds project.
@@ -38,8 +46,9 @@ The distribution job runs on pull requests and pushes to main. The smoke
 test checks ELF interpreters, runs the terminal in a PTY, then starts an
 unprivileged container with an empty root, no network and only the two
 read-only packages and a temporary home. It checks the manifest, CLI,
-native modules, Pi help, vector table, worker, daemon lifecycle, Web UI
-assets, authorization boundary and license. The private Pi runs a routed
+native modules, Pi help, vector table, worker, daemon lifecycle, the
+browser client's page with its script, their cache rules and notices, the
+authorization boundary and license. The private Pi runs a routed
 job and a revision against an in-container loopback server. Check that
 its instruction and test tools load, activity and completion evidence
 arrive, and the second turn includes the first reply. No live inference
@@ -65,6 +74,9 @@ and are not a separate maintainer signature.
 | `install.sh` | Bootstrap pinned to this version and both archive hashes |
 | `release.txt` | Version, commit, both hashes, Pi version and two space estimates in KiB |
 | `SHA256SUMS` | Checksums for the other four files |
+
+The release also carries the [mobile files](mobile-release.md#what-a-release-does)
+with their own `SHA256SUMS-mobile`. The installer does not read them.
 
 See [maintenance](../guide/maintenance.md) for offline installation,
 upgrades and rollback. No additional Aeolus source bundle is built.

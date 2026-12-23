@@ -7,6 +7,8 @@ source startup independent. The CLI owns the behavior of both entry points.
   independent of the caller's PATH, loader, compiler and project.
 - Keep settings, login, sessions and credentials out of the archive.
   Never replace another installation or silently change the active daemon.
+- Build the browser client from the commit and record the licenses of the
+  packages inside it. They have no other copy in the archive.
 - Check artifacts in a clean Linux environment, including child processes.
   Use offline fixtures for users and providers. Never publish in a test.
 

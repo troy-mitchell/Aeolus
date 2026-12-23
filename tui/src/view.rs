@@ -343,6 +343,12 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
                 } else {
                     tr(" ^X stop & send · ^E queue ")
                 }
+            } else if app.supports_send(SendMode::EndAndSend) {
+                if area.width >= 48 {
+                    tr(" Ctrl+X end turn & send · Ctrl+E queue ")
+                } else {
+                    tr(" ^X end & send · ^E queue ")
+                }
             } else if area.width >= 36 {
                 tr(" Input closed · Ctrl+E queue ")
             } else {
@@ -375,6 +381,8 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
         b = b.title_bottom(Line::from(hint).right_aligned());
     } else if active && app.send_keys() && app.supports_send(SendMode::Interrupt) {
         b = b.title_bottom(Line::from(tr(" Ctrl+X interrupt ")).right_aligned());
+    } else if active && app.inserting() && app.can_release() {
+        b = b.title_bottom(Line::from(tr(" Ctrl+X end turn & send held ")).right_aligned());
     } else if active && app.inserting() && app.ctrl_x_stops() && app.can_stop(&draft.id) {
         b = b.title_bottom(Line::from(tr(" Ctrl+X stop ")).right_aligned());
     }
@@ -597,6 +605,10 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
             if app.running_draft().is_some() {
                 let modes = if app.supports_send(SendMode::StopAndSend) {
                     tr("Input closed   Ctrl+X stops the client and sends next   Ctrl+E queues")
+                } else if app.supports_send(SendMode::EndAndSend) {
+                    tr(
+                        "Input closed   Ctrl+X twice ends this turn and sends the draft or a held message   Ctrl+E queues",
+                    )
                 } else if app
                     .running_draft()
                     .is_some_and(|r| r["inputClosed"] == true)

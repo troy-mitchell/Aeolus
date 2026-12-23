@@ -1,0 +1,258 @@
+# Mobile app
+
+The Aeolus app for Android connects to the daemon on your computer through
+the same private listener as the [browser](web.md). It draws native controls
+and embeds no web page. The daemon keeps all conversations and work. Closing
+or removing the app leaves them intact.
+
+> [!WARNING]
+> The Android app has been exercised only in an emulator. The repository also
+> holds iOS code, which is **untested**. There is no iOS package.
+
+The app offers what the browser offers on a phone: the console, projects,
+questions, activity, history, usage and settings.
+
+## Prepare the daemon
+
+The app needs a web listener that your phone can reach. Put the computer
+and the phone in the same Tailscale network, or another encrypted private
+network that uses addresses in 100.64.0.0/10. Restrict the port to your own
+devices. The connection itself uses HTTP without TLS.
+
+1. Find the address of the computer, for example with `tailscale ip -4`.
+2. Run `aeolus web enable 100.64.0.1:8769` with that address.
+3. Restart the daemon [when it is idle](web.md#start-on-loopback).
+4. Read the token on the computer. Anyone who has it can read your
+   conversations and submit work with your permissions.
+
+```sh
+cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"
+```
+
+## Install on Android
+
+You need Android 7.0 or later on an arm64 device. Stable releases that
+include the app attach `aeolus-android.apk` to the
+[latest release](https://github.com/TroyMitchell911/Aeolus/releases/latest).
+There is no store version.
+
+1. Download the APK on the phone. To check it on a computer first, download
+   `SHA256SUMS-mobile` to the same directory and run
+   `sha256sum --check --ignore-missing SHA256SUMS-mobile`.
+2. Open the file. Android asks once whether the browser or file manager may
+   [install unknown apps](https://developer.android.com/distribute/marketing-tools/alternative-distribution#unknown-sources).
+   Allow it for that source and withdraw the permission afterwards.
+3. Open **Aeolus**.
+
+Install a newer APK over the old one to update. The saved connection stays.
+Android accepts an update only when it carries the same signature. A file
+named `aeolus-android-test.apk` comes from a development build with a
+different key. Uninstall a test build before you install a release, and the
+other way around. Uninstalling removes the saved connection from the phone.
+
+Google plans to check apps from every source [from 2027](https://developer.android.com/developer-verification/guides/faq).
+Android may then ask for additional steps before it installs or updates an
+app from an unregistered developer.
+
+## Connect
+
+Connect the phone to the private network, then enter the listener exactly
+as the daemon uses it.
+
+| Field | Value |
+| --- | --- |
+| **Address** | The IPv4 address, for example `100.64.0.1`. Host names are not accepted. `127.0.0.1` means the phone itself. |
+| **Port** | The port of the listener. The default is 8769. Port 80 does not work. |
+| **Access token** | The contents of `web.token` |
+
+Select **Connect**. The app saves the connection after the daemon has
+accepted the token. It keeps the token in the Android Keystore and opens the
+console directly the next time.
+
+| Message | What to do |
+| --- | --- |
+| **Connection failed** or **Connection timed out** | Check that the daemon runs and that both devices are in the private network. The app keeps trying a saved connection. |
+| **Invalid access token** | Enter the current `web.token`. |
+| **The daemon refused this address** | Enter the address and port from `aeolus web status`, not a forwarded one. |
+| **No Aeolus daemon answered here** | Another service uses this address and port. |
+
+## Change the connection
+
+If the saved daemon does not answer when the app starts, select **Edit
+connection**. A refused token opens the same form. **Settings → Connection**
+changes a working connection. The new values replace the saved ones only
+after the daemon has accepted them. **Sign out** removes the token from the
+app. Drafts stay on the phone and return with the same address and port.
+
+A lost phone still holds the token.
+[Replace `web.token`](web.md#start-on-loopback) to revoke it, and enter the
+new token on your other devices.
+
+## Find your way
+
+The button on the left of the header opens your projects, the one on the
+right the current work. A swipe from either side does the same. A tap beside
+the panel or a swipe back closes it. The back action closes what is open,
+then returns to the console, then leaves the app. A tablet or a
+phone on its side can show the panels permanently.
+
+**Settings** also holds the appearance and the language. The app follows the
+phone's light or dark mode and the daemon's language until you choose.
+
+## Use the console
+
+The console shows the same messages as the terminal and the browser. A
+message from another client appears by itself. **Response not confirmed**
+means that the daemon may or may not have received your message. Send the
+unchanged text again. The daemon records it once, even if the app has been
+closed in between. An unsent draft also stays.
+
+The app closes its connection in the background and reads the current state
+when you return. It sends no notifications.
+
+## Read and write in a conversation
+
+A conversation opens at its latest message and follows new text while you
+are there. Scroll up to read earlier text. It stays in place while the work
+continues below. The round button at the lower edge returns to the latest
+message, and a dot on it marks new ones. **Earlier messages** at the top
+loads more.
+
+On the console, the turns of your projects are folded to a short preview.
+Tap the preview or the arrow above it to unfold or fold the turn. The name
+beside the arrow opens the same message in its project.
+
+A reply counts as read once you have scrolled from its beginning to its
+end, with nothing in front of the conversation. A reply that you open from
+the inbox counts right away. A failure counts only that way, or when you
+select **Mark read**.
+
+Touch and hold a text to select a part of it. The button beside a message
+or in a code block copies all of it. Links open in your browser.
+
+### Send a message
+
+Each conversation keeps its own draft on the phone, even if the app ends or
+you sign out. The draft goes only after the daemon has confirmed the
+message. Enter starts a new line. Ctrl+Enter or Cmd+Enter of a hardware
+keyboard sends the message.
+
+While a project works, more buttons can stand beside the send button:
+
+| Button | What happens |
+| --- | --- |
+| **Queue** | Your message waits until the current turn has finished. |
+| **Interrupt** | The current step stops and the client reads your message. |
+| **Stop and send** | The client no longer accepts input. It stops, then your message runs next. |
+| **End turn and send** | The same, but unfinished background work of the client also stops. The app asks first. |
+
+A waiting message can offer **End turn and send now**. The [browser
+guide](web.md#work-with-conversations) describes these actions in detail.
+**Answer** opens a question of the project. While a question is open, the
+text you send answers it.
+
+## Projects, inbox and questions
+
+The panel on the left holds every conversation.
+
+| Group | What it lists |
+| --- | --- |
+| **Inbox** | Questions, marked with a question mark, and unread replies, marked with a dot. Select the heading for the whole list. |
+| **Running** | Work in progress |
+| **Waiting** | Queued or blocked work. The group appears only when there is some. |
+| **Idle** | Everything else, the latest first |
+
+Select a question to answer it, and any other row to open its conversation.
+A minus sign means that [delegation is off](delegation.md#turn-delegation-off-for-one-conversation).
+A half-filled circle means that executor jobs still have to finish.
+
+The two buttons at the top start a search and a new project. The search
+looks for the title and directory of a project and for the text of a
+message, and opens the message you select.
+
+**New project** asks for a directory on the computer, not on the phone, and
+for a first message. The app keeps the form until the daemon has accepted
+it, also when you close the form or the app.
+
+### Answer a question
+
+Select an option or write an answer of your own. To write one after you
+have selected an option, select the option again to take it back. **Clarify**
+asks something back and **Supplement** adds information. The question then
+stays open. Some questions of Aeolus itself only offer **Approve** and
+**Decline**. **Open conversation** shows what led to the question.
+
+The app keeps your text until the daemon has confirmed the answer.
+
+| Message | What to do |
+| --- | --- |
+| **Response not confirmed** | Send the unchanged answer again. The daemon records it once. |
+| **Question changed. Open Inbox again.** | The question already has an answer or was replaced. Close it and look at the inbox. |
+
+In the inbox, **Mark read** removes a reply. **Ignore** moves a question to
+the **Ignored** section without answering it, and **Restore** brings it back.
+
+### Settings of a conversation
+
+The button with the sliders shows the directory, the architect and the
+model of the open project. **Delegation** decides whether its architect may
+hand work to executors. The switch changes after the daemon has saved it and
+is disabled while the app is offline.
+
+The button with the three dots opens **Actions**. **Rotate session** starts
+a new native session at the next idle point and asks you first.
+
+## Activity and usage
+
+The panel on the right shows the current work of all projects, or of the
+project that is open. Each card shows the latest progress with the
+subagents and workers below it. Press a card or a row to open its details:
+the task, times, tool calls and the result as far as they are known. The
+details follow the attempt while it runs. If another attempt replaces it,
+a note says so. Close the details and open the current card.
+
+**Activity history** in the menu of the header lists the latest 20 runs.
+**Earlier runs** at its end adds more. You can also cancel a run there,
+review an interrupted one, or amend, redirect or cancel a
+[delegated job](web.md#inspect-a-batch). The app asks before it cancels.
+A message to a job stays on the phone until the daemon has accepted it,
+even if you close the sheet. If a job has changed in the meantime, the
+daemon refuses the message. Open the action again and send it once more.
+
+**Usage** in the panel on the left shows what the architects and the
+executor accounts have left. **Refresh all** or the time on a card reads it
+again. An open page checks by itself, at most every half minute and only
+while the app is in front. If a check fails, the last numbers stay.
+[Inspect architect quota](cli.md#inspect-architect-quota) explains the
+numbers. The entry is missing if the daemon reads no usage.
+
+## Settings
+
+Open **Settings** at the bottom of the projects panel.
+
+**General** holds what belongs to this device and its connection.
+
+- **Appearance** and **Language** take effect at once and stay on the phone.
+- **Connection** shows the address and whether the daemon answers. **Edit
+  connection** opens the form of the first start. Enter the token again, even
+  if only the address changes. **Cancel** stops a running check. If the check
+  fails, the message says why and the saved connection stays in use.
+- **Sign out** asks first.
+- **Remembered devices** lists the browsers that
+  [stay signed in](web.md#remember-a-browser). Select **Revoke** to end the
+  access of one. **Not confirmed** means that the answer was lost. Select
+  **Retry**. The app holds the token itself and is not in this list.
+
+You can paste a whole address such as `http://100.64.0.1:8769/` or the line
+that `aeolus web status` prints into **Address**. The port moves to its own
+field when you go on to the next one. The eye beside the token shows what you
+entered. If the daemon runs with
+[temporary network access](web.md#temporary-network-access), leave the token
+empty.
+
+**Environment** shows the local checks of the running daemon and the command
+that repairs a problem. A dot marks the tab when something needs attention.
+Run the command on the computer. An older daemon has no such tab.
+
+**About** shows the version of the daemon, not of the app. It opens the
+matching source, the license and the license of the icons.

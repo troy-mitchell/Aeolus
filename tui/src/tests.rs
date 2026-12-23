@@ -9,6 +9,7 @@ use ratatui::{
         KeyCode::{self, *},
         KeyEvent, KeyModifiers,
     },
+    prelude::{Line, Modifier},
 };
 use serde_json::{Value, json};
 
@@ -4644,6 +4645,9 @@ fn native_subagent_captions_follow_evidence_age_and_physical_cell_limits() {
     r["activity"]["subagents"]["items"][0]["summary"]["at"] = json!(now - 120_000);
     r["activity"]["subagents"]["items"][0]["at"] = json!(now);
     assert!(row(&r, 110).contains("Checking a snapshot"));
+    let names = "修改 src/core/db.ts:12、observe() 和 --json …";
+    r["activity"]["subagents"]["items"][0]["progress"]["text"] = json!(names);
+    assert!(row(&r, 110).contains(names));
     for value in [
         json!("line\nhidden"),
         json!("bad\u{202e}txt"),
@@ -5090,6 +5094,66 @@ fn activity_shows_captions_even_when_a_timestamp_would_consume_the_pane() {
         "{text}"
     );
     assert!(!text.contains("00:00:01UTC"), "{text}");
+}
+
+#[test]
+fn public_updates_show_emphasis_in_cards_history_and_the_wrapped_panel() {
+    let bold = |lines: &[Line]| {
+        lines
+            .iter()
+            .flat_map(|line| &line.spans)
+            .filter(|span| span.style.add_modifier.contains(Modifier::BOLD))
+            .map(|span| span.content.to_string())
+            .collect::<String>()
+    };
+    let update = json!({"at":1000,"seq":2,"kind":"progress",
+        "text":"先看。 **“整段”是什么**：see __init__.py"});
+    let run = json!({"id":"r","attempt":"one","subject":"s","status":"running",
+        "activity":{"latest":update,"subagents":{"items":[
+            {"slot":1,"status":"running","title":"**Check** it"}]}}});
+    let shown = "Progress · 先看。 “整段”是什么：see __init__.py";
+
+    let mut lines = Vec::new();
+    crate::transcript::architect_progress(&mut lines, &run, 2000, usize::MAX);
+    assert_eq!(lines[0].to_string(), format!("   {shown}"));
+    assert_eq!(bold(&lines), "“整段”是什么");
+    // A narrow card cuts inside the bold part and keeps its style.
+    lines.clear();
+    crate::transcript::architect_progress(&mut lines, &run, 2000, 26);
+    assert_eq!(lines[0].to_string(), "   Progress · 先看。 “整…");
+    assert_eq!(bold(&lines), "“整…");
+    lines.clear();
+    crate::transcript::subagent_lines(&mut lines, &run, 80, true);
+    let children: String = lines.iter().map(Line::to_string).collect();
+    assert!(children.contains("Check it") && !children.contains('*'));
+
+    let mut a = app(json!({"subjects":[{"id":"s","title":"Run"}],"runs":[run]}));
+    a.feed = true;
+    a.activity.insert(
+        "r".into(),
+        json!({"run":"r","attempt":"one","tail":[],"notes":[update]}),
+    );
+    lines.clear();
+    crate::transcript::activity_detail_lines(&mut lines, &a, &a.data["runs"][0], 12, "");
+    let history = lines.last().unwrap();
+    assert_eq!(history.to_string(), format!("00:00:01 UTC · {shown}"));
+    assert_eq!(bold(&lines), "“整段”是什么");
+    // The time stays muted beside it.
+    assert_eq!(history.spans[1].style.fg, Some(crate::theme::MUTED));
+
+    // The side panel wraps the same line. Only the emphasis is bold there.
+    let mut terminal = Terminal::new(TestBackend::new(164, 40)).unwrap();
+    terminal.draw(|f| view::render(f, &a)).unwrap();
+    let cells = &terminal.backend().buffer().content;
+    for (symbol, expected) in [("整", true), ("什", true), ("先", false)] {
+        let mut found = cells.iter().filter(|c| c.symbol() == symbol).peekable();
+        assert!(found.peek().is_some(), "{symbol}");
+        assert!(
+            found.all(|c| c.modifier.contains(Modifier::BOLD) == expected),
+            "{symbol}"
+        );
+    }
+    assert!(!screen(&a, 164).contains("**"));
 }
 
 #[test]
@@ -5759,6 +5823,19 @@ fn closed_input_alone_never_implies_client_exit() {
     run["canStopAndSend"] = json!(true);
     assert_eq!(state(&run), "Waiting for client exit");
     run["canStopAndSend"] = json!(false);
+    run["canEndAndSend"] = json!(true);
+    assert_eq!(state(&run), "Reviewing");
+    for (key, hint) in [
+        ("canEndAndSend", "Ctrl+X end turn & send"),
+        ("endingForInput", "message held until exit"),
+    ] {
+        run[key] = json!(true);
+        let mut lines = Vec::new();
+        architect_progress(&mut lines, &run, 31000, 120);
+        assert!(lines.iter().any(|line| line.to_string().contains(hint)));
+    }
+    assert_eq!(state(&run), "Waiting for client exit");
+    run["endingForInput"] = json!(false);
     run["stoppingForInput"] = json!(true);
     assert_eq!(state(&run), "Waiting for client exit");
     for (key, value) in [
@@ -8230,6 +8307,203 @@ fn only_a_closed_writer_with_an_explicit_stop_offer_allows_stop_and_send() {
     a.data["runs"][0]["stoppingForInput"] = json!(true);
     assert!(!a.supports_send(SendMode::StopAndSend));
     assert!(a.supports_send(SendMode::Queue));
+}
+
+/// A turn whose client stopped reading input and that holds two messages.
+fn closed_turn() -> Value {
+    json!({
+      "features":{"send":["queue","interrupt"]},
+      "subjects":[{"id":"a","title":"Alpha","adapter":"claude"}],
+      "runs":[{"id":"ra","subject":"a","status":"running","attempt":"a1",
+        "inputClosed":true,"canEndAndSend":true}],
+      "inputs":[{"id":"read","status":"completed"},{"id":"next","status":"held"},
+        {"id":"later","status":"held"}],
+      "entries":[
+        {"role":"user","text":"first","subject":"a","run":"ra","inputId":"read"},
+        {"role":"user","text":"next turn","subject":"a","run":"ra","inputId":"next"},
+        {"role":"user","text":"later turn","subject":"a","run":"ra","inputId":"later"}]
+    })
+}
+
+#[test]
+fn ctrl_x_ends_a_closed_turn_for_the_draft_only_after_a_second_press() {
+    if let Some(requests) =
+        loopback("ctrl_x_ends_a_closed_turn_for_the_draft_only_after_a_second_press")
+    {
+        let routes: Vec<_> = requests.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(
+            routes,
+            [
+                "mark/armed",
+                "mark/disarmed",
+                "mark/confirmed",
+                "subjects/a/send",
+                "mark/proven",
+                "subjects/a/send"
+            ]
+        );
+        let sent = &requests[3].1;
+        assert_eq!(sent["mode"], "endAndSend");
+        assert_eq!(sent["text"], "change course!");
+        assert_eq!(sent["expectedRun"], "ra");
+        assert_eq!(sent["expectedAttempt"], "a2");
+        assert!(sent["requestId"].is_string());
+        assert_eq!(requests[5].1["mode"], "stopAndSend");
+        return;
+    }
+    let mut a = app(closed_turn());
+    a.open("a".into());
+    press(&mut a, Char('i'));
+    a.paste("change course");
+    assert!(screen(&a, 120).contains("Ctrl+Xendturn&send·Ctrl+Equeue"));
+    assert!(screen(&a, 44).contains("^Xend&send·^Equeue"));
+    // Enter never ends a turn.
+    press(&mut a, Enter);
+    assert!(a.info.contains("Ctrl+X ends this turn"), "{}", a.info);
+    mark("armed");
+    ctrl(&mut a, 'x');
+    assert_eq!(
+        a.info,
+        "Press Ctrl+X again to end this turn and its background work"
+    );
+    assert!(a.end_armed());
+    assert!(screen(&a, 120).contains("Ctrl+Xagaintoend·Esccancel"));
+    press(&mut a, Esc);
+    assert!(a.pending_stop.is_none() && a.info.is_empty());
+    assert!(a.inserting(), "Esc only disarms");
+
+    mark("disarmed");
+    let refresh = |a: &mut App, key: &str, value: Value| {
+        let mut next = a.data.clone();
+        next["runs"][0][key] = value;
+        a.update_snapshot(next);
+    };
+    for change in ["type", "paste", "blur", "attempt", "ineligible", "offline"] {
+        ctrl(&mut a, 'x');
+        assert!(a.end_armed(), "{change}");
+        // A refresh without a relevant change keeps the first press.
+        refresh(&mut a, "reviewing", json!(false));
+        assert!(a.end_armed(), "{change}");
+        match change {
+            "type" => press(&mut a, Char('!')),
+            "paste" => a.paste(""),
+            "blur" => a.set_blurred(true),
+            "attempt" => refresh(&mut a, "attempt", json!("a2")),
+            "ineligible" => refresh(&mut a, "canEndAndSend", Value::Null),
+            _ => {
+                a.online = false;
+                ctrl(&mut a, 'x');
+                assert!(a.info.contains("Offline"), "{}", a.info);
+            }
+        }
+        assert!(a.pending_stop.is_none(), "{change}");
+        if change == "ineligible" {
+            ctrl(&mut a, 'x');
+            assert!(a.pending_stop.is_none());
+            assert!(!a.info.contains("Ctrl+X"), "{}", a.info);
+            refresh(&mut a, "canEndAndSend", json!(true));
+        }
+        a.set_blurred(false);
+        a.online = true;
+        a.info.clear();
+    }
+    assert_eq!(a.editor().lines(), ["change course!"]);
+
+    mark("confirmed");
+    ctrl(&mut a, 'x');
+    ctrl(&mut a, 'x');
+    assert_eq!(a.editor().lines(), [""]);
+    assert!(a.pending_stop.is_none());
+
+    // A stop proven to cost nothing still sends with a single press.
+    mark("proven");
+    refresh(&mut a, "canStopAndSend", json!(true));
+    press(&mut a, Char('i'));
+    a.paste("correct this");
+    assert!(screen(&a, 120).contains("Ctrl+Xstop&send"));
+    ctrl(&mut a, 'x');
+    assert_eq!(a.editor().lines(), [""]);
+}
+
+#[test]
+fn ctrl_x_with_an_empty_draft_releases_the_held_head_after_a_second_press() {
+    if let Some(requests) =
+        loopback("ctrl_x_with_an_empty_draft_releases_the_held_head_after_a_second_press")
+    {
+        let routes: Vec<_> = requests.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(
+            routes,
+            [
+                "mark/armed",
+                "mark/head",
+                "mark/confirmed",
+                "subjects/a/send",
+                "mark/reader",
+                "subjects/a/send",
+                "mark/ending",
+                "mark/empty",
+                "runs/ra/cancel"
+            ]
+        );
+        for at in [3, 5] {
+            let sent = requests[at].1.as_object().unwrap();
+            assert_eq!(sent["mode"], "endAndSend");
+            assert_eq!(sent["expectedRun"], "ra");
+            assert_eq!(sent["expectedAttempt"], "a1");
+            assert!(!sent.contains_key("text"));
+        }
+        return;
+    }
+    let mut a = app(closed_turn());
+    a.open("a".into());
+    press(&mut a, Char('i'));
+    assert!(screen(&a, 120).contains("Ctrl+Xendturn&sendheld"));
+    mark("armed");
+    ctrl(&mut a, 'x');
+    assert!(a.end_armed());
+    // The first press names one message. A different head needs a new press.
+    mark("head");
+    let mut next = a.data.clone();
+    next["inputs"][1]["status"] = json!("released");
+    a.update_snapshot(next);
+    assert!(a.pending_stop.is_none());
+    ctrl(&mut a, 'x');
+    assert!(a.end_armed());
+    mark("confirmed");
+    ctrl(&mut a, 'x');
+    assert_eq!(a.info, "Waiting for this turn to finish");
+    assert!(a.pending_stop.is_none());
+
+    mark("reader");
+    press(&mut a, Esc);
+    ctrl(&mut a, 'k');
+    assert_eq!(a.focus, Focus::Read);
+    assert!(screen(&a, 120).contains("Ctrl+Xendturn&sendheld"));
+    ctrl(&mut a, 'x');
+    ctrl(&mut a, 'x');
+    assert_eq!(a.info, "Waiting for this turn to finish");
+
+    mark("ending");
+    let ready = a.data.clone();
+    let mut next = a.data.clone();
+    next["runs"][0]["endingForInput"] = json!(true);
+    next["runs"][0]["canEndAndSend"] = Value::Null;
+    a.update_snapshot(next);
+    a.info.clear();
+    // One press too many must not turn into a stop that rejects the message.
+    ctrl(&mut a, 'x');
+    assert!(a.pending_stop.is_none() && a.info.is_empty(), "{}", a.info);
+    let text = screen(&a, 120);
+    assert!(text.contains("Endingturn·messagehelduntilexit"));
+    assert!(!text.contains("Ctrl+X"));
+    a.update_snapshot(ready);
+
+    // Without a held message the key keeps its plain stop.
+    mark("empty");
+    a.data["inputs"][2]["status"] = json!("released");
+    assert!(!a.can_release());
+    ctrl(&mut a, 'x');
+    assert_eq!(a.info, "Stopping · Alpha");
 }
 
 #[test]

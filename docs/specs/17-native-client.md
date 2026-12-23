@@ -1,0 +1,154 @@
+# Native client
+
+The mobile app is a client of the private HTTP and WebSocket listener. It
+draws native controls through React Native. It never embeds a web page.
+The app and the browser render one set of components. The browser runs an
+[export of the app](#browser-client).
+
+The requirements below apply to Android and iOS. Only Android is tested and
+released. The iOS code is **untested**, and no workflow builds it.
+
+## Layers
+
+| Directory | Owns | Must not contain |
+| --- | --- | --- |
+| `client/` | Connection, snapshot merging, commands and retry identity, eligibility rules, read coverage, grouping, labels and theme tokens. Plain ES modules without a build step. | DOM, React, storage, `fetch` or platform globals. The caller injects them. |
+| `ui/` | Translations shared with the terminal and setup | Logic |
+| `app/` | Expo project, components, screens and platform adapters | Decisions that another client would need to repeat |
+| `web/` | The browser client that `pnpm build:web` exports from `app/`. Git ignores it. | Anything written by hand |
+
+The terminal shares the API and the translations only.
+
+The daemon, not a client, owns durable work, routing and permission
+checks. A client hides an action the snapshot does not advertise.
+
+## Connection
+
+The browser and the app follow the daemon through `client/connection.js`.
+Each supplies its platform in an adapter. Both read the snapshot first,
+follow the event socket and reconnect in the same way. They differ in the
+background: a hidden browser tab keeps its socket and reads the snapshot
+once on return. The rest of this section describes the app on a phone. A
+browser [signs in](#sign-in-of-a-browser) at the address of its page.
+
+One saved connection holds a host, a port and the primary token. The first
+start shows the setup screen and saves only after an authenticated snapshot
+succeeds. **Settings → Connection** edits it with the same check. A failed
+edit keeps the working connection. A
+[trusted listener](../guide/web.md#temporary-network-access) accepts requests
+without a token. The form cannot know that, so it checks an empty token too
+and asks for one only after a 401. The storage format is a versioned object
+with a list of connections, although this version uses exactly one.
+
+- Accept the addresses the listener accepts: IPv4 loopback and
+  100.64.0.0/10. Explain a rejected address before sending the token.
+- Keep the token in the Android Keystore or iOS Keychain. Never put it in
+  a URL, log, crash text, backup or ordinary preferences.
+- Send `Origin: http://host:port` on writes and on the event socket. It is
+  the listener's own origin, so the listener needs no wider policy.
+- Permit cleartext HTTP in both platform manifests. The private network
+  encrypts the traffic. Never follow a redirect.
+- Distinguish an unreachable host, a refused token (401), a refused origin
+  or host (403) and an unexpected server. Do not discard a token because of
+  a network failure.
+- Close the socket in the background. On return read the snapshot before
+  resuming the stream. Drafts and unconfirmed sends keep their request ID
+  across process death.
+- Keep drafts and unconfirmed sends in the app's private storage under the
+  daemon's origin. Changing the connection or signing out drops the old
+  state from the screen and leaves them for the same daemon.
+
+## Sign-in of a browser
+
+The listener that serves the page is its daemon, so the page asks for no
+address. An export contains the form of the phone only when it is built with
+`EXPO_PUBLIC_AEOLUS_ADDRESS=1`, for the scenarios of that form.
+
+| Stored | Where | Until |
+| --- | --- | --- |
+| The primary token, `aeolus.token` | The tab's session storage | The tab closes, someone signs out or the daemon refuses it |
+| A device proof, `aeolus.device` | Local storage, useless without an HttpOnly cookie | 30 days, sign-out or revocation |
+| Drafts and unconfirmed sends, `aeolus.*` | The tab's session storage | The tab closes or signs out |
+| `aeolus.theme` and `aeolus.language` | Local storage | Changed |
+
+These names are a contract with every page that a browser still has open or
+has used before. Keep them, or a user is signed out or loses a draft.
+
+- Save the token after the first authenticated snapshot. To remember a device,
+  exchange the token for a proof first and never store the token.
+- Only a 401 ends a session. A timeout, a failed network, a redirect or an
+  unexpected answer keeps the credential and offers **Retry**.
+- Show the progress of a restored tab, never the form.
+- Signing out closes this browser at once and then revokes the device. Without
+  a confirmation say so. Every tab that uses the device returns to the form,
+  and a tab with a token of its own stays.
+- An open question or message goes with the session that showed it.
+- A page marked `data-tailnet` needs no sign-in. It drops a stored token, sends
+  none and offers no sign-out.
+- An address in a private network is no secure origin. Use no browser function
+  that needs one, such as `crypto.randomUUID()`.
+
+## Interaction
+
+A header holds the project drawer on the left and activity on the right.
+Dialogs are sheets, and the composer stays above the keyboard. The system back action closes the
+topmost sheet, then a drawer, then returns to the console, then leaves the
+app. A swipe from the edge opens a drawer and a swipe back closes it. A swipe
+down closes a sheet. The left panel stays open from 800 points of width and
+the right one from 1110. Render untrusted Markdown as native text nodes. Open
+only `http` and `https` links, in the system browser.
+
+The device stores the appearance (system, light or dark) and the language.
+The language follows the daemon until the user chooses one. Text follows the
+system font size and movement the reduced motion setting. Both platforms use
+their own fonts.
+
+A browser adds a mouse and a keyboard. The shared components answer both, so
+no screen has to.
+
+- Every control reacts to a mouse above it, except one that is disabled or
+  already chosen.
+- Only keyboard focus draws a ring. Enter and the space bar press a control,
+  and the arrow keys change a tab.
+- Ctrl+K or Command+K opens the search, but not above a sheet or a question.
+- Either panel can be hidden while it stays open beside the content. The
+  browser keeps the choice for its next visit. The content follows the panel,
+  and the focus moves to the button that brings it back. The app has no such
+  choice, and a hidden panel is still a drawer in a narrow window.
+- With a mouse the lines of the project panel are lower than a finger needs.
+- A resting mouse shows the name of an icon and the whole of a cut text, and
+  nothing for a text that is complete.
+- Text of messages can be selected.
+- Escape closes the topmost question, sheet or drawer and nothing else. The
+  browser has its own way back. An input method keeps its own Escape.
+- What a sheet, a question or a drawer covers cannot take the focus. Closing it
+  returns the focus to where it was, also to a button that was busy meanwhile.
+  A project that moves to another group takes the focus along.
+
+## Builds
+
+`expo prebuild` generates the native projects. They are never committed.
+The application ID is `io.github.troymitchell911.aeolus` on both platforms.
+The icon and the splash show the shared mark in the shared colors. The splash
+follows the system's light or dark mode and stays until the first screen.
+
+| Artifact | Signing | Evidence |
+| --- | --- | --- |
+| `aeolus-android.apk` | A key supplied by the environment. Development builds use a disposable key and say so in the file name. | Emulator scenarios against a fixture daemon |
+| iOS | None. [A script](../development/mobile-release.md#ios) can build an unsigned package. | Untested. Never published. |
+
+A stable release fails without the production Android key. It never falls
+back to a disposable one, because Android refuses an update signed by a
+different key.
+
+## Browser client
+
+The listener serves the output of `pnpm build:web`, the same screens drawn by
+react-native-web. The browser suite operates that build against a real
+listener with a mouse, a keyboard and wide windows. A `.web.ts` or `.web.tsx`
+file holds what only a browser needs, so a screen has one source.
+
+The daemon never builds. Without `web/` the listener explains how to create it
+and still serves the app. `web/build.json` names the sources of a build, and
+the environment checks report an outdated one. See
+[building the browser client](../guide/maintenance.md#build-the-browser-client).

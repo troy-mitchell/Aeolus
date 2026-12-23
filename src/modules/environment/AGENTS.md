@@ -7,6 +7,8 @@ Keep provider-specific requirements in their adapters.
   or changes durable state. Never claim a login or allowance from metadata.
 - Return stable issue codes and safe actions. Do not serialize filesystem
   paths, endpoints, settings, exception messages or secrets to clients.
+- The running daemon reports the browser client it read at startup. The
+  command line compares the files on disk for the next start.
 - Separate mandatory console and architect requirements from optional
   capabilities. Do not gate cancellation, history or recovery on setup.
 

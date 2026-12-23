@@ -173,6 +173,10 @@ export type Run = {
   // until this writer has settled, including across daemon restarts.
   closedStopAttempt?: string;
   stopForInput?: { attempt: string; input: string };
+  // The user ended this attempt with its background work. The held turn
+  // runs next once the worker confirms the exit. Older writers ignore it.
+  closedEndAttempt?: string;
+  endForInput?: { attempt: string; input: string };
   // Provisional text only. Replies enter history at settlement.
   interimReply?: {
     attempt: string;
@@ -867,6 +871,8 @@ export class Store {
           inputClosed,
           closedStopAttempt,
           stopForInput,
+          closedEndAttempt,
+          endForInput,
           interruptAttempt,
           watchInterrupt,
           direction,
@@ -981,6 +987,24 @@ export class Store {
               closedStopAttempt === fields.attempt &&
               fields.status === "running" &&
               !stopForInput &&
+              !endForInput &&
+              !fields.cancel
+                ? true
+                : undefined,
+            canEndAndSend:
+              fields.attempt &&
+              inputClosed === fields.attempt &&
+              closedEndAttempt === fields.attempt &&
+              fields.status === "running" &&
+              !stopForInput &&
+              !endForInput &&
+              !fields.cancel
+                ? true
+                : undefined,
+            endingForInput:
+              fields.attempt &&
+              endForInput?.attempt === fields.attempt &&
+              fields.status === "running" &&
               !fields.cancel
                 ? true
                 : undefined,
