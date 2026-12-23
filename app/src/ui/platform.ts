@@ -1,8 +1,9 @@
-import { useEffect, type Ref } from "react";
+import { useEffect, useRef, type Ref, type RefObject } from "react";
 import { BackHandler, Linking, Platform } from "react-native";
 import type {
   GestureResponderEvent,
   PressableProps,
+  TextInputInstance,
   TextProps,
   TextStyle,
   ViewProps,
@@ -26,6 +27,26 @@ export const flowing: TextStyle = {};
 export const growing: TextStyle = {};
 /** Fields show the focus with their border. */
 export const field: TextStyle = {};
+
+/**
+ * Give a field the focus as it appears. Call the result on its layout.
+ *
+ * With React Native's own autoFocus the Android keyboard opened, but often
+ * nothing typed on it reached the field. A focus command from an effect
+ * sometimes came before the field had a size, and Android then opened no
+ * keyboard. Neither was seen with a timer after the layout.
+ */
+export function useFirstFocus(
+  field: RefObject<TextInputInstance | null>,
+  wanted: boolean,
+): (() => void) | undefined {
+  const waiting = useRef(wanted);
+  return () => {
+    if (!waiting.current) return;
+    waiting.current = false;
+    setTimeout(() => field.current?.focus(), 1);
+  };
+}
 
 /** Properties of a text or a row that opens an address in the system browser. */
 export const link = (href: string): { onPress?: () => void } => ({
