@@ -77,9 +77,12 @@ appId: io.github.troymitchell911.aeolus
 - inputText: "Hello from the app"
 - tapOn:
     id: "send"
-# Only a confirmed send clears the draft and shows the placeholder again.
+# Only a confirmed send clears the draft. iOS hides the placeholder of an
+# empty field from this tool.
 - extendedWaitUntil:
-    visible: "Ask anything across your projects.*"
+    notVisible:
+      id: "draft"
+      text: ".*Hello from the app"
     timeout: 120000
 - extendedWaitUntil:
     visible: ".*Hello from the app"
