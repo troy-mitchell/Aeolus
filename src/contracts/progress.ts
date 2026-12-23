@@ -80,7 +80,8 @@ function publicName(value: string) {
   );
 }
 
-const joint = String.raw`[\s"'\x60“”‘’「」『』:：=,]*`;
+// Emphasis around a label or a value separates them no more than a quote.
+const joint = String.raw`[\s"'*~\x60“”‘’「」『』:：=,]*`;
 const secretLabel = new RegExp(
   String.raw`(?:password|passwd|passphrase|passcode|secret|token|(?:api|access|private)[\s_-]*key|credentials?|密码|口令|令牌|密钥|凭据|凭证|验证码)${joint}(?:(?:is|are|was|是|为|叫)${joint})?$`,
   "iu",
@@ -106,6 +107,28 @@ const word = new RegExp(
   "gu",
 );
 
+// Clients draw emphasis and link labels without their markers. Judge that
+// text too, or a marker could separate an option or a label from its secret.
+function withholds(text: string) {
+  const shown = text
+    .replace(/!?\[([^[\]]+)\]\([^()\s]*\)/gu, "$1")
+    .replace(/\\(?=[*~_[\]\\])|\*+|~~/gu, "");
+  return hidden(text) || hidden(shown);
+}
+
+// Joining the lines of a message would leave the markers of its headings,
+// lists and rules inside a sentence. A published line has no line break, so
+// reading it again skips this step.
+function joined(text: string) {
+  if (!text.includes("\n")) return text;
+  return text
+    .replace(/^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/gmu, "")
+    .replace(/^[ \t]*#{2,6}[ \t]+([^\r\n]+)$/gmu, (_, heading: string) =>
+      heading.includes("*") ? heading : "**" + heading.trim() + "**",
+    )
+    .replace(/^[ \t]*[-*+][ \t]+(?=\S)/gmu, "• ");
+}
+
 // Only explicitly public statements or dedicated presentation fields are
 // candidates. Never accept prompts, raw commands, diffs, reasoning blocks,
 // tool output or a terminal report as a source for this function. Reading
@@ -114,13 +137,14 @@ export function publicLine(value: unknown, max = 120) {
   if (typeof value !== "string" || value.length > 8192) return;
   if (value.includes("\x60\x60")) return;
   // Show a safe name from inline code. Omit any other span as a unit.
-  const text = value
+  const source = joined(value);
+  const text = source
     .replace(/\x60([^\x60\r\n]+)\x60/gu, (span, code: string, at: number) =>
-      codeName(code, value.slice(0, at), value.slice(at + span.length)),
+      codeName(code, source.slice(0, at), source.slice(at + span.length)),
     )
     .replace(/\s+/gu, " ")
     .trim();
-  if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text) || hidden(text)) return;
+  if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text) || withholds(text)) return;
   let absolute = false;
   let line = text.replace(word, (found) => {
     // Sentence punctuation does not belong to a name. A dot segment does.
@@ -139,7 +163,9 @@ export function publicLine(value: unknown, max = 120) {
         cut = line.slice(0, index);
     line = cut.replace(/[\s…]+$/u, "") + "…";
   }
-  return !line || /^…(?:\s*…)*$/u.test(line) || hidden(line) ? undefined : line;
+  return !line || /^…(?:\s*…)*$/u.test(line) || withholds(line)
+    ? undefined
+    : line;
 }
 
 export function displayNote(

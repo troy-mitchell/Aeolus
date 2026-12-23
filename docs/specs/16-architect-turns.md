@@ -42,17 +42,39 @@ word with an inner slash or a leading option dash:
 
 Any ASCII word or quoted text after a one-dash option counts as its value.
 After a long option, only quoted text or a word with a digit, `:` or `@`
-does. Only white space, quotes, `:`, `=`, a comma and one verb such as
-`is` or `是` can stand between a label and its value.
+does. Only white space, quotes, emphasis markers, `:`, `=`, a comma and one
+verb such as `is` or `是` can stand between a label and its value.
 
 Check the sentence again after removing the backticks, because adjacent
 names can join. Replace an option in code by `…` when the prose after it
 would then read as its value. Drop a line with nothing left but `…`. When the length
 limit falls inside a path or option, omit that name.
 Reading a published line again must return it unchanged. The daemon
-rejects a note that fails this check. Clients show the text literally
-and never turn a name into a link or markup. This allowlist does not
-apply to command summaries, which never show arguments.
+rejects a note that fails this check. This allowlist does not apply to
+command summaries, which never show arguments.
+
+### Emphasis in public progress
+
+A public line is one line of the message's Markdown. When the daemon joins
+the lines of a message, it turns a heading of the second level or below
+into bold text and a list marker into `•`, and drops rules. A message of
+one line stays as it is.
+
+Clients draw `**bold**`, `*italic*`, `***both***` and `~~deleted~~`, show
+only the label of a link and remove a backslash before a marker. Everything
+else is text. In particular `_` never marks anything, because a name such
+as `__init__` has lost its backticks, and a number or dash starts no list.
+A marker counts beside any punctuation, unlike in CommonMark, so
+`**“重点”**部分` is bold. A marker without its counterpart stays visible,
+unless the length limit cut the line. The lists of
+conversations and subagents show the same text without styles. A client
+never makes a name or a link in it active.
+
+The daemon applies the rules above to the text with and without its
+markers. A marker must not separate an option or a label from its secret.
+This is the only reason to reject a line that an older version published.
+`emphasis` in `client/markdown.js` and `tui/src/markdown/emphasis.rs`
+follow the same cases in `tests/fixtures/emphasis.json`.
 
 ### Native background commands
 

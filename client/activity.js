@@ -45,6 +45,7 @@ import { date, number, tr } from "./text.js";
  * @property {string} time
  * @property {string} date
  * @property {string} text
+ * @property {import("./markdown.js").Node[]} [nodes] The text with its emphasis
  * @property {string} [state]
  */
 
@@ -134,8 +135,8 @@ function readHistory(data, run) {
   const closed = new Set(tail.flatMap((e) => e?.startedSeq ?? []));
   /** @type {(Event & { seq: number })[]} */
   const events = [];
-  /** @type {(e: Entry, text: string, state?: string) => void} */
-  const push = (e, text, state) => {
+  /** @type {(e: Entry, shown: import("./progress.js").Update, state?: string) => void} */
+  const push = (e, shown, state) => {
     const { at = 0, seq = 0 } = e;
     const known = Number.isSafeInteger(at) && at > 0 && at <= 8640000000000000;
     events.push({
@@ -143,7 +144,7 @@ function readHistory(data, run) {
       seq,
       time: known ? eventTime.format(at) : "",
       date: known ? date(at, true) : "",
-      text,
+      ...shown,
       state,
     });
   };
@@ -154,7 +155,12 @@ function readHistory(data, run) {
     if (started && (closed.has(e.seq) || run.status !== "running")) continue;
     push(
       e,
-      e.tool === "subagent" ? tr("Subagent call") : e.label || e.tool || e.kind,
+      {
+        text:
+          e.tool === "subagent"
+            ? tr("Subagent call")
+            : e.label || e.tool || e.kind,
+      },
       started
         ? tr("Started")
         : e.outcome === "failed"
@@ -166,8 +172,8 @@ function readHistory(data, run) {
   }
   if (!run.parent && Array.isArray(data.notes))
     for (const e of data.notes.slice(-40)) {
-      const text = milestone(e);
-      if (e && text && Number.isSafeInteger(e.seq)) push(e, text);
+      const update = milestone(e);
+      if (e && update && Number.isSafeInteger(e.seq)) push(e, update);
     }
   events.sort((a, b) => a.seq - b.seq);
   const partial =

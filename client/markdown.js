@@ -94,3 +94,94 @@ export function markdown(lexer, text) {
     return [{ type: "plain", text }];
   }
 }
+
+const markers = new Map([
+  ["*", ["em"]],
+  ["**", ["strong"]],
+  ["***", ["strong", "em"]],
+  ["~~", ["del"]],
+]);
+
+/**
+ * The emphasis in one line of public progress. The daemon joined its lines
+ * and removed its backticks, so a full parser would read the name `__init__`
+ * as bold and "1." as a list. A marker beside Chinese punctuation counts
+ * here, although CommonMark leaves it as text. A link shows only its label.
+ * The terminal draws the same cases, see tests/fixtures/emphasis.json.
+ * @param {string} source
+ * @returns {Node[]}
+ */
+export function emphasis(source) {
+  const text = source.replace(/!?\[([^[\]]+)\]\([^()\s]*\)/gu, "$1");
+  // The length limit can take the closing marker away.
+  const cut = text.endsWith("…");
+  const found = [...text.matchAll(/\\[*~_[\]\\]|\*+|~+/gu)].map((match) => {
+    const [raw] = match,
+      end = match.index + raw.length,
+      before = text[match.index - 1] ?? " ",
+      after = text[end] ?? " ";
+    // As in 2*3 and a*b.
+    const operator = raw === "*" && /^[a-z\d]{2}$/i.test(before + after);
+    return {
+      raw,
+      end,
+      at: match.index,
+      marks: (!operator && markers.get(raw)) || [],
+      opens: /\S/.test(after),
+      closes: /\S/.test(before),
+    };
+  });
+  /** @type {Node[]} */
+  const nodes = [];
+  /** @type {Set<string>} */
+  const on = new Set();
+  let run = "",
+    from = 0;
+  const flush = () => {
+    if (!run) return;
+    /** @type {Node} */
+    let node = run;
+    for (const type of /** @type {const} */ (["del", "em", "strong"]))
+      if (on.has(type)) node = { type, children: [node] };
+    nodes.push(node);
+    run = "";
+  };
+  found.forEach(({ raw, at, end, marks, opens, closes }, i) => {
+    run += text.slice(from, at);
+    from = end;
+    if (raw.startsWith("\\")) {
+      run += raw.slice(1);
+      return;
+    }
+    let used = 0;
+    for (const mark of marks) {
+      const open = on.has(mark);
+      const closed = () =>
+        found.slice(i + 1).some((m) => m.closes && m.marks.includes(mark));
+      if (open ? !closes : !opens || !(cut || closed())) continue;
+      flush();
+      if (open) on.delete(mark);
+      else on.add(mark);
+      used += mark === "em" ? 1 : 2;
+    }
+    run += raw.slice(used);
+  });
+  run += text.slice(from);
+  flush();
+  return nodes;
+}
+
+/** @param {Node[]} nodes @returns {string} The text without its formatting */
+export function plainText(nodes) {
+  return nodes
+    .map((node) =>
+      typeof node === "string"
+        ? node
+        : "text" in node
+          ? node.text
+          : "children" in node
+            ? plainText(node.children)
+            : "",
+    )
+    .join("");
+}

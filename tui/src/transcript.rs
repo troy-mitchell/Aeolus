@@ -1,6 +1,6 @@
 mod parallel;
 mod progress;
-pub(crate) use progress::fit;
+pub(crate) use progress::fit_spans;
 mod subagents;
 pub(crate) mod timeline;
 pub(crate) use parallel::{claims, parallel_lines};

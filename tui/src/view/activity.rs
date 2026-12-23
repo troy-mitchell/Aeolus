@@ -25,21 +25,21 @@ fn append_wrapped(
             lines.push(line);
             continue;
         }
-        let style = line.spans.last().map(|s| s.style).unwrap_or_default();
-        let text = line.to_string();
         let available = width.saturating_sub(2);
-        let mut parts = markdown::wrap_plain_limited(text.trim(), available, 3);
-        if parts.len() > 2 {
-            parts.truncate(2);
-            if let Some(last) = parts.last_mut() {
-                *last = crate::transcript::fit(&format!("{last}…"), available);
+        let mut rows = markdown::wrap_line(&line, available, 3);
+        if rows.len() > 2 {
+            rows.truncate(2);
+            if let Some(last) = rows.last_mut() {
+                let style = last.spans.last().map(|s| s.style).unwrap_or_default();
+                last.push_span(Span::styled("…", style));
+                last.spans =
+                    crate::transcript::fit_spans(std::mem::take(&mut last.spans), available);
             }
         }
-        lines.extend(
-            parts
-                .into_iter()
-                .map(|s| Line::styled(format!("  {s}"), style)),
-        );
+        for mut row in rows {
+            row.spans.insert(0, Span::raw("  "));
+            lines.push(row);
+        }
     }
 }
 

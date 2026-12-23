@@ -105,7 +105,7 @@ test("history pairs tool calls and keeps the daemon's order", () => {
       ],
       notes: [
         { seq: 7, kind: "internal", text: "hidden" },
-        { seq: 4, kind: "progress", text: "Testing", at: now - 9000 },
+        { seq: 4, kind: "progress", text: "**Testing** it", at: now - 9000 },
         { kind: "progress", text: "Without a place" },
       ],
     }),
@@ -116,12 +116,14 @@ test("history pairs tool calls and keeps the daemon's order", () => {
     events.map((e: any) => [e.key, e.text, e.state]),
     [
       ["tool:3", "Read", "Completed"],
-      ["update:4", "Progress · Testing", undefined],
+      ["update:4", "Progress · Testing it", undefined],
       ["tool:6", "Subagent call", "Started"],
       ["tool:8", "Editing file", "Failed"],
       ["tool:9", "bash", "timeout"],
     ],
   );
+  const testing = { type: "strong", children: ["Testing"] };
+  assert.deepEqual(events[1].nodes, ["Progress · ", testing, " it"]);
   assert.match(events[0].time, /^\d\d:\d\d:\d\d$/);
   assert.notEqual(events[0].date, "");
   // An unusable time is left out, the event stays.

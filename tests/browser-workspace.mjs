@@ -462,9 +462,17 @@ async function desktop(open) {
 
   // The search opens from anywhere, but not above something else.
   await item("draft").focus();
+  // The field has the focus as it appears. A timer could take it from
+  // something that got it in the meantime, and would lose the first letters.
+  await page.evaluate(() => {
+    const { setTimeout } = window;
+    window.setTimeout = () => 0;
+    window.resumeTimers = () => (window.setTimeout = setTimeout);
+  });
   await press("Control+k");
   await item("search").waitFor();
   assert.equal(await focused(page), "search");
+  await page.evaluate(() => window.resumeTimers());
   await press("Control+k");
   assert.equal(await item("search").count(), 1);
   await item("search").fill("atlas-web");

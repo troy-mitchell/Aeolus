@@ -33,16 +33,7 @@ export function Field(
   const { autoFocus, ref, ...input } = rest;
   const own = useRef<TextInputInstance>(null);
   useImperativeHandle(ref, () => own.current!, []);
-  // With React Native's own autoFocus the Android keyboard opened, but often
-  // nothing typed on it reached the field. A focus command from an effect
-  // sometimes came before the field had a size, and Android then opened no
-  // keyboard. Neither was seen with a timer after the layout.
-  const wanted = useRef(autoFocus);
-  function laidOut() {
-    if (!wanted.current) return;
-    wanted.current = false;
-    setTimeout(() => own.current?.focus(), 1);
-  }
+  const laidOut = platform.useFirstFocus(own, !!autoFocus);
   const styles = useStyles();
   const colors = useColors();
   const [focused, setFocused] = useState(false);
@@ -58,7 +49,7 @@ export function Field(
       cursorColor={colors.accent}
       {...input}
       onLayout={(event) => {
-        laidOut();
+        laidOut?.();
         input.onLayout?.(event);
       }}
       onFocus={(event) => {

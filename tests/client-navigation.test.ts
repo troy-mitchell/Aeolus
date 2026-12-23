@@ -277,6 +277,15 @@ test("a card names its client, its clock and what the attempt does", () => {
     card({ activity: { current: { label: "Reading" } } }).text,
     "Reading",
   );
+  // The card draws the emphasis of an update. A row repeats its words.
+  const latest = { at: 2000, kind: "progress", text: "**Next**: tests" };
+  const updated = card({ activity: { latest } });
+  assert.equal(updated.text, "Progress · Next: tests");
+  assert.deepEqual(updated.nodes, [
+    "Progress · ",
+    { type: "strong", children: ["Next"] },
+    ": tests",
+  ]);
   assert.match(card({ activity }).text, / · Background commands 2$/);
   const wait = { attempt: "a", reason: "CI run", deadline: 90000 };
   assert.equal(

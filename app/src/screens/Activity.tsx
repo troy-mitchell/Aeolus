@@ -11,6 +11,7 @@ import {
   Dot,
   Elapsed,
   Empty,
+  Emphasis,
   Icon,
   PanelButton,
   Press,
@@ -116,7 +117,7 @@ const WorkCard = memo(function WorkCard(props: { card: Work; first: boolean }) {
         )}
       </Press>
       <Text tone="mid" lines={4}>
-        {card.text}
+        {card.nodes ? <Emphasis nodes={card.nodes} /> : card.text}
       </Text>
       {children && <Steps {...children} />}
       {!!earlier && <Text kind="small">{earlier}</Text>}

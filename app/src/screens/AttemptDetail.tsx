@@ -9,7 +9,7 @@ import { title } from "../../../client/model.js";
 import { reuse } from "../../../client/reuse.js";
 import type { Run } from "../../../client/snapshot.js";
 import { useActions, useSession, type Sheets } from "../session";
-import { Markdown, Sheet, Text, themed, useTip } from "../ui";
+import { Emphasis, Markdown, Sheet, Text, themed, useTip } from "../ui";
 import { Lines, LineView, still, Subagents, useRepaint } from "./RunCardLines";
 
 /** One attempt with its history, followed until another one replaces it. */
@@ -111,7 +111,7 @@ function useHistory(shown: Run) {
 
 const EventRow = memo(function EventRow({ event }: { event: Event }) {
   const styles = useStyles();
-  const { time, date, text, state } = event;
+  const { time, date, text, nodes, state } = event;
   return (
     <View
       accessible
@@ -123,7 +123,9 @@ const EventRow = memo(function EventRow({ event }: { event: Event }) {
       <Text {...useTip(date)} kind="small" style={styles.time}>
         {time}
       </Text>
-      <Text style={styles.text}>{text}</Text>
+      <Text style={styles.text}>
+        {nodes ? <Emphasis nodes={nodes} /> : text}
+      </Text>
       {!!state && <Text kind="small">{state}</Text>}
     </View>
   );

@@ -70,6 +70,7 @@ import { date, number, tr } from "./text.js";
  * @property {string} label
  * @property {string} caption
  * @property {string} text
+ * @property {import("./markdown.js").Node[]} [nodes] The text with its emphasis
  * @property {number} [since] When the clock started, while it runs.
  * @property {number} [elapsed] The final time in milliseconds.
  * @property {number} [until] When a line expires and the card needs a repaint.
@@ -309,25 +310,29 @@ export function facts(state, id) {
   };
 }
 
-/** @param {Run} run @returns {string} */
+/** @param {Run} run @returns {import("./progress.js").Update} */
 function progress(run) {
-  if (run.cancel) return tr("Cancelling");
+  if (run.cancel) return { text: tr("Cancelling") };
   const retry = clientRetry(run);
   if (retry)
-    return join(
-      tr("Client retry at") + " " + date(retry, true),
-      period(run.nativeQuotaWindowMinutes),
-    );
+    return {
+      text: join(
+        tr("Client retry at") + " " + date(retry, true),
+        period(run.nativeQuotaWindowMinutes),
+      ),
+    };
   const wait = run.externalWait;
   if (run.status === "running" && run.attempt && wait?.attempt === run.attempt)
-    return wait.reason + " · " + date(wait.deadline, true);
+    return { text: wait.reason + " · " + date(wait.deadline, true) };
   const count = backgroundCommands(run);
   if (count || waitingForClientExit(run))
-    return join(
-      status(run),
-      !!count && tr("Background commands") + " " + number(count),
-    );
-  return currentAction(run) || status(run);
+    return {
+      text: join(
+        status(run),
+        !!count && tr("Background commands") + " " + number(count),
+      ),
+    };
+  return currentAction(run) ?? { text: status(run) };
 }
 
 /** @param {Run} run @param {any} child @param {number} now @returns {Step & { until?: number }} */
@@ -364,7 +369,7 @@ function helper(run, child, now) {
 function worker(run) {
   const running = run.status === "running",
     name = run.member?.name || run.category || tr("Executor"),
-    text = running ? progress(run) : status(run),
+    text = running ? progress(run).text : status(run),
     tail = run.executor || "";
   return {
     key: run.id,
@@ -398,7 +403,7 @@ function card(state, run, now) {
       agentName(actor),
       subject?.model,
     ),
-    text: progress(run),
+    ...progress(run),
     since: ended ? undefined : started || undefined,
     elapsed: started && ended ? Math.max(0, ended - started) : undefined,
     until: expiry.length ? Math.min(...expiry) : undefined,
