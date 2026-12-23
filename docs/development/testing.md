@@ -523,9 +523,11 @@ listener itself. They sign in with the keyboard, count one snapshot, fail on
 any console message, also about the content policy, and follow the cookie of a
 remembered browser until a copy of its profile is refused.
 The browser script checks native child rows at phone and desktop widths.
-It also runs [workspace scenarios](../../tests/browser-workspace.mjs)
-for both themes, keyboard and drawer navigation, attempt replacement,
-read visibility, settings, model groups and small quota balances.
+It also runs [workspace scenarios](../../tests/browser-workspace.mjs) for
+both themes, the width of each panel, hiding a panel and its movement, drawers,
+the search, the settings, the quota page and attempt replacement. They follow
+the keyboard focus through all of it, also with a project that changes its
+group.
 The [reading scenarios](../../tests/browser-reading.mjs) scroll a reply
 several screens long at both widths with native frames, jump with End,
 open it from the inbox and lose a receipt.

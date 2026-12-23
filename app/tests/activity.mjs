@@ -897,7 +897,8 @@ async function looks(name, options) {
   if (phone) await app.item("activity").click();
   const work = app.item("work-live");
   await work.getByText(t("Subagents") + " 2").waitFor();
-  assert.equal(await app.item("hide-activity").count(), phone ? 1 : 0);
+  // Only a drawer covers the conversation.
+  assert.equal(await app.item("status").count(), phone ? 0 : 1);
   await app.capture("panel");
   await work.getByRole("button").first().click();
   await app.page.getByLabel(new RegExp(t("Failed") + "$")).waitFor();

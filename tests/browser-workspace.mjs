@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
+import {
+  connect,
+  navigate,
+  overflowing,
+  settled,
+  sheet,
+  simulate,
+} from "./browser-client.mjs";
 
-// Serve the real bundle. Only the stream and data API use controlled
-// fixtures, including the exact point a question or attempt is superseded.
+// What surrounds a conversation: the two panels, the pages, the search and
+// the keys that work everywhere. The stream and the data API are controlled,
+// including the exact moment at which a row moves or an attempt is replaced.
 function example(now) {
   const subject = (id, title, adapter = "claude", model = "Opus 5.6") => ({
     id,
@@ -241,453 +250,564 @@ function quota(now) {
   };
 }
 
+/** What the keyboard is on. */
+const focused = (page) =>
+  page.evaluate(() => document.activeElement.dataset.testid);
+const frames = (page) =>
+  page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+  });
+
 export async function workspaceScenarios(browser, listen, settle) {
-  const page = await browser.newPage({
+  const errors = [];
+  /** A page with a daemon of its own. `writes` lists what it was sent. */
+  async function open(options) {
+    const context = await browser.newContext(options);
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    page.on("pageerror", (e) => errors.push(e.message));
+    const now = Date.now(),
+      state = example(now),
+      writes = [];
+    const publish = await simulate(page, state, (path, request) => {
+      if (request.method() === "POST")
+        writes.push([path, request.postDataJSON()]);
+      return path.startsWith("quota")
+        ? quota(now)
+        : path.includes("activity")
+          ? { run: "checkout", attempt: "a", tail: [] }
+          : {};
+    });
+    await connect(page, listen, "synthetic");
+    await settled(page);
+    const box = (id) =>
+      page
+        .getByTestId(id)
+        .evaluate((n) =>
+          (({ x, width }) => ({ x, width }))(n.getBoundingClientRect()),
+        );
+    /** Wait until neither a panel nor a sheet moves any more. */
+    async function still() {
+      await settle(page);
+      for (let last, same = 0; same < 5;) {
+        await frames(page);
+        const now = await page
+          .locator('[data-testid^="panel-"], [data-testid="close"]')
+          .evaluateAll((all) =>
+            JSON.stringify(all.map((n) => n.getBoundingClientRect())),
+          );
+        same = now === last ? same + 1 : 0;
+        last = now;
+      }
+    }
+    return {
+      page,
+      state,
+      writes,
+      item: (id) => page.getByTestId(id),
+      box,
+      /** Announce the state and wait until the page has drawn it. */
+      async publish() {
+        const answer = page.waitForResponse((r) =>
+          r.url().includes("/v1/snapshot"),
+        );
+        publish();
+        await answer;
+        await frames(page);
+      },
+      still,
+      async shot(name) {
+        await still();
+        assert.deepEqual(await overflowing(page), [], name);
+        if (process.env.AEOLUS_SCREENSHOTS)
+          await page.screenshot({
+            path: process.env.AEOLUS_SCREENSHOTS + "/" + name + ".png",
+          });
+      },
+      close: () => context.close(),
+    };
+  }
+
+  await desktop(open);
+  await widths(open);
+  await stable(open);
+  await phone(open);
+  assert.deepEqual(errors, []);
+}
+
+/** Everything beside the conversation at once, and either panel hidden. */
+async function desktop(open) {
+  const t = await open({
     viewport: { width: 1280, height: 800 },
     colorScheme: "dark",
   });
-  page.setDefaultTimeout(6000);
-  const errors = [],
-    writes = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  const now = Date.now(),
-    state = example(now);
-  let stream, posted;
-  await page.routeWebSocket("**/events", (ws) => {
-    stream = ws;
+  const { page, state, item, box, publish, shot, still } = t;
+  const press = (key) => page.keyboard.press(key);
+  const length = await page.evaluate(() => history.length);
+  assert.match(
+    await item("project-list").innerText(),
+    /^Inbox\s+3\s[^]*\sRunning\s+2\s[^]*\sIdle\s+3\s/,
+  );
+  const cards = page.locator('[data-testid^="work-"]');
+  const steps = page.locator('[data-testid^="step-"]');
+  assert.equal(await cards.count(), 2);
+  assert.equal(await steps.count(), 4);
+  assert.match(await cards.first().innerText(), /12,400/);
+  assert(
+    (await item("usage-link").boundingBox()).y <
+      (await item("settings-link").boundingBox()).y,
+  );
+  assert.deepEqual(
+    await item("panel-left").locator("[aria-current=page]").allInnerTexts(),
+    ["Console"],
+  );
+  await shot("desktop-dark");
+  await item("theme").click();
+  await shot("desktop-light");
+  const background = () =>
+    page.evaluate(() => {
+      let node = document.querySelector("[data-testid=status]");
+      const color = () => getComputedStyle(node).backgroundColor;
+      while (/, 0\)$/.test(color())) node = node.parentElement;
+      return color();
+    });
+  assert.equal(await background(), "rgb(255, 255, 255)");
+
+  // A mouse needs less height than a finger, so more projects fit.
+  const height = async (id) => (await item(id).boundingBox()).height;
+  for (const id of ["main-link", "group-inbox", "subject-kit", "usage-link"])
+    assert.equal(await height(id), 36, id);
+
+  // A row that cannot show everything tells it to a resting mouse.
+  const row = item("notice-offline-prompt");
+  await row.hover();
+  assert.equal(
+    await row.getAttribute("title"),
+    "Needs you · Offline cache · Clear cache on sign-out? · /work/atlas-web",
+  );
+  assert.equal(await item("theme").getAttribute("title"), "Dark");
+
+  // Either panel gives its room to the conversation. The key that hid it is
+  // then on the button that brings it back.
+  await item("draft").fill("keep this draft");
+  const [left, right] = [await box("panel-left"), await box("panel-right")];
+  const middle = () => box("entries");
+  assert.deepEqual(await middle(), {
+    x: left.width,
+    width: 1280 - left.width - right.width,
   });
-  const publish = () => stream.send(String(++state.throughSeq));
-  await page.route("**/v1/**", (route) => {
-    const req = route.request(),
-      path = new URL(req.url()).pathname;
-    if (req.method() === "POST") {
-      writes.push(path);
-      posted = req.postDataJSON();
-    }
-    const json =
-      path === "/v1/snapshot"
-        ? { state, revision: String(state.throughSeq) }
-        : path === "/v1/quota"
-          ? quota(now)
-          : path.includes("activity")
-            ? { run: "checkout", attempt: "a", tail: [] }
-            : {};
-    return route.fulfill({ json });
+  assert.equal(await item("projects").count(), 0);
+  assert.equal(await item("activity").count(), 0);
+  await item("hide-activity").focus();
+  await press("Enter");
+  await item("panel-right").waitFor({ state: "hidden" });
+  await still();
+  assert.equal(await focused(page), "activity");
+  assert.equal(await item("activity").getAttribute("aria-expanded"), "false");
+  assert.deepEqual(await middle(), {
+    x: left.width,
+    width: 1280 - left.width,
   });
-  const shot = async (name) => {
-    await settle(page);
-    const issues = await page.evaluate(() => {
-      const overflow = [];
-      for (const node of document.querySelectorAll(
-        ".work,header,main,.composer,.thread,.page,dialog[open],.navigator,.inspector,.live-card",
-      )) {
-        if (node.clientWidth && node.scrollWidth > node.clientWidth + 1)
-          overflow.push(node.className || node.nodeName);
+  await item("hide-projects").focus();
+  await press("Enter");
+  await item("panel-left").waitFor({ state: "hidden" });
+  await still();
+  assert.equal(await focused(page), "projects");
+  assert.deepEqual(await middle(), { x: 0, width: 1280 });
+  await shot("desktop-focus");
+  // This browser remembers it, and the draft, which belongs to the tab.
+  await page.reload();
+  await settled(page);
+  assert.deepEqual(await middle(), { x: 0, width: 1280 });
+  assert.equal(await item("draft").inputValue(), "keep this draft");
+  await item("projects").focus();
+  await press("Enter");
+  await still();
+  assert.equal(await focused(page), "hide-projects");
+  await item("activity").focus();
+  await press("Space");
+  await still();
+  assert.equal(await focused(page), "hide-activity");
+  assert.equal(
+    await item("hide-activity").getAttribute("aria-expanded"),
+    "true",
+  );
+  assert.deepEqual(await middle(), {
+    x: left.width,
+    width: 1280 - left.width - right.width,
+  });
+  assert.equal(await page.locator("[aria-modal=true]").count(), 0);
+  await sliding(t);
+
+  // The details follow the attempt that was pressed and no other.
+  await steps.first().click();
+  await sheet(page).getByText("Checking concurrent submissions").waitFor();
+  Object.assign(state.runs.at(-1), {
+    attempt: "other",
+    activity: { current: { at: Date.now(), label: "Reviewing the follow-up" } },
+  });
+  await publish();
+  await sheet(page)
+    .getByText("Activity no longer matches this attempt")
+    .waitFor();
+  assert.equal(await sheet(page).getByText("Replaying a timeout").count(), 0);
+  await press("Escape");
+  await item("close").waitFor({ state: "detached" });
+  await cards.first().getByText("Reviewing the follow-up").waitFor();
+  assert.equal(
+    await cards.first().locator('[data-testid^="step-"]').count(),
+    0,
+  );
+  assert.equal(await item("draft").inputValue(), "keep this draft");
+
+  // The search opens from anywhere, but not above something else.
+  await item("draft").focus();
+  await press("Control+k");
+  await item("search").waitFor();
+  assert.equal(await focused(page), "search");
+  await press("Control+k");
+  assert.equal(await item("search").count(), 1);
+  await item("search").fill("atlas-web");
+  const results = page.locator('[data-testid^="result-"]');
+  await results.first().waitFor();
+  assert.equal(await results.count(), state.subjects.length);
+  await shot("search");
+  await press("Escape");
+  await item("search").waitFor({ state: "detached" });
+  assert.equal(await focused(page), "draft");
+  await press("Meta+k");
+  await item("search").fill("race in");
+  await results.first().click();
+  const heading = (name) =>
+    page.waitForFunction(
+      (name) =>
+        document.querySelector("[data-testid=status]").parentElement
+          .firstElementChild.textContent === name,
+      name,
+    );
+  await heading("Checkout retries");
+  await item("entry-review-order").waitFor();
+  await item("search").waitFor({ state: "detached" });
+  await item("search-projects").click();
+  await item("search").waitFor();
+  await press("Escape");
+  await item("search").waitFor({ state: "detached" });
+  assert.equal(await focused(page), "search-projects");
+
+  await item("usage-link").click();
+  await item("usage").getByText("0% left", { exact: true }).first().waitFor();
+  const quotas = item("usage").getByTestId(/^\w+=\w+(:\d)?$/);
+  assert.equal(await quotas.count(), 6);
+  assert.match(await quotas.first().innerText(), /7d \(cached\)[^]*69% left/);
+  assert.equal(await item("panel-right").isVisible(), false);
+  await shot("usage");
+
+  // Pages replace each other. The browser's own way back leaves Aeolus.
+  await item("group-inbox").click();
+  await heading("Inbox");
+  assert.equal(await item("group-inbox").getAttribute("aria-current"), "page");
+  await shot("inbox");
+  await settings(t);
+  assert.equal(await page.title(), "Aeolus");
+  assert.equal(await page.evaluate(() => history.length), length);
+  assert.deepEqual(t.writes, []);
+  await t.close();
+}
+
+/** The panel slides and the conversation follows it, unless motion is off. */
+async function sliding({ page, still }) {
+  // Where the panel ends and where the conversation begins, in every frame.
+  const record = (id) =>
+    page.evaluate(async (id) => {
+      const at = (id) => document.querySelector(`[data-testid="${id}"]`);
+      const [panel, list] = [at("panel-left"), at("entries")];
+      const seen = [];
+      at(id).click();
+      for (const end = performance.now() + 700; performance.now() < end;) {
+        await new Promise(requestAnimationFrame);
+        seen.push([
+          Math.max(0, panel.getBoundingClientRect().right),
+          list.getBoundingClientRect().left,
+        ]);
       }
-      if (document.getElementById("workspace").scrollLeft)
-        overflow.push("workspace");
-      return overflow;
-    });
-    assert.deepEqual(issues, [], name);
-    if (/^(desktop|phone)-(light|dark)$/.test(name)) {
-      const result = await page.evaluate(() => {
-        function luminance(color) {
-          const [r, g, b] = color.match(/\d+/g).map((n) => {
-            const s = Number(n) / 255;
-            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-          });
-          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        }
-        const bg = luminance(
-          getComputedStyle(document.documentElement).backgroundColor,
-        );
-        const text = [
-          ...document.querySelectorAll(
-            ".thread .excerpt span, .thread .markdown p",
-          ),
-        ];
-        const starts = Array.from(
-          document.querySelectorAll(".thread .message:has(.turn-tools)"),
-        );
-        return {
-          contrast: Math.min(
-            ...text.map((n) => {
-              const fg = luminance(getComputedStyle(n).color);
-              return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
-            }),
-          ),
-          size: Math.min(
-            ...text.map((n) => parseFloat(getComputedStyle(n).fontSize)),
-          ),
-          dividers: starts.filter(
-            (n) => parseFloat(getComputedStyle(n).borderTopWidth) > 0,
-          ).length,
-          folded: document.querySelectorAll(".thread .folded .excerpt").length,
-        };
-      });
-      assert.equal(result.folded, 2, name);
-      assert.ok(result.contrast >= 10, name + " contrast " + result.contrast);
-      assert.ok(result.size >= 15, name + " size " + result.size);
-      assert.equal(result.dividers, 2, name);
+      return seen;
+    }, id);
+  const between = (seen, i, width) =>
+    seen.filter((at) => at[i] > 1 && at[i] < width - 1).length;
+  const width = 1280 * 0.187;
+  for (const [id, sign] of [
+    ["hide-projects", -1],
+    ["projects", 1],
+  ]) {
+    const seen = await record(id);
+    const end = sign > 0 ? width : 0;
+    for (const i of [0, 1]) {
+      assert(between(seen, i, width) > 4, id + " " + JSON.stringify(seen));
+      assert(
+        seen.every((at, n) => !n || (at[i] - seen[n - 1][i]) * sign >= -0.5),
+        id + " turns back: " + JSON.stringify(seen),
+      );
+      assert(Math.abs(seen.at(-1)[i] - end) < 1.5, id);
     }
-    if (process.env.AEOLUS_SCREENSHOTS)
-      await page.screenshot({
-        path: process.env.AEOLUS_SCREENSHOTS + "/" + name + ".png",
-      });
-  };
-  const get = (selector) => page.locator(selector);
-  const button = (name) => page.getByRole("button", { name, exact: true });
-  const tap = (name) => button(name).first().click();
-  try {
-    await page.goto("http://" + listen);
-    await page.fill("#token", "synthetic");
-    await tap("Connect");
-    await get(".live-card").first().waitFor();
-    assert.deepEqual(await get(".nav-group .numbers").allTextContents(), [
-      "3",
-      "2",
-      "3",
-    ]);
-    assert.equal(await get(".live-card").count(), 2);
-    assert.equal(await get(".live-card .step").count(), 4);
-    assert.match(await get(".live-card").first().innerText(), /12,400/);
-    assert.equal(await get(".nav-foot .nav-link").first().innerText(), "Usage");
-    await shot("desktop-dark");
-    await tap("Light");
-    await shot("desktop-light");
-    await page.setViewportSize({ width: 390, height: 844 });
-    await shot("phone-light");
-    const endGap = () =>
-      get("main").evaluate(
-        (n) => n.scrollHeight - n.clientHeight - n.scrollTop,
-      );
-    assert.ok((await endGap()) < 2);
-    await get("main").evaluate((n) => (n.scrollTop = 0));
-    await page.setViewportSize({ width: 360, height: 710 });
-    await settle(page);
-    assert.ok((await endGap()) > 80);
-    await get("main").evaluate((n) => (n.scrollTop = n.scrollHeight));
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await get(".composer textarea").fill("keep this draft");
-    await tap("Hide activity");
-    await tap("Hide sidebar");
-    await shot("desktop-focus");
-    await tap("Projects");
-    await tap("Show activity");
-    await get(".live-card .step").first().click();
-    await get("dialog[open] .native-child").first().waitFor();
-    state.runs.at(-1).attempt = "other";
-    state.runs.at(-1).activity = {
-      current: { at: now, label: "Reviewing the follow-up" },
-    };
-    publish();
-    await get("dialog[open]")
-      .getByText("Activity no longer matches this attempt")
-      .waitFor();
-    assert.equal(await get("dialog[open] .native-child").count(), 0);
-    await page.keyboard.press("Escape");
-    await get("dialog").waitFor({ state: "detached" });
-    await get(".live-card").getByText("Reviewing the follow-up").waitFor();
-    assert.equal(await get(".live-card").first().locator(".step").count(), 0);
-    assert.equal(
-      await page.inputValue(".composer textarea"),
-      "keep this draft",
-    );
-    // A replacement attempt with identical button text must not accept an
-    // old Stop and send event. Closing the drawer must retain this draft.
-    await tap("Checkout retries");
-    await get(".composer textarea").fill("one correction");
-    state.runs.at(-1).inputClosed = true;
-    publish();
-    const live = get(".live-card").first();
-    await live.getByText(/Input closed/).waitFor();
-    assert.equal(
-      await live.locator("p").textContent(),
-      "Reviewing the follow-up",
-    );
-    assert(await button("Send").isDisabled());
-    await page.keyboard.press("Enter");
-    assert.equal(await page.inputValue(".composer textarea"), "one correction");
-    assert.deepEqual(writes, []);
-    Object.assign(state.runs.at(-1), {
-      inputClosed: true,
-      canStopAndSend: true,
-    });
-    publish();
-    const stop = button("Stop and send");
-    await stop.waitFor();
-    const stale = await stop.elementHandle();
-    state.runs.at(-1).attempt = "replacement";
-    state.runs.at(-1).activity.current.label = "Following new attempt";
-    publish();
-    await page.waitForFunction((b) => !b.isConnected, stale);
-    await stop.waitFor();
-    assert.equal(
-      await get(".live-card").first().locator("p").textContent(),
-      "Waiting for client exit",
-    );
-    await stale.evaluate((b) => b.click());
-    assert.equal(await page.inputValue(".composer textarea"), "one correction");
-    assert.deepEqual(writes, []);
-    const run = state.runs.at(-1);
-    // Without a proven stop, ending the turn takes an explicit confirmation.
-    Object.assign(run, { canStopAndSend: false, canEndAndSend: true });
-    publish();
-    await stop.waitFor({ state: "detached" });
-    const end = button("End turn and send");
-    await end.waitFor();
-    assert.equal(
-      await get(".composer textarea").getAttribute("placeholder"),
-      "This client no longer accepts input · End turn and send · Queue",
-    );
-    const answer = async (choice, act) => {
-      const [dialog] = await Promise.all([
-        page.waitForEvent("dialog").then(async (d) => {
-          await d[choice]();
-          return d.message();
-        }),
-        act(),
-      ]);
-      assert.match(dialog, /current and background work stops/);
-    };
-    await shot("closed-input");
-    await answer("dismiss", () => end.click());
-    assert.equal(await page.inputValue(".composer textarea"), "one correction");
-    assert.deepEqual(writes, []);
-    await get(".composer textarea").focus();
-    await answer("accept", () => page.keyboard.press("Control+x"));
-    await page.waitForFunction(
-      () => !document.querySelector(".composer textarea").value,
-    );
-    const target = {
-      mode: "endAndSend",
-      expectedRun: run.id,
-      expectedAttempt: run.attempt,
-    };
-    const { requestId, ...body } = posted;
-    assert.deepEqual(body, { text: "one correction", ...target });
-    // A held message can go next as it is. Later ones keep their place.
-    for (const [i, text] of ["First held", "Second held"].entries()) {
-      state.inputs.push({ id: "held" + i, mode: "queue", status: "held" });
-      state.entries.push({
-        id: "held" + i,
-        inputId: "held" + i,
-        subject: "payment",
-        run: run.id,
-        role: "You",
-        text,
-      });
-    }
-    publish();
-    await get(".thread").getByText("Second held").waitFor();
-    const release = button("End turn and send now");
-    assert.equal(await release.count(), 1);
-    assert.equal(
-      await page.locator(".message", { has: release }).getAttribute("data-entry"),
-      "held0",
-    );
-    await answer("dismiss", () => release.click());
-    assert.equal(writes.length, 1);
-    await answer("accept", () => release.click());
-    await page.waitForFunction(
-      () => !sessionStorage.getItem("aeolus.retry.subjects/payment/send"),
-    );
-    assert.equal(writes.length, 2);
-    assert.notEqual(posted.requestId, requestId);
-    assert.deepEqual(posted, { requestId: posted.requestId, ...target });
-    Object.assign(run, { canEndAndSend: false, endingForInput: true });
-    publish();
-    await release.waitFor({ state: "detached" });
-    assert.equal(await end.count(), 0);
-    assert.equal(await button("Queue").count(), 1);
-    assert.equal(
-      await get(".live-card").first().locator("p").textContent(),
-      "Waiting for client exit",
-    );
-    delete run.endingForInput;
-    writes.length = state.inputs.length = 0;
-    state.entries.splice(-2);
-    const previousCard = await get(
-      '.thread [data-progress="checkout"]',
-    ).elementHandle();
-    const started = Date.now() - 3000;
-    Object.assign(run, {
-      inputClosed: false,
-      canStopAndSend: false,
-      interruptTimeline: {
-        attempt: run.attempt,
-        segments: [{ id: "follow", started, superseded: true }],
-      },
-    });
-    state.inputs.push({ id: "follow", mode: "interrupt", status: "started" });
-    state.entries.push({
-      id: "correction",
-      subject: "payment",
-      run: run.id,
-      role: "You",
-      text: "New scope",
-      inputId: "follow",
-    });
-    state.timeline[1].previous = { run: state.runs.length - 1, segment: 0 };
-    state.timeline.push({
-      target: state.entries.length - 1,
-      entries: [state.entries.length - 1],
-      run: state.runs.length - 1,
-    });
-    publish();
-    await page.waitForFunction((b) => !b.isConnected, previousCard);
-    const checkCards = async () => {
-      const live = get('.thread [data-progress="checkout"]');
-      await live.waitFor();
-      assert.equal(await live.count(), 1);
-      assert.equal(
-        await live.locator(".activity [data-since]").getAttribute("data-since"),
-        String(started),
-      );
-      assert.equal(
-        await get('.live-card[data-run="checkout"] time').getAttribute(
-          "data-since",
-        ),
-        String(started),
-      );
-      const text = await get(".thread").innerText();
-      assert.match(text, /Superseded[\s\S]*New scope[\s\S]*Running/);
-    };
-    await checkCards();
-    await tap("Console");
-    await checkCards();
-    state.timeline.pop();
-    delete state.timeline[1].previous;
-    state.entries.pop();
-    state.inputs.pop();
-    delete run.interruptTimeline;
-    publish();
-    assert.equal(
-      await page.inputValue(".composer textarea"),
-      "keep this draft",
-    );
-    await page.keyboard.press("Control+k");
-    await get("dialog[open] input").fill("atlas-web");
-    assert.equal(
-      await get("dialog[open] .summary").count(),
-      state.subjects.length,
-    );
-    await page.keyboard.press("Escape");
-    await tap("Usage");
-    await get(".quota").getByText("0% left", { exact: true }).waitFor();
-    assert.equal(await get(".quota").count(), 6);
-    assert.match(
-      await get(".quota").first().innerText(),
-      /7d \(cached\).*69% left/s,
-    );
-    await shot("usage");
-    // Neither a small balance nor light use rounds to an endpoint.
-    assert.deepEqual(
-      await page.evaluate(async () => {
-        const { usage } = await import("/panels.js");
-        const now = Date.now();
-        const windows = [
-          { minutes: 10, usedPercent: 99.998 },
-          { minutes: 20, usedPercent: 0.001 },
-          { minutes: 30, usedPercent: 99.6 },
-          { minutes: 40, usedPercent: 0.4 },
-          { minutes: 50 },
-          {
-            minutes: 60,
-            resetsAt: Math.floor(now / 1000) - 1,
-            usedPercent: 60,
-          },
-          { minutes: 70, limited: true },
-        ];
-        const [, card] = usage(
-          { state: { profiles: [{ adapter: "example" }] } },
-          { example: { windows, checkedAt: now } },
-        );
-        return [...card.querySelectorAll(".meter b")].map((n) => n.textContent);
-      }),
-      [
-        "<0.01% left",
-        ">99.99% left",
-        "0.4% left",
-        "99.6% left",
-        "unavailable",
-        "0% left",
-      ],
-    );
-    await tap("Console");
-    await tap("Dark");
-    Object.assign(state, example(now), { throughSeq: state.throughSeq });
-    publish();
-    await get(".live-card").first().getByText("Double-click tests").waitFor();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await get(".composer textarea").fill("");
-    await shot("phone-dark");
-    await tap("Show activity");
-    await shot("phone-activity");
-    assert.equal(await get(".work").getAttribute("inert"), "");
-    await page.keyboard.press("Escape");
-    assert(
-      await button("Show activity").evaluate(
-        (b) => b === document.activeElement,
-      ),
-    );
-    await tap("Projects");
-    await tap("Light");
-    await shot("phone-inbox");
-    await tap("Needs you · Offline cache");
-    await get("dialog[open] .choice").first().waitFor();
-    await shot("phone-question");
-    await get("dialog[open] input").first().check();
-    // Replace the same-looking question before the answer goes out.
-    state.inbox[0].questionId = "second";
-    state.subjects.at(-1).title = "Revised checkout";
-    publish();
-    await get(".projects")
-      .getByText("Revised checkout")
-      .waitFor({ state: "attached" });
-    await get("dialog[open] .primary").click();
-    await get("dialog[open] .error")
-      .getByText("Question changed. Open Inbox again.")
-      .waitFor();
-    assert.deepEqual(writes, []);
-    await tap("Open conversation");
-    await get("dialog").waitFor({ state: "detached" });
-    await page.waitForFunction(
-      () =>
-        document.querySelector("header strong")?.textContent ===
-        "Offline cache",
-    );
-    await tap("Show activity");
-    assert.equal(await get(".live-card").count(), 0);
-    await page.setViewportSize({ width: 1111, height: 720 });
-    await shot("resized");
-    assert.equal(await get("[aria-modal=true]").count(), 0);
-    assert(!(await get(".work").evaluate((el) => el.inert)));
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.setViewportSize({ width: 320, height: 640 });
-    await tap("Projects");
-    assert.equal(
-      await get("#navigator").evaluate(
-        (node) => getComputedStyle(node).transitionDuration,
-      ),
-      "0s",
-    );
-    await page.clock.install();
-    await tap("Unread · Webhook schema");
-    await tap("Projects");
-    await shot("phone-narrow");
-    await page.clock.fastForward(1500);
-    assert.deepEqual(writes, []);
-    await page.keyboard.press("Escape");
-    await page.waitForFunction(
-      () => !document.getElementById("workspace").classList.contains("covered"),
-    );
-    const sent = page.waitForResponse((r) => r.url().endsWith("/webhook/read"));
-    await page.clock.fastForward(1500);
-    await sent;
-    assert.deepEqual(writes, ["/v1/inbox/webhook/read"]);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.close();
   }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await frames(page);
+  for (const id of ["hide-projects", "projects"]) {
+    const seen = await record(id);
+    for (const i of [0, 1]) assert.equal(between(seen, i, width), 0, id);
+  }
+  await page.emulateMedia({ reducedMotion: null });
+  await still();
+}
+
+/** One column, tabs that the arrow keys choose, and real links. */
+async function settings({ page, item, shot }) {
+  await item("settings-link").click();
+  const tabs = page.getByRole("tab");
+  assert.equal((await page.getByRole("tablist").boundingBox()).width, 686);
+  await shot("settings");
+  await item("tab-general").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await focused(page), "tab-about");
+  assert.deepEqual(
+    await tabs.evaluateAll((all) =>
+      all.map((n) => [n.ariaSelected, n.tabIndex]),
+    ),
+    [
+      ["false", -1],
+      ["true", 0],
+    ],
+  );
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(page), "license");
+  const source = item("source");
+  assert.deepEqual(
+    await source.evaluate((n) => [n.nodeName, n.href, n.target, n.rel]),
+    [
+      "A",
+      "https://github.com/TroyMitchell911/Aeolus",
+      "_blank",
+      "noopener noreferrer",
+    ],
+  );
+  await item("tab-about").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await focused(page), "tab-general");
+  // Another language draws the page anew. The keyboard goes on where it was.
+  for (const [id, label] of [
+    ["language-zh-CN", "设置"],
+    ["language-default", "Settings"],
+  ]) {
+    await item(id).focus();
+    await page.keyboard.press("Space");
+    await item("settings-link").getByText(label, { exact: true }).waitFor();
+    assert.equal(await focused(page), id);
+  }
+}
+
+/** How wide the panels are, and from where on they stay open. */
+async function widths(open) {
+  const t = await open({ viewport: { width: 2000, height: 800 } });
+  const { page, item, box, still, shot } = t;
+  for (const [width, left, right] of [
+    [2000, 286, 322],
+    [1360, 1360 * 0.187, 1360 * 0.204],
+    [1111, 234, 252],
+    [1000, 234],
+    [801, 234],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    await still();
+    const near = (a, b) => assert(Math.abs(a - b) < 0.6, width + ": " + a);
+    near((await box("panel-left")).width, left);
+    assert.equal(await item("projects").count(), 0);
+    assert.equal(await item("panel-right").isVisible(), !!right);
+    if (right) near((await box("panel-right")).width, right);
+    near((await box("entries")).width, width - left - (right ?? 0));
+  }
+  await item("usage-link").click();
+  await page.setViewportSize({ width: 1360, height: 800 });
+  await item("group-inbox").click();
+  await still();
+  assert.equal((await box("inbox-needs")).width, 790);
+  await item("main-link").click();
+  await settled(page);
+
+  // A drawer is modal. The same panel beside the conversation is not.
+  await page.setViewportSize({ width: 1000, height: 720 });
+  await item("activity").click();
+  await still();
+  assert.equal((await box("panel-right")).width, 348);
+  const drawer = page.getByRole("dialog", { name: "Activity" });
+  assert.equal(await drawer.getAttribute("aria-modal"), "true");
+  const inert = () => item("status").evaluate((n) => !!n.closest("[inert]"));
+  assert.equal(await inert(), true);
+  // It stays at its edge while it turns into one.
+  const places = page.evaluate(async () => {
+    const panel = document.querySelector("[data-testid=panel-right]");
+    const seen = [];
+    while (innerWidth === 1000) await new Promise(requestAnimationFrame);
+    for (const end = performance.now() + 500; performance.now() < end;) {
+      await new Promise(requestAnimationFrame);
+      seen.push(innerWidth - panel.getBoundingClientRect().right);
+    }
+    return [...new Set(seen)];
+  });
+  await page.setViewportSize({ width: 1111, height: 720 });
+  assert.deepEqual(await places, [0]);
+  await shot("resized");
+  assert.equal(await page.locator("[aria-modal=true]").count(), 0);
+  assert.equal(await drawer.count(), 0);
+  assert.equal(await inert(), false);
+  await page.setViewportSize({ width: 1000, height: 720 });
+  await still();
+  assert.equal(await item("panel-right").isVisible(), false);
+
+  // What is hidden on a wide page is still a drawer on a narrow one.
+  await item("hide-projects").click();
+  await still();
+  await page.setViewportSize({ width: 600, height: 720 });
+  await item("projects").click();
+  await still();
+  assert.equal((await box("panel-left")).width, 304);
+  await item("hide-projects").click();
+  await item("panel-left").waitFor({ state: "hidden" });
+  assert.equal(await focused(page), "projects");
+  assert.deepEqual(
+    await page.evaluate(() => [
+      localStorage.getItem("aeolus.left"),
+      localStorage.getItem("aeolus.right"),
+    ]),
+    ["hidden", null],
+  );
+  await t.close();
+}
+
+/** A row that moves to another group keeps the keyboard, and the rest stays. */
+async function stable(open) {
+  const t = await open({ viewport: { width: 1000, height: 600 } });
+  const { page, state, item, publish, still } = t;
+  for (let i = 0; i < 40; i++)
+    state.subjects.unshift({
+      id: "more" + i,
+      title: "Project " + i,
+      cwd: "/work/more",
+      adapter: "claude",
+      model: "Opus 5.6",
+    });
+  await publish();
+  const list = item("project-list");
+  const row = item("subject-more5");
+  await list.evaluate((n) => (n.scrollTop = 400));
+  await row.focus();
+  await still();
+  // The first row in sight and where it is.
+  const place = (id) =>
+    list.evaluate((list, id) => {
+      const { top } = list.getBoundingClientRect();
+      const rows = [...list.querySelectorAll('[data-testid^="subject-"]')];
+      const y = (n) => n.getBoundingClientRect().top - top;
+      const row = id
+        ? rows.find((n) => n.dataset.testid === id)
+        : rows.find((n) => y(n) > 0);
+      return [row.dataset.testid, y(row)];
+    }, id);
+  const [first, y] = await place();
+  assert.notEqual(first, "subject-more5");
+  const run = {
+    id: "moved",
+    subject: "more5",
+    architect: "claude",
+    attempt: "a",
+    status: "running",
+    started: Date.now(),
+  };
+  for (const change of [
+    () => state.runs.push(run),
+    () => (run.status = "queued"),
+    () => state.runs.pop(),
+  ]) {
+    change();
+    await publish();
+    assert.equal(await focused(page), "subject-more5");
+    assert.deepEqual(await place(first), [first, y]);
+  }
+  // The panel is the same one after it was a drawer for a while.
+  for (const width of [600, 1000]) {
+    await page.setViewportSize({ width, height: 600 });
+    await still();
+  }
+  assert.deepEqual(await place(first), [first, y]);
+  await t.close();
+}
+
+/** Both panels are drawers, for a finger, a mouse and a keyboard. */
+async function phone(open) {
+  const t = await open({
+    viewport: { width: 390, height: 844 },
+    colorScheme: "dark",
+  });
+  const { page, item, shot, still, writes } = t;
+  const press = (key) => page.keyboard.press(key);
+  const inert = () => item("status").evaluate((n) => !!n.closest("[inert]"));
+  const hidden = (side) => item("panel-" + side).waitFor({ state: "hidden" });
+  await shot("phone-dark");
+  await item("activity").click();
+  await shot("phone-activity");
+  assert.equal(await inert(), true);
+  await press("Escape");
+  await hidden("right");
+  assert.equal(await inert(), false);
+  assert.equal(await focused(page), "activity");
+  await item("projects").click();
+  assert.equal((await item("subject-kit").boundingBox()).height, 44);
+  await item("theme").click();
+  await shot("phone-inbox");
+  // The keyboard stays in the drawer.
+  for (let i = 0; i < 24; i++) {
+    await press("Tab");
+    assert(
+      await page.evaluate(() => {
+        const { activeElement: active, body } = document;
+        return active === body || active.closest("[data-testid=panel-left]");
+      }),
+    );
+  }
+  await page.mouse.click(380, 500);
+  await hidden("left");
+  await item("projects").click();
+  await press("Control+k");
+  await item("search").waitFor();
+  await hidden("left");
+  assert.equal(await item("close").count(), 1);
+  await press("Escape");
+  await item("search").waitFor({ state: "detached" });
+  assert.equal(await inert(), false);
+  // A form that is closed gives the keyboard back to the button.
+  await item("projects").click();
+  await item("new-project").click();
+  await item("project-cwd").waitFor();
+  await shot("phone-new-project");
+  await press("Escape");
+  await item("project-cwd").waitFor({ state: "detached" });
+  assert.equal(await focused(page), "projects");
+  for (const [link, name] of [
+    ["usage-link", "usage"],
+    ["group-inbox", "inbox"],
+    ["settings-link", "settings"],
+  ]) {
+    await navigate(page, link);
+    await hidden("left");
+    await item(name).waitFor();
+    await shot("phone-page-" + name);
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await item("projects").click();
+  const { x, width } = await t.box("panel-left");
+  assert.deepEqual([x, width], [0, 272]);
+  await still();
+  await shot("phone-narrow");
+  assert.deepEqual(writes, []);
+  await t.close();
 }

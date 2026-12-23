@@ -17,15 +17,17 @@ its current attempt. Open **Actions → Activity history** for older runs.
 It starts with the latest 20. **Earlier runs** shows more of them.
 Use Ctrl+K or Command+K to find a title, directory or message.
 
-On a wide screen, hide either panel to give the conversation more space.
+On a wide screen, hide either panel with the button in its upper corner to
+give the conversation more space. The browser remembers it. The same button
+in the header brings the panel back.
 On a phone, use the left and right header buttons. Swipe the panel toward
 its edge, tap outside it or press Esc to close it. A sheet, a drawer
 or a text selection pauses automatic reading. The interface respects
 reduced motion.
 
 Open **Settings → Environment** to see the running daemon's local checks
-for Fast, architects and optional executors. Expand the summary to see
-repair commands. The checks never start an inference or refresh a login.
+for Fast, architects and optional executors. A check that failed names its
+repair command. The checks never start an inference or refresh a login.
 Use `aeolus doctor` on the host to check settings for the next start.
 
 The browser loads Geist, Geist Mono and Lucide assets locally, including
