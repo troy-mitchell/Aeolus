@@ -1,3 +1,4 @@
+import { emphasis, plainText } from "./markdown.js";
 import { title } from "./model.js";
 import { tr } from "./text.js";
 
@@ -77,6 +78,24 @@ function excerpt(text = "", wanted = "", lead = 0) {
 }
 
 /**
+ * What a message says around the match, without the markers of its Markdown.
+ * A reply can be very long, so only that part is read.
+ * @param {string} text
+ * @param {string} wanted
+ */
+function words(text, wanted) {
+  const at = text.toLowerCase().indexOf(wanted);
+  const near = text.slice(Math.max(0, at - 200), at + wanted.length + 400);
+  return plainText(emphasis(near));
+}
+
+/** The end of a long path, which is what tells directories apart. */
+const tail = (path = "", limit = 38) =>
+  path.length > limit
+    ? "…" + (/\/.*$/s.exec(path.slice(1 - limit))?.[0] ?? path.slice(1 - limit))
+    : path;
+
+/**
  * Projects by name, then by directory, and messages, the latest first.
  * Without a query it offers the projects that were used last. `empty` says
  * why there is nothing to show.
@@ -94,7 +113,7 @@ export function search(state, query) {
     key: "subject-" + s.id,
     kind: "project",
     title: excerpt(s.title, text, 12),
-    text: excerpt(s.cwd, text, 20),
+    text: excerpt(matches(s.cwd) && wanted ? s.cwd : tail(s.cwd), text, 20),
     open: { id: s.id },
   });
   /** @param {string} key @param {string} label @param {Result[]} rows */
@@ -124,7 +143,7 @@ export function search(state, query) {
         key: e.subject + "-" + (e.id ?? i),
         kind: "message",
         title: excerpt(title(state, e.subject)),
-        text: excerpt(e.text, text, 20),
+        text: excerpt(words(e.text, wanted), text, 20),
         open: { id: e.subject, entry: e.id },
       })),
     ),

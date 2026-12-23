@@ -119,6 +119,40 @@ test("a row shows the text around the match", () => {
   assert.deepEqual(title, { before: "…", match: "end", after: "" });
 });
 
+test("a row shows the words of a reply and the end of a long path", () => {
+  const text = (text: string, query: string) =>
+    whole(
+      search(snapshot({ entries: [{ subject: "main", text }] }), query)
+        .groups[0].rows[0].text,
+    );
+  assert.equal(
+    text(
+      "The **retry limit** is in [the notes](https://a.example/b).",
+      "retry",
+    ),
+    "The retry limit is in the notes.",
+  );
+  // Far into a long reply, and what is no marker stays.
+  assert.equal(
+    text("**Before** " + "word ".repeat(900) + "**needle** 2*3", "needle"),
+    "…word word word needle 2*3",
+  );
+  // Only the markers match.
+  assert.equal(text("**Done**", "**"), "Done");
+  const path = (cwd: string, query = "") =>
+    whole(
+      search(snapshot({ subjects: [project("a", { cwd })] }), query).groups[0]
+        .rows[0].text,
+    );
+  const long = "/home/someone/work/clients/example/services/checkout";
+  assert.equal(path(long), "…/clients/example/services/checkout");
+  assert.equal(path(long, "Project"), "…/clients/example/services/checkout");
+  // The part that was looked for is not cut away.
+  assert.equal(path(long, "someone"), long);
+  assert.equal(path("/" + "x".repeat(60)), "…" + "x".repeat(37));
+  assert.equal(path("/home/someone/checkout"), "/home/someone/checkout");
+});
+
 test("without a query the projects used last are offered", () => {
   const subjects = Array.from({ length: 10 }, (_, i) => project("p" + i));
   const state = snapshot({
