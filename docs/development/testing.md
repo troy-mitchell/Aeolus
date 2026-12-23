@@ -526,18 +526,21 @@ read visibility, settings, model groups and small quota balances.
 The [reading scenarios](../../tests/browser-reading.mjs) scroll a reply
 several screens long at both widths with native frames, jump with End,
 open it from the inbox and lose a receipt.
-Restore three unfinished helpers, resume two and check that the third
-stays outside current counts until the same slot resumes.
-It drives caption expiry and out-of-order activity responses before login,
-then verifies live counters, tool calls and public milestones through the
-daemon stream. Replacing the attempt retires its open detail view.
+The [activity scenarios](../../tests/browser-progress.mjs) play the daemon
+and hold each answer back. They restore three unfinished helpers, resume two
+and check that the third stays outside current counts until the same slot
+resumes. Captions expire to the millisecond on a stopped clock. Activity
+answers arrive out of order, late, for another run or not at all, and every
+request is counted. Replacing the attempt retires its open detail view.
 [Conversation scenarios](../../tests/browser-conversation.mjs) operate the
 delegation switch against a separate fixture daemon at both widths and in
 both themes. They lose a response and count one stored change, let a second
 client win, restart under the open dialog and hide the entry from an older
 daemon. The state machine behind it runs in `tests/browser-delegation.test.ts`.
-The browser script also compares worker counts, limits and resource
-owners, amends a dependency, reconnects and cancels only the selected job
+The [project scenarios](../../tests/browser-projects.mjs) follow live counters,
+tool calls and public milestones of real workers through the daemon stream.
+They compare worker counts, limits and resource
+owners, amend a dependency, reconnect and cancel only the selected job
 with a sibling still running. With
 the locked development dependencies and Chrome or Chromium installed, run
 `pnpm build:web`, then `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
