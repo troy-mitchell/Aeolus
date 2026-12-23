@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { Icon, type IconId } from "./Icon";
+import { currentRow, line, link } from "./platform";
 import { Press } from "./Press";
 import { radius, touch } from "./sizes";
 import { Text } from "./Text";
@@ -8,7 +9,8 @@ import { themed, type Tone } from "./theme";
 
 /**
  * One line of a list or a menu. `leading` and `trailing` take any small
- * component, `icon` is the usual leading one. Without `onPress` it is text.
+ * component, `icon` is the usual leading one. It is text without `onPress` or
+ * the address `href`, which opens in the system browser.
  */
 export function Row(props: {
   id?: string;
@@ -21,10 +23,13 @@ export function Row(props: {
   trailing?: ReactNode;
   tone?: Tone;
   selected?: boolean;
+  /** In a docked panel, where a mouse can hit a lower line. */
+  low?: boolean;
   disabled?: boolean;
   /** Announced instead of the title and the detail. */
   label?: string;
   onPress?: () => void;
+  href?: string;
 }) {
   const styles = useStyles();
   const { tone, detail, selected } = props;
@@ -50,7 +55,7 @@ export function Row(props: {
       {props.trailing}
     </>
   );
-  if (!props.onPress)
+  if (!props.onPress && !props.href)
     return (
       <View testID={props.id} style={styles.row}>
         {content}
@@ -62,13 +67,15 @@ export function Row(props: {
       tip={props.label}
       accessibilityRole="button"
       accessibilityLabel={props.label}
-      aria-selected={selected}
+      {...currentRow(selected)}
       aria-disabled={props.disabled}
       disabled={props.disabled}
       onPress={props.onPress}
+      {...(props.href && link(props.href))}
       fill={selected ? "tint" : "none"}
       style={[
         styles.row,
+        props.low && styles.low,
         selected && styles.active,
         props.disabled && styles.disabled,
       ]}
@@ -113,6 +120,7 @@ const useStyles = themed((c) => ({
     paddingVertical: 7,
     borderRadius: radius.control,
   },
+  low: { minHeight: line },
   text: { flex: 1, minWidth: 0 },
   plain: { fontWeight: "400" },
   active: { backgroundColor: c.active },

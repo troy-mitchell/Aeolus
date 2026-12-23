@@ -1,7 +1,8 @@
 import { View } from "react-native";
 import { Icon, type IconId } from "./Icon";
+import { controls } from "./platform";
 import { Press, useFeedback } from "./Press";
-import { radius, touch } from "./sizes";
+import { radius, touch, type Side } from "./sizes";
 import { Spinner } from "./Status";
 import { Text } from "./Text";
 import { themed, useColors, type Tone } from "./theme";
@@ -69,6 +70,8 @@ export function IconButton(
     busy?: boolean;
     mark?: Tone;
     small?: boolean;
+    /** The side panel that it opens or closes */
+    panel?: { side: Side; open: boolean };
   },
 ) {
   const { kind = "quiet", busy = false, small = false } = props;
@@ -85,6 +88,7 @@ export function IconButton(
       accessibilityLabel={props.label}
       aria-disabled={disabled}
       aria-busy={busy}
+      {...(props.panel && controls(props.panel.side, props.panel.open))}
       disabled={disabled}
       onPress={props.onPress}
       style={styles.target}

@@ -12,7 +12,7 @@ import { Decision } from "./screens/Decision";
 import { History } from "./screens/History";
 import { Inbox } from "./screens/Inbox";
 import { JobMessage } from "./screens/JobMessage";
-import { Navigator } from "./screens/Navigator";
+import { Navigator, SearchButton } from "./screens/Navigator";
 import { NewProject } from "./screens/NewProject";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
@@ -26,12 +26,16 @@ import {
 } from "./session";
 import {
   bar,
+  fold,
   IconButton,
+  PanelButton,
   Panels,
   Text,
   themed,
   useBack,
+  useCovered,
   usePanels,
+  useShortcut,
   useTip,
 } from "./ui";
 
@@ -65,11 +69,18 @@ export function Shell() {
   useBack(Platform.OS !== "web" && (!chat || subject !== "main"), () =>
     actions.open("main"),
   );
+  // As in the menu. A sheet keeps the keyboard to itself.
+  const covered = useCovered();
+  useShortcut("k", () => {
+    if (!covered) actions.show("Search");
+    return !covered;
+  });
   const Screen = chat ? Conversation : pages[page];
   return (
     <Panels
       left={<Navigator />}
       right={chat && <Activity />}
+      names={{ left: tr("Projects"), right: tr("Activity") }}
       open={drawer}
       onOpen={actions.drawer}
     >
@@ -98,8 +109,8 @@ function Main({ children }: { children: React.ReactNode }) {
     <View
       style={{
         flex: 1,
-        paddingLeft: left.docked ? 0 : insets.left,
-        paddingRight: right.docked ? 0 : insets.right,
+        paddingLeft: left.shown ? 0 : insets.left,
+        paddingRight: right.shown ? 0 : insets.right,
       }}
     >
       {children}
@@ -121,17 +132,16 @@ function Header() {
   const status = online ? tr("Connected") : tr("Offline");
   return (
     <View style={[styles.header, { paddingTop: insets.top }]}>
-      {!panels.left.docked && (
-        <IconButton
-          id="projects"
-          label={tr("Projects")}
-          icon="menu"
-          onPress={() => actions.drawer("left")}
-        />
-      )}
+      <PanelButton
+        side="left"
+        id="projects"
+        label={tr("Projects")}
+        icon="menu"
+        onDrawer={() => actions.drawer("left")}
+      />
       <View
         {...useTip(hint)}
-        style={[styles.names, panels.left.docked && styles.aside]}
+        style={[styles.names, panels.left.shown && styles.aside]}
       >
         <Text
           kind="title"
@@ -152,6 +162,8 @@ function Header() {
           {online ? (crumb ?? status) : status}
         </Text>
       </View>
+      {/* The panel has it while it is a drawer, and always in the app. */}
+      {fold && panels.left.docked && <SearchButton />}
       {configurable && (
         <IconButton
           id="conversation"
@@ -166,12 +178,13 @@ function Header() {
         icon="more"
         onPress={() => actions.show("Actions")}
       />
-      {page === "chat" && !panels.right.docked && (
-        <IconButton
+      {page === "chat" && (
+        <PanelButton
+          side="right"
           id="activity"
           label={tr("Show activity")}
           icon="panel"
-          onPress={() => actions.drawer("right")}
+          onDrawer={() => actions.drawer("right")}
         />
       )}
     </View>

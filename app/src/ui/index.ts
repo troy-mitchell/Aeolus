@@ -17,8 +17,15 @@ export {
   withdraw,
 } from "./overlay";
 export { Empty, Page } from "./Page";
-export { Panels, usePanels } from "./Panels";
-export { tabKeys, useTip } from "./platform";
+export { PanelButton, Panels, usePanels } from "./Panels";
+export {
+  currentRow,
+  fold,
+  tabKeys,
+  tabStop,
+  useShortcut,
+  useTip,
+} from "./platform";
 export { Press, useFeedback } from "./Press";
 export { Fact, Row, Rows } from "./Row";
 export { bar, column, radius, side, touch, type } from "./sizes";
