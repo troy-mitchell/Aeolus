@@ -874,10 +874,10 @@ const cases = {
     await ui.open(a);
     await draft.fill("");
     await item("compose-answer").click();
-    await page.getByRole("heading", { name: "Question" }).first().waitFor();
+    await item("answer").waitFor();
     await page.keyboard.press("Escape");
     await item("action-answer").click();
-    await page.getByRole("heading", { name: "Question" }).first().waitFor();
+    await item("answer").waitFor();
     await page.keyboard.press("Escape");
     await ui.shot("question");
     forget();

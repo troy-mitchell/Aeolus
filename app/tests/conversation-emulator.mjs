@@ -254,7 +254,7 @@ const cases = {
 
   async folding() {
     await tap("projects");
-    await tap("console");
+    await tap("main-link");
     await wait(1000);
     // A source on the console leads to an entry almost 2,000 rows back.
     const first = "fold-ask-notes5";
@@ -274,7 +274,7 @@ const cases = {
     ok("a source opens its entry far back and stays there");
 
     await tap("projects");
-    await tap("console");
+    await tap("main-link");
     await wait(1000);
     await atEnd();
     const folds = () => nodes().filter((n) => n.id.startsWith("fold-"));
@@ -317,11 +317,11 @@ const cases = {
       assert.deepEqual(receipts(), [`inbox/reply-${name}/read`], label);
       posts.length = 0;
     };
-    const tall = fresh("tall");
-    arrive(tall, 14);
-    await wait(600);
-    posts.length = 0;
+    // The panel opens an unread reply at its beginning, so be there first.
     await project("reads");
+    const tall = fresh("tall");
+    posts.length = 0;
+    arrive(tall, 14);
     await byText(`Reply ${tall} ends here.`);
     await unread("the end of a long reply alone");
     // Its name belongs to it, so go on until the request above is there.
