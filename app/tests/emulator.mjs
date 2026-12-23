@@ -85,6 +85,9 @@ const listen = await freeAddress();
 const port = listen.split(":")[1];
 const heads = [],
   open = new Set();
+// Android repeats a request on a new connection, with the same ID, when the
+// daemon has closed an idle one. That is still one message.
+const sends = new Set();
 let token,
   lose = false;
 const proxy = createServer((peer) => {
@@ -92,13 +95,17 @@ const proxy = createServer((peer) => {
   open.add(peer);
   peer.on("data", (data) => {
     // The daemon gets the command and the app never hears about it.
-    if (lose && data.includes("POST ")) {
+    if (lose && data.includes("POST /v1/mainstage/send ")) {
       upstream.unpipe(peer);
       upstream.once("data", () => peer.destroy());
     }
-    for (const [head, method, path] of data
-      .toString("latin1")
-      .matchAll(/^(GET|POST) (\S+) HTTP\/1\.1\r\n[\s\S]*?\r\n\r\n/gm)) {
+    const source = data.toString("latin1");
+    const send = /^POST \/v1\/mainstage\/send [^]*"requestId":"([^"]+)/m;
+    const sent = send.exec(source)?.[1];
+    if (sent) sends.add(sent);
+    for (const [head, method, path] of source.matchAll(
+      /^(GET|POST) (\S+) HTTP\/1\.1\r\n[\s\S]*?\r\n\r\n/gm,
+    )) {
       const header = (name) =>
         new RegExp(`^${name}: (.*)\r$`, "im").exec(head)?.[1];
       heads.push({
@@ -179,9 +186,8 @@ try {
   await text("Console response from the app");
   capture("5-sent");
   assert.equal((await exchanges("Local reply from the app")).length, 1);
-  const sends = heads.filter((h) => h.path === "/v1/mainstage/send");
-  assert.equal(sends.length, 1);
-  step("the daemon recorded one message from one POST");
+  assert.equal(sends.size, 1);
+  step("the daemon recorded one message from one request");
 
   // Android's own back gesture takes the outermost part of the edge.
   const density = Number(shell("wm", "density").match(/\d+/)[0]) / 160;
