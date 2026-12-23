@@ -2,8 +2,8 @@
 
 The mobile app is a client of the private HTTP and WebSocket listener. It
 draws native controls through React Native. It never embeds a web page.
-Android, iOS and, after the [web transition](#web-transition), the browser
-render one set of components.
+Android, iOS and the browser render one set of components. The browser runs
+an [export of the app](#browser-client).
 
 ## Layers
 
@@ -12,7 +12,9 @@ render one set of components.
 | `client/` | Connection, snapshot merging, commands and retry identity, eligibility rules, read coverage, grouping, labels and theme tokens. Plain ES modules without a build step. | DOM, React, storage, `fetch` or platform globals. The caller injects them. |
 | `ui/` | Translations shared with the terminal and setup | Logic |
 | `app/` | Expo project, components, screens and platform adapters | Decisions that another client would need to repeat |
-| `web/` | The current browser DOM client, until the transition | A second copy of anything in `client/` |
+| `web/` | The browser client that `pnpm build:web` exports from `app/`. Git ignores it. | Anything written by hand |
+
+The terminal shares the API and the translations only.
 
 The daemon, not a client, owns durable work, routing and permission
 checks. A client hides an action the snapshot does not advertise.
@@ -85,9 +87,8 @@ has used before. Keep them, or a user is signed out or loses a draft.
 
 ## Interaction
 
-The phone layout follows the browser at phone width: a header with the
-project drawer on the left and activity on the right, sheets for dialogs
-and a composer above the keyboard. The system back action closes the
+A header holds the project drawer on the left and activity on the right.
+Dialogs are sheets, and the composer stays above the keyboard. The system back action closes the
 topmost sheet, then a drawer, then returns to the console, then leaves the
 app. A swipe from the edge opens a drawer and a swipe back closes it. A swipe
 down closes a sheet. The left panel stays open from 800 points of width and
@@ -130,11 +131,14 @@ A stable release fails without the production Android key. It never falls
 back to a disposable one, because Android refuses an update signed by a
 different key.
 
-## Web transition
+## Browser client
 
-The browser moves to the shared components only when they pass the existing
-browser suite at phone and desktop widths. Until then a visual change needs
-both clients. The app's components already run under react-native-web, and
-`app/tests/web.mjs` checks them against the listener's content security
-policy. The daemon keeps serving static files under the same content
-security policy. The terminal shares the API and translations only.
+The listener serves the output of `pnpm build:web`, the same screens drawn by
+react-native-web. The browser suite operates that build against a real
+listener with a mouse, a keyboard and wide windows. A `.web.ts` or `.web.tsx`
+file holds what only a browser needs, so a screen has one source.
+
+The daemon never builds. Without `web/` the listener explains how to create it
+and still serves the app. `web/build.json` names the sources of a build, and
+the environment checks report an outdated one. See
+[building the browser client](../guide/maintenance.md#build-the-browser-client).
