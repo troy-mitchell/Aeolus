@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { chromium } from "playwright-core";
+import { encodeSaved } from "../../client/saved.js";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { serveExport } from "./serve.mjs";
@@ -66,17 +67,24 @@ async function open(name, { width = 390, dark = false, change } = {}) {
       problems.push(`${name}: ${message.text()} ${url}`);
   });
   page.on("pageerror", (error) => problems.push(`${name}: ${error}`));
+  const [host, port] = served.listen.split(":");
   await page.addInitScript(
-    ([token, language]) => {
+    ([token, saved, language]) => {
       sessionStorage.setItem("aeolus.token", token);
+      // An export with the address form signs in with what that form saves.
+      sessionStorage.setItem("aeolus.connections", saved);
       localStorage.setItem("aeolus.language", language);
     },
-    [token, dark ? "zh-CN" : "en"],
+    [
+      token,
+      encodeSaved({ host, port: Number(port), token }),
+      dark ? "zh-CN" : "en",
+    ],
   );
   const t = (key) => (dark ? chinese[key] : key);
   // The conversation behind a sheet can show the same run and text.
   const front = (found) =>
-    found.and(page.locator(':not([aria-hidden="true"] *)'));
+    found.and(page.locator(':not([aria-hidden="true"] *, [inert] *)'));
   const app = {
     page,
     t,

@@ -14,6 +14,7 @@ full list, including ignored decisions.
 The right **Activity** panel follows all active projects in Console or
 only the open project. Select a run, native helper or worker to inspect
 its current attempt. Open **Actions → Activity history** for older runs.
+It starts with the latest 20. **Earlier runs** shows more of them.
 Use Ctrl+K or Command+K to find a title, directory or message.
 
 On a wide screen, hide either panel to give the conversation more space.
@@ -233,7 +234,7 @@ that has no such setting, the button and the menu entry are hidden.
 
 Expand a console turn or open the project to see jobs under the architect. Tap a
 job header for its full goal, revision, timing, tool history and review
-evidence. Open Activity to revisit earlier jobs. A shared resource,
+evidence. Open **Activity history** to revisit earlier jobs. A shared resource,
 dependency, account limit or occupied workspace can delay one job while
 another continues. A serial assignment can also show **Waiting for
 worker slot** or **Waiting for account slot**. A project waiting only
