@@ -278,7 +278,7 @@ async function connection(served, token, f) {
   await item("connect").click();
   await text("Connecting…").waitFor();
   await item("projects").click();
-  await item("console").click();
+  await item("main-link").click();
   await item("draft").waitFor();
   await s.settings();
   answer.resolve();
@@ -287,7 +287,7 @@ async function connection(served, token, f) {
   assert.equal(await item("settings").count(), 1);
   await f.api("mainstage/send", { text: "Still connected" });
   await item("projects").click();
-  await item("console").click();
+  await item("main-link").click();
   await text("Still connected").waitFor();
   step("a failed or abandoned edit keeps the working connection");
 

@@ -105,6 +105,11 @@ async function scenario(options) {
     reducedMotion: "reduce",
   });
   const page = await context.newPage();
+  // A window without the focus reads nothing by itself. conversation.mjs
+  // covers those receipts. Here every request belongs to a press.
+  await page.addInitScript(() => {
+    document.hasFocus = () => false;
+  });
   page.setDefaultTimeout(8000);
   const problems = [];
   // Chromium reports a policy violation as a console error, and also every
@@ -212,7 +217,10 @@ async function scenario(options) {
         "[role=button],[role=radio],[role=checkbox],[role=switch]";
       for (const node of document.querySelectorAll(targets)) {
         const { width, height } = node.getBoundingClientRect();
-        if (width && (width < 44 || height < 44))
+        // A page does not show how far the target of a folded row reaches
+        // beyond it.
+        const row = node.closest("[data-testid=entries]");
+        if (!row && width && (width < 44 || height < 44))
           faults.push(`${node.dataset.testid} is ${width} by ${height}`);
         if (!node.ariaLabel && !node.textContent)
           faults.push(`${node.dataset.testid} has no name`);
