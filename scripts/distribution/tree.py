@@ -8,6 +8,7 @@ import sys
 root, cargo, bundled = map(Path, sys.argv[1:4])
 os.chdir(root)
 metadata = json.loads(Path("build-info.json").read_text())
+cpu, machine = {"linux-x86_64": ("x64", 62), "linux-arm64": ("arm64", 183)}[metadata["target"]]
 notices = Path("notices")
 summary = [
     "Aeolus, GNU AGPL v3.0 only. See LICENSE.",
@@ -49,7 +50,16 @@ def include(path):
         return False
     if path.name.endswith((".map", ".ts", ".tsx", ".mts", ".cts")):
         return False
-    if "/koffi-linux-x64/linux_x64/" in str(path) or "/native/darwin/" in str(path):
+    if "/native/darwin/" in str(path) or "/native/win32/" in str(path):
+        return False
+    # The optional Pi clipboard helper includes both Linux architectures.
+    if "/native/linux/prebuilds/" in str(path) and f"/prebuilds/linux-{cpu}/" not in str(path):
+        return False
+    # Koffi and the Copilot SDK also include glibc builds. The SDK ships
+    # x64 search tools even in its ARM64 package.
+    if re.search(r"/koffi-linux-[^/]+/linux_[^/]+/", str(path)):
+        return False
+    if re.search(r"/@microsoft/copilot-sdk-[^/]+/(ripgrep|tgrep)/bin/linux-", str(path)):
         return False
     if path.name == "package.json" and path.parent.name != "node_modules":
         pkg = json.loads(path.read_bytes())
@@ -64,6 +74,15 @@ for path in sorted(Path(".").rglob("*")):
     if path.is_symlink() or not (path.is_file() or path.is_dir()):
         raise SystemExit("Unexpected archive member: " + str(path))
     if path.is_file():
+        # An optional dependency may ship prebuilds for several platforms.
+        # Check ELF64, little endian and e_machine before creating either tar.
+        with path.open("rb") as stream:
+            header = stream.read(20)
+        if header.startswith(b"\x7fELF") and (
+            len(header) != 20 or header[4:6] != b"\x02\x01"
+            or int.from_bytes(header[18:20], "little") != machine
+        ):
+            raise SystemExit("Wrong ELF architecture for " + metadata["target"] + ": " + str(path))
         paths.append(str(path))
 Path("THIRD-PARTY-NOTICES").write_text("\n".join(summary) + "\n")
 for name in sorted(set(paths + ["THIRD-PARTY-NOTICES"])):

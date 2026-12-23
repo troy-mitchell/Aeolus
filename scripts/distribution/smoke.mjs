@@ -25,6 +25,12 @@ const cli = (...args) => run("./bin/aeolus", ...args);
 const info = JSON.parse(readFileSync("build-info.json"));
 assert.equal(info.commit, process.env.EXPECTED_COMMIT);
 assert.equal(info.version, process.env.EXPECTED_VERSION);
+assert.equal(process.version, "v24.23.0");
+assert.ok(["arm64", "x64"].includes(process.arch));
+assert.equal(
+  info.target,
+  process.arch === "arm64" ? "linux-arm64" : "linux-x86_64",
+);
 assert.equal(process.report.getReport().header.glibcVersionRuntime, undefined);
 assert.equal(existsSync("/bin/sh"), false);
 assert.equal(existsSync("node_modules/typescript"), false);
@@ -47,6 +53,7 @@ assert.equal(existsSync(process.env.AEOLUS_HOME), false);
 const pi = JSON.parse(readFileSync("/pi/build-info.json"));
 assert.equal(pi.component, "pi");
 assert.equal(pi.commit, info.commit);
+assert.equal(pi.target, info.target);
 assert.equal(run("/pi/bin/pi", "--version"), info.pi);
 const help = run("/pi/bin/pi", "--help");
 for (const flag of [
@@ -64,9 +71,12 @@ for (const flag of [
 
 const require = createRequire("/aeolus/package.json");
 assert.ok(require("koffi").version);
+const copilot = "linuxmusl-" + process.arch;
 assert.ok(
   Object.keys(
-    require("./node_modules/@microsoft/copilot-sdk-linuxmusl-x64/prebuilds/linuxmusl-x64/runtime.node"),
+    require(
+      `./node_modules/@microsoft/copilot-sdk-${copilot}/prebuilds/${copilot}/runtime.node`,
+    ),
   ).length,
 );
 const table = openTable();

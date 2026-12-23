@@ -2,6 +2,11 @@
 set -euo pipefail
 out=$(realpath "$1")
 cd "$(dirname "$0")/../.."
+case $(uname -sm) in
+  'Linux x86_64') arch=x86_64 ;;
+  'Linux aarch64'|'Linux arm64') arch=arm64 ;;
+  *) echo 'Expected Linux x86_64 or ARM64' >&2; exit 1 ;;
+esac
 work=$(mktemp -d)
 image=
 cleanup() {
@@ -12,7 +17,7 @@ trap cleanup EXIT
 (cd "$out" && sha256sum -c SHA256SUMS)
 # The archive carries the installer for updates and offline computers.
 installer=$work/install.sh
-tar -xOzf "$out/aeolus-linux-x86_64.tar.gz" runtime/install.sh > "$installer"
+tar -xOzf "$out/aeolus-linux-$arch.tar.gz" runtime/install.sh > "$installer"
 cmp install.sh "$installer"
 if grep -Eq '^# version [0-9]+\.[0-9]+\.[0-9]+$' "$out/SHA256SUMS"; then
   # A real offline install with a blank home and no system Pi or daemon.
@@ -31,8 +36,8 @@ if grep -Eq '^# version [0-9]+\.[0-9]+\.[0-9]+$' "$out/SHA256SUMS"; then
   )
 fi
 mkdir -m755 "$work/aeolus" "$work/pi"
-tar -xzf "$out/aeolus-linux-x86_64.tar.gz" -C "$work/aeolus"
-tar -xzf "$out/aeolus-pi-linux-x86_64.tar.gz" -C "$work/pi"
+tar -xzf "$out/aeolus-linux-$arch.tar.gz" -C "$work/aeolus"
+tar -xzf "$out/aeolus-pi-linux-$arch.tar.gz" -C "$work/pi"
 for bin in bin/aeolus runtime/node runtime/aeolus-tui; do
   if readelf -lW "$work/aeolus/$bin" | grep ' INTERP '; then
     echo "Unexpected ELF interpreter in $bin" >&2

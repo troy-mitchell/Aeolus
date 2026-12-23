@@ -16,7 +16,8 @@ fn main() -> io::Result<()> {
         return Err(io::Error::other("A runtime path cannot contain ':'"));
     }
     let lib = root.join("runtime/lib");
-    let mut node = Command::new(lib.join("ld-musl-x86_64.so.1"));
+    let loader = format!("ld-musl-{}.so.1", env::consts::ARCH);
+    let mut node = Command::new(lib.join(loader));
     node.arg("--library-path")
         .arg(lib)
         .arg(root.join("runtime/node.bin"))

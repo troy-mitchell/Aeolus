@@ -23,32 +23,121 @@ import { freeAddress } from "./client-fixture.ts";
 const exec = promisify(execFile);
 test(
   "packaging refuses unrelated files and corrupt cached inputs before extraction",
-  {
-    skip:
-      process.platform !== "linux" || process.arch !== "x64"
-        ? "Linux x86_64 only"
-        : false,
-  },
+  { skip: process.platform !== "linux" && "Linux only" },
   async (t) => {
     const tmp = mkdtempSync(join(tmpdir(), "ae build-"));
     t.after(() => rmSync(tmp, { recursive: true, force: true }));
     const out = join(tmp, "artifacts");
-    const build = (path: string) =>
-      exec("scripts/distribution/build.sh", [path], {
+    const build = (path: string, ...target: string[]) =>
+      exec("scripts/distribution/build.sh", [path, ...target], {
         env: { ...process.env, AEOLUS_BUILD_CACHE: tmp },
       });
-    for (const line of readFileSync("scripts/distribution/inputs.tsv", "utf8")
-      .trim()
-      .split("\n")) {
-      if (line.startsWith("#")) continue;
-      const [, name] = line.split(/\s+/);
-      writeFileSync(join(tmp, name), "corrupt");
+    await assert.rejects(build(out, "armv7l"), /x86_64 or ARM64/);
+    assert.deepEqual(readdirSync(tmp), []);
+    const inputs = readFileSync("scripts/distribution/inputs.tsv", "utf8");
+    for (const [arch, machine, cpu] of [
+      ["arm64", "aarch64", "arm64"],
+      ["x86_64", "x86_64", "x64"],
+    ]) {
+      const cache = join(tmp, machine);
+      mkdirSync(cache);
+      const files = new Set<string>();
+      for (const line of inputs.trim().split("\n")) {
+        const [platform, sha, file, url] = line.split(/\s+/);
+        if (platform !== arch && platform !== "all") continue;
+        assert.match(sha, /^[a-f0-9]{64}$/);
+        assert.ok(url.endsWith("/" + file) || platform === "all");
+        if (file.endsWith(".apk")) assert.ok(url.includes("/" + machine + "/"));
+        assert.ok(!files.has(file));
+        files.add(file);
+        writeFileSync(join(cache, file), "corrupt");
+      }
+      assert.ok(files.has(`node-v24.23.0-linux-${cpu}-musl.tar.xz`));
+      assert.equal(files.size, 7);
+      await assert.rejects(build(tmp, arch), /must be empty/);
+      await assert.rejects(
+        build(out, arch),
+        (error: Error & { stdout: string }) => {
+          assert.match(error.message, /checksum did NOT match/);
+          assert.ok(error.stdout.includes(cache + "/node-"));
+          return true;
+        },
+      );
+      assert.deepEqual(readdirSync(out), []);
     }
-    await assert.rejects(build(tmp), /must be empty/);
-    await assert.rejects(build(out), /checksum did NOT match/);
-    assert.deepEqual(readdirSync(out), []);
   },
 );
+
+test("archives retain the matching native helpers and reject foreign ELF files", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "ae tree-"));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const list = async () =>
+    (
+      await exec("python3", [
+        "scripts/distribution/tree.py",
+        tmp,
+        "unused",
+        "unused",
+      ])
+    ).stdout.split("\0");
+  const elf = (machine: number) => {
+    const bytes = Buffer.alloc(20);
+    bytes.set([0x7f, 69, 76, 70, 2, 1]);
+    bytes.writeUInt16LE(machine, 18);
+    return bytes;
+  };
+  for (const [target, cpu, machine] of [
+    ["linux-arm64", "arm64", 183],
+    ["linux-x86_64", "x64", 62],
+  ] as const) {
+    writeFileSync(
+      join(tmp, "build-info.json"),
+      JSON.stringify({ target, component: "pi", commit: "a".repeat(40) }),
+    );
+    const addon = `node_modules/@koromix/koffi-linux-${cpu}`;
+    for (const libc of ["linux", "musl"]) {
+      const dir = join(tmp, addon, libc + "_" + cpu);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "koffi.node"), elf(machine));
+    }
+    const sdk = `node_modules/@microsoft/copilot-sdk-linuxmusl-${cpu}`;
+    for (const tool of ["ripgrep", "tgrep"]) {
+      for (const build of ["linux-x64", "linuxmusl-" + cpu]) {
+        const dir = join(tmp, sdk, tool, "bin", build);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, "search"),
+          elf(build === "linux-x64" ? 62 : machine),
+        );
+      }
+    }
+    const pi = "node_modules/@earendil-works/pi-tui/native";
+    for (const os of ["linux", "win32", "darwin"]) {
+      for (const arch of ["x64", "arm64"]) {
+        const dir = join(tmp, pi, os, "prebuilds", os + "-" + arch);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "helper.node"), elf(arch === "x64" ? 62 : 183));
+      }
+    }
+    const paths = await list();
+    assert.deepEqual(
+      paths.filter((path) => path.startsWith(pi)),
+      [`${pi}/linux/prebuilds/linux-${cpu}/helper.node`],
+    );
+    for (const tool of ["ripgrep", "tgrep"]) {
+      assert.ok(paths.includes(`${sdk}/${tool}/bin/linuxmusl-${cpu}/search`));
+      assert.ok(!paths.includes(`${sdk}/${tool}/bin/linux-x64/search`));
+    }
+    assert.ok(paths.includes(`${addon}/musl_${cpu}/koffi.node`));
+    assert.ok(!paths.includes(`${addon}/linux_${cpu}/koffi.node`));
+    writeFileSync(
+      join(tmp, addon, "runtime.node"),
+      elf(machine === 62 ? 183 : 62),
+    );
+    await assert.rejects(list(), /Wrong ELF architecture.*runtime\.node/);
+    rmSync(join(tmp, "node_modules"), { recursive: true });
+  }
+});
 
 test("entry points follow the parent module, including paths with spaces", () => {
   assert.equal(packaged, false);

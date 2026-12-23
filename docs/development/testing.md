@@ -18,6 +18,8 @@ and behavior check, not a subscription call.
 `node --test tests/distribution.test.ts` emits the runtime into a temporary
 tree. It exercises both launcher layouts, child processes, manifest
 validation and the built terminal boundary without starting a provider.
+It checks the x86_64 and ARM64 download caches, rejects other targets and
+checks the archive filter with both matching and mismatched ELF files.
 The [Linux distribution job](distribution.md) tests the actual archives
 in a PTY and an empty container. Recheck it when changing the browser client's
 build, runtime dependencies, the Pi CLI contract or any child process.
@@ -332,7 +334,7 @@ symlinks and extra files. Check that every public address names one repository,
 that a missing signing secret stops the first job, that only
 the Android release step names one and that its keystore is private and gone
 after a failed build. Actionlint covers the calls between workflows.
-Run the [Linux distribution checks](distribution.md) on an x86_64 host
+Run the [Linux distribution checks](distribution.md) on x86_64 and ARM64 hosts
 with Docker. Keep the publish job free of repository and archive code.
 
 For a full rehearsal, use an isolated clone with a matching `origin/main`,

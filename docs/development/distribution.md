@@ -1,17 +1,23 @@
 # Linux distribution
 
-Build on an x86_64 Linux host with the development dependencies, Rust's
-`x86_64-unknown-linux-musl` target, Bash, Python 3, curl, GNU tar, xz,
+Build on Linux x86_64 or ARM64 with the development dependencies,
+the matching Rust musl target, Bash, Python 3, curl, GNU tar, xz,
 gzip and binutils. Docker is needed for the isolated smoke test.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 rustup component add rustfmt
-rustup target add x86_64-unknown-linux-musl
+rustup target add "$(uname -m)-unknown-linux-musl"
 out=$(mktemp -d)
 scripts/distribution/build.sh "$out"
 scripts/distribution/smoke.sh "$out"
 ```
+
+The default target matches the host. For a cross-build, install the other
+Rust target and pass `arm64` or `x86_64` after the output path. ARM64 uses
+`aarch64-unknown-linux-musl` in Rust and `arm64` in Node and archive names.
+The build uses Rust's bundled linker and checks the architecture of each
+ELF file. Run the smoke test on the target architecture before release.
 
 Both archives contain a static launcher, a private Node executable and
 its musl interpreter and C++ libraries. The launcher resolves its own
@@ -35,7 +41,8 @@ Review `scripts/distribution/inputs.tsv` when changing runtime versions.
 The Linux musl Node build comes from the Node.js unofficial-builds project.
 Confirm its checksum against the release, review the exact Alpine packages,
 and update the license inputs with the binaries. A populated
-`AEOLUS_BUILD_CACHE` avoids downloading those files. The build verifies
+`AEOLUS_BUILD_CACHE` uses separate `x86_64/` and `aarch64/` directories
+because Alpine packages share filenames across targets. The build verifies
 every file before use. Store only reviewed inputs there. Use separate
 Cargo and pnpm caches for offline builds. Both npm dependency graphs are
 locked, installed for musl with lifecycle scripts disabled and staged
