@@ -61,17 +61,7 @@ export function Activity() {
         <LiveRows
           key={place}
           rows={work}
-          empty={
-            <Empty
-              icon="pulse"
-              title={tr("No active work")}
-              action={{
-                label: tr("Activity history"),
-                icon: "history",
-                onPress: () => show("History"),
-              }}
-            />
-          }
+          empty={<Empty icon="pulse" title={tr("No active work")} />}
         >
           {(card, i) => <WorkCard card={card} first={!i} />}
         </LiveRows>

@@ -365,8 +365,7 @@ async function followed(project) {
   await app.item("activity").click();
   await app.item("panel-right").getByText("No active work").waitFor();
   await app.capture("no-work");
-  // The empty panel says it in words, beside the button in the header.
-  await app.text("Activity history").click();
+  await app.item("activity-history").click();
   await app
     .item("run-" + runId)
     .getByText("Claude · Completed")
