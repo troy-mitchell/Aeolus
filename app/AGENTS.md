@@ -63,14 +63,14 @@ Check the build with `tests/build.mjs`.
 
 ## Structure
 
-| Path | Owns |
-| --- | --- |
-| `src/ui/` | Components, sizes and motion. No Aeolus state. |
-| `src/session.tsx` | The connection, its state, sending, drafts, preferences and what is open |
+| Path                                 | Owns                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------- |
+| `src/ui/`                            | Components, sizes and motion. No Aeolus state.                             |
+| `src/session.tsx`                    | The connection, its state, sending, drafts, preferences and what is open   |
 | `src/access.ts`, `src/access.web.ts` | Signing in, staying signed in and signing out, on a phone and in a browser |
-| `src/Shell.tsx` | Header, side panels, the page and the open sheets |
-| `src/screens/` | One file for each screen and sheet |
-| `src/Gallery.tsx` | Every component in every state, for development |
+| `src/Shell.tsx`                      | Header, side panels, the page and the open sheets                          |
+| `src/screens/`                       | One file for each screen and sheet                                         |
+| `src/Gallery.tsx`                    | Every component in every state, for development                            |
 
 ## Components
 
@@ -106,8 +106,14 @@ finger hits 44 points and never a fixed height, because text grows with the
 system font scale. Pass a state as `aria-checked`, `aria-selected`,
 `aria-expanded`, `aria-busy` or `aria-disabled`. react-native-web ignores
 `accessibilityState`. Mark the row of the open page with `currentRow`, as
-`Row` does with `selected`. Animate with `move` from `motion.ts`, which respects
-reduced motion. Pass a `testID` as `id`.
+`Row` does with `selected`. Pass a `testID` as `id`.
+
+Whatever appears, disappears or changes its place says so with a short
+movement, except at the first drawing of a screen. Use `Appear` for something
+new, `Presence` for something that also leaves and `Chevron` for a mark that
+unfolds. Anything else animates with `move` from `motion.ts`, which respects
+reduced motion. Animate only the opacity and the transform. Both leave the
+layout alone and run on a phone while JavaScript is busy.
 
 ## Session
 
@@ -115,8 +121,10 @@ reduced motion. Pass a `testID` as `id`.
   selected data changed. Select the few fields a component shows, or a view
   model from `client/`. Never return the whole state. Rows keep their
   identity by `key` or `id`, so give a list row to a `memo` component.
+- A screen reads the conversation it belongs to from `usePlace()`, never from
+  the session. The session already names the next one while a screen leaves.
 - `useActions()` returns functions that never change. `open(subject,
-  entry?)`, `go(page)`, `show(sheet, params)` and `drawer(side)` navigate.
+entry?)`, `go(page)`, `show(sheet, params)` and `drawer(side)` navigate.
   `state()` reads the current state inside an event handler.
   `perform(request, label, danger)` asks the question of a request from
   `client/` and submits it. `submit(path, body)` sends a command once. Both

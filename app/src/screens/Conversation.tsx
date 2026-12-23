@@ -10,6 +10,7 @@ import { View } from "react-native";
 import { receipts } from "../../../client/reading.js";
 import { tr } from "../../../client/text.js";
 import { transcript, type Message } from "../../../client/transcript.js";
+import { usePlace } from "../place";
 import { useActions, useSession, type View as Session } from "../session";
 import type { Store } from "../storage";
 import { Button, Empty, IconButton, themed, useReducedMotion } from "../ui";
@@ -45,7 +46,7 @@ export function Conversation() {
   const actions = useActions();
   const still = useReducedMotion();
   const { above } = useRoom();
-  const subject = useSession((s) => s.subject);
+  const { subject } = usePlace();
   const entry = useSession((s) => s.entry);
   const [memory] = useState(() => remember(actions.drafts));
   const [pages] = useState(() => {

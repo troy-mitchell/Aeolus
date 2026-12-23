@@ -7,6 +7,7 @@ export { AgentMark, Icon } from "./Icon";
 export { useBottom, useKeyboard } from "./insets";
 export { CopyButton, Emphasis, Markdown } from "./Markdown";
 export { Meter } from "./Meter";
+export { Appear, Chevron, Presence } from "./Appear";
 export { useReducedMotion } from "./motion";
 export {
   confirm,

@@ -7,7 +7,8 @@ import type {
   Previous,
   Progress,
 } from "../../../client/transcript.js";
-import { useActions, useSession } from "../session";
+import { usePlace } from "../place";
+import { useActions } from "../session";
 import {
   AgentMark,
   Button,
@@ -133,7 +134,7 @@ function Work({ row }: { row: Progress }) {
 function Act({ action }: { action: Action }) {
   const styles = useStyles();
   const { state, show, perform } = useActions();
-  const subject = useSession((s) => s.subject);
+  const { subject } = usePlace();
   const { question, input, request, label } = action;
   function press() {
     if (question) return show("Decision", { id: question.id });

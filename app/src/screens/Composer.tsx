@@ -11,6 +11,7 @@ import {
   type Mode,
 } from "../../../client/compose.js";
 import { tr } from "../../../client/text.js";
+import { usePlace } from "../place";
 import { useActions, useSession } from "../session";
 import {
   column,
@@ -39,8 +40,8 @@ export function Composer(props: { room: number; onSent: () => void }) {
   const bottom = useBottom();
   const { below } = useRoom();
   const frame = useFrame();
-  const subject = useSession((s) => s.subject);
-  const now = useSession((s) => compose(s.state, s.subject, s.online));
+  const { subject } = usePlace();
+  const now = useSession((s) => compose(s.state, subject, s.online));
   const { state, perform, show, drafts, toast } = useActions();
   const key = draftKey(subject);
   const stored = (): Draft | null => JSON.parse(drafts.get(key) ?? "null");

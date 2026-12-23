@@ -1,8 +1,9 @@
-import type { ComponentType } from "react";
+import { useMemo, type ComponentType } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { header } from "../../client/navigation.js";
 import { tr } from "../../client/text.js";
+import { Shown } from "./place";
 import { Actions } from "./screens/Actions";
 import { Activity } from "./screens/Activity";
 import { AttemptDetail } from "./screens/AttemptDetail";
@@ -76,6 +77,10 @@ export function Shell() {
     return !covered;
   });
   const Screen = chat ? Conversation : pages[page];
+  const place = useMemo(
+    () => ({ page, subject, leaving: false }),
+    [page, subject],
+  );
   return (
     <Panels
       left={<Navigator />}
@@ -86,7 +91,9 @@ export function Shell() {
     >
       <Main>
         <Header />
-        <Screen key={chat ? subject : page} />
+        <Shown.Provider value={place}>
+          <Screen key={chat ? subject : page} />
+        </Shown.Provider>
       </Main>
       {open.map((sheet) => (
         <OpenedSheet key={sheet.key} sheet={sheet} />
