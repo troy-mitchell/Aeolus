@@ -435,6 +435,18 @@ restart, the background and the request headers. It fails if the view
 hierarchy names a web view. Look at the screenshots. It cannot check a
 phone's Tailscale connection.
 
+`app/tests/projects.mjs` covers the project drawer, a new project, the
+inbox, questions, the settings of a conversation and the search. It operates
+a normal web export in front of a fixture daemon, loses, delays and refuses
+responses, and checks names, touch sizes and overflow at every screenshot.
+
+```sh
+(cd app && node_modules/.bin/expo export --platform web \
+  --output-dir /absolute/app)
+CHROME_BIN="$(command -v google-chrome)" node app/tests/projects.mjs \
+  /absolute/app /absolute/screenshots
+```
+
 `app/scripts/build-ios.sh` needs macOS with Xcode 26.4. The workflow builds
 the unsigned IPA and drives a simulator with Maestro against
 `app/tests/stub.mjs`, on an address in the Tailscale range. A simulator
