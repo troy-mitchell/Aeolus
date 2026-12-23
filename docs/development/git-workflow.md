@@ -167,12 +167,12 @@ Creating a stable `vMAJOR.MINOR.PATCH` tag starts the
 that the [Android signing secrets](mobile-release.md#store-the-four-secrets)
 exist, that the tagged commit is on main and that all three package versions
 match. It runs the CI suites, the [Linux distribution checks](distribution.md)
-and the [mobile builds](mobile-release.md#what-a-release-does) against that
+and the [Android build](mobile-release.md#what-a-release-does) against that
 commit, even when main already passed. After all of them succeed, it checks
 the GitHub signature verification result, the signed annotation, the tested
 assets and the current tag object. It publishes the five Linux files, the
-APK, the unsigned IPA and the mobile checksums with the release notes and
-marks the release as latest. Existing releases are left intact.
+APK and its checksum file with the release notes and marks the release as
+latest. Existing releases are left intact.
 
 Inspect the failed job before retrying. Rerun the workflow for a transient
 failure with an unchanged tag. If a transfer expired, rerun all jobs.

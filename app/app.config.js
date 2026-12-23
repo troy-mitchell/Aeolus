@@ -33,6 +33,7 @@ module.exports = {
       "android.permission.WRITE_EXTERNAL_STORAGE",
     ],
   },
+  // Untested. No workflow builds the iOS app.
   ios: {
     bundleIdentifier: id,
     version: release,

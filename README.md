@@ -9,13 +9,11 @@ a failing test in one repository, start a review in another, and return to
 either conversation when it needs your input. A local daemon keeps work
 running when you close a client. The optional [browser workspace](docs/guide/web.md)
 works on a desktop or phone. A native [mobile app](docs/guide/mobile.md)
-for Android and iOS offers the same conversations. The interfaces default
-to English and support
-[Simplified Chinese](docs/guide/configuration.md#interface-language).
+for Android offers the same conversations. The interfaces default to English
+and support [Simplified Chinese](docs/guide/configuration.md#interface-language).
 
 > [!NOTE]
-> The iOS app is only compiled and started in a simulator. It has never
-> been tested on a real device.
+> The iOS code in this repository is **untested**. There is no iOS package.
 
 ## How it works
 
@@ -96,7 +94,7 @@ before running a downloaded script.
 | [Configuration](docs/guide/configuration.md) | Configure models, credentials, and local storage |
 | [Agent profiles](docs/guide/profiles.md) | Separate console skills from shared project instructions, skills and MCP servers |
 | [Browser](docs/guide/web.md) | Connect a phone, manage remembered browsers and change preferences |
-| [Mobile app](docs/guide/mobile.md) | Install the Android or iOS app and connect it to the daemon |
+| [Mobile app](docs/guide/mobile.md) | Install the Android app and connect it to the daemon |
 | [Terminal](docs/guide/terminal.md) | Navigate subjects, pin tabs, and copy text |
 | [Command line](docs/guide/cli.md) | Submit tasks, inspect runs, and manage the daemon |
 | [Delegation](docs/guide/delegation.md) | Configure Pi or a command and assign work categories |
@@ -160,12 +158,11 @@ the system and links to the component specifications. See the
 
 - [x] Read the console and send messages from a [native Android app](docs/guide/mobile.md).
 - [x] Build a [signed Android package](docs/development/mobile-release.md) for test branches and stable releases.
-- [x] Build an [unsigned iOS package](docs/guide/mobile.md#install-on-ios) and operate the app in a simulator on a hosted runner.
 - [x] Open [project conversations, activity, the inbox and settings](docs/guide/mobile.md#find-your-way).
 - [x] [Change a working connection](docs/guide/mobile.md#change-the-connection) in the app.
 - [x] Keep [unsent and unconfirmed messages](docs/guide/mobile.md#use-the-console) when the app is closed.
-- [x] Draw Android, iOS and the browser with [one set of components](docs/specs/17-native-client.md).
-- [ ] Test the iOS app on a real device.
+- [x] Draw the app and the browser with [one set of components](docs/specs/17-native-client.md).
+- [ ] Test the [iOS code](docs/development/mobile-release.md#ios).
 
 ### Architect support
 

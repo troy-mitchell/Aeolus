@@ -1,14 +1,13 @@
 # Mobile app
 
-The Aeolus app for Android and iOS connects to the daemon on your computer
-through the same private listener as the [browser](web.md). It draws native
-controls and embeds no web page. The daemon keeps all conversations and
-work. Closing or removing the app leaves them intact.
+The Aeolus app for Android connects to the daemon on your computer through
+the same private listener as the [browser](web.md). It draws native controls
+and embeds no web page. The daemon keeps all conversations and work. Closing
+or removing the app leaves them intact.
 
 > [!WARNING]
-> The iOS app is only compiled and started in a simulator. It has **never
-> been tested on a real device**. The Android app has been exercised only
-> in an emulator.
+> The Android app has been exercised only in an emulator. The repository also
+> holds iOS code, which is **untested**. There is no iOS package.
 
 The app offers what the browser offers on a phone: the console, projects,
 questions, activity, history, usage and settings.
@@ -55,26 +54,6 @@ Google plans to check apps from every source [from 2027](https://developer.andro
 Android may then ask for additional steps before it installs or updates an
 app from an unregistered developer.
 
-## Install on iOS
-
-You need iOS 16.4 or later. `aeolus-ios-unsigned.ipa` carries no signature,
-and iOS refuses it as it is. Each person signs it with their own Apple
-Account and installs it on their own device. A sideloading tool on a computer
-does both. Aeolus does not provide or recommend one. Such a tool asks for
-your Apple Account, so choose one you trust.
-
-Apple [limits an account without a paid membership](https://developer.apple.com/support/compare-memberships/):
-
-- The signature expires after 7 days. Sign and install the app again to
-  keep using it. Your conversations stay on the computer.
-- You can install up to three such apps on a device and register up to three
-  devices and ten app identifiers.
-
-iOS can ask you to turn on
-[Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
-under **Settings → Privacy & Security**, and to trust your own account under
-**Settings → General → VPN & Device Management**.
-
 ## Connect
 
 Connect the phone to the private network, then enter the listener exactly
@@ -87,8 +66,8 @@ as the daemon uses it.
 | **Access token** | The contents of `web.token` |
 
 Select **Connect**. The app saves the connection after the daemon has
-accepted the token. It keeps the token in the Android Keystore or the iOS
-Keychain and opens the console directly the next time.
+accepted the token. It keeps the token in the Android Keystore and opens the
+console directly the next time.
 
 | Message | What to do |
 | --- | --- |
@@ -105,16 +84,16 @@ changes a working connection. The new values replace the saved ones only
 after the daemon has accepted them. **Sign out** removes the token from the
 app. Drafts stay on the phone and return with the same address and port.
 
-A lost phone still holds the token. iOS can keep it in the Keychain even
-after the app is removed. [Replace `web.token`](web.md#start-on-loopback)
-to revoke it, and enter the new token on your other devices.
+A lost phone still holds the token.
+[Replace `web.token`](web.md#start-on-loopback) to revoke it, and enter the
+new token on your other devices.
 
 ## Find your way
 
 The button on the left of the header opens your projects, the one on the
 right the current work. A swipe from either side does the same. A tap beside
-the panel or a swipe back closes it. On Android the back action closes what
-is open, then returns to the console, then leaves the app. A tablet or a
+the panel or a swipe back closes it. The back action closes what is open,
+then returns to the console, then leaves the app. A tablet or a
 phone on its side can show the panels permanently.
 
 **Settings** also holds the appearance and the language. The app follows the
@@ -155,9 +134,8 @@ or in a code block copies all of it. Links open in your browser.
 
 Each conversation keeps its own draft on the phone, even if the app ends or
 you sign out. The draft goes only after the daemon has confirmed the
-message. Enter starts a new line. On Android, Ctrl+Enter or Cmd+Enter of a
-hardware keyboard sends the message. iOS does not report these keys to the
-app.
+message. Enter starts a new line. Ctrl+Enter or Cmd+Enter of a hardware
+keyboard sends the message.
 
 While a project works, more buttons can stand beside the send button:
 

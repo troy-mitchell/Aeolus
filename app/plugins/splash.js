@@ -95,8 +95,8 @@ function once(source, part, next) {
   return source.replace(part, next);
 }
 
-// The template's launch screen centers an image that does not exist on the
-// system's background.
+// Untested on iOS. The template's launch screen centers an image that does
+// not exist on the system's background.
 const withIosSplash = (config) =>
   withDangerousMod(config, [
     "ios",

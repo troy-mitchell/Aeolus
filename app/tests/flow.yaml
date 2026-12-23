@@ -1,6 +1,6 @@
-# Drives the installed app on an emulator or a simulator against stub.mjs.
-# HOST and TOKEN come from smoke.mjs. The port keeps its default. A hosted
-# simulator can take half a minute for one step.
+# Drives the installed app on an emulator against stub.mjs. HOST and TOKEN
+# come from smoke.mjs. The port keeps its default. A slow machine can take
+# half a minute for one step. Untested on iOS.
 appId: io.github.troymitchell911.aeolus
 ---
 - launchApp:
@@ -47,7 +47,7 @@ appId: io.github.troymitchell911.aeolus
 - tapOn:
     id: "host"
 - inputText: ${HOST}
-# A slow simulator can lose what is typed. A shown token can be checked, and
+# A slow emulator can lose what is typed. A shown token can be checked, and
 # typed again.
 - tapOn:
     id: "show-token"
@@ -63,7 +63,7 @@ appId: io.github.troymitchell911.aeolus
 - assertVisible: ${TOKEN}
 - assertVisible: ${HOST}
 - pressKey: Enter
-# A stalled simulator can also exceed the 16 seconds that a connection has.
+# A stalled emulator can also exceed the 16 seconds that a connection has.
 # The app says so, and a user presses the button again.
 - repeat:
     times: 4
@@ -93,8 +93,7 @@ appId: io.github.troymitchell911.aeolus
 - inputText: "Hello from the app"
 - tapOn:
     id: "send"
-# Only a confirmed send clears the draft. iOS hides the placeholder of an
-# empty field from this tool.
+# Only a confirmed send clears the draft.
 - extendedWaitUntil:
     notVisible:
       id: "draft"

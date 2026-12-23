@@ -21,8 +21,8 @@ export function platform(origin: string): Needs {
     AbortController,
     timers: globalThis,
     visibility(listener) {
-      // iOS reports "inactive" for the app switcher and incoming calls. The
-      // app keeps running until it reports "background".
+      // Untested on iOS, which reports "inactive" for the app switcher and
+      // incoming calls. The app keeps running until it reports "background".
       const events = AppState.addEventListener("change", (state) => {
         if (state !== "inactive") listener(state === "active");
       });

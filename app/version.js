@@ -14,7 +14,7 @@ function mobileVersion(version) {
   if (major > 209 || minor > 999 || patch > 999)
     throw Error(`Version ${version} does not fit a build number`);
   return {
-    // iOS allows only three integers here.
+    // iOS (untested) allows only three integers here.
     release: `${major}.${minor}.${patch}`,
     code: ((major * 1000 + minor) * 1000 + patch) * 10 + (match[4] ? 0 : 9),
   };

@@ -278,7 +278,7 @@ switch, withheld continuation, withdrawal evidence and refusal to open
 batch databases. A local checkout without that tag reports a skip.
 Terminal runs Rust formatting, Clippy and tests, builds the debug
 binary and drives it through a PTY and tmux. App installs the mobile app's
-own lockfile and checks its types and build scripts without Gradle or Xcode.
+own lockfile and checks its types and build scripts without Gradle.
 It [builds the browser client](#web-client) and checks the output. It then
 exports the app and the component gallery for the web and runs their
 [browser scenarios](#mobile-client). All suites install the daemon's
@@ -315,8 +315,8 @@ Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
 suite includes these cases. They execute the workflow commands with
 temporary repositories and a local GitHub CLI stub. Check the stable tag
 filter, version fields, main ancestry, signature results, unchanged tag
-identity and preservation of Markdown headings. Test the five Linux and
-two mobile file names, the digests passed between jobs, mismatched versions
+identity and preservation of Markdown headings. Test the five Linux
+file names and the APK's, the digests passed between jobs, mismatched versions
 and commits, incorrect installer pins, missing files, symlinks and extra
 files. Check that a missing signing secret stops the first job, that only
 the Android release step names one and that its keystore is private and gone
@@ -329,11 +329,9 @@ an annotated stable tag and an act push event with `created: true`.
 Run act against `.github/workflows/release.yml` using the same runner
 settings and an image with a stub `gh` on its PATH. Keep real tokens and
 signing keys out of the rehearsal. Confirm that a failed check prevents
-publication. Use a synthetic key for the four signing secrets. act has no
-macOS runner, so a complete rehearsal has no IPA and must not publish. The
-tests above cover the publishing script. Only GitHub can exercise the iOS
-job, the actual signature verification service and the release job's scoped
-permissions.
+publication. Use a synthetic key for the four signing secrets. Only GitHub
+can exercise the actual signature verification service and the release job's
+scoped permissions.
 
 ## Evidence to record
 
@@ -475,12 +473,13 @@ screenshots. It cannot check a phone's Tailscale connection.
 the conversation scenario with the native scroll view, the keyboard, the back
 action, larger text and the dark mode.
 
-`app/scripts/build-ios.sh` needs macOS with Xcode 26.4. The workflow builds
-the unsigned IPA and drives a simulator with Maestro against
-`app/tests/stub.mjs`, on an address in the Tailscale range. A simulator
-does not verify sideloading, the device keychain or a VPN. Mobile runs on
-`test/mobile-*` branches and for a stable release, which skips the
-simulator.
+`app/tests/smoke.mjs` needs no daemon. It sets up an installed app with
+[Maestro](https://docs.maestro.dev/), sends a message and starts the app
+again, against `app/tests/stub.mjs` on an address that the device can reach.
+Run it by hand. No workflow starts the app.
+
+The iOS code is untested. No suite or workflow builds or runs it, so a green
+result says nothing about iOS. See the [release guide](mobile-release.md#ios).
 
 | Change | Check |
 | --- | --- |
@@ -490,7 +489,7 @@ simulator.
 | A screen of the app | Its browser scenario above |
 | Conversation or composer in the app | Also `node --test tests/client-places.test.ts` and `app/tests/conversation-emulator.mjs` |
 | Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
-| iOS, native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) for both platforms |
+| Native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) and `app/tests/emulator.mjs` |
 | Signing, artifacts or publication | `node --test tests/release.test.ts` and actionlint |
 
 ### Web client

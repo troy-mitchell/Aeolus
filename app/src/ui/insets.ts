@@ -4,7 +4,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { store } from "./store";
 
 const keyboard = store(false);
-// iOS announces the change before the keyboard moves, Android after it.
+// iOS announces the change before the keyboard moves, Android after it. The
+// iOS branch is untested.
 const [shown, hidden] =
   Platform.OS === "ios"
     ? (["keyboardWillShow", "keyboardWillHide"] as const)

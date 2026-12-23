@@ -67,8 +67,8 @@ export type Keys = {
 };
 /**
  * Listen to a hardware keyboard while the field has the focus.
- * plugins/keys.js reports Ctrl+Enter and Cmd+Enter on Android. iOS reports
- * no modifier, so there the keys only make a new line.
+ * plugins/keys.js reports Ctrl+Enter and Cmd+Enter on Android. iOS (untested)
+ * reports no modifier, so there the keys only make a new line.
  */
 export function useKeys(
   { send, enabled }: Keys,

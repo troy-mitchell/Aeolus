@@ -17,6 +17,7 @@ export const nativeDriver = true;
 /** The platform's own font. */
 export const sans: TextStyle = {};
 /** The platform's own monospace font. */
+// The font for iOS is untested.
 export const mono = Platform.select({ ios: "Menlo", default: "monospace" });
 
 /** Only these keep a code line from wrapping. */

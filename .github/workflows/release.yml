@@ -95,10 +95,10 @@ jobs:
           path: ${{ runner.temp }}/dist
           merge-multiple: true
           digest-mismatch: error
-      - name: Download this run's mobile files
+      - name: Download this run's APK
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          artifact-ids: ${{ needs.mobile.outputs.android_artifact }},${{ needs.mobile.outputs.ios_artifact }}
+          artifact-ids: ${{ needs.mobile.outputs.android_artifact }}
           path: ${{ runner.temp }}/mobile
           merge-multiple: true
           digest-mismatch: error
@@ -110,7 +110,6 @@ jobs:
           COMMIT: ${{ needs.prepare.outputs.commit }}
           CHECKSUM: ${{ needs.distribution.outputs.checksum }}
           APK_CHECKSUM: ${{ needs.mobile.outputs.android_checksum }}
-          IPA_CHECKSUM: ${{ needs.mobile.outputs.ios_checksum }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
@@ -150,16 +149,14 @@ jobs:
             fail "Release descriptor does not match the tested tag and archives."
           grep -Fxq "  pinned='$(cat release.txt)'" install.sh || fail "Installer targets another release."
 
-          # The installer reads SHA256SUMS, so the mobile files have their own.
+          # The installer reads SHA256SUMS, so the APK has a file of its own.
           cd "$RUNNER_TEMP/mobile"
-          mobile=(aeolus-android.apk aeolus-ios-unsigned.ipa)
+          apk=aeolus-android.apk
           files=(*)
-          [[ ${#files[@]} == 2 ]] || fail "Unexpected mobile files."
-          for file in "${mobile[@]}"; do
-            [[ -f $file && ! -L $file && -s $file ]] || fail "Missing or invalid mobile file."
-          done
-          printf '%s  %s\n' "$APK_CHECKSUM" "${mobile[0]}" "$IPA_CHECKSUM" "${mobile[1]}" > ../SHA256SUMS-mobile
-          sha256sum "${mobile[@]}" | cmp - ../SHA256SUMS-mobile || fail "Mobile files changed after the build."
+          [[ ${#files[@]} == 1 ]] || fail "Unexpected mobile files."
+          [[ -f $apk && ! -L $apk && -s $apk ]] || fail "Missing or invalid APK."
+          printf '%s  %s\n' "$APK_CHECKSUM" "$apk" > ../SHA256SUMS-mobile
+          sha256sum "$apk" | cmp - ../SHA256SUMS-mobile || fail "The APK changed after the build."
           cd "$RUNNER_TEMP/dist"
 
           # Recheck the live ref after CI. Never recreate a removed tag.
@@ -171,4 +168,4 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "Aeolus $GITHUB_REF_NAME" --notes-file "$notes" --latest \
-            "${assets[@]}" ../mobile/{aeolus-android.apk,aeolus-ios-unsigned.ipa} ../SHA256SUMS-mobile
+            "${assets[@]}" "../mobile/$apk" ../SHA256SUMS-mobile

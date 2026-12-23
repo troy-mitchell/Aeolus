@@ -19,10 +19,6 @@ on:
         value: ${{ jobs.android.outputs.artifact }}
       android_checksum:
         value: ${{ jobs.android.outputs.checksum }}
-      ios_artifact:
-        value: ${{ jobs.ios.outputs.artifact }}
-      ios_checksum:
-        value: ${{ jobs.ios.outputs.checksum }}
 
 permissions:
   contents: read
@@ -33,9 +29,6 @@ concurrency:
 
 env:
   EXPO_NO_TELEMETRY: "1"
-  COCOAPODS_DISABLE_STATS: "true"
-  MAESTRO_CLI_NO_ANALYTICS: "1"
-  MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
 
 jobs:
   android:
@@ -139,111 +132,4 @@ jobs:
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 5
-
-  ios:
-    # Expo SDK 58 needs Xcode 26.4. This image defaults to a newer one. The
-    # arm64 image builds the same IPA but was out of capacity for hours.
-    runs-on: macos-26-intel
-    timeout-minutes: 120
-    outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
-      checksum: ${{ steps.checksum.outputs.checksum }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: 17
-      - name: Install the locked app dependencies
-        run: |
-          prefix="$RUNNER_TEMP/aeolus-tools"
-          npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund pnpm@12.15.0
-          cd app
-          "$prefix/node_modules/.bin/pnpm" install --frozen-lockfile
-      - name: Build the unsigned IPA
-        id: checksum
-        run: |
-          app/scripts/build-ios.sh device "$RUNNER_TEMP/dist"
-          echo "checksum=$(shasum -a 256 "$RUNNER_TEMP/dist/aeolus-ios-unsigned.ipa" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Keep the IPA
-        id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ios-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/dist/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 5
-      # A release repeats the build of a commit that a test branch has started.
-      - name: Build for the simulator
-        if: ${{ !inputs.release }}
-        run: app/scripts/build-ios.sh simulator "$RUNNER_TEMP/simulator"
-      - name: Prepare Maestro and a simulator
-        if: ${{ !inputs.release }}
-        run: |
-          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
-            -o "$RUNNER_TEMP/maestro.zip" \
-            https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
-          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 --check -
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
-          device=$(xcrun simctl list devices available -j | jq -er '
-            [.devices | to_entries | sort_by(.key)[]
-             | select(.key | contains("SimRuntime.iOS-26"))
-             | .value[] | select(.name == "iPhone 17")][-1].udid')
-          echo "SIMULATOR=$device" >> "$GITHUB_ENV"
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          # Skip the first-use keyboard lesson, which covers the text fields.
-          xcrun simctl spawn "$device" defaults write com.apple.keyboard.preferences \
-            DidShowContinuousPathIntroduction -bool true
-          xcrun simctl install "$device" "$RUNNER_TEMP/simulator/Aeolus.app"
-          # The simulator shares the host's network. Use an address in the
-          # Tailscale range, because iOS may treat loopback differently.
-          sudo ifconfig lo0 alias 100.64.0.1 netmask 255.255.255.255
-        env:
-          MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
-      - name: Set up, follow and send in the simulator
-        if: ${{ !inputs.release }}
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/evidence"
-          cd "$RUNNER_TEMP/evidence"
-          # A step that takes a second can stall for a minute here, which has
-          # looked like a lost connection and like an app that ended. Repeat
-          # the flow once, but never let that hide a crash.
-          passed=
-          for attempt in 1 2; do
-            if node "$GITHUB_WORKSPACE/app/tests/smoke.mjs" 100.64.0.1:8769 \
-              --udid "$SIMULATOR" 2>&1 | tee -a smoke.log; then passed=1; break; fi
-          done
-          if compgen -G "$HOME/Library/Logs/DiagnosticReports/Aeolus*"; then
-            echo "::error::The app crashed. Its report is in the evidence."
-            exit 1
-          fi
-          test -n "$passed"
-        env:
-          MAESTRO_DRIVER_STARTUP_TIMEOUT: "900000"
-      - name: Collect simulator evidence
-        if: ${{ !cancelled() && env.SIMULATOR }}
-        run: |
-          cd "$RUNNER_TEMP/evidence" || exit 0
-          xcrun simctl io "$SIMULATOR" screenshot last.png || true
-          xcrun simctl spawn "$SIMULATOR" log show --last 20m --style compact \
-            --predicate 'process == "Aeolus"' > app.log || true
-          cp -R ~/Library/Logs/DiagnosticReports/Aeolus* . 2>/dev/null || true
-      - name: Keep simulator evidence
-        if: ${{ !cancelled() && env.SIMULATOR }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ios-evidence-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/evidence/
-          if-no-files-found: warn
           retention-days: 5

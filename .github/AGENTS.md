@@ -12,12 +12,13 @@ commit IDs and record the major version next to each pin.
   [signing key](../docs/development/mobile-release.md). Name its four
   secrets one by one. Never inherit them, and never pass them to another
   job, a pull request or an artifact.
-- Keep Gradle and Xcode builds out of pull requests. The App suite checks
-  the app's lockfile, types, scripts and the browser client's build. Mobile
-  builds the app on `test/mobile-*` branches and for a release.
+- Keep Gradle builds out of pull requests. The App suite checks the app's
+  lockfile, types, scripts and the browser client's build. Mobile builds the
+  Android app on `test/mobile-*` branches and for a release.
+- The iOS code is untested. Build and publish no iOS package.
 - Use the commands in the [test matrix](../docs/development/testing.md).
   Report skipped capabilities and keep builds out of the source tree.
-- Reuse the CI suites, the Linux archive checks and the mobile builds for
+- Reuse the CI suites, the Linux archive checks and the Android build for
   stable tags.
   Transfer the tested assets by artifact ID and validate the checksums
   and descriptor before publishing. Only the final release job may

@@ -2,8 +2,11 @@
 
 The mobile app is a client of the private HTTP and WebSocket listener. It
 draws native controls through React Native. It never embeds a web page.
-Android, iOS and the browser render one set of components. The browser runs
-an [export of the app](#browser-client).
+The app and the browser render one set of components. The browser runs an
+[export of the app](#browser-client).
+
+The requirements below apply to Android and iOS. Only Android is tested and
+released. The iOS code is **untested**, and no workflow builds it.
 
 ## Layers
 
@@ -132,7 +135,7 @@ follows the system's light or dark mode and stays until the first screen.
 | Artifact | Signing | Evidence |
 | --- | --- | --- |
 | `aeolus-android.apk` | A key supplied by the environment. Development builds use a disposable key and say so in the file name. | Emulator scenarios against a fixture daemon |
-| `aeolus-ios-unsigned.ipa` | None. The person installing it signs it with their own Apple ID. | Compilation and a simulator smoke test. Never tested on a device. |
+| iOS | None. [A script](../development/mobile-release.md#ios) can build an unsigned package. | Untested. Never published. |
 
 A stable release fails without the production Android key. It never falls
 back to a disposable one, because Android refuses an update signed by a

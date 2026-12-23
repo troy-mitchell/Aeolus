@@ -6,11 +6,11 @@ import { readFileSync } from "node:fs";
 import { WebSocket } from "ws";
 import { freeAddress } from "./client-fixture.ts";
 import { setup } from "./fixture.ts";
-// @ts-expect-error Uncompiled test server shared with the mobile workflow.
+// @ts-expect-error Uncompiled test server shared with app/tests/smoke.mjs.
 import { startStub } from "../app/tests/stub.mjs";
 
-// The iOS smoke test cannot run a daemon. Its stub is only evidence if it
-// refuses the same requests as the real listener.
+// The smoke test of the app runs without a daemon. Its stub is only evidence
+// if it refuses the same requests as the real listener.
 test("the mobile stub applies the listener's host, origin, token and type rules", async (t) => {
   const listen = await freeAddress();
   const f = await setup({ web: { enabled: true, listen } });

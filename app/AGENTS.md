@@ -11,6 +11,8 @@ export to [browsers](#browser).
 - Keep decisions another client would repeat in `client/`. This directory
   holds screens and the adapters in `src/platform.ts`, `src/storage.ts` and
   `src/access.ts`.
+- The iOS code is untested. No workflow builds it. Mark what applies only to
+  iOS as untested and promise nothing about it in the user guide.
 - Generate `android/` and `ios/` with `expo prebuild`. Never commit or edit
   them. Change `app.config.js` or a plugin. Check the generated files after
   an Expo upgrade.
@@ -133,9 +135,9 @@ browser mounts the first pages of a history completely, for a selection and
 its own search. The scroll view holds one child in place whenever the content
 changes: the last one at the end, else a visible row. Its index counts the
 head and the room above the rows, so keep the order of the children. Android
-and iOS hold it themselves. `ConversationDevice.web.ts` does it in a browser.
-A list that knows neither the child nor its height, like `FlatList`, moves
-the text under the reader when a turn unfolds.
+holds it itself, and iOS should (untested). `ConversationDevice.web.ts` does
+it in a browser. A list that knows neither the child nor its height, like
+`FlatList`, moves the text under the reader when a turn unfolds.
 
 A row may change its height at any time. Never scroll from a row. Whatever
 the list does by itself ends when the reader scrolls, with a finger through
@@ -148,8 +150,8 @@ nothing.
 ## Verification
 
 Install with `pnpm install --frozen-lockfile` in this directory, then run
-`pnpm typecheck`. Build with `scripts/build-android.sh` or, on macOS,
-`scripts/build-ios.sh`. Both check the finished file. Exercise the installed
+`pnpm typecheck`. Build with `scripts/build-android.sh`, which checks the
+finished file. `scripts/build-ios.sh` is untested. Exercise the installed
 release build with `tests/emulator.mjs` or `tests/smoke.mjs`. `tests/stub.mjs`
 mirrors the listener's checks. `tests/client-stub.test.ts` compares the two.
 

@@ -31,7 +31,7 @@ const assets = [
   "install.sh",
   "SHA256SUMS",
 ];
-const phones = ["aeolus-android.apk", "aeolus-ios-unsigned.ipa"];
+const phone = "aeolus-android.apk";
 const secrets = [
   "AEOLUS_ANDROID_KEYSTORE_BASE64",
   "AEOLUS_ANDROID_KEYSTORE_PASSWORD",
@@ -125,39 +125,38 @@ test("only the release caller requests the exact tested distribution artifact", 
   );
 });
 
-test("the release downloads the mobile files their jobs checked", () => {
+test("the release downloads the APK its job checked and no other mobile file", () => {
   const { with: input, uses } = publish.steps[1];
   assert.equal(uses, publish.steps[0].uses);
   assert.equal(input["digest-mismatch"], "error");
+  assert.equal(
+    input["artifact-ids"],
+    "${{ needs.mobile.outputs.android_artifact }}",
+  );
+  assert.equal(
+    publish.steps[2].env.APK_CHECKSUM,
+    "${{ needs.mobile.outputs.android_checksum }}",
+  );
+  // The iOS code is untested, so nothing builds or publishes it.
+  assert.deepEqual(Object.keys(mobile.jobs), ["android"]);
   assert.deepEqual(
-    input["artifact-ids"].split(","),
-    ["android", "ios"].map(
-      (name) => "${{ needs.mobile.outputs." + name + "_artifact }}",
+    mobile.on.workflow_call.outputs,
+    Object.fromEntries(
+      ["artifact", "checksum"].map((key) => [
+        "android_" + key,
+        { value: "${{ jobs.android.outputs." + key + " }}" },
+      ]),
     ),
   );
-  for (const [name, key] of [
-    ["android", "APK_CHECKSUM"],
-    ["ios", "IPA_CHECKSUM"],
-  ]) {
-    assert.equal(
-      publish.steps[2].env[key],
-      "${{ needs.mobile.outputs." + name + "_checksum }}",
-    );
-    const { steps, outputs } = mobile.jobs[name];
-    for (const key of ["artifact", "checksum"])
-      assert.equal(
-        mobile.on.workflow_call.outputs[name + "_" + key].value,
-        "${{ jobs." + name + ".outputs." + key + " }}",
-      );
-    assert.equal(outputs.artifact, "${{ steps.upload.outputs.artifact-id }}");
-    assert.equal(outputs.checksum, "${{ steps.checksum.outputs.checksum }}");
-    const ids = steps.map((step: { id?: string }) => step.id);
-    assert.ok(ids.indexOf("checksum") > 0);
-    assert.equal(ids.indexOf("upload"), ids.indexOf("checksum") + 1);
-    const upload = steps[ids.indexOf("upload")];
-    assert.equal(upload.with.path, "${{ runner.temp }}/dist/");
-    assert.equal(upload.with["if-no-files-found"], "error");
-  }
+  const { steps, outputs } = mobile.jobs.android;
+  assert.equal(outputs.artifact, "${{ steps.upload.outputs.artifact-id }}");
+  assert.equal(outputs.checksum, "${{ steps.checksum.outputs.checksum }}");
+  const ids = steps.map((step: { id?: string }) => step.id);
+  assert.ok(ids.indexOf("checksum") > 0);
+  assert.equal(ids.indexOf("upload"), ids.indexOf("checksum") + 1);
+  const upload = steps[ids.indexOf("upload")];
+  assert.equal(upload.with.path, "${{ runner.temp }}/dist/");
+  assert.equal(upload.with["if-no-files-found"], "error");
 });
 
 test("only the release build of the Android job can read the signing key", () => {
@@ -349,9 +348,8 @@ function fixture(t: TestContext) {
   };
   const checksum = seal();
   mkdirSync(file("mobile"));
-  writeFileSync(file("mobile/" + phones[0]), "apk");
-  writeFileSync(file("mobile/" + phones[1]), "ipa");
-  const [apk, ipa] = phones.map((name) => hash("../mobile/" + name));
+  writeFileSync(file("mobile/" + phone), "apk");
+  const apk = hash("../mobile/" + phone);
   const preflight = (name = tag, sha = commit) =>
     run(check.run, {
       GITHUB_REF: "refs/tags/" + name,
@@ -402,7 +400,6 @@ esac
       EXISTS: exists,
       CHECKSUM: digest,
       APK_CHECKSUM: apk,
-      IPA_CHECKSUM: ipa,
       ...built,
     });
   };
@@ -418,12 +415,11 @@ esac
     seal,
     descriptor,
     apk,
-    ipa,
   };
 }
 
 test("release preserves signed Markdown as data and publishes the tested tag", (t) => {
-  const { file, commit, object, preflight, create, apk, ipa } = fixture(t);
+  const { file, commit, object, preflight, create, apk } = fixture(t);
   const check = preflight();
   assert.equal(check.status, 0, check.stderr);
   assert.equal(
@@ -445,17 +441,17 @@ test("release preserves signed Markdown as data and publishes the tested tag", (
     file("release.md"),
     "--latest",
     ...assets,
-    ...phones.map((name) => "../mobile/" + name),
+    "../mobile/" + phone,
     "../SHA256SUMS-mobile",
   ]);
   assert.equal(
     readFileSync(file("SHA256SUMS-mobile"), "utf8"),
-    `${apk}  ${phones[0]}\n${ipa}  ${phones[1]}\n`,
+    `${apk}  ${phone}\n`,
   );
   // The installer reads this file and expects nothing else in it.
   assert.doesNotMatch(
     readFileSync(file("dist/SHA256SUMS"), "utf8"),
-    /mobile|apk|ipa/,
+    /mobile|apk/,
   );
   assert.equal(readFileSync(file("release.md"), "utf8"), notes);
   assert.ok(!existsSync(file("unexpected")));
@@ -501,31 +497,34 @@ test("publish rejects replaced, missing, extra and linked assets without executi
 });
 
 test("publish rejects changed, missing, extra and linked mobile files", (t) => {
-  const { file, create, ipa } = fixture(t);
-  const [apk, app] = phones.map((name) => file("mobile/" + name));
+  const { file, create } = fixture(t);
+  const apk = file("mobile/" + phone);
   const refused = (reason: RegExp, built?: Record<string, string>) => {
     const result = create(undefined, "no", undefined, built);
     assert.notEqual(result.status, 0);
     assert.match(result.stdout, reason);
   };
-  const changed = /Mobile files changed after the build/;
+  const changed = /The APK changed after the build/;
   refused(changed, { APK_CHECKSUM: "" });
-  refused(changed, { APK_CHECKSUM: ipa, IPA_CHECKSUM: ipa });
+  refused(changed, { APK_CHECKSUM: "0".repeat(64) });
   writeFileSync(apk, "another key");
   refused(changed);
   writeFileSync(apk, "");
-  refused(/Missing or invalid mobile file/);
+  refused(/Missing or invalid APK/);
   writeFileSync(apk, "apk");
   writeFileSync(file("mobile/.hidden"), "secret");
   refused(/Unexpected mobile files/);
   rmSync(file("mobile/.hidden"));
-  rmSync(app);
+  rmSync(apk);
   refused(/Unexpected mobile files/);
-  writeFileSync(file("mobile/aeolus-android-test.apk"), "disposable key");
-  refused(/Missing or invalid mobile file/);
-  rmSync(file("mobile/aeolus-android-test.apk"));
-  symlinkSync(apk, app);
-  refused(/Missing or invalid mobile file/);
+  const other = file("mobile/aeolus-android-test.apk");
+  writeFileSync(other, "disposable key");
+  refused(/Missing or invalid APK/);
+  rmSync(other);
+  // The right contents behind a link are refused as well.
+  writeFileSync(file("elsewhere"), "apk");
+  symlinkSync(file("elsewhere"), apk);
+  refused(/Missing or invalid APK/);
   assert.ok(!existsSync(file("created")));
 });
 

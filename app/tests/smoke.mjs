@@ -10,7 +10,7 @@ import { startStub } from "./stub.mjs";
 
 const [listen, ...options] = process.argv.slice(2);
 assert.match(listen ?? "", /^[\d.]+:8769$/, "Use HOST:8769");
-// Slow simulators drop characters of a long input.
+// A slow emulator drops characters of a long input.
 const token = randomBytes(6).toString("hex");
 const stub = await startStub({ listen, token });
 // The app never asks for this change. Only its event socket can reveal it.

@@ -2,6 +2,8 @@
 # Build an unsigned IPA for a device, or an app for the simulator.
 # Usage: build-ios.sh device|simulator /absolute/output
 #
+# UNTESTED: no workflow runs this script and no release contains its output.
+#
 # The person who installs the IPA signs it with their own Apple ID. The
 # simulator build keeps Xcode's local ad hoc signature, because the keychain
 # refuses an app without one.
