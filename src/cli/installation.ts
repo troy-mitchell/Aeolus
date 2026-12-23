@@ -271,7 +271,7 @@ export async function activate(
     validate(dir, part, expected);
     if (part === "core") verifyCore(dir, expected);
     else {
-      const check = await checkPi(join(dir, "bin/pi"), 15000);
+      const check = await checkPi(join(dir, "bin/pi"));
       if (check.status !== "compatible" || check.version !== expected.pi)
         throw Error("Selected Pi did not pass its offline compatibility check");
     }

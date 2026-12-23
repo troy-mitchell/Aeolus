@@ -124,12 +124,19 @@ writeFileSync(
     },
   }),
 );
-cli("setup", "--from", "/tmp/plan.json");
+// Each command can launch two offline Pi probes of up to 15 seconds each.
+const probeOptions = { encoding: "utf8", timeout: 45_000 };
+execFileSync(
+  "./bin/aeolus",
+  ["setup", "--from", "/tmp/plan.json"],
+  probeOptions,
+);
 assert.equal(JSON.parse(cli("doctor", "--json")).ready, true);
-const auth = spawnSync("./bin/aeolus", ["pi", "auth", "builder", "--json"], {
-  encoding: "utf8",
-  timeout: 25000,
-});
+const auth = spawnSync(
+  "./bin/aeolus",
+  ["pi", "auth", "builder", "--json"],
+  probeOptions,
+);
 assert.equal(auth.status, 1, auth.stderr);
 assert.deepEqual(JSON.parse(auth.stdout), {
   alias: "builder",

@@ -45,7 +45,9 @@ resume through a Linux PTY, checking hidden input and terminal restoration.
 Use `node --test tests/admission.test.ts tests/optional-execution.test.ts`
 to check the same requirements on new work across entry points and
 preserve existing work. Run `node --test tests/pi-auth.test.ts` for the
-private login wrapper and non-refreshing status check. Use
+private login wrapper and non-refreshing status check. The Pi runtime and
+auth tests use a mock clock to cover slow startup and the per-command
+deadline without waiting for a real timeout. Use
 `node --test tests/web-command.test.ts tests/web.test.ts` for saved and
 active settings, the client that the listener really serves and the browser
 API. `node --test tests/daemon-start.test.ts` checks when a start or a restart
