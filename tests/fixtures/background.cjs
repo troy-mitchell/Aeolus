@@ -206,6 +206,31 @@ lines.on("line", (line) => {
     end(2, "completed");
     return review(2, "Last check returned");
   }
+  if (initial && text === "assign after correction") {
+    start(3);
+    const server = JSON.parse(
+      process.argv[process.argv.indexOf("--mcp-config") + 1],
+    ).mcpServers.aeolus;
+    const submit = (task) =>
+      JSON.parse(
+        require("node:child_process").execFileSync(
+          process.execPath,
+          [
+            __dirname + "/submit.ts",
+            JSON.stringify(server),
+            JSON.stringify({ category: "code", task }),
+          ],
+          { encoding: "utf8" },
+        ),
+      );
+    if (!submit("code").isError || submit("Inspect the revised scope").isError)
+      throw Error("Expected a rejected label followed by a staged proposal");
+    reply(uuid, "Proposed");
+    end(3, "completed");
+    return review(3, "Last check returned");
+  }
+  if (text.startsWith("Review ") && text.includes("Inspect the revised scope"))
+    return reply(uuid, "Verified the revised scope");
   if (initial && text === "finish") {
     reply(uuid, "Finishing checks");
     end(3, "completed");

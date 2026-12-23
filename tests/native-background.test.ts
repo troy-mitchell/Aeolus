@@ -5,16 +5,18 @@ import {
   mkdtempSync,
   rmSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { Update } from "../src/contracts/architect.ts";
 import { architect } from "../src/modules/architects/index.ts";
 import { setup } from "./fixture.ts";
 import { runWorker } from "../src/control/worker.ts";
 
-async function peer(t: TestContext) {
-  const f = await setup({ timeoutMs: 60000 });
+async function peer(t: TestContext, config?: object) {
+  const f = await setup({ timeoutMs: 60000, ...config });
   t.after(async () => {
     try {
       const active = (await f.api()).runs.filter(
@@ -40,8 +42,15 @@ async function peer(t: TestContext) {
   return { ...f, frames };
 }
 
-async function background(t: TestContext) {
-  const f = await peer(t);
+async function background(t: TestContext, executor?: object) {
+  const f = await peer(t, executor && { executors: { check: executor } });
+  if (executor) {
+    symlinkSync(resolve("tests/fixtures/submit.ts"), f.dir + "/submit.ts");
+    writeFileSync(
+      f.dir + "/config/delegation.yaml",
+      "assignments:\n  code: {scope: Inspect changes, executor: check}\n",
+    );
+  }
   const { runId, subjectId } = await f.follow("watch");
   const first = (
     await f.until(
@@ -145,6 +154,41 @@ test("a late task return preserves the follow-up question and its answer address
   const resumed = await f.api();
   assert.deepEqual(resumed.inbox.find((i: any) => i.id === question.id), question);
   assert.equal(f.frames().length, 2);
+});
+
+test("an interrupt followed by a corrected MCP proposal and a late task return launches one job", async (t) => {
+  const f = await background(t, {
+    command: process.execPath,
+    args: [
+      "-e",
+      `process.stdin.resume();
+       process.stdin.on('end', () => {
+         require('node:fs').appendFileSync('launches', '1');
+         console.log('Checked');
+       });`,
+    ],
+  });
+  const command = await f.send("assign after correction", "interrupt");
+  const state = await f.until((s) =>
+    ["completed", "failed", "uncertain", "waiting"].includes(s.runs[0].status),
+  );
+  assert.equal(state.runs[0].status, "completed");
+  assert.equal(state.runs[0].result, "Verified the revised scope");
+  assert.equal(
+    state.inputs.find((i: any) => i.id === command.inputId).status,
+    "completed",
+  );
+  assert.equal(readFileSync(f.cwd + "/launches", "utf8"), "1");
+  const turns = f.frames().filter((x) => x.id);
+  assert.equal(turns.length, 3);
+  assert.equal(turns[1].id, command.inputId);
+  assert(turns[0].session_id);
+  assert(turns[2].args.includes("--resume"));
+  assert.equal(new Set(turns.map((x) => x.session_id)).size, 1);
+  await f.restart();
+  assert.equal((await f.api()).runs[0].status, "completed");
+  assert.equal(f.frames().filter((x) => x.id).length, 3);
+  assert.equal(readFileSync(f.cwd + "/launches", "utf8"), "1");
 });
 
 test("interrupt targets native children after a user reply without revoking its completed receipt", async (t) => {
