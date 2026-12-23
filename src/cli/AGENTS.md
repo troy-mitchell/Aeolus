@@ -8,12 +8,14 @@ Follow [the setup rules](setup/AGENTS.md) for configuration changes.
 - Preserve message text and explicit target IDs across transport.
 - Keep version reporting usable outside a checkout without starting services.
 - Require shutdown confirmation before starting a replacement daemon.
+- Judge the browser client in `served.ts` by the bytes of the listener. Bound
+  each request, send no credential and print nothing that an answer contains.
 - Keep stale socket handling separate from a slow or malformed response.
 - Propagate terminal failures and preserve the selected socket.
 
 ## Verification
 
-Run `node --test tests/cli.test.ts tests/version.test.ts`.
+Run `node --test tests/cli.test.ts tests/version.test.ts tests/web-command.test.ts`.
 Include a missing daemon, failed readiness, a stuck shutdown and restart
 with a live detached worker. Review help against documented options.
 

@@ -22,6 +22,12 @@ export type Readiness = { ready: boolean; checks: Check[] };
 // Local administration only. Browser diagnostics contain no addresses.
 export type WebStatus =
   | { enabled: false }
-  | { enabled: true; listen: string; authentication: "token" | "trusted" };
-/** The listener of this daemon and what was wrong with its files at startup. */
+  | {
+      enabled: true;
+      listen: string;
+      authentication: "token" | "trusted";
+      /** Public names of the client's files. Older daemons do not list them. */
+      files?: string[];
+    };
+/** The listener of this daemon and what is wrong with the client it loaded. */
 export type WebListener = { status: WebStatus; client?: Issue };

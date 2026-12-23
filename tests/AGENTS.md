@@ -9,6 +9,8 @@ Keep the default Node suite deterministic and isolated. Root-level
   use a disposable copy of a representative older format. Check preserved
   values after restart and after any supported older write. On refusal,
   assert unchanged storage as well as the error.
+- Never start the command line from this checkout with the browser client
+  enabled. It would run the real build. Use the copy in `web-checkout.ts`.
 - Use controlled barriers for races. Test delivery, cancellation and restart at the boundary where evidence can be lost.
 - Drive deadlines with an injected clock. Never sleep to reach a scheduled
   check, and assert that ticks before it write nothing.

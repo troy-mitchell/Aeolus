@@ -42,9 +42,8 @@ with a chosen local port. To turn it off use `aeolus web disable`.
 These commands update the settings for the next daemon start. They
 leave the current listener and token alone.
 
-`aeolus web status [--json]` compares the saved configuration with the
-running daemon, including its current authentication mode. An older
-daemon can report an unknown state. Setup (including `--check`),
+[`aeolus web status`](#check-the-web-ui) shows what the running daemon
+really serves. Setup (including `--check`),
 `aeolus web enable` and `aeolus doctor` check the existing token file
 and can detect a conflicting IPv4 listener on Linux when procfs is
 available. You can keep a port already used by the current daemon.
@@ -69,7 +68,7 @@ before restarting.
 pnpm install --frozen-lockfile
 pnpm build:web
 ./bin/aeolus daemon restart
-./bin/aeolus daemon status
+./bin/aeolus web status
 cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"
 ```
 
@@ -98,6 +97,33 @@ The daemon generates a random token in the private state directory. It
 survives restarts. To revoke access, stop at idle, move `web.token` to a
 private backup outside the state directory and start again. Connect with
 the new token. Do not reuse the previous credential.
+
+## Check the Web UI
+
+`aeolus web status` compares the saved settings with the running daemon.
+Then it requests the page and every file of the client from the address, like
+a browser. The files on disk do not count, because the daemon serves what it
+read at its start. Each request ends after five seconds.
+
+| Client | Meaning | What helps |
+| --- | --- | --- |
+| `current` | Every file arrived intact and matches the sources, or the installed release | |
+| `outdated` | The sources changed after this client was built | `aeolus daemon restart` |
+| `restart` | The matching client is built, but the daemon still serves another one | `aeolus daemon restart` |
+| `missing` | The daemon started without a client | `aeolus daemon restart`, or reinstall a release |
+| `damaged` | A file is missing, empty or changed since the build | `aeolus daemon restart`, or reinstall a release |
+| `foreign` | Another service answers at the address. Do not enter your token there. | Choose another port with `aeolus setup web` |
+| `unreachable` | The listener does not answer or stopped halfway | `aeolus daemon restart` |
+| `stopped` | The daemon is not running and nothing uses the address | `aeolus daemon start` |
+| `off` | The daemon has no browser listener | `aeolus web enable`, then restart |
+| `unknown` | An older daemon cannot report its listener | `aeolus daemon restart` |
+
+`aeolus web status --json` returns the same. `configured` holds the settings
+and `active` the listener with its authentication mode, or `"stopped"` or
+`"unknown"`. `restartRequired` tells whether the two differ. `address` is what
+was checked, `daemon` has the state, version and commit, and `client` the state
+above with `reason`, `action` and `build`, the digest of the sources that the
+served client names. The command never prints the token or sends it anywhere.
 
 ## Remember a browser
 

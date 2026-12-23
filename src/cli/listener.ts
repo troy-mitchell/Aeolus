@@ -45,17 +45,22 @@ export function changed(web: Config["web"], active: ActiveWeb) {
   );
 }
 
+/** Whether this machine has the address now. */
+export function localAddress(listen: string) {
+  const [host] = listen.split(":");
+  return (
+    host.startsWith("127.") ||
+    Object.values(networkInterfaces())
+      .flat()
+      .some((i) => i?.address === host)
+  );
+}
+
 // Passive Linux check for IPv4 listeners. Do not bind a port or connect
 // to another process. The daemon still checks the actual bind at startup.
 function conflict(listen: string) {
   const [host, port] = listen.split(":");
-  if (
-    !host.startsWith("127.") &&
-    !Object.values(networkInterfaces())
-      .flat()
-      .some((i) => i?.address === host)
-  )
-    return "unavailable";
+  if (!localAddress(listen)) return "unavailable";
   const target = host
     .split(".")
     .reverse()

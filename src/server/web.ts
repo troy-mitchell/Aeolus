@@ -10,13 +10,17 @@ import { gzip } from "node:zlib";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { clientIssue } from "../core/web-client.ts";
+import { inputDigest } from "../core/web-client.ts";
 import { readWebToken } from "../core/web-token.ts";
-import type { WebListener } from "../contracts/environment.ts";
+import type { Issue, WebListener } from "../contracts/environment.ts";
 import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { home } from "../core/config.ts";
-import { sourceRoot } from "../core/version.ts";
+import { packaged, sourceRoot } from "../core/runtime.ts";
+import {
+  servedIssue,
+  type ClientFiles,
+} from "../modules/environment/web-client.ts";
 import type { Dispatcher } from "../control/dispatcher.ts";
 import { application } from "./http.ts";
 import { browserState, withTextReferences } from "./browser-state.ts";
@@ -125,34 +129,58 @@ async function deviceRequest(
     if (!res.destroyed) reply(err instanceof SyntaxError ? 400 : 503);
   }
 }
+
+const issues: Partial<Record<Issue, string>> = {
+  missing: "is not built",
+  damaged: "is damaged",
+  outdated: "does not match its sources",
+};
+// Judge the bytes that this process loaded and serves until it stops. The
+// files on disk can change at any time. A release has no sources to compare.
+function loadedIssue(files: ClientFiles) {
+  if (packaged) return;
+  let inputs;
+  try {
+    inputs = inputDigest(sourceRoot);
+  } catch {
+    // Unreadable sources confirm no build.
+  }
+  return servedIssue(files, inputs);
+}
+
 export async function startWeb(d: Dispatcher, listen: string) {
   const [host, port] = listen.split(":"),
     origin = "http://" + listen;
   const trusted = trustedListener(listen, process.env.AEOLUS_TRUST_TAILSCALE);
   delete process.env.AEOLUS_TRUST_TAILSCALE;
+  const { files, unbuilt } = webFiles(sourceRoot, {
+    trusted,
+    language: d.cfg.ui?.language,
+  });
+  // The license belongs to the daemon and not to the build.
+  const client = new Map(
+    Array.from(files, ([name, { body }]) => [name, body] as const).filter(
+      ([name]) => name !== "/license",
+    ),
+  );
   const running: WebListener = {
     status: {
       enabled: true,
       listen,
       authentication: trusted ? "trusted" : "token",
+      files: [...client.keys()],
     },
-    // Compared once. What the daemon serves changes only when it restarts.
-    client: clientIssue(),
+    client: loadedIssue(client),
   };
   if (running.client)
     console.error(
-      (running.client === "missing"
-        ? "The browser client is not built."
-        : "The browser client does not match its sources.") +
-        " Run pnpm build:web in the checkout and restart the daemon.",
+      "The browser client " +
+        issues[running.client] +
+        ". Run pnpm build:web in the checkout and restart the daemon.",
     );
   const devices = trusted ? undefined : webDevices(home, secret(), listen),
     dispatch = application(d, false, () => running),
     state = browserState(d);
-  const { files, unbuilt } = webFiles(sourceRoot, {
-    trusted,
-    language: d.cfg.ui?.language,
-  });
   const allowed = (peer?: string) =>
     !trusted || (!!peer && tailnet.check(peer));
   let full: { revision: string; raw?: Buffer; compact?: Buffer } | undefined;

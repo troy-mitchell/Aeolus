@@ -1,8 +1,9 @@
 # Command-line guide
 
 Run `aeolus --help` for the command list and [setup](setup.md) for the
-first start. Use `aeolus web status` to compare active and saved browser
-settings. See [browser access](web.md) for enabling or disabling it.
+first start. Use `aeolus web status` to check the
+[address and the client](web.md#check-the-web-ui) that a browser gets. See
+[browser access](web.md) for enabling or disabling it.
 
 Run `aeolus doctor` for local setup checks, or `aeolus doctor --json`
 for the same checks with stable IDs and issue codes. The command also

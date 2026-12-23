@@ -55,11 +55,16 @@ test(
     };
     const get = (path: string) => fetch(origin + path, { headers });
     assert.equal((await get("/v1/web/status")).status, 404);
-    assert.deepEqual(await f.api("web/status"), {
+    const { files, ...status } = await f.api("web/status");
+    assert.deepEqual(status, {
       enabled: true,
       listen,
       authentication: "token",
     });
+    // The names of public files, whether or not this checkout has a build.
+    assert(files.includes("/lucide-license.txt"), String(files));
+    for (const name of files)
+      assert.equal((await fetch(origin + name)).status, 200, name);
     assert.equal((await fetch(origin + "/v1/environment")).status, 401);
     const checks = (await (await get("/v1/environment")).json()) as any;
     assert.deepEqual(checks, await f.api("environment"));
