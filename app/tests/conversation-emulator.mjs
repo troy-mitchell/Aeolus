@@ -549,6 +549,9 @@ const cases = {
     await still("a new message in large text", line, () =>
       add(dark, reply(dark, 5)),
     );
+    // Back to the conversation before, and only then to the console.
+    back();
+    await draft("Kept in the dark");
     back();
     await draft("Ask anything across your projects…");
     capture("large-dark-console");
