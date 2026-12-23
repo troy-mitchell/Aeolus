@@ -81,6 +81,11 @@ export function database(f) {
         turns: 0,
         resume: false,
       }),
+    /** A question to the console itself. Its entry says when it was asked. */
+    exchange(id, text, answer) {
+      put("exchanges", { id, text, answer, status: "done", kind: "status" });
+      this.entries(user("main", id, text));
+    },
     run: (run) => put("runs", { status: "completed", text: "", ...run }),
     /** @param {object[]} rows With id, subject, role, text and run. */
     entries: (...rows) =>

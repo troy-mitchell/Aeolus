@@ -68,7 +68,7 @@ export function guess(row: RowModel) {
   if (row.kind === "previous") return 42;
   if (row.kind === "progress")
     return row.compact ? 70 : 170 * (1 + row.children.length);
-  return row.folded ? 74 : 80 + row.text.length * 0.7;
+  return row.folded ? (beside(row) ? 56 : 74) : 80 + row.text.length * 0.7;
 }
 
 /** One row of transcript() as the browser draws it on a phone. */
@@ -92,7 +92,7 @@ function Written({ row, divided }: { row: Message; divided: boolean }) {
       style={divided && styles.divided}
     >
       {/* The button that was pressed stays, and with it the focus. */}
-      <Tools row={row} />
+      <Tools row={row} divided={divided} />
       {/* What a press unfolds or folds. A row that only comes into reach of
           the reader is there at once. */}
       <Appear still again={String(row.folded)}>
@@ -182,13 +182,19 @@ function Act({ action }: { action: Action }) {
 }
 
 /** Folds the turn and names the conversation it came from. */
-function Tools({ row }: { row: Message }) {
+function Tools({ row, divided }: { row: Message; divided: boolean }) {
   const styles = useStyles();
   const fold = useContext(Fold);
   const { turn, folded, source } = row;
   if (!turn) return null;
   return (
-    <View style={styles.tools}>
+    <View
+      style={[
+        styles.tools,
+        beside(row) && styles.beside,
+        beside(row) && divided && styles.lower,
+      ]}
+    >
       <Press
         id={"fold-" + row.key}
         tip={turn.label}
@@ -204,6 +210,10 @@ function Tools({ row }: { row: Message }) {
     </View>
   );
 }
+
+/** Without a name the mark needs no line of its own. */
+const beside = (row: Message) =>
+  !!row.turn && !row.source && (row.mine || row.folded);
 
 function Source({ source }: { source: NonNullable<Message["source"]> }) {
   const styles = useStyles();
@@ -234,7 +244,7 @@ function Folded({ row }: { row: Message }) {
       // Every row of the turn does the same, so their targets may overlap.
       hitSlop={12}
       onPress={() => fold(row)}
-      style={[styles.folded, styles.inset]}
+      style={[styles.folded, styles.inset, beside(row) && styles.level]}
     >
       <View style={styles.excerpt}>
         <Text
@@ -284,7 +294,7 @@ function Open({ row, near }: { row: Message; near?: boolean }) {
   if (row.mine)
     return (
       <>
-        <View style={styles.mine}>
+        <View style={[styles.mine, beside(row) && styles.narrow]}>
           {/* Beside the bubble, where nothing else is. */}
           <CopyButton text={row.text} />
           <View style={styles.bubble}>
@@ -346,6 +356,11 @@ const useStyles = themed((c) => ({
     marginBottom: -4,
     marginLeft: -14,
   },
+  // The middle of the button is that of the first line, folded or not.
+  beside: { position: "absolute", zIndex: 1, top: 0, left: 0, marginTop: 0 },
+  lower: { top: 18 },
+  level: { paddingTop: 10 },
+  narrow: { marginLeft: 30 },
   fold: {
     width: touch,
     height: touch,

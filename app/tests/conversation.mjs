@@ -310,7 +310,7 @@ long(data, "notes", 1000, [5, ...recent]);
 const cases = {
   async scrolling() {
     const ui = await client("scrolling");
-    const { page, item, place, wheel, still, pinned } = ui;
+    const { page, item, place, wheel, still, pinned, rest } = ui;
     const id = "notes";
     await item("projects").click();
     await page.getByRole("button", { name: "Field notes" }).click();
@@ -404,7 +404,7 @@ const cases = {
 
   async folding() {
     const ui = await client("folding");
-    const { page, item, place, wheel, still, pinned } = ui;
+    const { page, item, place, wheel, still, pinned, rest } = ui;
     // The console folds every turn but the last ones of its own.
     const key = (i) => "fold-ask-notes" + i;
     await item(key(999)).waitFor();
@@ -479,6 +479,40 @@ const cases = {
     assert.equal(await edge(), x);
     assert(x - (await ui.list.boundingBox()).x < 24, "left " + x);
     ok("the mark of a turn does not move");
+
+    // A turn of the console itself has no source. Its mark is beside the
+    // first line, not above it.
+    data.exchange("own", "Which checks are open?", "None of them.");
+    const own = item("fold-ask-own");
+    await own.waitFor();
+    const beside = async (label) => {
+      await rest();
+      const words = page.getByText("Which checks are open?", { exact: true });
+      const [mark, line, row] = await Promise.all([
+        own.boundingBox(),
+        words.boundingBox(),
+        item("entry-ask-own").boundingBox(),
+      ]);
+      const middle = mark.y + mark.height / 2;
+      const off = middle - (line.y + line.height / 2);
+      assert(Math.abs(off) <= 2, `${label} is ${off} beside its line`);
+      assert(mark.x + mark.width <= line.x, label + " covers nothing");
+      return Math.round(middle - row.y);
+    };
+    assert.equal(await own.getAttribute("aria-expanded"), "true");
+    const open = await beside("the open mark");
+    const copy = await item("entry-ask-own")
+      .getByRole("button", { name: "Copy" })
+      .boundingBox();
+    const mark = await own.boundingBox();
+    assert(mark.x + mark.width <= copy.x + 1, "both have their full size");
+    await own.click();
+    await until(
+      async () => (await own.getAttribute("aria-expanded")) === "false",
+      "the turn folds",
+    );
+    assert.equal(await beside("the folded mark"), open);
+    ok("the mark of a turn without a source needs no line");
     await ui.close();
   },
 
