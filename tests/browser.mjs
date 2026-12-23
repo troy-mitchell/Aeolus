@@ -1,4 +1,6 @@
-// Offline browser exercise with an installed Chromium executable.
+// Offline browser exercise with an installed Chromium executable and the
+// client that `pnpm build:web` left in web/. Usage from the checkout root:
+//   CHROME_BIN=/usr/bin/chromium node tests/browser.mjs [SCENARIO...]
 import { chromium } from "playwright-core";
 import { setup } from "./fixture.ts";
 import { router } from "./router-fixture.ts";
@@ -7,7 +9,7 @@ import { conversationScenarios } from "./browser-conversation.mjs";
 import { accessScenarios, rememberedScenarios } from "./browser-access.mjs";
 import { activityScenarios } from "./browser-progress.mjs";
 import { readingScenarios } from "./browser-reading.mjs";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -84,34 +86,10 @@ async function consoleProgress(browser) {
   }
 }
 
-const listen = await address();
-const f = await setup({
-  web: { enabled: true, listen },
-  executors: {
-    worker: {
-      command: process.execPath,
-      args: [
-        "-e",
-        "process.stdin.resume(); setTimeout(()=>console.log('done'), 40000)",
-      ],
-    },
-  },
-  architect: { adapter: "claude", enabled: ["claude"] },
-});
-writeFileSync(
-  f.dir + "/config/delegation.yaml",
-  "assignments:\n  code: {scope: Execute fixture, executor: worker}\nconcurrency: {account: 1}\n",
-);
-let browser;
-try {
-  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
-  const accessToken = readFileSync(f.dir + "/state/web.token", "utf8").trim();
-  await accessScenarios(browser, listen, accessToken);
-  await rememberedScenarios(browser, listen, accessToken);
-  await workspaceScenarios(browser, listen, settle);
-  await readingScenarios(browser, listen);
-  await consoleProgress(browser);
-  await conversationScenarios(browser, await address(), settle);
+assert(existsSync("web/index.html"), "run pnpm build:web first");
+
+// Conversations of real workers, through the listener and its stream.
+async function projects(browser, f, listen) {
   const errors = [];
   for (const width of [1360, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 852 } });
@@ -153,9 +131,6 @@ try {
         });
     };
     await page.goto("http://" + listen);
-    // Exercise synthetic dialogs before connecting to a stream whose
-    // legitimate snapshots cannot contain these synthetic attempts.
-    await activityScenarios(page);
     // Build the actual card against a synthetic snapshot. No live executor
     // or provider is needed for a specific interruption and usage record.
     const recoveryCard = async (chinese) => {
@@ -771,6 +746,48 @@ try {
     console.log(width, "passed");
   }
   assert.deepEqual(errors, []);
+}
+
+const listen = await address();
+const f = await setup({
+  web: { enabled: true, listen },
+  executors: {
+    worker: {
+      command: process.execPath,
+      args: [
+        "-e",
+        "process.stdin.resume(); setTimeout(()=>console.log('done'), 40000)",
+      ],
+    },
+  },
+  architect: { adapter: "claude", enabled: ["claude"] },
+});
+writeFileSync(
+  f.dir + "/config/delegation.yaml",
+  "assignments:\n  code: {scope: Execute fixture, executor: worker}\nconcurrency: {account: 1}\n",
+);
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+  const token = readFileSync(f.dir + "/state/web.token", "utf8").trim();
+  const scenarios = {
+    access: () => accessScenarios(browser, listen, token),
+    remembered: () => rememberedScenarios(browser, listen, token),
+    workspace: () => workspaceScenarios(browser, listen, settle),
+    reading: () => readingScenarios(browser, listen),
+    console: () => consoleProgress(browser),
+    conversation: async () =>
+      conversationScenarios(browser, await address(), settle),
+    activity: () => activityScenarios(browser, listen),
+    projects: () => projects(browser, f, listen),
+  };
+  const wanted = process.argv.slice(2);
+  for (const name of wanted) assert(scenarios[name], "no scenario " + name);
+  for (const name of wanted.length ? wanted : Object.keys(scenarios)) {
+    const began = Date.now();
+    await scenarios[name]();
+    console.log(name, "passed in", Date.now() - began, "ms");
+  }
 } finally {
   await browser?.close();
   await f.close();
