@@ -17,6 +17,8 @@ export const mono = Platform.select({ ios: "Menlo", default: "monospace" });
 
 /** Only these keep a code line from wrapping. */
 export const unwrapped: TextStyle = {};
+/** A cut text does not spend its few lines on line breaks in a browser. */
+export const flowing: TextStyle = {};
 /** Lets a multi-line field grow. The native ones do so by themselves. */
 export const growing: TextStyle = {};
 /** Fields show the focus with their border. */
