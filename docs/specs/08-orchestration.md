@@ -109,9 +109,12 @@ parent, stopping at a batch member.
    hint and still pass through the daemon's authoritative checks.
    A private, exclusive file holds one request per attempt. The MCP server
    returns without waiting for execution. The worker checks the request
-   after the architect exits and its process group drains. A conflicting
-   question or extra input requires review. A failed or cancelled attempt
-   cannot authorize a new child.
+   after the architect exits and its process group drains. Earlier replies
+   do not block a new assignment. For a live follow-up, the worker must see
+   every accepted addition start or complete before staging, match the
+   proposal's reply to the latest one and confirm its completion. A late
+   correction, missing receipt or conflicting question requires review.
+   A failed or cancelled attempt cannot authorize a new child.
 2. The daemon checks the captured assignment. A fixed assignment binds
    its executor immediately. A [routed assignment](14-executor-routing.md)
    binds at launch after checking eligibility.

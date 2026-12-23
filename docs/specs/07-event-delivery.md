@@ -104,7 +104,9 @@ During settlement, retain intermediate replies in the conversation and
 work history. Only replies addressed to a user command get their own
 unread notice. Background returns with an empty command list do not.
 The final report still has its own notice, even when the last background
-return supplied it. Do not reinterpret notices from earlier versions.
+return supplied it. When the user explicitly ends a closed turn to send
+another message, its confirmed last report retains the same treatment.
+Do not reinterpret notices from earlier versions.
 
 A quiet architect step creates a readable `review` with source
 `architect-step:<attempt>` and a distinct entry ID. It carries no

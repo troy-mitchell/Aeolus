@@ -201,6 +201,11 @@ lines.on("line", (line) => {
     send({ ...task(3), subtype: "task_progress", usage: { total_tokens: 50 } });
     return;
   }
+  if (initial && text === "choose") {
+    reply(uuid, JSON.stringify({ question: "Choose", choices: ["A", "B"] }));
+    end(2, "completed");
+    return review(2, "Last check returned");
+  }
   if (initial && text === "finish") {
     reply(uuid, "Finishing checks");
     end(3, "completed");

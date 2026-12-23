@@ -115,12 +115,31 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
   // These sets contain identifiers only. Input bytes go directly to the CLI.
   const sent = new Set<string>();
   const answered = new Set<string>();
+  // Only a positive native receipt observed before the exclusive staging
+  // file exists can place a follow-up before a proposed assignment.
+  const beforeStage = new Set<string>();
+  let stagedFor: string[] | undefined;
+  const hasStage = () =>
+    !!spec.tool?.categories.length && existsSync(spec.tool.file);
   const corrections = new Set<string>();
   const started = new Map<string, number>();
   const timeline: InterruptTimeline = { attempt: spec.commandId, segments: [] };
   const proposed = () =>
     !!spec.tool?.categories.length &&
-    (existsSync(spec.tool.file) || existsSync(spec.tool.file + ".declined"));
+    (hasStage() || existsSync(spec.tool.file + ".declined"));
+  function coversInputs() {
+    if (pending()) return false;
+    const live = [...sent].filter(
+      (id) => id !== spec.commandId && receipts[id] !== "rejected",
+    );
+    const latest = live.at(-1);
+    if (!latest) return !replies.length || stagedFor !== undefined;
+    return (
+      live.every((id) => beforeStage.has(id)) &&
+      receipts[latest] === "completed" &&
+      stagedFor?.includes(latest) === true
+    );
+  }
   function updateTimeline() {
     if (!corrections.size) return;
     let changed = false;
@@ -525,6 +544,13 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
         !started.has(id)
       )
         started.set(id, Date.now());
+      if (
+        spec.tool?.categories.length &&
+        id !== spec.commandId &&
+        (state === "started" || state === "completed") &&
+        !hasStage()
+      )
+        beforeStage.add(id);
       receipts[id] = state;
       publish(".inputs", receipts);
       // A refused follow-up must not terminate the active command.
@@ -556,24 +582,58 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
             ["started", "completed"].includes(receipts[id]),
         );
       if (ids.some((id) => !sent.has(id))) return;
+      // A native background return can follow a complete decision. It
+      // owns neither a user input nor a second decision. Keep the original
+      // question or proposal and take only the client's updated counters.
+      const follow =
+        background &&
+        background !== "unknown" &&
+        event.commandIds?.length === 0 &&
+        outcome &&
+        !outcome.error &&
+        !outcome.unconfirmed &&
+        !outcome.issue &&
+        !outcome.exhausted &&
+        !pending() &&
+        !event.outcome.error &&
+        !event.outcome.issue &&
+        !event.outcome.unconfirmed &&
+        !event.outcome.exhausted &&
+        !event.outcome.question &&
+        !event.outcome.delegate;
       if (background === "returned") background = undefined;
-      if (outcome) {
-        if (proposalReply) conflict = true;
-        else if (
-          !outcome.question &&
-          outcome.result &&
-          outcome.result !== outcome.error
-        )
-          replies.push({ commandIds: last, text: outcome.result });
-        if (outcome.error && event.commandIds?.length === 0)
-          reportAfterError = true;
-        if (outcome.delegate || outcome.question || outcome.error)
-          conflict = true;
+      if (follow && outcome && (outcome.question || stagedFor)) {
+        const { result, usage, totals, context } = event.outcome;
+        if (outcome.question && result)
+          replies.push({ commandIds: [], text: result });
+        outcome.usage = usage ?? outcome.usage;
+        outcome.totals = totals ?? outcome.totals;
+        outcome.context = context ?? outcome.context;
+      } else {
+        if (outcome) {
+          if (proposalReply) conflict = true;
+          else if (
+            !outcome.question &&
+            outcome.result &&
+            outcome.result !== outcome.error
+          )
+            replies.push({ commandIds: last, text: outcome.result });
+          if (outcome.error && event.commandIds?.length === 0)
+            reportAfterError = true;
+          if (
+            outcome.delegate ||
+            outcome.question ||
+            outcome.error ||
+            outcome.unconfirmed
+          )
+            conflict = true;
+        }
+        if (hasStage()) stagedFor ??= event.commandIds ?? [];
+        proposalReply = proposed();
+        outcome = event.outcome;
+        last = ids;
+        for (const id of ids) answered.add(id);
       }
-      proposalReply = proposed();
-      outcome = event.outcome;
-      last = ids;
-      for (const id of ids) answered.add(id);
     }
     updateTimeline();
     // A native result is public, but cannot release the writer. Avoid
@@ -747,8 +807,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     !outcome.error &&
     !stopped
   ) {
-    // A later correction or question may invalidate an earlier handoff.
-    if (outcome.question || replies.length || sent.size > 1) conflict = true;
+    // Earlier replies are history. A later or unattributed correction
+    // still invalidates the handoff, even after the client has drained.
+    if (conflict || outcome.question || !coversInputs()) conflict = true;
     else {
       try {
         outcome.delegate = staged(spec.tool);

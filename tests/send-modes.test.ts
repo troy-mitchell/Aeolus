@@ -1110,11 +1110,14 @@ test("an ended turn records its intent with the held message and asks the worker
     commandIds: [run.attempt],
     replies: [
       { commandIds: [run.attempt], text: "First report" },
+      { commandIds: [], text: "Earlier background return" },
       { commandIds: [], text: "Interim report" },
     ],
   });
   assert.equal(end.status, "cancelled");
   const { entries, inbox, runs } = f.db.snapshot();
+  assert(entries.some((e) => e.text === "Earlier background return"));
+  assert(!inbox.some((i) => i.text === "Earlier background return"));
   for (const text of ["First report", "Interim report"]) {
     assert.equal(entries.filter((e) => e.text === text).length, 1);
     assert.equal(inbox.filter((i) => i.text === text).length, 1);

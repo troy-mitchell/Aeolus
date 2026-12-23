@@ -130,6 +130,23 @@ test("interim replies leave native helpers live across restart, append and a sec
   }
 });
 
+test("a late task return preserves the follow-up question and its answer address across restart", async (t) => {
+  const f = await background(t);
+  const command = await f.send("choose");
+  const state = await f.until((s) => s.runs[0].status !== "running");
+  assert.equal(state.runs[0].status, "waiting");
+  assert.equal(state.inputs.find((i: any) => i.id === command.inputId).status, "completed");
+  const question = state.inbox.find((i: any) => i.kind === "question");
+  assert.equal(question.text, "Choose");
+  assert.deepEqual(question.form.choices, ["A", "B"]);
+  assert(!state.inbox.some((i: any) => i.text === "Last check returned"));
+  assert(state.entries.some((e: any) => e.text === "Last check returned"));
+  await f.restart();
+  const resumed = await f.api();
+  assert.deepEqual(resumed.inbox.find((i: any) => i.id === question.id), question);
+  assert.equal(f.frames().length, 2);
+});
+
 test("interrupt targets native children after a user reply without revoking its completed receipt", async (t) => {
   const f = await background(t);
   const correction = await f.send("change scope", "interrupt");

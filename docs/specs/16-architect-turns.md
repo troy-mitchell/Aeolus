@@ -161,6 +161,12 @@ review can abort without a user command ID. Match it to a native run
 covered by the interrupt. Never revoke a completed command. Store
 distinct reviews with no command IDs separately in continuity history.
 
+A clean background return explicitly addressed to no command can follow
+a question or a staged proposal. It cannot answer the question, revoke
+the proposal or consume a correction. Keep the question and its choices
+or the validated proposal, and collect updated usage. A competing decision,
+unconfirmed delivery or a failure still blocks automatic delegation.
+
 If the client exits before the last review, keep interim reports as
 history. Mark the receipt as an error even for a clean exit. Only a
 confirmed primary command and a drained process group can queue a single

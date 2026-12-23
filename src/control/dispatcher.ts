@@ -1767,9 +1767,11 @@ export class Dispatcher {
           reply.commandIds[0],
           reply.commandIds,
         );
-        // A background return has no user command to answer. Keep its
-        // history, but let finish() notify once for the final report.
-        if (!r.parent && reply.commandIds.length)
+        // Background updates stay in history. An explicitly ended turn
+        // carries its last report here instead of completing via finish().
+        const terminalReport =
+          ended && reply === out.replies?.at(-1) && reply.text === out.result;
+        if (!r.parent && (reply.commandIds.length || terminalReport))
           publish(this.db, {
             id: key,
             source: key,
