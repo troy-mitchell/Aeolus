@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Entry } from "../src/core/db.ts";
-import { addressEntries, timeline } from "../src/server/timeline.ts";
+import {
+  addressEntries,
+  projectCommands,
+  timeline,
+} from "../src/server/timeline.ts";
 import { setup } from "./fixture.ts";
 
 const root = { subject: "one", id: "r1", attempt: "a" };
@@ -73,6 +77,109 @@ test("input IDs anchor the original and follow-up replies even in reverse comple
   assert.deepEqual(turns, [
     { target: 0, entries: [0, 5] },
     { exchange: 0, target: 2, entries: [4], run: 0 },
+  ]);
+});
+
+test("a confirmed background correction takes the live card after a daemon upgrade", () => {
+  const initial = {
+    ...root,
+    started: 1,
+    interimReply: {
+      attempt: "a",
+      at: 2,
+      id: "a:0",
+      text: "earlier",
+      truncated: false,
+    },
+  };
+  const command = {
+    ...input,
+    mode: "interrupt" as const,
+    attempt: "a",
+    status: "started" as const,
+  };
+  const data = {
+    exchanges: [],
+    entries: [row(1), row(3, "You", { inputId: "n" })],
+    runs: [structuredClone(initial)],
+    inputs: [command],
+  };
+  projectCommands(data);
+  projectCommands(data);
+  assert.deepEqual(data.runs[0].interimReply, undefined);
+  assert.deepEqual(timeline(data), [
+    { target: 0, entries: [0], previous: { run: 0, segment: 0 } },
+    { target: 1, entries: [1], run: 0 },
+  ]);
+  for (const change of [
+    { mode: "step" as const },
+    { mode: "queue" as const },
+    { at: 0 },
+    { attempt: "old" },
+    { subject: "other" },
+    { run: "other" },
+    ...(
+      [
+        "unknown",
+        "sending",
+        "queued",
+        "held",
+        "rejected",
+        "interrupted",
+      ] as const
+    ).map((status) => ({ status })),
+  ]) {
+    const run = structuredClone(initial);
+    projectCommands({ runs: [run], inputs: [{ ...command, ...change }] });
+    assert.deepEqual(run, initial);
+  }
+});
+
+test("consecutive corrections each keep the old card with its own prompt and reply", () => {
+  const run = {
+    ...root,
+    started: 1,
+    interruptTimeline: {
+      attempt: "a",
+      segments: [
+        { id: "n", started: 5 },
+        { id: "n2", started: 9 },
+      ],
+    },
+  };
+  const data = {
+    inputs: [
+      {
+        ...input,
+        mode: "interrupt" as const,
+        attempt: "a",
+        status: "interrupted" as const,
+      },
+      {
+        ...input,
+        mode: "interrupt" as const,
+        attempt: "a",
+        id: "n2",
+        at: 7,
+        status: "completed" as const,
+      },
+    ],
+    entries: [
+      row(1),
+      row(3, "You", { inputId: "n" }),
+      row(7, "You", { inputId: "n2" }),
+      row(10, "Architect", { commandIds: ["n"] }),
+    ],
+    runs: [run],
+    exchanges: [],
+  };
+  const copy = structuredClone(run);
+  projectCommands(data);
+  assert.deepEqual(run, copy);
+  assert.deepEqual(timeline(data), [
+    { target: 0, entries: [0], previous: { run: 0, segment: 0 } },
+    { target: 1, entries: [1, 3], previous: { run: 0, segment: 1 } },
+    { target: 2, entries: [2], run: 0 },
   ]);
 });
 

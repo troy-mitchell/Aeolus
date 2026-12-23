@@ -130,7 +130,13 @@ token again. Keep the variable out of shell profiles and service settings.
   stopping the client and its process group. The correction runs first
   after a confirmed exit. If a question arrives during shutdown, answer
   it separately. The correction stays queued. Older workers may only
-  offer **Queue**, which leaves the client running.
+  offer **Queue**, which leaves the client running. With **Input closed**,
+  ordinary Send is disabled and Enter preserves the draft. The activity
+  panel keeps showing current work separately from input availability.
+  Once a correction starts, its activity card uses a fresh timer. The
+  earlier card stays with its message as **Interrupted** or **Superseded**
+  if the earlier command had already finished. Queued requests wait below
+  the live work in the project view.
 - **Activity** shows runs, delegated jobs, observed progress and declared
   waits. The **Background commands** count can stay visible after a
   launch tool returns. Read the [timing breakdown](terminal.md#diagnose-a-delay).

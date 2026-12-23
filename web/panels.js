@@ -24,11 +24,14 @@ import {
 } from "./render.js";
 import {
   duration,
+  command,
   remaining,
   timeRows,
   jobAction,
   quietReview,
   backgroundCommands,
+  inputClosed,
+  waitingForClientExit,
 } from "./model.js";
 
 function checks(api, onIssue) {
@@ -714,14 +717,11 @@ export function status(run) {
     run.status === "running" &&
     !run.parent &&
     run.attempt &&
-    run.interimReply?.attempt === run.attempt &&
+    (inputClosed(run) || run.interimReply?.attempt === run.attempt) &&
     backgroundCommands(run)
   )
     return tr("Background work");
-  if (run.status === "running" && !run.parent && run.inputClosed === true)
-    return backgroundCommands(run)
-      ? tr("Background work")
-      : tr("Waiting for client exit");
+  if (waitingForClientExit(run)) return tr("Waiting for client exit");
   if (run.status === "running" && (run.reviewing ?? run.review))
     return tr("Reviewing");
   return (
@@ -820,7 +820,8 @@ export function inspectActivity(run, ctx) {
     !latest ||
     latest.subject !== run.subject ||
     latest.parent !== run.parent ||
-    latest.attempt !== run.attempt
+    latest.attempt !== run.attempt ||
+    command(latest).id !== command(run).id
   ) {
     dialog(
       title(run.subject),
@@ -835,7 +836,7 @@ export function inspectActivity(run, ctx) {
     el("h2", "", task + " · ", el("span", "attempt-status", status(run))),
     el("p", "question", run.text),
     small(run.category),
-    small(run.id),
+    small(command(run).id),
     liveInfo(run),
     subagents(run),
   );

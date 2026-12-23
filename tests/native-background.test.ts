@@ -421,6 +421,68 @@ test("a lost background lifecycle fences later returns, settlement and automatic
   assert(existsSync(base + ".closed"));
 });
 
+test("the last background return cannot drain a foreground tool already in flight", async (t) => {
+  const dir = mkdtempSync("/tmp/aeolus-drain-");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = dir + "/worker",
+    id = crypto.randomUUID();
+  const tool = (outcome: "started" | "succeeded"): Update => ({
+    type: "observation",
+    event: {
+      kind: "tool",
+      operation: "build",
+      source: "tool:build:" + outcome,
+      text: "Build",
+      outcome,
+    },
+  });
+  const events: Update[] = [
+    { type: "receipt", id, state: "started" },
+    { type: "background", active: true },
+    { type: "receipt", id, state: "completed" },
+    { type: "reply", commandIds: [id], outcome: { result: "Reviewing" } },
+    tool("started"),
+    { type: "background", active: false },
+    tool("succeeded"),
+    { type: "reply", commandIds: [], outcome: { result: "Reviewed" } },
+  ];
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let closedDuringTool: boolean | undefined;
+  await runWorker(
+    base,
+    {
+      adapter: "claude",
+      session: crypto.randomUUID(),
+      commandId: id,
+      resume: false,
+      prompt: "review",
+    },
+    (s) => ({
+      ...architect(s),
+      bin: process.execPath,
+      args: [
+        "-e",
+        "process.stdin.once('data',()=>console.log(process.argv[1]))",
+        events.map((e) => JSON.stringify(e)).join("\n"),
+      ],
+      read(line: string) {
+        const update = JSON.parse(line);
+        if (update.event?.outcome === "succeeded") {
+          t.mock.timers.tick(16000);
+          closedDuringTool = existsSync(base + ".closed");
+        }
+        return update;
+      },
+    }),
+  );
+  assert.equal(closedDuringTool, false);
+  assert.equal(JSON.parse(readFileSync(base + ".closed", "utf8")), id);
+  assert.equal(
+    JSON.parse(readFileSync(base + ".done", "utf8")).result,
+    "Reviewed",
+  );
+});
+
 test("only matched native background launches can hold input, with stale revival events fenced", (t) => {
   const { feed, tool, start, end, result, transitions } = stream(t);
   feed({
@@ -591,6 +653,8 @@ test("a background command keeps input open across restart, previews its public 
   });
   const final = await f.until((s) => s.runs[0]?.status === "completed");
   assert.equal(final.runs[0].result, "Answer to new scope");
+  assert.equal(final.runs[0].interruptTimeline.segments[0].id, inputId);
+  assert.equal(final.runs[0].interruptTimeline.segments[0].superseded, true);
   assert.equal(final.runs[0].interimReply, undefined);
   assert.equal(
     final.entries.filter(

@@ -1,6 +1,9 @@
 import {
   backgroundCommands,
+  command,
   duration,
+  inputClosed,
+  waitingForClientExit,
   jobs,
   workspaceGroups,
 } from "./model.js";
@@ -136,7 +139,7 @@ function progressText(run) {
       run.externalWait.reason + " · " + date(run.externalWait.deadline, true)
     );
   const count = backgroundCommands(run);
-  if (run.inputClosed || count)
+  if (count || waitingForClientExit(run))
     return [
       status(run),
       count && tr("Background commands") + " " + number(count),
@@ -166,14 +169,24 @@ function liveCard(run, ctx, inspect) {
   const line = keyed(btn("", open, null, "live-line"), run.id);
   line.title = name;
   line.setAttribute("aria-label", name + " · " + status(run));
+  const current = command(run);
   const clock = el(
     "time",
     "",
-    run.started ? duration(Date.now() - run.started) : "",
+    current.started
+      ? duration(Math.max(0, (current.ended ?? Date.now()) - current.started))
+      : "",
   );
-  if (run.started) clock.dataset.since = String(run.started);
+  if (current.started && !current.ended)
+    clock.dataset.since = String(current.started);
   line.append(agentIcon(task), el("b", "truncate", name), clock);
-  const sub = [agentName(task), s?.model].filter(Boolean).join(" · ");
+  const sub = [
+    inputClosed(run) && tr("Input closed"),
+    agentName(task),
+    s?.model,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const card = el(
     "section",
     "live-card",
@@ -560,13 +573,15 @@ export function mountWorkspace(root, actions) {
           r.id,
           r.attempt,
           r.architect,
-          r.started,
-          r.ended,
+          command(r).id,
+          command(r).started,
+          command(r).ended,
           r.subject,
           title(r.subject),
           s?.adapter,
           s?.model,
           status(r),
+          inputClosed(r),
           progressText(r),
           r.activity?.subagents,
           jobs(state, r).map((job) => [

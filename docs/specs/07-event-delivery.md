@@ -49,6 +49,12 @@ one current progress indicator. A direct request includes its input in
 `entries`. Resolve indices again after each update and keep selections by
 durable ID. A missing timeline selects the older console presentation.
 
+When a correction starts, the previous turn can carry `previous` with
+the run index and the index of its replacement segment in that run's
+`interruptTimeline`. Show a retired card there and key the current card
+by its new command ID. Keep the run and attempt IDs for operations.
+Pending and refused interruptions leave the current card in place.
+
 This view does not add transcript records or change the router's history.
 Mirrors, held turns and live inputs resolve by identity. New console answers
 use the existing optional exchange `inputId` to reference the project answer.

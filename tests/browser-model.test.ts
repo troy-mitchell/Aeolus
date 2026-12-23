@@ -86,7 +86,11 @@ test("console uses request order and exact original IDs for direct, routed and m
     changed.map((e: any) => e.folded),
     [false, false, false, true, true, true, true],
   );
-  assert.deepEqual(web.messages(state, "q", toggles), [compiled, reply]);
+  assert.deepEqual(web.messages(state, "q", toggles), [
+    compiled,
+    reply,
+    { id: "progress:r2", progress: state.runs[1] },
+  ]);
   assert.deepEqual(state, before);
   // Indices are snapshot-local, fold choices survive pruning.
   const after = web.messages(
@@ -189,6 +193,77 @@ test("browser reconciles changes and deletions against the exact revision", () =
   assert.equal(old.state.entries.length, 2);
   assert.throws(() => web.merge(next, delta), /Stale/);
   assert.equal(web.merge(next, old), old);
+});
+test("a corrected live card moves once, with a fresh clock and a separate held turn", () => {
+  const run = {
+    id: "parent",
+    subject: "p",
+    attempt: "a",
+    status: "running",
+    started: 10,
+    interruptTimeline: {
+      attempt: "a",
+      segments: [{ id: "fix", started: 50, superseded: true }],
+    },
+  };
+  const prompt = {
+    role: "You",
+    run: "parent",
+    subject: "p",
+    id: "original",
+    text: "start",
+  };
+  const state = {
+    entries: [
+      prompt,
+      { ...prompt, id: "next", inputId: "fix" },
+      { ...prompt, id: "held", inputId: "held" },
+    ],
+    inputs: [{ id: "held", status: "held" }],
+    runs: [run],
+    exchanges: [],
+    timeline: [
+      { target: 0, entries: [0], previous: { run: 0, segment: 0 } },
+      { target: 1, entries: [1], run: 0 },
+      { target: 2, entries: [2] },
+    ],
+  };
+  for (const id of ["main", "p"]) {
+    const rows = web.messages(state, id);
+    assert.deepEqual(
+      rows.map((e: any) => e.id),
+      [
+        "original",
+        "previous:parent:parent",
+        "next",
+        "progress:parent:fix",
+        "held",
+      ],
+    );
+    assert.equal(rows[1].previous.elapsed, 40);
+    assert.equal(rows[1].previous.superseded, true);
+    assert.equal(web.command(rows[3].progress).started, 50);
+    assert.equal(rows[3].progress.id, "parent");
+  }
+  // A later interrupt may start before a previously queued follow-up.
+  const [original, correction, queued] = state.entries;
+  state.entries = [original, queued, correction];
+  assert.deepEqual(
+    web.messages(state, "p").map((e: any) => e.id),
+    [
+      "original",
+      "previous:parent:parent",
+      "next",
+      "progress:parent:fix",
+      "held",
+    ],
+  );
+  run.attempt = "new";
+  assert.equal(web.command(run).started, 10);
+  assert.deepEqual(
+    web.messages(state, "p").map((e: any) => e.id),
+    ["original", "next", "progress:parent", "held"],
+  );
 });
 test("console joins out of order replies by exchange, preserves background entries and project routes", () => {
   const state = {

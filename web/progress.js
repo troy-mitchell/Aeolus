@@ -1,5 +1,11 @@
 import { el, row, small, tr, date, number, btn } from "./render.js";
-import { backgroundCommands, duration, quietReview } from "./model.js";
+import {
+  backgroundCommands,
+  command,
+  duration,
+  inputClosed,
+  quietReview,
+} from "./model.js";
 
 function plain(value, limit) {
   if (
@@ -183,11 +189,7 @@ export function childCaption(child, active, now = Date.now()) {
 
 export function currentAction(run) {
   const a = run.activity;
-  const from =
-    (run.interruptTimeline?.attempt === run.attempt &&
-      run.interruptTimeline?.segments?.at(-1)?.started) ||
-    run.started ||
-    0;
+  const from = command(run).started || 0;
   const update = a?.latest?.at >= from && milestone(a.latest);
   return update || plain(a?.current?.label, 120) || plain(a?.current?.tool, 80);
 }
@@ -290,9 +292,12 @@ function paintHead(head, run, status) {
   head.title = label;
   head.setAttribute("aria-label", label);
   head.replaceChildren(head.firstElementChild, label);
-  if (run?.started) {
-    const clock = small(duration((run.ended || Date.now()) - run.started));
-    if (!run.ended) clock.dataset.since = String(run.started);
+  const current = command(run);
+  if (current?.started) {
+    const clock = small(
+      duration(Math.max(0, (current.ended || Date.now()) - current.started)),
+    );
+    if (!current.ended) clock.dataset.since = String(current.started);
     head.append(clock);
   }
 }
@@ -314,17 +319,14 @@ function renderLive(box, run) {
   if (!run) return;
   const a = run.activity ?? {};
   const extra = switchState(run);
-  const line = run.interruptTimeline;
-  const start =
-    (line?.attempt === run.attempt && line?.segments?.at(-1)?.started) ||
-    run.started ||
-    0;
+  const start = command(run).started || 0;
   if (extra) box.append(extra);
   if (run.status === "running" && run.ended == null) {
     const retry = retryLine(run);
     if (retry) box.append(retry);
     const warning = quietReview(run);
     if (warning) box.append(small(tr("Quiet") + " · " + warning.text));
+    if (inputClosed(run)) box.append(small(tr("Input closed")));
     const count = backgroundCommands(run);
     if (count)
       box.append(small(tr("Background commands") + " " + number(count)));
@@ -496,7 +498,8 @@ export function followActivity(d, run, { api, current }) {
       r?.id === run.id &&
       r.subject === run.subject &&
       r.parent === run.parent &&
-      r.attempt === run.attempt
+      r.attempt === run.attempt &&
+      command(r).id === command(run).id
     );
   }
   function retire() {

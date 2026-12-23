@@ -762,7 +762,14 @@ pub fn state(r: &Value) -> &'static str {
         {
             tr("Background work")
         }
-        Some("running") if r["inputClosed"] == true => tr("Waiting for client exit"),
+        // EOF alone can coexist with active work, especially after a daemon upgrade.
+        Some("running")
+            if active_architect(r)
+                && r["inputClosed"] == true
+                && (r["canStopAndSend"] == true || r["stoppingForInput"] == true) =>
+        {
+            tr("Waiting for client exit")
+        }
         Some("running") if review => tr("Reviewing"),
         Some("queued") => tr("Queued"),
         Some("running") => tr("Running"),
@@ -907,7 +914,15 @@ fn architect_name(adapter: &str) -> String {
 }
 
 pub(crate) fn architect_label(app: &App, r: &Value) -> String {
-    command_label(app, r, r["id"].as_str().unwrap_or_default())
+    command_label(app, r, command_id(r))
+}
+
+pub(crate) fn command_id(r: &Value) -> &str {
+    segments(r)
+        .last()
+        .and_then(|s| s["id"].as_str())
+        .or_else(|| r["id"].as_str())
+        .unwrap_or_default()
 }
 
 fn command_label(app: &App, r: &Value, id: &str) -> String {
@@ -1909,9 +1924,14 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
     let Some(index) = parts.iter().position(|s| s["id"] == input["id"]) else {
         return;
     };
+    previous_card(lines, app, r, index);
+}
+
+fn previous_card(lines: &mut Lines, app: &App, r: &Value, index: usize) {
+    let parts = segments(r);
+    let Some(next) = parts.get(index) else { return };
     let prior = if index == 0 { r } else { &parts[index - 1] };
-    let (Some(start), Some(end)) = (prior["started"].as_u64(), parts[index]["started"].as_u64())
-    else {
+    let (Some(start), Some(end)) = (prior["started"].as_u64(), next["started"].as_u64()) else {
         return;
     };
     let label = command_label(app, r, prior["id"].as_str().unwrap_or_default());
@@ -1919,7 +1939,11 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
         format!(
             " ▸ {label} · {term0} · {}",
             span_precise(end.saturating_sub(start)),
-            term0 = tr("Interrupted")
+            term0 = if next["superseded"] == true {
+                tr("Superseded")
+            } else {
+                tr("Interrupted")
+            }
         )
         .fg(MUTED),
     ));
@@ -1930,10 +1954,7 @@ fn interrupted_card(lines: &mut Lines, app: &App, r: &Value, input: &Value) {
 // even though the daemon keeps the architect run.
 fn turn_identity(app: &App, r: &Value) -> (String, String) {
     let correction = segments(r).last();
-    let label = correction
-        .and_then(|s| s["id"].as_str())
-        .map(|id| command_label(app, r, id))
-        .unwrap_or_else(|| architect_label(app, r));
+    let label = architect_label(app, r);
     let duration = correction
         .and_then(|s| s["started"].as_u64())
         .map(|started| {
@@ -1998,6 +2019,11 @@ struct Turn {
     children: Vec<usize>,
     entries: Vec<(usize, Option<usize>)>,
     inputs: Vec<usize>,
+    held: Vec<(Message, usize)>,
+}
+
+fn held_turn(input: &Value) -> bool {
+    input["mode"] == "queue" && input["status"] == "held"
 }
 
 // Keep snapshot indices as reader addresses. A child, a correction or a
@@ -2070,7 +2096,13 @@ fn turns(app: &App, id: &str, inputs: &[&Value]) -> Vec<Turn> {
             .and_then(|k| owners.get(k))
             .copied()
             .unwrap_or(position);
-        turns[order].entries.push((index, receipt));
+        if let Some(i) = receipt.filter(|&i| held_turn(inputs[i])) {
+            // The queue belongs to the next turn, even when an older input
+            // record still names the worker that originally accepted it.
+            turns[order].held.push((Message::Entry(index), i));
+        } else {
+            turns[order].entries.push((index, receipt));
+        }
         position = position.max(order);
     }
     for (index, i) in inputs.iter().enumerate() {
@@ -2080,7 +2112,11 @@ fn turns(app: &App, id: &str, inputs: &[&Value]) -> Vec<Turn> {
                 .and_then(|k| owners.get(k))
                 .copied()
                 .unwrap_or(position);
-            turns[order].inputs.push(index);
+            if held_turn(i) {
+                turns[order].held.push((Message::Input(index), index));
+            } else {
+                turns[order].inputs.push(index);
+            }
         }
     }
     turns
@@ -2194,6 +2230,12 @@ pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) ->
                 ));
                 turn_summary(&mut lines, app, &runs[index], width, latest);
             }
+        }
+        // Keep the next request below even a tall live card or open details.
+        // Promotion and cancellation reuse the same entry in normal history.
+        for &(address, index) in &turn.held {
+            starts.push((lines.len(), address));
+            input_message(&mut lines, inputs[index]);
         }
     }
     if app.active(id).is_some_and(|r| r["status"] == "uncertain") {

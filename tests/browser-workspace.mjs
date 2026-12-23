@@ -326,6 +326,18 @@ export async function workspaceScenarios(browser, listen, settle) {
     // old Stop and send event. Closing the drawer must retain this draft.
     await tap("Checkout retries");
     await get(".composer textarea").fill("one correction");
+    state.runs.at(-1).inputClosed = true;
+    publish();
+    const live = get(".live-card").first();
+    await live.getByText(/Input closed/).waitFor();
+    assert.equal(
+      await live.locator("p").textContent(),
+      "Reviewing the follow-up",
+    );
+    assert(await button("Send").isDisabled());
+    await page.keyboard.press("Enter");
+    assert.equal(await page.inputValue(".composer textarea"), "one correction");
+    assert.deepEqual(writes, []);
     Object.assign(state.runs.at(-1), {
       inputClosed: true,
       canStopAndSend: true,
@@ -346,7 +358,62 @@ export async function workspaceScenarios(browser, listen, settle) {
     await stale.evaluate((b) => b.click());
     assert.equal(await page.inputValue(".composer textarea"), "one correction");
     assert.deepEqual(writes, []);
+    const run = state.runs.at(-1);
+    const previousCard = await get(
+      '.thread [data-progress="checkout"]',
+    ).elementHandle();
+    const started = Date.now() - 3000;
+    Object.assign(run, {
+      inputClosed: false,
+      canStopAndSend: false,
+      interruptTimeline: {
+        attempt: run.attempt,
+        segments: [{ id: "follow", started, superseded: true }],
+      },
+    });
+    state.inputs.push({ id: "follow", mode: "interrupt", status: "started" });
+    state.entries.push({
+      id: "correction",
+      subject: "payment",
+      run: run.id,
+      role: "You",
+      text: "New scope",
+      inputId: "follow",
+    });
+    state.timeline[1].previous = { run: state.runs.length - 1, segment: 0 };
+    state.timeline.push({
+      target: state.entries.length - 1,
+      entries: [state.entries.length - 1],
+      run: state.runs.length - 1,
+    });
+    publish();
+    await page.waitForFunction((b) => !b.isConnected, previousCard);
+    const checkCards = async () => {
+      const live = get('.thread [data-progress="checkout"]');
+      await live.waitFor();
+      assert.equal(await live.count(), 1);
+      assert.equal(
+        await live.locator(".activity [data-since]").getAttribute("data-since"),
+        String(started),
+      );
+      assert.equal(
+        await get('.live-card[data-run="checkout"] time').getAttribute(
+          "data-since",
+        ),
+        String(started),
+      );
+      const text = await get(".thread").innerText();
+      assert.match(text, /Superseded[\s\S]*New scope[\s\S]*Running/);
+    };
+    await checkCards();
     await tap("Console");
+    await checkCards();
+    state.timeline.pop();
+    delete state.timeline[1].previous;
+    state.entries.pop();
+    state.inputs.pop();
+    delete run.interruptTimeline;
+    publish();
     assert.equal(
       await page.inputValue(".composer textarea"),
       "keep this draft",

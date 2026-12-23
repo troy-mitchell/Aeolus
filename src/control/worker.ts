@@ -127,12 +127,22 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     for (const [id, at] of started) {
       const previous = timeline.segments.at(-1)?.id ?? spec.commandId;
       if (
-        receipts[previous] !== "interrupted" ||
+        (receipts[previous] !== "interrupted" &&
+          receipts[previous] !== "completed") ||
         receipts[id] === "rejected" ||
         timeline.segments.some((segment) => segment.id === id)
       )
         continue;
-      timeline.segments.push({ id, started: at });
+      // A background review can accept a correction after the original
+      // command completed. Its receipt stays completed, even as the card moves.
+      timeline.segments.push({
+        id,
+        started: at,
+        ...(receipts[previous] === "completed"
+          ? { superseded: true as const }
+          : {}),
+      });
+      delete timeline.preview;
       changed = true;
     }
     const current = timeline.segments.at(-1);
@@ -390,7 +400,9 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
     if (pending()) return;
     if (!background || outcome.error || conflict || terminalRefusal)
       return closeInput();
-    if (background === "returned") {
+    if (background === "returned" && !openTools.size) {
+      // A foreground tool can predate the final background return. Its
+      // start could not have cleared a drain timer that did not yet exist.
       // Some clients deliver a final task notification without another
       // reply and wait for EOF. Allow a review to start first. This only
       // drains stdin, never stops a process or releases the workspace.

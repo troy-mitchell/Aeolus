@@ -7,14 +7,80 @@ export type ConsoleTurn = {
   target?: number;
   entries: number[];
   run?: number;
+  previous?: { run: number; segment: number };
 };
 
 type Source = {
   entries: Entry[];
   exchanges: Pick<Exchange, "id" | "run" | "kind" | "subject" | "inputId">[];
-  runs: Pick<Run, "id" | "parent" | "subject" | "attempt">[];
-  inputs: Pick<NativeInput, "id" | "run" | "subject" | "status" | "at">[];
+  runs: Pick<
+    Run,
+    | "id"
+    | "parent"
+    | "subject"
+    | "attempt"
+    | "interruptTimeline"
+    | "started"
+    | "interimReply"
+  >[];
+  inputs: Pick<
+    NativeInput,
+    "id" | "run" | "subject" | "status" | "at" | "attempt" | "mode"
+  >[];
 };
+
+// Older workers omit the segment when a background review follows an
+// already completed command. Use the submission clock only after a matching
+// start receipt. This touches detached presentation rows, never delivery.
+export function projectCommands({
+  runs,
+  inputs,
+}: Pick<Source, "runs" | "inputs">) {
+  const byRun = new Map(runs.map((r) => [r.id, r]));
+  for (const input of inputs) {
+    if (
+      input.mode !== "interrupt" ||
+      !input.attempt ||
+      !["started", "completed"].includes(input.status)
+    )
+      continue;
+    const run = byRun.get(input.run);
+    if (
+      !run ||
+      run.parent ||
+      run.subject !== input.subject ||
+      input.attempt !== run.attempt
+    )
+      continue;
+    const line = run.interruptTimeline;
+    if (line && line.attempt !== run.attempt) continue;
+    if (line?.segments.some((s) => s.id === input.id)) continue;
+    if (
+      !input.at ||
+      !Number.isSafeInteger(input.at) ||
+      input.at < (run.started ?? 0)
+    )
+      continue;
+    const segments = [
+      ...(line?.segments ?? []),
+      {
+        id: input.id,
+        started: input.at,
+        superseded: true as const,
+      },
+    ].sort((a, b) => a.started - b.started);
+    run.interruptTimeline =
+      segments.at(-1)?.id === input.id
+        ? { attempt: input.attempt, segments }
+        : { ...line!, segments };
+  }
+  for (const run of runs) {
+    const line = run.interruptTimeline;
+    const latest = line?.attempt === run.attempt && line?.segments.at(-1);
+    if (latest && run.interimReply && run.interimReply.at < latest.started)
+      delete run.interimReply;
+  }
+}
 
 // Early versions stored entries without message IDs. Assign view-only
 // addresses within their original conversation. They cannot be used as
@@ -179,9 +245,18 @@ export function timeline({ entries, exchanges, runs, inputs }: Source) {
       if (command) origins.set(key(run, command.id), turn);
       const attempt = runs[index].attempt;
       if ((initial || answer) && attempt) origins.set(key(run, attempt), turn);
+      const line = runs[index].interruptTimeline;
+      const segment =
+        command && attempt && line?.attempt === attempt
+          ? line.segments.findIndex((s) => s.id === command.id)
+          : -1;
+      const prior = active.get(run);
+      if (segment >= 0 && prior && prior !== turn)
+        prior.previous = { run: index, segment };
       // A queued correction or failed delivery cannot claim the live run.
       if (
         !command ||
+        (segment >= 0 && command.status === "interrupted") ||
         ["started", "completed", "released"].includes(command.status)
       )
         active.set(e.run, turn);
