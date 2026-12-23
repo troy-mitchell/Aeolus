@@ -218,7 +218,7 @@ token again. Keep the variable out of shell profiles and service settings.
   supported reasoning level or keep the configured default. Later sends
   cannot override the model. The editor shows the running model or
   the [next configured model](configuration.md#per-architect-models) when
-  idle. The actions menu can request session rotation.
+  idle. The actions menu shows it too and can request session rotation.
   Multiple conversations can run in the same checkout. The project editor
   shows the number of other active conversations sharing that workspace.
   Coordinate edits to shared files or use separate worktrees.

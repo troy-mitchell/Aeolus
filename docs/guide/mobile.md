@@ -223,8 +223,9 @@ architect and the model. **Delegation** decides whether its architect may
 hand work to executors. The switch changes after the daemon has saved it and
 is disabled while the app is offline.
 
-The button with the three dots opens **Actions**. **Rotate session** starts
-a new native session at the next idle point and asks you first.
+The button with the three dots opens **Actions**. What concerns the open
+project stands first, below its name, directory and model. **Rotate session**
+starts a new native session at the next idle point and asks you first.
 
 ## Activity and usage
 

@@ -95,7 +95,8 @@ name of a project between them opens its settings. While the left panel is a
 drawer, the inbox, the usage and the settings have an arrow back in its place.
 Dialogs are sheets, and the composer stays above the keyboard. A swipe from
 the edge opens a drawer and a swipe back closes it. A swipe down closes a
-sheet. The left panel stays open from 800 points of width and
+sheet. From 800 points of width a sheet is a dialog, and the actions open below
+their button. The left panel stays open from 800 points of width and
 the right one from 1110. Render untrusted Markdown as native text nodes. Open
 only `http` and `https` links, in the system browser.
 
@@ -160,12 +161,14 @@ no screen has to.
 - Only keyboard focus draws a ring. Enter and the space bar press a control,
   and the arrow keys change a tab or a choice. In a row of tabs or choices the
   tab key stops only at the chosen one.
+  The arrow keys also move through the actions.
 - Ctrl+K or Command+K opens the search, but not above a sheet or a question.
 - Either panel can be hidden while it stays open beside the content. The
   browser keeps the choice for its next visit. The content follows the panel,
   and the focus moves to the button that brings it back. The app has no such
   choice, and a hidden panel is still a drawer in a narrow window.
-- With a mouse the lines of the project panel are lower than a finger needs.
+- With a mouse the lines of the project panel and of the actions are lower than
+  a finger needs.
 - A resting mouse shows the name of an icon and the whole of a cut text, and
   nothing for a text that is complete.
 - Text of messages can be selected.

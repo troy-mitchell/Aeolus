@@ -56,7 +56,7 @@ export const overflowing = (page) =>
     const at = (id) => document.querySelector(`[data-testid="${id}"]`);
     const parts = {
       page: document.documentElement,
-      header: at("more")?.parentElement,
+      header: at("more")?.parentElement.parentElement,
       panel: at("panel-left"),
       activity: at("panel-right"),
       entries: at("entries"),

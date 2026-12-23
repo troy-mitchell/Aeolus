@@ -38,6 +38,7 @@ import {
   fold,
   Icon,
   IconButton,
+  MenuPlace,
   PanelButton,
   Panels,
   Press,
@@ -300,12 +301,14 @@ function Header() {
       </View>
       {/* The panel has it while it is a drawer, and always in the app. */}
       {fold && panels.left.docked && <SearchButton />}
-      <IconButton
-        id="more"
-        label={tr("Actions")}
-        icon="more"
-        onPress={() => actions.show("Actions")}
-      />
+      <MenuPlace>
+        <IconButton
+          id="more"
+          label={tr("Actions")}
+          icon="more"
+          onPress={() => actions.show("Actions")}
+        />
+      </MenuPlace>
       {page === "chat" && (
         <PanelButton
           side="right"

@@ -193,6 +193,8 @@ async function scenario(options) {
     await page.waitForFunction(() => !history.state?.cover);
     await page.reload();
   }
+  const focused = () =>
+    page.evaluate(() => document.activeElement.dataset.testid);
   const box = (id) => item(id).boundingBox();
   const heading = (title) =>
     page.waitForFunction(
@@ -226,8 +228,11 @@ async function scenario(options) {
         // A page does not show how far the target of a folded row reaches
         // beyond it.
         const row = node.closest("[data-testid=entries]");
-        // The lines of a panel beside the conversation are for a mouse.
-        const line = !phone && node.closest("[data-testid=panel-left]");
+        // The lines of a menu or a panel on a wide window are for a mouse.
+        const line =
+          !phone &&
+          (node.closest("[data-testid=panel-left]") ||
+            node.dataset.testid?.startsWith("action-"));
         if (!row && width && (width < 44 || height < (line ? 36 : 44)))
           faults.push(`${node.dataset.testid} is ${width} by ${height}`);
         if (!node.ariaLabel && !node.textContent)
@@ -691,22 +696,97 @@ async function scenario(options) {
   await gone("search");
   await heading("Offline cache");
 
-  // Every entry of the menu, and one that asks first.
+  // The menu is a sheet for the thumb, or opens below its button.
   await visit(reader);
+  await item("more").click();
+  const hint = f.dir + "/reader · Claude";
+  await page.getByLabel(hint).getByText("reader · Claude").waitFor();
+  assert.equal(await page.getByTitle(hint).count(), 1);
+  const choices = page.getByTestId(/^action-/).filter({ visible: true });
+  assert.deepEqual(
+    await choices.evaluateAll((all) => all.map((n) => n.dataset.testid)),
+    [
+      "configure",
+      "rotate",
+      "history",
+      "new",
+      "search",
+      "inbox",
+      "settings",
+    ].map((key) => "action-" + key),
+  );
+  await capture("actions");
+  const menu = page.getByRole("dialog", { name: tr("Actions") });
+  assert.equal(await item("close").count(), phone ? 1 : 0);
+  if (phone) {
+    const { x, y, width: across, height: down } = await menu.boundingBox();
+    assert.deepEqual([x, across, y + down], [0, width, height]);
+  } else {
+    /** The width of the menu and how far it is from its button. */
+    const spot = () =>
+      page.evaluate(() => {
+        const [button, menu] = [
+          "[data-testid=more]",
+          "[aria-modal=true][role=dialog]:not([data-testid])",
+        ].map((s) => document.querySelector(s).getBoundingClientRect());
+        return [
+          menu.width,
+          menu.right - button.right,
+          menu.top - button.bottom,
+        ].map(Math.round);
+      });
+    const below = [280, 0, 6];
+    assert.deepEqual(await spot(), below);
+    // It follows its button and stays in a low window.
+    await page.setViewportSize({ width: 1000, height: 260 });
+    // The panel makes room for its button, which moves the other one.
+    await item("activity").waitFor();
+    for (let i = 0; i < 20 && String(await spot()) !== String(below); i++)
+      await page.waitForTimeout(50);
+    assert.deepEqual(await spot(), below);
+    const { y, height: down } = await menu.boundingBox();
+    assert(y + down <= 260);
+    await page.setViewportSize({ width, height });
+  }
+  // The keyboard moves inside. Closing gives the button its focus back.
+  await item("action-settings").focus();
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focused(), "action-inbox");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowDown");
+  assert.equal(await focused(), phone ? "close" : "action-configure");
+  await page.keyboard.press("Tab");
+  assert.match(await focused(), /^action-/);
+  await page.mouse.click(phone ? 200 : 500, 90);
+  await gone("action-new");
+  assert.equal(await focused(), "more");
+  // The browser's way back closes it too, and what it opened after that.
+  const address = await page.evaluate(() => location.hash);
+  for (const opens of [undefined, "configure"]) {
+    await item("more").click();
+    await item("action-new").waitFor();
+    if (opens) {
+      await item("action-" + opens).click();
+      await item("delegation").waitFor();
+    }
+    await page.goBack();
+    await gone("action-new");
+    await gone("delegation");
+    assert.equal(await page.evaluate(() => location.hash), address);
+  }
+
+  // Every entry of the menu, and one that asks first.
   for (const [action, opens] of [
     ["configure", "delegation"],
     ["search", "search"],
     ["new", "create"],
   ]) {
     await item("more").click();
-    if (action === "configure") await capture("actions");
     await item("action-" + action).click();
     await item(opens).waitFor();
     await back();
     await gone("close");
   }
   await item("more").click();
-  await page.getByText(f.dir + "/reader", { exact: true }).waitFor();
   await item("action-history").click();
   await gone("action-history");
   await item("close").click();
@@ -733,6 +813,14 @@ async function scenario(options) {
     await item("more").click();
     await item("action-" + action).click();
     await heading(tr(action === "inbox" ? "Inbox" : "Settings"));
+    // No way to the page that is open.
+    await gone("action-" + action);
+    await item("more").click();
+    await item("action-new").waitFor();
+    assert.equal(await item("action-" + action).count(), 0);
+    assert.equal(await item("action-history").count(), 1);
+    await back();
+    await gone("action-new");
   }
   await drawer();
   await item("usage-link").click();

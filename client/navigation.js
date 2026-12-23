@@ -78,6 +78,10 @@ import { date, number, tr } from "./text.js";
  * @property {{ label: string, rows: Step[] }} [children] Native subagents.
  * @property {string} [earlier] Subagents of a previous session, after the current ones.
  * @property {{ label: string, rows: Step[] }} [workers] Executor jobs.
+ *
+ * A row of the menu. One with a request asks its question first.
+ * @typedef {{ key: string, label: string, icon: string, request?: import("./compose.js").Request }} MenuRow
+ * @typedef {{ key: string, title?: string, detail?: string, hint?: string, rows: MenuRow[] }} MenuGroup
  */
 
 /** @param {(string | false | null | undefined)[]} parts */
@@ -248,19 +252,37 @@ export function pending(state, { id, subject, questionId }) {
 }
 
 /**
- * The Actions menu. A row without an icon only informs.
+ * The Actions menu: what belongs to the open project, then the rest without
+ * the open page. `hint` is `detail` with the whole directory.
  * @param {State} state
  * @param {string} page
  * @param {string} id
- * @returns {{ key: string, label: string, icon?: string, request?: import("./compose.js").Request }[]}
+ * @returns {MenuGroup[]}
  */
 export function menu(state, page, id) {
   const subject =
     page === "chat" ? state.subjects.find((s) => s.id === id) : undefined;
-  const conversation = subject
-    ? [
-        { key: "directory", label: subject.cwd ?? "" },
-        { key: "model", label: join(subject.adapter, subject.model) },
+  const history = {
+    key: "history",
+    label: tr("Activity history"),
+    icon: "history",
+  };
+  const general = [
+    { key: "new", label: tr("New project"), icon: "new" },
+    { key: "search", label: tr("Search"), icon: "search" },
+    { key: "inbox", label: tr("Inbox"), icon: "inbox" },
+    ...(subject ? [] : [history]),
+    { key: "settings", label: tr("Settings"), icon: "settings" },
+  ].filter((row) => row.key !== page);
+  if (!subject) return [{ key: "general", rows: general }];
+  const { cwd, adapter, model } = subject;
+  return [
+    {
+      key: "conversation",
+      title: subject.title,
+      detail: join(folder(cwd), agentName(adapter), model),
+      hint: join(cwd, agentName(adapter), model),
+      rows: [
         ...(supported(state)
           ? [
               {
@@ -280,15 +302,10 @@ export function menu(state, page, id) {
             confirm: tr("Rotate this session at the next idle point?"),
           },
         },
-      ]
-    : [];
-  return [
-    { key: "new", label: tr("New project"), icon: "new" },
-    { key: "search", label: tr("Search"), icon: "search" },
-    { key: "inbox", label: tr("Inbox"), icon: "inbox" },
-    { key: "history", label: tr("Activity history"), icon: "history" },
-    ...conversation,
-    { key: "settings", label: tr("Settings"), icon: "settings" },
+        history,
+      ],
+    },
+    { key: "general", rows: general },
   ];
 }
 
