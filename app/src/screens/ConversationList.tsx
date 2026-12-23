@@ -333,6 +333,9 @@ export function ConversationList(props: {
       commit(hold: number) {
         const view = list.current!;
         const nodes = view.getInnerViewRef()!.children;
+        // Android creates its screen again for a new font or window size. React
+        // can draw the old one once more after its views are gone.
+        if (!nodes.length) return;
         const { range } = next;
         change(() => {
           head = nodes[0].getBoundingClientRect().height;
