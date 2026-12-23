@@ -123,7 +123,11 @@ Tap the preview or the arrow above it to unfold or fold the turn. The name
 beside the arrow opens the same message in its project.
 
 A reply counts as read once you have scrolled from its beginning to its
-end, with nothing in front of the conversation. A reply that you open from
+end and paused there for 300 ms, with nothing covering the conversation.
+Reading a complete **Reply preview** while the project runs also counts.
+If it settles unchanged, it stays read in the terminal and browser too.
+Folded and truncated previews leave the full reply unread.
+A reply that you open from
 the inbox counts right away. A failure counts only that way, or when you
 select **Mark read**.
 

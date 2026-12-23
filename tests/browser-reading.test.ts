@@ -40,6 +40,75 @@ function reader() {
 const total = 3000;
 const end = total - height;
 
+test("live reads require the same complete preview in the snapshot and the painted row", () => {
+  const reads = receipts();
+  const preview = {
+    attempt: "a",
+    readId: "id",
+    text: "Answer",
+    truncated: false,
+  };
+  const run = {
+    id: "r",
+    subject: "s",
+    status: "running",
+    attempt: "a",
+    interimReply: preview,
+  };
+  const row = {
+    preview: true,
+    text: "Answer",
+    id: "id",
+    run: "r",
+    subject: "s",
+  };
+  const targets = (r: object, e: object, inbox: object[] = []) =>
+    reads.targets({ inbox, runs: [r] }, () => e);
+  assert.deepEqual(targets(run, row), ["id"]);
+  for (const delta of [
+    { id: "unrelated" },
+    { run: "old" },
+    { subject: "different" },
+    { text: "Partial" },
+    { preview: false },
+    { pendingAnswer: true },
+    { folded: true },
+  ])
+    assert.deepEqual(targets(run, { ...row, ...delta }), []);
+  for (const delta of [
+    { status: "uncertain" },
+    { parent: "another" },
+    { cancel: true },
+    { attempt: "b" },
+    { interimReply: { ...preview, read: true } },
+    { interimReply: { ...preview, truncated: true } },
+    { interimReply: { ...preview, truncated: undefined } },
+    { interimReply: { ...preview, readId: undefined } },
+  ])
+    assert.deepEqual(targets({ ...run, ...delta }, row), []);
+  reads.visit("id");
+  const notice = { id: "id", kind: "unread", subject: "s", source: "r" };
+  assert.deepEqual(
+    targets(run, row, [{ ...notice, kind: "question", needs: true }]),
+    [],
+  );
+  const done = { ...run, status: "completed" };
+  assert.deepEqual(targets(done, row, [notice]), []);
+  assert.deepEqual(targets(done, { ...row, preview: undefined }, [notice]), [
+    "id",
+  ]);
+});
+
+test("a new live reply restarts the pause even for identical text and height", () => {
+  const r = reader();
+  r.observe(["first", 0, 100]);
+  r.wait(PAUSE);
+  assert.deepEqual(r.observe(["second", 0, 100]), { read: [], wait: PAUSE });
+  r.wait(PAUSE);
+  assert.deepEqual(r.observe(["second", 0, 100]).read, ["second"]);
+  assert.deepEqual(r.rest(["second", 0, 100]), []);
+});
+
 test("a long reply counts once every row was shown and the end holds still", () => {
   const r = reader();
   for (const top of [0, 600, 1200, 1800])

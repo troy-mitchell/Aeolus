@@ -297,6 +297,111 @@ test("a run shows its jobs only while its card is open", () => {
   assert.deepEqual(card("main"), [true, 0]);
 });
 
+test("a full live reply has one measurable row only in an open turn", () => {
+  const run = {
+    id: "r",
+    subject: "p",
+    status: "running",
+    attempt: "a",
+    interimReply: {
+      attempt: "a",
+      text: "Complete answer",
+      readId: "public",
+      truncated: false,
+    },
+  };
+  const state = folded({ runs: [run] });
+  state.timeline[0].run = 0;
+  const talk = web.transcript();
+  const visible = (id: string) => talk.view(state, id).rows;
+  const check = (id: string) => {
+    const all = visible(id);
+    assert.equal(all.filter((r: any) => r.key === "public").length, 1);
+    const item = all.at(-2);
+    assert.equal(item.name, "Reply preview");
+    assert.equal(item.key, "public");
+    assert.equal(item.entry.subject, "p");
+    assert(item.entry.preview);
+    assert.equal(item.text, "Complete answer");
+    assert.deepEqual(item.actions, []);
+    assert.equal(all.at(-1).previewAbove, true);
+  };
+  assert(!visible("main").some((r: any) => r.key === "public"));
+  check("p");
+  talk.toggle("entry:ask");
+  check("main");
+  state.runs[0].interimReply.read = true;
+  check("p");
+  check("main");
+  for (const update of [
+    { attempt: "another" },
+    { status: "completed" },
+    { cancel: true },
+    { interimReply: { ...run.interimReply, readId: undefined } },
+    { interimReply: { ...run.interimReply, truncated: true } },
+  ]) {
+    state.runs = [{ ...run, ...update }];
+    assert(!visible("p").some((r: any) => r.entry?.preview));
+    assert(!visible("main").some((r: any) => r.entry?.preview));
+  }
+});
+
+test("only the latest correction can replace the live preview before a held request", () => {
+  const state = folded({
+    runs: [
+      {
+        id: "r",
+        subject: "p",
+        status: "running",
+        attempt: "a",
+        interimReply: {
+          attempt: "a",
+          readId: "first",
+          text: "Old answer",
+          truncated: false,
+        },
+        interruptTimeline: {
+          attempt: "a",
+          segments: [{ id: "fix", started: 66000 }],
+          preview: {
+            id: "fix",
+            at: 67000,
+            readId: "changed",
+            text: "New answer",
+            truncated: false,
+          },
+        },
+      },
+    ],
+    inputs: [{ id: "held", status: "held" }],
+    entries: [
+      {
+        id: "input",
+        inputId: "fix",
+        role: "You",
+        run: "r",
+        subject: "p",
+        text: "Change course",
+      },
+      {
+        id: "next",
+        inputId: "held",
+        role: "You",
+        run: "r",
+        subject: "p",
+        text: "Next",
+      },
+    ],
+  });
+  const visible = rows(state);
+  assert.deepEqual(
+    visible.map((r: any) => r.key),
+    ["input", "changed", "progress:r:fix", "next"],
+  );
+  assert.equal(visible[1].text, "New answer");
+  assert.equal(visible[2].previewAbove, true);
+});
+
 test("a corrected attempt keeps a line for its interrupted command", () => {
   const run = {
     id: "0123456789",

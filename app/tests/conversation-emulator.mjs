@@ -13,7 +13,13 @@ import { setTimeout as wait } from "node:timers/promises";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
-import { database, long, reply, turn } from "./conversation-data.mjs";
+import {
+  database,
+  liveReply,
+  long,
+  reply,
+  turn,
+} from "./conversation-data.mjs";
 
 const app = "io.github.troymitchell911.aeolus";
 const [apk, screenshots, only] = process.argv.slice(2);
@@ -296,6 +302,23 @@ const cases = {
     await pressed("unfolding in the middle", row);
     await pressed("folding in the middle", row);
     ok("the pressed row stays while its turn unfolds and folds");
+  },
+
+  async liveReading() {
+    const id = fresh("preview");
+    data.subject(id, "Live replies");
+    await project(id);
+    posts.length = 0;
+    await liveReply(f, id, async (address) => {
+      await until("a native live read", () =>
+        posts.some((p) => p.endsWith("/read")),
+      );
+      assert.deepEqual(posts, ["inbox/" + address + "/read"]);
+    });
+    await byText("ok fixture-live-reply");
+    await wait(700);
+    assert.equal(posts.length, 1);
+    ok("one native live read survives settlement");
   },
 
   async reading() {

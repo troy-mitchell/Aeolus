@@ -2,6 +2,7 @@ import {
   backgroundCommands,
   command,
   inputClosed,
+  replyPreview,
   timeRows,
   waitingForClientExit,
 } from "./model.js";
@@ -215,22 +216,14 @@ function externalWait(run) {
  * @param {Run} run
  */
 function preview(run) {
-  if (run.status !== "running" || run.cancel) return;
-  const line = run.interruptTimeline,
-    reply = run.interimReply;
-  if (
-    line?.attempt === run.attempt &&
-    line?.preview?.text &&
-    line.segments?.at(-1)?.id === line.preview.id
-  )
-    return { label: tr("Reply preview"), text: line.preview.text };
-  if (run.attempt && reply?.attempt === run.attempt && reply.text)
-    return {
-      label: reply.truncated
-        ? tr("Reply preview · truncated")
-        : tr("Reply preview"),
-      text: reply.text,
-    };
+  const reply = replyPreview(run);
+  if (!reply) return;
+  return {
+    label: reply.truncated
+      ? tr("Reply preview · truncated")
+      : tr("Reply preview"),
+    text: reply.text,
+  };
 }
 
 /**

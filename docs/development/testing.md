@@ -471,7 +471,10 @@ screenshots. It cannot check a phone's Tailscale connection.
 
 `app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
 the conversation scenario with the native scroll view, the keyboard, the back
-action, larger text and the dark mode.
+action, larger text and the dark mode. The `liveReading` case in both
+conversation scripts holds a native client open after its public reply.
+Check one acknowledgement before exit and the same read entry afterwards.
+The browser case also checks a folded turn and a second connected reader.
 
 `app/tests/smoke.mjs` needs no daemon. It sets up an installed app with
 [Maestro](https://docs.maestro.dev/), sends a message and starts the app

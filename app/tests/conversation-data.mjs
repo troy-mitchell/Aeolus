@@ -1,6 +1,34 @@
 // Conversations written straight into a fixture daemon's database. The
 // daemon reads it four times a second, like changes of its own.
 import { DatabaseSync } from "node:sqlite";
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+
+/** Drive a real worker through a complete public result and a delayed exit. */
+export async function liveReply(f, subject, inspect) {
+  const { runId } = await f.api("subjects/" + subject + "/send", {
+    text: "fixture-live-reply",
+  });
+  const run = (s) => s.runs.find((r) => r.id === runId);
+  let address;
+  try {
+    const live = await f.until((s) => run(s)?.interimReply?.readId);
+    address = run(live).interimReply.readId;
+    assert.equal(run(live).status, "running");
+    assert(!live.inbox.some((i) => i.id === address));
+    await inspect(address);
+    await f.until((s) => run(s)?.interimReply?.read);
+  } finally {
+    writeFileSync(f.dir + "/settle-preview", "");
+  }
+  const done = await f.until((s) => run(s)?.status === "completed");
+  const entries = done.entries.filter(
+    (e) => e.subject === subject && e.id === address,
+  );
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].text, "ok fixture-live-reply");
+  assert(!done.inbox.some((i) => i.id === address || i.source === runId));
+}
 
 const paragraphs = [
   "The import reads each record **once** and keeps the order of the source. A record without an identifier is reported with its line number.",

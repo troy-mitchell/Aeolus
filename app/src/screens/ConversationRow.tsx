@@ -118,7 +118,11 @@ function Work({ row }: { row: Progress }) {
           onPress={() => open(source.open.id, source.open.entry)}
         />
       )}
-      <RunCard run={row.run} brief={row.compact} />
+      <RunCard
+        run={row.run}
+        brief={row.compact}
+        previewAbove={row.previewAbove}
+      />
       {row.children.map((run) => (
         <RunCard key={run.id} run={run} />
       ))}
