@@ -12,21 +12,38 @@ const types = {
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
   css: "text/css; charset=utf-8",
+  svg: "image/svg+xml",
+  txt: "text/plain; charset=utf-8",
+  woff2: "font/woff2",
 };
 
 /**
  * @param {string} dir The output of `expo export --platform web`
  * @param {string} [daemon] host:port of a running listener
+ * @param {object} [options]
+ * @param {string} [options.host] An address that the browser resolves to this
+ *   computer. Unlike a loopback address it is no secure origin.
+ * @param {string} [options.signedIn] The daemon's token. The page then sees a
+ *   listener without sign-in, like the one for a trusted tailnet.
  */
-export async function serveExport(dir, daemon) {
+export async function serveExport(
+  dir,
+  daemon,
+  { host: name = "127.0.0.1", signedIn } = {},
+) {
   const assets = new Map();
-  for (const file of readdirSync(dir, { recursive: true })) {
-    const path = join(dir, file);
+  for (const entry of readdirSync(dir, { recursive: true })) {
+    const path = join(dir, entry);
     if (!statSync(path).isFile()) continue;
-    const raw = readFileSync(path);
-    const name = "/" + relative(dir, path);
-    assets.set(name === "/index.html" ? "/" : name, {
-      type: types[name.split(".").at(-1)] ?? "application/octet-stream",
+    const file = "/" + relative(dir, path);
+    const page = file === "/index.html";
+    let raw = readFileSync(path);
+    if (page && signedIn)
+      raw = Buffer.from(
+        raw.toString().replace("<html ", "<html data-tailnet "),
+      );
+    assets.set(page ? "/" : file, {
+      type: types[file.split(".").at(-1)] ?? "application/octet-stream",
       body: gzipSync(raw, { level: 2 }),
       raw: raw.length,
     });
@@ -48,15 +65,18 @@ export async function serveExport(dir, daemon) {
       });
       return res.end(file.body);
     }
-    if (!daemon || !/^\/(v1\/|license$|lucide-)/.test(req.url))
+    if (!daemon || !/^\/(v1\/|license$|\w+-license\.txt$)/.test(req.url))
       return res.writeHead(404).end();
     const [host, port] = daemon.split(":");
     const headers = { ...req.headers, host: daemon };
     if (headers.origin) headers.origin = "http://" + daemon;
+    if (signedIn) headers.authorization ??= "Bearer " + signedIn;
     const forward = request(
       { host, port, path: req.url, method: req.method, headers },
-      (answer) => {
+      async (answer) => {
         res.writeHead(answer.statusCode, answer.headers);
+        res.flushHeaders();
+        await served.beforeBody?.(req.url);
         answer.pipe(res);
       },
     );
@@ -76,15 +96,30 @@ export async function serveExport(dir, daemon) {
       lines.push(name + ": " + value);
     }
     upstream.write(lines.join("\r\n") + "\r\n\r\n");
+    // The page sends no token, so send it in a frame of this server.
+    if (signedIn)
+      upstream.once("data", () =>
+        upstream.write(
+          Buffer.concat([
+            Buffer.from([0x81, 0x80 | signedIn.length, 0, 0, 0, 0]),
+            Buffer.from(signedIn),
+          ]),
+        ),
+      );
     upstream.pipe(socket).pipe(upstream);
     upstream.on("error", () => socket.destroy());
     socket.on("error", () => upstream.destroy());
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  listen = "127.0.0.1:" + server.address().port;
-  return {
+  listen = name + ":" + server.address().port;
+  const served = {
     listen,
+    /**
+     * Awaited after the headers and before the body of a forwarded answer.
+     * @type {((url: string) => unknown) | undefined}
+     */
+    beforeBody: undefined,
     /** Bytes of the first load: before and after compression. */
     size: [...assets.values()].reduce(
       (sum, a) => ({ raw: sum.raw + a.raw, gzip: sum.gzip + a.body.length }),
@@ -95,4 +130,5 @@ export async function serveExport(dir, daemon) {
       server.closeAllConnections();
     },
   };
+  return served;
 }

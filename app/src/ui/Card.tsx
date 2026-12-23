@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Icon } from "./Icon";
+import { Press } from "./Press";
 import { radius, touch } from "./sizes";
 import { Badge } from "./Status";
 import { Text } from "./Text";
@@ -68,12 +69,12 @@ export function Fold(props: {
   const [open, setOpen] = useState(!!props.open);
   return (
     <View>
-      <Pressable
-        testID={props.id}
+      <Press
+        id={props.id}
         accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
         onPress={() => setOpen(!open)}
-        style={({ pressed }) => [styles.fold, pressed && styles.pressed]}
+        style={styles.fold}
       >
         <Icon name={open ? "down" : "right"} size={16} tone="muted" />
         <Text kind="label" style={styles.title}>
@@ -81,7 +82,7 @@ export function Fold(props: {
         </Text>
         <View style={styles.space} />
         {!!props.detail && <Text kind="small">{props.detail}</Text>}
-      </Pressable>
+      </Press>
       {open && <View style={styles.folded}>{props.children}</View>}
     </View>
   );
@@ -112,6 +113,5 @@ const useStyles = themed((c) => ({
     gap: 8,
     borderRadius: radius.control,
   },
-  pressed: { backgroundColor: c.active },
   folded: { gap: 8, paddingBottom: 6 },
 }));

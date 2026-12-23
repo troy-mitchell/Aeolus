@@ -5,17 +5,12 @@ import {
   SafeAreaProvider,
   SafeAreaView,
 } from "react-native-safe-area-context";
-import { problems } from "../../client/labels.js";
-import { tr } from "../../client/text.js";
-import { useSystemTheme } from "./platform";
-import { Setup } from "./screens/Setup";
-import { SessionProvider, useActions, useSession } from "./session";
+import { useSystemLanguage, useSystemTheme } from "./platform";
+import { Guard, Setup, Starting } from "./screens/Setup";
+import { SessionProvider, useSession } from "./session";
 import { Shell } from "./Shell";
 import {
-  Button,
   Overlays,
-  Spinner,
-  Text,
   themed,
   ThemeProvider,
   useBackAction,
@@ -36,6 +31,7 @@ function Main() {
   // tr() is not reactive. Draw everything again in the other language.
   const language = useSession((s) => s.language);
   const phase = useSession((s) => s.phase);
+  useSystemLanguage(language);
   return (
     <Root theme={theme}>
       <View key={language} style={styles.fill}>
@@ -75,47 +71,13 @@ function Window(props: { theme: Theme; children: ReactNode }) {
       style={[styles.fill, colored.window]}
     >
       <View style={styles.fill}>
-        <Overlays>{props.children}</Overlays>
+        <Guard>
+          <Overlays>{props.children}</Overlays>
+        </Guard>
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-// A saved connection waits here for its first snapshot. A network problem
-// keeps it and goes on retrying.
-function Starting() {
-  const known = useSession((s) => !!s.connection);
-  const problem = useSession((s) => s.problem);
-  const { edit } = useActions();
-  if (!known) return null;
-  return (
-    <View style={styles.starting}>
-      <View style={styles.connecting}>
-        {!problem && <Spinner size={16} tone="accent" />}
-        <Text tone="mid">{tr("Connecting…")}</Text>
-      </View>
-      {problem && (
-        <>
-          <Text accessibilityRole="alert" tone="red" style={styles.center}>
-            {tr(problems[problem])}
-          </Text>
-          <Button id="edit" label={tr("Edit connection")} onPress={edit} />
-        </>
-      )}
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  starting: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 18,
-    padding: 28,
-  },
-  connecting: { flexDirection: "row", alignItems: "center", gap: 10 },
-  center: { textAlign: "center" },
-});
+const styles = StyleSheet.create({ fill: { flex: 1 } });
 const useStyles = themed((c) => ({ window: { backgroundColor: c.bg } }));

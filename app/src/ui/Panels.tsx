@@ -20,7 +20,7 @@ import { tr } from "../../../client/text.js";
 import { useBack } from "./back";
 import { useBottom } from "./insets";
 import { move } from "./motion";
-import { touched } from "./platform";
+import { touched, useSurface, veil } from "./platform";
 import { docked as from } from "./sizes";
 import { themed } from "./theme";
 
@@ -156,7 +156,7 @@ export function Panels(props: {
   return (
     <View style={styles.fill} {...pan.panHandlers}>
       <View
-        aria-hidden={!!drawer}
+        {...useSurface(!!drawer)}
         style={[
           styles.fill,
           {
@@ -181,6 +181,7 @@ export function Panels(props: {
                 pointerEvents={drawer === side ? "auto" : "none"}
               >
                 <Pressable
+                  {...veil}
                   style={styles.fill}
                   accessibilityRole="button"
                   accessibilityLabel={tr("Close")}
@@ -210,7 +211,13 @@ export function Panels(props: {
                 },
               ]}
             >
-              <PanelContent side={side}>{props[side]}</PanelContent>
+              <PanelContent
+                side={side}
+                open={drawer === side}
+                covered={!docked && drawer !== side}
+              >
+                {props[side]}
+              </PanelContent>
             </Animated.View>
           </Activity>
         );
@@ -220,11 +227,18 @@ export function Panels(props: {
 }
 
 // Keep the content clear of the system bars and a rounded screen.
-function PanelContent(props: { side: Side; children: ReactNode }) {
+function PanelContent(props: {
+  side: Side;
+  /** As a drawer above the screen */
+  open: boolean;
+  covered: boolean;
+  children: ReactNode;
+}) {
   const insets = useSafeAreaInsets();
   const bottom = useBottom();
   return (
     <View
+      {...useSurface(props.covered, props.open)}
       style={{
         flex: 1,
         paddingTop: insets.top,

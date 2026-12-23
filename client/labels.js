@@ -1,6 +1,7 @@
 /**
- * English keys of ui/ for every way a connection can fail.
- * @type {Record<import("./connection.js").Kind | "address" | "port" | "empty" | "storage", string>}
+ * English keys of ui/ for every way a connection can fail. The last three
+ * concern a browser that holds a device proof in place of the token.
+ * @type {Record<import("./connection.js").Kind | "address" | "port" | "empty" | "storage" | "device" | "enrollment" | "revocation", string>}
  */
 export const problems = {
   address:
@@ -14,4 +15,9 @@ export const problems = {
   refused: "The daemon refused this address. Enter its web listener exactly.",
   unexpected: "No Aeolus daemon answered here. Check the address and the port.",
   rejected: "The daemon rejected this command.",
+  device: "Device access expired or was revoked. Enter your access token.",
+  enrollment:
+    "Could not remember this device. Try again or connect without remembering it.",
+  revocation:
+    "Signed out here. Device revocation was not confirmed. Check Settings after reconnecting.",
 };
