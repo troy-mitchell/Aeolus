@@ -283,10 +283,12 @@ Runtime checks types, the Cordis lifecycle and Node
 coverage. Runtime checks out history and tags so the conversation
 delegation test can exercise the actual `v0.1.5` writer. It checks the
 switch, withheld continuation, withdrawal evidence and refusal to open
-batch databases. A local checkout without that tag reports a skip.
+batch databases. The installer test builds the client of `v0.1.6` the same
+way. A local checkout without these tags reports a skip.
 Terminal runs Rust formatting, Clippy and tests, builds the debug
 binary and drives it through a PTY and tmux. App installs the mobile app's
-own lockfile and checks its types and build scripts without Gradle.
+own lockfile and checks its types without Gradle. It also runs ShellCheck on
+the [installer](../../install.sh) and every build script.
 It [builds the browser client](#web-client) and checks the output. It then
 exports the app and the component gallery for the web and runs their
 [browser scenarios](#mobile-client). All suites install the daemon's
@@ -337,9 +339,19 @@ an annotated stable tag and an act push event with `created: true`.
 Run act against `.github/workflows/release.yml` using the same runner
 settings and an image with a stub `gh` on its PATH. Keep real tokens and
 signing keys out of the rehearsal. Confirm that a failed check prevents
-publication. Use a synthetic key for the four signing secrets. Only GitHub
-can exercise the actual signature verification service and the release job's
-scoped permissions.
+publication. Use a synthetic key for the four signing secrets. The release
+must consist of the two archives, the APK and `SHA256SUMS`, and the installer
+must accept that file.
+
+Two parts need help on a local runner. The smoke test starts a container of
+its own, so mount the Docker socket and set `TMPDIR` to a directory that has
+the same path in the runner and on the host. If the artifact service of act
+rejects the pinned upload action, replace both artifact actions with local
+copies through `--local-repository`. They only have to move the files under
+an ID.
+
+Only GitHub can exercise the actual signature verification service and the
+release job's scoped permissions.
 
 ## Evidence to record
 

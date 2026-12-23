@@ -158,7 +158,7 @@ a run can wait for quota without holding a workspace.
 | Area | Responsibility | Reference |
 | --- | --- | --- |
 | `src/bootstrap` | Dependency checks, service startup, and cleanup | [Module system](specs/04-module-system.md) |
-| `scripts/distribution`, `src/cli/installation.ts`, `src/core/runtime.ts` | Archive layout, version switching and entry points | [Linux distribution](development/distribution.md) |
+| `install.sh`, `scripts/distribution`, `src/cli/installation.ts`, `src/core/runtime.ts` | Archive layout, version switching and entry points | [Linux distribution](development/distribution.md) |
 | `src/cli/setup`, `src/modules/environment` | First launch, validated settings and local availability checks | [Setup](guide/setup.md) |
 | `src/modules/sessions`, `src/modules/recovery` | Native bindings, work records, delivery cursors and recovery | [Task continuity](specs/11-task-continuity.md) |
 | `src/modules/quota`, `src/modules/handoff` | Usage observations and verified transfers | [Quota handoff](specs/06-execution-policy.md#quota-handoff) |
