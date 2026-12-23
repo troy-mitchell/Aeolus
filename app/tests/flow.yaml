@@ -47,9 +47,21 @@ appId: io.github.troymitchell911.aeolus
 - tapOn:
     id: "host"
 - inputText: ${HOST}
+# A slow simulator can lose what is typed. A shown token can be checked, and
+# typed again.
 - tapOn:
-    id: "token"
-- inputText: ${TOKEN}
+    id: "show-token"
+- repeat:
+    times: 4
+    while:
+      notVisible: ${TOKEN}
+    commands:
+      - tapOn:
+          id: "token"
+      - eraseText: 20
+      - inputText: ${TOKEN}
+- assertVisible: ${TOKEN}
+- assertVisible: ${HOST}
 - pressKey: Enter
 - extendedWaitUntil:
     visible: "Stub ready"
@@ -57,7 +69,7 @@ appId: io.github.troymitchell911.aeolus
 
 # The stub adds this once the event socket is authenticated.
 - extendedWaitUntil:
-    visible: "Message from another client"
+    visible: ".*Message from another client"
     timeout: 120000
 
 - tapOn:
@@ -67,10 +79,10 @@ appId: io.github.troymitchell911.aeolus
     id: "send"
 # Only a confirmed send clears the draft and shows the placeholder again.
 - extendedWaitUntil:
-    visible: "What would you like to work on.*"
+    visible: "Ask anything across your projects.*"
     timeout: 120000
 - extendedWaitUntil:
-    visible: "Hello from the app"
+    visible: ".*Hello from the app"
     timeout: 120000
 - takeScreenshot: console
 
@@ -78,7 +90,7 @@ appId: io.github.troymitchell911.aeolus
 - stopApp
 - launchApp
 - extendedWaitUntil:
-    visible: "Hello from the app"
+    visible: ".*Hello from the app"
     timeout: 120000
 - assertNotVisible:
     id: "token"

@@ -430,18 +430,24 @@ CHROME_BIN="$(command -v google-chrome)" node app/tests/web.mjs \
   /absolute/gallery /absolute/screenshots
 ```
 
-The screens have their own scenarios. They use a normal export in front of a
+The screens have their own scenarios. They use an export in front of a
 fixture daemon and also fail on any warning or violation. App in
-[CI](#continuous-integration) runs all of them.
+[CI](#continuous-integration) runs all of them. `access.mjs` signs in like a
+browser and takes the output of `pnpm build:web`. The others operate the
+phone's form for an address, which only an export with
+`EXPO_PUBLIC_AEOLUS_ADDRESS=1` contains.
 
 | Scenario | Covers |
 | --- | --- |
+| `access.mjs` | Browser sign-in: tabs, a remembered browser, expiry, revocation, slow and refused answers, state left by the earlier page and a listener without sign-in |
 | `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, a lost revocation and the daemon's checks after a reconnect |
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, clocks without a snapshot and one usage check at a time |
+| `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, read receipts, sends, lost answers and drafts. A third argument names the cases to run |
+| `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings and search: lost, late and refused answers, and names, touch sizes and overflow at every screenshot |
 
 ```sh
-(cd app && node_modules/.bin/expo export --platform web \
-  --output-dir /absolute/app)
+(cd app && EXPO_PUBLIC_AEOLUS_ADDRESS=1 node_modules/.bin/expo export \
+  --platform web --output-dir /absolute/app)
 CHROME_BIN="$(command -v google-chrome)" node app/tests/settings.mjs \
   /absolute/app /absolute/screenshots
 ```
@@ -460,10 +466,14 @@ AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
 
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
-client, one recorded send, a new process, an unreachable daemon, a daemon
-restart, the background and the request headers. It fails if the view
-hierarchy names a web view. Look at the screenshots. It cannot check a
-phone's Tailscale connection.
+client, one recorded send, a search typed on the keyboard, a new process, an
+unreachable daemon, a daemon restart, the background and the request
+headers. It fails if the view hierarchy names a web view. Look at the
+screenshots. It cannot check a phone's Tailscale connection.
+
+`app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
+the conversation scenario with the native scroll view, the keyboard, the back
+action, larger text and the dark mode.
 
 `app/scripts/build-ios.sh` needs macOS with Xcode 26.4. The workflow builds
 the unsigned IPA and drives a simulator with Maestro against
@@ -478,6 +488,7 @@ simulator.
 | `app/public/`, the app's configuration or `scripts/build-web.sh` | `node app/tests/build.mjs` and the [distribution job](distribution.md) |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
 | A screen of the app | Its browser scenario above |
+| Conversation or composer in the app | Also `node --test tests/client-places.test.ts` and `app/tests/conversation-emulator.mjs` |
 | Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
 | iOS, native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) for both platforms |
 | Signing, artifacts or publication | `node --test tests/release.test.ts` and actionlint |

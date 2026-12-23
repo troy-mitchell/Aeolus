@@ -17,15 +17,25 @@ export function tr(key) {
     ? dictionary[key]
     : key;
 }
+// Creating a formatter takes many times longer than using it, and a
+// conversation has a time in every row.
+/** @type {Map<string, Intl.DateTimeFormat>} */
+const formatters = new Map();
 /** @param {number | null | undefined} ms */
 export function date(ms, full = false) {
-  return ms
-    ? new Date(ms).toLocaleString(locale, {
-        ...(full ? { month: "short", day: "numeric" } : {}),
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "";
+  if (!ms) return "";
+  // A formatter keeps the time zone it was created in, but a phone travels.
+  const key = [locale, full, new Date().getTimezoneOffset()].join();
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      ...(full ? { month: "short", day: "numeric" } : {}),
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    formatters.set(key, formatter);
+  }
+  return formatter.format(ms);
 }
 /** @param {number} n */
 export function number(n) {

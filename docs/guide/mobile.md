@@ -10,8 +10,8 @@ work. Closing or removing the app leaves them intact.
 > been tested on a real device**. The Android app has been exercised only
 > in an emulator.
 
-The app is at an early stage. It shows the console and sends messages to
-it. Use the browser on your phone for everything else.
+The app offers what the browser offers on a phone: the console, projects,
+questions, activity, history, usage and settings.
 
 ## Prepare the daemon
 
@@ -133,11 +133,96 @@ when you return. It sends no notifications.
 
 ## Read and write in a conversation
 
-<!-- GAP J: conversations, folded turns, reading, drafts and send modes -->
+A conversation opens at its latest message and follows new text while you
+are there. Scroll up to read earlier text. It stays in place while the work
+continues below. The round button at the lower edge returns to the latest
+message, and a dot on it marks new ones. **Earlier messages** at the top
+loads more.
+
+On the console, the turns of your projects are folded to a short preview.
+Tap the preview or the arrow above it to unfold or fold the turn. The name
+beside the arrow opens the same message in its project.
+
+A reply counts as read once you have scrolled from its beginning to its
+end, with nothing in front of the conversation. A reply that you open from
+the inbox counts right away. A failure counts only that way, or when you
+select **Mark read**.
+
+Touch and hold a text to select a part of it. The button beside a message
+or in a code block copies all of it. Links open in your browser.
+
+### Send a message
+
+Each conversation keeps its own draft on the phone, even if the app ends or
+you sign out. The draft goes only after the daemon has confirmed the
+message. Enter starts a new line. On Android, Ctrl+Enter or Cmd+Enter of a
+hardware keyboard sends the message. iOS does not report these keys to the
+app.
+
+While a project works, more buttons can stand beside the send button:
+
+| Button | What happens |
+| --- | --- |
+| **Queue** | Your message waits until the current turn has finished. |
+| **Interrupt** | The current step stops and the client reads your message. |
+| **Stop and send** | The client no longer accepts input. It stops, then your message runs next. |
+| **End turn and send** | The same, but unfinished background work of the client also stops. The app asks first. |
+
+A waiting message can offer **End turn and send now**. The [browser
+guide](web.md#work-with-conversations) describes these actions in detail.
+**Answer** opens a question of the project. While a question is open, the
+text you send answers it.
 
 ## Projects, inbox and questions
 
-<!-- GAP K: project list, new project, search, inbox, answers, settings of a conversation -->
+The panel on the left holds every conversation.
+
+| Group | What it lists |
+| --- | --- |
+| **Inbox** | Questions, marked with a question mark, and unread replies, marked with a dot. Select the heading for the whole list. |
+| **Running** | Work in progress |
+| **Waiting** | Queued or blocked work. The group appears only when there is some. |
+| **Idle** | Everything else, the latest first |
+
+Select a question to answer it, and any other row to open its conversation.
+A minus sign means that [delegation is off](delegation.md#turn-delegation-off-for-one-conversation).
+A half-filled circle means that executor jobs still have to finish.
+
+The two buttons at the top start a search and a new project. The search
+looks for the title and directory of a project and for the text of a
+message, and opens the message you select.
+
+**New project** asks for a directory on the computer, not on the phone, and
+for a first message. The app keeps the form until the daemon has accepted
+it, also when you close the form or the app.
+
+### Answer a question
+
+Select an option or write an answer of your own. To write one after you
+have selected an option, select the option again to take it back. **Clarify**
+asks something back and **Supplement** adds information. The question then
+stays open. Some questions of Aeolus itself only offer **Approve** and
+**Decline**. **Open conversation** shows what led to the question.
+
+The app keeps your text until the daemon has confirmed the answer.
+
+| Message | What to do |
+| --- | --- |
+| **Response not confirmed** | Send the unchanged answer again. The daemon records it once. |
+| **Question changed. Open Inbox again.** | The question already has an answer or was replaced. Close it and look at the inbox. |
+
+In the inbox, **Mark read** removes a reply. **Ignore** moves a question to
+the **Ignored** section without answering it, and **Restore** brings it back.
+
+### Settings of a conversation
+
+The button with the sliders shows the directory, the architect and the
+model of the open project. **Delegation** decides whether its architect may
+hand work to executors. The switch changes after the daemon has saved it and
+is disabled while the app is offline.
+
+The button with the three dots opens **Actions**. **Rotate session** starts
+a new native session at the next idle point and asks you first.
 
 ## Activity and usage
 

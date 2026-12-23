@@ -8,9 +8,10 @@ Aeolus brings project conversations into one console. Ask an agent to trace
 a failing test in one repository, start a review in another, and return to
 either conversation when it needs your input. A local daemon keeps work
 running when you close a client. The optional [browser workspace](docs/guide/web.md)
-works on a desktop or phone. An early [mobile app](docs/guide/mobile.md)
-for Android and iOS shows the console. The interfaces default to English
-and support [Simplified Chinese](docs/guide/configuration.md#interface-language).
+works on a desktop or phone. A native [mobile app](docs/guide/mobile.md)
+for Android and iOS offers the same conversations. The interfaces default
+to English and support
+[Simplified Chinese](docs/guide/configuration.md#interface-language).
 
 > [!NOTE]
 > The iOS app is only compiled and started in a simulator. It has never
@@ -160,9 +161,9 @@ the system and links to the component specifications. See the
 - [x] Read the console and send messages from a [native Android app](docs/guide/mobile.md).
 - [x] Build a [signed Android package](docs/development/mobile-release.md) for test branches and stable releases.
 - [ ] Confirm the unsigned iOS build and its simulator check on a hosted runner.
-- [ ] Open project conversations, activity, the inbox and settings.
-- [ ] Change a working connection in the app.
-- [ ] Keep unconfirmed messages when the app is closed.
+- [x] Open [project conversations, activity, the inbox and settings](docs/guide/mobile.md#find-your-way).
+- [x] [Change a working connection](docs/guide/mobile.md#change-the-connection) in the app.
+- [x] Keep [unsent and unconfirmed messages](docs/guide/mobile.md#use-the-console) when the app is closed.
 - [ ] Test the iOS app on a real device.
 
 ### Architect support
