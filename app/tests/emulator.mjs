@@ -31,7 +31,7 @@ function nodes(...options) {
       [...source.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]),
     );
     const [x1, y1, x2, y2] = (node.bounds ?? "").match(/\d+/g).map(Number);
-    return { ...node, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1 };
+    return { ...node, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, height: y2 - y1 };
   });
 }
 async function find(label, check, seconds = 30, ...options) {
@@ -220,6 +220,23 @@ try {
   await gone("theme-dark");
   await field("draft");
   step("back closes a sheet, then leaves the settings for the console");
+
+  await tap("projects");
+  await tap("settings-link");
+  // Yoga measures some rows differently from a browser and then keeps room
+  // for a second line.
+  const tab = await field("tab-about");
+  const track = await find(
+    "tabs",
+    (n) => n["content-desc"] === "Settings" && n.height >= tab.height,
+  );
+  assert(track.height < tab.height * 1.3, "the tabs have one line");
+  await tap("tab-about");
+  await field("license");
+  await tap("back");
+  await gone("license");
+  await field("draft");
+  step("the arrow in the header leads back as well");
 
   // "input text" goes around the keyboard, so press its keys instead. The
   // composer has the letters in the same places.
