@@ -100,6 +100,12 @@ work require their own resolution. A snapshot, stream read or list query
 never acknowledges a message. Schema 5 imports current waiting and
 uncertain runs and each subject's latest failure where applicable.
 
+During settlement, retain intermediate replies in the conversation and
+work history. Only replies addressed to a user command get their own
+unread notice. Background returns with an empty command list do not.
+The final report still has its own notice, even when the last background
+return supplied it. Do not reinterpret notices from earlier versions.
+
 A quiet architect step creates a readable `review` with source
 `architect-step:<attempt>` and a distinct entry ID. It carries no
 `questionId` or approval. Reading it dismisses the notice once. A new

@@ -1767,7 +1767,9 @@ export class Dispatcher {
           reply.commandIds[0],
           reply.commandIds,
         );
-        if (!r.parent)
+        // A background return has no user command to answer. Keep its
+        // history, but let finish() notify once for the final report.
+        if (!r.parent && reply.commandIds.length)
           publish(this.db, {
             id: key,
             source: key,

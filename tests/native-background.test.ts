@@ -101,6 +101,17 @@ test("interim replies leave native helpers live across restart, append and a sec
     [[f.first.attempt], [], [next.inputId], [], [finish.inputId]],
   );
   assert.equal(done.commandIds, undefined);
+  // Every user command has a reply. Only the last unaddressed result is
+  // a final report, even if many helpers returned results of their own.
+  assert.deepEqual(
+    final.inbox.filter((i: any) => i.kind === "unread").map((i: any) => i.text),
+    [
+      ...done.replies
+        .filter((v: any) => v.commandIds.length)
+        .map((v: any) => v.text),
+      done.result,
+    ],
+  );
   const db = new DatabaseSync(f.dir + "/state/state.sqlite", {
     readOnly: true,
   });

@@ -253,6 +253,8 @@ under `Unread` and actively running subjects under `Running`. In very narrow
 windows `?` and `▶` stand for the decision and running counts. `Space e`
 groups subjects by attention, activity and idle state. Each section counts
 subjects. A subject can have both a decision and several unread messages.
+When a long task finishes, intermediate background updates stay in its
+history. Only replies to your messages and the final report count as unread.
 
 Open `Space n` for three panels. **Needs you** lists decisions, **Unread**
 lists replies and failure reports, and **Running** lists active subjects

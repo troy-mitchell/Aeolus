@@ -1124,6 +1124,44 @@ test("a delivered answer precedes live corrections and intermediate replies reac
   assert.equal(reply?.routing, null);
 });
 
+test("settling many background returns preserves history without flooding the inbox", (t) => {
+  const { db, s, r, d, close } = fixture();
+  t.after(close);
+  r.notify = true;
+  db.put("runs", r);
+  const replies = [
+    { commandIds: [r.attempt!], text: "First reply" },
+    ...Array.from({ length: 35 }, (_, i) => ({
+      commandIds: [],
+      text: "Step " + i,
+    })),
+  ];
+  writeFileSync(
+    base(r) + ".inputs",
+    JSON.stringify({ [r.attempt!]: "completed" }),
+  );
+  writeFileSync(base(r) + ".done", JSON.stringify({ result: "Final", replies }));
+  d.observe(r);
+  const state = db.snapshot();
+  const notices = state.inbox.filter((item) => item.subject === s.id);
+  assert.deepEqual(notices.map((item) => item.text), ["First reply", "Final"]);
+  assert.equal(notices[1].source, r.id);
+  assert.equal(notices[0].source, notices[0].id);
+  assert.deepEqual(
+    workHistory(db, s.id)
+      .filter((w) => w.kind === "report")
+      .map((w) => w.text),
+    [...replies.map((reply) => reply.text), "Final"],
+  );
+  for (const subject of [s.id, "main"])
+    assert.deepEqual(
+      state.entries
+        .filter((e) => e.run === r.id && e.subject === subject)
+        .map((e) => e.text),
+      [...replies.map((reply) => reply.text), "Final"],
+    );
+});
+
 test("a pending transfer cannot replay the original attempt after disabling handoff", (t) => {
   const { d, r, s, db, close } = fixture();
   t.after(close);
