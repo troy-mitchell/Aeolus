@@ -187,6 +187,17 @@ test("emitted CLI starts the matching daemon and terminal without Git or Cargo",
     throw Error(e.stdout + e.stderr);
   });
   assert.equal((await cli("-V")).stdout, "aeolus 1.2.3-dev (abcdef0)\n");
+  const foreign = process.arch === "arm64" ? "linux-x86_64" : "linux-arm64";
+  await assert.rejects(
+    exec(process.execPath, [
+      join(app, "cli/installation.js"),
+      root,
+      home,
+      "core",
+      foreign,
+    ]),
+    /architecture does not match the host/,
+  );
   await assert.rejects(cli("tui", "--debug"), /source checkout/);
   writeFileSync(
     join(bin, "aeolus-tui"),

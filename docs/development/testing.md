@@ -28,13 +28,16 @@ for executable selection, pinned job compatibility, overlays and probes.
 `node --test tests/environment.test.ts tests/native-console.test.ts` checks
 that diagnosis runs no clients or inference, omits private values, and
 uses the same local prerequisites as the native Fast sandbox.
-Run `node --test tests/installation.test.ts` for version switches,
-incompatible state and rollback. `node --test tests/installer.test.ts` runs
-[the installer](../../install.sh) and the installed commands against
-synthetic releases and a stand-in for `curl`: both release formats, doubtful
-checksum files, unsafe archives, interrupted and simultaneous installations
-and the way from v0.1.6 to this version and back. That last case builds the
-old client from its tag and is skipped in a checkout without tags.
+Run `node --test tests/installation*.test.ts` for version switches,
+incompatible state and rollback, for a core, a Pi or an earlier version of
+another architecture, and for what the installer selects on each machine: both
+names of ARM64, x86_64, others and a release without its packages.
+`node --test tests/installer.test.ts` runs [the installer](../../install.sh)
+and the installed commands against synthetic releases and a stand-in for
+`curl`: both release formats, doubtful checksum files, unsafe archives,
+interrupted and simultaneous installations and the way from v0.1.6 to this
+version and back. That last case builds the old client from its tag and is
+skipped in a checkout without tags.
 `node --test tests/setup-plan.test.ts` checks setup previews, required
 roles, credential handling, policy generation, file conflicts and rollback.
 `node --test tests/setup-interactive.test.ts` drives the first start and

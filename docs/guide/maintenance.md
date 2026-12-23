@@ -34,22 +34,32 @@ and in `SHA256SUMS` depends on the source used to obtain them.
 
 ### Install without a network
 
-1. Download `SHA256SUMS`, `aeolus-linux-x86_64.tar.gz` and the optional
-   `aeolus-pi-linux-x86_64.tar.gz` of one [release](../development/distribution.md#stable-release-assets)
-   into an empty directory and take it to the other computer.
+1. Run `uname -m` on the other computer. Download `SHA256SUMS` and the
+   archives for that machine from one [release](../development/distribution.md#stable-release-assets)
+   into an empty directory and take it there.
+
+   | Machine | Aeolus | Optional private Pi |
+   | --- | --- | --- |
+   | `x86_64` | `aeolus-linux-x86_64.tar.gz` | `aeolus-pi-linux-x86_64.tar.gz` |
+   | `aarch64` or `arm64` | `aeolus-linux-arm64.tar.gz` | `aeolus-pi-linux-arm64.tar.gz` |
+
 2. Run `sha256sum -c --ignore-missing SHA256SUMS` there. Each archive must
    report `OK`.
 3. Take the installer out of the archive and run it. Add `--with-pi` for Pi.
 
 ```sh
-tar -xOzf aeolus-linux-x86_64.tar.gz runtime/install.sh > install.sh
+tar -xOzf aeolus-linux-*.tar.gz runtime/install.sh > install.sh
 sh install.sh --from "$PWD"
 ```
 
-For v0.1.6 also download its `release.txt`. An installed version later takes
+For v0.1.6 also download its `release.txt`. It has packages for x86_64 only.
+An installed version later takes
 a directory of the same kind with `aeolus update --from /absolute/directory`.
 
 ### Update an installed build
+
+An update and a rollback keep the architecture of the installation. Computers
+of both kinds that share a home directory need separate prefixes.
 
 Check `aeolus status` and finish outstanding work before an update.
 Stop the daemon with `aeolus daemon stop`. Use `aeolus update` for the
@@ -84,7 +94,7 @@ older archives and all other clients.
 The updater inside v0.1.6 looks for a file that later releases do not have.
 `aeolus update` therefore ends with "Download failed. No version was
 switched." and changes nothing. Finish outstanding work, stop the daemon and
-run the [installation command](../../README.md#install-on-linux-x86_64)
+run the [installation command](../../README.md#install-on-linux)
 again, with `--with-pi` if you use the private Pi and with the `--prefix` of
 your installation if you chose one. It keeps settings, conversations and
 executor bindings, and v0.1.6 stays available for `aeolus rollback`. From

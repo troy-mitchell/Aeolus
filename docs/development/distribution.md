@@ -109,7 +109,7 @@ record and a file name with a path. It ignores unknown keys and additional
 archives, so a later release can add both, for example for another
 architecture. Change the number in the first line only when an installer that
 does not know the new format must stop. Installed versions use the installer
-in their own archive, so they need the [installation command](../../README.md#install-on-linux-x86_64)
+in their own archive, so they need the [installation command](../../README.md#install-on-linux)
 once after such a change.
 
 The installer is no release file. The README runs the one on main, and each

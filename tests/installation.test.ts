@@ -41,7 +41,7 @@ function fixture(t: TestContext) {
       commit,
       pi: "1.9.1",
       component: "aeolus",
-      target: "linux-x86_64",
+      target: process.arch === "arm64" ? "linux-arm64" : "linux-x86_64",
     };
     writeFileSync(
       join(path, "release.txt"),
@@ -194,4 +194,37 @@ test("running and detached work, unsupported databases and foreign links cannot 
   symlinkSync("someone-else", bin);
   await assert.rejects(apply(stage()), /unrelated/);
   assert.equal(readlinkSync(bin), "someone-else");
+});
+
+test("a foreign core, Pi or previous version cannot change the active installation", async (t) => {
+  const { root, prefix, state, current, apply, stage } = fixture(t);
+  const foreign = process.arch === "arm64" ? "linux-x86_64" : "linux-arm64";
+  const swapTarget = (dir: string, component: string) => {
+    const file = join(dir, "build-info.json");
+    const info = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(
+      file,
+      JSON.stringify({ ...info, component, target: foreign }),
+    );
+  };
+  await apply(stage());
+  const core = stage("1.2.4");
+  swapTarget(join(core, "core"), "aeolus");
+  await assert.rejects(apply(core), /identity/);
+  const pi = stage("1.2.4");
+  mkdirSync(join(pi, "pi"));
+  writeFileSync(
+    join(pi, "pi/build-info.json"),
+    readFileSync(join(pi, "core/build-info.json")),
+  );
+  swapTarget(join(pi, "pi"), "pi");
+  for (const mode of ["pi", "both"])
+    await assert.rejects(activate(prefix, pi, mode, state), /identity/);
+  assert.equal(readlinkSync(current), "versions/1.2.3");
+  assert.ok(!existsSync(join(root, "pi/current")));
+  await apply(stage("1.2.4"));
+  swapTarget(join(root, "previous"), "aeolus");
+  assert.throws(() => rollback(root, state), /identity/);
+  assert.equal(readlinkSync(current), "versions/1.2.4");
+  assert.ok(!existsSync(join(root, ".switch")));
 });

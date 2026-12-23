@@ -34,7 +34,8 @@ install_aeolus() {
   done
   case $(uname -sm) in
     'Linux x86_64') platform=linux-x86_64 ;;
-    *) fail 'Only Linux x86_64 is supported.' ;;
+    'Linux aarch64'|'Linux arm64') platform=linux-arm64 ;;
+    *) fail 'Expected Linux x86_64 or ARM64.' ;;
   esac
   core=aeolus-$platform.tar.gz
   addon=aeolus-pi-$platform.tar.gz
@@ -102,13 +103,17 @@ install_aeolus() {
       END {
         if (bad) exit 1
         for (id in value) if (id ~ /^size / && !(substr(id, 6) in digest)) exit 1
+        if (!(core in digest) && !(addon in digest)) exit 3
         if (!(core in digest) || !(addon in digest)) exit 1
         print value["version"], value["commit"], digest[core], digest[addon], \
           value["pi"], value["size " core], value["size " addon]
       }' "$stage/$sums"
   }
+  absent() { fail "This release has no $platform packages. Choose another one or build from source."; }
   # v0.1.6 described itself in release.txt, and SHA256SUMS had no comments.
+  # It had packages for x86_64 only.
   legacy() {
+    [ "$platform" = linux-x86_64 ] || absent
     fetch release.txt
     [ -f "$stage/$sums" ] || return 0
     listed=$(LC_ALL=C awk '$2 == "release.txt"' "$stage/$sums")
@@ -124,7 +129,11 @@ install_aeolus() {
     format=
     IFS= read -r format < "$stage/$sums" || fail "Invalid $sums."
     case $format in
-      '# aeolus-release 1') describe > "$stage/release.txt" || fail "Invalid $sums." ;;
+      '# aeolus-release 1')
+        describe > "$stage/release.txt" || case $? in
+          3) absent ;;
+          *) fail "Invalid $sums." ;;
+        esac ;;
       '# aeolus-release '*) fail 'This release needs a newer installer. Use the command in the Aeolus README.' ;;
       *) legacy ;;
     esac
@@ -166,7 +175,7 @@ install_aeolus() {
   if [ "$mode" != core ]; then unpack "$addon" "$pi_sha" pi; fi
   runtime=$stage/core
   if [ "$mode" = pi ]; then runtime=$root/current; fi
-  "$runtime/runtime/node" "$runtime/app/cli/installation.js" "$prefix" "$stage" "$mode"
+  "$runtime/runtime/node" "$runtime/app/cli/installation.js" "$prefix" "$stage" "$mode" "$platform"
 }
 # The braces keep a cut inside this last command from dropping an option.
 {
