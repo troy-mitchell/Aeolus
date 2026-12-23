@@ -18,10 +18,11 @@ commit IDs and record the major version next to each pin.
 - The iOS code is untested. Build and publish no iOS package.
 - Use the commands in the [test matrix](../docs/development/testing.md).
   Report skipped capabilities and keep builds out of the source tree.
-- Reuse the CI suites, the Linux archive checks and the Android build for
-  stable tags.
+- Reuse the CI suites, both native Linux archive checks and the Android
+  build for stable tags. Keep the x86_64 and ARM64 uploads separate until
+  the publish job has checked each one.
   Transfer the tested assets by artifact ID and validate the checksums
-  and the description in them before publishing exactly two archives, the
+  and the description in them before publishing exactly four archives, the
   APK and one checksum file. Only the final release job may
   request `contents: write`. Keep repository code, checkouts and package
   installation out of that job. Treat signed release notes as data.

@@ -28,6 +28,7 @@ const dist = workflow("distribution");
 const mobile = workflow("mobile");
 const core = "aeolus-linux-x86_64.tar.gz";
 const pi = "aeolus-pi-linux-x86_64.tar.gz";
+const arm = ["aeolus-linux-arm64.tar.gz", "aeolus-pi-linux-arm64.tar.gz"];
 const phone = "aeolus-android.apk";
 const sums = "SHA256SUMS";
 const secrets = [
@@ -38,6 +39,7 @@ const secrets = [
 ];
 const release = workflow("release");
 const { prepare, publish } = release.jobs;
+const publication = publish.steps.at(-1);
 const check = prepare.steps.find(
   (step: { id?: string }) => step.id === "check",
 );
@@ -85,46 +87,61 @@ test("only new stable tags can publish after every read-only job", () => {
     }
   }
   assert.deepEqual(publish.permissions, { contents: "write" });
-  assert.equal(publish.steps.length, 3);
-  assert.ok(publish.steps[2].run);
+  assert.equal(publish.steps.length, 4);
+  assert.ok(publication.run);
 });
 
-test("only the release caller requests the exact tested distribution artifact", () => {
+test("the release consumes two distinct native Linux jobs by artifact ID and digest", () => {
   assert.deepEqual(dist.on.push, { branches: ["main"] });
   assert.ok("pull_request" in dist.on && "workflow_dispatch" in dist.on);
   assert.deepEqual(dist.on.workflow_call.inputs.upload, {
     type: "boolean",
     default: false,
   });
-  const { steps, outputs } = dist.jobs.package;
-  const upload = steps.at(-1);
-  const download = publish.steps[0];
-  assert.equal(steps.at(-2).id, "verify");
-  assert.match(steps.at(-2).run, /distribution\/smoke\.sh/);
-  assert.equal(upload.if, "inputs.upload");
-  assert.match(upload.uses, /^actions\/upload-artifact@[a-f0-9]{40}$/);
-  assert.equal(upload.with["if-no-files-found"], "error");
-  assert.equal(outputs.artifact, "${{ steps.upload.outputs.artifact-id }}");
-  assert.equal(outputs.checksum, "${{ steps.verify.outputs.checksum }}");
-  for (const key of ["artifact", "checksum"])
-    assert.equal(
-      dist.on.workflow_call.outputs[key].value,
-      "${{ jobs.package.outputs." + key + " }}",
+  for (const [id, runner, machine, prefix, index, dir] of [
+    ["package", "ubuntu-latest", "x86_64", "", 0, "dist"],
+    ["arm64", "ubuntu-24.04-arm", "aarch64", "arm64_", 1, "arm64"],
+  ] as const) {
+    const job = dist.jobs[id];
+    assert.equal(job["runs-on"], runner);
+    assert.equal(job.env.MACHINE, machine);
+    const { steps, outputs } = job;
+    const upload = steps.at(-1);
+    const download = publish.steps[index];
+    assert.match(steps[2].run, /test "\$\(uname -m\)" = "\$MACHINE"/);
+    assert.match(
+      steps[2].run,
+      /rustup target add "\$MACHINE-unknown-linux-musl"/,
     );
-  assert.match(download.uses, /^actions\/download-artifact@[a-f0-9]{40}$/);
-  assert.equal(
-    download.with["artifact-ids"],
-    "${{ needs.distribution.outputs.artifact }}",
-  );
-  assert.equal(download.with["digest-mismatch"], "error");
-  assert.equal(
-    publish.steps[2].env.CHECKSUM,
-    "${{ needs.distribution.outputs.checksum }}",
-  );
+    assert.equal(steps.at(-2).id, "verify");
+    assert.match(steps.at(-2).run, /distribution\/smoke\.sh/);
+    assert.equal(upload.if, "inputs.upload");
+    assert.match(upload.uses, /^actions\/upload-artifact@[a-f0-9]{40}$/);
+    assert.ok(upload.with.name.includes("${{ env.MACHINE }}"));
+    assert.equal(upload.with["if-no-files-found"], "error");
+    assert.equal(outputs.artifact, "${{ steps.upload.outputs.artifact-id }}");
+    assert.equal(outputs.checksum, "${{ steps.verify.outputs.checksum }}");
+    for (const key of ["artifact", "checksum"])
+      assert.equal(
+        dist.on.workflow_call.outputs[prefix + key].value,
+        "${{ jobs." + id + ".outputs." + key + " }}",
+      );
+    assert.match(download.uses, /^actions\/download-artifact@[a-f0-9]{40}$/);
+    assert.equal(
+      download.with["artifact-ids"],
+      "${{ needs.distribution.outputs." + prefix + "artifact }}",
+    );
+    assert.equal(download.with.path, "${{ runner.temp }}/" + dir);
+    assert.equal(download.with["digest-mismatch"], "error");
+    assert.equal(
+      publication.env[prefix.toUpperCase() + "CHECKSUM"],
+      "${{ needs.distribution.outputs." + prefix + "checksum }}",
+    );
+  }
 });
 
 test("the release downloads the APK its job checked and no other mobile file", () => {
-  const { with: input, uses } = publish.steps[1];
+  const { with: input, uses } = publish.steps[2];
   assert.equal(uses, publish.steps[0].uses);
   assert.equal(input["digest-mismatch"], "error");
   assert.equal(
@@ -132,7 +149,7 @@ test("the release downloads the APK its job checked and no other mobile file", (
     "${{ needs.mobile.outputs.android_artifact }}",
   );
   assert.equal(
-    publish.steps[2].env.APK_CHECKSUM,
+    publication.env.APK_CHECKSUM,
     "${{ needs.mobile.outputs.android_checksum }}",
   );
   // The iOS code is untested, so nothing builds or publishes it.
@@ -311,32 +328,45 @@ function fixture(t: TestContext) {
   writeFileSync(file("notes.md"), notes);
   git("tag", "-a", "--cleanup=verbatim", tag, "-F", "notes.md");
   const object = git("rev-parse", tag);
-  mkdirSync(file("dist"));
-  const asset = (name: string) => file("dist/" + name);
-  const hash = (name: string) =>
-    createHash("sha256")
-      .update(readFileSync(asset(name)))
-      .digest("hex");
-  // Give the archives contents that would show if anything ran them.
-  writeFileSync(asset(core), "#!/bin/sh\ntouch unexpected\n", { mode: 0o700 });
-  writeFileSync(asset(pi), "pi");
-  const description = `# aeolus-release 1
+  const hash = (path: string) =>
+    createHash("sha256").update(readFileSync(path)).digest("hex");
+  // The files that one of the two Linux jobs hands over.
+  const linux = (
+    dir: string,
+    [core, pi]: string[],
+    [coreSize, piSize]: number[],
+  ) => {
+    mkdirSync(file(dir));
+    const asset = (name: string) => file(dir + "/" + name);
+    // Give the archives contents that would show if anything ran them.
+    writeFileSync(asset(core), `#!/bin/sh\ntouch unexpected\n# ${dir}\n`, {
+      mode: 0o700,
+    });
+    writeFileSync(asset(pi), "pi " + dir);
+    const description = `# aeolus-release 1
 # version ${tag.slice(1)}
 # commit ${commit}
 # pi 1.9.1
-# size ${core} 234
-# size ${pi} 123
-${hash(core)}  ${core}
-${hash(pi)}  ${pi}
+# size ${core} ${coreSize}
+# size ${pi} ${piSize}
+${hash(asset(core))}  ${core}
+${hash(asset(pi))}  ${pi}
 `;
-  const describe = (text = description) => {
-    writeFileSync(asset(sums), text);
-    return hash(sums);
+    const describe = (text = description) => {
+      writeFileSync(asset(sums), text);
+      return hash(asset(sums));
+    };
+    return { asset, describe, description, checksum: describe() };
   };
-  const checksum = describe();
+  const { asset, describe, description, checksum } = linux(
+    "dist",
+    [core, pi],
+    [234, 123],
+  );
+  const arm64 = linux("arm64", arm, [345, 67]);
   mkdirSync(file("mobile"));
   writeFileSync(file("mobile/" + phone), "apk");
-  const apk = hash("../mobile/" + phone);
+  const apk = hash(file("mobile/" + phone));
   const preflight = (name = tag, sha = commit) =>
     run(check.run, {
       GITHUB_REF: "refs/tags/" + name,
@@ -380,13 +410,14 @@ esac
     for (const [name, dir] of [
       [core, "dist/"],
       [pi, "dist/"],
+      ...arm.map((name) => [name, "arm64/"]),
       [phone, "mobile/"],
     ])
       if (existsSync(file("release/" + name)))
         renameSync(file("release/" + name), file(dir + name));
     rmSync(file("release"), { recursive: true, force: true });
     writeFileSync(file("response.json"), JSON.stringify(response));
-    return run(publish.steps[2].run, {
+    return run(publication.run, {
       GITHUB_REF_NAME: tag,
       GITHUB_REPOSITORY: "example/project",
       RUNNER_TEMP: cwd,
@@ -395,6 +426,7 @@ esac
       LIVE_TAG: live,
       EXISTS: exists,
       CHECKSUM: digest,
+      ARM64_CHECKSUM: arm64.checksum,
       APK_CHECKSUM: apk,
       ...built,
     });
@@ -410,13 +442,14 @@ esac
     asset,
     describe,
     description,
+    checksum,
+    arm64,
     apk,
   };
 }
 
-test("release preserves signed Markdown as data and publishes exactly four files", (t) => {
-  const { file, commit, object, preflight, create, description, apk } =
-    fixture(t);
+test("release preserves signed Markdown as data and publishes exactly six files", (t) => {
+  const { file, commit, object, preflight, create, apk, ...f } = fixture(t);
   const check = preflight();
   assert.equal(check.status, 0, check.stderr);
   assert.equal(
@@ -439,19 +472,24 @@ test("release preserves signed Markdown as data and publishes exactly four files
     "--latest",
     core,
     pi,
+    ...arm,
     phone,
     sums,
   ]);
-  assert.deepEqual(readdirSync(file("release")).sort(), [
-    sums,
-    phone,
-    core,
-    pi,
-  ]);
-  assert.equal(
-    readFileSync(file("release/" + sums), "utf8"),
-    description + `${apk}  ${phone}\n`,
+  assert.deepEqual(
+    readdirSync(file("release")).sort(),
+    [sums, phone, core, pi, ...arm].sort(),
   );
+  // One description of the release, then the sizes and hashes of both pairs.
+  const lines = (text: string) => text.trimEnd().split("\n");
+  const [x86, other] = [f.description, f.arm64.description].map(lines);
+  assert.deepEqual(lines(readFileSync(file("release/" + sums), "utf8")), [
+    ...x86.slice(0, 6),
+    ...other.slice(4, 6),
+    ...x86.slice(6),
+    ...other.slice(6),
+    `${apk}  ${phone}`,
+  ]);
   assert.equal(readFileSync(file("release.md"), "utf8"), notes);
   assert.ok(!existsSync(file("unexpected")));
   assert.ok(!existsSync(file("release/unexpected")));
@@ -466,6 +504,7 @@ test("publish rejects replaced, missing, extra and linked assets without executi
     [commit, "f".repeat(40)],
     [core + " 234", core + " 0"],
     [core + " 234", core + " 234 "],
+    [core + " 234", core + " 10000000"],
     ["# size " + pi + " 123\n", ""],
     ["# pi 1.9.1", "# pi latest"],
     ["# pi 1.9.1\n", "# pi 1.9.1\n# pi 1.9.2\n"],
@@ -502,6 +541,50 @@ test("publish rejects replaced, missing, extra and linked assets without executi
   assert.ok(!existsSync(file("created")));
   for (const place of ["dist/", "release/", ""])
     assert.ok(!existsSync(file(place + "unexpected")));
+});
+
+test("publish rejects ARM64 files that differ from the tag, the job or the other pair", (t) => {
+  const { file, create, checksum, arm64 } = fixture(t);
+  const { asset, describe, description } = arm64;
+  const refused = (reason: RegExp, digest = arm64.checksum) => {
+    const result = create(undefined, "no", undefined, {
+      ARM64_CHECKSUM: digest,
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, reason);
+    for (const name of ["created", "release", "unexpected"])
+      assert.ok(!existsSync(file(name)), name);
+  };
+  refused(/Unexpected checksums/, checksum);
+  refused(/Unexpected checksums/, "");
+  for (const [from, to] of [
+    [tag.slice(1), "1.2.3"],
+    // The other architecture under the names of this one.
+    [/arm64/g, "x86_64"],
+    [arm[0] + " 345", arm[0] + " 0"],
+  ] as [string | RegExp, string][])
+    refused(
+      /does not describe the tested tag|lacks the Pi version or a size/,
+      describe(description.replace(from, to)),
+    );
+  refused(
+    /contain different Pi versions/,
+    describe(description.replace("# pi 1.9.1", "# pi 1.9.2")),
+  );
+  describe();
+  const pi = readFileSync(asset(arm[1]));
+  writeFileSync(asset(arm[1]), "changed Pi");
+  refused(/does not describe the tested tag/);
+  rmSync(asset(arm[1]));
+  refused(/Unexpected release files/);
+  symlinkSync(asset(arm[0]), asset(arm[1]));
+  refused(/Missing or invalid asset/);
+  rmSync(asset(arm[1]));
+  writeFileSync(asset(arm[1]), pi);
+  writeFileSync(asset(".extra"), "unexpected");
+  refused(/Unexpected release files/);
+  rmSync(asset(".extra"));
+  assert.equal(create().status, 0);
 });
 
 test("publish rejects changed, missing, extra and linked mobile files", (t) => {

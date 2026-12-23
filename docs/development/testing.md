@@ -330,15 +330,21 @@ Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
 suite includes these cases. They execute the workflow commands with
 temporary repositories and a local GitHub CLI stub. Check the stable tag
 filter, version fields, main ancestry, signature results, unchanged tag
-identity and preservation of Markdown headings. Test that exactly the two
-archives, the APK and `SHA256SUMS` are published, the digests passed between
-jobs, a description that differs from the tag or the archives, missing files,
-symlinks and extra files. Check that every public address names one repository,
+identity and preservation of Markdown headings. Test that exactly the
+four archives, the APK and `SHA256SUMS` are published, both artifact IDs and
+digests passed between jobs, a description that differs from the tag or the
+archives, an exchanged architecture, two Pi versions, missing files, symlinks
+and extra files. Check that every public address names one repository,
 that a missing signing secret stops the first job, that only
 the Android release step names one and that its keystore is private and gone
 after a failed build. Actionlint covers the calls between workflows.
 Run the [Linux distribution checks](distribution.md) on x86_64 and ARM64 hosts
 with Docker. Keep the publish job free of repository and archive code.
+Use `act workflow_dispatch -W .github/workflows/distribution.yml -j package`
+for x86_64 or `-j arm64` for ARM64. Map `ubuntu-24.04-arm` to a native ARM64
+runner image. Both jobs need Docker access and a temporary directory the
+Docker host can mount at the same path. The ARM64 job checks `uname -m`
+before building. A dry run checks the workflow structure only.
 
 For a full rehearsal, use an isolated clone with a matching `origin/main`,
 an annotated stable tag and an act push event with `created: true`.
@@ -346,7 +352,7 @@ Run act against `.github/workflows/release.yml` using the same runner
 settings and an image with a stub `gh` on its PATH. Keep real tokens and
 signing keys out of the rehearsal. Confirm that a failed check prevents
 publication. Use a synthetic key for the four signing secrets. The release
-must consist of the two archives, the APK and `SHA256SUMS`, and the installer
+must consist of the four archives, the APK and `SHA256SUMS`, and the installer
 must accept that file.
 
 Two parts need help on a local runner. The smoke test starts a container of

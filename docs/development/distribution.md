@@ -49,8 +49,10 @@ locked, installed for musl with lifecycle scripts disabled and staged
 outside the checkout. Keep the Pi compatibility checks synchronized with
 the flags used by the adapter.
 
-The distribution job runs on pull requests and pushes to main. The smoke
-test checks ELF interpreters, runs the terminal in a PTY, then starts an
+The distribution workflow runs two independent jobs on pull requests
+and pushes to main. Each job checks its runner architecture, builds
+natively and runs the archives on the same machine. The smoke test
+checks ELF interpreters, runs the terminal in a PTY, then starts an
 unprivileged container with an empty root, no network and only the two
 read-only packages and a temporary home. It checks the manifest, CLI,
 native modules, Pi help, vector table, worker, daemon lifecycle, the
@@ -66,22 +68,25 @@ support still belong to the user.
 ## Stable release assets
 
 The [release workflow](git-workflow.md#publish-a-stable-release) calls the
-same read-only build on the tag. Only that caller asks for an artifact.
-It passes the upload ID and the SHA-256 of `SHA256SUMS` to the publish
-job. The job has no checkout. It checks the fixed file list, hashes, tag,
+same read-only builds on the tag. Only that caller asks for artifacts.
+Each of the two jobs passes its own upload ID and the SHA-256 of its
+`SHA256SUMS` to the publish job. That job has no checkout. It downloads both
+into separate directories and checks each fixed file list, the hashes, tag,
 commit, release description and signed notes before uploading any files.
-It never executes an incoming file. The tag signs the annotation
+Both builds must contain the same Pi version. It never executes an incoming file. The tag signs the annotation
 and identifies the source commit. The checksums cover the release files
 and are not a separate maintainer signature.
 
-A release has exactly these four files:
+A release has exactly these six files:
 
 | File | Purpose |
 | --- | --- |
 | `aeolus-linux-x86_64.tar.gz` | CLI, daemon, TUI, browser and runtime |
 | `aeolus-pi-linux-x86_64.tar.gz` | Optional private Pi and runtime |
+| `aeolus-linux-arm64.tar.gz` | The same as the first one for ARM64 |
+| `aeolus-pi-linux-arm64.tar.gz` | The same as the second one for ARM64 |
 | `aeolus-android.apk` | [Android app](mobile-release.md#what-a-release-does). The installer never downloads it |
-| `SHA256SUMS` | Description of the release and the checksums of the other three files |
+| `SHA256SUMS` | Description of the release and the checksums of the other five files |
 
 The comments at the start of `SHA256SUMS` describe the release. `sha256sum`
 skips them.
@@ -93,21 +98,26 @@ skips them.
 # pi X.Y.Z
 # size aeolus-linux-x86_64.tar.gz <KiB>
 # size aeolus-pi-linux-x86_64.tar.gz <KiB>
+# size aeolus-linux-arm64.tar.gz <KiB>
+# size aeolus-pi-linux-arm64.tar.gz <KiB>
 <sha256>  aeolus-linux-x86_64.tar.gz
 <sha256>  aeolus-pi-linux-x86_64.tar.gz
+<sha256>  aeolus-linux-arm64.tar.gz
+<sha256>  aeolus-pi-linux-arm64.tar.gz
 <sha256>  aeolus-android.apk
 ```
 
 The first line names the format. The version, the commit and the Pi version
 appear once, and so does each file. A size is the free space that an archive
-and its contents need. The build writes the file for its two archives. The
-publish job compares it with the tag, the commit and the archives and adds
-the APK as its last step.
+and its contents need. Each build writes the file for its two archives. The
+publish job compares both with the tag, the commit and the archives, joins
+them and adds the APK as its last step.
 
 [The installer](../../install.sh) refuses a missing, repeated or malformed
-record and a file name with a path. It ignores unknown keys and additional
-archives, so a later release can add both, for example for another
-architecture. Change the number in the first line only when an installer that
+record and a file name with a path. It selects the two archives of the
+machine by their exact names and says so if a release has none for it. It
+ignores unknown keys and other archives, so a later release can add both.
+Change the number in the first line only when an installer that
 does not know the new format must stop. Installed versions use the installer
 in their own archive, so they need the [installation command](../../README.md#install-on-linux)
 once after such a change.

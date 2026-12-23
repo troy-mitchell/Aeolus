@@ -88,11 +88,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download this run's tested Linux files
+      - name: Download this run's tested Linux x86_64 files
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           artifact-ids: ${{ needs.distribution.outputs.artifact }}
           path: ${{ runner.temp }}/dist
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Download this run's tested Linux ARM64 files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.distribution.outputs.arm64_artifact }}
+          path: ${{ runner.temp }}/arm64
           merge-multiple: true
           digest-mismatch: error
       - name: Download this run's APK
@@ -109,6 +116,7 @@ jobs:
           TAG_OBJECT: ${{ needs.prepare.outputs.tag }}
           COMMIT: ${{ needs.prepare.outputs.commit }}
           CHECKSUM: ${{ needs.distribution.outputs.checksum }}
+          ARM64_CHECKSUM: ${{ needs.distribution.outputs.arm64_checksum }}
           APK_CHECKSUM: ${{ needs.mobile.outputs.android_checksum }}
         run: |
           set -euo pipefail
@@ -128,49 +136,62 @@ jobs:
 
           # Use fixed lists. Never execute an incoming file or interpret a
           # name from an incoming checksums file in the writable job.
-          core=aeolus-linux-x86_64.tar.gz
-          pi=aeolus-pi-linux-x86_64.tar.gz
-          apk=aeolus-android.apk
           shopt -s dotglob nullglob
-          cd "$RUNNER_TEMP/dist"
-          files=(*)
-          [[ ${#files[@]} == 3 ]] || fail "Unexpected release files."
-          for file in "$core" "$pi" SHA256SUMS; do
-            [[ -f $file && ! -L $file && -s $file ]] || fail "Missing or invalid asset."
-          done
-          [[ $(sha256sum SHA256SUMS) == "$CHECKSUM  SHA256SUMS" ]] || fail "Unexpected checksums."
-          # Write the file again from the tag and the archives themselves.
-          # Only the Pi version and the two sizes come from the build.
-          value() { sed -n "s/^# $1 \([0-9][0-9.]*\)\$/\1/p" SHA256SUMS; }
-          pi_version=$(value pi)
-          core_size=$(value "size $core")
-          pi_size=$(value "size $pi")
-          [[ $pi_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $core_size =~ ^[1-9][0-9]*$ &&
-             $pi_size =~ ^[1-9][0-9]*$ ]] || fail "SHA256SUMS lacks the Pi version or a size."
-          release="$RUNNER_TEMP/release"
-          mkdir "$release"
-          {
-            printf '# aeolus-release 1\n# version %s\n# commit %s\n# pi %s\n' \
-              "${GITHUB_REF_NAME#v}" "$COMMIT" "$pi_version"
-            printf '# size %s %s\n' "$core" "$core_size" "$pi" "$pi_size"
-            sha256sum "$core" "$pi"
-          } > "$release/SHA256SUMS"
-          cmp SHA256SUMS "$release/SHA256SUMS" ||
-            fail "SHA256SUMS does not describe the tested tag and archives."
+          verify_linux() (
+            cd "$RUNNER_TEMP/$1"
+            core=aeolus-linux-$2.tar.gz
+            pi=aeolus-pi-linux-$2.tar.gz
+            files=(*)
+            [[ ${#files[@]} == 3 ]] || fail "Unexpected release files."
+            for file in "$core" "$pi" SHA256SUMS; do
+              [[ -f $file && ! -L $file && -s $file ]] || fail "Missing or invalid asset."
+            done
+            [[ $(sha256sum SHA256SUMS) == "$3  SHA256SUMS" ]] || fail "Unexpected checksums."
+            # Write the file again from the tag and the archives themselves.
+            # Only the Pi version and the two sizes come from the build.
+            value() { sed -n "s/^# $1 \([0-9][0-9.]*\)\$/\1/p" SHA256SUMS; }
+            pi_version=$(value pi)
+            core_size=$(value "size $core")
+            pi_size=$(value "size $pi")
+            [[ $pi_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $core_size =~ ^[1-9][0-9]{0,6}$ &&
+               $pi_size =~ ^[1-9][0-9]{0,6}$ ]] || fail "SHA256SUMS lacks the Pi version or a size."
+            {
+              printf '# aeolus-release 1\n# version %s\n# commit %s\n# pi %s\n' \
+                "${GITHUB_REF_NAME#v}" "$COMMIT" "$pi_version"
+              printf '# size %s %s\n' "$core" "$core_size" "$pi" "$pi_size"
+              sha256sum "$core" "$pi"
+            } | cmp SHA256SUMS - ||
+              fail "SHA256SUMS does not describe the tested tag and archives."
+          )
+          x86_64="$RUNNER_TEMP/dist"
+          arm64="$RUNNER_TEMP/arm64"
+          verify_linux dist x86_64 "$CHECKSUM"
+          verify_linux arm64 arm64 "$ARM64_CHECKSUM"
+          # Four lines name the format, the version, the commit and Pi.
+          cmp <(head -n4 "$x86_64/SHA256SUMS") <(head -n4 "$arm64/SHA256SUMS") ||
+            fail "The two architectures contain different Pi versions."
 
           cd "$RUNNER_TEMP/mobile"
+          apk=aeolus-android.apk
           files=(*)
           [[ ${#files[@]} == 1 ]] || fail "Unexpected mobile files."
           [[ -f $apk && ! -L $apk && -s $apk ]] || fail "Missing or invalid APK."
           [[ $(sha256sum "$apk") == "$APK_CHECKSUM  $apk" ]] || fail "The APK changed after the build."
 
-          # One checksum file covers all three packages. Publish these four
-          # files and nothing else.
-          mv "$RUNNER_TEMP/dist/$core" "$RUNNER_TEMP/dist/$pi" "$apk" "$release/"
-          cd "$release"
+          # One checksum file covers all five packages, and one installer
+          # selects from it. Publish these six files and nothing else.
+          mkdir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          sums=("$x86_64/SHA256SUMS" "$arm64/SHA256SUMS")
+          head -n4 "${sums[0]}" > SHA256SUMS
+          grep -h '^# size ' "${sums[@]}" >> SHA256SUMS
+          grep -hv '^#' "${sums[@]}" >> SHA256SUMS
+          mv "$x86_64"/*.tar.gz "$arm64"/*.tar.gz "$RUNNER_TEMP/mobile/$apk" .
           sha256sum "$apk" >> SHA256SUMS
           sha256sum --check --strict SHA256SUMS
-          assets=("$core" "$pi" "$apk" SHA256SUMS)
+          assets=(aeolus-linux-x86_64.tar.gz aeolus-pi-linux-x86_64.tar.gz
+                  aeolus-linux-arm64.tar.gz aeolus-pi-linux-arm64.tar.gz
+                  "$apk" SHA256SUMS)
           files=(*)
           [[ ${#files[@]} == "${#assets[@]}" ]] || fail "Unexpected release files."
 
