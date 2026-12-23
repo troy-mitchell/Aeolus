@@ -1,4 +1,38 @@
 import { title } from "./model.js";
+import { tr } from "./text.js";
+
+/**
+ * A text in one line. `match` is the part that was looked for, or empty.
+ * @typedef {{ before: string, match: string, after: string }} Excerpt
+ *
+ * @typedef {object} Result
+ * @property {string} key
+ * @property {"project" | "message"} kind
+ * @property {Excerpt} title
+ * @property {Excerpt} text
+ * @property {import("./transcript.js").Place} open
+ *
+ * @typedef {{ key: string, label: string, rows: Result[] }} Group
+ */
+
+/**
+ * The projects by their latest entry or run, the latest first.
+ * @param {import("./snapshot.js").State} state
+ */
+export function recent(state) {
+  /** @type {Map<string, number>} */
+  const used = new Map();
+  /** @param {string} id @param {number | null} [at] */
+  const use = (id, at) => used.set(id, Math.max(used.get(id) ?? 0, at ?? 0));
+  for (const { subject, at } of state.entries) use(subject, at);
+  for (const { subject, started, ended } of state.runs) {
+    use(subject, started);
+    use(subject, ended);
+  }
+  /** @param {import("./snapshot.js").Subject} s */
+  const at = (s) => used.get(s.id) ?? 0;
+  return [...state.subjects].reverse().sort((a, b) => at(b) - at(a));
+}
 
 /**
  * The last `limit` rows that match, the latest first. A common text ends the
@@ -16,34 +50,91 @@ function latest(rows, limit, matches) {
 }
 
 /**
- * Projects by name or directory, then messages, the latest first.
+ * Cut a text so that a short row shows its first match, with up to `lead`
+ * characters before it.
+ * @param {string} [text]
+ * @param {string} [wanted]
+ * @param {number} [lead]
+ * @returns {Excerpt}
+ */
+function excerpt(text = "", wanted = "", lead = 0) {
+  const line = text.replace(/\s+/g, " ").trim();
+  // Lower case can have another length, so look for the place in the text.
+  const pattern = wanted
+    .replace(/\s+/g, " ")
+    .replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+  const found = wanted ? new RegExp(pattern, "iu").exec(line) : null;
+  if (!found) return { before: line.slice(0, 160), match: "", after: "" };
+  const [match] = found;
+  let before = line.slice(0, found.index);
+  if (before.length > lead * 2) {
+    // Whole characters, and whole words where the text has spaces.
+    const near = [...before.slice(-lead * 2)].slice(-lead).join("");
+    before = "…" + near.replace(/^\S*\s/, "");
+  }
+  const end = found.index + match.length;
+  return { before, match, after: line.slice(end, end + 160) };
+}
+
+/**
+ * Projects by name, then by directory, and messages, the latest first.
+ * Without a query it offers the projects that were used last. `empty` says
+ * why there is nothing to show.
  * @param {import("./snapshot.js").State} state
  * @param {string} query
- * @returns {{ key: string, kind: "project" | "message", title: string, text: string, open: import("./transcript.js").Place }[]}
+ * @returns {{ groups: Group[], empty?: { title: string, hint: string } }}
  */
 export function search(state, query) {
-  const wanted = query.trim().toLowerCase();
-  if (!wanted) return [];
-  const projects = latest(state.subjects, 30, (s) =>
-    (s.title + " " + s.cwd).toLowerCase().includes(wanted),
+  const text = query.trim();
+  const wanted = text.toLowerCase();
+  /** @param {string} [value] */
+  const matches = (value) => !!value?.toLowerCase().includes(wanted);
+  /** @param {import("./snapshot.js").Subject} s @returns {Result} */
+  const project = (s) => ({
+    key: "subject-" + s.id,
+    kind: "project",
+    title: excerpt(s.title, text, 12),
+    text: excerpt(s.cwd, text, 20),
+    open: { id: s.id },
+  });
+  /** @param {string} key @param {string} label @param {Result[]} rows */
+  const group = (key, label, rows) =>
+    rows.length ? [{ key, label, rows }] : [];
+  if (!wanted) {
+    const rows = recent(state).slice(0, 8).map(project);
+    const groups = group("recent", tr("Recent projects"), rows);
+    if (groups.length) return { groups };
+    const hint = tr("Start a new project to see it here.");
+    return { groups, empty: { title: tr("No projects yet"), hint } };
+  }
+
+  const named = latest(state.subjects, 30, (s) => matches(s.title));
+  const located = latest(
+    state.subjects,
+    30 - named.length,
+    (s) => !matches(s.title) && matches(s.cwd),
   );
-  const messages = latest(state.entries, 60, (e) =>
-    e.text.toLowerCase().includes(wanted),
-  );
-  return [
-    ...projects.map((s) => ({
-      key: "subject-" + s.id,
-      kind: /** @type {const} */ ("project"),
-      title: s.title,
-      text: s.cwd ?? "",
-      open: { id: s.id },
-    })),
-    ...messages.map((e, i) => ({
-      key: e.subject + "-" + (e.id ?? i),
-      kind: /** @type {const} */ ("message"),
-      title: title(state, e.subject),
-      text: e.text.slice(0, 140).replace(/\s+/g, " ").trim(),
-      open: { id: e.subject, entry: e.id },
-    })),
+  const messages = latest(state.entries, 60, (e) => matches(e.text));
+  const groups = [
+    ...group("projects", tr("Projects"), [...named, ...located].map(project)),
+    ...group(
+      "messages",
+      tr("Messages"),
+      messages.map((e, i) => ({
+        key: e.subject + "-" + (e.id ?? i),
+        kind: "message",
+        title: excerpt(title(state, e.subject)),
+        text: excerpt(e.text, text, 20),
+        open: { id: e.subject, entry: e.id },
+      })),
+    ),
   ];
+  if (groups.length) return { groups };
+  return {
+    groups,
+    empty: {
+      title: tr("No matches for") + " “" + text + "”",
+      hint: tr("Try part of a title, a directory or a message."),
+    },
+  };
 }

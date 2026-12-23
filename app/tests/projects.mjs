@@ -276,12 +276,17 @@ async function scenario(options) {
   await item("connect").click();
   await item("status").waitFor();
 
-  // An empty daemon says so in every group.
+  // An empty daemon says so in every group and in the search.
   await drawer();
   await shows("All caught up", item("project-list"));
   await shows("No idle sessions", item("project-list"));
+  await item("search-projects").click();
+  await shows("No projects yet");
+  await back();
+  await gone("search");
 
   // A new project. Nothing that was typed is lost before its receipt.
+  await drawer();
   await item("new-project").click();
   await item("create").click();
   // Room for four lines before the first one is typed.
@@ -679,20 +684,57 @@ async function scenario(options) {
   assert.equal(await row(busy).getAttribute("aria-current"), null);
   await capture("drawer-groups");
 
-  // The search finds projects by directory and messages by their text.
+  // The search starts with the projects used last. It finds projects by
+  // directory and messages by their text, and shows where.
   await item("search-projects").click();
-  await item("search").fill("queue-back");
-  await item("result-subject-" + busy).waitFor();
-  await item("search").fill("");
-  await gone("result-subject-" + busy);
-  await item("search").pressSequentially("neither OF");
+  await shows("Recent projects");
   const found = page.getByTestId(/^result-/);
-  await page.waitForFunction(() => {
-    const found = [...document.querySelectorAll("[data-testid^=result-]")];
-    return found.length && found.every((n) => /neither of/i.test(n.innerText));
-  });
+  assert.equal(
+    await found.first().getAttribute("data-testid"),
+    "result-subject-" + busy,
+  );
+  assert((await found.count()) <= 8);
+  const dialog = page.getByRole("dialog").last();
+  const place = await dialog.boundingBox();
+  await capture("search-recent");
+  const matches = (text) =>
+    page.waitForFunction((text) => {
+      const found = [...document.querySelectorAll("[data-testid^=result-]")];
+      const marked = (node) =>
+        [...node.querySelectorAll("span")].some(
+          (n) => n.innerText.toLowerCase() === text,
+        );
+      return found.length && found.every(marked);
+    }, text);
+  await item("search").fill("queue-back");
+  await matches("queue-back");
+  assert.deepEqual(await dialog.boundingBox(), place);
+  await item("result-subject-" + busy).waitFor();
+  await item("search").fill("no such text");
+  await page.getByText("“no such text”").waitFor();
+  await shows("Try part of a title, a directory or a message.");
+  assert.equal(await found.count(), 0);
+  assert.deepEqual(await dialog.boundingBox(), place);
+  await capture("search-none");
+  await item("search").fill("");
+  await shows("Recent projects");
+  await item("search").pressSequentially("neither OF");
+  await matches("neither of");
+  assert.deepEqual(await dialog.boundingBox(), place);
   await capture("search");
-  await found.last().click();
+  // The arrow keys go through the results, letters go back into the field.
+  const target = await found.last().getAttribute("data-testid");
+  await page.keyboard.press("ArrowDown");
+  assert.match(await focused(), /^result-/);
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focused(), "search");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focused(), target);
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("f them");
+  assert.equal(await item("search").inputValue(), "neither Of them");
+  await matches("neither of them");
+  await page.keyboard.press("Enter");
   await gone("search");
   await heading("Offline cache");
 

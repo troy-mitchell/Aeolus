@@ -493,17 +493,18 @@ async function desktop(open) {
   await page.evaluate(() => window.resumeTimers());
   await press("Control+k");
   assert.equal(await item("search").count(), 1);
-  await item("search").fill("atlas-web");
-  const results = page.locator('[data-testid^="result-"]');
-  await results.first().waitFor();
-  assert.equal(await results.count(), state.subjects.length);
-  await shot("search");
   await press("Escape");
   await item("search").waitFor({ state: "detached" });
   assert.equal(await focused(page), "draft");
   await press("Meta+k");
+  const results = page.locator('[data-testid^="result-"]');
+  assert.equal(await results.count(), 8);
+  await item("search").fill("atlas-web");
+  await item("results").getByText("Projects", { exact: true }).waitFor();
+  assert.equal(await results.count(), state.subjects.length);
+  await shot("search");
   await item("search").fill("race in");
-  await results.first().click();
+  await page.locator('[data-testid^="result-payment-"]').click();
   const heading = (name) =>
     page.waitForFunction(
       (name) =>

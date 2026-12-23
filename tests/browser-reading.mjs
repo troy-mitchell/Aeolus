@@ -171,7 +171,7 @@ export async function readingScenarios(browser, listen) {
       await page.getByTestId("more").click();
       await page.getByTestId("action-search").click();
       await page.getByTestId("search").fill("step 70");
-      await page.getByTestId(/^result-/).click();
+      await page.getByTestId("result-notes-listed").click();
       await page.getByTestId("search").waitFor({ state: "detached" });
       await unread("search result");
       await navigate(page, "main-link");

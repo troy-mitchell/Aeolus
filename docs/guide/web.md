@@ -17,7 +17,9 @@ its current attempt. Its details can also stop or redirect the work and lead
 to its conversation. The clock at the top of the panel and **Actions →
 Activity history** open older runs.
 It starts with the latest 20. **Earlier runs** shows more of them.
-Use Ctrl+K or Command+K to find a title, directory or message.
+Use Ctrl+K or Command+K to find a title, directory or message. The search
+begins with the projects you used last. The arrow keys move through the
+results and Enter in the field opens the first one.
 
 The browser's Back and Forward buttons move between the places you opened,
 and a conversation continues where you left it. Back closes an open dialog or

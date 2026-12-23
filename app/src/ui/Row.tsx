@@ -14,8 +14,9 @@ import { themed, type Tone } from "./theme";
  */
 export function Row(props: {
   id?: string;
-  title: string;
-  detail?: string;
+  /** A Span emphasizes a part of it or of the detail. */
+  title: ReactNode;
+  detail?: ReactNode;
   /** Lines of the detail, 1 by default. */
   lines?: number;
   icon?: IconId;

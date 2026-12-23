@@ -121,7 +121,8 @@ names the places and keeps the way:
 
 A sheet on a phone stands on the lower edge. When its content needs another
 height, its upper edge moves there while the buttons below stay in place. A
-dialog keeps its upper edge instead.
+dialog keeps its upper edge instead. The search keeps one height for any
+result.
 
 The drawer or the sheet above it closes before a phone draws the next place.
 The header names that place at once. The last one takes no press and reads no
@@ -161,7 +162,9 @@ no screen has to.
 - Only keyboard focus draws a ring. Enter and the space bar press a control,
   and the arrow keys change a tab or a choice. In a row of tabs or choices the
   tab key stops only at the chosen one.
-  The arrow keys also move through the actions.
+  The arrow keys also move through the actions and through the results of the
+  search. There Enter in the field opens the first result, and typing on a
+  result continues in the field.
 - Ctrl+K or Command+K opens the search, but not above a sheet or a question.
 - Either panel can be hidden while it stays open beside the content. The
   browser keeps the choice for its next visit. The content follows the panel,

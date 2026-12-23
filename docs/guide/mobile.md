@@ -176,8 +176,9 @@ A minus sign means that [delegation is off](delegation.md#turn-delegation-off-fo
 A half-filled circle means that executor jobs still have to finish.
 
 The two buttons at the top start a search and a new project. The search
-looks for the title and directory of a project and for the text of a
-message, and opens the message you select.
+begins with the projects you used last. Type to look for the title and
+directory of a project and for the text of a message. It marks what it found
+and opens the project or the message you select.
 
 **New project** asks for a directory on the computer, not on the phone, and
 for a first message. The app keeps the form until the daemon has accepted
