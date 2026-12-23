@@ -60,6 +60,7 @@ module.exports = {
       },
     ],
     "./plugins/splash.js",
+    "./plugins/keys.js",
     "./plugins/signing.js",
   ],
 };

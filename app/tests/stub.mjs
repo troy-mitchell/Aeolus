@@ -29,10 +29,11 @@ export async function startStub({ listen, token }) {
   const state = () => ({
     throughSeq: seq,
     language: "en",
+    mainstage: true,
     features: {},
     subjects: [],
     entries,
-    timeline: [],
+    timeline: entries.map((_, i) => ({ entries: [i] })),
     runs: [],
     inputs: [],
     inbox: [],
