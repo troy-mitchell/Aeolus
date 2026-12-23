@@ -131,10 +131,19 @@ async function signIn(served, token) {
   const s = await tab(served);
   const { page, item, text } = s;
   await item("connect").waitFor();
+  // What a password manager expects. A user sees the token only.
   assert.deepEqual(
-    await page.locator("input").evaluateAll((all) => all.map((i) => i.type)),
-    ["password"],
+    await page
+      .locator("form input")
+      .evaluateAll((all) =>
+        all.map((i) => [i.type, i.autocomplete, i.checkVisibility()]),
+      ),
+    [
+      ["text", "username", false],
+      ["password", "current-password", true],
+    ],
   );
+  assert.equal(await page.locator("input").count(), 2);
   await item("connect").click();
   await text("Enter the access token.").waitFor();
   assert.deepEqual(s.requests, []);

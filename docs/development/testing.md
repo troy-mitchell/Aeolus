@@ -575,7 +575,9 @@ with a sibling still running. With
 the locked development dependencies and Chrome or Chromium installed, run
 `pnpm build:web`, then `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
 Name scenarios such as `reading activity` after it to run only those.
-CI uses the runner browser. The script starts a disposable daemon, exercises
+CI uses the runner's stable Chrome. A headless build of Chromium has no gesture
+that goes back and reports less about a page, so repeat a failure and the final
+run of both browser suites with stable Chrome. The script starts a disposable daemon, exercises
 the desktop and phone layouts against a fixture architect, answers a
 multi-select question, checks Markdown isolation, restarts with a draft,
 compares the license to the source file and switches language and theme.
