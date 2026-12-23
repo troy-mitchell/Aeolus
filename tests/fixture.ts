@@ -255,6 +255,8 @@ export const fixtureModels = {
 export async function setup(
   config?: object,
   environment: NodeJS.ProcessEnv = process.env,
+  // Run a daemon from another copy of the sources and keep what it reports.
+  { root, report }: { root?: string; report?: (text: string) => void } = {},
 ) {
   const dir = mkdtempSync("/tmp/aeolus-test-");
   mkdirSync(dir + "/config");
@@ -272,16 +274,23 @@ export async function setup(
     AEOLUS_HOME: dir + "/state",
     PATH: dir + ":" + (environment.PATH ?? process.env.PATH),
   };
-  const launch = (cwd = dir) =>
-    spawn(
+  const launch = (cwd = dir) => {
+    const daemon = spawn(
       process.execPath,
-      [fileURLToPath(new URL("../src/daemon.ts", import.meta.url))],
+      [
+        root
+          ? root + "/src/daemon.ts"
+          : fileURLToPath(new URL("../src/daemon.ts", import.meta.url)),
+      ],
       {
         env,
         cwd,
-        stdio: ["ignore", "inherit", "inherit"],
+        stdio: ["ignore", "inherit", report ? "pipe" : "inherit"],
       },
     );
+    daemon.stderr?.setEncoding("utf8").on("data", report!);
+    return daemon;
+  };
   let p = launch();
   const api = (path = "snapshot", data?: any) =>
     new Promise<any>((resolve, reject) => {

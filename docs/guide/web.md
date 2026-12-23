@@ -47,8 +47,8 @@ and can detect a conflicting IPv4 listener on Linux when procfs is
 available. You can keep a port already used by the current daemon.
 The address is only reserved when the daemon starts.
 
-For a source checkout install the locked dependencies. You can also edit
-these keys in the configuration directly.
+In a source checkout [build the browser client](maintenance.md#build-the-browser-client)
+first. You can also edit these keys in the configuration directly.
 
 ```json
 {
@@ -64,6 +64,7 @@ before restarting.
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm build:web
 ./bin/aeolus daemon restart
 ./bin/aeolus daemon status
 cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"

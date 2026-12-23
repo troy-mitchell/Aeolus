@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import { coalesce, merge } from "../client/snapshot.js";
 // @ts-expect-error Shared, uncompiled client module.
 import { connection } from "../client/connection.js";
-// @ts-expect-error Shipped, uncompiled browser module.
-import { platform } from "../web/platform.js";
 
 const origin = "http://100.64.0.1:8769";
 const state = (throughSeq: number, texts: string[] = []) => ({
@@ -17,29 +15,23 @@ const state = (throughSeq: number, texts: string[] = []) => ({
 const revision = (n: number) =>
   "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 
-// The browser's own adapter over a synthetic page. Node has no such globals
-// and runs each test file in its own process.
+// How a browser follows its page. A hidden tab keeps its stream and stays
+// current. A suspended one can miss changes, so it reads once on return.
 function tab() {
   const page = Object.assign(new EventTarget(), { hidden: false });
   let listeners = 0;
-  Object.assign(globalThis, {
-    location: { origin },
-    document: {
-      get hidden() {
-        return page.hidden;
-      },
-      addEventListener(type: string, run: () => void) {
-        listeners++;
-        page.addEventListener(type, run);
-      },
-      removeEventListener(type: string, run: () => void) {
-        listeners--;
-        page.removeEventListener(type, run);
-      },
-    },
-  });
   return {
-    adapter: platform(),
+    visibility(_visible: unknown, refresh: () => void) {
+      const resume = () => {
+        if (!page.hidden) refresh();
+      };
+      listeners++;
+      page.addEventListener("visibilitychange", resume);
+      return () => {
+        listeners--;
+        page.removeEventListener("visibilitychange", resume);
+      };
+    },
     listeners: () => listeners,
     show(visible: boolean) {
       page.hidden = !visible;
@@ -49,8 +41,8 @@ function tab() {
 }
 
 // Every platform API under the test's control, including the clock. Follows
-// the foreground like app/src/platform.ts, or a tab with the browser's
-// adapter. Only the browser asks for the loading report.
+// the foreground like app/src/platform.ts, or a tab like a browser. Only the
+// browser asks for the loading report.
 function rig(
   t: TestContext,
   {
@@ -123,7 +115,7 @@ function rig(
         clearTimeout: (id: number) => timers.delete(id),
       },
       visibility:
-        page?.adapter.visibility ??
+        page?.visibility ??
         ((listener: typeof show) => {
           show = listener;
           return () => (show = () => events.push(["listener removed"]));
@@ -466,7 +458,6 @@ test("the background closes the stream and the foreground reads before resuming 
 
 test("a hidden tab keeps the stream the app closes, and both read once on return", async (t) => {
   const page = tab();
-  assert.equal(page.adapter.origin, origin);
   const browser = rig(t, { page }),
     app = rig(t);
   const both = [browser, app];

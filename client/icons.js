@@ -1,4 +1,4 @@
-// Lucide, ISC and MIT licenses. See web/lucide-license.txt.
+// Lucide, ISC and MIT licenses. See app/public/lucide-license.txt.
 // Static shapes only. Never parse application data as SVG.
 
 /**

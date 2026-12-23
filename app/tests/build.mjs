@@ -1,0 +1,103 @@
+// Build the browser client like a release and check what the daemon would
+// serve. Needs pnpm and the daemon's dependencies.
+// Usage from the checkout root: node app/tests/build.mjs EMPTY_DIRECTORY
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { inputDigest } from "../../src/core/web-client.ts";
+import { webFiles } from "../../src/server/web-files.ts";
+
+const dir = process.argv[2] && resolve(process.argv[2]);
+assert(dir, "usage: build.mjs EMPTY_DIRECTORY");
+const script = resolve("scripts/build-web.sh");
+const out = join(dir, "web");
+
+mkdirSync(join(dir, "other"), { recursive: true });
+writeFileSync(join(dir, "other/notes"), "kept");
+for (const [args, problem] of [
+  [["relative"], /usage/],
+  [[out, "extra"], /usage/],
+  [[join(dir, "other")], /no build created/],
+]) {
+  const { status, stderr } = spawnSync(script, args, { encoding: "utf8" });
+  assert.equal(status, 1);
+  assert.match(stderr, problem);
+}
+assert.equal(readFileSync(join(dir, "other/notes"), "utf8"), "kept");
+console.log("ok only an earlier build is replaced");
+
+// A leftover of the build before, and switches meant for a test export.
+mkdirSync(out, { recursive: true });
+for (const name of ["build.json", "stale.js"])
+  writeFileSync(join(out, name), "");
+execFileSync(script, [out], {
+  stdio: "inherit",
+  env: {
+    ...process.env,
+    EXPO_PUBLIC_AEOLUS_GALLERY: "1",
+    EXPO_PUBLIC_AEOLUS_ADDRESS: "1",
+  },
+});
+assert.deepEqual(
+  readdirSync(dir).filter((name) => name.startsWith(".")),
+  [],
+);
+const names = readdirSync(out, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => join(entry.parentPath, entry.name).slice(out.length));
+const scripts = names.filter((name) => name.endsWith(".js"));
+const assets = readdirSync("app/public").map((name) => "/" + name);
+assert(assets.includes("/mark.svg") && assets.includes("/geist.woff2"));
+assert(assets.includes("/geist-license.txt"));
+assert.deepEqual(names.sort(), [...assets, ...scripts, "/build.json"].sort());
+for (const name of assets)
+  if (name !== "/index.html")
+    assert.deepEqual(
+      readFileSync(out + name),
+      readFileSync("app/public" + name),
+      name,
+    );
+console.log("ok the output has the page, its assets and one record");
+
+// The page loads exactly the files that exist, under the listener's names.
+const page = readFileSync(join(out, "index.html"), "utf8");
+copyFileSync("LICENSE", join(dir, "LICENSE"));
+const { files } = webFiles(dir);
+const loaded = [...page.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
+assert.deepEqual(
+  loaded.filter((name) => name.endsWith(".js")).sort(),
+  scripts.sort(),
+);
+for (const name of loaded) assert(files.has(name), name);
+for (const name of scripts) {
+  assert.equal(files.get(name).immutable, true, name);
+  const hash = createHash("md5")
+    .update(readFileSync(out + name))
+    .digest("hex");
+  assert(name.includes(hash), "The name must change with the content");
+}
+assert.doesNotMatch(page, /<style|style=|<script(?![^>]* src=)/);
+console.log("ok the page loads each script from this origin");
+
+for (const name of names) {
+  const text = readFileSync(out + name, "latin1");
+  for (const path of [resolve("."), dir, homedir(), tmpdir() + "/"])
+    assert(!text.includes(path), name + " names " + path);
+  assert(!text.includes("sourceMappingURL"), name);
+}
+const code = scripts.map((name) => readFileSync(out + name, "utf8")).join("");
+assert(code.includes("Read web.token") || code.includes("Access token"));
+assert(!code.includes("Build report"), "A normal build has no gallery");
+assert.deepEqual(JSON.parse(readFileSync(out + "/build.json", "utf8")), {
+  inputs: inputDigest(resolve(".")),
+});
+console.log("ok no path, source map or development screen is in the output");

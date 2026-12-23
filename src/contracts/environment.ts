@@ -9,6 +9,7 @@ export type Issue =
   | "unused"
   | "unavailable"
   | "occupied"
+  | "outdated"
   | "restart";
 export type Check = {
   id: string;
@@ -21,3 +22,5 @@ export type Readiness = { ready: boolean; checks: Check[] };
 export type WebStatus =
   | { enabled: false }
   | { enabled: true; listen: string; authentication: "token" | "trusted" };
+/** The listener of this daemon and what was wrong with its files at startup. */
+export type WebListener = { status: WebStatus; client?: Issue };
