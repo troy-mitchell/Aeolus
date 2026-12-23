@@ -24,21 +24,32 @@ revision. The daemon reports unknown Git fields as `null`.
 The per-user installer puts the executable in `~/.local/bin`. Pass
 `--prefix /absolute/path` to use a different prefix. It uses an owned,
 non-shared bin directory. Leave space for both the incoming and current
-packages. The bootstrap requires a POSIX shell, curl, GNU tar, gzip and
-the usual Linux utilities including sha256sum. No compiler is involved.
+packages. The [installer](../../install.sh) requires a POSIX shell, curl,
+GNU tar, gzip and the usual Linux utilities including sha256sum. No compiler
+is involved. It reads the version, the commit and the hashes from the
+`SHA256SUMS` of the latest stable release, or of the one you name with
+`--version X.Y.Z`, and takes the archives from the same version.
+Checksums detect corrupt or mismatched downloads. Trust in the installer
+and in `SHA256SUMS` depends on the source used to obtain them.
 
-For an offline install, transfer `install.sh`, `release.txt`,
-`aeolus-linux-x86_64.tar.gz` and the optional `aeolus-pi-linux-x86_64.tar.gz`
-from the same trusted release. Also download `SHA256SUMS`. Check that
-it lists the four [expected files](../development/distribution.md#stable-release-assets).
-With all files present, run `sha256sum -c SHA256SUMS` in that directory.
-If intentionally omitting Pi, use `sha256sum -c --ignore-missing SHA256SUMS`
-and verify that the other three files each report `OK`.
-Run `sh install.sh --from /absolute/directory`, adding `--with-pi`
-if needed. The installer verifies the archive hashes before extraction.
-For a particular release use its own installer or `--version X.Y.Z`.
-Checksums detect corrupt or mismatched downloads. Trust in the bootstrap
-and descriptor depends on the source used to obtain them.
+### Install without a network
+
+1. Download `SHA256SUMS`, `aeolus-linux-x86_64.tar.gz` and the optional
+   `aeolus-pi-linux-x86_64.tar.gz` of one [release](../development/distribution.md#stable-release-assets)
+   into an empty directory and take it to the other computer.
+2. Run `sha256sum -c --ignore-missing SHA256SUMS` there. Each archive must
+   report `OK`.
+3. Take the installer out of the archive and run it. Add `--with-pi` for Pi.
+
+```sh
+tar -xOzf aeolus-linux-x86_64.tar.gz runtime/install.sh > install.sh
+sh install.sh --from "$PWD"
+```
+
+For v0.1.6 also download its `release.txt`. An installed version later takes
+a directory of the same kind with `aeolus update --from /absolute/directory`.
+
+### Update an installed build
 
 Check `aeolus status` and finish outstanding work before an update.
 Stop the daemon with `aeolus daemon stop`. Use `aeolus update` for the
@@ -50,7 +61,9 @@ or incompatible database blocks a switch. Answer or cancel outstanding
 requests before stopping the daemon.
 If an abrupt interruption leaves a `.switch` lock in `lib/aeolus`,
 check for another installer and inspect `current` and `previous` before
-removing an abandoned empty lock directory. No command restarts the
+removing an abandoned empty lock directory. A killed installer can also
+leave a `.install.` directory there. Remove it when no installer runs.
+No command restarts the
 daemon automatically. Start it and check `aeolus daemon status`.
 
 Use `aeolus install pi` for the matching private Pi, or `aeolus update pi`
@@ -65,6 +78,18 @@ compatibility before downgrading. `aeolus uninstall --yes` removes the
 managed launcher and the active and previous builds after checking
 their file list and contents for local changes. It preserves configuration, state, private Pi,
 older archives and all other clients.
+
+### Update from v0.1.6
+
+The updater inside v0.1.6 looks for a file that later releases do not have.
+`aeolus update` therefore ends with "Download failed. No version was
+switched." and changes nothing. Finish outstanding work, stop the daemon and
+run the [installation command](../../README.md#install-on-linux-x86_64)
+again, with `--with-pi` if you use the private Pi and with the `--prefix` of
+your installation if you chose one. It keeps settings, conversations and
+executor bindings, and v0.1.6 stays available for `aeolus rollback`. From
+then on `aeolus update` works. `aeolus install pi` in v0.1.6 still adds the
+Pi of that version.
 
 ## Update a source checkout
 

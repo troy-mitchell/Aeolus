@@ -9,7 +9,6 @@ install_aeolus() {
   umask 077
   fail() { printf '%s\n' "Aeolus: $*" >&2; exit 1; }
   usage='usage: sh install.sh [--with-pi] [--prefix /path] [--version X.Y.Z] [--from /offline/directory]'
-  pinned='@AEOLUS_RELEASE@'
   repo=https://github.com/TroyMitchell911/Aeolus/releases
   sums=SHA256SUMS
   prefix=$HOME/.local
@@ -117,14 +116,8 @@ install_aeolus() {
       fail 'The release description does not match its checksum.'
   }
 
-  # Archives always belong to the version that the description names.
   # Installed updates read data only, never a replacement shell script.
-  case $pinned in
-    @*) pinned='' ;;
-  esac
-  if [ -n "$pinned" ] && { [ -z "$requested" ] || [ "$requested" = "${pinned%% *}" ]; }; then
-    printf '%s\n' "$pinned" > "$stage/release.txt"
-  elif [ -n "$offline" ] && [ ! -e "$offline/$sums" ] && [ -e "$offline/release.txt" ]; then
+  if [ -n "$offline" ] && [ ! -e "$offline/$sums" ] && [ -e "$offline/release.txt" ]; then
     legacy
   else
     fetch "$sums"

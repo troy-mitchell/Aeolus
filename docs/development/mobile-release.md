@@ -74,9 +74,8 @@ removes the file, also after a failure. It never falls back to a test key.
 the tag.
 
 The job reports the SHA-256 of the APK it checked. The publishing job accepts
-exactly this one file with that hash and attaches it with
-`SHA256SUMS-mobile`. `SHA256SUMS` lists only the Linux files, because the
-installer reads it.
+exactly this one file with that hash, attaches it and adds it to the
+[`SHA256SUMS` of the release](distribution.md#stable-release-assets).
 
 After the first release, compare its certificate with the recorded
 fingerprint. `apksigner` is part of the Android SDK build tools.

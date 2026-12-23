@@ -126,38 +126,53 @@ jobs:
             fail "Expected a GitHub-verified OpenPGP tag on the tested commit."
           grep -q '[^[:space:]]' "$notes" || fail "The signed tag has no release notes."
 
-          # Use a fixed list. Never execute the installer or interpret names
-          # supplied by an incoming checksums file in the writable job.
-          cd "$RUNNER_TEMP/dist"
+          # Use fixed lists. Never execute an incoming file or interpret a
+          # name from an incoming checksums file in the writable job.
           core=aeolus-linux-x86_64.tar.gz
           pi=aeolus-pi-linux-x86_64.tar.gz
-          assets=("$core" "$pi" release.txt install.sh SHA256SUMS)
+          apk=aeolus-android.apk
           shopt -s dotglob nullglob
+          cd "$RUNNER_TEMP/dist"
           files=(*)
-          [[ ${#files[@]} == ${#assets[@]} ]] || fail "Unexpected release files."
-          for file in "${assets[@]}"; do
+          [[ ${#files[@]} == 3 ]] || fail "Unexpected release files."
+          for file in "$core" "$pi" SHA256SUMS; do
             [[ -f $file && ! -L $file && -s $file ]] || fail "Missing or invalid asset."
           done
           [[ $(sha256sum SHA256SUMS) == "$CHECKSUM  SHA256SUMS" ]] || fail "Unexpected checksums."
-          sha256sum "$core" "$pi" release.txt install.sh | cmp - SHA256SUMS ||
-            fail "Release files changed after testing."
-          read -r version commit core_sha pi_sha pi_version core_size pi_size extra < release.txt
-          [[ "v$version" == "$GITHUB_REF_NAME" && "$commit" == "$COMMIT" && -z $extra &&
-             $pi_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $core_size =~ ^[1-9][0-9]*$ &&
-             $pi_size =~ ^[1-9][0-9]*$ && $(wc -l <release.txt) == 1 &&
-             $(sha256sum "$core") == "$core_sha  $core" && $(sha256sum "$pi") == "$pi_sha  $pi" ]] ||
-            fail "Release descriptor does not match the tested tag and archives."
-          grep -Fxq "  pinned='$(cat release.txt)'" install.sh || fail "Installer targets another release."
+          # Write the file again from the tag and the archives themselves.
+          # Only the Pi version and the two sizes come from the build.
+          value() { sed -n "s/^# $1 \([0-9][0-9.]*\)\$/\1/p" SHA256SUMS; }
+          pi_version=$(value pi)
+          core_size=$(value "size $core")
+          pi_size=$(value "size $pi")
+          [[ $pi_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $core_size =~ ^[1-9][0-9]*$ &&
+             $pi_size =~ ^[1-9][0-9]*$ ]] || fail "SHA256SUMS lacks the Pi version or a size."
+          release="$RUNNER_TEMP/release"
+          mkdir "$release"
+          {
+            printf '# aeolus-release 1\n# version %s\n# commit %s\n# pi %s\n' \
+              "${GITHUB_REF_NAME#v}" "$COMMIT" "$pi_version"
+            printf '# size %s %s\n' "$core" "$core_size" "$pi" "$pi_size"
+            sha256sum "$core" "$pi"
+          } > "$release/SHA256SUMS"
+          cmp SHA256SUMS "$release/SHA256SUMS" ||
+            fail "SHA256SUMS does not describe the tested tag and archives."
 
-          # The installer reads SHA256SUMS, so the APK has a file of its own.
           cd "$RUNNER_TEMP/mobile"
-          apk=aeolus-android.apk
           files=(*)
           [[ ${#files[@]} == 1 ]] || fail "Unexpected mobile files."
           [[ -f $apk && ! -L $apk && -s $apk ]] || fail "Missing or invalid APK."
-          printf '%s  %s\n' "$APK_CHECKSUM" "$apk" > ../SHA256SUMS-mobile
-          sha256sum "$apk" | cmp - ../SHA256SUMS-mobile || fail "The APK changed after the build."
-          cd "$RUNNER_TEMP/dist"
+          [[ $(sha256sum "$apk") == "$APK_CHECKSUM  $apk" ]] || fail "The APK changed after the build."
+
+          # One checksum file covers all three packages. Publish these four
+          # files and nothing else.
+          mv "$RUNNER_TEMP/dist/$core" "$RUNNER_TEMP/dist/$pi" "$apk" "$release/"
+          cd "$release"
+          sha256sum "$apk" >> SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          assets=("$core" "$pi" "$apk" SHA256SUMS)
+          files=(*)
+          [[ ${#files[@]} == "${#assets[@]}" ]] || fail "Unexpected release files."
 
           # Recheck the live ref after CI. Never recreate a removed tag.
           current=$(gh api "$repo/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
@@ -168,4 +183,4 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "Aeolus $GITHUB_REF_NAME" --notes-file "$notes" --latest \
-            "${assets[@]}" "../mobile/$apk" ../SHA256SUMS-mobile
+            "${assets[@]}"

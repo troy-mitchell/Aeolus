@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -24,14 +25,10 @@ function workflow(name: string) {
 const ci = workflow("ci");
 const dist = workflow("distribution");
 const mobile = workflow("mobile");
-const assets = [
-  "aeolus-linux-x86_64.tar.gz",
-  "aeolus-pi-linux-x86_64.tar.gz",
-  "release.txt",
-  "install.sh",
-  "SHA256SUMS",
-];
+const core = "aeolus-linux-x86_64.tar.gz";
+const pi = "aeolus-pi-linux-x86_64.tar.gz";
 const phone = "aeolus-android.apk";
+const sums = "SHA256SUMS";
 const secrets = [
   "AEOLUS_ANDROID_KEYSTORE_BASE64",
   "AEOLUS_ANDROID_KEYSTORE_PASSWORD",
@@ -319,34 +316,23 @@ function fixture(t: TestContext) {
     createHash("sha256")
       .update(readFileSync(asset(name)))
       .digest("hex");
-  writeFileSync(asset(assets[0]), "app");
-  writeFileSync(asset(assets[1]), "pi");
-  const descriptor = [
-    tag.slice(1),
-    commit,
-    hash(assets[0]),
-    hash(assets[1]),
-    "1.9.1",
-    "234",
-    "123",
-  ].join(" ");
-  writeFileSync(asset("release.txt"), descriptor + "\n");
-  writeFileSync(
-    asset("install.sh"),
-    "  pinned='" + descriptor + "'\ntouch unexpected\n",
-    { mode: 0o700 },
-  );
-  const seal = () => {
-    writeFileSync(
-      asset("SHA256SUMS"),
-      assets
-        .slice(0, 4)
-        .map((name) => hash(name) + "  " + name + "\n")
-        .join(""),
-    );
-    return hash("SHA256SUMS");
+  // Give the archives contents that would show if anything ran them.
+  writeFileSync(asset(core), "#!/bin/sh\ntouch unexpected\n", { mode: 0o700 });
+  writeFileSync(asset(pi), "pi");
+  const description = `# aeolus-release 1
+# version ${tag.slice(1)}
+# commit ${commit}
+# pi 1.9.1
+# size ${core} 234
+# size ${pi} 123
+${hash(core)}  ${core}
+${hash(pi)}  ${pi}
+`;
+  const describe = (text = description) => {
+    writeFileSync(asset(sums), text);
+    return hash(sums);
   };
-  const checksum = seal();
+  const checksum = describe();
   mkdirSync(file("mobile"));
   writeFileSync(file("mobile/" + phone), "apk");
   const apk = hash("../mobile/" + phone);
@@ -367,7 +353,7 @@ case "$1 $2" in
   "api repos/example/project/git/tags/$TAG_OBJECT") cat "$HOME/response.json" ;;
   "api repos/example/project/git/ref/tags/$GITHUB_REF_NAME") echo "$LIVE_TAG" ;;
   "release view") test "$EXISTS" = yes ;;
-  "release create") test "$PWD" = "$HOME/dist" && printf '%s\\n' "$@" > "$HOME/created" ;;
+  "release create") test "$PWD" = "$HOME/release" && printf '%s\\n' "$@" > "$HOME/created" ;;
   *) exit 64 ;;
 esac
 `,
@@ -389,6 +375,15 @@ esac
     digest = checksum,
     built: Record<string, string> = {},
   ) => {
+    // The job moves the files, and each attempt has a runner of its own.
+    for (const [name, dir] of [
+      [core, "dist/"],
+      [pi, "dist/"],
+      [phone, "mobile/"],
+    ])
+      if (existsSync(file("release/" + name)))
+        renameSync(file("release/" + name), file(dir + name));
+    rmSync(file("release"), { recursive: true, force: true });
     writeFileSync(file("response.json"), JSON.stringify(response));
     return run(publish.steps[2].run, {
       GITHUB_REF_NAME: tag,
@@ -412,14 +407,15 @@ esac
     create,
     response,
     asset,
-    seal,
-    descriptor,
+    describe,
+    description,
     apk,
   };
 }
 
-test("release preserves signed Markdown as data and publishes the tested tag", (t) => {
-  const { file, commit, object, preflight, create, apk } = fixture(t);
+test("release preserves signed Markdown as data and publishes exactly four files", (t) => {
+  const { file, commit, object, preflight, create, description, apk } =
+    fixture(t);
   const check = preflight();
   assert.equal(check.status, 0, check.stderr);
   assert.equal(
@@ -440,60 +436,71 @@ test("release preserves signed Markdown as data and publishes the tested tag", (
     "--notes-file",
     file("release.md"),
     "--latest",
-    ...assets,
-    "../mobile/" + phone,
-    "../SHA256SUMS-mobile",
+    core,
+    pi,
+    phone,
+    sums,
+  ]);
+  assert.deepEqual(readdirSync(file("release")).sort(), [
+    sums,
+    phone,
+    core,
+    pi,
   ]);
   assert.equal(
-    readFileSync(file("SHA256SUMS-mobile"), "utf8"),
-    `${apk}  ${phone}\n`,
-  );
-  // The installer reads this file and expects nothing else in it.
-  assert.doesNotMatch(
-    readFileSync(file("dist/SHA256SUMS"), "utf8"),
-    /mobile|apk/,
+    readFileSync(file("release/" + sums), "utf8"),
+    description + `${apk}  ${phone}\n`,
   );
   assert.equal(readFileSync(file("release.md"), "utf8"), notes);
   assert.ok(!existsSync(file("unexpected")));
-  assert.ok(!existsSync(file("dist/unexpected")));
+  assert.ok(!existsSync(file("release/unexpected")));
 });
 
 test("publish rejects replaced, missing, extra and linked assets without executing them", (t) => {
-  const { file, asset, create, seal, descriptor, commit } = fixture(t);
-  for (const wrong of [
-    descriptor.replace(tag.slice(1), "1.2.3"),
-    descriptor.replace(commit, "f".repeat(40)),
-    descriptor.replace(" 234 ", " 0 "),
-    descriptor + "\ntrailing",
-    descriptor
-      .split(" ")
-      .map((v, i) => (i === 3 ? "0".repeat(64) : v))
-      .join(" "),
-  ]) {
-    writeFileSync(asset("release.txt"), wrong + "\n");
+  const { file, asset, create, describe, description, commit, apk } =
+    fixture(t);
+  const hash = "0".repeat(64);
+  for (const [from, to] of [
+    [tag.slice(1), "1.2.3"],
+    [commit, "f".repeat(40)],
+    [core + " 234", core + " 0"],
+    [core + " 234", core + " 234 "],
+    ["# size " + pi + " 123\n", ""],
+    ["# pi 1.9.1", "# pi latest"],
+    ["# pi 1.9.1\n", "# pi 1.9.1\n# pi 1.9.2\n"],
+    ["# aeolus-release 1", "# aeolus-release 2"],
+    ["# commit", "# channel stable\n# commit"],
+    [/[0-9a-f]{64}(?=  aeolus-pi)/, hash],
+    [/$/, hash + "  ../" + core + "\n"],
+    [/$/, `${apk}  ${phone}\n`],
+    [/\n$/, ""],
+  ] as [string | RegExp, string][]) {
+    const wrong = description.replace(from, to);
+    assert.notEqual(wrong, description);
+    const { status, stdout } = create(undefined, "no", describe(wrong));
+    assert.notEqual(status, 0, wrong);
     assert.match(
-      create(undefined, "no", seal()).stdout,
-      /descriptor does not match/,
+      stdout,
+      /does not describe the tested tag|lacks the Pi version or a size/,
     );
   }
-  writeFileSync(asset("release.txt"), descriptor + "\n");
-  writeFileSync(asset("install.sh"), "touch unexpected\n", { mode: 0o700 });
-  assert.match(
-    create(undefined, "no", seal()).stdout,
-    /targets another release/,
-  );
   assert.match(create().stdout, /Unexpected checksums/);
-  const after = seal();
-  writeFileSync(asset(assets[1]), "changed archive");
-  assert.match(create(undefined, "no", after).stdout, /changed after testing/);
-  rmSync(asset(assets[0]));
+  describe();
+  writeFileSync(asset(pi), "changed archive");
+  assert.match(create().stdout, /does not describe the tested tag/);
+  rmSync(asset(core));
   assert.match(create().stdout, /Unexpected release files/);
-  symlinkSync(asset(assets[1]), asset(assets[0]));
+  symlinkSync(asset(pi), asset(core));
   assert.match(create().stdout, /Missing or invalid asset/);
-  writeFileSync(asset(".hidden"), "secret");
-  assert.match(create().stdout, /Unexpected release files/);
+  // Files of the earlier release format are extra files now.
+  for (const extra of [".hidden", "install.sh", "release.txt"]) {
+    writeFileSync(asset(extra), "secret");
+    assert.match(create().stdout, /Unexpected release files/);
+    rmSync(asset(extra));
+  }
   assert.ok(!existsSync(file("created")));
-  assert.ok(!existsSync(asset("unexpected")));
+  for (const place of ["dist/", "release/", ""])
+    assert.ok(!existsSync(file(place + "unexpected")));
 });
 
 test("publish rejects changed, missing, extra and linked mobile files", (t) => {

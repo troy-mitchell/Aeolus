@@ -170,9 +170,9 @@ match. It runs the CI suites, the [Linux distribution checks](distribution.md)
 and the [Android build](mobile-release.md#what-a-release-does) against that
 commit, even when main already passed. After all of them succeed, it checks
 the GitHub signature verification result, the signed annotation, the tested
-assets and the current tag object. It publishes the five Linux files, the
-APK and its checksum file with the release notes and marks the release as
-latest. Existing releases are left intact.
+assets and the current tag object. It publishes [exactly four files](distribution.md#stable-release-assets),
+the two Linux archives, the APK and `SHA256SUMS`, with the release notes and
+marks the release as latest. Existing releases are left intact.
 
 Inspect the failed job before retrying. Rerun the workflow for a transient
 failure with an unchanged tag. If a transfer expired, rerun all jobs.

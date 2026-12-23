@@ -320,10 +320,10 @@ Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
 suite includes these cases. They execute the workflow commands with
 temporary repositories and a local GitHub CLI stub. Check the stable tag
 filter, version fields, main ancestry, signature results, unchanged tag
-identity and preservation of Markdown headings. Test the five Linux
-file names and the APK's, the digests passed between jobs, mismatched versions
-and commits, incorrect installer pins, missing files, symlinks and extra
-files. Check that a missing signing secret stops the first job, that only
+identity and preservation of Markdown headings. Test that exactly the two
+archives, the APK and `SHA256SUMS` are published, the digests passed between
+jobs, a description that differs from the tag or the archives, missing files,
+symlinks and extra files. Check that a missing signing secret stops the first job, that only
 the Android release step names one and that its keystore is private and gone
 after a failed build. Actionlint covers the calls between workflows.
 Run the [Linux distribution checks](distribution.md) on an x86_64 host

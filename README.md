@@ -78,7 +78,9 @@ curl -fsSL https://raw.githubusercontent.com/TroyMitchell911/Aeolus/main/install
 ```
 
 [The installer](install.sh) checks every archive before it switches the
-active version. It uses `~/.local/bin`. Add it to your PATH if needed. The
+active version. Later versions update with `aeolus update`. From v0.1.6, run
+the command above once instead, because [its updater](docs/guide/maintenance.md#update-from-v016)
+cannot read newer releases. The installer uses `~/.local/bin`. Add it to your PATH if needed. The
 package includes the daemon, TUI, Web UI and private runtime. Aeolus
 needs no system Node.js, glibc, Rust or pnpm. See [installation
 requirements and offline verification](docs/guide/maintenance.md#manage-an-installed-build)

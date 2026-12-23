@@ -102,12 +102,15 @@ done
   cd "$work"
   core=aeolus-linux-x86_64.tar.gz
   addon=aeolus-pi-linux-x86_64.tar.gz
-  digest() { sha256sum "$1" | cut -d' ' -f1; }
   usage() { du -sk "$1" "$2" | awk '{ sum += $1 } END { print sum }'; }
-  printf '%s %s %s %s %s %s %s\n' "$version" "$commit" \
-    "$(digest "$core")" "$(digest "$addon")" "$pi" \
-    "$(usage aeolus "$core")" "$(usage pi "$addon")" > release.txt
-  sed "s/@AEOLUS_RELEASE@/$(cat release.txt)/" "$src/install.sh" > install.sh
-  sha256sum "$core" "$addon" release.txt install.sh > SHA256SUMS
-  mv "$core" "$addon" install.sh release.txt SHA256SUMS "$out/"
+  # The installer reads the comments. The sizes are the free space in KiB
+  # that an archive and its contents need.
+  {
+    printf '# aeolus-release 1\n# version %s\n# commit %s\n# pi %s\n' \
+      "$version" "$commit" "$pi"
+    printf '# size %s %s\n' "$core" "$(usage aeolus "$core")" \
+      "$addon" "$(usage pi "$addon")"
+    sha256sum "$core" "$addon"
+  } > SHA256SUMS
+  mv "$core" "$addon" SHA256SUMS "$out/"
 )

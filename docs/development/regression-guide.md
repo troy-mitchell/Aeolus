@@ -258,6 +258,9 @@ and the [terminal script](../../tui/tests/terminal.py).
 | A stale draft answers a new question | Reopen the editor with a different recipient and check the original binding before sending. | [Draft tests](../../tui/src/tests.rs) |
 | Replaying a whole stack duplicates inherited commits or adjacent merges obscure the review order | Check each original range, parent pair, resulting tree, signatures and plain log separately. | [Manual integration rehearsal](git-workflow.md) |
 | Git strips Markdown headings or a moved tag changes the release after testing | Preserve the signed annotation verbatim, check the tested commit and recheck the tag object before publishing. | [Release workflow](../../tests/release.test.ts) |
+| A doubtful release description selects a version or runs as code | Repeat, remove and distort each record of `SHA256SUMS`, name files with paths and put commands into values. Require a refusal before any archive is downloaded. | [Installer](../../tests/installer.test.ts) and [release workflow](../../tests/release.test.ts) |
+| A killed installer continues in the background and switches the version | Hold a download, signal only the installer's own process and compare the complete installation before and after. | [Installer](../../tests/installer.test.ts) |
+| An installed release cannot reach the next one | Build the last released client from its tag. Let it try to update, run the current installer over it and switch back and forth. | [Installer](../../tests/installer.test.ts) |
 
 ## Long architect handoffs
 

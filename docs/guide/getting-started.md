@@ -15,7 +15,7 @@ routes your requests across all projects.
 ## Install a release
 
 Use the [one-line installer](../../README.md#install-on-linux-x86_64)
-on Linux x86_64, or [verify and install the downloads offline](maintenance.md#manage-an-installed-build).
+on Linux x86_64, or [install without a network](maintenance.md#install-without-a-network).
 Run `~/.local/bin/aeolus --version` to check the installation. If needed,
 add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile.
 The Web UI is included and initially disabled. You can enable it during

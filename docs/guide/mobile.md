@@ -37,8 +37,8 @@ include the app attach `aeolus-android.apk` to the
 There is no store version.
 
 1. Download the APK on the phone. To check it on a computer first, download
-   `SHA256SUMS-mobile` to the same directory and run
-   `sha256sum --check --ignore-missing SHA256SUMS-mobile`.
+   `SHA256SUMS` to the same directory and run
+   `sha256sum --check --ignore-missing SHA256SUMS`.
 2. Open the file. Android asks once whether the browser or file manager may
    [install unknown apps](https://developer.android.com/distribute/marketing-tools/alternative-distribution#unknown-sources).
    Allow it for that source and withdraw the permission afterwards.
