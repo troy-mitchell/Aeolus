@@ -135,16 +135,22 @@ async function still(label, line, change, time = 1500) {
 const listen = await freeAddress();
 const port = Number(listen.split(":")[1]);
 const posts = [];
+// Android repeats a request on a new connection, with the same ID, when the
+// daemon has closed an idle one.
+const requests = new Set();
 const peers = new Set();
 const proxy = createServer((peer) => {
   const upstream = connect(port, "127.0.0.1");
   peers.add(peer);
   peer.on("close", () => peers.delete(peer));
   peer.on("data", (data) => {
-    for (const [, path] of data
+    for (const [, path, id] of data
       .toString("latin1")
-      .matchAll(/^POST \/v1\/(\S+) HTTP/gm))
-      posts.push(path);
+      .matchAll(/^POST \/v1\/(\S+) HTTP[^]*?"requestId":"([^"]+)/gm))
+      if (!requests.has(id)) {
+        requests.add(id);
+        posts.push(path);
+      }
   });
   for (const [from, to] of [
     [peer, upstream],
