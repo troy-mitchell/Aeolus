@@ -1,5 +1,6 @@
 // The rows of an open conversation. `folded` hides a turn's text, not its row.
 import { release } from "./compose.js";
+import { emphasis, plainText } from "./markdown.js";
 import {
   active,
   agentName,
@@ -168,7 +169,11 @@ function message(state, id, e, key) {
     time,
     label: [name, time, unread, progress].filter(Boolean).join(" · "),
     folded,
-    excerpt: folded ? excerpt(text) : undefined,
+    excerpt: folded
+      ? mine
+        ? excerpt(text)
+        : plainText(emphasis(excerpt(text)))
+      : undefined,
     unread,
     receipt: progress,
     reason: input?.reason,

@@ -228,6 +228,38 @@ async function client(name, options = {}) {
         ),
       );
     },
+    /**
+     * How opaque the matching elements are in each frame, from 0 to 1. The
+     * list itself does not count. Without an element it is undefined.
+     */
+    async opacity(selector, change, time = 500) {
+      await page.evaluate((selector) => {
+        const seen = (window.seen_ = []);
+        (function next() {
+          if (window.seen_ !== seen) return;
+          let least;
+          for (const found of document.querySelectorAll(selector)) {
+            let opacity = 1;
+            for (
+              let n = found;
+              n && n.dataset.testid !== "entries";
+              n = n.parentElement
+            )
+              opacity *= getComputedStyle(n).opacity;
+            least = Math.min(least ?? 1, opacity);
+          }
+          seen.push(least);
+          requestAnimationFrame(next);
+        })();
+      }, selector);
+      await change();
+      await ui.rest(time);
+      return page.evaluate(() => {
+        const seen = window.seen_;
+        window.seen_ = undefined;
+        return seen.map((v) => v && Math.round(v * 100) / 100);
+      });
+    },
     /** Rewrite each snapshot on its way to the client. */
     async rewrite(change) {
       await page.unrouteAll({ behavior: "wait" });
@@ -432,6 +464,108 @@ const cases = {
     assert.equal(await item(middle).getAttribute("aria-expanded"), "true");
     await item(middle).click();
     ok("an unfolded turn stays unfolded");
+
+    // The mark is at the left edge, also beside a message of the user.
+    await item("latest").click();
+    await item(key(999)).waitFor();
+    const edge = async () => (await button.boundingBox()).x;
+    const x = await edge();
+    await button.click();
+    await item("entry-ask-notes999")
+      .getByText(/^Request 999: /)
+      .waitFor();
+    assert.equal(await edge(), x);
+    await button.click();
+    assert.equal(await edge(), x);
+    assert(x - (await ui.list.boundingBox()).x < 24, "left " + x);
+    ok("the mark of a turn does not move");
+    await ui.close();
+  },
+
+  /** What news and a press do, and what only comes into sight does not. */
+  async movement() {
+    const ui = await client("movement", { motion: true });
+    const { page, item, wheel, opacity } = ui;
+    const id = "notes";
+    const steady = (values, label) =>
+      assert(
+        values.every((v) => v === undefined || v === 1),
+        `${label} fades: ${values}`,
+      );
+    const fades = (values, label) => {
+      assert(
+        values.some((v) => v > 0.02 && v < 0.98),
+        `${label} does not fade: ${values}`,
+      );
+      assert.equal(values.at(-1), 1, label);
+    };
+    const messages = '[data-testid^="entry-"]';
+    // Up to the list, which stays transparent until it is in place.
+    steady(
+      await opacity(messages, async () => {
+        await ui.action("open", id);
+        await item("entry-reply-notes999").waitFor();
+        await ui.settled();
+      }),
+      "the first drawing",
+    );
+    steady(
+      await opacity(messages, async () => {
+        for (let i = 0; i < 6; i++) await wheel(-700);
+      }),
+      "a row reached by scrolling",
+    );
+    await item("latest").click();
+    await until(async () => (await ui.place()).left <= 1, "the end");
+    await ui.rest();
+    const name = fresh("arrival");
+    const reply_ = `[data-testid="entry-reply-${name}"]`;
+    fades(
+      await opacity(reply_, () => add(id, name, reply(name, 2))),
+      "a message at the end",
+    );
+    assert((await ui.place()).left <= 1);
+    // Not in sight, so there is nothing to show.
+    await wheel(-900);
+    const below = fresh("arrival");
+    add(id, below, reply(below, 2));
+    await page.getByRole("button", { name: /^New messages/ }).waitFor();
+    steady(
+      await opacity(`[data-testid="entry-reply-${below}"]`, () =>
+        item("latest").click(),
+      ),
+      "a message that arrived out of sight",
+    );
+    ok("a message fades in only where the reader follows the end");
+
+    await ui.action("open", "main");
+    const fold = item("fold-ask-notes999");
+    await ui.settled();
+    await fold.waitFor();
+    await ui.rest();
+    const [asked, answered] = ["ask", "reply"].map(
+      (role) => `[data-testid="entry-${role}-notes999"] > *`,
+    );
+    for (const selector of [answered, asked])
+      fades(
+        await opacity(selector, () => fold.click()),
+        "what a press unfolds or folds",
+      );
+    steady(
+      await opacity(messages, () => wheel(-2500)),
+      "a folded turn reached by scrolling",
+    );
+    ok("a press unfolds with a movement, scrolling does not");
+
+    // The button grows with the first letter.
+    await item("draft").fill("");
+    await ui.rest();
+    const sign = '[data-testid="send"] > *';
+    const grown = await opacity(sign, () => item("draft").fill("Go"));
+    assert(grown[0] < 0.5);
+    fades(grown, "the button to send");
+    await item("draft").fill("");
+    ok("the button to send follows the draft");
     await ui.close();
   },
 
@@ -754,6 +888,21 @@ const cases = {
       "Ask anything across your projects…",
     );
     assert(await send.isDisabled(), "nothing to send");
+    // The recipient begins where the text above it does.
+    const [field, recipient] = await Promise.all([
+      draft.evaluate((node) => {
+        const { paddingLeft, borderLeftWidth } = getComputedStyle(node);
+        return (
+          node.getBoundingClientRect().x +
+          parseFloat(paddingLeft) +
+          parseFloat(borderLeftWidth)
+        );
+      }),
+      send
+        .locator("..")
+        .evaluate((line) => line.firstElementChild.getBoundingClientRect().x),
+    ]);
+    assert(Math.abs(field - recipient) <= 1, `${recipient}, not ${field}`);
     await draft.fill("For the console");
     await ui.open(a);
     assert.equal(await value(), "");

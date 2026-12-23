@@ -157,6 +157,10 @@ holds it itself, and iOS should (untested). `ConversationDevice.web.ts` does
 it in a browser. A list that knows neither the child nor its height, like
 `FlatList`, moves the text under the reader when a turn unfolds.
 
+A row fades in if it arrives while the list follows the end, or if a press
+unfolds it. The list decides that once, when the row mounts. A row that was only
+out of reach is simply there.
+
 A row may change its height at any time. Never scroll from a row. Whatever
 the list does by itself ends when the reader scrolls, with a finger through
 `onScrollBeginDrag` and in a browser with the wheel, the scroll bar or a key.

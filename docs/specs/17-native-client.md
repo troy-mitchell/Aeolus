@@ -137,6 +137,12 @@ faster and the command counts as done.
 The inbox marks all replies as read with one command for each and stops at the
 first failure.
 
+A list of news says what changed. A message or a job that arrives while the
+reader follows the end fades in, and so does what a press unfolds. The first
+drawing, a row reached by scrolling and a message that arrives out of sight
+do not move. A settled row of the inbox and finished work in the activity
+panel fade out. In a browser the focus then goes to the next row.
+
 The device stores the appearance (system, light or dark) and the language.
 The language follows the daemon until the user chooses one. Text follows the
 system font size and movement the reduced motion setting. Both platforms use

@@ -21,7 +21,7 @@ import {
   type ScrollViewInstance,
 } from "react-native";
 import type { Exposure } from "../../../client/reading.js";
-import { column, side, themed, useReducedMotion } from "../ui";
+import { Appear, column, side, themed, useReducedMotion } from "../ui";
 import { move } from "../ui/motion";
 import { nativeDriver } from "../ui/platform";
 import {
@@ -146,6 +146,8 @@ export function ConversationList(props: {
     let landing: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
     let gone = false;
+    /** The rows that fade in, from draw() until they are mounted. */
+    let fresh = new Set<string>();
     /** What is mounted, by key, and which child is held. */
     let drawn = { first: "", last: "", anchor: "" };
     let next = { range: { first: 0, end: 0 } as Range, anchor: "" };
@@ -317,6 +319,13 @@ export function ConversationList(props: {
       draw(next_: RowModel[]) {
         const { shown } = latest.current;
         if (rows !== next_) {
+          // What arrives for a reader at the end, or what a press unfolds.
+          const joins = settled && (follows || goal?.before === rows);
+          fresh = new Set(
+            next_.flatMap(({ key }) =>
+              joins && at.index(key) === undefined ? key : [],
+            ),
+          );
           rows = next_;
           change(() =>
             at.set(next_.map((row) => ({ key: row.key, guess: guess(row) }))),
@@ -357,6 +366,7 @@ export function ConversationList(props: {
         // can draw the old one once more after its views are gone.
         if (!nodes.length) return;
         const { range } = next;
+        fresh.clear();
         change(() => {
           head = nodes[0].getBoundingClientRect().height;
           for (let i = range.first; i < range.end; i++)
@@ -380,6 +390,8 @@ export function ConversationList(props: {
         level();
         check();
       },
+      /** While a row mounts: whether it is there without a movement. */
+      known: (key: string) => !fresh.has(key),
       open() {
         const off = holdAlways(list.current!, touched);
         return () => {
@@ -531,6 +543,7 @@ export function ConversationList(props: {
               after={after}
               marked={marked?.key === row.key ? marked.seq : undefined}
               still={still}
+              known={live.known}
               onHeight={live.measured}
             />
           );
@@ -548,10 +561,12 @@ const Slot = memo(function Slot(props: {
   after: number;
   marked: number | undefined;
   still: boolean;
+  known: (key: string) => boolean;
   onHeight: (key: string, height: number) => void;
 }) {
   const { row, after, marked } = props;
   const styles = useStyles();
+  const [known] = useState(() => props.known(row.key));
   return (
     <View
       style={[styles.row, { paddingBottom: after }]}
@@ -562,7 +577,9 @@ const Slot = memo(function Slot(props: {
       {marked !== undefined && (
         <Highlight key={marked} still={props.still} bottom={after} />
       )}
-      <ConversationRow row={row} divided={props.divided} />
+      <Appear still={known}>
+        <ConversationRow row={row} divided={props.divided} />
+      </Appear>
     </View>
   );
 });

@@ -1,5 +1,10 @@
-import { useRef, useState } from "react";
-import { View, type TextInputInstance } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+  Animated,
+  StyleSheet,
+  View,
+  type TextInputInstance,
+} from "react-native";
 import {
   compose,
   delivered,
@@ -14,17 +19,23 @@ import { tr } from "../../../client/text.js";
 import { usePlace } from "../place";
 import { useActions, useSession } from "../session";
 import {
+  Appear,
   column,
+  CompactButton,
   Field,
-  IconButton,
+  Icon,
+  Presence,
   Press,
   radius,
+  Spinner,
   Text,
   themed,
   touch,
   useBottom,
+  useDrawn,
   useFeedback,
 } from "../ui";
+import { move } from "../ui/motion";
 import { resume, useFrame, useKeys, useRoom } from "./ConversationDevice";
 import { pinned } from "./ConversationRow";
 
@@ -116,41 +127,23 @@ export function Composer(props: { room: number; onSent: () => void }) {
         {...keys}
       />
       <View style={styles.line}>
-        <View style={styles.first}>
-          <IconButton
-            id="compose-new"
-            icon="add"
-            label={tr("New project")}
-            onPress={() => show("NewProject")}
-          />
-        </View>
         <Text kind="small" lines={1} style={styles.recipient}>
           {now.recipient}
         </Text>
-        {question && (
-          <Choice
+        <Presence shown={!!question}>
+          <CompactButton
             id="compose-answer"
             label={tr("Answer")}
-            onPress={() => show("Decision", { id: question.id })}
+            onPress={() => question && show("Decision", { id: question.id })}
           />
-        )}
-        {now.modes.map((mode) => (
-          <Choice
-            key={pinned(mode.key, mode.pins)}
-            id={"mode-" + mode.key}
-            label={mode.label}
-            disabled={!!sending}
-            onPress={() => void send(mode)}
-          />
-        ))}
+        </Presence>
+        <Presence shown={!!now.modes.length}>
+          <Modes modes={now.modes} disabled={!!sending} onPress={send} />
+        </Presence>
         {!!now.note && <Text kind="small">{now.note}</Text>}
-        <IconButton
-          id="send"
-          kind="primary"
-          icon="send"
-          label={tr("Send")}
+        <Send
           busy={!!sending}
-          disabled={!now.enabled || !text.trim()}
+          ready={now.enabled && !!text.trim()}
           onPress={() => void send()}
         />
       </View>
@@ -158,36 +151,68 @@ export function Composer(props: { room: number; onSent: () => void }) {
   );
 }
 
-/** A small button with the full touch target. Only the inner part shows a press. */
-function Choice(props: {
-  id: string;
-  label: string;
-  disabled?: boolean;
-  onPress: () => void;
+/** The other ways to send, beside the button. One that joins later fades in. */
+function Modes(props: {
+  modes: Mode[];
+  disabled: boolean;
+  onPress: (mode: Mode) => Promise<void>;
 }) {
   const styles = useStyles();
-  const feedback = useFeedback("tint");
+  const drawn = useDrawn();
+  return (
+    <View style={styles.modes}>
+      {props.modes.map((mode) => (
+        <Appear key={pinned(mode.key, mode.pins)} still={!drawn}>
+          <CompactButton
+            id={"mode-" + mode.key}
+            label={mode.label}
+            disabled={props.disabled}
+            onPress={() => void props.onPress(mode)}
+          />
+        </Appear>
+      ))}
+    </View>
+  );
+}
+
+/** Grows once there is something to send, and shows that it is on its way. */
+function Send(props: { ready: boolean; busy: boolean; onPress: () => void }) {
+  const styles = useStyles();
+  const feedback = useFeedback("solid");
+  const { busy } = props;
+  const ready = props.ready && !busy;
+  const at = useRef(new Animated.Value(ready ? 1 : 0)).current;
+  useEffect(() => move(at, ready ? 1 : 0, "settle"), [at, ready]);
+  const between = (from: number) =>
+    at.interpolate({ inputRange: [0, 1], outputRange: [from, 1] });
   return (
     <Press
-      id={props.id}
+      id="send"
+      tip={tr("Send")}
       accessibilityRole="button"
-      aria-disabled={props.disabled}
-      disabled={props.disabled}
+      accessibilityLabel={tr("Send")}
+      aria-disabled={!ready}
+      aria-busy={busy}
+      disabled={!ready}
       onPress={props.onPress}
       style={styles.target}
     >
-      {(press) => (
-        <View
-          style={[
-            styles.choice,
-            feedback(press),
-            props.disabled && styles.disabled,
-          ]}
+      {(state) => (
+        <Animated.View
+          style={{
+            opacity: between(0.45),
+            transform: [{ scale: between(0.86) }],
+          }}
         >
-          <Text kind="small" tone="ink">
-            {props.label}
-          </Text>
-        </View>
+          <View style={[styles.send, feedback(state)]}>
+            <Presence shown={!busy} style={styles.sign}>
+              <Icon name="send" size={19} tone="bg" />
+            </Presence>
+            <Presence shown={busy} style={styles.sign}>
+              <Spinner tone="bg" />
+            </Presence>
+          </View>
+        </Animated.View>
       )}
     </Press>
   );
@@ -214,21 +239,25 @@ const useStyles = themed((c) => ({
     justifyContent: "flex-end",
     columnGap: 6,
   },
-  // The icon, not its touch target, ends with the text.
-  first: { marginLeft: -9 },
-  recipient: { flexGrow: 1, flexShrink: 1, flexBasis: 90 },
+  // As far from the border as the text of the field.
+  recipient: { flexGrow: 1, flexShrink: 1, flexBasis: 90, marginLeft: 4 },
+  modes: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   target: {
-    minWidth: touch,
-    minHeight: touch,
+    width: touch,
+    height: touch,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: touch / 2,
+  },
+  send: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: c.ink,
+  },
+  sign: {
+    ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
   },
-  choice: {
-    minHeight: 34,
-    justifyContent: "center",
-    paddingHorizontal: 9,
-    borderRadius: radius.control,
-    backgroundColor: c.raised,
-  },
-  disabled: { opacity: 0.45 },
 }));
