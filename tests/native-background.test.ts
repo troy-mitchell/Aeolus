@@ -631,11 +631,14 @@ for (const shellFirst of [true, false]) {
 test("a background command keeps input open across restart, previews its public answer and accepts one correction", async (t) => {
   const f = await peer(t);
   const { runId, subjectId } = await f.follow("shell");
+  // The daemon stores activity at most once a second, so the count can
+  // follow the preview.
   const before = await f.until(
-    (s) => s.runs[0]?.interimReply?.text === "Waiting on a command",
+    (s) =>
+      s.runs[0]?.interimReply?.text === "Waiting on a command" &&
+      s.runs[0].activity?.backgroundCommands === 1,
   );
   const run = before.runs[0];
-  assert.equal(run.activity.backgroundCommands, 1);
   assert.equal(run.canInterrupt, true);
   assert(!run.inputClosed);
   assert(!before.entries.some((e: any) => e.text === "Waiting on a command"));
