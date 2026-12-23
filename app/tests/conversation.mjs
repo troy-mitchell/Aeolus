@@ -299,8 +299,10 @@ const cases = {
       const name = fresh("follow");
       add(id, name, reply(name, 3));
       await page.getByText(`Reply ${name} ends here.`).waitFor();
-      await ui.rest(200);
-      assert((await place()).left <= 1, "follows from " + offset);
+      await until(
+        async () => (await place()).left <= 1,
+        "follows from " + offset,
+      );
       await pinned("a reply that grows", async () => {
         data.text("reply-" + name, reply(name, 9));
         await ui.rest(400);

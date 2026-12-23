@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { connect, navigate, overflowing, settled } from "./browser-client.mjs";
+import {
+  connect,
+  navigate,
+  opened,
+  overflowing,
+  settled,
+} from "./browser-client.mjs";
 
 // Write, read and answer in a conversation with a mouse and a keyboard. The
 // stream and the data API are controlled, including the exact moment at which
@@ -300,17 +306,23 @@ async function resizing({ page, item, name, frames, width }) {
     await entries.evaluate((n) => n.scrollHeight > n.clientHeight + 100),
     name("something to scroll"),
   );
-  const room = await below();
   // Nothing remains to scroll to, once the height has settled.
   const arrive = () =>
     page.waitForFunction(() => {
       const n = document.querySelector('[data-testid="entries"]');
       return n.scrollHeight - n.clientHeight - n.scrollTop < 2;
     });
+  await arrive();
+  const room = await below();
+  // The window, its text and the list change one after another.
   const atEnd = async (where) => {
-    const now = await below();
-    assert(Math.abs(now - room) < 2, name(`${where}: ${room} -> ${now}`));
-    await arrive();
+    let now;
+    for (let i = 0; i < 60; i++) {
+      now = await below();
+      if (Math.abs(now - room) < 2 && (await gap()) < 2) return;
+      await frames();
+    }
+    assert.fail(name(`${where}: ${room} -> ${now}`));
   };
   await atEnd("first");
   await to(width - 30, height - 340);
@@ -750,6 +762,7 @@ async function deciding(test) {
   const checked = (i) => choice(i).getAttribute("aria-checked");
   await navigate(page, "notice-offline-prompt");
   await dialog.getByText("Should saved articles stay").waitFor();
+  await opened(page);
   assert.deepEqual(await overflowing(page), [], name("question"));
   await choice(0).click();
   assert.equal(await checked(0), "true");

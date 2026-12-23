@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { connect, sheet, simulate } from "./browser-client.mjs";
+import { connect, settled, sheet, simulate } from "./browser-client.mjs";
 
 const chinese = JSON.parse(readFileSync("ui/zh-CN.json", "utf8"));
 
@@ -313,6 +313,10 @@ async function workers(browser, f, listen, width) {
   await text("Subagents 4 · Running 2", card).waitFor();
   assert.equal(await card.count(), 1);
   await entry(later).waitFor();
+  // Its result can arrive in a later snapshot, which moves the rows above.
+  await run(newer.runId)
+    .getByText(/ · Completed$/)
+    .waitFor();
   // The progress stays with its request, above the newer one.
   const order = await entries.evaluate((list) =>
     [
@@ -330,8 +334,9 @@ async function workers(browser, f, listen, width) {
   await source(later).click();
   await page.getByText(/Other active sessions 1/).waitFor();
   await go("main-link");
-  // This waits until the list has found its place.
-  await fold(request).hover();
+  // The rows are drawn before the list has found its place.
+  await fold(request).waitFor();
+  await settled(page);
   const before = await fold(request).boundingBox();
   await fold(request).click();
   await text("Subagents 4", card).waitFor();
