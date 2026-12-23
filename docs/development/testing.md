@@ -541,6 +541,7 @@ owners, amends a dependency, reconnects and cancels only the selected job
 with a sibling still running. With
 the locked development dependencies and Chrome or Chromium installed, run
 `pnpm build:web`, then `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
+Name scenarios such as `reading activity` after it to run only those.
 CI uses the runner browser. The script starts a disposable daemon, exercises
 the desktop and phone layouts against a fixture architect, answers a
 multi-select question, checks Markdown isolation, restarts with a draft,
