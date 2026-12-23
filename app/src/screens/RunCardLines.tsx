@@ -1,7 +1,7 @@
 import { memo, useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
 import type { Child, Children, Line } from "../../../client/progress.js";
-import { Elapsed, Text, themed, useTip } from "../ui";
+import { Elapsed, Emphasis, Text, themed, useTip } from "../ui";
 
 /**
  * Draw the calling component again when `at` passes, for a caption that
@@ -26,12 +26,13 @@ export const still = <T extends { text: string; since?: number }>(clock: T) =>
 /** Text, or a caption with its value on the right. */
 export const LineView = memo(function LineView({ line }: { line: Line }) {
   const styles = useStyles();
-  const { key, label, text, ms, since, after } = line;
+  const { key, label, text, nodes, ms, since, after } = line;
   const early = after !== undefined && after > Date.now();
   useRepaint(early ? after : undefined);
   if (early) return null;
   // A public update of the agent. The history shows all of it.
-  if (key === "update") return <Text lines={2}>{text}</Text>;
+  if (key === "update")
+    return <Text lines={2}>{nodes ? <Emphasis nodes={nodes} /> : text}</Text>;
   if (label === undefined)
     return (
       <Text kind="small" selectable>

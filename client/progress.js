@@ -1,3 +1,4 @@
+import { emphasis, plainText } from "./markdown.js";
 import {
   backgroundCommands,
   command,
@@ -18,6 +19,7 @@ import { date, number, tr } from "./text.js";
  * @property {string} key
  * @property {string} [label]
  * @property {string} text
+ * @property {import("./markdown.js").Node[]} [nodes] The text with its emphasis
  * @property {number} [ms] Time counted before `since`
  * @property {number} [since]
  * @property {number} [after] Hide the line until this time
@@ -76,8 +78,27 @@ export function plain(value, limit) {
 }
 
 /**
+ * A public update as plain text, and as nodes if it has emphasis.
+ * @typedef {{ text: string, nodes?: import("./markdown.js").Node[] }} Update
+ */
+/** @param {string} source @param {string} [label] @returns {Update} */
+function styled(source, label) {
+  const nodes = emphasis(source);
+  if (label) nodes.unshift(label + " · ");
+  const text = plainText(nodes);
+  return nodes.some((node) => typeof node !== "string")
+    ? { text, nodes }
+    : { text };
+}
+/** @param {unknown} value @param {number} limit */
+function words(value, limit) {
+  const text = plain(value, limit);
+  return text && styled(text).text;
+}
+
+/**
  * @param {import("./snapshot.js").PublicLine | null} [item]
- * @returns {string | undefined}
+ * @returns {Update | undefined}
  */
 export function milestone(item) {
   if (item?.kind === "child") {
@@ -90,17 +111,19 @@ export function milestone(item) {
       ["stopped", "Stopped"],
       ["unknown", "Unconfirmed"],
     ]).get(item.status ?? "");
-    if (state) return tr("Subagent") + " #" + slot + " · " + tr(state);
+    if (state)
+      return { text: tr("Subagent") + " #" + slot + " · " + tr(state) };
     return;
   }
-  if (item?.kind === "continued") return tr("Architect started another tool");
+  if (item?.kind === "continued")
+    return { text: tr("Architect started another tool") };
   const label = new Map([
     ["plan", "Plan"],
     ["progress", "Progress"],
     ["summary", "Reasoning summary"],
   ]).get(item?.kind ?? "");
   const text = plain(item?.text, 200);
-  if (label && text) return tr(label) + " · " + text;
+  if (label && text) return styled(text, tr(label));
 }
 
 /**
@@ -111,10 +134,10 @@ export function milestone(item) {
  * @returns {{ text: string, until?: number }}
  */
 function caption(child, active, step, now) {
-  const title = plain(child.title, 80);
+  const title = words(child.title, 80);
   if (!active) return { text: [step, title].filter(Boolean).join(" · ") };
   for (const label of [child.summary, child.progress]) {
-    const text = plain(label?.text, 120),
+    const text = words(label?.text, 120),
       at = label?.at;
     if (
       text &&
@@ -237,16 +260,16 @@ export function childCaption(child, active, now = Date.now()) {
     : tr(childStates.get(child.status) ?? "Unconfirmed");
   return {
     ...caption(child, active, step, now),
-    title: plain(child.title, 80),
+    title: words(child.title, 80),
     step,
   };
 }
 
-/** @param {Run} run */
+/** @param {Run} run @returns {Update | undefined} */
 export function currentAction(run) {
-  const a = run.activity;
-  const update = published(run);
-  return update || plain(a?.current?.label, 120) || plain(a?.current?.tool, 80);
+  const { current } = run.activity ?? {};
+  const text = plain(current?.label, 120) || plain(current?.tool, 80);
+  return published(run) ?? (text ? { text } : undefined);
 }
 
 /**
@@ -317,7 +340,8 @@ export function live(run, brief = false, now = Date.now()) {
       "background",
       !!count && tr("Background commands") + " " + number(count),
     );
-    add(lines, "update", !run.parent && published(run));
+    const update = run.parent ? undefined : published(run);
+    if (update) lines.push({ key: "update", ...update });
     const { children, total, running, earlier, more } = childGroups(run);
     if (brief) {
       add(lines, "subagents", total && total + " · " + running);
@@ -415,7 +439,7 @@ export function subagents(run, now = Date.now()) {
           label: earlier,
           rows: previous.map(({ slot, title }) => ({
             key: String(slot),
-            text: ["#" + slot + " ○ " + tr("Not resumed"), plain(title, 80)]
+            text: ["#" + slot + " ○ " + tr("Not resumed"), words(title, 80)]
               .filter(Boolean)
               .join(" · "),
           })),

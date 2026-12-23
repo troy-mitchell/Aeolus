@@ -138,6 +138,38 @@ pub fn wrap_plain_limited(text: &str, width: usize, max_lines: usize) -> Vec<Str
     output
 }
 
+/// Wrap one line and keep its styles, without its indent. Stop after at most
+/// `max_lines` rows.
+pub(crate) fn wrap_line(line: &Line<'_>, width: usize, max_lines: usize) -> Vec<Line<'static>> {
+    if width == 0 {
+        return vec![Line::default()];
+    }
+    let mut start = true;
+    let fragments = line
+        .spans
+        .iter()
+        .map(|span| {
+            let mut text = span.content.replace(['\t', '\n'], " ");
+            if start {
+                text = text.trim_start().to_owned();
+                start = text.is_empty();
+            }
+            Fragment {
+                text,
+                style: line.style.patch(span.style),
+            }
+        })
+        .collect::<Vec<_>>();
+    wrap_fragments_limited(&fragments, width, max_lines)
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|fragment| Span::styled(fragment.text, fragment.style))
+                .collect()
+        })
+        .collect()
+}
+
 fn fragments_from_chars(characters: impl IntoIterator<Item = StyledChar>) -> Vec<Fragment> {
     let mut fragments: Vec<Fragment> = Vec::new();
     for character in characters {

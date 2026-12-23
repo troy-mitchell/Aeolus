@@ -5,7 +5,7 @@ export { Options, Segments, Switch } from "./Choice";
 export { Field } from "./Field";
 export { AgentMark, Icon } from "./Icon";
 export { useBottom, useKeyboard } from "./insets";
-export { CopyButton, Markdown } from "./Markdown";
+export { CopyButton, Emphasis, Markdown } from "./Markdown";
 export { Meter } from "./Meter";
 export { useReducedMotion } from "./motion";
 export {

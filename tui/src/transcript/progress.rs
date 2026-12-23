@@ -2,7 +2,7 @@
 //! Keep captions readable through bursts of tools and merge by sequence,
 //! never by wall clock, which may move backwards.
 use super::{Lines, items, sanitize, stop_label, tool_label, tr};
-use crate::theme::*;
+use crate::{markdown, theme::*};
 use ratatui::prelude::*;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -26,26 +26,44 @@ pub(super) fn caption(value: &Value, limit: usize) -> Option<&str> {
 }
 
 pub(crate) fn fit(text: &str, cells: usize) -> String {
+    fit_spans(vec![text.to_owned().into()], cells)
+        .into_iter()
+        .map(|span| span.content)
+        .collect()
+}
+
+/// Shorten a styled line. The ellipsis has the style of the text it cuts.
+pub(crate) fn fit_spans(spans: Vec<Span<'static>>, cells: usize) -> Vec<Span<'static>> {
     if cells == 0 {
-        return String::new();
+        return Vec::new();
     }
-    if text.width() <= cells {
-        return text.to_owned();
+    if spans.iter().map(Span::width).sum::<usize>() <= cells {
+        return spans;
     }
-    let mut used = 0;
-    let mut result = String::new();
-    for cluster in text.graphemes(true) {
-        used += cluster.width();
-        if used >= cells {
-            break;
+    let mut left = cells;
+    let mut result = Vec::new();
+    for span in spans {
+        if span.width() < left {
+            left -= span.width();
+            result.push(span);
+            continue;
         }
-        result.push_str(cluster);
+        let mut text = String::new();
+        for cluster in span.content.graphemes(true) {
+            if cluster.width() >= left {
+                break;
+            }
+            left -= cluster.width();
+            text.push_str(cluster);
+        }
+        text.push('…');
+        result.push(Span::styled(text, span.style));
+        break;
     }
-    result.push('…');
     result
 }
 
-fn milestone(row: &Value) -> Option<(String, Color)> {
+fn milestone(row: &Value) -> Option<Vec<Span<'static>>> {
     let label = match row["kind"].as_str()? {
         "progress" => tr("Progress"),
         "plan" => tr("Plan"),
@@ -60,12 +78,20 @@ fn milestone(row: &Value) -> Option<(String, Color)> {
                 "unknown" => (tr("Unconfirmed"), WARN),
                 _ => return None,
             };
-            return Some((format!("{} #{slot} · {label}", tr("Subagent")), color));
+            return Some(vec![
+                format!("{} #{slot} · {label}", tr("Subagent")).fg(color),
+            ]);
         }
-        "continued" => return Some((tr("Architect started another tool").to_owned(), ACCENT)),
+        "continued" => return Some(vec![tr("Architect started another tool").fg(ACCENT)]),
         _ => return None,
     };
-    Some((format!("{label} · {}", caption(&row["text"], 200)?), FG))
+    let text = markdown::emphasis(caption(&row["text"], 200)?);
+    let mut spans = vec![format!("{label} · ").fg(FG)];
+    spans.extend(
+        text.into_iter()
+            .map(|(text, style)| text.fg(FG).add_modifier(style)),
+    );
+    Some(spans)
 }
 
 pub(super) fn latest(lines: &mut Lines, run: &Value, width: usize) {
@@ -83,11 +109,11 @@ pub(super) fn latest(lines: &mut Lines, run: &Value, width: usize) {
         && run["status"] == "running"
         && run["ended"].is_null()
         && at >= start
-        && let Some((line, color)) = milestone(&run["activity"]["latest"])
+        && let Some(update) = milestone(&run["activity"]["latest"])
     {
-        lines.push(Line::from(
-            format!("   {}", fit(&line, width.saturating_sub(3))).fg(color),
-        ));
+        let mut spans = fit_spans(update, width.saturating_sub(3));
+        spans.insert(0, Span::raw("   "));
+        lines.push(Line::from(spans));
     }
 }
 
@@ -127,7 +153,8 @@ pub(super) fn history(lines: &mut Lines, run: &Value, view: &Value, limit: usize
             {
                 return None;
             }
-            Some((row, event(row)?))
+            let (text, color) = event(row)?;
+            Some((row, vec![text.fg(color)]))
         })
         .collect::<Vec<_>>();
     let omitted = tools.len().saturating_sub(limit);
@@ -151,7 +178,7 @@ pub(super) fn history(lines: &mut Lines, run: &Value, view: &Value, limit: usize
         ));
     }
     tools.sort_by_key(|(row, _)| row["seq"].as_u64().unwrap_or_default());
-    for (row, (text, color)) in tools {
+    for (row, text) in tools {
         let mut spans = vec![Span::raw(indent.to_owned())];
         if limit > 6
             && !notes.is_empty()
@@ -168,7 +195,7 @@ pub(super) fn history(lines: &mut Lines, run: &Value, view: &Value, limit: usize
                 .fg(MUTED),
             );
         }
-        spans.push(text.fg(color));
+        spans.extend(text);
         lines.push(Line::from(spans));
     }
 }

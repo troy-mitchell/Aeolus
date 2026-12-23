@@ -123,7 +123,9 @@ these rows. Keep each nonempty group's count when folded. A confirmed
 restart moves the same slot to the current group. Keep an unmarked
 unknown child in the current group as `? Unconfirmed`.
 Prefer a fresh native summary, then an explicit public progress update.
-Show the [names](16-architect-turns.md#names-in-public-progress) in them as plain text.
+Show the [names](16-architect-turns.md#names-in-public-progress) in them as plain text
+and leave out the markers of [emphasis](16-architect-turns.md#emphasis-in-public-progress).
+The latest update and the history draw the emphasis, also where they wrap.
 Both expire after two minutes, even if token counts keep changing.
 Fall back to the display title and safe command summary, then a known
 operation, then Running. Drop optional fields and shorten captions by

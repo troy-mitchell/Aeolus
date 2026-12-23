@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { lexer } from "marked";
 // @ts-expect-error Shared modules run directly without a compilation step.
-import { markdown } from "../client/markdown.js";
+import { emphasis, markdown, plainText } from "../client/markdown.js";
 
 type Node = string | { type: string; [key: string]: any };
 const parse = (text: string): Node[] => markdown(lexer, text);
@@ -164,4 +164,26 @@ test("the app uses the same marked version", () => {
   const version = read("package.json").devDependencies.marked;
   assert.match(version, /^\d/);
   assert.equal(read("app/package.json").dependencies.marked, version);
+});
+
+test("one line of public progress keeps its emphasis and nothing else", () => {
+  type Part = [text: string, marks: string];
+  const parts = (nodes: Node[], marks: string[] = []): Part[] =>
+    nodes.flatMap((node) =>
+      typeof node === "string"
+        ? [[node, marks.join(" ")] satisfies Part]
+        : parts(node.children, [...marks, node.type]),
+    );
+  // The terminal reads the same file.
+  const cases: { source: string; parts: Part[] }[] = JSON.parse(
+    readFileSync(new URL("fixtures/emphasis.json", import.meta.url), "utf8"),
+  );
+  assert(cases.length > 30);
+  for (const { source, parts: expected } of cases) {
+    assert.deepEqual(parts(emphasis(source)), expected, source);
+    assert.equal(
+      plainText(emphasis(source)),
+      expected.map(([text]) => text).join(""),
+    );
+  }
 });

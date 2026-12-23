@@ -2,7 +2,7 @@ use super::{
     Lines, now_ms,
     progress::{caption, fit},
 };
-use crate::{i18n::tr, shell::items, theme::*};
+use crate::{i18n::tr, markdown::unmarked, shell::items, theme::*};
 use ratatui::prelude::*;
 use serde_json::Value;
 use unicode_width::UnicodeWidthStr;
@@ -51,7 +51,7 @@ fn phase(row: &Value, live: bool) -> (&'static str, &'static str, Color) {
 // Token ticks must not prolong a stale caption. The attached observation
 // time is independent of the last tool or count and belongs to this child.
 fn description(row: &Value, live: bool, step: &str, now: u64) -> String {
-    let title = caption(&row["title"], 80);
+    let title = caption(&row["title"], 80).map(unmarked);
     if !live || row["status"] != "running" {
         return title.map_or_else(|| step.into(), |t| format!("{step} · {t}"));
     }
@@ -63,7 +63,7 @@ fn description(row: &Value, live: bool, step: &str, now: u64) -> String {
             && now.saturating_sub(at) < 120_000
             && let Some(text) = caption(&field["text"], 120)
         {
-            return text.into();
+            return unmarked(text);
         }
     }
     let action = if row["step"] == "command" {
@@ -73,7 +73,7 @@ fn description(row: &Value, live: bool, step: &str, now: u64) -> String {
     };
     let label = action.unwrap_or(step);
     match title {
-        Some(t) if row["step"].is_null() || t == label => t.into(),
+        Some(t) if row["step"].is_null() || t == label => t,
         Some(t) => format!("{t} · {label}"),
         None => label.into(),
     }
@@ -220,7 +220,7 @@ pub(super) fn list(lines: &mut Lines, run: &Value, width: usize, show_rows: bool
             let mut text = format!("  #{} ○ {}", row["slot"], tr("Not resumed"));
             if let Some(label) = caption(&row["title"], 80) {
                 text.push_str(" · ");
-                text.push_str(label);
+                text.push_str(&unmarked(label));
             }
             lines.push(Line::from(fit(&text, width).fg(MUTED)));
         }

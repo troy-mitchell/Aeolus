@@ -330,6 +330,53 @@ test("public updates withhold values next to a secret label or an option", () =>
     assert.equal(line(text), shown, text);
 });
 
+test("a message of several lines keeps its emphasis and loses its block markers", () => {
+  for (const [text, shown] of [
+    [
+      "先回答。\n\n**“整段”是什么**：一张纸条",
+      "先回答。 **“整段”是什么**：一张纸条",
+    ],
+    ["## 计划\n先看 `src/db.ts`", "**计划** 先看 src/db.ts"],
+    ["### The **plan** \r\nRead", "The **plan** Read"],
+    ["## `src/db.ts`\nRead", "**src/db.ts** Read"],
+    ["Next:\n- one\n  * two\n+ three", "Next: • one • two • three"],
+    ["1. one\n2. two", "1. one 2. two"],
+    ["Done\n\n---\n\nNext\n***\nEnd", "Done Next End"],
+    // A single line may be an older note, which must read back unchanged.
+    ["## Plan", "## Plan"],
+    ["- one - two", "- one - two"],
+    // A prompt at the start still hides a command.
+    ["# rm -r data\nDone", undefined],
+    ["$ make\nDone", undefined],
+  ] as const) {
+    assert.equal(line(text), shown, JSON.stringify(text));
+    if (shown) assert.equal(line(shown), shown);
+  }
+});
+
+test("emphasis and links do not separate a secret from its label or option", () => {
+  for (const [text, shown] of [
+    ["**密码**：`hunter2`", "**密码**：…"],
+    ["密码是 **`hunter2`**", "密码是 **…**"],
+    ["the *token* `a8f3k2l9`", "the *token* …"],
+    ["~~token~~ `a8f3k2l9`", "~~token~~ …"],
+    ["## Token\n`a8f3k2l9` works", "**Token** … works"],
+    ["**password**: hunter2", undefined],
+    ["The [password](a.md): hunter2", undefined],
+    ["Run **--token** abc", undefined],
+    ["Run **`-p`** `hunter2`", undefined],
+    ["Run *-p* hunter2", undefined],
+    ["Run **--port** 3000", undefined],
+    ["See **/etc/hosts**", undefined],
+    ["See **~/x**", undefined],
+    // Other names keep their emphasis.
+    ["Run **`--json`** on **`src/db.ts`**", "Run **--json** on **src/db.ts**"],
+    ["见 **docs/web.md**", "见 **docs/web.md**"],
+    ["2 * 3 ~5", "2 * 3 ~5"],
+  ] as const)
+    assert.equal(line(text), shown, text);
+});
+
 test("a published line reads back unchanged and older notes stay valid", () => {
   // The rule before names were allowed. Its notes can still be in the
   // activity file of a worker that outlived the daemon's upgrade.
@@ -387,12 +434,21 @@ test("a published line reads back unchanged and older notes stay valid", () => {
     " --port `v3000`",
     "密码是 `a8f3k2l9`",
     " the token `a8f3k2l9` ",
+    "**",
+    " **",
+    "** ",
+    "*",
+    "~~",
+    "\n",
+    "\n- ",
+    "\n## ",
   ];
   // Park and Miller's generator keeps a failure reproducible.
   let seed = 7;
   const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   let shown = 0,
     older = 0,
+    withdrawn = 0,
     cut = 0,
     labels = 0;
   for (let i = 0; i < 20000; i++) {
@@ -411,6 +467,12 @@ test("a published line reads back unchanged and older notes stay valid", () => {
         /(?:^|\s)(?:-\w[\w-]* \w|--\w[\w-]* \w*[\d:@])/,
         text,
       );
+      // Clients draw the line without these.
+      assert.doesNotMatch(
+        result.replace(/\*+|~~/gu, ""),
+        /ghp_|(?:^|\s)(?:~?\/\w|-\w[\w-]* \w|--\w[\w-]* \w*[\d:@])/,
+        text,
+      );
       // A stray backtick can turn the value into prose, as before.
       if (/(?:密码是|token) …/.test(result)) labels++;
       if (
@@ -421,10 +483,15 @@ test("a published line reads back unchanged and older notes stay valid", () => {
     const old = before(text);
     if (!old) continue;
     older++;
-    assert.equal(line(old), old, JSON.stringify(text));
+    // Only a marker that separates an option or a label from its secret
+    // withdraws an older note.
+    const now = line(old);
+    if (now === undefined && old !== old.replace(/\*+|~~/gu, "")) withdrawn++;
+    else assert.equal(now, old, JSON.stringify(text));
   }
-  const seen = [shown, older, cut, labels];
+  const seen = [shown, older, withdrawn, cut, labels];
   assert(shown > 1000 && older > 1000 && cut > 100 && labels > 100, `${seen}`);
+  assert(withdrawn < older / 20, `${seen}`);
 });
 
 test("a name that crosses the length limit is omitted whole", () => {

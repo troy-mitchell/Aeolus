@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inChinese } from "./client-language.ts";
 // @ts-expect-error Shared modules run directly without a compilation step.
-import { elapsed, live, subagents } from "../client/progress.js";
+import { currentAction, elapsed, live, subagents } from "../client/progress.js";
 // @ts-expect-error Shared modules run directly without a compilation step.
 import { date } from "../client/text.js";
 
@@ -104,6 +104,51 @@ test("notes of an earlier attempt or an ended turn are dropped", () => {
         .join()
         .includes("Background"),
     );
+});
+
+test("an update keeps its emphasis and a row gets plain text", () => {
+  const activity = {
+    latest: {
+      at: now,
+      seq: 1,
+      kind: "progress",
+      text: "**改动**：see [it](a)",
+    },
+    subagents: {
+      items: [
+        {
+          slot: 1,
+          status: "running",
+          title: "**Check**",
+          progress: { at: now, text: "Reads *all* of __init__.py" },
+        },
+        { slot: 2, status: "running", title: "**Check**" },
+        { slot: 3, status: "unknown", previousSession: true, title: "*Old*" },
+      ],
+    },
+  };
+  const working = { ...run, activity };
+  const [update] = live(working, false, now);
+  assert.deepEqual(update, {
+    key: "update",
+    text: "Progress · 改动：see it",
+    nodes: ["Progress · ", { type: "strong", children: ["改动"] }, "：see it"],
+  });
+  const { key, ...shown } = update;
+  assert.deepEqual(currentAction(working), shown);
+  const { rows, previous } = subagents(working, now);
+  assert.deepEqual(
+    rows.map((row: any) => row.text),
+    ["Reads all of __init__.py", "Check"],
+  );
+  assert(!rows.some((row: any) => row.accessible.includes("*")));
+  assert.equal(previous.rows[0].text, "#3 ○ Not resumed · Old");
+  // Nothing to style: the caller draws the text.
+  activity.latest.text = "Plain __init__ text";
+  assert.deepEqual(live(working, false, now)[0], {
+    key: "update",
+    text: "Progress · Plain __init__ text",
+  });
 });
 
 test("a model request has a clock until the client waits for its own retry", () => {

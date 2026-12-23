@@ -4,6 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import { lexer } from "marked";
 import {
   markdown,
+  plainText,
   type Block,
   type Inline,
   type Node,
@@ -30,6 +31,11 @@ function parse(text: string) {
 export const Markdown = memo(function Markdown(props: { text: string }) {
   return <Blocks nodes={parse(props.text)} />;
 });
+
+/** Part of a line, for a caller that draws its own Text. */
+export function Emphasis({ nodes }: { nodes: Node[] }) {
+  return inline(nodes, useStyles());
+}
 
 /** Copies `text` and confirms it with a check mark. */
 export function CopyButton(props: { text: string; label?: string }) {
@@ -277,19 +283,6 @@ function Table({ rows }: { rows: Node[][][] }) {
   );
 }
 
-function plainText(nodes: Node[]): string {
-  return nodes
-    .map((node) =>
-      typeof node === "string"
-        ? node
-        : "text" in node
-          ? node.text
-          : "children" in node
-            ? plainText(node.children)
-            : "",
-    )
-    .join("");
-}
 // Chinese characters take about twice the width of Latin ones.
 const width = (text: string) =>
   text.length + (text.match(/[\u2e80-\uffef]/g)?.length ?? 0);
