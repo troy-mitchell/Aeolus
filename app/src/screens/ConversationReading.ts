@@ -38,7 +38,7 @@ export function useReading(
     async function acknowledge(id: string) {
       const { path, body } = markRead(id);
       // The user asked for nothing, so a failure is nothing to tell.
-      if (!(await submit(path, body, true))) reads.failed(id);
+      if (!(await submit(path, body, () => {}))) reads.failed(id);
     }
     function measure() {
       frame.current = undefined;

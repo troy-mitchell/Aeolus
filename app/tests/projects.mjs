@@ -306,7 +306,13 @@ async function scenario(options) {
   await item("project-text").fill("select");
   await item("level-high").click();
   await item("create").click();
-  await shows("Check your directory and connection");
+  // The daemon's answer is at the field, in words and without a toast.
+  await shows("This directory does not exist", alerts);
+  assert.equal(await alerts.count(), 1);
+  assert.equal(await page.getByText("ENOENT").count(), 0);
+  await page.waitForFunction(
+    () => document.activeElement?.dataset.testid === "project-cwd",
+  );
   assert.equal(sent().length, 1);
   assert.equal((await f.api()).subjects.length, 0);
   await capture("project-refused");

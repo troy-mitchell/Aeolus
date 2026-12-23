@@ -282,12 +282,16 @@ function createSession() {
    * Send a command once. Resolves with the daemon's receipt after the
    * snapshot includes it. Otherwise it explains the problem in a toast and
    * resolves to undefined, and the draft must stay. The daemon records the
-   * same command only once, even if the app ended before the answer. With
-   * `quiet`, for what the app sends by itself, it explains nothing.
+   * same command only once, even if the app ended before the answer. `say`
+   * takes the explanation to another place, or nowhere for what the app sends
+   * by itself.
    */
-  async function submit(path: string, body: object, quiet = false) {
+  async function submit(
+    path: string,
+    body: object,
+    say: (note: string) => void = toast,
+  ) {
     const target = live?.commands;
-    const say = quiet ? () => {} : toast;
     if (!target) return;
     if (!view.get().online) return void say(tr("Offline. Draft kept."));
     let outcome = await target.submit(path, body);

@@ -107,6 +107,24 @@ export function projectValues({ architects, architect }, kept) {
 }
 
 /**
+ * What the form says about a refusal, below its directory if that is the
+ * reason. The daemon passes on what its system says about a path.
+ * @param {string} note
+ * @returns {{ cwd?: string, form?: string }}
+ */
+export function refusedProject(note) {
+  if (/\b(ENOENT|ENOTDIR)\b|^(Error: )?Invalid working directory$/.test(note))
+    return { cwd: tr("This directory does not exist") };
+  if (/\b(EACCES|EPERM)\b/.test(note))
+    return { cwd: tr("The daemon cannot open this directory") };
+  if (/Specify an absolute working directory$/.test(note))
+    return { cwd: tr("Start with / or ~/") };
+  if (/Cannot run in an application data directory$/.test(note))
+    return { cwd: tr("Aeolus keeps its own data in this directory") };
+  return { form: note };
+}
+
+/**
  * The request creates the project and sends its first message. The receipt
  * names the conversation in `subjectId`. `missing` tells for each field what
  * to enter first.

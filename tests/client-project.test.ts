@@ -6,6 +6,7 @@ import {
   directories,
   projectForm,
   projectValues,
+  refusedProject,
   suggestions,
   // @ts-expect-error Shared modules run directly without a compilation step.
 } from "../client/project.js";
@@ -156,4 +157,26 @@ test("a kept form returns with what is still offered", () => {
   });
   assert.equal(projectValues(form(), kept).architect, "");
   assert.equal(projectValues(form(), kept).text, "Fix it");
+});
+
+test("a refusal is explained at the directory if that is the reason", () => {
+  for (const [note, cwd] of [
+    [
+      "Error: ENOENT: no such file or directory, lstat '/tmp/missing'",
+      "This directory does not exist",
+    ],
+    ["Error: Invalid working directory", "This directory does not exist"],
+    [
+      "Error: EACCES: permission denied, lstat '/root/a'",
+      "The daemon cannot open this directory",
+    ],
+    ["Error: Specify an absolute working directory", "Start with / or ~/"],
+    [
+      "Error: Cannot run in an application data directory",
+      "Aeolus keeps its own data in this directory",
+    ],
+  ])
+    assert.deepEqual(refusedProject(note), { cwd });
+  for (const note of ["Offline. Draft kept.", "Response not confirmed"])
+    assert.deepEqual(refusedProject(note), { form: note });
 });

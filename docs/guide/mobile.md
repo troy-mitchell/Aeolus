@@ -182,8 +182,9 @@ and opens the project or the message you select.
 
 **New project** asks for a directory on the computer, not on the phone, and
 for a first message. Below the field you can select a directory that already
-has a project. The app keeps the form until the daemon has accepted it, also
-when you close the form or the app.
+has a project. If the daemon cannot use the directory, the field says why.
+The app keeps the form until the daemon has accepted it, also when you close
+the form or the app.
 
 ### Answer a question
 

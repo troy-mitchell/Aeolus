@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
 import {
   createProject,
   directories,
   projectForm,
   projectValues,
+  refusedProject,
   suggestions,
   type Values,
 } from "../../../client/project.js";
@@ -36,13 +37,17 @@ export function NewProject({ close }: { close: () => void }) {
   const [typed, setTyped] = useState<Partial<Values> | null>(() =>
     JSON.parse(drafts.get(kept) ?? "null"),
   );
-  const [error, setError] = useState<string>();
+  const [refused, setRefused] = useState<ReturnType<typeof refusedProject>>();
   const [sending, setSending] = useState(false);
   const [pressed, setPressed] = useState(false);
   const fields = {
     cwd: useRef<TextInputInstance>(null),
     text: useRef<TextInputInstance>(null),
   };
+  // Once the field takes the focus again, after the answer.
+  useEffect(() => {
+    if (refused?.cwd) fields.cwd.current?.focus();
+  }, [refused]);
   const values = projectValues(form, typed);
   const made = createProject(values);
   const offered = suggestions(known, values.cwd);
@@ -58,27 +63,36 @@ export function NewProject({ close }: { close: () => void }) {
     const next = { ...values, ...part };
     drafts.set(kept, JSON.stringify(next));
     setTyped(next);
+    // It was about what the field held before.
+    if ("cwd" in part) setRefused(undefined);
   }
   const text = (key: "cwd" | "title" | "text") => ({
     id: "project-" + key,
     value: values[key],
     // What is missing, from the first attempt until it is there.
-    error: pressed && key !== "title" ? made.missing?.[key] : undefined,
+    error:
+      (pressed && key !== "title" && made.missing?.[key]) ||
+      (key === "cwd" && refused?.cwd) ||
+      undefined,
     editable: !sending,
     onChangeText: (value: string) => change({ [key]: value }),
   });
   async function create() {
     setPressed(true);
-    setError(undefined);
+    setRefused(undefined);
     if (made.missing) {
       const { cwd, text } = fields;
       return (made.missing.cwd ? cwd : text).current?.focus();
     }
     setSending(true);
-    const receipt = await submit(made.request.path, made.request.body);
+    const { path, body } = made.request;
+    let reason: typeof refused;
+    const receipt = await submit(path, body, (note) => {
+      reason = refusedProject(note);
+    });
     setSending(false);
-    if (!receipt?.subjectId)
-      return setError(tr("Check your directory and connection"));
+    setRefused(reason);
+    if (!receipt?.subjectId) return;
     drafts.remove(kept);
     close();
     open(receipt.subjectId);
@@ -90,14 +104,14 @@ export function NewProject({ close }: { close: () => void }) {
       onClose={close}
       footer={
         <View style={[styles.footer, docked && styles.line]}>
-          {!!error && (
+          {!!refused?.form && (
             <Text
               kind="small"
               tone="red"
               accessibilityRole="alert"
               style={docked && styles.note}
             >
-              {error}
+              {refused.form}
             </Text>
           )}
           <Button
