@@ -10,7 +10,7 @@ import {
 } from "../../../client/environment.js";
 import { tr } from "../../../client/text.js";
 import { dark, light } from "../../../client/theme.js";
-import { platform } from "../platform";
+import { fonts, platform } from "../platform";
 import { useActions, useSession } from "../session";
 import {
   Button,
@@ -381,6 +381,16 @@ function About() {
             setLicense({ title: "Lucide", path: "/lucide-license.txt" })
           }
         />
+        {fonts.map(({ name, path }) => (
+          <Row
+            key={name}
+            id={"font-" + name}
+            title={tr("Font")}
+            detail={name}
+            trailing={more}
+            onPress={() => setLicense({ title: name, path })}
+          />
+        ))}
       </Rows>
       {license && (
         <Sheet title={license.title} onClose={() => setLicense(undefined)}>

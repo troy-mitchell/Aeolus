@@ -28,8 +28,8 @@ repair commands. The checks never start an inference or refresh a login.
 Use `aeolus doctor` on the host to check settings for the next start.
 
 The browser loads Geist, Geist Mono and Lucide assets locally, including
-in the Linux package. Open **Settings → About → Fonts and icons** to read
-their licenses separately from the Aeolus license.
+in the Linux package. Open **Settings → About** to read their licenses
+separately from the Aeolus license.
 
 ## Start on loopback
 
@@ -110,7 +110,8 @@ changing the address or replacing the daemon token requires a new login.
 Only use this option on a trusted, encrypted network. Sign out before
 handing a device to anyone else.
 
-Open **Settings → General → Session** to see the device ID and expiration.
+Open **Settings → General** to see how this browser is signed in under
+**Connection**, and its device ID and expiration under **Remembered devices**.
 **Sign out** revokes this browser's remembered access and signs out other
 tabs using that grant. A tab signed in separately with the main token
 keeps its own session. To revoke another device, sign in with the main

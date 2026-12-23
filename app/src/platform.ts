@@ -36,8 +36,7 @@ export const newRequestId = () => uuid.v4();
 /** Color the icons of the system bars, and the keyboard and menus. */
 export function useSystemTheme(theme: Theme, dark: boolean) {
   useEffect(() => {
-    if (Platform.OS !== "web")
-      Appearance.setColorScheme(theme === "system" ? "auto" : theme);
+    Appearance.setColorScheme(theme === "system" ? "auto" : theme);
   }, [theme]);
   useEffect(() => {
     StatusBar.setBarStyle(dark ? "light-content" : "dark-content");
@@ -45,3 +44,8 @@ export function useSystemTheme(theme: Theme, dark: boolean) {
       NavigationBar.setStyle(dark ? "light" : "dark");
   }, [dark]);
 }
+/** The system needs no hint. Only a page names its language. */
+export function useSystemLanguage(_language: string) {}
+
+/** Fonts that come with the app. Both platforms use their own. */
+export const fonts: { name: string; path: string }[] = [];

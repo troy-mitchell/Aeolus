@@ -140,6 +140,13 @@ export function confirm(question: {
  */
 export const toast = (text: string) => messages.set({ text, above: covered() });
 
+/** Take back every question and message, for example after signing out. */
+export function withdraw() {
+  for (const layer of layers.get())
+    if (layer.question && !layer.leaving) layer.onClose();
+  messages.set(undefined);
+}
+
 /** True while something covers the screen, for example to pause read receipts. */
 export const useCovered = () =>
   useSyncExternalStore(layers.subscribe, covered, covered);
