@@ -1,5 +1,5 @@
 import { createContext, memo, useContext } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { release } from "../../../client/compose.js";
 import type {
   Action,
@@ -7,7 +7,6 @@ import type {
   Previous,
   Progress,
 } from "../../../client/transcript.js";
-import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
 import {
   AgentMark,
@@ -15,14 +14,23 @@ import {
   CopyButton,
   Icon,
   Markdown,
+  Press,
   radius,
   Text,
   themed,
   touch,
 } from "../ui";
+import { folded, useNear } from "./ConversationDevice";
 import { RunCard } from "./RunCard";
 
 export type RowModel = Message | Previous | Progress;
+
+/**
+ * The key of a button that sends something about one attempt. With another
+ * attempt it is another button, so a press that began before is lost.
+ */
+export const pinned = (key: string, about: object | undefined) =>
+  key + JSON.stringify(about);
 
 /** Folds or unfolds the turn of a row. Set by the conversation. */
 export const Fold = createContext<(row: Message) => void>(() => {});
@@ -64,17 +72,23 @@ export const ConversationRow = memo(function ConversationRow(props: {
   divided: boolean;
 }) {
   const { row } = props;
-  const styles = useStyles();
   if (row.kind === "previous") return <Text kind="small">{row.text}</Text>;
   if (row.kind === "progress") return <Work row={row} />;
+  return <Written row={row} divided={props.divided} />;
+});
+
+function Written({ row, divided }: { row: Message; divided: boolean }) {
+  const styles = useStyles();
+  const { near, events } = useNear();
   return (
     <View
       testID={row.entry.id && "entry-" + row.entry.id}
-      style={props.divided && styles.divided}
+      {...events}
+      style={divided && styles.divided}
     >
       {/* The button that was pressed stays, and with it the focus. */}
       <Tools row={row} />
-      {row.folded ? <Folded row={row} /> : <Open row={row} />}
+      {row.folded ? <Folded row={row} /> : <Open row={row} near={near} />}
       {!!row.reason && (
         <Text kind="small" selectable style={row.mine && styles.right}>
           {row.reason}
@@ -83,13 +97,13 @@ export const ConversationRow = memo(function ConversationRow(props: {
       {row.actions.length > 0 && (
         <View style={[styles.actions, row.mine && styles.end]}>
           {row.actions.map((action) => (
-            <Act key={action.key} action={action} />
+            <Act key={pinned(action.key, action.request)} action={action} />
           ))}
         </View>
       )}
     </View>
   );
-});
+}
 
 function Work({ row }: { row: Progress }) {
   const styles = useStyles();
@@ -131,14 +145,14 @@ function Act({ action }: { action: Action }) {
       </View>
     );
   return (
-    <Pressable
-      testID={id}
+    <Press
+      id={id}
       accessibilityRole="button"
       onPress={press}
-      style={({ pressed }) => [styles.quiet, pressed && styles.pressed]}
+      style={styles.quiet}
     >
       <Text kind="small">{label}</Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -150,16 +164,17 @@ function Tools({ row }: { row: Message }) {
   if (!turn) return null;
   return (
     <View style={[styles.tools, mine && !folded && styles.end]}>
-      <Pressable
-        testID={"fold-" + row.key}
+      <Press
+        id={"fold-" + row.key}
+        tip={turn.label}
         accessibilityRole="button"
         accessibilityLabel={turn.label}
         aria-expanded={!folded}
         onPress={() => fold(row)}
-        style={({ pressed }) => [styles.fold, pressed && styles.pressed]}
+        style={styles.fold}
       >
         <Icon name={folded ? "right" : "down"} size={16} tone="mid" />
-      </Pressable>
+      </Press>
       {source && <Source source={source} />}
     </View>
   );
@@ -169,17 +184,18 @@ function Source({ source }: { source: NonNullable<Message["source"]> }) {
   const styles = useStyles();
   const { open } = useActions();
   return (
-    <Pressable
+    <Press
+      tip={source.label}
       accessibilityRole="link"
       accessibilityLabel={source.label}
       onPress={() => open(source.open.id, source.open.entry)}
-      style={({ pressed }) => [styles.source, pressed && styles.pressed]}
+      style={styles.source}
     >
       <Text kind="small" tone="mid" lines={1} style={styles.shrink}>
         {source.label}
       </Text>
       <Icon name="link" size={12} tone="mid" />
-    </Pressable>
+    </Press>
   );
 }
 
@@ -187,14 +203,13 @@ function Folded({ row }: { row: Message }) {
   const styles = useStyles();
   const fold = useContext(Fold);
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={row.label + ". " + row.excerpt}
-      accessibilityHint={tr("Expand turn")}
+    <Press
+      tip={row.time + "\n" + row.excerpt}
+      {...folded(row.label + ". " + row.excerpt)}
       // Every row of the turn does the same, so their targets may overlap.
       hitSlop={12}
       onPress={() => fold(row)}
-      style={({ pressed }) => [styles.folded, pressed && styles.pressed]}
+      style={styles.folded}
     >
       <View style={styles.excerpt}>
         <Text
@@ -215,12 +230,24 @@ function Folded({ row }: { row: Message }) {
         )}
       </View>
       {!!row.receipt && <Text kind="small">{row.receipt}</Text>}
-    </Pressable>
+    </Press>
   );
 }
 
-function Open({ row }: { row: Message }) {
+function Open({ row, near }: { row: Message; near?: boolean }) {
   const styles = useStyles();
+  // Its label already has the time for a screen reader. Always in the layout,
+  // so that nothing moves below the mouse.
+  const time = near !== undefined && (
+    <Text
+      kind="small"
+      lines={1}
+      aria-hidden
+      style={[styles.time, !near && styles.away]}
+    >
+      {row.time}
+    </Text>
+  );
   if (row.mine)
     return (
       <>
@@ -242,6 +269,7 @@ function Open({ row }: { row: Message }) {
             {row.receipt}
           </Text>
         )}
+        {time && <View style={styles.below}>{time}</View>}
       </>
     );
   return (
@@ -259,6 +287,8 @@ function Open({ row }: { row: Message }) {
         </Text>
         {!row.turn && row.source && <Source source={row.source} />}
         {!!row.receipt && <Text kind="small">{row.receipt}</Text>}
+        <View style={styles.free} />
+        {time}
         <View style={styles.copy}>
           <CopyButton text={row.text} />
         </View>
@@ -274,7 +304,6 @@ const useStyles = themed((c) => ({
   shrink: { flexShrink: 1 },
   end: { justifyContent: "flex-end" },
   right: { textAlign: "right" },
-  pressed: { backgroundColor: c.active },
   // The icons, not their touch targets, line up with the text.
   tools: {
     flexDirection: "row",
@@ -305,7 +334,12 @@ const useStyles = themed((c) => ({
   preview: { flex: 1, fontSize: 15, lineHeight: 23 },
   meta: { flexDirection: "row", alignItems: "center", gap: 7 },
   name: { flexShrink: 1, fontWeight: "600" },
-  copy: { marginLeft: "auto", marginRight: -14 },
+  free: { flex: 1 },
+  time: { flexShrink: 0 },
+  away: { opacity: 0 },
+  // In the room between two rows.
+  below: { position: "absolute", top: "100%", right: 0 },
+  copy: { marginRight: -14 },
   mine: {
     flexDirection: "row",
     alignItems: "flex-end",

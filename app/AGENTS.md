@@ -128,15 +128,22 @@ reduced motion. Pass a `testID` as `id`.
 
 ## Conversation list
 
-`src/screens/ConversationList.tsx` mounts only the rows near the reader. The
-scroll view holds one child in place whenever the content changes: the last
-one at the end, else a visible row. Its index counts the head and the room
-above the rows, so keep the order of the children. Android and iOS hold it
-themselves. `ConversationDevice.web.ts` does it in a browser. A list that
-knows neither the child nor its height, like `FlatList`, moves the text
-under the reader when a turn unfolds.
+`src/screens/ConversationList.tsx` mounts only the rows near the reader. A
+browser mounts the first pages of a history completely, for a selection and
+its own search. The scroll view holds one child in place whenever the content
+changes: the last one at the end, else a visible row. Its index counts the
+head and the room above the rows, so keep the order of the children. Android
+and iOS hold it themselves. `ConversationDevice.web.ts` does it in a browser.
+A list that knows neither the child nor its height, like `FlatList`, moves
+the text under the reader when a turn unfolds.
 
-A row may change its height at any time. Never scroll from a row.
+A row may change its height at any time. Never scroll from a row. Whatever
+the list does by itself ends when the reader scrolls, with a finger through
+`onScrollBeginDrag` and in a browser with the wheel, the scroll bar or a key.
+
+What only a mouse, a keyboard or a wide window needs in a conversation is in
+`ConversationDevice.web.ts`. Its native counterpart names each part and does
+nothing.
 
 ## Verification
 

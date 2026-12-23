@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { connect, overflowing } from "./browser-client.mjs";
 import { setup } from "./fixture.ts";
 
 // Conversation settings against a real daemon. Only lost responses, refusals,
@@ -117,14 +118,20 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
     await route.fulfill({ response, json: body });
   };
 
-  const button = (label) =>
-    page.getByRole("button", { name: label, exact: true }).first();
-  const entry = page.locator('header [data-key="conversation"]');
-  const dialog = page.locator("dialog[open]");
+  const item = (id) => page.getByTestId(id);
+  const entry = item("conversation");
+  const dialog = page.getByRole("dialog").last();
   const toggle = dialog.getByRole("switch", { name: "Delegation" });
+  const alert = dialog.getByRole("alert");
   // A conversation can have a notice in place of its plain row.
   const row = (title = name) =>
-    page.locator("#navigator .session").filter({ hasText: title }).first();
+    item("project-list").getByRole("button").filter({ hasText: title }).first();
+  // It ends with the directory, which the old client showed as a tooltip.
+  const label = async (title, cwd = f.cwd) => {
+    const text = await row(title).getAttribute("aria-label");
+    assert(text.endsWith(" · " + cwd), text);
+    return text.slice(0, -(" · " + cwd).length);
+  };
   const shows = async (value, label) => {
     await dialog
       .locator('[role=switch][aria-checked="' + value + '"]')
@@ -134,33 +141,43 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
     assert(await toggle.evaluate((n) => n === document.activeElement));
   };
   const enabled = (value) =>
-    dialog.locator('[role=switch][aria-disabled="' + !value + '"]').waitFor();
+    dialog
+      .locator(
+        "[role=switch]" +
+          (value ? ':not([aria-disabled="true"])' : '[aria-disabled="true"]'),
+      )
+      .waitFor();
+  const drawer = async () => {
+    if (width <= 800) await item("projects").click();
+  };
   const visit = async (title = name) => {
-    if (width <= 800) await button("Projects").click();
+    await drawer();
     await row(title).click();
-    await page.waitForFunction(
-      (title) =>
-        document.querySelector("header .title strong").textContent === title,
-      title,
-    );
+    // The heading of the page, not the row that was pressed.
+    await page
+      .getByRole("heading", { name: title, exact: true })
+      .first()
+      .waitFor();
   };
   const closed = async () => {
     await page.keyboard.press("Escape");
-    await page.locator("dialog").waitFor({ state: "detached" });
+    await toggle.waitFor({ state: "detached" });
+  };
+  // A drawer is drawn when it opens. Look there, then return to the dialog.
+  const sidebar = async (look) => {
+    if (width > 800) return look();
+    await closed();
+    await drawer();
+    await look();
+    await page.keyboard.press("Escape");
+    await entry.click();
+    await toggle.waitFor();
   };
   const focused = (locator) =>
     locator.evaluate((n) => n === document.activeElement);
   const check = async (step) => {
     await settle(page);
-    assert.deepEqual(
-      await page.evaluate(() =>
-        [...document.querySelectorAll("header,dialog[open],#navigator")]
-          .filter((n) => n.scrollWidth > n.clientWidth + 1)
-          .map((n) => n.nodeName),
-      ),
-      [],
-      name + step,
-    );
+    assert.deepEqual(await overflowing(page), [], name + step);
     if (process.env.AEOLUS_SCREENSHOTS)
       await page.screenshot({
         path: process.env.AEOLUS_SCREENSHOTS + "/" + name + step + ".png",
@@ -168,10 +185,7 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
   };
 
   try {
-    await page.goto("http://" + listen);
-    await page.fill("#token", token);
-    await button("Connect").click();
-    await page.waitForSelector("#workspace:not([hidden])");
+    await connect(page, listen, token);
     // The console itself has no such settings.
     assert.equal(await entry.count(), 0);
     await visit();
@@ -179,7 +193,10 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
     const box = await entry.boundingBox();
     assert(box.x >= 0 && box.x + box.width <= width);
     if (width <= 800) assert(box.width >= 40 && box.height >= 40);
-    const heading = await page.locator("header .title").boundingBox();
+    const heading = await page
+      .getByRole("heading", { name, exact: true })
+      .first()
+      .boundingBox();
     assert(heading.width > 60 && heading.x + heading.width <= box.x + 1);
     await check("-header");
 
@@ -190,28 +207,33 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
     // The key is still held when focus arrives on the switch.
     await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
-    assert.equal(posts.length, 0);
+    // A press would have reached the daemon by now.
+    await page.evaluate(async () => {
+      for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+    });
+    assert.equal(posts.length, 0, "a held key");
     const text = await dialog.innerText();
     for (const part of [name, f.cwd, "Claude", "Directory", "Architect"])
       assert(text.includes(part), part);
     assert.match(text, /may delegate according to delegation\.yaml/);
-    assert.equal(await row().locator(".off-mark").count(), 0);
+    assert.equal(await row().getByTestId("off-mark").count(), 0);
     await check("-on");
     await page.keyboard.press("Space");
     await shows(false, "Off");
     await dialog.getByText(/^Aeolus jobs are off\./).waitFor();
-    const mark = row().locator(".off-mark");
-    await mark.waitFor({ state: "attached" });
-    assert.equal(await mark.textContent(), "−");
-    assert.equal(
-      await row().getAttribute("aria-label"),
-      name + " · Delegation off",
-    );
+    const mark = row().getByTestId("off-mark");
+    await sidebar(async () => {
+      await mark.waitFor();
+      assert.equal(await mark.textContent(), "−");
+      assert.equal(await label(), name + " · Delegation off");
+    });
     await check("-off");
     await page.keyboard.press("Enter");
     await shows(true, "On");
-    await mark.waitFor({ state: "detached" });
-    assert.equal(await row().getAttribute("aria-label"), name);
+    await sidebar(async () => {
+      await mark.waitFor({ state: "detached" });
+      assert.equal(await label(), name);
+    });
     assert.deepEqual(
       posts.map((p) => JSON.parse(p).delegation),
       ["off", "inherit"],
@@ -233,7 +255,7 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
       await route.abort();
     };
     await toggle.click();
-    await dialog.getByRole("alert").getByText(LOST).waitFor();
+    await alert.getByText(LOST).waitFor();
     await shows(true, "On");
     assert.equal(configured(), 3);
     await check("-lost");
@@ -248,7 +270,7 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
     assert.equal(posts.length, 2);
     assert.equal(posts[0], posts[1]);
     assert.equal(configured(), 3);
-    assert.equal(await dialog.locator("[role=alert]").textContent(), "");
+    assert.equal(await alert.count(), 0);
 
     // Another client changes the open value, then wins against this one.
     await elsewhere("inherit");
@@ -261,8 +283,7 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
     );
     await elsewhere("inherit");
     release();
-    await dialog
-      .getByRole("alert")
+    await alert
       .getByText("Delegation changed again. Showing the latest value.")
       .waitFor();
     await shows(true, "On");
@@ -276,31 +297,30 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
       });
     };
     await toggle.click();
-    await dialog
-      .getByRole("alert")
+    await alert
       .getByText("Delegation cannot change now", { exact: true })
       .waitFor();
     await shows(true, "On");
 
     // The Actions menu offers the same dialog.
     await closed();
-    await button("Actions").click();
+    await item("more").click();
     await dialog.getByRole("button", { name: "Conversation settings" }).click();
     await toggle.waitFor();
     await toggle.click();
     await shows(false, "Off");
     await closed();
-    assert(await focused(button("Actions")));
+    assert(await focused(item("more")));
 
     // These two are slow and independent of the palette.
     if (theme === "light") {
-      // The header is rebuilt while the connection is down. The dialog stays
+      // The header changes while the connection is down. The dialog stays
       // open, cannot send, and still returns focus to the entry it came from.
       await entry.click();
       await toggle.waitFor();
       const before = posts.length;
       await f.restart();
-      await page.waitForFunction(() => document.querySelector("header .error"));
+      await item("status").getByText("Offline").waitFor();
       await enabled(false);
       await page.keyboard.press("Space");
       await enabled(true);
@@ -326,15 +346,12 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
       await shows(false, "Off");
       await dialog.getByText(IN_FLIGHT, { exact: true }).waitFor();
       const working = row(jobs);
-      await working
-        .locator(".off-mark.finishing")
-        .waitFor({ state: "attached" });
-      assert.equal(
-        await working.getAttribute("aria-label"),
-        jobs + " · Delegation off · Finishing executor jobs",
-      );
-      // The mark leaves the running indicator alone.
-      assert.equal(await working.locator(".spinner").count(), 1);
+      await sidebar(async () => {
+        await working.getByTestId("finishing-mark").waitFor();
+        // The mark leaves the state of the run beside it alone.
+        const finishing = jobs + " · Delegation off · Finishing executor jobs";
+        assert.equal(await label(jobs, cwd), finishing + " · Delegating");
+      });
       await check("-finishing");
       await closed();
       writeFileSync(cwd + "/release", "");
@@ -344,12 +361,11 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
           (r) => !["running", "delegated", "queued"].includes(r.status),
         );
       });
-      await working
-        .locator(".off-mark")
-        .getByText("−")
-        .waitFor({ state: "attached" });
-      await working.locator(".spinner").waitFor({ state: "detached" });
-      if (width <= 800) await button("Projects").click();
+      await drawer();
+      await working.getByTestId("off-mark").getByText("−").waitFor();
+      await item("project-list")
+        .locator('[aria-label*="Delegating"]')
+        .waitFor({ state: "detached" });
       await check("-marks");
       if (width <= 800) await page.keyboard.press("Escape");
     }
@@ -362,20 +378,22 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
       state.subjects = state.subjects.filter((s) => s.id !== id);
     });
     await elsewhere("inherit");
-    await page.locator("dialog").waitFor({ state: "detached" });
+    await toggle.waitFor({ state: "detached" });
     assert.equal(await entry.count(), 0);
 
     // An older daemon has no switch to offer. Its stored value still shows.
     snapshot = rewrite((state) => delete state.features.subjects);
     await elsewhere("off");
-    await mark.waitFor({ state: "attached" });
-    await visit();
-    assert.equal(await entry.count(), 0);
+    await drawer();
+    await mark.waitFor();
     assert.equal(await mark.textContent(), "−");
-    await button("Actions").click();
+    await row().click();
+    await page.getByRole("heading", { name, exact: true }).first().waitFor();
+    assert.equal(await entry.count(), 0);
+    await item("more").click();
     await dialog.getByRole("button", { name: "Rotate session" }).waitFor();
     assert.equal(await dialog.getByText("Conversation settings").count(), 0);
-    await closed();
+    await page.keyboard.press("Escape");
     assert.deepEqual(errors, []);
   } finally {
     // A request still being rewritten must not outlive its page.

@@ -11,6 +11,7 @@ import { accessScenarios, rememberedScenarios } from "./browser-access.mjs";
 import { activityScenarios } from "./browser-progress.mjs";
 import { readingScenarios } from "./browser-reading.mjs";
 import { projects } from "./browser-projects.mjs";
+import { threadScenarios } from "./browser-thread.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
@@ -114,6 +115,7 @@ try {
     remembered: () => rememberedScenarios(browser, listen, token),
     workspace: () => workspaceScenarios(browser, listen, settle),
     reading: () => readingScenarios(browser, listen),
+    thread: () => threadScenarios(browser, listen, settle),
     console: () => consoleProgress(browser),
     conversation: async () =>
       conversationScenarios(browser, await address(), settle),

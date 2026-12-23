@@ -23,7 +23,13 @@ import {
 import type { Exposure } from "../../../client/reading.js";
 import { column, side, themed, useReducedMotion } from "../ui";
 import { nativeDriver } from "../ui/platform";
-import { holdAlways, holdChild, offset } from "./ConversationDevice";
+import {
+  complete,
+  holdAlways,
+  holdChild,
+  offset,
+  selecting,
+} from "./ConversationDevice";
 import { places, type Range } from "./ConversationPlaces";
 import {
   ConversationRow,
@@ -155,6 +161,17 @@ export function ConversationList(props: {
         from + (1 + screens) * tall,
       );
     }
+    /** The rows to mount. */
+    function wanted(): Range {
+      const have = mounted();
+      if (have && covers(have, around(ENOUGH))) return have;
+      const near = around(settled ? AHEAD : ENOUGH);
+      if (!have || !selecting()) return near;
+      return {
+        first: Math.min(have.first, near.first),
+        end: Math.max(have.end, near.end),
+      };
+    }
     /** The row to hold, or nothing for the tail. */
     function anchor() {
       if (follows) return "";
@@ -269,7 +286,18 @@ export function ConversationList(props: {
       latest.current.onMove();
     }
 
+    /** The reader scrolls. Returns whether the list was moving by itself. */
+    function touched() {
+      if (!settled) return false;
+      const moving = !!goal?.animated;
+      clearTimeout(landing);
+      goal = undefined;
+      follow(end() - y < NEAR);
+      return moving;
+    }
+
     return {
+      touched,
       /** While rendering: which rows to mount and which one to hold. */
       draw(next_: RowModel[]) {
         const { shown } = latest.current;
@@ -285,11 +313,8 @@ export function ConversationList(props: {
           follows = false;
           go({ key: shown.key });
         }
-        const have = mounted();
         const range =
-          have && covers(have, around(ENOUGH))
-            ? have
-            : around(settled ? AHEAD : ENOUGH);
+          rows.length > complete ? wanted() : { first: 0, end: rows.length };
         next = { range, anchor: anchor() };
         const { first, end } = range;
         const i = next.anchor
@@ -333,7 +358,7 @@ export function ConversationList(props: {
         check();
       },
       open() {
-        const off = holdAlways(list.current!);
+        const off = holdAlways(list.current!, touched);
         return () => {
           gone = true;
           off();
@@ -358,12 +383,6 @@ export function ConversationList(props: {
         }
         check();
         latest.current.onMove();
-      },
-      touched() {
-        if (!settled) return;
-        clearTimeout(landing);
-        goal = undefined;
-        follow(end() - y < NEAR);
       },
       resized({ nativeEvent: { layout } }: LayoutChangeEvent) {
         if (layout.width !== width) {
