@@ -74,12 +74,19 @@ async function open(name, { width = 390, dark = false, change } = {}) {
     [token, dark ? "zh-CN" : "en"],
   );
   const t = (key) => (dark ? chinese[key] : key);
+  // The conversation behind a sheet can show the same run and text.
+  const front = (found) =>
+    found.and(page.locator(':not([aria-hidden="true"] *)'));
   const app = {
     page,
     t,
-    item: (id) => page.getByTestId(id),
-    text: (value, exact = true) => page.getByText(value, { exact }),
-    button: (label) => page.getByRole("button", { name: label, exact: true }),
+    item: (id) => front(page.getByTestId(id)),
+    text: (value, exact = true) => front(page.getByText(value, { exact })),
+    button: (label) =>
+      front(page.getByRole("button", { name: label, exact: true })),
+    /** In a sheet with another one above it. */
+    below: (id) => page.getByTestId(id).last(),
+    labelled: (label) => front(page.getByLabel(label)),
     broken: (path) => broken.add(`http://${served.listen}/v1/${path}`),
     capture: async (part) => {
       assert.equal(
@@ -314,20 +321,22 @@ async function followed(project) {
   await app.item("panel-right").waitFor({ state: "hidden" });
   const heading = app.item("attempt");
   await heading.getByText("Claude · Running").waitFor();
-  const child = (label) => app.page.getByLabel(label);
-  await child(/^#1 · Reading · Explore · Tools 3 · 11,085 tokens$/).waitFor();
-  await child(/^#3 · Failed .*— tokens$/).waitFor();
-  await child(/Subagent call · Started$/)
+  await app
+    .labelled(/^#1 · Reading · Explore · Tools 3 · 11,085 tokens$/)
+    .waitFor();
+  await app.labelled(/^#3 · Failed .*— tokens$/).waitFor();
+  await app
+    .labelled(/Subagent call · Started$/)
     .nth(3)
     .waitFor();
   await app.text("Completed 0 · Failed 0").waitFor();
   await app.capture("attempt");
   writeFileSync(f.dir + "/fixture-native-1", "");
   await heading.getByText("Claude · Completed").waitFor();
-  await child(/^#1 · Completed .* · 21,007 tokens$/).waitFor();
-  await child(/ · Subagent #4 · Stopped$/).waitFor();
+  await app.labelled(/^#1 · Completed .* · 21,007 tokens$/).waitFor();
+  await app.labelled(/ · Subagent #4 · Stopped$/).waitFor();
   await app.text("Completed 4 · Failed 0").waitFor();
-  assert.equal(await child(/Subagent call · Started$/).count(), 0);
+  assert.equal(await app.labelled(/Subagent call · Started$/).count(), 0);
   await app.text("Verified").waitFor();
   await app.closeSheet();
   await app.item("activity").click();
@@ -407,7 +416,11 @@ async function batch(project) {
     expectedAttempt: null,
     expectedRevision: 0,
   });
-  await card.getByText(/From another client/).waitFor();
+  // Now below the sheet with the message.
+  await app
+    .below("run-" + consumer.id)
+    .getByText(/From another client/)
+    .waitFor();
   app.broken(`runs/${consumer.id}/amend`);
   await app.item("job-send").click();
   await app.text(/changed/i).waitFor();
@@ -469,7 +482,6 @@ async function synthetic() {
     asked.push(id);
     await route.fulfill(await answer(id));
   });
-  const child = (label) => app.page.getByLabel(label);
 
   // A caption expires and a line appears without news from the daemon.
   await app.item("activity").click();
@@ -490,10 +502,10 @@ async function synthetic() {
   runs = example(Date.now());
   app.publish();
   const live = app.item("run-live");
-  await child(/^#1 · Checking concurrent submissions/).waitFor();
+  await app.labelled(/^#1 · Checking concurrent submissions/).waitFor();
   assert.equal(await live.getByText("Beyond idle limit").count(), 0);
   await live.getByText("Beyond idle limit").waitFor();
-  await child(/^#1 · Double-click tests · cargo test/).waitFor();
+  await app.labelled(/^#1 · Double-click tests · cargo test/).waitFor();
   await live.getByText("submitOrder()", { exact: true }).waitFor();
   await app.capture("history");
   const failed = app.item("run-failed");
@@ -529,8 +541,8 @@ async function synthetic() {
   const batch = runs.find((r) => r.id === "batch");
   batch.cancel = true;
   app.publish();
-  await app.item("run-batch").getByText("codex · Cancelling").waitFor();
-  assert.equal(await app.item("redirect-writer").count(), 0);
+  await app.below("run-batch").getByText("codex · Cancelling").waitFor();
+  assert.equal(await app.page.getByTestId("redirect-writer").count(), 0);
   await app.item("job-send").click();
   await eventually(() => app.writes.length === 2, "a redirected job");
   const { mode, text, expectedRun, expectedJob } = app.writes[1].body;
@@ -573,19 +585,21 @@ async function synthetic() {
   assert.deepEqual(asked, ["live"]);
   answer = () => reply(tail(30, "Reading file"));
   release(reply(tail(1, "Stale file")));
-  await child(/Reading file 29 · Completed$/).waitFor();
-  assert.equal(await child(/Stale file/).count(), 0);
+  await app.labelled(/Reading file 29 · Completed$/).waitFor();
+  assert.equal(await app.labelled(/Stale file/).count(), 0);
   assert.deepEqual(asked, ["live", "live"]);
   const [helper] = run.activity.subagents.items;
   helper.tokens = 20000;
   helper.summary.at = Date.now() - 117000;
   app.publish();
-  await child(/^#1 · Checking concurrent .* 20,000 tokens$/).waitFor();
-  await child(/^#1 · Double-click tests · cargo test .* tokens$/).waitFor();
+  await app.labelled(/^#1 · Checking concurrent .* 20,000 tokens$/).waitFor();
+  await app
+    .labelled(/^#1 · Double-click tests · cargo test .* tokens$/)
+    .waitFor();
   assert.equal(asked.length, 2);
 
   // What the reader looks at stays in place while lines come and go above.
-  const row = child(/Reading file 12 · Completed$/);
+  const row = app.labelled(/Reading file 12 · Completed$/);
   await row.evaluate((node) => node.scrollIntoView({ block: "center" }));
   const { y } = await row.boundingBox();
   delete run.activity.lastProgressAt;
@@ -594,7 +608,7 @@ async function synthetic() {
   run.activity.completed = 5;
   answer = () => reply(tail(31, "Reading file"));
   app.publish();
-  await child(/Reading file 30 · Completed$/).waitFor();
+  await app.labelled(/Reading file 30 · Completed$/).waitFor();
   assert(Math.abs((await row.boundingBox()).y - y) < 2, "the row moved");
   await app.capture("scrolled");
   run.attempt = "two";
@@ -618,7 +632,7 @@ async function synthetic() {
     json: { run: "done", attempt: "one", tail: tail(1, "Reading file") },
   });
   app.disconnect();
-  await child(/Reading file 0 · Completed$/).waitFor();
+  await app.labelled(/Reading file 0 · Completed$/).waitFor();
   assert.equal(asked.filter((id) => id === "done").length, 2);
   await app.closeSheet();
   await app.closeSheet();
@@ -629,7 +643,7 @@ async function synthetic() {
   runs = Array.from({ length: 45 }, (_, i) => past(i));
   app.publish();
   await app.history();
-  const shown = app.page.getByTestId(/^run-/);
+  const shown = app.item(/^run-/);
   await app.item("run-past44").waitFor();
   assert.equal(await shown.count(), 20);
   runs.push(past(45));

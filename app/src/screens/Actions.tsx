@@ -1,39 +1,49 @@
+import { menu } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
-import { useActions } from "../session";
-import { Row, Rows, Sheet } from "../ui";
+import { useActions, useSession } from "../session";
+import { Row, Rows, Sheet, Text, themed } from "../ui";
 
-/** The menu behind the header's last button. Placeholder of the projects task. */
+/** The menu behind the header's last button. */
 export function Actions({ close }: { close: () => void }) {
-  const { show, go } = useActions();
-  const then = (run: () => void) => () => {
-    close();
-    run();
+  const styles = useStyles();
+  const { go, perform, show } = useActions();
+  const subject = useSession((s) => s.subject);
+  const rows = useSession((s) => menu(s.state, s.page, s.subject));
+  const open: Record<string, () => void> = {
+    new: () => show("NewProject"),
+    search: () => show("Search"),
+    inbox: () => go("inbox"),
+    history: () => show("History"),
+    configure: () => show("ConversationSettings", { subject }),
+    settings: () => go("settings"),
   };
   return (
     <Sheet title={tr("Actions")} onClose={close}>
       <Rows>
-        <Row
-          icon="new"
-          title={tr("New project")}
-          onPress={then(() => show("NewProject"))}
-        />
-        <Row
-          icon="search"
-          title={tr("Search")}
-          onPress={then(() => show("Search"))}
-        />
-        <Row icon="inbox" title={tr("Inbox")} onPress={() => go("inbox")} />
-        <Row
-          icon="history"
-          title={tr("Activity history")}
-          onPress={then(() => show("History"))}
-        />
-        <Row
-          icon="settings"
-          title={tr("Settings")}
-          onPress={() => go("settings")}
-        />
+        {rows.map(({ key, label, icon, request }) =>
+          icon ? (
+            <Row
+              key={key}
+              id={"action-" + key}
+              icon={icon}
+              title={label}
+              onPress={() => {
+                close();
+                if (request) void perform(request, label);
+                else open[key]?.();
+              }}
+            />
+          ) : (
+            <Text key={key} kind="small" selectable style={styles.fact}>
+              {label}
+            </Text>
+          ),
+        )}
       </Rows>
     </Sheet>
   );
 }
+
+const useStyles = themed(() => ({
+  fact: { paddingHorizontal: 11, paddingVertical: 5 },
+}));

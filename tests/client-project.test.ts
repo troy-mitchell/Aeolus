@@ -1,8 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inChinese } from "./client-language.ts";
-// @ts-expect-error Shared modules run directly without a compilation step.
-import { createProject, projectForm } from "../client/project.js";
+import {
+  createProject,
+  projectForm,
+  projectValues,
+  // @ts-expect-error Shared modules run directly without a compilation step.
+} from "../client/project.js";
 
 const features = { environment: ["requiresConsole"] };
 
@@ -29,7 +33,7 @@ test("a new project offers each architect's own effort levels", () => {
       value: "claude",
       label: "claude · sample",
       levels: [
-        { value: "", label: "high" },
+        { value: "", label: "Default · high" },
         { value: "low", label: "low" },
         { value: "high", label: "high" },
       ],
@@ -74,4 +78,40 @@ test("a project needs a directory and a message", () => {
     assert.deepEqual(createProject({ ...values, ...change }), {
       error: "Enter a directory and a message",
     });
+});
+
+test("a kept form returns with what is still offered", () => {
+  const offer = (adapter: string, levels: string[], change = {}) => ({
+    adapter,
+    levels,
+    ...change,
+  });
+  const form = (...profiles: object[]) => projectForm({ profiles });
+  const both = form(
+    offer("codex", ["low"]),
+    offer("claude", ["low", "high"], { preferred: true }),
+  );
+  const kept = {
+    cwd: "~/shop",
+    title: "Shop",
+    text: "Fix it",
+    architect: "codex",
+    level: "low",
+  };
+  assert.deepEqual(projectValues(both, kept), kept);
+  assert.deepEqual(projectValues(both), {
+    cwd: "",
+    title: "",
+    text: "",
+    architect: "claude",
+    level: "",
+  });
+  // The typed text stays when the choice beside it is gone.
+  assert.deepEqual(projectValues(form(offer("claude", ["high"])), kept), {
+    ...kept,
+    architect: "claude",
+    level: "",
+  });
+  assert.equal(projectValues(form(), kept).architect, "");
+  assert.equal(projectValues(form(), kept).text, "Fix it");
 });

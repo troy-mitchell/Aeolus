@@ -1,6 +1,12 @@
 import { tr } from "./text.js";
 
-/** @typedef {{ value: string, label: string }} Option */
+/**
+ * @typedef {{ value: string, label: string }} Option
+ * @typedef {{
+ *   cwd: string, title: string, text: string, architect: string,
+ *   level: string,
+ * }} Values
+ */
 
 /**
  * The choices for a new project. With a `notice` the daemon cannot start one.
@@ -27,7 +33,10 @@ export function projectForm(state) {
       value: p.adapter,
       label: p.adapter + " · " + (p.model || tr("Default model")),
       levels: [
-        { value: "", label: p.effort || tr("Default") },
+        {
+          value: "",
+          label: tr("Default") + (p.effort ? " · " + p.effort : ""),
+        },
         ...p.levels.map((level) => ({ value: level, label: level })),
       ],
     })),
@@ -36,12 +45,31 @@ export function projectForm(state) {
 }
 
 /**
+ * What the form shows for values kept from an earlier one. An architect or an
+ * effort that is not offered now gives way to the default.
+ * @param {ReturnType<typeof projectForm>} form
+ * @param {Partial<Values> | null} [kept]
+ * @returns {Values}
+ */
+export function projectValues({ architects, architect }, kept) {
+  const { cwd = "", title = "", text = "", level = "" } = kept ?? {};
+  const chosen =
+    architects.find((a) => a.value === kept?.architect) ??
+    architects.find((a) => a.value === architect) ??
+    architects[0];
+  return {
+    cwd,
+    title,
+    text,
+    architect: chosen?.value ?? "",
+    level: chosen?.levels.some((l) => l.value === level) ? level : "",
+  };
+}
+
+/**
  * The request creates the project and sends its first message. The receipt
  * names the conversation in `subjectId`.
- * @param {{
- *   cwd: string, title: string, text: string, architect: string,
- *   level: string,
- * }} values
+ * @param {Values} values
  * @returns {{ error: string } | { error?: undefined, request: import("./run.js").Request }}
  */
 export function createProject({ cwd, title, text, architect, level }) {

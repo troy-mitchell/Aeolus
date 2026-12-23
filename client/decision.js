@@ -54,7 +54,7 @@ function describe(state, item) {
   if (confirmation && !entry)
     return {
       title: label,
-      notice: tr("Full confirmation unavailable. Esc to close."),
+      notice: tr("Full confirmation unavailable."),
       choices: [],
       multiple: false,
       actions: [],
@@ -139,9 +139,13 @@ export function decisionForm(state, item) {
       error,
       sending,
     }),
-    /** @param {number} index */
+    /**
+     * Choose an option, or take it back. The only choice of a list can go
+     * again where a text may take its place.
+     * @param {number} index
+     */
     choose(index) {
-      if (prompt.multiple && selected.delete(index)) return;
+      if ((prompt.multiple || prompt.custom) && selected.delete(index)) return;
       if (!prompt.multiple) selected.clear();
       selected.add(index);
     },
@@ -167,7 +171,7 @@ export function decisionForm(state, item) {
         ? tr("Choose an option or enter an answer")
         : current
           ? undefined
-          : tr("Question changed. Esc to close.");
+          : tr("Question changed. Open Inbox again.");
       if (error) return;
       sending = true;
       return {
@@ -224,7 +228,7 @@ function row(state, item, run) {
   return {
     key: item.id,
     title: title(state, item.subject),
-    text: item.text,
+    text: item.text?.replace(/\s+/g, " ").trim() ?? "",
     time: date(item.at || item.started, true),
     reminder: quiet && tr("Quiet") + " · " + quiet.text,
     // A turn may keep the ID of a question it already got an answer to.

@@ -19,11 +19,12 @@ const adb = (...args) =>
   execFileSync("adb", args, { encoding: "utf8", maxBuffer: 64 << 20 });
 const shell = (...args) => adb("shell", ...args);
 
-function nodes() {
+/** On the screen. "--windows" adds the keyboard. */
+function nodes(...options) {
   let xml = "";
   // The dump fails while an animation runs.
   try {
-    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty");
+    xml = adb("exec-out", "uiautomator", "dump", ...options, "/dev/tty");
   } catch {}
   return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) => {
     const node = Object.fromEntries(
@@ -33,10 +34,10 @@ function nodes() {
     return { ...node, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1 };
   });
 }
-async function find(label, check, seconds = 30) {
+async function find(label, check, seconds = 30, ...options) {
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
-    const node = nodes().find(check);
+    const node = nodes(...options).find(check);
     if (node) return node;
     await wait(250);
   }
@@ -85,6 +86,9 @@ const listen = await freeAddress();
 const port = listen.split(":")[1];
 const heads = [],
   open = new Set();
+// Android repeats a request on a new connection, with the same ID, when the
+// daemon has closed an idle one. That is still one message.
+const sends = new Set();
 let token,
   lose = false;
 const proxy = createServer((peer) => {
@@ -92,13 +96,17 @@ const proxy = createServer((peer) => {
   open.add(peer);
   peer.on("data", (data) => {
     // The daemon gets the command and the app never hears about it.
-    if (lose && data.includes("POST ")) {
+    if (lose && data.includes("POST /v1/mainstage/send ")) {
       upstream.unpipe(peer);
       upstream.once("data", () => peer.destroy());
     }
-    for (const [head, method, path] of data
-      .toString("latin1")
-      .matchAll(/^(GET|POST) (\S+) HTTP\/1\.1\r\n[\s\S]*?\r\n\r\n/gm)) {
+    const source = data.toString("latin1");
+    const send = /^POST \/v1\/mainstage\/send [^]*"requestId":"([^"]+)/m;
+    const sent = send.exec(source)?.[1];
+    if (sent) sends.add(sent);
+    for (const [head, method, path] of source.matchAll(
+      /^(GET|POST) (\S+) HTTP\/1\.1\r\n[\s\S]*?\r\n\r\n/gm,
+    )) {
       const header = (name) =>
         new RegExp(`^${name}: (.*)\r$`, "im").exec(head)?.[1];
       heads.push({
@@ -179,8 +187,8 @@ try {
   await text("Console response from the app");
   capture("5-sent");
   assert.equal((await exchanges("Local reply from the app")).length, 1);
-  assert.equal(heads.filter((h) => h.method === "POST").length, 1);
-  step("the daemon recorded one message from one POST");
+  assert.equal(sends.size, 1);
+  step("the daemon recorded one message from one request");
 
   // Android's own back gesture takes the outermost part of the edge.
   const density = Number(shell("wm", "density").match(/\d+/)[0]) / 160;
@@ -212,6 +220,28 @@ try {
   await gone("theme-dark");
   await field("draft");
   step("back closes a sheet, then leaves the settings for the console");
+
+  // "input text" goes around the keyboard, so press its keys instead.
+  await tap("more");
+  await tap("action-search");
+  for (const letter of "ok") {
+    const { x, y } = await find(
+      "key " + letter,
+      (n) => n["content-desc"]?.toLowerCase() === letter,
+      30,
+      "--windows",
+    );
+    shell("input", "tap", String(x), String(y));
+  }
+  await find(
+    "typed text",
+    (n) => n["resource-id"] === "search" && n.text === "ok",
+  );
+  back();
+  await wait(500);
+  back();
+  await gone("search");
+  step("the search opens the keyboard and receives its keys");
 
   // Android starts the screen again in the same process for a new size.
   await type("draft", "Kept draft");
@@ -270,7 +300,7 @@ try {
   await tap("send");
   await find(
     "empty draft",
-    (n) => n.text === "What would you like to work on?",
+    (n) => n.text === "Ask anything across your projects…",
   );
   assert.equal((await exchanges("Local reply sent twice")).length, 1);
   step("a new process repeats an unconfirmed send without a second message");
