@@ -90,16 +90,21 @@ export const cut = {
 
 export const tabKeys = {
   onKeyDown(event: Key<HTMLElement>) {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[
+      event.key
+    ];
     const all = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>("[role=tab]"),
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        "[role=tab], [role=radio]",
+      ),
     ];
     const at = all.indexOf(event.target as HTMLElement);
     if (!step || at < 0) return;
     event.preventDefault();
     const next = all[(at + step + all.length) % all.length];
     next.focus();
-    next.click();
+    // A press on the answer that is chosen would take it back.
+    if (next.ariaChecked !== "true") next.click();
   },
 } as unknown as ViewProps;
 
@@ -127,6 +132,12 @@ export function useSurface(covered: boolean, above = false) {
   }, [covered]);
   return { ref: node, inert: covered } as unknown as ViewProps;
 }
+
+export const dialog = (title: string): ViewProps => ({
+  role: "dialog",
+  "aria-modal": true,
+  "aria-label": title,
+});
 
 export function useSystemBack(back: () => boolean) {
   useEffect(() => {

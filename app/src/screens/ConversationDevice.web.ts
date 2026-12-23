@@ -1,5 +1,21 @@
-import { useSyncExternalStore } from "react";
-import type { ScrollViewInstance, TextInputProps } from "react-native";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent as Key,
+} from "react";
+import {
+  useWindowDimensions,
+  type PressableProps,
+  type ScrollViewInstance,
+  type TextInputInstance,
+  type TextInputProps,
+  type ViewProps,
+} from "react-native";
+import { docked } from "../ui/sizes";
+import { useColors } from "../ui/theme";
+import type { Keys } from "./ConversationDevice";
 
 // react-native-web ignores maintainVisibleContentPosition. Do the same here:
 // remember where the held child was in the content and scroll by the
@@ -49,7 +65,11 @@ export function holdChild(list: ScrollViewInstance, index: number) {
   remember(node, index);
 }
 
-export function holdAlways(list: ScrollViewInstance) {
+// A wheel, the scroll bar and the keys that scroll. A finger drags.
+const HANDS = ["wheel", "pointerdown", "keydown"];
+const KEYS = /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/;
+
+export function holdAlways(list: ScrollViewInstance, taken: () => boolean) {
   const node = scroller(list);
   // The browser would hold a node of its own choice as well.
   node.style.setProperty("overflow-anchor", "none");
@@ -67,11 +87,30 @@ export function holdAlways(list: ScrollViewInstance) {
   sizes.observe(node);
   sizes.observe(node.firstElementChild!);
   node.addEventListener("scroll", scrolled);
+  function moves(event: Event) {
+    if (event instanceof KeyboardEvent && !KEYS.test(event.key)) return;
+    // A press beside all content can only be on the scroll bar.
+    if (event.type === "pointerdown" && event.target !== node) return;
+    // The browser would finish a smooth scroll in spite of the wheel.
+    if (taken()) node.scrollTo({ top: node.scrollTop, behavior: "instant" });
+  }
+  for (const name of HANDS)
+    node.addEventListener(name, moves, { passive: true });
   return () => {
     sizes.disconnect();
     node.removeEventListener("scroll", scrolled);
+    for (const name of HANDS) node.removeEventListener(name, moves);
   };
 }
+
+// A selection and the search of the browser reach only what is mounted. These
+// are the first pages of a conversation. A longer one mounts what is near.
+export const complete = 144;
+export const selecting = () => !getSelection()!.isCollapsed;
+
+// The text of a button cannot be selected. The arrow above the turn is the
+// button for the keyboard and for a screen reader.
+export const folded = (_label: string): PressableProps => ({ tabIndex: -1 });
 
 function subscribe(change: () => void) {
   const page = ["visibilitychange", "selectionchange"];
@@ -83,18 +122,77 @@ function subscribe(change: () => void) {
     for (const name of frame) window.removeEventListener(name, change);
   };
 }
-const attentive = () =>
-  !document.hidden && document.hasFocus() && getSelection()!.isCollapsed;
+const attentive = () => !document.hidden && document.hasFocus() && !selecting();
 export const useForeground = () => useSyncExternalStore(subscribe, attentive);
 
-export const useSendKey = (
-  send: () => void,
-): Pick<TextInputProps, "onKeyPress"> => ({
+// On a touch screen Enter makes a new line, as in the app.
+const typing = () => matchMedia("(pointer: coarse)").matches;
+export const useKeys = ({
+  send,
+  shortcut,
+}: Keys): Pick<TextInputProps, "onKeyPress"> => ({
   onKeyPress(event) {
-    const { key, ctrlKey, metaKey, isComposing } =
+    const { key, ctrlKey, metaKey, shiftKey, altKey, isComposing } =
       event.nativeEvent as unknown as KeyboardEvent;
-    if (key !== "Enter" || !(ctrlKey || metaKey) || isComposing) return;
-    event.preventDefault();
-    send();
+    if (isComposing) return;
+    if (key === "Enter") {
+      if (shiftKey || altKey || (typing() && !ctrlKey && !metaKey)) return;
+      event.preventDefault();
+      send();
+    } else if (ctrlKey && (key === "x" || key === "e")) {
+      // With a selection these are the browser's own, as all other keys are.
+      const field = event.target as unknown as HTMLTextAreaElement;
+      if (field.selectionStart !== field.selectionEnd) return;
+      if (shortcut(key)) event.preventDefault();
+    }
   },
 });
+export const resume = (field: TextInputInstance | null) =>
+  (field as unknown as HTMLElement | null)?.focus({ preventScroll: true });
+
+export function useRoom() {
+  const { width, height } = useWindowDimensions();
+  if (width < docked.left) return { above: 16, below: 12 };
+  return { above: Math.max(16, Math.min(44, height * 0.052)), below: 28 };
+}
+export function useFrame() {
+  const colors = useColors();
+  return { borderColor: colors.ink + "40" };
+}
+
+// A finger leaves nothing behind that could rest on a row, and a narrow
+// window has no room for more beside the names.
+const resting = matchMedia(`(hover: hover) and (min-width: ${docked.left}px)`);
+function watch(change: () => void) {
+  resting.addEventListener("change", change);
+  return () => resting.removeEventListener("change", change);
+}
+export function useNear() {
+  const rests = useSyncExternalStore(watch, () => resting.matches);
+  const [near, setNear] = useState(false);
+  const [events] = useState(() => {
+    const set = (near: boolean) => () => setNear(near);
+    return {
+      onMouseEnter: set(true),
+      onMouseLeave: set(false),
+      onFocus: set(true),
+      onBlur: set(false),
+    } as ViewProps;
+  });
+  return { near: rests ? near : undefined, events };
+}
+
+export function useFirst() {
+  const node = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    node.current!.querySelector<HTMLElement>("[tabindex='0']")?.focus();
+  }, []);
+  return {
+    ref: node,
+    onKeyDownCapture(event: Key) {
+      if (!event.repeat) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  } as unknown as ViewProps;
+}

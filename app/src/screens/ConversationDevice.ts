@@ -1,11 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AppState,
   DeviceEventEmitter,
   Platform,
+  type PressableProps,
   type ScrollViewInstance,
+  type TextInputInstance,
   type TextInputProps,
+  type ViewProps,
+  type ViewStyle,
 } from "react-native";
+import { tr } from "../../../client/text.js";
 
 /** How far a list is scrolled, if that is known without waiting for an event. */
 export const offset = (_list: ScrollViewInstance): number | undefined =>
@@ -17,8 +22,18 @@ export const offset = (_list: ScrollViewInstance): number | undefined =>
  * maintainVisibleContentPosition.
  */
 export const holdChild = (_list: ScrollViewInstance, _index: number) => {};
-/** Hold it also when a row changes by itself. */
-export const holdAlways = (_list: ScrollViewInstance) => () => {};
+/**
+ * Hold it also when a row changes by itself. `taken` reports that the reader
+ * scrolls, where the scroll view does not tell a hand from a command. It
+ * returns whether the list was moving by itself, which then has to stop.
+ */
+export const holdAlways =
+  (_list: ScrollViewInstance, _taken: () => boolean) => () => {};
+
+/** Up to how many rows are mounted wherever the reader is. */
+export const complete = 0;
+/** Whether a text is selected that has to stay mounted. */
+export const selecting = () => false;
 
 /** Whether the user can see the app and works with it. */
 export function useForeground() {
@@ -42,19 +57,58 @@ export function useForeground() {
   return active && focused;
 }
 
+/** What the keys of the composer do. */
+export type Keys = {
+  send: () => void;
+  /** Whether the button that does the same can be pressed. */
+  enabled: boolean;
+  /** Use the mode of Ctrl+E or Ctrl+X. False leaves the key its effect. */
+  shortcut: (key: string) => boolean;
+};
 /**
- * Call `send` for Ctrl+Enter and Cmd+Enter of a hardware keyboard while the
- * field has the focus. plugins/keys.js reports them on Android. iOS reports
+ * Listen to a hardware keyboard while the field has the focus.
+ * plugins/keys.js reports Ctrl+Enter and Cmd+Enter on Android. iOS reports
  * no modifier, so there the keys only make a new line.
  */
-export function useSendKey(
-  send: () => void,
+export function useKeys(
+  { send, enabled }: Keys,
   focused: boolean,
 ): Pick<TextInputProps, "onKeyPress"> {
+  const latest = useRef({ send, enabled });
+  latest.current = { send, enabled };
   useEffect(() => {
     if (!focused) return;
-    const events = DeviceEventEmitter.addListener("aeolusSend", send);
+    const events = DeviceEventEmitter.addListener("aeolusSend", () => {
+      if (latest.current.enabled) latest.current.send();
+    });
     return () => events.remove();
-  }, [send, focused]);
+  }, [focused]);
   return {};
 }
+/** Continue writing after a message was sent. The app never left the field. */
+export const resume = (_field: TextInputInstance | null) => {};
+
+/** What the text of a folded message is, which unfolds its turn. */
+export const folded = (label: string): PressableProps => ({
+  accessibilityRole: "button",
+  accessibilityLabel: label,
+  accessibilityHint: tr("Expand turn"),
+});
+
+// A mouse, a keyboard and a wide window need the following only in a browser.
+
+/** Free room above the first row and below the composer. */
+export const useRoom = () => ({ above: 16, below: 10 });
+/** The composer's border while something in it has the focus. */
+export const useFrame = (): ViewStyle | undefined => undefined;
+/**
+ * Whether a mouse or the focus is on a row, which then shows its time.
+ * Undefined where nothing can rest on it. Spread `events` on the row.
+ */
+export const useNear = (): { near?: boolean; events: ViewProps } => near;
+const near = { events: {} };
+/**
+ * The control that a sheet is about takes the focus. A key that was held
+ * down since before presses nothing. Spread the result on a View around it.
+ */
+export const useFirst = (): ViewProps => near.events;

@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Animated, View } from "react-native";
 import { Icon } from "./Icon";
 import { move } from "./motion";
+import { tabKeys } from "./platform";
 import { Press } from "./Press";
 import { radius, touch } from "./sizes";
 import { Spinner } from "./Status";
@@ -126,6 +127,7 @@ export function Options<T extends string | number>(props: {
     <View
       accessibilityRole={multiple ? undefined : "radiogroup"}
       accessibilityLabel={props.label}
+      {...(!multiple && tabKeys)}
       style={styles.options}
     >
       {props.options.map(({ value, label, detail, leading, ...option }) => {
