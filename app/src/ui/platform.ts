@@ -6,7 +6,10 @@ import type {
   TextProps,
   TextStyle,
   ViewProps,
+  ViewStyle,
 } from "react-native";
+import { column, touch, type Side } from "./sizes";
+import { store } from "./store";
 
 export const nativeDriver = true;
 
@@ -24,8 +27,8 @@ export const growing: TextStyle = {};
 /** Fields show the focus with their border. */
 export const field: TextStyle = {};
 
-/** Properties of a text that opens an address in the system browser. */
-export const link = (href: string): TextProps => ({
+/** Properties of a text or a row that opens an address in the system browser. */
+export const link = (href: string): { onPress?: () => void } => ({
   onPress: () => void Linking.openURL(href).catch(() => {}),
 });
 
@@ -68,3 +71,33 @@ export function useSystemBack(back: () => boolean) {
     return () => events.remove();
   }, [back]);
 }
+
+/** Marks the row of what is open now. */
+export const currentRow = (selected?: boolean): ViewProps => ({
+  "aria-selected": selected,
+});
+/** Of several tabs the tab key stops only at the chosen one. */
+export const tabStop = (_chosen: boolean): ViewProps => ({});
+/** The widest column of the settings. */
+export const settings = column.page;
+/** Least height of a line in a docked panel. A mouse needs less than a finger. */
+export const line = touch;
+/** The docked panels that the user hid. */
+export const folded = store({ left: false, right: false });
+/** Hide a docked panel or show it again. The app always shows them. */
+export const fold: ((side: Side, hidden: boolean) => void) | undefined =
+  undefined;
+/** Names a panel for the buttons that control it. A drawer is a dialog. */
+export const panel = (
+  _side: Side,
+  _name: string,
+  _docked: boolean,
+): ViewProps => ({});
+/** Names the content, which stays while a drawer becomes a docked panel. */
+export const landmark = (_name: string): ViewProps => ({});
+/** Tells what a button opens or closes. */
+export const controls = (_side: Side, _open: boolean): ViewProps => ({});
+/** Lets the content follow a docked panel that slides. */
+export const slide: ViewStyle = {};
+/** Call `run` for Ctrl or Command and `key`, unless it returns false. */
+export const useShortcut = (_key: string, _run: () => boolean) => {};

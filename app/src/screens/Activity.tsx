@@ -12,14 +12,13 @@ import {
   Elapsed,
   Empty,
   Icon,
-  IconButton,
+  PanelButton,
   Press,
   radius,
   Spinner,
   Text,
   themed,
   touch,
-  usePanels,
   useTip,
 } from "../ui";
 import { useRepaint } from "./RunCardLines";
@@ -28,7 +27,6 @@ import { useRepaint } from "./RunCardLines";
 export function Activity() {
   const styles = useStyles();
   const { show, drawer } = useActions();
-  const { docked } = usePanels().right;
   const work = useSession((s) => cards(s.state, s.page, s.subject).map(lean));
   const expiry = work.flatMap((c) => c.until ?? []);
   useRepaint(expiry.length ? Math.min(...expiry) : undefined);
@@ -39,14 +37,14 @@ export function Activity() {
         <Text kind="heading">{tr("Activity")}</Text>
         <Badge count={work.length} />
         <View style={styles.fill} />
-        {!docked && (
-          <IconButton
-            id="hide-activity"
-            label={tr("Hide activity")}
-            icon="panel"
-            onPress={() => drawer(undefined)}
-          />
-        )}
+        <PanelButton
+          close
+          side="right"
+          id="hide-activity"
+          label={tr("Hide activity")}
+          icon="panel"
+          onDrawer={() => drawer(undefined)}
+        />
       </View>
       {work.length ? (
         <ScrollView testID="work" contentContainerStyle={styles.list}>

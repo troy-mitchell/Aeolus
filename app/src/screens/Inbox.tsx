@@ -1,8 +1,8 @@
 import { memo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { inbox, type InboxRow } from "../../../client/decision.js";
 import { useActions, useSession } from "../session";
-import { Button, Card, Page, radius, Text, themed, touch } from "../ui";
+import { Button, Card, Page, Press, radius, Text, themed, touch } from "../ui";
 
 /** What waits for the user, what is new and what runs. */
 export function Inbox() {
@@ -36,11 +36,11 @@ const Item = memo(function Item(props: { row: InboxRow; first: boolean }) {
   }
   return (
     <View style={!props.first && styles.next}>
-      <Pressable
-        testID={"item-" + key}
+      <Press
+        id={"item-" + key}
         accessibilityRole="button"
         onPress={decide ? () => show("Decision", { id: decide.id }) : read}
-        style={({ pressed }) => [styles.summary, pressed && styles.pressed]}
+        style={styles.summary}
       >
         <Text kind="label">{title}</Text>
         <Text kind="small" lines={2}>
@@ -52,7 +52,7 @@ const Item = memo(function Item(props: { row: InboxRow; first: boolean }) {
             {reminder}
           </Text>
         )}
-      </Pressable>
+      </Press>
       {actions.length > 0 && (
         <View style={styles.actions}>
           {actions.map(({ key: action, label, request }) => (
@@ -82,7 +82,6 @@ const useStyles = themed((c) => ({
     padding: 8,
     borderRadius: radius.control,
   },
-  pressed: { backgroundColor: c.active },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",

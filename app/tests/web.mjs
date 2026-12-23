@@ -47,6 +47,7 @@ async function mouse(page, item) {
       (n) =>
         n.ariaDisabled !== "true" &&
         n.ariaSelected !== "true" &&
+        n.ariaCurrent !== "page" &&
         (n.ariaChecked !== "true" || n.role === "switch"),
     );
     await page.mouse.move(0, 0);
