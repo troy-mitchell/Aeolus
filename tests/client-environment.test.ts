@@ -16,6 +16,12 @@ test("readiness separates what blocks work from what is only missing", () => {
         issue: "invalid",
         action: "aeolus setup delegation",
       },
+      {
+        id: "web.client",
+        level: "warning",
+        issue: "outdated",
+        action: "Run pnpm build:web, then restart the daemon",
+      },
       { id: "future.part", level: "warning", issue: "restart" },
     ],
   };
@@ -27,6 +33,12 @@ test("readiness separates what blocks work from what is only missing", () => {
       ["Fast model", "Ready", undefined, undefined],
       ["Architect · claude", "Not installed", undefined, undefined],
       ["Delegation", "Invalid settings", "error", "aeolus setup delegation"],
+      [
+        "Web UI · client",
+        "Rebuild needed",
+        undefined,
+        "Run pnpm build:web, then restart the daemon",
+      ],
       ["future · part", "restart", undefined, undefined],
     ],
   );
@@ -47,9 +59,11 @@ test("readiness separates what blocks work from what is only missing", () => {
       ["Checks unavailable", true, "aeolus doctor"],
     ],
   );
-  assert.equal(
-    inChinese(() => readiness(report).title),
-    "需要设置",
+  const chinese = inChinese(() => readiness(report));
+  assert.equal(chinese.title, "需要设置");
+  assert.deepEqual(
+    [chinese.rows[3].text, chinese.rows[3].command],
+    ["需要重新构建", "请运行 pnpm build:web，然后重启守护进程"],
   );
   assert(hasChecks({ features: { environment: ["checks"] } }));
   for (const older of [undefined, {}, { features: {} }])

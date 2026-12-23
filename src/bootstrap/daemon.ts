@@ -193,8 +193,8 @@ export function daemonServices(cfg: Config): Service[] {
       async ({ dispatcher }) => {
         if (lstatSync(socket, { throwIfNoEntry: false })?.isSocket())
           unlinkSync(socket);
-        let web: { close(): void; status: import("../contracts/environment.ts").WebStatus } | undefined;
-        const server = api(dispatcher, () => web?.status ?? {enabled:false});
+        let web: ({ close(): void } & import("../contracts/environment.ts").WebListener) | undefined;
+        const server = api(dispatcher, () => web);
         dispatcher.tick();
         try {
           if (cfg.web?.enabled)

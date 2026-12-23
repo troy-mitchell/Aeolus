@@ -144,6 +144,9 @@ function verifyCore(path: string, release: Release) {
   });
   if (probe.status !== 0 || probe.stdout.trim() !== "aeolus " + release.version)
     throw Error("Installed build failed its version check");
+  const check = (name: string) => {
+    if (!stat(join(path, name))?.isFile()) throw Error("Incomplete release");
+  };
   for (const name of [
     "runtime/aeolus-tui",
     "app/daemon.js",
@@ -151,7 +154,11 @@ function verifyCore(path: string, release: Release) {
     "ui/zh-CN.json",
     "LICENSE",
   ])
-    if (!stat(join(path, name))?.isFile()) throw Error("Incomplete release");
+    check(name);
+  // The page names its own script, in this and in every earlier release.
+  const page = readFileSync(join(path, "web/index.html"), "utf8");
+  for (const [, name] of page.matchAll(/<script\b[^>]*\bsrc="(\/[^"]+)"/g))
+    check("web" + name);
 }
 
 function lock<T>(root: string, action: () => T) {

@@ -38,14 +38,25 @@ test("an unknown icon is the wind mark", () => {
     assert.equal(icon(name), icon("wind"));
 });
 
-test("the browser asks only for icons that exist", () => {
-  const used = readdirSync("web")
-    .filter((file) => file.endsWith(".js"))
+// The types allow any name, and an unknown one silently draws the wind mark.
+test("the clients ask only for icons that exist", () => {
+  const files = (dir: string, extension: string) =>
+    readdirSync(dir, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(extension))
+      .map((file) => dir + "/" + file);
+  const used = [...files("app/src", ".tsx"), ...files("client", ".js")]
     .flatMap((file) => [
-      ...readFileSync("web/" + file, "utf8").matchAll(/\bicon\("([\w-]+)"\)/g),
+      ...readFileSync(file, "utf8").matchAll(
+        /(?:\bicon|<Icon\s+name)(?:=|: )(?:"([\w-]+)"|\{([^}]*)\})/g,
+      ),
     ])
-    .map((m) => m[1]);
-  assert(used.length > 10, String(used.length));
+    .flatMap(([, name, choice = ""]) => [
+      ...(name ? [name] : []),
+      ...Array.from(choice.matchAll(/[?:]\s*"([\w-]+)"/g), (m) => m[1]),
+    ]);
+  assert(new Set(used).size > 20, String(used));
+  for (const name of ["sun", "moon", "copy", "send"])
+    assert(used.includes(name), name);
   assert.deepEqual(
     used.filter((name) => !names.includes(name)),
     [],

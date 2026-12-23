@@ -1,8 +1,9 @@
-# Mobile client
+# Mobile and browser client
 
 An Expo project with its own lockfile. The daemon's installation never
 installs it. Read the [native client contract](../docs/specs/17-native-client.md)
-and the [client rules](../client/AGENTS.md) first.
+and the [client rules](../client/AGENTS.md) first. The daemon serves the web
+export to [browsers](#browser).
 
 - Draw React Native components only. Never add a WebView, a DOM component
   or a web container. `@expo/dom-webview` and `@expo/log-box` come with Expo
@@ -29,6 +30,29 @@ and the [client rules](../client/AGENTS.md) first.
 - Every screen also runs in a browser through react-native-web. Put what
   differs into `src/ui/platform.ts` and `src/storage.ts` and their `.web.ts`
   counterparts. Style with React Native properties only.
+- `scripts/packages.mjs` lists the packages inside a bundle from its source
+  map. A release records their license texts.
+
+## Browser
+
+`pnpm build:web` in the root runs `scripts/build-web.sh`. It exports this
+project to the git-ignored `web/`, which the [listener](../src/server/AGENTS.md)
+reads at startup.
+
+- `public/index.html` is the page and `public/page.css` holds only what
+  react-native-web cannot express, such as the font faces, the focus ring and
+  the colors before the script runs. The export copies everything in `public/`
+  as it is, so keep only public files there. Bundle a font with its license.
+- The listener's policy allows scripts and styles from its own files only. Add
+  none to the page.
+- Interpret no HTML from a message. Load no remote image and put no credential
+  in a URL.
+- Keep the primary token out of persistent browser storage. Remember a device
+  only on request and clear only its own grant on sign-out.
+- A new file that decides the export and lies directly in this directory
+  belongs in the list in `src/core/web-client.ts`.
+
+Check the build with `tests/build.mjs`.
 
 ## Structure
 
