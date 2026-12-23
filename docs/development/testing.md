@@ -363,6 +363,8 @@ release job's scoped permissions.
   as percentage totals. Rust, external clients and scheduling require their
   own evidence.
 - For race tests control event order and check intermediate and final state.
+  Wait for the state that the assertion reads. The receipt of an input comes
+  before its run settles, and a generated title can change a selected row.
   For restart tests reopen persisted state and check the next observable
   action. For model tests distinguish parsing a fixture from understanding
   natural language. Report live usage only when measured.
