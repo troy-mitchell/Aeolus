@@ -52,6 +52,23 @@ export function Appear(props: {
 }
 
 /**
+ * Whether the calling component was drawn before, so that only what it shows
+ * later moves: `<Appear still={!drawn}>`. A drawer that opens starts anew.
+ */
+export function useDrawn() {
+  const drawn = useRef(false);
+  useEffect(() => {
+    // After what changed while a drawer was closed.
+    const frame = requestAnimationFrame(() => (drawn.current = true));
+    return () => {
+      cancelAnimationFrame(frame);
+      drawn.current = false;
+    };
+  }, []);
+  return drawn.current;
+}
+
+/**
  * Fades its children in and out. They stay mounted until they are gone and
  * take no press on the way.
  */

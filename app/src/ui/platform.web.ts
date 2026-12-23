@@ -87,7 +87,17 @@ document.addEventListener("focusout", ({ target }) => {
 });
 const unfocused = () =>
   !document.activeElement || document.activeElement === document.body;
+// Who gets the focus of a row that has left its list.
+const heirs = new WeakMap<Element, HTMLElement>();
+function heir(node: HTMLElement): HTMLElement {
+  for (let at: Element | null = node; at; at = at.parentElement) {
+    const next = heirs.get(at);
+    if (next) return heir(next);
+  }
+  return node;
+}
 function focus(node: HTMLElement) {
+  node = heir(node);
   node.focus({ preventScroll: true });
   waiting = document.activeElement === node ? undefined : node;
 }
@@ -182,6 +192,35 @@ export function useSurface(covered: boolean, above = false) {
     return () => surface.removeEventListener("focusin", remember);
   }, [covered]);
   return { ref: node, inert: covered } as unknown as ViewProps;
+}
+
+// The rows of every LiveRows on the page.
+const rows = new Set<HTMLElement>();
+export function useHeir(leaves: boolean): ViewProps {
+  const node = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const row = node.current!;
+    if (!leaves) {
+      heirs.delete(row);
+      rows.add(row);
+      return () => void rows.delete(row);
+    }
+    const before = (a: Element, b: Element) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    // A row can be a list itself. Then the rows in it are what counts.
+    const others = [...rows]
+      .filter((a) => !row.contains(a))
+      .filter((a, _, all) => !all.some((b) => a !== b && a.contains(b)))
+      .sort((a, b) => (before(a, b) ? -1 : 1));
+    const next = others.find((other) => before(row, other)) ?? others.at(-1);
+    const target = next?.querySelector<HTMLElement>(focusable);
+    if (!target) return;
+    heirs.set(row, target);
+    // Its button can be busy, which took the focus from it.
+    const at = unfocused() ? waiting : document.activeElement;
+    if (at && row.contains(at)) focus(target);
+  }, [leaves]);
+  return { ref: node } as unknown as ViewProps;
 }
 
 export const dialog = (title: string): ViewProps => ({

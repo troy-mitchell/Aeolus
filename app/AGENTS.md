@@ -81,7 +81,9 @@ Import them from `src/ui`. The comments there describe the properties.
   of a text. `Markdown` draws a reply and `CopyButton` copies one.
 - Marks: `Icon`, `AgentMark`, `Badge`, `Dot`, `Spinner`, `Elapsed`, `Meter`.
 - Actions: `Button` and `IconButton` with a `kind` (`default`, `primary`,
-  `danger`, `quiet`), `busy` and `disabled`.
+  `danger`, `quiet`), `busy` and `disabled`. `CompactButton` is lower and
+  stands in a row or beside a text. Put what stops or refuses something last
+  or at the other end, apart from the rest.
 - Groups: `Page`, `Section`, `Fold`, `Card`, `Rows` with `Row`, `Fact`,
   `Empty`.
 - Input: `Field`, `Switch`, `Segments`, `Options`. `Tabs` changes the page of a
@@ -115,7 +117,9 @@ new, with `again` for a place whose content changes, `Presence` for something
 that also leaves and `Chevron` for a mark that unfolds. Anything else animates
 with `move` from `motion.ts`, which respects reduced motion. Animate only the
 opacity and the transform. Both leave the layout alone and run on a phone while
-JavaScript is busy.
+JavaScript is busy. `LiveRows` does all of this for a list whose rows come and
+go, and hands the focus of a row that leaves to the next one. `useDrawn()`
+tells a component whether it was drawn before, for `still`.
 
 ## Session
 

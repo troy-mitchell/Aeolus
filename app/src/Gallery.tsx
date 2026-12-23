@@ -11,6 +11,7 @@ import {
   Badge,
   bar,
   Button,
+  CompactButton,
   Card,
   confirm,
   Dot,
@@ -246,6 +247,18 @@ function Components() {
           <Button label="Disabled" disabled onPress={nothing} />
           <Button label="Busy" busy onPress={nothing} />
           <Button label="Busy" kind="primary" busy onPress={nothing} />
+        </Flow>
+        <Flow>
+          <CompactButton label="Compact" onPress={nothing} />
+          <CompactButton label="Primary" kind="primary" onPress={nothing} />
+          <CompactButton
+            label="Quiet"
+            kind="quiet"
+            icon="link"
+            onPress={nothing}
+          />
+          <CompactButton label="Disabled" disabled onPress={nothing} />
+          <CompactButton label="Busy" busy onPress={nothing} />
         </Flow>
         <Flow>
           <IconButton label="Quiet" icon="settings" onPress={nothing} />
