@@ -166,7 +166,7 @@ The panel on the left holds every conversation.
 
 | Group | What it lists |
 | --- | --- |
-| **Inbox** | Questions, marked with a question mark, and unread replies, marked with a dot. Select the heading for the whole list. |
+| **Inbox** | Questions, marked with a question mark, and unread replies, marked with a dot. Select the heading for the [whole list](#work-through-the-inbox). |
 | **Running** | Work in progress |
 | **Waiting** | Queued or blocked work. The group appears only when there is some. |
 | **Idle** | Everything else, the latest first |
@@ -189,7 +189,8 @@ Select an option or write an answer of your own. To write one after you
 have selected an option, select the option again to take it back. **Clarify**
 asks something back and **Supplement** adds information. The question then
 stays open. Some questions of Aeolus itself only offer **Approve** and
-**Decline**. **Open conversation** shows what led to the question.
+**Decline**. **Open conversation** beside the name of the agent shows what
+led to the question.
 
 The app keeps your text until the daemon has confirmed the answer.
 
@@ -198,8 +199,22 @@ The app keeps your text until the daemon has confirmed the answer.
 | **Response not confirmed** | Send the unchanged answer again. The daemon records it once. |
 | **Question changed. Open Inbox again.** | The question already has an answer or was replaced. Close it and look at the inbox. |
 
-In the inbox, **Mark read** removes a reply. **Ignore** moves a question to
-the **Ignored** section without answering it, and **Restore** brings it back.
+### Work through the inbox
+
+What needs you is at the top, then come reminders about quiet work and the
+unread replies. A row shows the project, its agent and directory, the time
+and the beginning of the text. Press a question or **Answer** to answer it.
+Any other row opens the message.
+
+| Button | What happens |
+| --- | --- |
+| **Mark read** | The reply leaves the inbox. |
+| **Mark all read** | The same for every reply of the section, one after the other. The app stops at the first one that fails. |
+| **Ignore** | The question moves to the **Ignored** section without an answer. **Restore** brings it back. |
+| **Dismiss reminder** | The reminder leaves the inbox. The work goes on. |
+
+The inbox lists running work only while there is a reminder about it. The
+panels on the left and right show all of it.
 
 ### Settings of a conversation
 

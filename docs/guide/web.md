@@ -248,9 +248,11 @@ token again. Keep the variable out of shell profiles and service settings.
   The interface displays snapshots and published previews. It cannot
   manufacture token-by-token output from a client that only returns a
   final answer.
-- **Inbox** separates decisions, ordinary unread replies and running
-  projects. Open a decision to review its prompt before approving or
-  answering. The arrow keys move between the offered answers. A reply
+- **Inbox** lists decisions first, then reminders about quiet work,
+  ordinary unread replies and ignored questions. Open a decision to review
+  its prompt before approving or answering. The arrow keys move between the
+  offered answers. **Mark all read** settles one reply after the other and
+  stops at the first that fails. A reply
   becomes read once you have scrolled from its heading through the end and
   paused there for 300 ms in the focused tab. Jumping past unseen text
   keeps it unread. A complete **Reply preview** above the current card

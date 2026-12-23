@@ -572,7 +572,7 @@ async function workers(browser, f, listen, width) {
   );
 
   await go("group-inbox");
-  await item("inbox-needs").waitFor();
+  await item("inbox").waitFor();
   await check("inbox");
   await go("usage-link");
   await item("architect=claude:0").waitFor();

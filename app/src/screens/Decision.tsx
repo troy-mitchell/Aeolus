@@ -1,9 +1,9 @@
 import { useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
 import { decisionForm } from "../../../client/decision.js";
-import { tr } from "../../../client/text.js";
 import { useActions } from "../session";
 import { AgentMark, Button, Field, Options, Sheet, Text, themed } from "../ui";
+import { Origin } from "./Origin";
 
 /** Answer a question or decide on a confirmation. */
 export function Decision(props: {
@@ -13,7 +13,7 @@ export function Decision(props: {
 }) {
   const { id, close } = props;
   const styles = useStyles();
-  const { drafts, open, state, submit } = useActions();
+  const { drafts, state, submit } = useActions();
   // It stays the question that was pressed. begin() compares it with the
   // newest snapshot.
   const [form] = useState(() => {
@@ -38,7 +38,7 @@ export function Decision(props: {
     );
 
   const key = "aeolus.answer." + form.key;
-  const { custom, source, open: place } = form;
+  const { custom, source, open } = form;
   const { selected, text, error, sending } = form.view();
   async function answer(action: string) {
     const request = form!.begin(action, state());
@@ -64,29 +64,50 @@ export function Decision(props: {
               {error}
             </Text>
           )}
+          {/* Not in the content, where a keyboard would push the question
+              out of sight. */}
+          {custom && (
+            <Field
+              multiline
+              minLines={2}
+              maxLines={4}
+              id="answer"
+              label={custom.label}
+              placeholder={custom.placeholder}
+              editable={!sending}
+              value={text}
+              onChangeText={(value) => {
+                form.write(value);
+                if (value) drafts.set(key, value);
+                else drafts.remove(key);
+                repaint();
+              }}
+            />
+          )}
           <View style={styles.actions}>
-            {form.actions.map(({ key, label, primary }) => (
-              <Button
-                key={key}
-                id={"answer-" + key}
-                kind={primary ? "primary" : "default"}
-                label={label}
-                busy={sending && pressed === key}
-                disabled={sending}
-                onPress={() => void answer(key)}
-              />
+            {form.actions.map(({ key, label, primary, apart }) => (
+              <View key={key} style={apart && styles.apart}>
+                <Button
+                  id={"answer-" + key}
+                  kind={primary ? "primary" : apart ? "quiet" : "default"}
+                  label={label}
+                  busy={sending && pressed === key}
+                  disabled={sending}
+                  onPress={() => void answer(key)}
+                />
+              </View>
             ))}
           </View>
         </View>
       }
     >
-      {source && (
-        <View style={styles.source}>
+      {source && open && (
+        <Origin open={{ id: open.subject, entry: open.entry, visit: true }}>
           <AgentMark agent={source.agent} size={16} />
           <Text kind="small" style={styles.from}>
             {source.text}
           </Text>
-        </View>
+        </Origin>
       )}
       <Text kind="reading" selectable>
         {form.prompt}
@@ -109,33 +130,6 @@ export function Decision(props: {
           }}
         />
       )}
-      {custom && (
-        <Field
-          multiline
-          id="answer"
-          label={custom.label}
-          placeholder={custom.placeholder}
-          editable={!sending}
-          value={text}
-          onChangeText={(value) => {
-            form.write(value);
-            if (value) drafts.set(key, value);
-            else drafts.remove(key);
-            repaint();
-          }}
-        />
-      )}
-      {place && (
-        <View style={styles.link}>
-          <Button
-            id="open-conversation"
-            kind="quiet"
-            icon="chat"
-            label={tr("Open conversation")}
-            onPress={() => open(place.subject, place.entry, true)}
-          />
-        </View>
-      )}
     </Sheet>
   );
 }
@@ -148,8 +142,7 @@ const useStyles = themed(() => ({
     justifyContent: "flex-end",
     gap: 8,
   },
-  source: { flexDirection: "row", alignItems: "center", gap: 7 },
-  from: { flex: 1 },
-  // The icon, not the edge of the button, lines up with the text above.
-  link: { alignSelf: "flex-start", marginLeft: -15 },
+  from: { flexShrink: 1 },
+  // Its text, not the edge of the button, lines up with the text above.
+  apart: { marginRight: "auto", marginLeft: -15 },
 }));

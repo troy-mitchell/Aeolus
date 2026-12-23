@@ -134,6 +134,9 @@ reply stays unread, and another look sends the receipt again. If the user marks
 something as read that the newest snapshot no longer holds, another client was
 faster and the command counts as done.
 
+The inbox marks all replies as read with one command for each and stops at the
+first failure.
+
 The device stores the appearance (system, light or dark) and the language.
 The language follows the daemon until the user chooses one. Text follows the
 system font size and movement the reduced motion setting. Both platforms use

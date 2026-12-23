@@ -378,6 +378,8 @@ async function scenario(options) {
   await item("answer").fill("Neither of them");
   await back();
   await gone("answer");
+  // The browser first goes back over the step of the sheet.
+  await page.waitForFunction(() => !history.state?.cover);
   await page.reload();
   await drawer();
   await item("notice-" + single.id).click();
@@ -417,6 +419,23 @@ async function scenario(options) {
   assert.deepEqual(sent(), []);
   assert.equal(await item("answer").inputValue(), "Too late");
   await capture("changed");
+  // A keyboard leaves little of the screen. The question stays in sight.
+  await item("answer").focus();
+  await page.setViewportSize({ width, height: 420 });
+  await page.waitForFunction((text) => {
+    const sheet = [...document.querySelectorAll("[role=dialog]")].at(-1);
+    return [...sheet.querySelectorAll("*")].some((node) => {
+      if (node.childElementCount || !text.startsWith(node.textContent))
+        return false;
+      const { x, y, height } = node.getBoundingClientRect();
+      const at = document.elementFromPoint(x + 2, y + height / 2);
+      return height > 0 && node.contains(at);
+    });
+  }, first.text);
+  const field = await item("answer").boundingBox();
+  assert(field.y + field.height < 420, "the answer is in sight");
+  await capture("keyboard");
+  await page.setViewportSize({ width, height });
   await back();
 
   // Ask back, and leave the question for its conversation.
@@ -449,6 +468,11 @@ async function scenario(options) {
   await page.getByText("This cannot be undone.").last().waitFor();
   assert.equal(await item("answer").count(), 0);
   await capture("confirmation");
+  // To refuse is apart from the answer that goes on.
+  const [refuse, approve] = await Promise.all(
+    ["decline", "approve"].map((key) => item("answer-" + key).boundingBox()),
+  );
+  assert(approve.x - refuse.x - refuse.width > 80);
   await item("answer-decline").click();
   await gone("answer-decline");
   assert.equal(sent()[0].decision, "decline");
@@ -486,14 +510,76 @@ async function scenario(options) {
   await gone("delegation");
   await heading(tr("Console"));
 
-  // The inbox page: read, ignore and restore.
+  // The inbox page. What needs the user is above what is only new.
+  const choose = await create("Second question", "Review with choices");
+  const { id: waiting } = await notice(choose, "question");
   await drawer();
   await item("group-inbox").click();
-  const unread = await notice(reader, "unread");
+  const sections = page.getByTestId(/^inbox-/);
+  await item("item-" + waiting).waitFor();
+  assert.deepEqual(
+    await sections.evaluateAll((all) => all.map((n) => n.dataset.testid)),
+    ["inbox-needs", "inbox-unread"],
+  );
   await capture("inbox");
-  await item("read-" + unread.id).click();
-  await gone("item-" + unread.id);
-  assert.equal(sent()[0].path, `inbox/${unread.id}/read`);
+  // A question names its answer. The row itself opens it as well.
+  await item("answer-" + waiting).click();
+  await item("choice-0").waitFor();
+  await back();
+  await gone("answer-send");
+  const rows = item("inbox-unread").getByTestId(/^item-/);
+  const listed = () =>
+    rows.evaluateAll((all) =>
+      all.map((n) => n.dataset.testid.slice("item-".length)),
+    );
+  const [one, two, ...others] = await listed();
+  assert(others.length >= 1, "enough unread replies");
+  // With the keyboard, one after the other.
+  await item("read-" + one).focus();
+  await page.keyboard.press("Enter");
+  await gone("item-" + one);
+  assert.equal(
+    await page.evaluate(() => document.activeElement.dataset.testid),
+    "item-" + two,
+  );
+  // Read elsewhere, before this page knows it. The daemon refuses.
+  const unhold = hold();
+  await f.api(`inbox/${two}/read`, {});
+  const refusal = page.waitForResponse((r) => r.url().endsWith("/read"));
+  await item("read-" + two).click();
+  const { error } = await (await refusal).json();
+  assert.match(error, /inbox/);
+  unhold();
+  await gone("item-" + two);
+  assert.equal(await page.getByText(error).count(), 0);
+  assert.deepEqual(
+    sent().map((p) => p.path),
+    [one, two].map((id) => `inbox/${id}/read`),
+  );
+
+  // All of them, until one fails.
+  for (const title of ["Third", "Fourth"])
+    await settled(await create(title, "check"));
+  await rows.nth(others.length + 1).waitFor();
+  const all = await listed();
+  answer = (route) => {
+    answer = refused("Synthetic refusal");
+    return route.continue();
+  };
+  await item("all-unread").click();
+  await page.getByText("Synthetic refusal").waitFor();
+  await gone("item-" + all[0]);
+  assert.deepEqual(await listed(), all.slice(1));
+  await item("all-unread").and(page.locator(":not([aria-busy=true])")).click();
+  await gone("inbox-unread");
+  assert.deepEqual(
+    sent().map((p) => p.path),
+    [all[0], ...all.slice(1, 2), ...all.slice(1)].map(
+      (id) => `inbox/${id}/read`,
+    ),
+  );
+
+  // Ignore and restore.
   const muted = await notice(await create("Ignored", "ask"), "question");
   await item("ignore-" + muted.id).click();
   await item("inbox-ignored")
@@ -508,6 +594,7 @@ async function scenario(options) {
       muted.questionId,
     ]),
   );
+  await f.api(`subjects/${cache}/send`, { text: "check" });
   const result = await notice(cache, "unread");
   await item("item-" + result.id).click();
   await heading("Offline cache");
