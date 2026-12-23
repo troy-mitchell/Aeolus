@@ -10,8 +10,8 @@ work. Closing or removing the app leaves them intact.
 > been tested on a real device**. The Android app has been exercised only
 > in an emulator.
 
-The app is at an early stage. It shows the console and sends messages to
-it. Use the browser on your phone for everything else.
+The app offers what the browser offers on a phone: the console, projects,
+questions, activity, history, usage and settings.
 
 ## Prepare the daemon
 
@@ -175,7 +175,54 @@ text you send answers it.
 
 ## Projects, inbox and questions
 
-<!-- GAP K: project list, new project, search, inbox, answers, settings of a conversation -->
+The panel on the left holds every conversation.
+
+| Group | What it lists |
+| --- | --- |
+| **Inbox** | Questions, marked with a question mark, and unread replies, marked with a dot. Select the heading for the whole list. |
+| **Running** | Work in progress |
+| **Waiting** | Queued or blocked work. The group appears only when there is some. |
+| **Idle** | Everything else, the latest first |
+
+Select a question to answer it, and any other row to open its conversation.
+A minus sign means that [delegation is off](delegation.md#turn-delegation-off-for-one-conversation).
+A half-filled circle means that executor jobs still have to finish.
+
+The two buttons at the top start a search and a new project. The search
+looks for the title and directory of a project and for the text of a
+message, and opens the message you select.
+
+**New project** asks for a directory on the computer, not on the phone, and
+for a first message. The app keeps the form until the daemon has accepted
+it, also when you close the form or the app.
+
+### Answer a question
+
+Select an option or write an answer of your own. To write one after you
+have selected an option, select the option again to take it back. **Clarify**
+asks something back and **Supplement** adds information. The question then
+stays open. Some questions of Aeolus itself only offer **Approve** and
+**Decline**. **Open conversation** shows what led to the question.
+
+The app keeps your text until the daemon has confirmed the answer.
+
+| Message | What to do |
+| --- | --- |
+| **Response not confirmed** | Send the unchanged answer again. The daemon records it once. |
+| **Question changed. Open Inbox again.** | The question already has an answer or was replaced. Close it and look at the inbox. |
+
+In the inbox, **Mark read** removes a reply. **Ignore** moves a question to
+the **Ignored** section without answering it, and **Restore** brings it back.
+
+### Settings of a conversation
+
+The button with the sliders shows the directory, the architect and the
+model of the open project. **Delegation** decides whether its architect may
+hand work to executors. The switch changes after the daemon has saved it and
+is disabled while the app is offline.
+
+The button with the three dots opens **Actions**. **Rotate session** starts
+a new native session at the next idle point and asks you first.
 
 ## Activity and usage
 

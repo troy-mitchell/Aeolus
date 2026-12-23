@@ -438,6 +438,7 @@ fixture daemon and also fail on any warning or violation. App in
 | `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, a lost revocation and the daemon's checks after a reconnect |
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, clocks without a snapshot and one usage check at a time |
 | `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, read receipts, sends, lost answers and drafts. A third argument names the cases to run |
+| `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings and search: lost, late and refused answers, and names, touch sizes and overflow at every screenshot |
 
 ```sh
 (cd app && node_modules/.bin/expo export --platform web \
@@ -460,10 +461,10 @@ AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
 
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
-client, one recorded send, a new process, an unreachable daemon, a daemon
-restart, the background and the request headers. It fails if the view
-hierarchy names a web view. Look at the screenshots. It cannot check a
-phone's Tailscale connection.
+client, one recorded send, a search typed on the keyboard, a new process, an
+unreachable daemon, a daemon restart, the background and the request
+headers. It fails if the view hierarchy names a web view. Look at the
+screenshots. It cannot check a phone's Tailscale connection.
 
 `app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
 the conversation scenario with the native scroll view, the keyboard, the back

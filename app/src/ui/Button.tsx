@@ -34,7 +34,8 @@ export function Button(
     <Pressable
       testID={props.id}
       accessibilityRole="button"
-      accessibilityState={{ disabled, busy }}
+      aria-disabled={disabled}
+      aria-busy={busy}
       disabled={disabled}
       onPress={props.onPress}
       style={({ pressed }) => [
@@ -79,7 +80,8 @@ export function IconButton(
       testID={props.id}
       accessibilityRole="button"
       accessibilityLabel={props.label}
-      accessibilityState={{ disabled, busy }}
+      aria-disabled={disabled}
+      aria-busy={busy}
       disabled={disabled}
       onPress={props.onPress}
       style={styles.target}

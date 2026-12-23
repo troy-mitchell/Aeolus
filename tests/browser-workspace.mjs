@@ -647,7 +647,7 @@ export async function workspaceScenarios(browser, listen, settle) {
       .waitFor({ state: "attached" });
     await get("dialog[open] .primary").click();
     await get("dialog[open] .error")
-      .getByText("Question changed. Esc to close.")
+      .getByText("Question changed. Open Inbox again.")
       .waitFor();
     assert.deepEqual(writes, []);
     await tap("Open conversation");

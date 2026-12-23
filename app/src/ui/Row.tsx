@@ -60,7 +60,8 @@ export function Row(props: {
       testID={props.id}
       accessibilityRole="button"
       accessibilityLabel={props.label}
-      accessibilityState={{ selected, disabled: props.disabled }}
+      aria-selected={selected}
+      aria-disabled={props.disabled}
       disabled={props.disabled}
       onPress={props.onPress}
       style={({ pressed }) => [
