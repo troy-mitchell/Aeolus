@@ -188,6 +188,12 @@ async function scenario(options) {
   const shows = (key, inside = page) =>
     inside.getByText(tr(key), { exact: true }).last().waitFor();
   const back = () => page.keyboard.press("Escape");
+  // What was closed last takes its step out of the browser's history first.
+  async function reload() {
+    await page.waitForFunction(() => !history.state?.cover);
+    await page.reload();
+  }
+  const box = (id) => item(id).boundingBox();
   const heading = (title) =>
     page.waitForFunction(
       (title) =>
@@ -288,7 +294,7 @@ async function scenario(options) {
   await capture("project-refused");
   await back();
   await gone("create");
-  await page.reload();
+  await reload();
   await item("status").waitFor();
   await item("more").click();
   await item("action-new").click();
@@ -378,9 +384,7 @@ async function scenario(options) {
   await item("answer").fill("Neither of them");
   await back();
   await gone("answer");
-  // The browser first goes back over the step of the sheet.
-  await page.waitForFunction(() => !history.state?.cover);
-  await page.reload();
+  await reload();
   await drawer();
   await item("notice-" + single.id).click();
   assert.equal(await item("answer").inputValue(), "Neither of them");
@@ -483,7 +487,7 @@ async function scenario(options) {
     state.entries = state.entries.filter((e) => e.id !== approved.id);
     state.mainstage = false;
   });
-  await page.reload();
+  await reload();
   await drawer();
   await item("notice-" + approved.id).click();
   await shows("Full confirmation unavailable.");
@@ -712,6 +716,10 @@ async function scenario(options) {
     await item("more").click();
     await item("action-rotate").click();
     await shows("Rotate this session at the next idle point?");
+    const [no, yes] = [await box("dismiss"), await box("confirm")];
+    assert(no.x + no.width < yes.x);
+    // A thumb reaches both.
+    if (phone) assert(Math.abs(no.width - yes.width) < 1 && no.width > 140);
     await item(confirmed ? "confirm" : "dismiss").click();
     await gone("dismiss");
     if (!confirmed) assert.deepEqual(sent(), []);
@@ -754,8 +762,72 @@ async function scenario(options) {
     await restarted;
     await toggle.and(page.locator(":not([aria-disabled=true])")).waitFor();
     assert.deepEqual(sent(), []);
+    await back();
+    await gone("delegation");
   }
+  if (phone) await moving();
   assert.deepEqual(problems, []);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await context.close();
+
+  /** A sheet that changes glides, and what replaces it is no flash. */
+  async function moving() {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    // High enough that the form does not fill it.
+    await page.setViewportSize({ width, height: 1100 });
+    const record = (press, title) =>
+      page.evaluate(
+        async ([press, title]) => {
+          const at = (id) => document.querySelector(`[data-testid="${id}"]`);
+          const frames = [];
+          const until = performance.now() + 700;
+          at(press).click();
+          do {
+            await new Promise(requestAnimationFrame);
+            const sheet = [
+              ...document.querySelectorAll("[role=dialog][aria-modal=true]"),
+            ].find((n) => n.ariaLabel === title);
+            const foot = at("create") ?? at("confirm");
+            // Two veils above each other let less light through.
+            let light = 1;
+            for (const { parentElement } of document.querySelectorAll(
+              "[role=dialog][aria-modal=true]:not([data-testid])",
+            )) {
+              const veil = parentElement.previousElementSibling;
+              if (veil) light *= 1 - 0.37 * getComputedStyle(veil).opacity;
+            }
+            frames.push({
+              top: sheet
+                ?.querySelector("[role=heading], h1, h2, h3")
+                .getBoundingClientRect().top,
+              foot: foot?.getBoundingClientRect().top,
+              light,
+            });
+          } while (performance.now() < until);
+          return frames;
+        },
+        [press, title],
+      );
+    await visit(reader);
+    await item("more").click();
+    await item("action-new").waitFor();
+    await page.waitForTimeout(500);
+    const replaced = await record("action-new", tr("New project"));
+    const dark = Math.min(...replaced.map((f) => f.light));
+    assert(dark > 0.6, "both veils at once let through " + dark);
+    const marked = await record("create", tr("New project"));
+    const tops = marked.map((f) => f.top);
+    const whole = tops[0] - tops.at(-1);
+    assert(whole > 15, "the sheet grew by " + whole);
+    for (let i = 1; i < tops.length; i++) {
+      const step = tops[i - 1] - tops[i];
+      assert(step >= -1 && step < whole * 0.75, `a step of ${step}`);
+    }
+    // The button that was pressed stays under the finger.
+    assert(marked.every((f) => Math.abs(f.foot - marked[0].foot) < 1));
+    await back();
+    await gone("create");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height });
+  }
 }

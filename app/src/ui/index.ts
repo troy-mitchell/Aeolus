@@ -12,6 +12,7 @@ export { LiveRows } from "./LiveRows";
 export { useReducedMotion } from "./motion";
 export {
   confirm,
+  MenuPlace,
   Overlays,
   Sheet,
   toast,

@@ -466,7 +466,7 @@ phone's form for an address, which only an export with
 | `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, the three appearances, a lost revocation and the daemon's checks after a reconnect |
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, work that fades in and out of the panel, clocks without a snapshot and one usage check at a time |
 | `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, read receipts, what fades in and what does not, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
-| `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings and search: lost, late and refused answers, and names, touch sizes and overflow at every screenshot |
+| `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings and search: lost, late and refused answers, and names, touch sizes and overflow at every screenshot, and every painted frame while a sheet changes its height or replaces another |
 | `navigation.mjs` | The header, the way back, the browser's history and addresses, the place in a text after a return, and every painted frame while a drawer closes and the next place appears. A third argument names the cases to run |
 
 ```sh

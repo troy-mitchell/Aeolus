@@ -23,6 +23,7 @@ import {
   Icon,
   IconButton,
   Markdown,
+  MenuPlace,
   Meter,
   Options,
   Page,
@@ -190,7 +191,7 @@ function Side({ title }: { title: string }) {
 }
 
 function Components() {
-  const [sheet, setSheet] = useState<"short" | "long" | "form">();
+  const [sheet, setSheet] = useState<"short" | "long" | "form" | "menu">();
   const [text, setText] = useState("");
   const [note, setNote] = useState("A field that grows\nwith its text");
   const [on, setOn] = useState(true);
@@ -473,6 +474,9 @@ function Components() {
             onPress={() => setSheet("long")}
           />
           <Button id="form" label="Form" onPress={() => setSheet("form")} />
+          <MenuPlace>
+            <Button id="menu" label="Menu" onPress={() => setSheet("menu")} />
+          </MenuPlace>
           <Button
             id="toast"
             label="Toast"
@@ -513,6 +517,14 @@ function Components() {
               title="Search"
               onPress={() => setSheet("long")}
             />
+          </Rows>
+        </Sheet>
+      )}
+      {sheet === "menu" && (
+        <Sheet menu title="Menu" onClose={close}>
+          <Rows>
+            <Row icon="new" title="New project" onPress={close} />
+            <Row icon="search" title="Search" onPress={close} />
           </Rows>
         </Sheet>
       )}

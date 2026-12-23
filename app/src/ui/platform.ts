@@ -70,6 +70,11 @@ export const usePress = (
 export const cut: TextProps = {};
 /** Let the arrow keys choose between the tabs or radio buttons in this View. */
 export const tabKeys: ViewProps = {};
+/**
+ * Let the arrow keys move through the rows in this View, and through a field
+ * above them. In the field Enter presses the first row.
+ */
+export const rowKeys: ViewProps = {};
 /** The area around a sheet or a drawer. A press there closes it. */
 export const veil: PressableProps = {};
 /**

@@ -88,7 +88,10 @@ Import them from `src/ui`. The comments there describe the properties.
   `Empty`.
 - Input: `Field`, `Switch`, `Segments`, `Options`. `Tabs` changes the page of a
   screen and looks like `Segments`.
-- Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`.
+- Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`. A `Sheet`
+  follows the height of its content. One that is `fixed` does not, and its
+  content scrolls itself. With `menu` it opens on a wide window below the button
+  inside `MenuPlace`.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.
@@ -99,7 +102,8 @@ Import them from `src/ui`. The comments there describe the properties.
   `style`, name what it draws at rest with `fill`, and give a control without
   a visible name a `tip`. `Text` with `lines` shows its cut text by itself.
   `useTip()` explains any other mark. `tabKeys` moves between tabs and
-  `tabStop` lets the tab key stop at the chosen one only.
+  `tabStop` lets the tab key stop at the chosen one only. `rowKeys` moves
+  through rows, also from a field above them.
 - `PanelButton` opens and closes a side panel, as a drawer or beside the
   content. `usePanels()` tells which of the two it is and whether it is shown.
 - `useShortcut(key, run)` answers Ctrl or Command with a key in a browser.

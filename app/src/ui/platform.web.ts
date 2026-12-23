@@ -154,6 +154,34 @@ export const tabKeys = {
   },
 } as unknown as ViewProps;
 
+// A field keeps its key events to itself, so look at them before it.
+export const rowKeys = {
+  onKeyDownCapture(event: Key<HTMLElement>) {
+    const { currentTarget, key, nativeEvent } = event;
+    const target = event.target as HTMLElement;
+    if (nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
+    const all = [
+      ...currentTarget.querySelectorAll<HTMLElement>("input, button"),
+    ];
+    const step = { ArrowUp: -1, ArrowDown: 1 }[key];
+    if (step) {
+      event.preventDefault();
+      all.at((all.indexOf(target) + step) % all.length)?.focus();
+      return;
+    }
+    const field = all.find((node) => node.tagName === "INPUT");
+    if (!field) return;
+    if (target === field) {
+      if (key !== "Enter") return;
+      event.preventDefault();
+      all[all.indexOf(field) + 1]?.click();
+    } else if (/^([^ ]|Backspace)$/u.test(key)) {
+      // The letter goes where the focus is by then.
+      field.focus();
+    }
+  },
+} as unknown as ViewProps;
+
 // Escape closes too, so the tab key can pass it by.
 export const veil: PressableProps = { tabIndex: -1 };
 

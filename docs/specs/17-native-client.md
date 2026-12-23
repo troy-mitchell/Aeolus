@@ -118,6 +118,10 @@ names the places and keeps the way:
   it. Opening a conversation in any other way shows its end or the message that
   was asked for.
 
+A sheet on a phone stands on the lower edge. When its content needs another
+height, its upper edge moves there while the buttons below stay in place. A
+dialog keeps its upper edge instead.
+
 The drawer or the sheet above it closes before a phone draws the next place.
 The header names that place at once. The last one takes no press and reads no
 reply meanwhile.

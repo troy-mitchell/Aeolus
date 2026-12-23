@@ -19,7 +19,7 @@ const leave = Easing.bezier(0.4, 0, 0.8, 0.25);
 const close = Easing.bezier(0.3, 0, 0.2, 1);
 
 /**
- * In milliseconds: a surface that comes or goes, a drawer that a press
+ * In milliseconds: a surface that comes or goes, a drawer or a sheet that
  * closes, something that ends where the finger left it or that changes sides,
  * and a part that fades in place.
  */
