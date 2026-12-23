@@ -55,6 +55,8 @@ type Goal = {
   key?: string;
   /** Keep the row this far below the upper edge instead of centering it. */
   offset?: number;
+  /** The rows before a change. The goal is not reached while they are drawn. */
+  before?: RowModel[];
   /** The scroll view moves there by itself. */
   animated?: boolean;
   want?: number;
@@ -264,7 +266,11 @@ export function ConversationList(props: {
       y = offset(list.current!) ?? y;
       const to = want(goal);
       const there = Math.abs(y - to) <= 1;
-      const same = !!height && goal.want === to && goal.y === y;
+      const same =
+        !!height &&
+        goal.want === to &&
+        goal.y === y &&
+        goal.before !== rows;
       goal.still = same ? (goal.still ?? 0) + 1 : 0;
       goal.tries = (goal.tries ?? 0) + 1;
       goal.want = to;
@@ -438,8 +444,11 @@ export function ConversationList(props: {
             requestAnimationFrame(() => {
               keeping = false;
               if (gone) return;
+              const before = rows;
               change();
-              go({ key, offset: below });
+              // React may take some frames. Until then the list still ends
+              // near the row, which looks as if the reader followed the end.
+              go({ key, offset: below, before });
             }),
           );
         },
