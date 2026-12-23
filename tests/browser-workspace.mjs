@@ -172,10 +172,24 @@ function example(now) {
         run: "delivery",
         text: "Schema is compatible",
       },
+      {
+        id: "keys-request",
+        subject: "keys",
+        role: "You",
+        text: "Check keyboard navigation at narrow widths.",
+      },
+      {
+        id: "keys-answer",
+        subject: "keys",
+        role: "Architect",
+        architect: "Architect-Claude",
+        text: "Focus now returns to the selected project when you close the editor.",
+      },
     ],
     timeline: [
       { exchange: 0, entries: [0] },
       { exchange: 1, entries: [1] },
+      { target: 4, entries: [4, 5] },
     ],
   };
 }
@@ -272,6 +286,47 @@ export async function workspaceScenarios(browser, listen, settle) {
       return overflow;
     });
     assert.deepEqual(issues, [], name);
+    if (/^(desktop|phone)-(light|dark)$/.test(name)) {
+      const result = await page.evaluate(() => {
+        function luminance(color) {
+          const [r, g, b] = color.match(/\d+/g).map((n) => {
+            const s = Number(n) / 255;
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        const bg = luminance(
+          getComputedStyle(document.documentElement).backgroundColor,
+        );
+        const text = [
+          ...document.querySelectorAll(
+            ".thread .excerpt span, .thread .markdown p",
+          ),
+        ];
+        const starts = Array.from(
+          document.querySelectorAll(".thread .message:has(.turn-tools)"),
+        );
+        return {
+          contrast: Math.min(
+            ...text.map((n) => {
+              const fg = luminance(getComputedStyle(n).color);
+              return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+            }),
+          ),
+          size: Math.min(
+            ...text.map((n) => parseFloat(getComputedStyle(n).fontSize)),
+          ),
+          dividers: starts.filter(
+            (n) => parseFloat(getComputedStyle(n).borderTopWidth) > 0,
+          ).length,
+          folded: document.querySelectorAll(".thread .folded .excerpt").length,
+        };
+      });
+      assert.equal(result.folded, 2, name);
+      assert.ok(result.contrast >= 10, name + " contrast " + result.contrast);
+      assert.ok(result.size >= 15, name + " size " + result.size);
+      assert.equal(result.dividers, 2, name);
+    }
     if (process.env.AEOLUS_SCREENSHOTS)
       await page.screenshot({
         path: process.env.AEOLUS_SCREENSHOTS + "/" + name + ".png",
@@ -297,6 +352,19 @@ export async function workspaceScenarios(browser, listen, settle) {
     await shot("desktop-dark");
     await tap("Light");
     await shot("desktop-light");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot("phone-light");
+    const endGap = () =>
+      get("main").evaluate(
+        (n) => n.scrollHeight - n.clientHeight - n.scrollTop,
+      );
+    assert.ok((await endGap()) < 2);
+    await get("main").evaluate((n) => (n.scrollTop = 0));
+    await page.setViewportSize({ width: 360, height: 710 });
+    await settle(page);
+    assert.ok((await endGap()) > 80);
+    await get("main").evaluate((n) => (n.scrollTop = n.scrollHeight));
+    await page.setViewportSize({ width: 1280, height: 800 });
     await get(".composer textarea").fill("keep this draft");
     await tap("Hide activity");
     await tap("Hide sidebar");

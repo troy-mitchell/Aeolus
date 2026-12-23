@@ -1,11 +1,8 @@
 import { mountWorkspace } from "./workspace.js";
 import { agentIcon, agentName } from "./icons.js";
 import { expireCaptions } from "./progress.js";
-import { connection } from "./model.js";
-const tailnet = document.documentElement.hasAttribute("data-tailnet");
-const login = document.querySelector("#login"),
-  field = document.querySelector("#token"),
-  workspace = document.querySelector("#workspace"),
+export { tr } from "./render.js";
+const workspace = document.querySelector("#workspace"),
   toast = document.querySelector("#toast");
 let client, notice;
 function flash(text) {
@@ -69,6 +66,15 @@ let limit = 36,
   refreshAt = 0,
   rendered = new Map();
 const toggles = new Set();
+// Reflowing the same messages after a font, drawer or viewport change can
+// move the last reply below the composer. Only follow an existing end position.
+let lastEnd;
+const threadSize = new ResizeObserver(() => {
+  if (page !== "chat" || !stream?.isConnected) return;
+  const atEnd = Math.abs(stream.scrollTop - lastEnd) < 2;
+  lastEnd = Math.max(0, stream.scrollHeight - stream.clientHeight);
+  if (atEnd) stream.scrollTop = lastEnd;
+});
 const preferences = {
   get theme() {
     return localStorage.getItem("aeolus.theme") || "system";
@@ -80,7 +86,7 @@ const preferences = {
 const applyTheme = () =>
   (document.documentElement.dataset.theme = preferences.theme);
 applyTheme();
-login.querySelector("h1").prepend(icon("wind"));
+if (preferences.language === "zh-CN") language("zh-CN");
 const title = (key) =>
   key === "main"
     ? tr("Console")
@@ -91,18 +97,20 @@ function context() {
     title,
     open,
     preferences,
-    logout: tailnet ? null : logout,
+    logout: client.logout,
     redraw: () => draw(true),
     api: client.api,
     current: () => state,
     submit,
   };
 }
-function logout() {
-  client?.close();
+export function reset() {
+  client = undefined;
+  clearTimeout(notice);
+  toast.hidden = true;
+  inFlight.clear();
+  threadSize.disconnect();
   stopObserving();
-  for (const key of Object.keys(sessionStorage))
-    if (key.startsWith("aeolus.")) sessionStorage.removeItem(key);
   for (const d of document.querySelectorAll("dialog")) d.remove();
   state = null;
   toggles.clear();
@@ -118,45 +126,27 @@ function logout() {
   shell = stream = composer = draft = recipient = thread = undefined;
   workspace.replaceChildren();
   workspace.hidden = true;
-  login.hidden = false;
-  field.focus();
 }
-function start(token) {
-  client?.close();
-  client = connection(
-    token,
-    (next) => {
-      if (token) sessionStorage.setItem("aeolus.token", token);
-      const first = !state,
-        changed = next !== state || !online;
-      if (!online) toast.hidden = true;
-      state = next;
-      online = true;
-      login.hidden = true;
-      workspace.hidden = false;
-      if (changed) {
-        draw(first);
-        refreshSubagents(state);
-      }
-    },
-    () => {
-      if (online) {
-        online = false;
-        draw();
-      }
-      flash(tr("Offline"));
-    },
-    () => {
-      logout();
-      flash(tr("Invalid access token"));
-    },
-  );
+export function render(target, next) {
+  client = target;
+  const first = !state,
+    changed = next !== state || !online;
+  if (!online) toast.hidden = true;
+  state = next;
+  online = true;
+  workspace.hidden = false;
+  if (changed) {
+    draw(first);
+    refreshSubagents(state);
+  }
 }
-login.onsubmit = (e) => {
-  e.preventDefault();
-  start(field.value.trim());
-  field.value = "";
-};
+export function offline() {
+  if (online) {
+    online = false;
+    draw();
+    flash(tr("Offline"));
+  }
+}
 const inFlight = new Set();
 async function submit(path, data) {
   if (!online) {
@@ -193,10 +183,11 @@ async function submit(path, data) {
     await target.update();
     return result;
   } catch (e) {
+    if (target !== client) return;
     if (e.rejected) sessionStorage.removeItem(key);
     flash(e.rejected ? e.message : tr("Response not confirmed"));
   } finally {
-    inFlight.delete(path);
+    if (target === client) inFlight.delete(path);
   }
 }
 function go(name) {
@@ -371,34 +362,35 @@ function item(e) {
     "section",
     e.folded ? "message folded" : mine ? "mine message" : "message",
   );
-  if (e.first) box.append(turnControls(e));
+  if (e.first) {
+    box.classList.add("turn-start");
+    box.append(turnControls(e));
+  }
+  const actor =
+    typeof e.architect === "string"
+      ? e.architect.replace(/^architect-/i, "").toLowerCase()
+      : null;
+  const name =
+    actor && ["claude", "codex", "agy"].includes(actor)
+      ? agentName(actor)
+      : who;
   if (e.folded) {
     const preview = el(
       "div",
       "excerpt",
-      el("b", "", who),
-      el("span", "truncate", excerpt(e.text)),
+      el("b", mine ? "author" : "", name),
+      el("span", "", excerpt(e.text)),
     );
     preview.title = date(e.at, true);
     if (notice && !notice.needs) preview.append(small(tr("Unread")));
     box.append(preview);
     if (receipt) box.append(small(receipt));
   } else {
-    const actor =
-      typeof e.architect === "string"
-        ? e.architect.replace(/^architect-/i, "").toLowerCase()
-        : null;
     const meta = el(
       "div",
       "row message-meta",
       !mine && agentIcon(actor),
-      el(
-        "b",
-        "",
-        actor && ["claude", "codex", "agy"].includes(actor)
-          ? agentName(actor)
-          : who,
-      ),
+      el("b", "", name),
       e.link && !e.first && (!e.turn || e.source) && sourceLink(e),
       el("time", "", date(e.at, true)),
       receipt && small(receipt),
@@ -573,6 +565,7 @@ function feed(force, anchor) {
   else if (force || near) stream.scrollTop = stream.scrollHeight;
   else stream.scrollTop = prior;
   jump = null;
+  lastEnd = Math.max(0, stream.scrollHeight - stream.clientHeight);
   observe();
 }
 function stopObserving() {
@@ -895,6 +888,7 @@ function draw(force = false) {
     id = "main";
     force = true;
   }
+  const first = !shell;
   const switched = view !== page + id;
   if (switched) {
     view = page + id;
@@ -916,10 +910,11 @@ function draw(force = false) {
     },
   });
   if (switched) {
+    threadSize.disconnect();
     stream?.remove();
     composer?.remove();
     thread = el("div", page === "chat" ? "thread" : "page " + page);
-    stream = el("main", "arriving", thread);
+    stream = el("main", first ? "" : "arriving", thread);
     stream.addEventListener("animationend", (e) => {
       if (e.target === e.currentTarget)
         e.currentTarget.classList.remove("arriving");
@@ -927,7 +922,11 @@ function draw(force = false) {
     composer = el("footer", "composer");
     composer.hidden = page !== "chat";
     shell.work.append(stream, composer);
-    if (page === "chat") editor();
+    if (page === "chat") {
+      editor();
+      threadSize.observe(stream);
+      threadSize.observe(thread);
+    }
   }
   force ||= switched;
   if (force) rendered.clear();
@@ -974,9 +973,3 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("focus", () => {
   if (state && page === "chat") observe();
 });
-if (tailnet) {
-  login.hidden = true;
-  sessionStorage.removeItem("aeolus.token");
-  start("");
-} else if (sessionStorage.getItem("aeolus.token"))
-  start(sessionStorage.getItem("aeolus.token"));

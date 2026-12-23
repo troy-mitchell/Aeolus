@@ -1,7 +1,9 @@
 import { icon } from "./icons.js";
 export { icon };
 import { lexer } from "./marked.js";
-const zh = await (await fetch("/zh-CN.json")).json();
+const zh = await fetch("/zh-CN.json")
+  .then((res) => res.json())
+  .catch(() => ({}));
 let locale = "en";
 export function language(value) {
   locale = value;

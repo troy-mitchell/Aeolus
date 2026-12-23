@@ -218,14 +218,18 @@ button.primary,
   color: var(--bg);
   font-weight: 550;
 }
-#login {
+#access,
+#login,
+#access-retry {
   display: grid;
   gap: 13px;
+}
+#access {
   width: min(380px, 100% - 36px);
   margin: clamp(22px, 21dvh, 220px) auto;
   padding: 20px;
 }
-#login h1 {
+#access h1 {
   display: flex;
   gap: 12px;
   align-items: center;
@@ -233,13 +237,46 @@ button.primary,
   letter-spacing: -0.7px;
   margin-bottom: 20px;
 }
-#login svg {
+#access svg {
   height: 32px;
   width: 32px;
+}
+#access-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mid);
+}
+#access-status::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--edge);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+#login button:disabled {
+  opacity: 0.85;
+  cursor: progress;
 }
 #login label {
   font-weight: 500;
   margin-bottom: -7px;
+}
+#login .remember {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-block: 1px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.remember input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 #login button {
   min-height: 42px;
@@ -281,9 +318,10 @@ main {
   overflow-wrap: anywhere;
 }
 .thread {
-  font-size: 15.5px;
-  line-height: 1.68;
-  color: var(--body);
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--ink);
+  -webkit-font-smoothing: auto;
 }
 .thread:has(.empty) {
   display: grid;
@@ -333,9 +371,6 @@ main {
   color: var(--ink);
   margin-bottom: 8px;
 }
-.message-meta b {
-  font-weight: 570;
-}
 .message-meta .round {
   height: 27px;
   width: 27px;
@@ -368,10 +403,10 @@ main {
 .turn-source {
   min-height: 24px;
   min-width: 0;
-  font-weight: 420;
+  font-weight: 500;
   gap: 5px;
-  color: var(--muted);
-  font-size: 12.5px;
+  color: var(--mid);
+  font-size: 13px;
   padding: 2px 5px;
 }
 .turn-source svg {
@@ -387,33 +422,52 @@ main {
   height: 15px;
 }
 .folded {
-  margin: 0 0 9px;
-  padding: 5px 0;
+  margin-block-end: 18px;
 }
-.folded + .folded:not(:has(.turn-tools)) {
-  margin-top: -11px;
+.thread > .message:has(+ .turn-start),
+.thread > .turn-progress:has(+ .turn-start) {
+  margin-bottom: 20px;
+}
+.thread > :is(.message, .turn-progress) + .turn-start {
+  border-top: 1px solid var(--edge);
+  padding-top: 18px;
+}
+.thread > .folded:has(+ .folded:not(.turn-start)) {
+  margin-bottom: 5px;
+}
+.folded > :is(.excerpt, small) {
   padding-left: 27px;
 }
 .excerpt {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 9px;
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--ink);
+  font-size: 15px;
   line-height: 1.55;
 }
 .excerpt b {
   flex: none;
-  font-weight: 530;
-  color: var(--mid);
+  font-size: 14px;
   max-width: 34%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.excerpt .author {
+  color: var(--accent);
+}
+.excerpt span {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .excerpt small {
   margin-left: auto;
   color: var(--accent);
+  flex: none;
 }
 .turn-progress {
   margin-bottom: 24px;
@@ -426,9 +480,9 @@ main {
 }
 .brief .activity {
   width: auto;
-  color: var(--muted);
+  color: var(--mid);
   font-weight: 450;
-  font-size: 13px;
+  font-size: 14px;
   padding: 5px 0;
 }
 .turn-progress .brief > small {
@@ -465,7 +519,7 @@ main {
   font-size: 11px;
 }
 .bubble {
-  background: var(--raised);
+  background: light-dark(#eff2f7, #272b33);
   color: var(--ink);
   padding: 10px 16px;
   border-radius: 16px;
@@ -971,6 +1025,20 @@ dialog .attempt-live .row,
   margin-top: 12px;
   border: 1px solid var(--edge);
 }
+.devices:not(:empty) {
+  border-top: 1px solid var(--line);
+  margin-top: 22px;
+  padding-top: 18px;
+  display: grid;
+  gap: 12px;
+}
+.devices small {
+  display: block;
+}
+.devices button {
+  flex: none;
+  margin: 0 0 0 auto;
+}
 .settings article > h2 {
   font-size: 20px;
   margin-bottom: 10px;
@@ -1354,10 +1422,9 @@ main.arriving {
     padding-top: 16px;
   }
   .thread {
-    font-size: 15.5px;
     line-height: 1.62;
   }
-  .message {
+  .message:not(.folded) {
     margin-bottom: 25px;
   }
   .message-meta {
@@ -1387,8 +1454,11 @@ main.arriving {
     opacity: 0.6;
   }
   .turn-source {
-    font-size: 12px;
     padding: 2px 3px;
+  }
+  .folded .fold {
+    width: 28px;
+    height: 32px;
   }
   .turn-tools {
     max-width: 100%;

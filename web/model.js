@@ -1,4 +1,32 @@
 export function merge(previous, response) {
+  if (!response.base && response.entryTextRefs === 1) {
+    const { state, revision } = response;
+    // Resolve only one hop within this response. Keep the materialized
+    // strings even if a later patch removes or reorders the source rows.
+    function restore(rows, fields) {
+      return rows.map((row) => {
+        let restored = row;
+        for (const field of fields) {
+          const i = row[field];
+          if (typeof i !== "number") continue;
+          const text = state.entries[i]?.text;
+          if (!Number.isSafeInteger(i) || typeof text !== "string")
+            throw Error("Invalid text reference");
+          restored = { ...restored, [field]: text };
+        }
+        return restored;
+      });
+    }
+    return {
+      revision,
+      state: {
+        ...state,
+        entries: restore(state.entries, ["text"]),
+        runs: restore(state.runs, ["text", "result"]),
+        exchanges: restore(state.exchanges, ["text", "answer"]),
+      },
+    };
+  }
   if (!response.base) return response;
   if (response.base !== previous?.revision) throw Error("Stale update");
   const state = { ...previous.state, ...response.state };
@@ -30,17 +58,21 @@ export function coalesce(read) {
   return update;
 }
 
-export function connection(token, render, offline, logout) {
+export function connection(token, render, offline, logout, loading) {
   let snapshot,
     socket,
     retry,
     closed = false,
     delay = 500,
-    watch;
+    watch,
+    reconnect;
   async function api(path, body) {
     const headers = token ? { Authorization: "Bearer " + token } : {};
+    if (path === "snapshot" || path.startsWith("snapshot?"))
+      headers["X-Aeolus-Text-Refs"] = "1";
     const request = {
       headers,
+      redirect: "error",
       signal: AbortSignal.timeout(path.startsWith("quota") ? 70000 : 16000),
     };
     if (body) {
@@ -63,6 +95,7 @@ export function connection(token, render, offline, logout) {
       error.rejected = res.status === 409;
       throw error;
     }
+    if (!closed && path === "snapshot") loading?.();
     return res.json();
   }
   const update = coalesce(async () => {
@@ -73,18 +106,22 @@ export function connection(token, render, offline, logout) {
       );
       if (closed) return;
       snapshot = merge(snapshot, response);
-      render(snapshot.state);
+      await render(snapshot.state);
+      // The initial HTTP read also authenticates the connection. Subscribe
+      // after it succeeds and compare the first sequence to cover the gap.
+      if (!closed && !socket) connect();
     } catch (e) {
       if (!closed) {
         offline(e);
         clearTimeout(retry);
-        retry = setTimeout(update, 2000);
+        if (!closed) retry = setTimeout(update, 2000);
       }
     }
   });
-  function connect() {
+  function connect(resuming = false) {
     if (closed) return;
-    socket = new WebSocket("ws://" + location.host + "/events");
+    const path = token.startsWith("device.") ? "/v1/events" : "/events";
+    socket = new WebSocket("ws://" + location.host + path);
     const current = socket;
     const arm = () => {
       clearTimeout(watch);
@@ -94,18 +131,23 @@ export function connection(token, render, offline, logout) {
     if (token) current.onopen = () => current.send(token);
     let initial = true;
     current.onmessage = (e) => {
+      if (closed || current !== socket) return;
       arm();
       delay = 500;
-      if (initial || Number(e.data) !== snapshot?.state.throughSeq)
+      if (
+        (initial && resuming) ||
+        Number(e.data) !== snapshot?.state.throughSeq
+      )
         void update();
-      else if (snapshot) render(snapshot.state);
+      else if (!initial && snapshot) render(snapshot.state);
       initial = false;
     };
-    current.onclose = () => {
+    current.onclose = (event) => {
       clearTimeout(watch);
       if (!closed) {
         offline();
-        setTimeout(connect, delay);
+        if (event.code === 4001) void update();
+        reconnect = setTimeout(() => connect(true), delay);
         delay = Math.min(10000, delay * 2);
       }
     };
@@ -117,12 +159,12 @@ export function connection(token, render, offline, logout) {
     closed = true;
     clearTimeout(watch);
     clearTimeout(retry);
+    clearTimeout(reconnect);
     socket?.close();
     document.removeEventListener("visibilitychange", resume);
   }
   document.addEventListener("visibilitychange", resume);
   void update();
-  connect();
   return { api, update, close };
 }
 export function active(state, id) {

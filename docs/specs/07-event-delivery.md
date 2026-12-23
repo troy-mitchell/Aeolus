@@ -410,11 +410,35 @@ listener excludes daemon stop, raw run records, metrics and Unix event
 streams. The public resources are a fixed list of interface files and the
 repository license. Only the Unix socket exposes full snapshots.
 
+The browser-only `/v1/web/devices` endpoint is disabled in temporary
+network-trust mode. With token authentication, GET lists grant IDs,
+creation times, absolute expiration times (Unix milliseconds) and
+whether each grant belongs to this browser. A remembered browser sees
+only itself. POST with `{"action":"remember"}` requires the primary
+token and issues a 30-day proof and a host-only HttpOnly SameSite=Strict
+cookie scoped to `/v1`. A device sends the proof as its bearer alongside
+the cookie. POST with `{"action":"revoke","id":"…"}` revokes the caller's
+grant or, for the primary token, a selected grant. The listener owns
+these operations. Keep credentials out of URLs and command receipts.
+
 An authenticated WebSocket at `/events` accepts the token as its first
 frame and sends the latest sequence number on changes and heartbeats.
+Remembered browsers use `/v1/events` with their cookie and send their
+proof in the first frame. Recheck expiration and revocation before
+notifying connected clients. Close rejected sessions with code 4001.
 Clients fetch `/v1/snapshot` on connect. With `?since=REVISION` they can
 apply array replacements to that revision only. Expired revisions and
 restarts return full state. Reconnects never resubmit a command.
+Browsers that advertise gzip can receive compressed interface files and
+snapshots. The listener shares the current encoded full revision in memory
+and sends `Cache-Control: no-store`. Authentication precedes revision lookup.
+
+With `X-Aeolus-Text-Refs: 1`, a full snapshot can set `entryTextRefs: 1`.
+A numeric value in entry `text`, run `text` or `result`, or exchange
+`text` or `answer` then indexes an entry with identical literal text in
+that response. Resolve these references before rendering or applying any
+later patch. They cannot cross snapshots, nest or identify a conversation.
+Deltas and clients without the header keep the original string format.
 
 A browser renders the same [timeline](#read-state) as the terminal. Keep
 the prompt, replies and progress together across paging. Use entry IDs

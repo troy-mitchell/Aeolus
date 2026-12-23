@@ -1,8 +1,14 @@
 import { BlockList } from "node:net";
 import { networkInterfaces } from "node:os";
-import { createServer } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { once } from "node:events";
-import { timingSafeEqual, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { readWebToken } from "../core/web-token.ts";
 import type { WebStatus } from "../contracts/environment.ts";
@@ -12,7 +18,42 @@ import { home } from "../core/config.ts";
 import { sourceRoot } from "../core/version.ts";
 import type { Dispatcher } from "../control/dispatcher.ts";
 import { application } from "./http.ts";
-import { browserState } from "./browser-state.ts";
+import { browserState, withTextReferences } from "./browser-state.ts";
+import { webDevices } from "./web-devices.ts";
+
+const compress = promisify(gzip);
+const compressed = new WeakMap<Buffer, Promise<Buffer>>();
+// Share immutable assets and identical full revisions across readers. Let
+// obsolete revisions go and keep compression off the dispatcher's thread.
+function send(
+  req: IncomingMessage,
+  res: ServerResponse,
+  type: string,
+  raw: Buffer,
+) {
+  res.appendHeader("Vary", "Accept-Encoding");
+  res.setHeader("Content-Type", type);
+  function finish(body: Buffer) {
+    if (res.destroyed) return;
+    if (body !== raw) res.setHeader("Content-Encoding", "gzip");
+    res.setHeader("Content-Length", body.length);
+    res.end(body);
+  }
+  const accepted = req.headers["accept-encoding"]?.split(",").some((value) => {
+    const entry = /^gzip(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(
+      value.trim(),
+    );
+    return entry && Number(entry[1] ?? 1) > 0;
+  });
+  if (!accepted || raw.length < 1024 || type === "font/woff2")
+    return finish(raw);
+  let packed = compressed.get(raw);
+  if (!packed) {
+    packed = compress(raw, { level: 2 }).catch(() => raw);
+    compressed.set(raw, packed);
+  }
+  void packed.then(finish);
+}
 
 const tailnet = new BlockList();
 tailnet.addSubnet("100.64.0.0", 10);
@@ -39,16 +80,54 @@ function secret() {
   }
   const value = readWebToken(path);
   if (!value) throw Error("Missing web.token");
-  return (token: string) =>
-    /^[a-f0-9]{64}$/.test(token) &&
-    timingSafeEqual(Buffer.from(token), Buffer.from(value));
+  return value;
+}
+
+// Credential changes never enter the command ledger or project snapshots.
+async function deviceRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  devices: ReturnType<typeof webDevices>,
+  user: string,
+) {
+  function reply(status: number, value?: unknown) {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(value));
+  }
+  try {
+    if (req.method === "GET")
+      return reply(200, { devices: devices.list(user) });
+    if (req.method !== "POST") return reply(405);
+    let raw = "";
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > 512) return reply(413);
+    }
+    if (!devices.active(user)) return reply(401);
+    const body = JSON.parse(raw);
+    let result;
+    if (body?.action === "remember" && Object.keys(body).length === 1)
+      result = devices.remember(user);
+    else if (
+      body?.action === "revoke" &&
+      typeof body.id === "string" &&
+      Object.keys(body).length === 2
+    )
+      result = devices.revoke(user, body.id);
+    else return reply(400);
+    if (!result) return reply(403);
+    if (result.cookie) res.setHeader("Set-Cookie", result.cookie);
+    reply(200, result.value);
+  } catch (err) {
+    if (!res.destroyed) reply(err instanceof SyntaxError ? 400 : 503);
+  }
 }
 export async function startWeb(d: Dispatcher, listen: string) {
   const [host, port] = listen.split(":"),
     origin = "http://" + listen;
   const trusted = trustedListener(listen, process.env.AEOLUS_TRUST_TAILSCALE);
   delete process.env.AEOLUS_TRUST_TAILSCALE;
-  const authorized = trusted ? undefined : secret(),
+  const devices = trusted ? undefined : webDevices(home, secret(), listen),
     dispatch = application(d),
     state = browserState(d);
   const assets = new Map<string, [string, Buffer]>();
@@ -80,6 +159,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
     "index.html",
     "style.css",
     "app.js",
+    "access.js",
     "model.js",
     "render.js",
     "icons.js",
@@ -107,6 +187,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
   }
   const allowed = (peer?: string) =>
     !trusted || (!!peer && tailnet.check(peer));
+  let full: { revision: string; raw?: Buffer; compact?: Buffer } | undefined;
   const server = createServer((req, res) => {
     const path = req.url ?? "";
     res.setHeader("Cache-Control", "no-store");
@@ -130,29 +211,45 @@ export async function startWeb(d: Dispatcher, listen: string) {
       return reject(403);
     const file = assets.get(path);
     if (file && req.method === "GET") {
-      res.writeHead(200, { "Content-Type": file[0] });
-      res.end(file[1]);
-      return;
+      return send(req, res, file[0], file[1]);
     }
     if (!path.startsWith("/v1/")) return reject(404);
     const bearer = req.headers.authorization ?? "";
-    if (
-      authorized &&
-      (!bearer.startsWith("Bearer ") || !authorized(bearer.slice(7)))
-    )
-      return reject(401);
+    const user = bearer.startsWith("Bearer ")
+      ? devices?.authenticate(bearer.slice(7), req.headers.cookie)
+      : undefined;
+    if (devices && !user) return reject(401);
     if (
       req.method === "POST" &&
       (req.headers.origin !== origin ||
         req.headers["content-type"] !== "application/json")
     )
       return reject(403);
+    if (path === "/v1/web/devices") {
+      if (!user || !devices) return reject(404);
+      return void deviceRequest(req, res, devices, user);
+    }
     const match = /^\/v1\/snapshot(?:\?since=([a-f0-9-]{36}))?$/.exec(path);
     if (match && req.method === "GET") {
       try {
-        const data = JSON.stringify(state(match[1] ?? ""));
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(data);
+        const data = state(match[1] ?? "");
+        res.setHeader("Vary", "X-Aeolus-Text-Refs");
+        let body: Buffer;
+        if (data.base !== undefined) body = Buffer.from(JSON.stringify(data));
+        else {
+          if (full?.revision !== data.revision)
+            full = { revision: data.revision };
+          if (req.headers["x-aeolus-text-refs"] === "1") {
+            body = full.compact ??= Buffer.from(
+              JSON.stringify({
+                revision: data.revision,
+                entryTextRefs: 1,
+                state: withTextReferences(data.state),
+              }),
+            );
+          } else body = full.raw ??= Buffer.from(JSON.stringify(data));
+        }
+        send(req, res, "application/json", body);
       } catch {
         reject(503);
       }
@@ -168,7 +265,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
   });
   server.on("upgrade", (req, socket, head) => {
     if (
-      req.url !== "/events" ||
+      (req.url !== "/events" && req.url !== "/v1/events") ||
       !allowed(req.socket.remoteAddress) ||
       req.headers.host !== listen ||
       req.headers.origin !== origin ||
@@ -184,22 +281,24 @@ export async function startWeb(d: Dispatcher, listen: string) {
         clearTimeout(timer);
         clients.delete(client);
       });
-      if (!authorized) {
+      if (!devices) {
         clearTimeout(timer);
-        clients.set(client, -1);
+        clients.set(client, { seq: -1, user: "trusted" });
         return;
       }
       client.on("message", (data, binary) => {
-        if (binary || clients.has(client) || !authorized(data.toString())) {
+        if (binary || clients.has(client)) {
           client.terminate();
           return;
         }
         clearTimeout(timer);
-        clients.set(client, -1);
+        const user = devices.authenticate(data.toString(), req.headers.cookie);
+        if (!user) return client.close(4001);
+        clients.set(client, { seq: -1, user });
       });
     });
   });
-  const clients = new Map<WebSocket, number>();
+  const clients = new Map<WebSocket, { seq: number; user: string }>();
   server.listen(+port, host);
   try {
     await once(server, "listening");
@@ -214,19 +313,26 @@ export async function startWeb(d: Dispatcher, listen: string) {
     const seq = d.db.seq(),
       heartbeat = ++ticks % 60 === 0;
     for (const [client, last] of clients) {
+      if (devices && !devices.active(last.user)) {
+        clients.delete(client);
+        client.close(4001);
+        continue;
+      }
       if (client.bufferedAmount > 4096) {
         client.terminate();
         continue;
       }
-      if (seq !== last || heartbeat) {
+      if (seq !== last.seq || heartbeat) {
         client.send(String(seq));
-        clients.set(client, seq);
+        last.seq = seq;
       }
     }
   }, 250);
   return {
     status: {
-      enabled: true, listen, authentication: trusted ? "trusted" : "token",
+      enabled: true,
+      listen,
+      authentication: trusted ? "trusted" : "token",
     } satisfies WebStatus,
     close() {
       clearInterval(timer);
