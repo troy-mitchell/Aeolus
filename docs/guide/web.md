@@ -13,7 +13,9 @@ full list, including ignored decisions.
 
 The right **Activity** panel follows all active projects in Console or
 only the open project. Select a run, native helper or worker to inspect
-its current attempt. Open **Actions → Activity history** for older runs.
+its current attempt. Its details can also stop or redirect the work and lead
+to its conversation. The clock at the top of the panel and **Actions →
+Activity history** open older runs.
 It starts with the latest 20. **Earlier runs** shows more of them.
 Use Ctrl+K or Command+K to find a title, directory or message.
 

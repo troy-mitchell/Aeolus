@@ -1,7 +1,7 @@
 import { agentName, command, title } from "./model.js";
 import { serialLabel } from "./job.js";
 import { add, live, milestone, subagents, toolCounts } from "./progress.js";
-import { actor, executorFacts, status } from "./run.js";
+import { actions, actor, executorFacts, place, status } from "./run.js";
 import { date, number, tr } from "./text.js";
 
 /**
@@ -17,13 +17,15 @@ import { date, number, tr } from "./text.js";
  * @property {string} agent
  * @property {string} status
  * @property {string} text
+ * @property {string} [job] The name of a delegated job
  * @property {string} [category]
- * @property {string} command The input the attempt is working on
  * @property {Line[]} live
  * @property {import("./progress.js").Children} [children]
  * @property {Line[]} facts
  * @property {{ label: string, text: string }} [evidence]
  * @property {string} [result] Markdown
+ * @property {import("./run.js").Action[]} actions
+ * @property {import("./transcript.js").Place} place Its conversation
  */
 /**
  * @typedef {{
@@ -97,14 +99,17 @@ export function details(state, shown, now = Date.now()) {
     member &&
       isolation &&
       isolation.branch + " · " + isolation.base.slice(0, 12),
+    tr("Isolated worktree"),
   );
+  // The input that the attempt works on, as the command line names it.
+  add(facts, "input", command(run).id, tr("Run"));
   return {
     title: name,
     agent: agentName(actor(state, run)),
     status: status(run, now),
     text: run.text,
+    job: member?.name,
     category: run.category,
-    command: command(run).id,
     live: live(run, false, now),
     children: subagents(run, now),
     facts,
@@ -112,6 +117,8 @@ export function details(state, shown, now = Date.now()) {
       ? { label: tr("Review evidence"), text: member.evidence }
       : undefined,
     result: run.result || undefined,
+    actions: actions(state, run),
+    place: place(state, run),
   };
 }
 

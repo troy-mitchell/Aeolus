@@ -1,4 +1,5 @@
 import {
+  agentName,
   backgroundCommands,
   command,
   inputClosed,
@@ -6,7 +7,7 @@ import {
   timeRows,
   waitingForClientExit,
 } from "./model.js";
-import { job, workers } from "./job.js";
+import { job, jobActions, workers } from "./job.js";
 import { add, clientRetry, elapsed, live, subagents } from "./progress.js";
 import { date, number, tr } from "./text.js";
 
@@ -43,7 +44,7 @@ import { date, number, tr } from "./text.js";
  * @property {import("./job.js").Job} [job]
  * @property {Line[]} lines
  * @property {{ label: string, text: string }} [preview] Markdown
- * @property {Action} [action]
+ * @property {Action[]} actions
  */
 
 /**
@@ -115,7 +116,7 @@ export function actor(state, run) {
 
 /**
  * @param {Run | undefined} run Undefined once the attempt was replaced
- * @param {string} agent From `actor()`
+ * @param {string} agent The name of `actor()`
  * @returns {Head}
  */
 export function head(run, agent, now = Date.now()) {
@@ -270,6 +271,32 @@ function runAction(run) {
 }
 
 /**
+ * What the user can do about an attempt. What stops it comes last, and a
+ * client keeps that one apart.
+ * @param {State} state
+ * @param {Run} run
+ * @returns {Action[]}
+ */
+export function actions(state, run) {
+  const own = runAction(run);
+  return [...jobActions(state, run), ...(own ? [own] : [])];
+}
+
+/**
+ * The conversation of a run, at the last request that its turn works on.
+ * @param {State} state
+ * @param {Run} run
+ * @returns {import("./transcript.js").Place}
+ */
+export function place(state, run) {
+  const { subject, id, parent = id } = run;
+  const asked = state.entries.findLast(
+    (e) => e.subject === subject && e.run === parent && e.role === "You",
+  );
+  return { id: subject, entry: asked?.id };
+}
+
+/**
  * @param {State} state
  * @param {Run} run
  * @returns {Card}
@@ -280,7 +307,7 @@ export function card(state, run, brief = false, now = Date.now()) {
   const lines = [];
   const quotaCheck = date(run.quotaWait?.checkAt, true);
   const common = {
-    head: head(run, actor(state, run), now),
+    head: head(run, agentName(actor(state, run)), now),
     live: live(run, brief, now),
     lines,
   };
@@ -293,6 +320,7 @@ export function card(state, run, brief = false, now = Date.now()) {
       ...common,
       workers: delegated ? workers(run) : undefined,
       facts: [],
+      actions: [],
     };
   }
   const facts = run.parent ? executorFacts(run) : [];
@@ -332,8 +360,8 @@ export function card(state, run, brief = false, now = Date.now()) {
     workers: workers(run),
     children: subagents(run, now),
     facts,
-    job: run.member && job(state, run),
+    job: job(run),
     preview: preview(run),
-    action: runAction(run),
+    actions: actions(state, run),
   };
 }

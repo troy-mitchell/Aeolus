@@ -50,13 +50,14 @@ const browser = await chromium.launch({
 const problems = [];
 
 /** A signed-in app in a page of its own. */
-async function open(name, { width = 390, dark = false, change } = {}) {
+async function open(name, options = {}) {
+  const { width = 390, dark = false, motion = false, change } = options;
   const page = await browser.newPage({
     viewport: { width, height: 844 },
     colorScheme: dark ? "dark" : "light",
     deviceScaleFactor: width < 800 ? 2 : 1,
     hasTouch: width < 800,
-    reducedMotion: "reduce",
+    reducedMotion: motion ? "no-preference" : "reduce",
   });
   page.setDefaultTimeout(8000);
   // Requests that this scenario breaks. Chromium reports each of them.
@@ -363,10 +364,12 @@ async function followed(project) {
   await app.closeSheet();
   await app.item("activity").click();
   await app.item("panel-right").getByText("No active work").waitFor();
-  await app.button("Activity history").click();
+  await app.capture("no-work");
+  // The empty panel says it in words, beside the button in the header.
+  await app.text("Activity history").click();
   await app
     .item("run-" + runId)
-    .getByText("claude · Completed")
+    .getByText("Claude · Completed")
     .waitFor();
   assert.deepEqual(app.writes, []);
   await app.page.close();
@@ -482,13 +485,25 @@ async function batch(project) {
   assert.deepEqual(sent()[0], sent()[1]);
   assert.equal((await job(writer.id)).status, "running");
   assert.equal(await cancel.count(), 0);
-  await app.item("cancel-" + runId).click();
+  // The details offer the same until there is nothing left to stop.
+  await parent.getByRole("button").first().click();
+  const heading = app.item("attempt");
+  await heading.getByText(/^Claude · /).waitFor();
+  const stop = app.item("cancel-" + runId);
+  await stop.click();
   await app.text("Cancel run?").waitFor();
   const { status, attempt } = await job(runId);
   await app.item("confirm").last().click();
-  await parent.getByText("claude · Cancelled").waitFor();
-  const { expectedStatus, expectedAttempt } = app.writes.at(-1).body;
-  assert.deepEqual([expectedStatus, expectedAttempt], [status, attempt]);
+  await heading.getByText("Claude · Cancelled").waitFor();
+  await stop.waitFor({ state: "detached" });
+  const { path: stopped, body } = app.writes.at(-1);
+  assert.equal(stopped, `runs/${runId}/cancel`);
+  assert.deepEqual(
+    [body.expectedStatus, body.expectedAttempt],
+    [status, attempt],
+  );
+  await app.closeSheet();
+  await parent.getByText("Claude · Cancelled").waitFor();
   await app.page.close();
   step("a job and its run are cancelled after a question, and only once");
 }
@@ -519,8 +534,29 @@ async function synthetic() {
   assert.equal(app.snapshots, snapshots);
   await app.item("step-writer").click();
   await app.item("attempt").getByText("Neon · Waiting externally").waitFor();
+  await app.capture("job-details");
+  // What the card offers, with the danger at the other end.
+  const [redirect, cancel, sheet] = await Promise.all(
+    ["redirect-writer", "cancel-writer", "attempt"].map((id) =>
+      app.item(id).boundingBox(),
+    ),
+  );
+  assert.equal(redirect.x, sheet.x);
+  assert(cancel.x - redirect.x - redirect.width > 40);
+  // From the console the job leads to its conversation, and no further.
+  await app.item("open-conversation").click();
+  await app.item("title").filter({ hasText: "Queue backoff" }).waitFor();
+  await app.item("activity").click();
+  await app.item("step-writer").click();
+  await app.item("attempt").waitFor();
+  assert.equal(await app.item("open-conversation").count(), 0);
   await app.closeSheet();
-  await app.history();
+  await app.item("projects").click();
+  await app.button("Console").click();
+  // The history is one press away while something runs.
+  await app.item("activity").click();
+  await app.item("activity-history").click();
+  step("details offer what the card does and lead to the conversation");
   runs = example(Date.now());
   app.publish();
   const live = app.item("run-live");
@@ -563,7 +599,7 @@ async function synthetic() {
   const batch = runs.find((r) => r.id === "batch");
   batch.cancel = true;
   app.publish();
-  await app.below("run-batch").getByText("codex · Cancelling").waitFor();
+  await app.below("run-batch").getByText("Codex · Cancelling").waitFor();
   assert.equal(await app.page.getByTestId("redirect-writer").count(), 0);
   await app.item("job-send").click();
   await eventually(() => app.writes.length === 2, "a redirected job");
@@ -889,6 +925,72 @@ async function usage() {
   step("usage checks twice a minute at most, never hidden or offline");
 }
 
+/**
+ * How much of the first element that matches is visible in each frame while
+ * `change` runs, from 0 to 1. A frame without the element has null.
+ */
+async function visibility(page, selector, change, time = 500) {
+  await page.evaluate((selector) => {
+    const seen = (window.seen_ = []);
+    (function next() {
+      if (window.seen_ !== seen) return;
+      let opacity = null;
+      for (let n = document.querySelector(selector); n; n = n.parentElement)
+        opacity = (opacity ?? 1) * getComputedStyle(n).opacity;
+      seen.push(opacity);
+      requestAnimationFrame(next);
+    })();
+  }, selector);
+  await change();
+  await page.waitForTimeout(time);
+  return page.evaluate(() => {
+    const seen = window.seen_;
+    window.seen_ = undefined;
+    return seen;
+  });
+}
+
+/** Work that starts or ends fades. What was there before does not. */
+async function movement() {
+  const [, , , , , live] = example(Date.now());
+  const other = { ...live, id: "other", subject: "board" };
+  let runs = [other];
+  const app = await open("movement", {
+    width: 1360,
+    motion: true,
+    change: (state) => join(state, runs),
+  });
+  const show = (...shown) => {
+    runs = shown;
+    app.publish();
+  };
+  await app.item("work-other").waitFor();
+  await app.page.waitForTimeout(500);
+  const watch = (id, change) =>
+    visibility(app.page, `[data-testid="work-${id}"]`, change);
+  const fades = (values) => values.some((v) => v > 0.05 && v < 0.95);
+  const came = await watch("live", () => show(other, live));
+  assert(fades(came), "it fades in: " + came);
+  assert.equal(came.at(-1), 1);
+  const left = await watch("live", () => show(other));
+  assert(fades(left), "it fades out: " + left);
+  assert.equal(left.at(-1), null);
+  // The other card was there all the time, and also in its conversation.
+  show(other, live);
+  await app.item("work-live").waitFor();
+  const kept = await watch("other", async () => {
+    await app
+      .item("panel-left")
+      .getByText("Board support", { exact: true })
+      .first()
+      .click();
+    await app.item("work-live").waitFor({ state: "detached" });
+  });
+  assert(!fades(kept), "it stays: " + kept);
+  await app.page.close();
+  step("work fades in and out of the panel");
+}
+
 /** The same screens in dark Chinese and beside docked panels. */
 async function looks(name, options) {
   const runs = example(Date.now());
@@ -969,6 +1071,7 @@ try {
   await followed(subjects[0]);
   await batch(subjects[0]);
   await synthetic();
+  await movement();
   await usage();
   await looks("dark", { dark: true });
   await looks("desktop", { width: 1360 });

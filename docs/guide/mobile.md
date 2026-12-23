@@ -234,9 +234,11 @@ subagents and workers below it. Press a card or a row to open its details:
 the task, times, tool calls and the result as far as they are known. The
 details follow the attempt while it runs. If another attempt replaces it,
 a note says so. Close the details and open the current card.
+**Open conversation** leads to the request that the attempt works on.
 
-**Activity history** in the menu of the header lists the latest 20 runs.
-**Earlier runs** at its end adds more. You can also cancel a run there,
+**Activity history**, the clock at the top of the panel, lists the latest 20
+runs. **Earlier runs** at its end adds more. The same list is in the menu of
+the header. At the end of a card and of its details you can cancel a run,
 review an interrupted one, or amend, redirect or cancel a
 [delegated job](web.md#inspect-a-batch). The app asks before it cancels.
 A message to a job stays on the phone until the daemon has accepted it,

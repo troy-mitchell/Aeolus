@@ -13,6 +13,8 @@ import {
   Empty,
   Emphasis,
   Icon,
+  IconButton,
+  LiveRows,
   PanelButton,
   Press,
   radius,
@@ -29,6 +31,7 @@ export function Activity() {
   const styles = useStyles();
   const { show, drawer } = useActions();
   const work = useSession((s) => cards(s.state, s.page, s.subject).map(lean));
+  const place = useSession((s) => s.page + s.subject);
   const expiry = work.flatMap((c) => c.until ?? []);
   useRepaint(expiry.length ? Math.min(...expiry) : undefined);
   return (
@@ -38,6 +41,12 @@ export function Activity() {
         <Text kind="heading">{tr("Activity")}</Text>
         <Badge count={work.length} />
         <View style={styles.fill} />
+        <IconButton
+          id="activity-history"
+          label={tr("Activity history")}
+          icon="history"
+          onPress={() => show("History")}
+        />
         <PanelButton
           close
           side="right"
@@ -47,23 +56,26 @@ export function Activity() {
           onDrawer={() => drawer(undefined)}
         />
       </View>
-      {work.length ? (
-        <ScrollView testID="work" contentContainerStyle={styles.list}>
-          {work.map((card, i) => (
-            <WorkCard key={card.key} card={card} first={!i} />
-          ))}
-        </ScrollView>
-      ) : (
-        <Empty
-          icon="pulse"
-          title={tr("No active work")}
-          action={{
-            label: tr("Activity history"),
-            icon: "history",
-            onPress: () => show("History"),
-          }}
-        />
-      )}
+      <ScrollView testID="work" contentContainerStyle={styles.list}>
+        {/* Only news moves, not the work of another conversation. */}
+        <LiveRows
+          key={place}
+          rows={work}
+          empty={
+            <Empty
+              icon="pulse"
+              title={tr("No active work")}
+              action={{
+                label: tr("Activity history"),
+                icon: "history",
+                onPress: () => show("History"),
+              }}
+            />
+          }
+        >
+          {(card, i) => <WorkCard card={card} first={!i} />}
+        </LiveRows>
+      </ScrollView>
     </View>
   );
 }
@@ -187,7 +199,7 @@ const useStyles = themed((c) => ({
     paddingLeft: 19,
     paddingRight: 8,
   },
-  list: { paddingHorizontal: 19, paddingBottom: 16 },
+  list: { flexGrow: 1, paddingHorizontal: 19, paddingBottom: 16 },
   card: { gap: 10, paddingTop: 8, paddingBottom: 20 },
   next: { paddingTop: 16, borderTopWidth: 1, borderTopColor: c.line },
   line: {

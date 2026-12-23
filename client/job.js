@@ -19,7 +19,6 @@ import { number, tr } from "./text.js";
  * @property {string} goal
  * @property {string} state
  * @property {Line[]} facts
- * @property {Action[]} actions
  */
 
 /** @param {string} [reason] */
@@ -125,7 +124,7 @@ function jobState(run) {
  * @param {Run} run
  * @returns {Action[]}
  */
-function jobActions(state, run) {
+export function jobActions(state, run) {
   /** @type {[string, string, string?, number?][]} */
   const offers = [
     [
@@ -146,11 +145,11 @@ function jobActions(state, run) {
     const request = jobAction(state, run, key);
     if (!request) return [];
     const [path, body] = /** @type {[string, object]} */ (request);
-    const title = label + " · " + run.member?.name;
+    const name = run.member?.name ?? "";
     const ask =
       hint && limit
-        ? { input: { title, hint, limit } }
-        : { danger: true, confirm: title + "?" };
+        ? { input: { title: name, hint, limit } }
+        : { danger: true, confirm: label + " · " + name + "?" };
     return [{ key, label, ...ask, request: { path, body } }];
   });
 }
@@ -168,11 +167,10 @@ export function withText({ request: { path, body } }, text) {
 }
 
 /**
- * @param {import("./snapshot.js").State} state
  * @param {Run} run
  * @returns {Job | undefined}
  */
-export function job(state, run) {
+export function job(run) {
   const { member } = run;
   if (!member) return;
   /** @type {Line[]} */
@@ -205,6 +203,5 @@ export function job(state, run) {
     goal: run.text,
     state: jobState(run),
     facts,
-    actions: jobActions(state, run),
   };
 }
