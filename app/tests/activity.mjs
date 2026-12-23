@@ -815,6 +815,17 @@ async function usage() {
     for (const text of texts)
       await card(id).getByText(text, { exact: true }).waitFor();
   assert.deepEqual(asked, ["quota?poll=1"]);
+  // Amounts without a limit are lines of one list.
+  const lines = await Promise.all(
+    ["used", "held", "Requests", "Balance"].map(async (label) => {
+      const line = card("account=Copilot").getByText(label, { exact: true });
+      return Math.round((await line.boundingBox()).y);
+    }),
+  );
+  assert.deepEqual(
+    lines.map((y) => y - lines[0]),
+    [0, 30, 60, 90],
+  );
   step("usage asks once, even if its page closes before the answer");
 
   // One request blocks the others. A failure keeps the numbers.

@@ -148,25 +148,29 @@ const QuotaCard = memo(function QuotaCard(props: {
           {note}
         </Text>
       ))}
-      {card.meters.map((meter) => (
-        <View key={meter.key} style={styles.meter}>
-          {plain && meter.ratio === null ? (
-            <Fact label={meter.label}>{meter.text}</Fact>
-          ) : (
-            <Meter {...meter} value={meter.text} />
-          )}
-          {meter.details.map((line) => (
-            <Fact key={line.key} label={line.label ?? ""}>
-              {line.text}
-            </Fact>
-          ))}
-        </View>
-      ))}
-      {card.lines.map((line) => (
-        <Fact key={line.key} label={line.label ?? ""}>
-          {[line.text, line.detail].filter(Boolean).join(" · ")}
-        </Fact>
-      ))}
+      <View>
+        {card.meters.map((meter) => (
+          <View key={meter.key}>
+            {plain && meter.ratio === null ? (
+              <Fact label={meter.label}>{meter.text}</Fact>
+            ) : (
+              <View style={styles.meter}>
+                <Meter {...meter} value={meter.text} />
+              </View>
+            )}
+            {meter.details.map((line) => (
+              <Fact key={line.key} label={line.label ?? ""}>
+                {line.text}
+              </Fact>
+            ))}
+          </View>
+        ))}
+        {card.lines.map((line) => (
+          <Fact key={line.key} label={line.label ?? ""}>
+            {[line.text, line.detail].filter(Boolean).join(" · ")}
+          </Fact>
+        ))}
+      </View>
     </Card>
   );
 });
@@ -218,5 +222,5 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 8,
     borderRadius: radius.control,
   },
-  meter: { gap: 4, paddingTop: 6 },
+  meter: { paddingVertical: 7 },
 }));
