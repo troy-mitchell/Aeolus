@@ -1,3 +1,5 @@
+import { agentName, folder } from "./model.js";
+import { recent } from "./search.js";
 import { tr } from "./text.js";
 
 /**
@@ -13,7 +15,8 @@ import { tr } from "./text.js";
  * @param {import("./snapshot.js").State} state
  * @returns {{
  *   title: string, notice?: string,
- *   architects: (Option & { levels: Option[] })[], architect?: string,
+ *   architects: (Option & { detail: string, levels: Option[] })[],
+ *   architect?: string,
  * }}
  */
 export function projectForm(state) {
@@ -31,7 +34,8 @@ export function projectForm(state) {
     title: tr("New project"),
     architects: profiles.map((p) => ({
       value: p.adapter,
-      label: p.adapter + " · " + (p.model || tr("Default model")),
+      label: agentName(p.adapter),
+      detail: p.model || tr("Default model"),
       levels: [
         {
           value: "",
@@ -42,6 +46,42 @@ export function projectForm(state) {
     })),
     architect: profiles.find((p) => p.preferred)?.adapter,
   };
+}
+
+/**
+ * The directories of the projects, the one used last first.
+ * @param {import("./snapshot.js").State} state
+ */
+export function directories(state) {
+  return [...new Set(recent(state).flatMap((s) => s.cwd || []))];
+}
+
+/**
+ * At most five of the `known` directories for a field that holds `typed`.
+ * After one of them was chosen the others stay, so that nothing moves and
+ * another one can be chosen.
+ * @param {string[]} known
+ * @param {string} typed
+ * @returns {{ cwd: string, label: string, chosen: boolean }[]}
+ */
+export function suggestions(known, typed) {
+  const text = typed.trim();
+  const first = known.slice(0, 5);
+  // The daemon knows the home directory, a client does not.
+  const wanted = text.replace(/^~/, "").toLowerCase();
+  const offered = first.includes(text)
+    ? first
+    : known
+        .filter((cwd) => (cwd + "/").toLowerCase().includes(wanted))
+        .slice(0, 5);
+  /** @param {string} cwd */
+  const name = (cwd) => folder(cwd) ?? cwd;
+  return offered.map((cwd) => {
+    const same = offered.filter((other) => name(other) === name(cwd));
+    const label =
+      same.length > 1 ? cwd.split("/").slice(-2).join("/") : name(cwd);
+    return { cwd, label, chosen: cwd === text };
+  });
 }
 
 /**
@@ -68,13 +108,19 @@ export function projectValues({ architects, architect }, kept) {
 
 /**
  * The request creates the project and sends its first message. The receipt
- * names the conversation in `subjectId`.
+ * names the conversation in `subjectId`. `missing` tells for each field what
+ * to enter first.
  * @param {Values} values
- * @returns {{ error: string } | { error?: undefined, request: import("./run.js").Request }}
+ * @returns {{ missing: { cwd?: string, text?: string } } | { missing?: undefined, request: import("./run.js").Request }}
  */
 export function createProject({ cwd, title, text, architect, level }) {
   if (!cwd.trim() || !text.trim())
-    return { error: tr("Enter a directory and a message") };
+    return {
+      missing: {
+        ...(!cwd.trim() && { cwd: tr("Enter a directory") }),
+        ...(!text.trim() && { text: tr("Enter a message") }),
+      },
+    };
   return {
     request: {
       path: "projects/create",

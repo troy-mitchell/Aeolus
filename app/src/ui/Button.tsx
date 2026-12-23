@@ -123,7 +123,14 @@ export function IconButton(
  * target, and only the visible part inside answers a press.
  */
 export function CompactButton(
-  props: Common & { icon?: IconId; busy?: boolean },
+  props: Common & {
+    icon?: IconId;
+    busy?: boolean;
+    /** The whole of a label that was made shorter. */
+    hint?: string;
+    /** Whether it is the chosen one of several. */
+    pressed?: boolean;
+  },
 ) {
   const { kind = "default", busy = false } = props;
   const styles = useStyles();
@@ -134,7 +141,10 @@ export function CompactButton(
   return (
     <Press
       id={props.id}
+      tip={props.hint}
       accessibilityRole="button"
+      accessibilityLabel={props.hint}
+      aria-pressed={props.pressed}
       aria-disabled={disabled}
       aria-busy={busy}
       disabled={disabled}
@@ -147,6 +157,7 @@ export function CompactButton(
             styles.compact,
             kind !== "quiet" && styles.tinted,
             kind === "primary" && styles.primary,
+            props.pressed && styles.pressed,
             feedback(state),
             disabled && styles.disabled,
           ]}
@@ -213,6 +224,7 @@ const useStyles = themed((c) => ({
   },
   // The edge keeps it apart from a row below a mouse.
   tinted: { borderColor: c.line, backgroundColor: c.raised },
+  pressed: { borderColor: c.mid, backgroundColor: c.active },
   short: { flexShrink: 1, fontWeight: "500" },
   unseen: { opacity: 0 },
   instead: {

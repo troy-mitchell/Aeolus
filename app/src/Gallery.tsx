@@ -259,6 +259,7 @@ function Components() {
             onPress={nothing}
           />
           <CompactButton label="Disabled" disabled onPress={nothing} />
+          <CompactButton label="Chosen" pressed onPress={nothing} />
           <CompactButton label="Busy" busy onPress={nothing} />
         </Flow>
         <Flow>

@@ -181,8 +181,9 @@ directory of a project and for the text of a message. It marks what it found
 and opens the project or the message you select.
 
 **New project** asks for a directory on the computer, not on the phone, and
-for a first message. The app keeps the form until the daemon has accepted
-it, also when you close the form or the app.
+for a first message. Below the field you can select a directory that already
+has a project. The app keeps the form until the daemon has accepted it, also
+when you close the form or the app.
 
 ### Answer a question
 

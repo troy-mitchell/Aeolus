@@ -255,6 +255,7 @@ async function mouse(page, item) {
       (n) =>
         n.ariaDisabled !== "true" &&
         n.ariaSelected !== "true" &&
+        n.ariaPressed !== "true" &&
         n.ariaCurrent !== "page" &&
         (n.ariaChecked !== "true" || n.role === "switch"),
     );

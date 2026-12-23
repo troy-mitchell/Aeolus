@@ -216,7 +216,8 @@ token again. Keep the variable out of shell profiles and service settings.
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
-  message. Select an architect to see its configured model. Choose a
+  message. Below the field it offers directories that already have a
+  project. Select an architect to see its configured model. Choose a
   supported reasoning level or keep the configured default. Later sends
   cannot override the model. The editor shows the running model or
   the [next configured model](configuration.md#per-architect-models) when

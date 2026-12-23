@@ -285,15 +285,23 @@ async function scenario(options) {
   await back();
   await gone("search");
 
-  // A new project. Nothing that was typed is lost before its receipt.
+  // A new project. What is missing is marked, and the first of it has the
+  // focus. Nothing that was typed is lost before its receipt.
   await drawer();
   await item("new-project").click();
+  assert.equal(await page.getByTestId(/^directory-/).count(), 0);
   await item("create").click();
   // Room for four lines before the first one is typed.
-  assert((await item("project-text").boundingBox()).height > 100);
-  await shows("Enter a directory and a message");
+  assert((await box("project-text")).height > 100);
+  const alerts = page.getByRole("alert");
+  await shows("Enter a directory", alerts);
+  await shows("Enter a message", alerts);
+  assert.equal(await focused(), "project-cwd");
   assert.deepEqual(sent(), []);
   await item("project-cwd").fill(f.dir + "/missing");
+  assert.deepEqual(await alerts.allInnerTexts(), [tr("Enter a message")]);
+  await item("create").click();
+  assert.equal(await focused(), "project-text");
   await item("project-title").fill("Reader");
   await item("project-text").fill("select");
   await item("level-high").click();
@@ -340,8 +348,25 @@ async function scenario(options) {
   await item("more").click();
   await item("action-new").click();
   assert.equal(await item("project-cwd").inputValue(), "");
+  // One press repeats a directory. Another one than those is no mistake.
+  const known = item(`directory-${f.dir}/reader`);
+  assert.equal(await known.innerText(), "reader");
+  await item("project-cwd").fill("~/elsewhere");
+  await known.waitFor({ state: "detached" });
+  await shows("No project in this directory yet");
+  await item("project-cwd").fill("READ");
+  await known.click();
+  assert.equal(await item("project-cwd").inputValue(), f.dir + "/reader");
+  assert.equal(await known.getAttribute("aria-pressed"), "true");
+  for (const adapter of ["claude", "codex"]) {
+    const [name, model] = (await item("architect-" + adapter).innerText())
+      .trim()
+      .split("\n")
+      .filter(Boolean);
+    assert.equal(name, adapter === "claude" ? "Claude" : "Codex");
+    assert.equal(model, tr("Default model"));
+  }
   // A late receipt opens the project although the form was closed.
-  await item("project-cwd").fill(f.dir + "/reader");
   await item("project-title").fill("Second");
   await item("project-text").fill("check");
   const receive = late();

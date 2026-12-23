@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { inChinese } from "./client-language.ts";
 import {
   createProject,
+  directories,
   projectForm,
   projectValues,
+  suggestions,
   // @ts-expect-error Shared modules run directly without a compilation step.
 } from "../client/project.js";
 
@@ -26,12 +28,14 @@ test("a new project offers each architect's own effort levels", () => {
   assert.deepEqual(form.architects, [
     {
       value: "codex",
-      label: "codex · Default model",
+      label: "Codex",
+      detail: "Default model",
       levels: [{ value: "", label: "Default" }],
     },
     {
       value: "claude",
-      label: "claude · sample",
+      label: "Claude",
+      detail: "sample",
       levels: [
         { value: "", label: "Default · high" },
         { value: "low", label: "low" },
@@ -74,10 +78,48 @@ test("a project needs a directory and a message", () => {
     createProject({ ...values, level: "low" }).request.body.level,
     "low",
   );
-  for (const change of [{ cwd: " " }, { text: "\n" }])
-    assert.deepEqual(createProject({ ...values, ...change }), {
-      error: "Enter a directory and a message",
-    });
+  const cwd = "Enter a directory";
+  const text = "Enter a message";
+  for (const [change, missing] of [
+    [{ cwd: " " }, { cwd }],
+    [{ text: "\n" }, { text }],
+    [
+      { cwd: "", text: "" },
+      { cwd, text },
+    ],
+  ])
+    assert.deepEqual(createProject({ ...values, ...change }), { missing });
+});
+
+test("the directories in use are offered, the last one first", () => {
+  const folders = ["shop", "web/api", "shop", "lab/api", "docs", "tools", "x"];
+  const known = directories({
+    subjects: [
+      ...folders.map((folder, i) => ({ id: "p" + i, cwd: "/w/" + folder })),
+      { id: "older" },
+    ],
+    entries: folders.map((_, i) => ({ subject: "p" + i, at: i + 1 })),
+    runs: [{ subject: "p0", started: 100 }],
+  });
+  const all = ["shop", "x", "tools", "docs", "lab/api", "web/api"];
+  assert.deepEqual(
+    known,
+    all.map((folder) => "/w/" + folder),
+  );
+  const offered = (typed: string) =>
+    suggestions(known, typed).map((s: any) => s.label + (s.chosen ? "!" : ""));
+  assert.deepEqual(offered(""), ["shop", "x", "tools", "docs", "api"]);
+  // The same name twice needs more of the path.
+  assert.deepEqual(offered("API"), ["lab/api", "web/api"]);
+  assert.deepEqual(offered(" ~/shop/ "), ["shop"]);
+  assert.deepEqual(offered("/elsewhere"), []);
+  // A chosen one leaves the others where they are.
+  assert.deepEqual(offered("/w/tools"), ["shop", "x", "tools!", "docs", "api"]);
+  assert.deepEqual(offered("/w/web/api"), ["api!"]);
+  assert.deepEqual(suggestions(known, "docs"), [
+    { cwd: "/w/docs", label: "docs", chosen: false },
+  ]);
+  assert.deepEqual(suggestions([], ""), []);
 });
 
 test("a kept form returns with what is still offered", () => {

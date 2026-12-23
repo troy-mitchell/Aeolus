@@ -285,6 +285,23 @@ try {
   }
   step("the search opens the keyboard and receives its keys");
 
+  // The form has almost the height of the screen before the keyboard opens.
+  await tap("more");
+  await tap("action-new");
+  const { y: low } = await field("create");
+  await tap("create");
+  await keyboard(true);
+  await find(
+    "the button above the keyboard",
+    (n) => n["resource-id"] === "create" && n.height > 0 && n.y < low,
+  );
+  capture("8-form-keyboard");
+  back();
+  await keyboard(false);
+  back();
+  await gone("create");
+  step("the buttons of a sheet stay above the keyboard");
+
   // Android starts the screen again in the same process for a new size.
   await type("draft", "Kept draft");
   // Only the second restart showed an old screen taking the back action away.
