@@ -145,7 +145,7 @@ jobs:
     # Expo SDK 58 needs Xcode 26.4. This image defaults to a newer one. The
     # arm64 image builds the same IPA but was out of capacity for hours.
     runs-on: macos-26-intel
-    timeout-minutes: 90
+    timeout-minutes: 120
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
       checksum: ${{ steps.checksum.outputs.checksum }}
