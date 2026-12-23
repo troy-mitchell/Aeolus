@@ -32,6 +32,7 @@ import {
   themed,
   useBack,
   usePanels,
+  useTip,
 } from "./ui";
 
 const pages: Record<Exclude<Page, "chat">, ComponentType> = {
@@ -114,7 +115,7 @@ function Header() {
   const online = useSession((s) => s.online);
   const page = useSession((s) => s.page);
   const subject = useSession((s) => s.subject);
-  const { title, crumb, configurable } = useSession((s) =>
+  const { title, hint, crumb, configurable } = useSession((s) =>
     header(s.state, s.page, s.subject),
   );
   const status = online ? tr("Connected") : tr("Offline");
@@ -128,7 +129,10 @@ function Header() {
           onPress={() => actions.drawer("left")}
         />
       )}
-      <View style={[styles.names, panels.left.docked && styles.aside]}>
+      <View
+        {...useTip(hint)}
+        style={[styles.names, panels.left.docked && styles.aside]}
+      >
         <Text
           kind="title"
           lines={1}

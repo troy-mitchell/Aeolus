@@ -19,8 +19,9 @@ import type { Saved } from "../../client/saved.js";
 import type { State } from "../../client/snapshot.js";
 import { language, tr, translations } from "../../client/text.js";
 import chinese from "../../ui/zh-CN.json";
+import { access, type Door, type Outcome } from "./access";
 import { newRequestId, platform } from "./platform";
-import { device, forget, load, save, scoped, type Store } from "./storage";
+import { device, scoped, type Store } from "./storage";
 import { confirm, store, toast, type Theme } from "./ui";
 
 translations(chinese);
@@ -55,6 +56,8 @@ export type View = {
   connection?: { host: string; port: number };
   /** Why the start or the last connection failed. */
   problem?: Problem;
+  /** How far the sign-in of a browser is. The app leaves it out. */
+  progress?: "connecting" | "loading";
   /** Empty until `phase` is "ready". */
   state: State;
   /** Whether `state` is current. */
@@ -134,9 +137,6 @@ function createSession() {
     | undefined;
   let count = 0;
 
-  /** Without `problem` a newer attempt took over. */
-  type Outcome = { connected: boolean; problem?: Problem };
-
   // Late answers of this connection count for nothing.
   function leave() {
     live?.commands.abandon();
@@ -149,8 +149,8 @@ function createSession() {
     attempt = undefined;
   }
   // Nothing of the present connection is lost before the new one has shown
-  // an authenticated snapshot and `typed` ones are saved.
-  function dial(saved: Saved, typed: boolean): Promise<Outcome> {
+  // an authenticated snapshot and is saved.
+  const dial: Door["dial"] = (saved, { save, waits, loading }) => {
     const { host, port } = saved;
     const parsed = parseAddress(host, String(port));
     if ("problem" in parsed)
@@ -165,9 +165,10 @@ function createSession() {
       }
       let ready = false;
       const client = connection(platform(origin), saved.token, {
+        loading,
         async render(state) {
           if (!ready) {
-            if (typed)
+            if (save)
               try {
                 if (attempt?.client === client) attempt.saving = true;
                 await save(saved);
@@ -204,39 +205,41 @@ function createSession() {
           if (ready) {
             if (live?.client === client && view.get().online)
               update({ online: false });
-          } else if (typed) fail(error?.kind ?? "unreachable");
-          else update({ problem: error?.kind });
+          } else if (waits) update({ problem: error?.kind });
+          else fail(error?.kind ?? "unreachable");
         },
         logout() {
-          if (!ready && typed) return fail("token");
-          if (attempt?.client === client) attempt = undefined;
-          end({ connected: false });
+          if (!ready) return fail("token");
           if (live?.client === client) leave();
-          update({ ...home, ...signedOut, problem: "token" });
+          refused();
         },
       });
       attempt = { client, end };
     });
-  }
-  const signedOut = { phase: "setup", state: nothing, online: false } as const;
-
-  async function resume() {
-    let saved: Saved | undefined;
-    try {
-      saved = await load();
-    } catch {
-      return update({ phase: "setup", problem: "storage" });
-    }
-    if (!saved) return update({ phase: "setup" });
-    const { host, port } = saved;
-    update({
-      phase: "starting",
-      connection: { host, port },
-      problem: undefined,
-    });
-    const { problem } = await dial(saved, false);
-    if (problem) update({ phase: "setup", problem });
-  }
+  };
+  const api = (path: string, body?: object): Promise<any> =>
+    live?.client.api(path, body) ??
+    Promise.reject(new ConnectionError("unreachable"));
+  const { refused, ...entry } = access({
+    view: view.get,
+    update,
+    dial,
+    api,
+    cancel() {
+      if (!attempt?.saving) abandon();
+    },
+    leave(change) {
+      abandon();
+      leave();
+      update({
+        ...home,
+        phase: "setup",
+        state: nothing,
+        online: false,
+        ...change,
+      });
+    },
+  });
 
   /**
    * Send a command once. Resolves with the daemon's receipt after the
@@ -262,45 +265,12 @@ function createSession() {
       leave();
     },
     actions: {
-      /** Connect with the saved connection, or show the setup without one. */
-      resume: () => void resume(),
-      /** Leave the start for the setup. resume() goes back. */
-      edit() {
-        abandon();
-        update({ phase: "setup", problem: undefined });
-      },
-      /**
-       * Check a typed connection, save it and use it. A failure changes
-       * nothing and names the problem. A newer call ends this one without a
-       * problem.
-       */
-      connect: (saved: Saved) => dial(saved, true),
-      /**
-       * Stop a connect() on its way. It then ends without a problem. Once the
-       * daemon has accepted the token it is too late, and connect() succeeds.
-       */
-      cancel() {
-        if (!attempt?.saving) abandon();
-      },
-      /** Forget the token and leave. Drafts stay for the same daemon. */
-      async signOut() {
-        abandon();
-        leave();
-        update({
-          ...home,
-          ...signedOut,
-          connection: undefined,
-          problem: undefined,
-        });
-        await forget().catch(() => update({ problem: "storage" }));
-      },
+      ...entry,
 
       /** The state right now, for an event. To draw it use useSession(). */
       state: (): State => view.get().state,
       /** Read or write below /v1/. Rejects with a ConnectionError. */
-      api: (path: string, body?: object): Promise<any> =>
-        live?.client.api(path, body) ??
-        Promise.reject(new ConnectionError("unreachable")),
+      api,
       submit,
       /**
        * Submit a request of a shared model after asking its question, if it

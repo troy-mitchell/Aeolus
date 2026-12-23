@@ -8,9 +8,18 @@ export { useBottom, useKeyboard } from "./insets";
 export { CopyButton, Markdown } from "./Markdown";
 export { Meter } from "./Meter";
 export { useReducedMotion } from "./motion";
-export { confirm, Overlays, Sheet, toast, useCovered } from "./overlay";
+export {
+  confirm,
+  Overlays,
+  Sheet,
+  toast,
+  useCovered,
+  withdraw,
+} from "./overlay";
 export { Empty, Page } from "./Page";
 export { Panels, usePanels } from "./Panels";
+export { tabKeys, useTip } from "./platform";
+export { Press, useFeedback } from "./Press";
 export { Fact, Row, Rows } from "./Row";
 export { bar, column, radius, side, touch, type } from "./sizes";
 export { Badge, Dot, Elapsed, Spinner } from "./Status";

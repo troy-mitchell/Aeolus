@@ -13,7 +13,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { chromium } from "playwright-core";
-import { encodeSaved } from "../../client/saved.js";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { serveExport } from "./serve.mjs";
@@ -67,13 +66,12 @@ async function open(name, { width = 390, dark = false, change } = {}) {
       problems.push(`${name}: ${message.text()} ${url}`);
   });
   page.on("pageerror", (error) => problems.push(`${name}: ${error}`));
-  const [host, port] = served.listen.split(":");
   await page.addInitScript(
-    ([saved, language]) => {
-      sessionStorage.setItem("aeolus.connections", saved);
+    ([token, language]) => {
+      sessionStorage.setItem("aeolus.token", token);
       localStorage.setItem("aeolus.language", language);
     },
-    [encodeSaved({ host, port: Number(port), token }), dark ? "zh-CN" : "en"],
+    [token, dark ? "zh-CN" : "en"],
   );
   const t = (key) => (dark ? chinese[key] : key);
   const app = {

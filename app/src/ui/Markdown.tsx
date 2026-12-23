@@ -183,7 +183,8 @@ function BlockView({ node, tone }: { node: Block; tone?: Tone }) {
                     item.checked && styles.checked,
                   ]}
                   accessibilityRole="checkbox"
-                  accessibilityState={{ checked: item.checked, disabled: true }}
+                  aria-checked={item.checked}
+                  aria-disabled
                 >
                   {item.checked && <Icon name="check" size={12} tone="bg" />}
                 </View>

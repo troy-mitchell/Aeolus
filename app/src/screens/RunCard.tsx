@@ -1,5 +1,5 @@
 import { memo, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import type { Job, Workers } from "../../../client/job.js";
 import { card, type Action, type Head } from "../../../client/run.js";
 import type { Run } from "../../../client/snapshot.js";
@@ -10,6 +10,7 @@ import {
   Elapsed,
   Icon,
   Markdown,
+  Press,
   radius,
   Text,
   themed,
@@ -85,15 +86,11 @@ function CardHead(props: { run: Run; head: Head; brief?: boolean }) {
   const { id, attempt } = props.run;
   const { label, clock } = props.head;
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={() => show("AttemptDetail", { run: id, attempt })}
-      style={({ pressed }) => [
-        styles.head,
-        props.brief && styles.bare,
-        pressed && styles.pressed,
-      ]}
+      style={[styles.head, props.brief && styles.bare]}
     >
       <Icon name="pulse" size={17} tone="mid" />
       <Text
@@ -104,7 +101,7 @@ function CardHead(props: { run: Run; head: Head; brief?: boolean }) {
         {label}
       </Text>
       {clock && <Elapsed since={clock.since} elapsed={clock.ms} />}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -186,7 +183,6 @@ const useStyles = themed((c) => ({
     borderRadius: radius.control,
   },
   bare: { alignSelf: "flex-start", marginVertical: 0, maxWidth: "100%" },
-  pressed: { backgroundColor: c.active },
   label: { flexShrink: 1 },
   fill: { flexGrow: 1 },
   plain: { fontWeight: "400" },

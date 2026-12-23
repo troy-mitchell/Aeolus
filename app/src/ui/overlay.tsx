@@ -27,7 +27,7 @@ import { useBack } from "./back";
 import { Button, IconButton } from "./Button";
 import { useBottom } from "./insets";
 import { move } from "./motion";
-import { touched } from "./platform";
+import { touched, useSurface, veil } from "./platform";
 import { column, docked, radius, side } from "./sizes";
 import { store } from "./store";
 import { Text } from "./Text";
@@ -59,10 +59,13 @@ function put(layer: Layer) {
     layers.set([...list, layer]);
   }
 }
-const leave = (id: string) =>
+function leave(id: string) {
+  // At once, so that what appears instead can take the focus.
+  Keyboard.dismiss();
   layers.set(
     layers.get().map((l) => (l.id === id ? { ...l, leaving: true } : l)),
   );
+}
 const remove = (id: string) =>
   layers.set(layers.get().filter((l) => l.id !== id));
 
@@ -137,6 +140,13 @@ export function confirm(question: {
  */
 export const toast = (text: string) => messages.set({ text, above: covered() });
 
+/** Take back every question and message, for example after signing out. */
+export function withdraw() {
+  for (const layer of layers.get())
+    if (layer.question && !layer.leaving) layer.onClose();
+  messages.set(undefined);
+}
+
 /** True while something covers the screen, for example to pause read receipts. */
 export const useCovered = () =>
   useSyncExternalStore(layers.subscribe, covered, covered);
@@ -148,7 +158,7 @@ export function Overlays({ children }: { children: ReactNode }) {
   const hidden = list.some((l) => !l.leaving);
   return (
     <View style={StyleSheet.absoluteFill}>
-      <View style={styles.fill} aria-hidden={hidden}>
+      <View style={styles.fill} {...useSurface(hidden)}>
         {children}
       </View>
       {list.map((layer, i) => (
@@ -193,7 +203,6 @@ const LayerView = memo(function LayerView(props: {
   }, [!height]);
   useEffect(() => {
     if (!leaving) return;
-    Keyboard.dismiss();
     move(y, height, "leave", () => remove(layer.id));
   }, [leaving]);
 
@@ -228,12 +237,13 @@ const LayerView = memo(function LayerView(props: {
     <View
       style={StyleSheet.absoluteFill}
       pointerEvents={leaving ? "none" : "box-none"}
-      aria-hidden={props.hidden || !!leaving}
+      {...useSurface(props.hidden || !!leaving, true)}
     >
       <Animated.View
         style={[themedStyles.veil, { opacity: height ? shown : 0 }]}
       >
         <Pressable
+          {...veil}
           style={styles.fill}
           accessibilityRole="button"
           accessibilityLabel={tr("Close")}

@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { cards } from "../../../client/navigation.js";
 import type { Run } from "../../../client/snapshot.js";
 import { tr } from "../../../client/text.js";
@@ -13,12 +13,14 @@ import {
   Empty,
   Icon,
   IconButton,
+  Press,
   radius,
   Spinner,
   Text,
   themed,
   touch,
   usePanels,
+  useTip,
 } from "../ui";
 import { useRepaint } from "./RunCardLines";
 
@@ -96,11 +98,11 @@ const WorkCard = memo(function WorkCard(props: { card: Work; first: boolean }) {
       testID={"work-" + card.key}
       style={[styles.card, !props.first && styles.next]}
     >
-      <Pressable
+      <Press
         accessibilityRole="button"
         accessibilityLabel={card.label}
         onPress={() => show("AttemptDetail", card.open)}
-        style={({ pressed }) => [styles.line, pressed && styles.pressed]}
+        style={styles.line}
       >
         <AgentMark agent={card.actor} size={17} />
         <View style={styles.fill}>
@@ -114,7 +116,7 @@ const WorkCard = memo(function WorkCard(props: { card: Work; first: boolean }) {
         {(since ?? elapsed) !== undefined && (
           <Elapsed since={since} elapsed={elapsed} />
         )}
-      </Pressable>
+      </Press>
       <Text tone="mid" lines={4}>
         {card.text}
       </Text>
@@ -143,12 +145,13 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
   const styles = useStyles();
   const { show } = useActions();
   return (
-    <Pressable
-      testID={"step-" + step.key}
+    <Press
+      id={"step-" + step.key}
+      tip={step.label}
       accessibilityRole="button"
       accessibilityLabel={step.label}
       onPress={() => show("AttemptDetail", step.open)}
-      style={({ pressed }) => [styles.step, pressed && styles.pressed]}
+      style={styles.step}
     >
       <View style={styles.mark}>
         {step.running ? <Spinner size={10} /> : <Dot tone="muted" />}
@@ -161,10 +164,15 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
           {step.text}
         </Text>
       </View>
-      <Text kind="small" lines={1} style={styles.tail}>
+      <Text
+        kind="small"
+        lines={1}
+        style={styles.tail}
+        {...useTip(step.tailLabel)}
+      >
         {step.tail}
       </Text>
-    </Pressable>
+    </Press>
   );
 });
 
@@ -192,7 +200,6 @@ const useStyles = themed((c) => ({
     paddingBottom: 4,
     borderRadius: radius.control,
   },
-  pressed: { backgroundColor: c.active },
   title: { fontWeight: "600" },
   steps: { gap: 2, paddingTop: 4 },
   step: {

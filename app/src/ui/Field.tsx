@@ -53,15 +53,8 @@ export function Field(
       }}
       style={[
         styles.input,
+        platform.sans,
         platform.field,
-        input.multiline && [
-          platform.growing,
-          styles.multiline,
-          {
-            minHeight: (minLines ?? 3) * line + around,
-            maxHeight: (maxLines ?? 8) * line + around,
-          },
-        ],
         bare
           ? styles.bare
           : [
@@ -70,6 +63,15 @@ export function Field(
               !!error && styles.wrong,
               input.editable === false && styles.disabled,
             ],
+        // After the smallest height of a single line.
+        input.multiline && [
+          platform.growing,
+          styles.multiline,
+          {
+            minHeight: (minLines ?? 3) * line + around,
+            maxHeight: (maxLines ?? 8) * line + around,
+          },
+        ],
       ]}
     />
   );
