@@ -4,10 +4,12 @@ import {
   useRef,
   type KeyboardEvent as Key,
   type MouseEvent,
+  type RefObject,
 } from "react";
 import type {
   GestureResponderEvent,
   PressableProps,
+  TextInputInstance,
   TextProps,
   TextStyle,
   ViewProps,
@@ -133,6 +135,17 @@ export const tabKeys = {
 // Escape closes too, so the tab key can pass it by.
 export const veil: PressableProps = { tabIndex: -1 };
 
+// Later the focus could already be somewhere else, and be taken from there.
+export function useFirstFocus(
+  field: RefObject<TextInputInstance | null>,
+  wanted: boolean,
+): (() => void) | undefined {
+  useLayoutEffect(() => {
+    if (wanted) focus(field.current as unknown as HTMLElement);
+  }, []);
+  return undefined;
+}
+
 const focusable = "input, textarea, a[href], [tabindex='0']";
 export function useSurface(covered: boolean, above = false) {
   const node = useRef<HTMLElement>(null);
@@ -144,6 +157,10 @@ export function useSurface(covered: boolean, above = false) {
       last.current = event.target as HTMLElement;
     };
     surface.addEventListener("focusin", remember);
+    // A field in it can have taken the focus before.
+    const { activeElement } = document;
+    if (surface.contains(activeElement))
+      last.current = activeElement as HTMLElement;
     // Nothing has the focus any more, or only something covered has it.
     if (unfocused() || document.activeElement!.closest("[inert]")) {
       const first = above && surface.querySelector<HTMLElement>(focusable);
