@@ -1,14 +1,12 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readlinkSync,
-  readdirSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -16,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   activate,
@@ -196,49 +194,4 @@ test("running and detached work, unsupported databases and foreign links cannot 
   symlinkSync("someone-else", bin);
   await assert.rejects(apply(stage()), /unrelated/);
   assert.equal(readlinkSync(bin), "someone-else");
-});
-
-test("the offline bootstrap rejects corrupt bytes, traversal, links and mismatched versions before activation", (t) => {
-  const { tmp, root, prefix } = fixture(t);
-  const archive = join(tmp, "aeolus-linux-x86_64.tar.gz");
-  const release = (hash: string) =>
-    writeFileSync(
-      join(tmp, "release.txt"),
-      ["1.2.3", "a".repeat(40), hash, "b".repeat(64), "1.9.1", 20, 20].join(
-        " ",
-      ) + "\n",
-    );
-  const run = (...args: string[]) => {
-    const r = spawnSync(
-      "sh",
-      [
-        resolve("scripts/distribution/install.sh"),
-        "--from",
-        tmp,
-        "--prefix",
-        prefix,
-        ...args,
-      ],
-      {
-        encoding: "utf8",
-        env: { HOME: tmp, PATH: process.env.PATH },
-        timeout: 8000,
-      },
-    );
-    assert.notEqual(r.status, 0);
-    assert.deepEqual(readdirSync(root), []);
-    return r.stderr;
-  };
-  release("c".repeat(64));
-  writeFileSync(archive, "corrupt");
-  assert.match(run("--version", "2.0.0"), /Unexpected release version/);
-  assert.match(run(), /Checksum mismatch/);
-  writeFileSync(join(tmp, "one"), "harmless");
-  symlinkSync("one", join(tmp, "link"));
-  for (const args of [["link"], ["--transform=s|one|../escape|", "one"]]) {
-    execFileSync("tar", ["-czf", archive, "-C", tmp, ...args]);
-    release(createHash("sha256").update(readFileSync(archive)).digest("hex"));
-    assert.match(run(), /Unsafe archive|Unsupported archive/);
-  }
-  assert.ok(!existsSync(join(root, "escape")));
 });

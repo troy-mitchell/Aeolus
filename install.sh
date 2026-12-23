@@ -1,7 +1,9 @@
 #!/bin/sh
-# The downloadable copy has a release descriptor embedded by the build.
+# Install Aeolus for one user. This is the only installer. It runs from a
+# pipe, from a file and as the copy inside an installed release.
 # Run the complete script inside a function so a truncated pipe cannot install.
-install_aeolus() (
+# Its body is no subshell, which would continue after a signal to this process.
+install_aeolus() {
   set -eu
   set -f
   umask 077
@@ -9,6 +11,7 @@ install_aeolus() (
   usage='usage: sh install.sh [--with-pi] [--prefix /path] [--version X.Y.Z] [--from /offline/directory]'
   pinned='@AEOLUS_RELEASE@'
   repo=https://github.com/TroyMitchell911/Aeolus/releases
+  sums=SHA256SUMS
   prefix=$HOME/.local
   requested=
   offline=
@@ -30,7 +33,12 @@ install_aeolus() (
     esac
     shift
   done
-  [ "$(uname -sm)" = 'Linux x86_64' ] || fail 'Only Linux x86_64 is supported.'
+  case $(uname -sm) in
+    'Linux x86_64') platform=linux-x86_64 ;;
+    *) fail 'Only Linux x86_64 is supported.' ;;
+  esac
+  core=aeolus-$platform.tar.gz
+  addon=aeolus-pi-$platform.tar.gz
   case $prefix in /*:*) fail 'A prefix cannot contain a colon.' ;; /*) ;; *) fail "$usage" ;; esac
   case $offline in /*|'') ;; *) fail "$usage" ;; esac
   for tool in awk cp df grep gzip mkdir mktemp rm sha256sum tar; do
@@ -53,20 +61,80 @@ install_aeolus() (
     curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 \
       --max-time 1200 "$1" -o "$2" || fail 'Download failed. No version was switched.'
   }
+  # Only the first files come from "latest". They name the version, and the
+  # archives then come from its tag even if another release appears meanwhile.
+  source=$repo/latest/download
+  if [ -n "$requested" ]; then source=$repo/download/v$requested; fi
+  fetch() {
+    if [ -z "$offline" ]; then
+      download "$source/$1" "$stage/$1"
+    else
+      [ -f "$offline/$1" ] || fail "Missing $1 in $offline."
+      cp "$offline/$1" "$stage/$1"
+    fi
+  }
 
-  # A pinned bootstrap and its archives all name the same immutable tag.
+  # The comments of SHA256SUMS describe the release, and sha256sum skips
+  # them. Read everything as data and stop at the first doubt. Unknown keys
+  # and archives for other platforms are fine. The result is the line that
+  # each installed version keeps: version, commit, both hashes, Pi version
+  # and two space estimates in KiB.
+  describe() {
+    LC_ALL=C awk -v core="$core" -v addon="$addon" '
+      function reject() { bad = 1; exit 1 }
+      NR == 1 { next }
+      /^#/ {
+        if ($1 != "#") next
+        id = $2
+        fields = 3
+        if (id == "size") { id = "size " $3; fields = 4 }
+        else if (id != "version" && id != "commit" && id != "pi") next
+        if (NF != fields || (id in value)) reject()
+        value[id] = $NF
+        next
+      }
+      {
+        hash = substr($0, 1, 64)
+        name = substr($0, 67)
+        if (length(hash) != 64 || hash ~ /[^0-9a-f]/ || substr($0, 65, 2) != "  ") reject()
+        if (name !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || (name in digest)) reject()
+        digest[name] = hash
+      }
+      END {
+        if (bad) exit 1
+        for (id in value) if (id ~ /^size / && !(substr(id, 6) in digest)) exit 1
+        if (!(core in digest) || !(addon in digest)) exit 1
+        print value["version"], value["commit"], digest[core], digest[addon], \
+          value["pi"], value["size " core], value["size " addon]
+      }' "$stage/$sums"
+  }
+  # v0.1.6 described itself in release.txt, and SHA256SUMS had no comments.
+  legacy() {
+    fetch release.txt
+    [ -f "$stage/$sums" ] || return 0
+    listed=$(LC_ALL=C awk '$2 == "release.txt"' "$stage/$sums")
+    (cd "$stage" && printf '%s\n' "$listed" | sha256sum -c - >/dev/null 2>&1) ||
+      fail 'The release description does not match its checksum.'
+  }
+
+  # Archives always belong to the version that the description names.
   # Installed updates read data only, never a replacement shell script.
   case $pinned in
     @*) pinned='' ;;
   esac
   if [ -n "$pinned" ] && { [ -z "$requested" ] || [ "$requested" = "${pinned%% *}" ]; }; then
     printf '%s\n' "$pinned" > "$stage/release.txt"
-  elif [ -n "$offline" ]; then
-    cp "$offline/release.txt" "$stage/release.txt"
-  elif [ -n "$requested" ]; then
-    download "$repo/download/v$requested/release.txt" "$stage/release.txt"
+  elif [ -n "$offline" ] && [ ! -e "$offline/$sums" ] && [ -e "$offline/release.txt" ]; then
+    legacy
   else
-    download "$repo/latest/download/release.txt" "$stage/release.txt"
+    fetch "$sums"
+    format=
+    IFS= read -r format < "$stage/$sums" || fail "Invalid $sums."
+    case $format in
+      '# aeolus-release 1') describe > "$stage/release.txt" || fail "Invalid $sums." ;;
+      '# aeolus-release '*) fail 'This release needs a newer installer. Use the command in the Aeolus README.' ;;
+      *) legacy ;;
+    esac
   fi
   IFS=' ' read -r version commit core_sha pi_sha pi_version core_kb pi_kb extra < "$stage/release.txt" || fail 'Invalid release descriptor.'
   awk 'NR != 1 || NF != 7 {exit 1}' "$stage/release.txt" || fail 'Invalid release descriptor.'
@@ -86,14 +154,11 @@ install_aeolus() (
   free=$(df -Pk "$stage" | awk 'END { print $4 }')
   [ "$free" -gt "$((need + 16384))" ] || fail 'Insufficient space on the installation filesystem.'
 
+  source=$repo/download/v$version
   unpack() {
-    file=$1-linux-x86_64.tar.gz
+    file=$1
     archive=$stage/$file
-    if [ -n "$offline" ]; then
-      cp "$offline/$file" "$archive"
-    else
-      download "$repo/download/v$version/$file" "$archive"
-    fi
+    fetch "$file"
     (cd "$stage" && printf '%s  %s\n' "$2" "$file" | sha256sum -c -) || fail 'Checksum mismatch.'
     # The release format contains only regular files. Reject links,
     # duplicate names, absolute paths and traversal before extraction.
@@ -104,10 +169,13 @@ install_aeolus() (
     mkdir "$stage/$3"
     tar --no-same-owner --no-same-permissions -xzf "$archive" -C "$stage/$3"
   }
-  if [ "$mode" != pi ]; then unpack aeolus "$core_sha" core; fi
-  if [ "$mode" != core ]; then unpack aeolus-pi "$pi_sha" pi; fi
+  if [ "$mode" != pi ]; then unpack "$core" "$core_sha" core; fi
+  if [ "$mode" != core ]; then unpack "$addon" "$pi_sha" pi; fi
   runtime=$stage/core
   if [ "$mode" = pi ]; then runtime=$root/current; fi
   "$runtime/runtime/node" "$runtime/app/cli/installation.js" "$prefix" "$stage" "$mode"
-)
-install_aeolus "$@"
+}
+# The braces keep a cut inside this last command from dropping an option.
+{
+  install_aeolus "$@"
+}

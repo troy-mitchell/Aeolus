@@ -71,7 +71,7 @@ for component in aeolus pi; do
   if [[ $component == aeolus ]]; then
     input=$src
     cp pnpm-workspace.yaml "$dst/"
-    cp "$scripts/install.sh" "$dst/runtime/install.sh"
+    cp install.sh "$dst/runtime/install.sh"
     node node_modules/typescript/bin/tsc -p "$scripts" --outDir "$dst/app"
     install -m755 "$CARGO_TARGET_DIR/$target/release/aeolus-tui" "$dst/runtime/"
     install -m644 tui/src/markdown/LICENSE "$dst/notices/markdown.LICENSE"
@@ -107,7 +107,7 @@ done
   printf '%s %s %s %s %s %s %s\n' "$version" "$commit" \
     "$(digest "$core")" "$(digest "$addon")" "$pi" \
     "$(usage aeolus "$core")" "$(usage pi "$addon")" > release.txt
-  sed "s/@AEOLUS_RELEASE@/$(cat release.txt)/" "$scripts/install.sh" > install.sh
+  sed "s/@AEOLUS_RELEASE@/$(cat release.txt)/" "$src/install.sh" > install.sh
   sha256sum "$core" "$addon" release.txt install.sh > SHA256SUMS
   mv "$core" "$addon" install.sh release.txt SHA256SUMS "$out/"
 )
