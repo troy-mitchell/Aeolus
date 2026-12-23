@@ -60,6 +60,7 @@ export function readiness(report) {
     unused: tr("Not assigned"),
     unavailable: tr("Unavailable"),
     outdated: tr("Rebuild needed"),
+    damaged: tr("Damaged"),
   };
   return {
     title: report.ready ? tr("Local requirements met") : tr("Setup required"),

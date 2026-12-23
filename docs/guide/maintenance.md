@@ -117,11 +117,25 @@ pnpm build:web
 
 ### Build the browser client
 
-A release contains the browser client. In a source checkout run
-`pnpm build:web` after each update, then restart the daemon when it is idle.
-The command installs the locked dependencies in `app/` and writes the client
-to `web/`, which Git ignores. The first build downloads them and takes the
-longest. A failed build keeps the previous client.
+A release contains the browser client. A source checkout builds it into
+`web/`, which Git ignores. With the web listener enabled, the command line
+runs the build before it starts a daemon and only when it is needed:
+
+- `web/` is missing, or one of its files is missing or changed.
+- The sources of the client or its lockfile in `app/` changed. Other changes
+  to the checkout need no build.
+
+`pnpm build:web` always builds. Use it to prepare an update, and restart the
+daemon when it is idle. Both ways need pnpm and `flock` from util-linux. They
+install the locked dependencies in `app/`, ignore local `.env` files and Expo
+switches, and check the result before they use it. The first build downloads
+the dependencies and takes the longest. There is no time limit. Stop it with
+Ctrl+C.
+
+A failed or stopped build keeps the previous client. The error starts with the
+reason and ends with the last output of the tool. Several starts at once build
+once, and the others wait. If the sources keep changing during three builds,
+the command stops and asks you to try again.
 
 The daemon never builds anything itself. It reads `web/` once when it starts.
 
@@ -130,9 +144,14 @@ The daemon never builds anything itself. It reads `web/` once when it starts.
 | No client was built | The browser shows the command to run. The terminal, the mobile app and the API work. |
 | The sources changed after the build | The daemon serves the older client. **Settings → Environment** and the daemon's error output ask for a rebuild. |
 | The client was built after the daemon started | The daemon serves what it read before. Restart it when it is idle. |
+| "holds files that no build created" | `web/` contains something else, such as the sources of an older version. Move it, then build again. |
 
 `./bin/aeolus doctor` checks the client that the next start would serve. The
 build does not touch settings, state or what a browser has stored.
+
+`web/build.json` identifies the sources and the files of the build. An older
+version reads only the first of the two and can use the same client. A client
+from before the second counts as outdated and is built once more.
 
 Before you check out a version from before this command, delete `web/`. Those
 versions keep their client's sources there.

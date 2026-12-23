@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { inputDigest } from "../../src/core/web-client.ts";
+import { inputDigest, outputDigest } from "../../src/core/web-client.ts";
 import { webFiles } from "../../src/server/web-files.ts";
 
 const dir = process.argv[2] && resolve(process.argv[2]);
@@ -29,6 +29,7 @@ for (const [args, problem] of [
   [["relative"], /usage/],
   [[out, "relative"], /usage/],
   [[out, packages, "extra"], /usage/],
+  [["--if-needed", out], /usage/],
   [[join(dir, "other")], /no build created/],
 ]) {
   const { status, stderr } = spawnSync(script, args, { encoding: "utf8" });
@@ -48,6 +49,11 @@ execFileSync(script, [out, packages], {
     ...process.env,
     EXPO_PUBLIC_AEOLUS_GALLERY: "1",
     EXPO_PUBLIC_AEOLUS_ADDRESS: "1",
+    EXPO_NO_DOTENV: "0",
+    EXPO_BASE_URL: "/elsewhere",
+    NODE_ENV: "development",
+    BABEL_ENV: "development",
+    BROWSERSLIST: "ie 11",
   },
 });
 assert.deepEqual(
@@ -102,6 +108,7 @@ assert(code.includes("Read web.token") || code.includes("Access token"));
 assert(!code.includes("Build report"), "A normal build has no gallery");
 assert.deepEqual(JSON.parse(readFileSync(out + "/build.json", "utf8")), {
   inputs: inputDigest(resolve(".")),
+  outputs: outputDigest(out),
 });
 console.log("ok no path, source map or development screen is in the output");
 

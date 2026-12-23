@@ -10,6 +10,7 @@ export type Issue =
   | "unavailable"
   | "occupied"
   | "outdated"
+  | "damaged"
   | "restart";
 export type Check = {
   id: string;

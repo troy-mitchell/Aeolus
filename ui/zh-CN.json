@@ -752,6 +752,7 @@
   "Protect web.token (0600)": "请保护 web.token（权限 0600）",
   "Replace web.token when stopped": "停止服务后再更换 web.token",
   "Rebuild needed": "需要重新构建",
+  "Damaged": "已损坏",
   "Run pnpm build:web, then restart the daemon": "请运行 pnpm build:web，然后重启守护进程",
   "The browser client is not built": "网页客户端尚未构建",
   "Run this command in the Aeolus checkout, then restart the daemon when it is idle.": "请在 Aeolus 源码目录中运行以下命令，空闲时再重启守护进程。",

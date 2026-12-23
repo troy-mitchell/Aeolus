@@ -511,6 +511,7 @@ result says nothing about iOS. See the [release guide](mobile-release.md#ios).
 | --- | --- |
 | `client/` | `node --test tests/client-*.test.ts tests/browser-*.test.ts`, the [browser suite](#web-client) and the App suite |
 | `app/public/`, the app's configuration or `scripts/build-web.sh` | `node app/tests/build.mjs` and the [distribution job](distribution.md) |
+| When and how a checkout builds the browser client | `node --test tests/web-build.test.ts tests/web-client.test.ts` |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
 | A screen of the app | Its browser scenario above |
 | Conversation or composer in the app | Also `node --test tests/client-places.test.ts` and `app/tests/conversation-emulator.mjs` |
@@ -525,6 +526,15 @@ It runs a daemon from a copy of the sources without a build, with one and with
 an outdated one. It checks the instructions, content types, cache headers, the
 content security policy, paths outside the build and the reported state. The
 other Node tests pass in a checkout with or without `web/`.
+
+`tests/web-build.test.ts` runs `scripts/build-web.sh` and the helper of the
+command line in a temporary checkout with a stub for pnpm and Expo. It needs
+Bash, `flock` and no network, and never touches `web/` in this checkout. It
+counts the builds for each kind of change and for several starts at once. It
+kills or stops a build in each phase, also between the two renames, changes
+the sources meanwhile and breaks the export. The earlier client must stay the
+same byte for byte. Without `setpriv` it reports that it could not check the
+tools of a killed script.
 
 Check the build itself with pnpm, the daemon's dependencies and an empty
 directory. The script builds into it and checks that the output is complete,
