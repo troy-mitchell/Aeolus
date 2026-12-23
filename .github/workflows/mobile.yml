@@ -179,13 +179,11 @@ jobs:
           cd app
           "$prefix/node_modules/.bin/pnpm" install --frozen-lockfile
       - name: Build the unsigned IPA
-        if: ${{ !startsWith(github.ref, 'refs/heads/test/mobile-poc') }}
         id: checksum
         run: |
           app/scripts/build-ios.sh device "$RUNNER_TEMP/dist"
           echo "checksum=$(shasum -a 256 "$RUNNER_TEMP/dist/aeolus-ios-unsigned.ipa" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Keep the IPA
-        if: ${{ !startsWith(github.ref, 'refs/heads/test/mobile-poc') }}
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
