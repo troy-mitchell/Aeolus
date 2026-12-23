@@ -1,0 +1,943 @@
+// Read and write conversations in the web export of the app against a real
+// fixture daemon. It measures what is painted: a line of text may not move
+// while the conversation around it changes.
+// Usage from the checkout root, with the daemon's dependencies installed:
+//   CHROME_BIN=/usr/bin/chromium \
+//     node app/tests/conversation.mjs EXPORT SCREENSHOTS [case,…]
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright-core";
+import { freeAddress } from "../../tests/client-fixture.ts";
+import { setup } from "../../tests/fixture.ts";
+import { router } from "../../tests/router-fixture.ts";
+import { database, long, reply, turn } from "./conversation-data.mjs";
+import { serveExport } from "./serve.mjs";
+
+const [dir, screenshots, only] = process.argv.slice(2);
+assert(dir && screenshots, "usage: conversation.mjs EXPORT SCREENSHOTS");
+const listen = await freeAddress();
+const fast = await router();
+const f = await setup({
+  models: fast.models,
+  web: { enabled: true, listen },
+  architect: { adapter: "claude", enabled: ["claude"] },
+});
+const data = database(f);
+const token = readFileSync(f.dir + "/state/web.token", "utf8").trim();
+const served = await serveExport(dir, listen);
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium",
+});
+const problems = [];
+let count = 0;
+const fresh = (name) => name + "-" + ++count;
+const ok = (text) => console.log("ok " + text);
+
+/** A signed-in client. */
+async function client(name, options = {}) {
+  const { width = 390, language = "en", theme = "light" } = options;
+  const context = await browser.newContext({
+    viewport: { width, height: width < 800 ? 844 : 852 },
+    colorScheme: theme,
+    deviceScaleFactor: width < 800 ? 2 : 1,
+    hasTouch: width < 800,
+    reducedMotion: options.motion ? "no-preference" : "reduce",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const expected = [];
+  page.on("console", (message) => {
+    if (!["error", "warning"].includes(message.type())) return;
+    if (!expected.some((e) => message.text().includes(e)))
+      problems.push(`${name}: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => problems.push(`${name}: ${error.stack}`));
+  const posts = [];
+  page.on("request", (request) => {
+    if (request.method() !== "POST") return;
+    const path = new URL(request.url()).pathname.slice("/v1/".length);
+    posts.push({ path, body: request.postDataJSON() });
+  });
+  const item = (id) => page.getByTestId(id);
+  const list = item("entries");
+  async function connect() {
+    const [host, port] = served.listen.split(":");
+    await item("host").fill(host);
+    await item("port").fill(port);
+    await item("token").fill(token);
+    await item("connect").click();
+    await item("draft").waitFor();
+  }
+  await page.addInitScript((language) => {
+    localStorage.setItem("aeolus.language", language);
+  }, language);
+  await page.goto("http://" + served.listen);
+  await connect();
+  const settled = () =>
+    page.waitForFunction(() => {
+      const list = document.querySelector('[data-testid="entries"]');
+      return list && getComputedStyle(list).opacity === "1";
+    });
+  /** Call what screens of other files call. */
+  const action = (name, ...args) =>
+    page.evaluate(
+      ([name, args]) => {
+        const node = document.getElementById("root").firstElementChild;
+        const key = Object.keys(node).find((k) => k.startsWith("__reactFiber"));
+        for (let fiber = node[key]; fiber; fiber = fiber.return) {
+          const { actions } = fiber.memoizedProps?.value ?? {};
+          if (!actions) continue;
+          const found = actions[name](...args);
+          // Its state has much that cannot be passed on.
+          return name === "state" ? found.subjects.map((x) => x.id) : undefined;
+        }
+        throw Error("No session");
+      },
+      [name, args],
+    );
+  /**
+   * The places of some elements in every painted frame while `change` runs.
+   * An observer reports what was drawn. A script that measures by itself also
+   * sees changes that no frame has shown yet.
+   */
+  async function frames(selectors, change, time) {
+    await page.evaluate((selectors) => {
+      const frames = (window.frames_ = new Map());
+      const observer = new IntersectionObserver((entries) => {
+        for (const { target, time, boundingClientRect } of entries) {
+          const { top, bottom } = boundingClientRect;
+          for (const [i, selector] of selectors.entries())
+            if (target.matches(selector)) {
+              if (!frames.has(time))
+                frames.set(
+                  time,
+                  selectors.map(() => null),
+                );
+              frames.get(time)[i] = { top, bottom };
+            }
+        }
+      });
+      window.sampling = true;
+      (function next() {
+        observer.disconnect();
+        if (!window.sampling) return;
+        for (const selector of selectors) {
+          const node = document.querySelector(selector);
+          if (node) observer.observe(node);
+        }
+        requestAnimationFrame(next);
+      })();
+    }, selectors);
+    await ui.rest(60);
+    await change();
+    await ui.rest(time);
+    const samples = await page.evaluate(() => {
+      window.sampling = false;
+      return [...window.frames_.values()];
+    });
+    assert(samples.length > 10, "Too few frames");
+    return samples;
+  }
+  const child = (which) => `[data-testid="entries"] > * > ${which}`;
+  const edges = '[data-testid="entries"]';
+  const ui = {
+    page,
+    context,
+    posts,
+    expected,
+    item,
+    entry: (id) => item("entry-" + id),
+    list,
+    connect,
+    settled,
+    action,
+    async open(subject, id, visit = false) {
+      // The client may not have seen a new project yet.
+      const known = async () => (await action("state")).includes(subject);
+      await until(async () => subject === "main" || (await known()), subject);
+      await action("open", subject, id, visit);
+      await settled();
+      await ui.rest(150);
+    },
+    /** Longer than the pause of the reading rules. */
+    rest: (time = 700) => page.waitForTimeout(time),
+    place: () =>
+      list.evaluate((n) => ({
+        top: n.scrollTop,
+        left:
+          n.firstElementChild.lastElementChild.getBoundingClientRect().bottom -
+          n.getBoundingClientRect().bottom,
+        height: n.clientHeight,
+        rows: n.firstElementChild.children.length - 4,
+      })),
+    async wheel(dy) {
+      const box = await list.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, dy);
+      await ui.rest(120);
+    },
+    /** Where a test ID is, from the upper edge of the list. */
+    async top(id) {
+      const [box, edge] = await Promise.all([
+        item(id).boundingBox(),
+        list.boundingBox(),
+      ]);
+      return box.y - edge.y;
+    },
+    /** The test ID of the text in the middle of the screen. */
+    middle: () =>
+      list.evaluate((list) => {
+        const { x, y, width, height } = list.getBoundingClientRect();
+        for (let i = 0; i < height / 2; i += 8) {
+          const found = document
+            .elementFromPoint(x + width / 2, y + height / 2 - i)
+            ?.closest('[data-testid^="entry-"]');
+          if (found) return found.dataset.testid;
+        }
+      }),
+    /** The text `id` stays within a point in every painted frame. */
+    async still(id, label, change, time = 700) {
+      const samples = await frames([`[data-testid="${id}"]`], change, time);
+      const tops = samples.map(([text]) => text?.top);
+      assert(
+        tops.every((y) => Math.abs(y - tops[0]) <= 1),
+        `${label}: the text moved: ${tops.map(Math.round)}`,
+      );
+    },
+    /** The end of the list stays visible in every painted frame. */
+    async pinned(label, change, time = 700) {
+      const samples = await frames([edges, child(":last-child")], change, time);
+      const left = samples.map(([list, tail]) => tail.bottom - list.bottom);
+      assert(
+        left.every((y) => Math.abs(y) <= 1),
+        `${label}: the end moved: ${left.map(Math.round)}`,
+      );
+    },
+    /** How much of the list stays without rows, in points, in each frame. */
+    async blank(change, time) {
+      const rooms = [child(":nth-child(2)"), child(":nth-last-child(2)")];
+      const samples = await frames([edges, ...rooms], change, time);
+      return samples.map(([list, above, below]) =>
+        Math.max(
+          0,
+          above.bottom - list.top,
+          below.bottom - below.top && list.bottom - below.top,
+        ),
+      );
+    },
+    /** Rewrite each snapshot on its way to the client. */
+    async rewrite(change) {
+      await page.unrouteAll({ behavior: "wait" });
+      await page.route("**/v1/snapshot*", async (route) => {
+        const response = await route.fetch({
+          url: route.request().url().split("?")[0],
+        });
+        const json = await response.json();
+        change(json.state);
+        await route.fulfill({ response, json });
+      });
+    },
+    shot: (part) =>
+      page.screenshot({ path: `${screenshots}/${name}-${part}.png` }),
+    close: () => context.close(),
+  };
+  await settled();
+  return ui;
+}
+const add = (subject, id, text) => data.entries(turn(subject, id, "", text)[1]);
+/** A new project whose work has finished. */
+async function project(title) {
+  const { subjectId } = await f.api("projects/create", {
+    cwd: f.cwd,
+    title,
+    text: "Check the parser of " + title,
+  });
+  await finished(subjectId);
+  return subjectId;
+}
+const finished = (subject, runs = 1) =>
+  f.until(
+    (s) =>
+      s.runs.filter((r) => r.subject === subject && r.status === "completed")
+        .length === runs,
+  );
+const until = async (check, label) => {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  throw Error("Timeout: " + label);
+};
+
+const recent = Array.from({ length: 14 }, (_, i) => 986 + i);
+long(data, "notes", 1000, [5, ...recent]);
+
+const cases = {
+  async scrolling() {
+    const ui = await client("scrolling");
+    const { page, item, place, wheel, still, pinned } = ui;
+    const id = "notes";
+    await item("projects").click();
+    await page.getByRole("button", { name: "Field notes" }).click();
+    await ui.settled();
+    await page.getByText("Reply notes999 ends here.").waitFor();
+    const { left, rows } = await place();
+    assert(left <= 1, "opens at the end");
+    assert(rows < 40, rows + " rows are mounted");
+    assert.equal(await item("latest").count(), 0);
+    ok("a conversation of 2,000 entries opens at its end");
+
+    // Also from 40 points above.
+    for (const offset of [0, -40]) {
+      await wheel(offset);
+      const name = fresh("follow");
+      add(id, name, reply(name, 3));
+      await page.getByText(`Reply ${name} ends here.`).waitFor();
+      await ui.rest(200);
+      assert((await place()).left <= 1, "follows from " + offset);
+      await pinned("a reply that grows", async () => {
+        data.text("reply-" + name, reply(name, 9));
+        await ui.rest(400);
+        data.text("reply-" + name, reply(name, 2));
+      });
+    }
+    ok("the end stays in place while text is added, grows and shrinks");
+
+    await wheel(-900);
+    assert((await place()).left > 700);
+    const text = await ui.middle();
+    const label = () => item("latest").getAttribute("aria-label");
+    assert.equal(await label(), "Jump to the latest message");
+    const first = fresh("below");
+    await still(text, "a new message", () => add(id, first, reply(first, 9)));
+    assert.match(await label(), /^New messages/);
+    await ui.shot("new");
+    ok("new text below leaves the reader alone and marks the button");
+
+    // Something above the screen, but mounted, becomes longer and shorter.
+    const above = await ui.list.evaluate((list) => {
+      const rows = [...list.querySelectorAll('[data-testid^="entry-reply"]')];
+      const { top } = list.getBoundingClientRect();
+      const row = rows.findLast((n) => n.getBoundingClientRect().bottom < top);
+      return row.dataset.testid.slice("entry-".length);
+    });
+    await still(text, "a longer reply above", () =>
+      data.text(above, reply(above, 25)),
+    );
+    await still(text, "a shorter reply above", () =>
+      data.text(above, reply(above, 1)),
+    );
+    // The text itself is replaced. Its beginning stays.
+    const long = await ui.middle();
+    await still(long, "a longer reply on screen", () =>
+      data.text(long.slice("entry-".length), reply("replaced", 20)),
+    );
+    ok("a replaced text leaves everything else in place");
+
+    await item("latest").click();
+    await page.getByText(`Reply ${first} ends here.`).waitFor();
+    await ui.rest(300);
+    assert((await place()).left <= 1);
+    assert.equal(await item("latest").count(), 0);
+    ok("the button returns to the end");
+
+    // 100 points for each step is a fast fling.
+    const { width, height, x, y } = await ui.list.boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    const fling = async (steps, dy) => {
+      for (let i = 0; i < steps; i++) await page.mouse.wheel(0, dy);
+    };
+    const blank = await ui.blank(() => fling(60, -100), 100);
+    assert.equal(Math.max(...blank), 0, "blank while scrolling");
+    assert((await place()).left > 5000);
+    ok("scrolling shows no blank space");
+
+    for (let page = 0; page < 2; page++) {
+      while ((await place()).top > 0) await fling(20, -400);
+      await item("earlier").waitFor();
+      const top = await ui.list.evaluate(
+        (list) => list.querySelector('[data-testid^="entry-"]').dataset.testid,
+      );
+      await still(top, "earlier messages", () => item("earlier").click());
+      assert((await place()).top > 1000);
+    }
+    ok("earlier messages appear above the text");
+    await ui.close();
+  },
+
+  async folding() {
+    const ui = await client("folding");
+    const { page, item, place, wheel, still, pinned } = ui;
+    // The console folds every turn but the last ones of its own.
+    const key = (i) => "fold-ask-notes" + i;
+    await item(key(999)).waitFor();
+    assert((await place()).left <= 1);
+    const button = item(key(999));
+    assert.equal(await button.getAttribute("aria-expanded"), "false");
+    assert.equal(await button.getAttribute("aria-label"), "Expand turn");
+    await ui.shot("folded");
+    // At the end, where the list would otherwise follow the new text.
+    for (const expanded of ["true", "false"]) {
+      await still(key(999), "a fold at the end", () => button.click());
+      assert.equal(await button.getAttribute("aria-expanded"), expanded);
+      await ui.shot("end-" + expanded);
+    }
+    await item("latest").waitFor({ state: "detached" });
+    await wheel(-1500);
+    const middle = await ui.list.evaluate((list) => {
+      const { top, height } = list.getBoundingClientRect();
+      return [...list.querySelectorAll('[data-testid^="fold-"]')].find(
+        (n) => n.getBoundingClientRect().top > top + height / 3,
+      ).dataset.testid;
+    });
+    for (let i = 0; i < 2; i++)
+      await still(middle, "a fold in the middle", () => item(middle).click());
+    // The excerpt of the reply unfolds as well. Then the reply is what stays.
+    const entry = middle.replace("fold-ask", "entry-reply");
+    await still(entry, "a press on the text", () =>
+      item(entry).getByRole("button").click(),
+    );
+    await page.getByText(`Reply ${entry.slice(12)} begins here.`).waitFor();
+    ok("the pressed row stays while its turn unfolds and folds");
+
+    // The turn survives a visit to another conversation.
+    await ui.open("notes");
+    await ui.open("main");
+    await wheel(-1500);
+    await until(async () => {
+      if (await item(middle).count()) return true;
+      await wheel(-400);
+    }, middle);
+    assert.equal(await item(middle).getAttribute("aria-expanded"), "true");
+    await item(middle).click();
+    ok("an unfolded turn stays unfolded");
+    await ui.close();
+  },
+
+  async opening() {
+    const ui = await client("opening");
+    const { page, item, entry, place, still } = ui;
+    const id = "notes";
+    // Far back in the history, from a link on the console.
+    await item("fold-ask-notes5")
+      .waitFor({ state: "attached" })
+      .catch(() => {});
+    for (const [target, below] of [
+      ["reply-notes5", false],
+      ["ask-notes640", false],
+      ["reply-notes12", true],
+      ["reply-notes999", true],
+    ]) {
+      await ui.open(id, target);
+      const box = await entry(target).boundingBox();
+      const list = await ui.list.boundingBox();
+      const top = box.y - list.y;
+      // Whole in the middle, or from its first line.
+      if (box.height < list.height)
+        assert(top >= 0 && top + box.height <= list.height, target + " " + top);
+      else assert(top >= 0 && top < 40, target + " " + top);
+      assert.equal(
+        await item("highlight").count(),
+        1,
+        target + " is highlighted",
+      );
+      // Enough to push it out of the page that it was the first row of.
+      await still("entry-" + target, "messages after " + target, async () => {
+        for (let i = 0; i < 4; i++) add(id, fresh("later"), reply("later", 4));
+        await page.getByRole("button", { name: /^New messages/ }).waitFor();
+      });
+      if (below) await ui.shot(target);
+    }
+    await item("highlight").waitFor({ state: "detached" });
+    ok("an entry opens anywhere in the history and stays");
+
+    // Again, while it is open and scrolled away.
+    await ui.open(id, "reply-notes300");
+    await ui.wheel(3000);
+    await ui.open(id, "reply-notes300");
+    assert((await ui.top("entry-reply-notes300")) >= 0);
+    assert.equal(await item("highlight").count(), 1);
+    // A folded turn unfolds.
+    await ui.open("main", "reply-notes990");
+    await page.getByText("Reply notes990 begins here.").waitFor();
+    assert.equal(
+      await item("fold-ask-notes990").getAttribute("aria-expanded"),
+      "true",
+    );
+    // The source leads from the console to the same reply in its project.
+    await item("entry-ask-notes990")
+      .getByRole("link", { name: /Field notes/ })
+      .click();
+    await ui.settled();
+    await ui.rest(200);
+    assert.match(
+      await item("draft").getAttribute("placeholder"),
+      /Field notes/,
+    );
+    assert.equal(await item("highlight").count(), 1);
+    ok("a source opens its entry in the other conversation");
+
+    // An entry that no longer exists.
+    await item("highlight").waitFor({ state: "detached" });
+    await still("entry-reply-notes990", "a missing entry", () =>
+      ui.open(id, "reply-missing"),
+    );
+    assert.equal(await item("highlight").count(), 0);
+    await ui.open("main");
+    await ui.open(id, "reply-missing");
+    assert((await place()).left <= 1, "a missing entry opens the end");
+    ok("a missing entry opens the end");
+    await ui.close();
+  },
+
+  async reading() {
+    const ui = await client("reading");
+    const { page, item, posts, wheel, rest } = ui;
+    const id = "reads";
+    data.subject(id, "Reading list");
+    data.entries(...turn(id, "old", "An older request", reply("old", 12)));
+    /** An unread reply, or a failure. */
+    const arrive = (name, blocks, kind) => {
+      data.entries(...turn(id, name, "Request " + name, reply(name, blocks)));
+      data.notice("reply-" + name, id, name, kind);
+    };
+    const read = (name) => "inbox/reply-" + name + "/read";
+    const unread = async (label) => {
+      await rest(900);
+      assert.deepEqual(posts, [], label);
+    };
+    const reads = async (name, label) => {
+      await until(() => posts.length, label);
+      await rest(900);
+      assert.deepEqual(
+        posts.map((p) => p.path),
+        [read(name)],
+        label,
+      );
+      return posts.pop();
+    };
+    const gone = (name) =>
+      f.until((s) => !s.inbox.some((i) => i.id === "reply-" + name));
+
+    const long = fresh("long");
+    arrive(long, 14);
+    await ui.open(id);
+    await unread("the end of a long reply alone");
+    const begins = page.getByText(`Reply ${long} begins here.`);
+    const ends = page.getByText(`Reply ${long} ends here.`);
+    const seen = async (line) => {
+      const [box, list] = [
+        await line.boundingBox(),
+        await ui.list.boundingBox(),
+      ];
+      return box && box.y > list.y && box.y + box.height < list.y + list.height;
+    };
+    while (!(await seen(begins))) await wheel(-300);
+    await unread("its beginning");
+    await item("latest").click();
+    await until(() => seen(ends), "the end");
+    await unread("a jump over the middle");
+    while (!(await seen(begins))) await wheel(-300);
+    await rest(400);
+    while (!(await seen(ends))) {
+      assert.deepEqual(posts, []);
+      await wheel(400);
+      await rest(400);
+    }
+    await reads(long, "a reply read page by page");
+    await gone(long);
+    ok("a long reply counts once it was read to its end");
+
+    // Nothing counts below a sheet or a drawer, out of focus or offline.
+    const covers = {
+      sheet: [() => item("more").click(), () => page.keyboard.press("Escape")],
+      drawer: [
+        () => item("projects").click(),
+        () => page.keyboard.press("Escape"),
+      ],
+      focus: [
+        () =>
+          page.evaluate(() => {
+            document.hasFocus = () => false;
+            window.dispatchEvent(new Event("blur"));
+          }),
+        () =>
+          page.evaluate(() => {
+            delete document.hasFocus;
+            window.dispatchEvent(new Event("focus"));
+          }),
+      ],
+      selection: [
+        () => page.getByText("Reply old ends here.").selectText(),
+        () => page.evaluate(() => getSelection().removeAllRanges()),
+      ],
+    };
+    for (const [name, [cover, uncover]] of Object.entries(covers)) {
+      const short = fresh("short");
+      if (name === "selection") {
+        data.entries(...turn(id, "old", "", reply("old", 1)).slice(1));
+        await rest();
+      }
+      await cover();
+      await rest();
+      arrive(short, 1);
+      await rest(300);
+      await unread("behind " + name);
+      await uncover();
+      await reads(short, "after " + name);
+      await gone(short);
+    }
+    // Shown while the user is away, who then returns to an offline app.
+    ui.expected.push("Failed to load resource");
+    const short = fresh("offline");
+    const [cover, uncover] = covers.focus;
+    await cover();
+    arrive(short, 1);
+    await page.getByText(`Reply ${short} ends here.`).waitFor();
+    await page.route("**/v1/snapshot*", (route) => route.abort());
+    data.text("reply-old", reply("old", 2));
+    await item("status").getByText("Offline").waitFor();
+    await uncover();
+    await unread("offline");
+    await page.unrouteAll({ behavior: "wait" });
+    await reads(short, "online again");
+    await gone(short);
+    ok("a short reply counts only while the user can see it");
+
+    const failure = fresh("failure");
+    arrive(failure, 1, "review");
+    await page.getByText(`Reply ${failure} ends here.`).waitFor();
+    await unread("a failure on screen");
+    await ui.open("main");
+    await ui.open(id, "reply-" + failure);
+    await unread("a failure opened from a search");
+    await ui.open("main");
+    await ui.open(id, "reply-" + failure, true);
+    await reads(failure, "a failure opened from the inbox");
+    await gone(failure);
+    ok("a failure counts only after a visit from the inbox");
+
+    // The daemon has recorded it, but its answer is lost.
+    await page.route("**/v1/inbox/*/read", async (route) => {
+      await route.abort();
+    });
+    const lost = fresh("lost");
+    arrive(lost, 1);
+    const first = await reads(lost, "a lost receipt");
+    await unread("a repetition without a reason");
+    await page.unrouteAll({ behavior: "wait" });
+    await wheel(-3000);
+    await rest();
+    await item("latest").click();
+    const second = await reads(lost, "a receipt after another look");
+    assert.equal(second.body.requestId, first.body.requestId);
+    await gone(lost);
+    ok("a lost receipt is repeated once the reply is shown again");
+
+    const button = fresh("button");
+    arrive(button, 14);
+    await page.getByText(`Reply ${button} ends here.`).waitFor();
+    await item("action-read").click();
+    await reads(button, "the button");
+    await gone(button);
+    await item("action-read").waitFor({ state: "detached" });
+    ok("a button marks a reply as read");
+    await ui.close();
+  },
+
+  async composing() {
+    const ui = await client("composing");
+    const { page, item, rest, place } = ui;
+    // Without the receipts of replies that were read meanwhile.
+    let from = 0;
+    const sent = () =>
+      ui.posts.slice(from).filter(({ path }) => !path.endsWith("/read"));
+    const forget = () => (from = ui.posts.length);
+    const draft = item("draft");
+    const send = item("send");
+    const value = () => draft.inputValue();
+    const a = await project("Compiler review");
+    const b = await project("Parser limits");
+    forget();
+
+    assert.equal(
+      await draft.getAttribute("placeholder"),
+      "Ask anything across your projects…",
+    );
+    assert(await send.isDisabled(), "nothing to send");
+    await draft.fill("For the console");
+    await ui.open(a);
+    assert.equal(await value(), "");
+    await draft.fill("For the compiler");
+    await ui.open(b);
+    await draft.fill("For the parser");
+    await ui.open(a);
+    assert.equal(await value(), "For the compiler");
+    await page.reload();
+    await ui.settled();
+    assert.equal(await value(), "For the console");
+    await ui.open(b);
+    assert.equal(await value(), "For the parser");
+    await ui.action("signOut");
+    await ui.connect();
+    await ui.settled();
+    assert.equal(await value(), "For the console");
+    await ui.open(b);
+    assert.equal(await value(), "For the parser");
+    assert.deepEqual(sent(), []);
+    ok("each conversation keeps its draft, also after a reload and a sign-out");
+
+    // Grow to a limit. The text above follows the end or stays.
+    await ui.open("notes");
+    const { height } = await draft.boundingBox();
+    await draft.press("Enter");
+    await draft.press("Enter");
+    assert.equal(await value(), "\n\n");
+    assert((await draft.boundingBox()).height > height + 30);
+    assert.deepEqual(sent(), []);
+    await ui.pinned("a growing draft", () =>
+      draft.fill(Array.from({ length: 30 }, (_, i) => "Line " + i).join("\n")),
+    );
+    assert((await draft.boundingBox()).height < 844 / 3);
+    assert((await place()).height > 844 / 2);
+    await ui.shot("limit");
+    await draft.fill("");
+    await ui.open("notes", "reply-notes700");
+    await ui.still("entry-reply-notes700", "a growing draft", () =>
+      draft.fill("One\nTwo\nThree\nFour\nFive"),
+    );
+    await draft.fill("");
+    ok("the composer grows to a limit and moves no text");
+
+    await ui.open(b);
+    await draft.fill("Check the first limit");
+    await draft.press("Control+Enter");
+    await until(async () => (await value()) === "", "sent");
+    assert.deepEqual(
+      sent().map(({ path, body: { requestId, ...body } }) => ({ path, body })),
+      [
+        {
+          path: `subjects/${b}/send`,
+          body: { text: "Check the first limit" },
+        },
+      ],
+    );
+    await finished(b, 2);
+    await page.getByText("ok Check the first limit").waitFor();
+    await rest(200);
+    assert((await place()).left <= 1);
+    forget();
+    ok("Ctrl+Enter sends");
+
+    // The daemon has the message, but its answer is lost.
+    ui.expected.push("Failed to load resource");
+    await page.route("**/v1/subjects/*/send", async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await draft.fill("Check the second limit");
+    await send.click();
+    await page.getByText("Response not confirmed").waitFor();
+    assert.equal(await value(), "Check the second limit");
+    await page.unrouteAll({ behavior: "wait" });
+    await send.click();
+    await until(async () => (await value()) === "", "sent again");
+    assert.equal(sent().length, 2);
+    assert.deepEqual(sent()[0], sent()[1]);
+    const state = await finished(b, 3);
+    assert.equal(
+      state.entries.filter((e) => e.text === "Check the second limit").length,
+      1,
+    );
+    ok("a lost answer keeps the draft and never sends it twice");
+
+    // A refused message stays with the reason.
+    forget();
+    await page.route("**/v1/subjects/*/send", (route) =>
+      route.fulfill({ status: 409, json: { error: "Synthetic refusal" } }),
+    );
+    await draft.fill("Refuse this");
+    await send.click();
+    await page.getByText("Synthetic refusal").waitFor();
+    assert.equal(await value(), "Refuse this");
+    await page.unrouteAll({ behavior: "wait" });
+    // Text typed while the message is on its way stays as well.
+    let release;
+    const gate = new Promise((done) => (release = done));
+    await page.route("**/v1/subjects/*/send", async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await draft.fill("Check the third limit");
+    await send.click();
+    await until(() => sent().length === 2, "on its way");
+    assert(await send.isDisabled());
+    await draft.press("Control+Enter");
+    await draft.fill("Check the third limit and the fourth");
+    release();
+    await finished(b, 4);
+    await rest(300);
+    assert.equal(sent().length, 2);
+    assert.equal(await value(), "Check the third limit and the fourth");
+    await page.unrouteAll({ behavior: "wait" });
+    await draft.fill("");
+    ok("a refused message and newer text stay in the draft");
+
+    // While the client works, a message can wait for it or interrupt it.
+    forget();
+    await draft.fill("block");
+    await send.click();
+    await item("mode-queue").waitFor();
+    const running = await f.until((s) =>
+      s.runs.some((r) => r.subject === b && r.status === "running"),
+    );
+    const run = running.runs.find(
+      (r) => r.subject === b && r.status === "running",
+    );
+    const pins = { expectedRun: run.id, expectedAttempt: run.attempt };
+    await item("mode-interrupt").waitFor();
+    await draft.fill("Afterwards run the long checks");
+    await ui.shot("modes");
+    forget();
+    await item("mode-queue").click();
+    await page.getByText("Waiting for this turn to finish").waitFor();
+    assert.equal(await value(), "");
+    const [{ body }] = sent();
+    delete body.requestId;
+    assert.deepEqual(body, {
+      text: "Afterwards run the long checks",
+      mode: "queue",
+      ...pins,
+    });
+    await ui.shot("held");
+    ok("a message waits for the current turn");
+
+    // The client no longer reads its input.
+    const closed = (state) => {
+      const found = state.runs.find((r) => r.id === run.id);
+      if (found)
+        Object.assign(found, {
+          inputClosed: true,
+          canStopAndSend: false,
+          canEndAndSend: true,
+          canInterrupt: false,
+        });
+    };
+    await ui.rewrite(closed);
+    const asked = [];
+    await page.route("**/v1/subjects/*/send", (route) => {
+      const { requestId, ...body } = route.request().postDataJSON();
+      asked.push(body);
+      return route.fulfill({ json: { runId: run.id } });
+    });
+    await page.reload();
+    await ui.settled();
+    await ui.open(b);
+    assert.equal(
+      await draft.getAttribute("placeholder"),
+      "This client no longer accepts input · End turn and send · Queue",
+    );
+    await draft.fill("One correction");
+    assert(await send.isDisabled());
+    await draft.press("Control+Enter");
+    const question = page.getByText(/current and background work stops/);
+    const answer = (name) =>
+      page.getByRole("button", { name, exact: true }).last();
+    await item("mode-endAndSend").click();
+    await question.waitFor();
+    await ui.shot("confirm");
+    await answer("Cancel").click();
+    await question.waitFor({ state: "detached" });
+    assert.equal(await value(), "One correction");
+    assert.deepEqual(asked, []);
+    await item("mode-endAndSend").click();
+    await answer("End turn and send").click();
+    await until(async () => (await value()) === "", "end and send");
+    const end = { mode: "endAndSend", ...pins };
+    assert.deepEqual(asked, [{ text: "One correction", ...end }]);
+    // The held message goes next with its own identity.
+    await item("action-release").click();
+    await question.waitFor();
+    await answer("Cancel").click();
+    await question.waitFor({ state: "detached" });
+    assert.equal(asked.length, 1);
+    await item("action-release").click();
+    await answer("End turn and send now").click();
+    await until(() => asked.length === 2, "release");
+    assert.deepEqual(asked[1], end);
+    ok("ending a turn takes a confirmation");
+
+    await page.unrouteAll({ behavior: "wait" });
+    await f.api("runs/" + run.id + "/cancel", {}).catch(() => {});
+    await f.api("subjects/" + a + "/send", { text: "ask" });
+    await f.until((s) => s.inbox.some((i) => i.subject === a && i.questionId));
+    await ui.open(a);
+    await draft.fill("");
+    await item("compose-answer").click();
+    await page.getByRole("heading", { name: "Question" }).first().waitFor();
+    await page.keyboard.press("Escape");
+    await item("action-answer").click();
+    await page.getByRole("heading", { name: "Question" }).first().waitFor();
+    await page.keyboard.press("Escape");
+    await ui.shot("question");
+    forget();
+    await draft.fill("The first one");
+    await send.click();
+    await until(() => sent().length, "answer");
+    const [reply] = sent();
+    assert.match(reply.path, /^inbox\/.+\/answer$/);
+    assert.equal(reply.body.text, "The first one");
+    assert(reply.body.questionId);
+    await until(async () => (await value()) === "", "answered");
+    ok("a question is answered here or in its sheet");
+    await ui.close();
+  },
+
+  async layouts() {
+    const id = await project("Notes review");
+    data.text(
+      (await f.api()).entries.filter((e) => e.subject === id).at(-1).id,
+      reply("shown", 6),
+    );
+    for (const width of [390, 1360])
+      for (const [theme, language] of [
+        ["light", "en"],
+        ["dark", "zh-CN"],
+      ]) {
+        const name = `layout-${width}-${theme}`;
+        const ui = await client(name, { width, theme, language });
+        await ui.shot("console");
+        await ui.open(id);
+        assert((await ui.place()).left <= 1);
+        await ui.shot("end");
+        await ui.wheel(-700);
+        await ui.shot("above");
+        const row = await ui.entry("reply-notes999").count();
+        assert.equal(row, 0);
+        // No line is wider than the screen.
+        const wide = await ui.page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        );
+        assert(wide <= 0, name);
+        await ui.close();
+      }
+    ok("both widths, themes and languages");
+  },
+};
+
+try {
+  for (const [name, run] of Object.entries(cases))
+    if (!only || only.split(",").includes(name)) await run();
+  assert.deepEqual(problems, []);
+  ok("no violation, warning or error");
+} catch (error) {
+  for (const page of browser.contexts().flatMap((c) => c.pages()))
+    await page.screenshot({ path: screenshots + "/failed.png" });
+  console.error(problems.join("\n"));
+  throw error;
+} finally {
+  await browser.close();
+  served.close();
+  await f.close();
+  fast.close();
+}

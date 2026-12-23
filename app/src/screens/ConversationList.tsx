@@ -1,0 +1,561 @@
+import {
+  memo,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
+import {
+  Animated,
+  Easing,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+  type ScrollEvent,
+  type ScrollViewInstance,
+} from "react-native";
+import type { Exposure } from "../../../client/reading.js";
+import { column, side, themed, useReducedMotion } from "../ui";
+import { nativeDriver } from "../ui/platform";
+import { holdAlways, holdChild, offset } from "./ConversationDevice";
+import { places, type Range } from "./ConversationPlaces";
+import {
+  ConversationRow,
+  guess,
+  spacing,
+  type RowModel,
+} from "./ConversationRow";
+
+/** Closer than this to the end the list follows it. The browser's distance. */
+const NEAR = 60;
+/** Free room below the last row. */
+const TAIL = 28;
+/** Room above a long entry that was opened. */
+const MARGIN = 15;
+/** Above the name in the first line of a message. Nothing to read there. */
+const BLANK = 10;
+/** Screens to keep mounted on each side, and when to mount more. */
+const AHEAD = 1.5;
+const ENOUGH = 0.75;
+
+/** Where to go: a row, or the end without one. */
+type Goal = {
+  key?: string;
+  /** Keep the row this far below the upper edge instead of centering it. */
+  offset?: number;
+  /** The scroll view moves there by itself. */
+  animated?: boolean;
+  want?: number;
+  y?: number;
+  still?: number;
+  tries?: number;
+};
+
+export type ListHandle = {
+  /** Go to the end and stay there. */
+  end(animated?: boolean): void;
+  /** Hold a row in place through a change of the rows, even at the end. */
+  keep(key: string, change: () => void): void;
+  /** What is on screen of a message, once nothing moves by itself. */
+  exposure(key: string): Exposure | undefined;
+  steady(): boolean;
+};
+
+/**
+ * The rows of a conversation. It opens at the end or at `shown` and follows
+ * the end while the reader is there. Otherwise the visible text stays where
+ * it is, whatever is added, folded, replaced or measured around it.
+ *
+ * The children of the scroll view are the head, the room of the rows above,
+ * the mounted rows, the room of the rows below and the tail. The scroll view
+ * holds one of them in the frame in which the content changes: the tail at
+ * the end, else a visible row. A FlatList hides which child that would be.
+ */
+export function ConversationList(props: {
+  rows: RowModel[];
+  /** Above the rows. */
+  head: ReactNode;
+  /** An entry to show. A new `seq` asks again. */
+  shown?: { key: string; seq: number };
+  /** Whether the list follows the end, whenever it changes. */
+  onFollow: (follows: boolean) => void;
+  /** Something on screen may have changed or moved. */
+  onMove: () => void;
+  ref: Ref<ListHandle>;
+}) {
+  const { rows, shown } = props;
+  const styles = useStyles();
+  const window = useWindowDimensions();
+  const still = useReducedMotion();
+  const list = useRef<ScrollViewInstance>(null);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const [marked, mark] = useState<{ key: string; seq: number }>();
+  // Drawn, but not visible before it is in place.
+  const [ready, setReady] = useState(false);
+
+  const latest = useRef(props);
+  latest.current = props;
+  const state = useRef<ReturnType<typeof create>>(undefined);
+  const live = (state.current ??= create());
+
+  function create() {
+    const at = places();
+    let rows: RowModel[] | undefined;
+    let seq: number | undefined;
+    // From the last scroll event, and what has moved the content since then.
+    let y = 0;
+    let shift = 0;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    let height = 0;
+    let width = 0;
+    let head = 0;
+    let content = 0;
+    // The content is at least this high. See level().
+    let floor = 0;
+    let lower: ReturnType<typeof setTimeout> | undefined;
+    let follows = true;
+    let told = true;
+    let held: string | undefined;
+    let goal: Goal | undefined = {};
+    // keep() has told the scroll view which row to hold and waits for it.
+    let keeping = false;
+    let frame: number | undefined;
+    let landing: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
+    let gone = false;
+    /** What is mounted, by key, and which child is held. */
+    let drawn = { first: "", last: "", anchor: "" };
+    let next = { range: { first: 0, end: 0 } as Range, anchor: "" };
+
+    const size = () => head + at.total + TAIL;
+    const end = () => Math.max(0, size() - height);
+    /** The upper edge of the screen in the content. */
+    function position() {
+      if (goal?.key !== undefined) return want(goal);
+      return goal || follows ? end() : y + shift;
+    }
+    function want({ key, offset: below }: Goal) {
+      const i = key === undefined ? undefined : at.index(key);
+      if (i === undefined) return end();
+      const free = height - at.height(i);
+      const wish = head + at.top(i) - (below ?? (free < 0 ? MARGIN : free / 2));
+      return Math.max(0, Math.min(end(), wish));
+    }
+    function around(screens: number) {
+      const tall = height || window.height;
+      const from = position() - head;
+      return at.range(
+        (goal?.animated ? Math.min(y - head, from) : from) - screens * tall,
+        from + (1 + screens) * tall,
+      );
+    }
+    /** The row to hold, or nothing for the tail. */
+    function anchor() {
+      if (follows) return "";
+      if (held !== undefined && at.index(held) !== undefined) return held;
+      return at.key(at.anchor(position() - head, height)) ?? "";
+    }
+    function mounted(): Range | undefined {
+      const first = at.index(drawn.first);
+      const last = at.index(drawn.last);
+      if (first !== undefined && last !== undefined && first <= last)
+        return { first, end: last + 1 };
+    }
+    const covers = (a: Range | undefined, b: Range) =>
+      b.first === b.end || (!!a && a.first <= b.first && a.end >= b.end);
+
+    // The scroll view holds the drawn row. Until its event arrives, know by
+    // how much the content above the reader has changed.
+    function change(edit: () => void) {
+      const top = () => {
+        const i = at.index(drawn.anchor);
+        return i === undefined ? undefined : head + at.top(i);
+      };
+      const before = top();
+      edit();
+      const after = top();
+      if (follows || before === undefined || after === undefined) return;
+      moved(shift + after - before);
+    }
+    function moved(by: number) {
+      clearTimeout(expiry);
+      // Sums of heights are not exact.
+      shift = Math.abs(by) < 0.5 ? 0 : by;
+      if (!shift) return;
+      // Without an event the scroll view has not moved.
+      expiry = setTimeout(() => {
+        shift = 0;
+        check();
+        latest.current.onMove();
+      }, 150);
+    }
+    // A scroll view that becomes shorter moves to its new end first and then
+    // by the change of the row it holds, which is twice as far. So keep the
+    // height until the row was moved.
+    function level() {
+      clearTimeout(lower);
+      if (size() > floor) {
+        floor = size();
+        redraw();
+      } else if (size() < floor)
+        lower = setTimeout(() => {
+          floor = size();
+          redraw();
+        }, 150);
+    }
+    /** Draw again if the reader needs other rows or another one is held. */
+    function check() {
+      if (height && !covers(mounted(), around(ENOUGH))) redraw();
+      else if (anchor() !== drawn.anchor) redraw();
+    }
+    function follow(value: boolean) {
+      if (value) held = undefined;
+      if (follows === value) return;
+      follows = value;
+      tell();
+      redraw();
+    }
+    function tell() {
+      if (told === follows) return;
+      told = follows;
+      latest.current.onFollow(follows);
+    }
+
+    // Move until the scroll view is there. It can execute a command before
+    // it has laid out what was committed earlier, so look again.
+    function go(next: Goal) {
+      clearTimeout(landing);
+      goal = next;
+      frame ??= requestAnimationFrame(chase);
+    }
+    /** To the end, without a frame in between. */
+    function hurry() {
+      if (goal?.animated) return;
+      goal ??= {};
+      chase();
+    }
+    function chase() {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      if (!goal || goal.animated || gone) return;
+      y = offset(list.current!) ?? y;
+      const to = want(goal);
+      const there = Math.abs(y - to) <= 1;
+      const same = !!height && goal.want === to && goal.y === y;
+      goal.still = same ? (goal.still ?? 0) + 1 : 0;
+      goal.tries = (goal.tries ?? 0) + 1;
+      goal.want = to;
+      goal.y = y;
+      if (goal.still >= (there ? 1 : 5) || goal.tries > 90) return arrive(goal);
+      if (!there && height) list.current?.scrollTo({ y: to, animated: false });
+      frame = requestAnimationFrame(chase);
+    }
+    function arrive({ key, offset: below }: Goal) {
+      goal = undefined;
+      moved(0);
+      if (key !== undefined) {
+        held = key;
+        follow(end() - y < NEAR);
+        if (below === undefined && seq !== undefined) mark({ key, seq });
+      }
+      if (!settled) setReady((settled = true));
+      check();
+      latest.current.onMove();
+    }
+
+    return {
+      /** While rendering: which rows to mount and which one to hold. */
+      draw(next_: RowModel[]) {
+        const { shown } = latest.current;
+        if (rows !== next_) {
+          rows = next_;
+          change(() =>
+            at.set(next_.map((row) => ({ key: row.key, guess: guess(row) }))),
+          );
+        }
+        if (shown && shown.seq !== seq) {
+          seq = shown.seq;
+          held = shown.key;
+          follows = false;
+          go({ key: shown.key });
+        }
+        const have = mounted();
+        const range =
+          have && covers(have, around(ENOUGH))
+            ? have
+            : around(settled ? AHEAD : ENOUGH);
+        next = { range, anchor: anchor() };
+        const { first, end } = range;
+        const i = next.anchor
+          ? at.index(next.anchor)! - first
+          : end - first + 1;
+        return {
+          range,
+          above: at.top(first),
+          below: at.total - at.top(end),
+          // Without rows the head fills the screen.
+          floor: rows.length ? floor : 0,
+          hold: 2 + i,
+        };
+      },
+      /** After React has committed what draw() returned. */
+      commit(hold: number) {
+        const view = list.current!;
+        const nodes = view.getInnerViewRef()!.children;
+        const { range } = next;
+        change(() => {
+          head = nodes[0].getBoundingClientRect().height;
+          for (let i = range.first; i < range.end; i++)
+            at.measure(
+              at.key(i)!,
+              nodes[2 + i - range.first].getBoundingClientRect().height,
+            );
+        });
+        drawn = {
+          first: at.key(range.first) ?? "",
+          last: at.key(range.end - 1) ?? "",
+          anchor: next.anchor,
+        };
+        tell();
+        holdChild(view, hold);
+        const now = offset(view);
+        if (now !== undefined) {
+          y = now;
+          moved(0);
+        }
+        level();
+        check();
+      },
+      open() {
+        const off = holdAlways(list.current!);
+        return () => {
+          gone = true;
+          off();
+          clearTimeout(expiry);
+          clearTimeout(landing);
+          clearTimeout(lower);
+          if (frame !== undefined) cancelAnimationFrame(frame);
+        };
+      },
+      scrolled({ nativeEvent }: ScrollEvent) {
+        const to = nativeEvent.contentOffset.y;
+        const before = y + shift;
+        // An event can still describe the content from before the change.
+        if (Math.abs(to - y) >= Math.abs(to - before)) moved(0);
+        y = to;
+        const by = y + shift - before;
+        if (!goal && !keeping) {
+          if (Math.abs(by) > 1) held = undefined;
+          if (end() - to < NEAR) follow(true);
+          // Only the reader leaves the end. A keyboard does not.
+          else if (by < -1) follow(false);
+        }
+        check();
+        latest.current.onMove();
+      },
+      touched() {
+        if (!settled) return;
+        clearTimeout(landing);
+        goal = undefined;
+        follow(end() - y < NEAR);
+      },
+      resized({ nativeEvent: { layout } }: LayoutChangeEvent) {
+        if (layout.width !== width) {
+          if (width) change(at.forget);
+          width = layout.width;
+        }
+        if (layout.height === height) return;
+        height = layout.height;
+        if (follows) hurry();
+        check();
+        latest.current.onMove();
+      },
+      grown(_: number, height: number) {
+        if (height === content) return;
+        content = height;
+        if (goal || keeping) return;
+        if (follows) hurry();
+        // Something short was added or unfolded. Follow what comes next.
+        else if (settled && end() - (y + shift) < NEAR) follow(true);
+      },
+      measured(key: string, height: number) {
+        if (at.index(key) === undefined) return;
+        change(() => at.measure(key, height));
+        level();
+        check();
+        latest.current.onMove();
+      },
+      handle: {
+        end(animated = false) {
+          held = undefined;
+          const near = end() - y < 3 * height;
+          follow(true);
+          if (!animated || !near) return go({});
+          go({ animated: true });
+          list.current?.scrollTo({ y: end(), animated: true });
+          landing = setTimeout(() => go({}), 600);
+          redraw();
+        },
+        keep(key: string, change: () => void) {
+          const i = at.index(key);
+          if (i === undefined) return change();
+          const below = head + at.top(i) - (offset(list.current!) ?? y);
+          goal = undefined;
+          keeping = true;
+          held = key;
+          follow(false);
+          redraw();
+          // The scroll view must know the row before the content changes.
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              keeping = false;
+              if (gone) return;
+              change();
+              go({ key, offset: below });
+            }),
+          );
+        },
+        steady: () => settled && !goal && !keeping && !shift,
+        exposure(key: string) {
+          const i = at.index(key);
+          const have = mounted();
+          if (i === undefined || !have || i < have.first || i >= have.end)
+            return;
+          y = offset(list.current!) ?? y;
+          const top = head + at.top(i);
+          const total = at.height(i) - spacing(rows![i], rows![i + 1]).after;
+          const first = y - top < BLANK ? 0 : y - top;
+          const end = Math.min(total, y + height - top);
+          if (end > first) return { id: key, first, end, total };
+        },
+      } satisfies ListHandle,
+    };
+  }
+
+  const { range, above, below, floor, hold } = live.draw(rows);
+  useLayoutEffect(() => live.commit(hold));
+  useLayoutEffect(() => live.open(), [live]);
+  useImperativeHandle(props.ref, () => live.handle, [live]);
+  useEffect(() => {
+    if (!marked) return;
+    const timer = setTimeout(() => mark(undefined), 4000);
+    return () => clearTimeout(timer);
+  }, [marked]);
+
+  return (
+    <ScrollView
+      ref={list}
+      testID="entries"
+      style={[styles.list, !ready && styles.hidden]}
+      contentContainerStyle={[styles.content, { minHeight: floor }]}
+      keyboardShouldPersistTaps="handled"
+      // Selecting text moves the focus into it. That is no reason to scroll.
+      scrollsChildToFocus={false}
+      maintainVisibleContentPosition={{ minIndexForVisible: hold }}
+      scrollEventThrottle={16}
+      onScroll={live.scrolled}
+      onScrollBeginDrag={live.touched}
+      onLayout={live.resized}
+      onContentSizeChange={live.grown}
+    >
+      <View style={!rows.length && styles.alone}>{props.head}</View>
+      <View style={{ height: above }} />
+      {rows.slice(range.first, range.end).map((row, i) => {
+        const at = range.first + i;
+        const { after } = spacing(row, rows[at + 1]);
+        return (
+          <Slot
+            key={row.key}
+            row={row}
+            divided={at > 0 && spacing(rows[at - 1], row).divided}
+            after={after}
+            marked={marked?.key === row.key ? marked.seq : undefined}
+            still={still}
+            onHeight={live.measured}
+          />
+        );
+      })}
+      <View style={{ height: below }} />
+      <View style={styles.tail} />
+    </ScrollView>
+  );
+}
+
+const Slot = memo(function Slot(props: {
+  row: RowModel;
+  divided: boolean;
+  after: number;
+  marked: number | undefined;
+  still: boolean;
+  onHeight: (key: string, height: number) => void;
+}) {
+  const { row, after, marked } = props;
+  const styles = useStyles();
+  return (
+    <View
+      style={[styles.row, { paddingBottom: after }]}
+      onLayout={(event) =>
+        props.onHeight(row.key, event.nativeEvent.layout.height)
+      }
+    >
+      {marked !== undefined && (
+        <Highlight key={marked} still={props.still} bottom={after} />
+      )}
+      <ConversationRow row={row} divided={props.divided} />
+    </View>
+  );
+});
+
+/** Fades out behind the entry that was opened. */
+function Highlight(props: { still: boolean; bottom: number }) {
+  const styles = useStyles();
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (props.still) return;
+    Animated.timing(opacity, {
+      toValue: 0,
+      duration: 1900,
+      easing: Easing.out(Easing.ease),
+      useNativeDriver: nativeDriver,
+    }).start();
+  }, [opacity, props.still]);
+  return (
+    <Animated.View
+      testID="highlight"
+      pointerEvents="none"
+      style={[
+        StyleSheet.absoluteFill,
+        styles.highlight,
+        props.still && styles.bar,
+        { opacity, bottom: props.bottom },
+      ]}
+    />
+  );
+}
+
+const useStyles = themed((c) => ({
+  list: { flex: 1 },
+  hidden: { opacity: 0 },
+  content: {
+    flexGrow: 1,
+    width: "100%",
+    maxWidth: column.reading + 2 * side,
+    alignSelf: "center",
+    paddingHorizontal: side,
+  },
+  alone: { flexGrow: 1 },
+  row: { width: "100%" },
+  tail: { height: TAIL },
+  highlight: {
+    marginHorizontal: -8,
+    borderRadius: 8,
+    backgroundColor: c.active,
+  },
+  bar: { borderLeftWidth: 2, borderLeftColor: c.accent },
+}));

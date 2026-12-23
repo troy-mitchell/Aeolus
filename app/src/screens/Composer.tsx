@@ -1,13 +1,14 @@
-import { useState } from "react";
-import { View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { Pressable, View } from "react-native";
 import {
+  compose,
   delivered,
   draftKey,
   edit,
   prepare,
   type Draft,
+  type Mode,
 } from "../../../client/compose.js";
-import { title } from "../../../client/model.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
 import {
@@ -17,38 +18,65 @@ import {
   radius,
   Text,
   themed,
+  touch,
   useBottom,
 } from "../ui";
+import { useSendKey } from "./ConversationDevice";
 
-/** Below the conversation. Placeholder of the conversation task. */
-export function Composer() {
+/** Height of a line of the field. */
+const LINE = 23;
+
+/**
+ * Writes to the open conversation. The draft stays until the daemon has
+ * confirmed it. `room` is the height of the conversation with the composer.
+ */
+export function Composer(props: { room: number; onSent: () => void }) {
   const styles = useStyles();
   const bottom = useBottom();
   const subject = useSession((s) => s.subject);
-  const online = useSession((s) => s.online);
-  const name = useSession((s) => title(s.state, s.subject));
-  const { state, perform, drafts, toast } = useActions();
+  const now = useSession((s) => compose(s.state, s.subject, s.online));
+  const { state, perform, show, drafts, toast } = useActions();
   const key = draftKey(subject);
   const stored = (): Draft | null => JSON.parse(drafts.get(key) ?? "null");
   const [text, setText] = useState(() => stored()?.text ?? "");
-  const [sending, setSending] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [sending, setSending] = useState<string>();
+  const busy = useRef(false);
+
   function change(text: string) {
     const draft = edit(state(), subject, stored(), text);
     if (draft) drafts.set(key, JSON.stringify(draft));
     else drafts.remove(key);
     setText(text);
   }
-  async function send() {
+  async function send(mode?: Mode) {
+    if (busy.current) return;
     const draft = stored();
-    const { request, note } = prepare(state(), subject, draft);
+    const { request, question, note } = prepare(state(), subject, draft, mode);
     if (note) toast(note);
+    if (question) show("Decision", { id: question.id });
     if (!request || !draft) return;
-    setSending(true);
-    const receipt = await perform(request);
-    setSending(false);
+    busy.current = true;
+    setSending(mode?.key ?? "send");
+    const receipt = await perform(request, mode?.label, !!request.confirm);
+    busy.current = false;
+    setSending(undefined);
     // Text typed in the meantime stays.
-    if (receipt && delivered(stored(), draft)) change("");
+    if (!receipt || !delivered(stored(), draft)) return;
+    change("");
+    props.onSent();
   }
+  // The shortcut does what a press on the button does, and no more.
+  const press = useRef(() => {});
+  press.current = () => {
+    if (now.enabled) void send();
+  };
+  const keys = useSendKey(
+    useCallback(() => press.current(), []),
+    focused,
+  );
+
+  const { question } = now;
   return (
     <View style={[styles.composer, { marginBottom: Math.max(10, bottom) }]}>
       <Field
@@ -56,30 +84,90 @@ export function Composer() {
         multiline
         id="draft"
         label={tr("Message")}
-        placeholder={
-          subject === "main"
-            ? tr("What would you like to work on?")
-            : tr("Message") + " " + name + "…"
-        }
+        placeholder={now.placeholder}
         minLines={1}
+        // A third of the screen, also above a keyboard.
+        maxLines={Math.max(2, Math.min(9, Math.floor(props.room / 3 / LINE)))}
         value={text}
         onChangeText={change}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        {...keys}
       />
       <View style={styles.line}>
+        <View style={styles.first}>
+          <IconButton
+            id="compose-new"
+            icon="add"
+            label={tr("New project")}
+            onPress={() => show("NewProject")}
+          />
+        </View>
         <Text kind="small" lines={1} style={styles.recipient}>
-          {name}
+          {now.recipient}
         </Text>
+        {question && (
+          <Choice
+            id="compose-answer"
+            label={tr("Answer")}
+            onPress={() => show("Decision", { id: question.id })}
+          />
+        )}
+        {now.modes.map((mode) => (
+          <Choice
+            key={mode.key}
+            id={"mode-" + mode.key}
+            label={mode.label}
+            disabled={!!sending}
+            onPress={() => void send(mode)}
+          />
+        ))}
+        {!!now.note && <Text kind="small">{now.note}</Text>}
         <IconButton
           id="send"
           kind="primary"
           icon="send"
           label={tr("Send")}
-          busy={sending}
-          disabled={!text.trim() || !online}
+          busy={!!sending}
+          disabled={!now.enabled || !text.trim()}
           onPress={() => void send()}
         />
       </View>
     </View>
+  );
+}
+
+/** A small button with the full touch target. */
+function Choice(props: {
+  id: string;
+  label: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const styles = useStyles();
+  return (
+    <Pressable
+      testID={props.id}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: props.disabled }}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      style={styles.target}
+    >
+      {({ pressed }) => (
+        <View
+          style={[
+            styles.choice,
+            pressed && styles.pressed,
+            props.disabled && styles.disabled,
+          ]}
+        >
+          <Text kind="small" tone="ink">
+            {props.label}
+          </Text>
+        </View>
+      )}
+    </Pressable>
   );
 }
 
@@ -97,6 +185,24 @@ const useStyles = themed((c) => ({
     borderRadius: radius.bubble,
     backgroundColor: c.sheet,
   },
-  line: { flexDirection: "row", alignItems: "center", gap: 6 },
-  recipient: { flex: 1, paddingLeft: 4 },
+  line: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    columnGap: 6,
+  },
+  // The icon, not its touch target, ends with the text.
+  first: { marginLeft: -9 },
+  recipient: { flexGrow: 1, flexShrink: 1, flexBasis: 90 },
+  target: { minHeight: touch, justifyContent: "center" },
+  choice: {
+    minHeight: 34,
+    justifyContent: "center",
+    paddingHorizontal: 9,
+    borderRadius: radius.control,
+    backgroundColor: c.raised,
+  },
+  pressed: { backgroundColor: c.active },
+  disabled: { opacity: 0.45 },
 }));
