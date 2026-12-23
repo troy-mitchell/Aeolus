@@ -63,14 +63,14 @@ Check the build with `tests/build.mjs`.
 
 ## Structure
 
-| Path                                 | Owns                                                                       |
-| ------------------------------------ | -------------------------------------------------------------------------- |
-| `src/ui/`                            | Components, sizes and motion. No Aeolus state.                             |
-| `src/session.tsx`                    | The connection, its state, sending, drafts, preferences and what is open   |
+| Path | Owns |
+| --- | --- |
+| `src/ui/` | Components, sizes and motion. No Aeolus state. |
+| `src/session.tsx` | The connection, its state, sending, drafts, preferences and what is open |
 | `src/access.ts`, `src/access.web.ts` | Signing in, staying signed in and signing out, on a phone and in a browser |
-| `src/Shell.tsx`                      | Header, side panels, the page and the open sheets                          |
-| `src/screens/`                       | One file for each screen and sheet                                         |
-| `src/Gallery.tsx`                    | Every component in every state, for development                            |
+| `src/Shell.tsx` | Header, side panels, the page and the open sheets |
+| `src/screens/` | One file for each screen and sheet |
+| `src/Gallery.tsx` | Every component in every state, for development |
 
 ## Components
 
@@ -123,8 +123,11 @@ layout alone and run on a phone while JavaScript is busy.
   identity by `key` or `id`, so give a list row to a `memo` component.
 - A screen reads the conversation it belongs to from `usePlace()`, never from
   the session. The session already names the next one while a screen leaves.
-- `useActions()` returns functions that never change. `open(subject,
-entry?)`, `go(page)`, `show(sheet, params)` and `drawer(side)` navigate.
+- `useActions()` returns functions that never change. `open(subject, entry?)`,
+  `go(page)`, `back()`, `show(sheet, params)` and `drawer(side)` navigate. The
+  way back is in `client/trail.js`, and in a browser `src/trail.web.ts` puts it
+  into the browser's own history. Something that covers the screen or the page
+  takes over the back action only with `useBack`, which both ask first.
   `state()` reads the current state inside an event handler.
   `perform(request, label, danger)` asks the question of a request from
   `client/` and submits it. `submit(path, body)` sends a command once. Both
@@ -182,7 +185,8 @@ daemon. `tests/access.mjs` signs in, restores, revokes and expires a browser
 that way. The others operate the phone's form and need the export with
 `EXPO_PUBLIC_AEOLUS_ADDRESS=1`: `tests/settings.mjs` the setup and the
 settings, `tests/activity.mjs` the activity, history and usage and
-`tests/projects.mjs` the project drawer, the inbox, questions and the search.
+`tests/projects.mjs` the project drawer, the inbox, questions and the search,
+`tests/navigation.mjs` the header, the way back and the browser's history.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
 with a release build. Check gestures, the keyboard and the system bars on a

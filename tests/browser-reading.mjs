@@ -158,7 +158,7 @@ export async function readingScenarios(browser, listen) {
       // A selection interrupts reading until it is released.
       await page.evaluate(() =>
         getSelection().selectAllChildren(
-          document.querySelector('[data-testid="status"]').parentElement,
+          document.querySelector('[data-testid="title"]').parentElement,
         ),
       );
       await press("End");

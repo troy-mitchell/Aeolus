@@ -34,7 +34,8 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   of unchanged parts between two of them, so a client redraws only the rest.
 - Change a color in `theme.js` and in `app/public/page.css` together.
 - An open conversation takes its rows from `transcript.js` and its composer
-  from `compose.js`. `navigation.js` describes what surrounds it. Submit
+  from `compose.js`. `navigation.js` describes what surrounds it and `trail.js`
+  names each place and the way back. Submit
   every request through `commands.js`, which repeats an unconfirmed one
   under its own ID.
 - Keep live reply eligibility and read coverage shared. Measure a complete

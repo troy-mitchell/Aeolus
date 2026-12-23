@@ -91,10 +91,15 @@ new token on your other devices.
 ## Find your way
 
 The button on the left of the header opens your projects, the one on the
-right the current work. A swipe from either side does the same. A tap beside
-the panel or a swipe back closes it. The back action closes what is open,
-then returns to the console, then leaves the app. A tablet or a
-phone on its side can show the panels permanently.
+right the current work, with a dot while something runs. A swipe from either
+side does the same. The same button, a tap beside the panel or a swipe back
+closes it. A tablet or a phone on its side can show the panels permanently.
+
+The inbox, the usage and the settings have an arrow in place of the left
+button. It leads back to where you were, and so does the back action of the
+phone. That one closes what is open first and passes the places you came
+from. On the console it leaves the app. A conversation or a page to which you
+return continues where you left it.
 
 **Settings** also holds the appearance and the language. The app follows the
 phone's light or dark mode and the daemon's language until you choose.
@@ -198,8 +203,8 @@ the **Ignored** section without answering it, and **Restore** brings it back.
 
 ### Settings of a conversation
 
-The button with the sliders shows the directory, the architect and the
-model of the open project. **Delegation** decides whether its architect may
+Tap the name of the project in the header. It shows the directory, the
+architect and the model. **Delegation** decides whether its architect may
 hand work to executors. The switch changes after the daemon has saved it and
 is disabled while the app is offline.
 

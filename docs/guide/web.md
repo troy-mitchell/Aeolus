@@ -17,11 +17,16 @@ its current attempt. Open **Actions → Activity history** for older runs.
 It starts with the latest 20. **Earlier runs** shows more of them.
 Use Ctrl+K or Command+K to find a title, directory or message.
 
+The browser's Back and Forward buttons move between the places you opened,
+and a conversation continues where you left it. Back closes an open dialog or
+drawer first. The address names the place, so you can reload or bookmark it.
+
 On a wide screen, hide either panel with the button in its upper corner to
 give the conversation more space. The browser remembers it. The same button
 in the header brings the panel back.
 On a phone, use the left and right header buttons. Swipe the panel toward
-its edge, tap outside it or press Esc to close it. A sheet, a drawer
+its edge, tap outside it or press Esc to close it. The inbox, the usage and
+the settings have an arrow back in place of the left button. A sheet, a drawer
 or a text selection pauses automatic reading. The interface respects
 reduced motion.
 
@@ -274,7 +279,7 @@ requires an explicit new answer. Signing out clears unsent tab drafts.
 
 ## Configure a conversation
 
-Open a project and select the sliders button in its header, or
+Open a project and select its name in the header, or
 **Actions → Conversation settings**. The dialog shows the title,
 directory, architect and model. The **Delegation** switch controls
 Aeolus executor jobs for this conversation only. See

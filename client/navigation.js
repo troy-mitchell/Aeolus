@@ -37,6 +37,7 @@ import { date, number, tr } from "./text.js";
  * @property {string} title
  * @property {string} label
  * @property {string} [hint] The directory.
+ * @property {string} [folder] The end of it, if that tells two projects with one title apart.
  * @property {boolean} current
  * @property {Place} open
  * @property {Notice} [question] Pass it through pending() first.
@@ -104,8 +105,15 @@ export function header(state, page, id) {
     crumb: folder(subject?.cwd),
     hint: subject?.cwd || name,
     configurable: !!subject && supported(state),
+    working: page === "chat" && running(state, id).length > 0,
   };
 }
+
+/** The work of a conversation. The console shows all. @param {State} state @param {string} id */
+const running = (state, id) =>
+  workspaceGroups(state).running.filter(
+    (r) => id === "main" || r.subject === id,
+  );
 
 /** @param {State} state @param {string} page @param {string} id @returns {Link[]} */
 export function links(state, page, id) {
@@ -141,6 +149,13 @@ export function sidebar(state, page, id) {
   const selected = page === "chat" ? id : undefined;
   const off = marks(state);
   const subjects = new Map(state.subjects.map((s) => [s.id, s]));
+  /** @type {Map<string, number>} */
+  const names = new Map();
+  /** @param {string} id */
+  const where = (id) => folder(subjects.get(id)?.cwd);
+  for (const { id } of state.subjects)
+    for (const name of [title(state, id), title(state, id) + "\n" + where(id)])
+      names.set(name, (names.get(name) ?? 0) + 1);
   const elsewhere =
     selected === "main" ||
     [...running, ...waiting].some((r) => r.subject === selected);
@@ -161,6 +176,10 @@ export function sidebar(state, page, id) {
       title: name,
       label: join(unread, name, delegation),
       hint: subjects.get(id)?.cwd,
+      folder:
+        (names.get(name) ?? 0) > 1 && names.get(name + "\n" + where(id)) === 1
+          ? where(id)
+          : undefined,
       current: selected === id && (!notice || notice === chosen),
       open: notice ? { id, entry: notice.id, visit: true } : { id },
       question:
@@ -423,7 +442,5 @@ function card(state, run, now) {
  */
 export function cards(state, page, id, now = Date.now()) {
   if (page !== "chat") return [];
-  return workspaceGroups(state)
-    .running.filter((r) => id === "main" || r.subject === id)
-    .map((run) => card(state, run, now));
+  return running(state, id).map((run) => card(state, run, now));
 }

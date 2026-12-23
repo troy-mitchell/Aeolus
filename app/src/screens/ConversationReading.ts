@@ -10,12 +10,14 @@ import type { RowModel } from "./ConversationRow";
 /**
  * Mark replies as read once the rules of client/reading.js say so. Returns
  * what to call when anything on screen may have changed. Nothing counts
- * while the app is away or offline, or below a sheet or a drawer.
+ * while the app is away or offline, below a sheet or a drawer, or once
+ * another place takes over.
  */
 export function useReading(
   reads: ReturnType<typeof receipts>,
   rows: RowModel[],
   list: RefObject<ListHandle | null>,
+  leaving: boolean,
 ) {
   const { state, perform } = useActions();
   const inbox = useSession((s) => s.state.inbox);
@@ -23,7 +25,7 @@ export function useReading(
   const drawer = useSession((s) => !!s.drawer);
   const covered = useCovered();
   const foreground = useForeground();
-  const visible = online && foreground && !covered && !drawer;
+  const visible = online && foreground && !covered && !drawer && !leaving;
 
   const latest = useRef({ rows, visible });
   latest.current = { rows, visible };

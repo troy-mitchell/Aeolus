@@ -17,6 +17,7 @@ import {
   reply,
   turn,
 } from "./conversation-data.mjs";
+import { settled as shown } from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots, only] = process.argv.slice(2);
@@ -79,11 +80,7 @@ async function client(name, options = {}) {
   }, language);
   await page.goto("http://" + served.listen);
   await connect();
-  const settled = () =>
-    page.waitForFunction(() => {
-      const list = document.querySelector('[data-testid="entries"]');
-      return list && getComputedStyle(list).opacity === "1";
-    });
+  const settled = () => shown(page);
   /** Call what screens of other files call. */
   const action = (name, ...args) =>
     page.evaluate(
@@ -746,8 +743,11 @@ const cases = {
     await draft.fill("For the parser");
     await ui.open(a);
     assert.equal(await value(), "For the compiler");
+    // The page opens where it was.
     await page.reload();
     await ui.settled();
+    assert.equal(await value(), "For the compiler");
+    await ui.open("main");
     assert.equal(await value(), "For the console");
     await ui.open(b);
     assert.equal(await value(), "For the parser");

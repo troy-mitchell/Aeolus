@@ -90,13 +90,37 @@ has used before. Keep them, or a user is signed out or loses a draft.
 
 ## Interaction
 
-A header holds the project drawer on the left and activity on the right.
-Dialogs are sheets, and the composer stays above the keyboard. The system back action closes the
-topmost sheet, then a drawer, then returns to the console, then leaves the
-app. A swipe from the edge opens a drawer and a swipe back closes it. A swipe
-down closes a sheet. The left panel stays open from 800 points of width and
+A header holds the project drawer on the left and activity on the right. The
+name of a project between them opens its settings. While the left panel is a
+drawer, the inbox, the usage and the settings have an arrow back in its place.
+Dialogs are sheets, and the composer stays above the keyboard. A swipe from
+the edge opens a drawer and a swipe back closes it. A swipe down closes a
+sheet. The left panel stays open from 800 points of width and
 the right one from 1110. Render untrusted Markdown as native text nodes. Open
 only `http` and `https` links, in the system browser.
+
+The way back closes the topmost question or sheet first, then a drawer, then
+leads through the places the user came from. [One module](../../client/trail.js)
+names the places and keeps the way:
+
+- The system back action of a phone and the arrow of a page follow it. Each
+  place is on it once and the console is its root. Choosing the console ends
+  the way, a link to one of its messages does not. The back action leaves the
+  app only from the console.
+- A browser uses its own history with one step for each place. Its address is
+  empty for the console, `#inbox`, `#usage`, `#settings` or `#project/` with
+  the ID. The listener never receives it. What covers the screen is one more
+  step, which disappears when it closes.
+- A page that is loaded again opens the same place, also when the daemon refused
+  its token in between. Signing out or another daemon starts at the console, and
+  so does an address whose project is gone.
+- A conversation or a page to which the user returns continues where they left
+  it. Opening a conversation in any other way shows its end or the message that
+  was asked for.
+
+The drawer or the sheet above it closes before a phone draws the next place.
+The header names that place at once. The last one takes no press and reads no
+reply meanwhile.
 
 Render a complete live reply with a [read address](07-event-delivery.md#attention)
 as a separate row above the current card. Measure from its heading through
@@ -126,8 +150,8 @@ no screen has to.
 - A resting mouse shows the name of an icon and the whole of a cut text, and
   nothing for a text that is complete.
 - Text of messages can be selected.
-- Escape closes the topmost question, sheet or drawer and nothing else. The
-  browser has its own way back. An input method keeps its own Escape.
+- Escape closes the topmost question, sheet or drawer and nothing else. An
+  input method keeps its own Escape.
 - What a sheet, a question or a drawer covers cannot take the focus. Closing it
   returns the focus to where it was, also to a button that was busy meanwhile.
   A project that moves to another group takes the focus along.

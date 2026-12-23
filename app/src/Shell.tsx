@@ -1,8 +1,16 @@
-import { useMemo, type ComponentType } from "react";
-import { Platform, View } from "react-native";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import { Animated, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { header } from "../../client/navigation.js";
 import { tr } from "../../client/text.js";
+import { same } from "../../client/trail.js";
 import { Shown } from "./place";
 import { Actions } from "./screens/Actions";
 import { Activity } from "./screens/Activity";
@@ -28,17 +36,24 @@ import {
 import {
   bar,
   fold,
+  Icon,
   IconButton,
   PanelButton,
   Panels,
+  Press,
+  radius,
+  Resumed,
   Text,
   themed,
   useBack,
   useCovered,
   usePanels,
+  useReducedMotion,
   useShortcut,
   useTip,
 } from "./ui";
+import { move, stands } from "./ui/motion";
+import { useWindowTitle } from "./trail";
 
 const pages: Record<Exclude<Page, "chat">, ComponentType> = {
   inbox: Inbox,
@@ -60,15 +75,15 @@ const sheets: {
 
 /** Header, side panels, the current page and the open sheets. */
 export function Shell() {
-  const page = useSession((s) => s.page);
-  const subject = useSession((s) => s.subject);
+  const { docked } = usePanels().left;
+  const place = useShown(!docked);
+  const chat = useSession((s) => s.page === "chat");
   const drawer = useSession((s) => s.drawer);
   const open = useSession((s) => s.sheets);
   const actions = useActions();
-  const chat = page === "chat";
-  // A browser has its own way back. There Escape closes only what covers.
-  useBack(Platform.OS !== "web" && (!chat || subject !== "main"), () =>
-    actions.open("main"),
+  useBack(
+    useSession((s) => s.returns),
+    actions.back,
   );
   // As in the menu. A sheet keeps the keyboard to itself.
   const covered = useCovered();
@@ -76,11 +91,7 @@ export function Shell() {
     if (!covered) actions.show("Search");
     return !covered;
   });
-  const Screen = chat ? Conversation : pages[page];
-  const place = useMemo(
-    () => ({ page, subject, leaving: false }),
-    [page, subject],
-  );
+  const Screen = place.page === "chat" ? Conversation : pages[place.page];
   return (
     <Panels
       left={<Navigator />}
@@ -92,7 +103,15 @@ export function Shell() {
       <Main>
         <Header />
         <Shown.Provider value={place}>
-          <Screen key={chat ? subject : page} />
+          <Resumed.Provider value={place.returned}>
+            <Entering
+              key={place.page === "chat" ? "chat/" + place.subject : place.page}
+              aside={docked ? 0 : place.returned ? -SHIFT : SHIFT}
+              leaving={place.leaving}
+            >
+              <Screen />
+            </Entering>
+          </Resumed.Provider>
         </Shown.Provider>
       </Main>
       {open.map((sheet) => (
@@ -102,6 +121,81 @@ export function Shell() {
   );
 }
 
+/** How far a new screen slides in, towards the way back or away from it. */
+const SHIFT = 18;
+// How long to wait for what closes above the screen. The drawer is out of
+// sight some time before it stands still.
+const DRAWER = 150;
+const SHEET = 220;
+
+/**
+ * The place on the screen. Drawing a conversation keeps a phone busy, and
+ * then a drawer or a sheet that closes at the same time would not move but
+ * vanish. So it closes first, while the header already names the next place.
+ */
+function useShown(waits: boolean): Shown {
+  const next = useSession(({ page, subject, entry, returned }) => ({
+    page,
+    subject,
+    entry,
+    returned,
+  }));
+  const cover = useSession((s) =>
+    s.drawer ? DRAWER : s.sheets.length ? SHEET : 0,
+  );
+  const before = useRef(0);
+  const still = useReducedMotion();
+  const [turn, setTurn] = useState({ next, shown: next, wait: 0 });
+  if (turn.next !== next) {
+    const wait = still || !waits || same(turn.shown, next) ? 0 : before.current;
+    setTurn({ next, shown: wait ? turn.shown : next, wait });
+  }
+  useEffect(() => {
+    before.current = cover;
+  });
+  useEffect(() => {
+    if (turn.shown === turn.next) return;
+    const timer = setTimeout(
+      () => setTurn({ ...turn, shown: turn.next }),
+      turn.wait,
+    );
+    return () => clearTimeout(timer);
+  }, [turn]);
+  return useMemo(
+    () => ({ ...turn.shown, leaving: turn.shown !== turn.next }),
+    [turn],
+  );
+}
+
+/** Brings a screen in, except the first one, and lets it fade as it leaves. */
+function Entering(props: {
+  /** Where it comes from, in points to the right. */
+  aside: number;
+  leaving: boolean;
+  children: ReactNode;
+}) {
+  const { aside, leaving } = props;
+  const rest = useRef(started === false || stands()).current;
+  const place = useRef(new Animated.Value(rest ? 0 : aside)).current;
+  const opacity = useRef(new Animated.Value(rest ? 1 : 0)).current;
+  useEffect(() => {
+    started = true;
+    move(place, 0, "settle");
+  }, [place]);
+  useEffect(() => move(opacity, leaving ? 0 : 1, "appear"), [leaving, opacity]);
+  return (
+    <Animated.View
+      testID={leaving ? "leaving" : undefined}
+      pointerEvents={leaving ? "none" : "auto"}
+      style={[styles.fill, { opacity, transform: [{ translateX: place }] }]}
+    >
+      {props.children}
+    </Animated.View>
+  );
+}
+// Whether the app has shown a screen.
+let started = false;
+
 function OpenedSheet({ sheet }: { sheet: OpenSheet }) {
   const { hide } = useActions();
   const Content = sheets[sheet.name] as ComponentType<object>;
@@ -109,7 +203,7 @@ function OpenedSheet({ sheet }: { sheet: OpenSheet }) {
 }
 
 // The panels keep clear of the sides themselves while they are docked.
-function Main({ children }: { children: React.ReactNode }) {
+function Main({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { left, right } = usePanels();
   return (
@@ -133,52 +227,71 @@ function Header() {
   const online = useSession((s) => s.online);
   const page = useSession((s) => s.page);
   const subject = useSession((s) => s.subject);
-  const { title, hint, crumb, configurable } = useSession((s) =>
+  const { title, hint, crumb, configurable, working } = useSession((s) =>
     header(s.state, s.page, s.subject),
   );
   const status = online ? tr("Connected") : tr("Offline");
+  useWindowTitle(
+    page === "chat" && subject === "main" ? "Aeolus" : title + " · Aeolus",
+  );
   return (
     <View style={[styles.header, { paddingTop: insets.top }]}>
-      <PanelButton
-        side="left"
-        id="projects"
-        label={tr("Projects")}
-        icon="menu"
-        onDrawer={() => actions.drawer("left")}
-      />
-      <View
-        {...useTip(hint)}
-        style={[styles.names, panels.left.shown && styles.aside]}
-      >
-        <Text
-          kind="title"
-          lines={1}
-          maxFontSizeMultiplier={1.6}
-          style={styles.title}
-        >
-          {title}
-        </Text>
-        <Text
-          testID="status"
-          kind="small"
-          tone={online ? "muted" : "red"}
-          lines={1}
-          maxFontSizeMultiplier={1.6}
-          accessibilityLiveRegion="polite"
-        >
-          {online ? (crumb ?? status) : status}
-        </Text>
+      {/* A page is a step aside. Beside the panel nothing has gone away. */}
+      {page !== "chat" && !panels.left.docked ? (
+        <IconButton
+          id="back"
+          label={tr("Back")}
+          icon="back"
+          onPress={actions.back}
+        />
+      ) : (
+        <PanelButton
+          side="left"
+          id="projects"
+          label={tr("Projects")}
+          icon="menu"
+          onDrawer={() => actions.drawer("left")}
+        />
+      )}
+      <View style={[styles.names, panels.left.shown && styles.aside]}>
+        <View {...useTip(hint)} style={styles.name}>
+          {configurable && (
+            <Press
+              id="conversation"
+              tip={tr("Conversation settings")}
+              accessibilityRole="button"
+              accessibilityLabel={tr("Conversation settings")}
+              onPress={() => actions.show("ConversationSettings", { subject })}
+              style={styles.button}
+            />
+          )}
+          <View pointerEvents="none" style={styles.line}>
+            <Text
+              testID="title"
+              kind="title"
+              lines={1}
+              maxFontSizeMultiplier={1.6}
+              style={styles.title}
+            >
+              {title}
+            </Text>
+            {configurable && <Icon name="down" size={14} tone="muted" />}
+          </View>
+          <Text
+            testID="status"
+            kind="small"
+            tone={online ? "muted" : "red"}
+            lines={1}
+            maxFontSizeMultiplier={1.6}
+            accessibilityLiveRegion="polite"
+            style={styles.status}
+          >
+            {online ? (crumb ?? status) : status}
+          </Text>
+        </View>
       </View>
       {/* The panel has it while it is a drawer, and always in the app. */}
       {fold && panels.left.docked && <SearchButton />}
-      {configurable && (
-        <IconButton
-          id="conversation"
-          label={tr("Conversation settings")}
-          icon="sliders"
-          onPress={() => actions.show("ConversationSettings", { subject })}
-        />
-      )}
       <IconButton
         id="more"
         label={tr("Actions")}
@@ -189,8 +302,13 @@ function Header() {
         <PanelButton
           side="right"
           id="activity"
-          label={tr("Show activity")}
-          icon="panel"
+          label={
+            working
+              ? tr("Show activity") + " · " + tr("Running")
+              : tr("Show activity")
+          }
+          icon="pulse"
+          mark={working ? "green" : undefined}
           onDrawer={() => actions.drawer("right")}
         />
       )}
@@ -198,20 +316,31 @@ function Header() {
   );
 }
 
-const useStyles = themed((c) => ({
+const styles = StyleSheet.create({ fill: { flex: 1 } });
+const useStyles = themed(() => ({
   header: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 6,
-    backgroundColor: c.bg,
   },
-  names: {
-    flex: 1,
-    minWidth: 0,
+  names: { flex: 1, minWidth: 0, alignItems: "flex-start" },
+  aside: { paddingLeft: 9 },
+  name: {
     minHeight: bar,
+    maxWidth: "100%",
     justifyContent: "center",
     paddingHorizontal: 6,
   },
-  aside: { paddingLeft: 15 },
-  title: { fontSize: 16, lineHeight: 21 },
+  // Below the text, so that a message about the connection stays one.
+  button: {
+    position: "absolute",
+    top: 4,
+    bottom: 4,
+    left: 0,
+    right: 0,
+    borderRadius: radius.control,
+  },
+  line: { flexDirection: "row", alignItems: "center", gap: 5 },
+  title: { flexShrink: 1, fontSize: 16, lineHeight: 21 },
+  status: { pointerEvents: "none" },
 }));

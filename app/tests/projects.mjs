@@ -13,6 +13,7 @@ import { language, tr, translations } from "../../client/text.js";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
+import { openDrawer } from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots] = process.argv.slice(2);
@@ -190,12 +191,11 @@ async function scenario(options) {
   const heading = (title) =>
     page.waitForFunction(
       (title) =>
-        document.querySelector('[data-testid="status"]').parentElement
-          .firstElementChild.textContent === title,
+        document.querySelector('[data-testid="title"]').textContent === title,
       title,
     );
   const drawer = async () => {
-    if (phone) await item("projects").click();
+    if (phone) await openDrawer(page);
     await item("project-list").waitFor();
   };
   const row = (id) => item("subject-" + id);

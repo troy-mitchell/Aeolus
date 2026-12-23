@@ -193,11 +193,15 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
     const box = await entry.boundingBox();
     assert(box.x >= 0 && box.x + box.width <= width);
     if (width <= 800) assert(box.width >= 40 && box.height >= 40);
-    const heading = await page
-      .getByRole("heading", { name, exact: true })
-      .first()
-      .boundingBox();
-    assert(heading.width > 60 && heading.x + heading.width <= box.x + 1);
+    // The name itself opens them, and nothing lies above it.
+    const heading = await item("title").boundingBox();
+    assert(heading.width > 60);
+    assert(heading.x >= box.x && heading.y >= box.y);
+    assert(heading.x + heading.width <= box.x + box.width);
+    await item("title").click({ position: { x: 5, y: 8 }, force: true });
+    await page.getByTestId("delegation").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("delegation").waitFor({ state: "detached" });
     await check("-header");
 
     // Keyboard only: open, turn off, turn on, close and return.

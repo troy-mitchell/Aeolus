@@ -1,0 +1,102 @@
+import { useEffect, useLayoutEffect } from "react";
+import {
+  address,
+  home,
+  place,
+  same,
+  type Place,
+  type Trail,
+} from "../../client/trail.js";
+
+// The browser's own history. Its buttons and gestures work as on any page,
+// and an address opens the same place again. Each place is one step, `depth`
+// steps after the first one. What covers the screen adds a step to the depth
+// of its place. So the way back closes a sheet or a drawer first and does not
+// leave the page below it.
+type Step = { depth: number; cover?: boolean };
+const step = (): Step => history.state ?? { depth: 0 };
+
+let show: ((place: Place) => boolean) | undefined;
+/** The depth of the place on the screen. */
+let at = step().depth;
+let covered = false;
+let close = () => {};
+// history.back() ends with an event. Until then the step is not known.
+let returning = false;
+let later: (() => void) | undefined;
+
+function write(how: "pushState" | "replaceState", to: Place, depth: number) {
+  at = depth;
+  const { pathname, search } = location;
+  history[how]({ depth }, "", pathname + search + address(to));
+}
+function soon(change: () => void) {
+  if (returning) later = change;
+  else change();
+}
+function settle() {
+  if (returning || covered === !!step().cover) return;
+  if (covered) return history.pushState({ ...step(), cover: true }, "");
+  returning = true;
+  history.back();
+}
+window.addEventListener("popstate", () => {
+  const { depth, cover } = step();
+  if (returning) {
+    returning = false;
+    later?.();
+    later = undefined;
+  } else if (depth !== at || !history.state) {
+    at = depth;
+    show?.(place(location.hash));
+  } else if (covered && !cover) close();
+  // The step of something that was closed before leads nowhere, and what was
+  // closed now may have covered something else.
+  setTimeout(settle);
+});
+
+export function trail(draw: (place: Place) => boolean): Trail {
+  show = (to) => {
+    if (draw(to)) return true;
+    // The project is gone.
+    write("replaceState", home, at);
+    return draw(home);
+  };
+  return {
+    start() {
+      const first = place(location.hash);
+      return same(first, home) ? undefined : first;
+    },
+    enter: (_now, next) =>
+      soon(() =>
+        // A sheet closes as it opens a place, which takes over its step.
+        write(step().cover ? "replaceState" : "pushState", next, at + 1),
+      ),
+    back() {
+      if (!at) return false;
+      // Something in the page can still be open, such as a form.
+      soon(() => history.go(step().cover ? -2 : -1));
+      return true;
+    },
+    returns: () => false,
+    clear: () => soon(() => write("replaceState", home, 0)),
+  };
+}
+
+export function useCover(over: boolean, dismiss: () => void) {
+  useLayoutEffect(() => {
+    close = dismiss;
+  }, [dismiss]);
+  useEffect(() => {
+    covered = over;
+    // One surface can take the place of another within the same moment.
+    const timer = setTimeout(settle);
+    return () => clearTimeout(timer);
+  }, [over]);
+}
+
+export function useWindowTitle(title: string) {
+  useLayoutEffect(() => {
+    document.title = title;
+  }, [title]);
+}

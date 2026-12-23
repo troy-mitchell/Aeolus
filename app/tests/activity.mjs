@@ -797,8 +797,7 @@ async function usage() {
   await card("architect=claude:0").getByText("no current data").waitFor();
   assert(await refresh("all").isDisabled());
   // The request outlives the page.
-  await app.item("projects").click();
-  await app.button("Console").click();
+  await app.item("back").click();
   await app.item("usage").waitFor({ state: "detached" });
   await openUsage(app);
   await refresh("architect=claude").getByText("Refreshing").waitFor();
