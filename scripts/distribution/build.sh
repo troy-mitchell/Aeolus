@@ -77,7 +77,7 @@ for component in aeolus pi; do
     install -m644 tui/src/markdown/LICENSE "$dst/notices/markdown.LICENSE"
     # Start without the bundler's cache of other builds on this machine.
     mkdir "$work/tmp" "$dst/ui"
-    TMPDIR=$work/tmp scripts/build-web.sh "$dst/web"
+    TMPDIR=$work/tmp scripts/build-web.sh "$dst/web" "$work/bundled.json"
     cp ui/*.json "$dst/ui/"
     name=aeolus-linux-x86_64
   else
@@ -93,7 +93,7 @@ for component in aeolus pi; do
     "$component" "$version" > "$dst/package.json"
   printf '{"component":"%s","version":"%s","commit":"%s","pi":"%s","target":"linux-x86_64","schema":%s}\n' \
     "$component" "$version" "$commit" "$pi" "$schema" > "$dst/build-info.json"
-  python3 "$scripts/tree.py" "$dst" "$work/crates.json" > "$work/files"
+  python3 "$scripts/tree.py" "$dst" "$work/crates.json" "$work/bundled.json" > "$work/files"
   tar -C "$dst" --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
     --mode='u+rwX,go+rX,go-w' --hard-dereference --no-recursion --null \
     -cf - -T "$work/files" | gzip -n -3 > "$work/$name.tar.gz"
