@@ -317,11 +317,11 @@ const cases = {
       assert.deepEqual(receipts(), [`inbox/reply-${name}/read`], label);
       posts.length = 0;
     };
-    const tall = fresh("tall");
-    arrive(tall, 14);
-    await wait(600);
-    posts.length = 0;
+    // The panel opens an unread reply at its beginning, so be there first.
     await project("reads");
+    const tall = fresh("tall");
+    posts.length = 0;
+    arrive(tall, 14);
     await byText(`Reply ${tall} ends here.`);
     await unread("the end of a long reply alone");
     // Its name belongs to it, so go on until the request above is there.
