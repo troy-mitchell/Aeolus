@@ -125,8 +125,10 @@ export function Shell() {
 const SHIFT = 18;
 // How long to wait for what closes above the screen. The drawer is out of
 // sight some time before it stands still.
-const DRAWER = 150;
+const DRAWER = 180;
 const SHEET = 220;
+/** How much of a screen is seen while it waits to be replaced or starts. */
+const DIM = 0.35;
 
 /**
  * The place on the screen. Drawing a conversation keeps a phone busy, and
@@ -167,7 +169,10 @@ function useShown(waits: boolean): Shown {
   );
 }
 
-/** Brings a screen in, except the first one, and lets it fade as it leaves. */
+/**
+ * Brings a screen in, except the first one. One that leaves only turns pale,
+ * so that there is always something behind the drawer that closes.
+ */
 function Entering(props: {
   /** Where it comes from, in points to the right. */
   aside: number;
@@ -177,12 +182,15 @@ function Entering(props: {
   const { aside, leaving } = props;
   const rest = useRef(started === false || stands()).current;
   const place = useRef(new Animated.Value(rest ? 0 : aside)).current;
-  const opacity = useRef(new Animated.Value(rest ? 1 : 0)).current;
+  const opacity = useRef(new Animated.Value(rest ? 1 : DIM)).current;
   useEffect(() => {
     started = true;
     move(place, 0, "settle");
   }, [place]);
-  useEffect(() => move(opacity, leaving ? 0 : 1, "appear"), [leaving, opacity]);
+  useEffect(
+    () => move(opacity, leaving ? DIM : 1, "appear"),
+    [leaving, opacity],
+  );
   return (
     <Animated.View
       testID={leaving ? "leaving" : undefined}

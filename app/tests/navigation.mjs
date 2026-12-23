@@ -386,6 +386,7 @@ const cases = {
           const panel = at("panel-left");
           const list = at("entries") ?? at("settings");
           window.painted.push({
+            time: performance.now(),
             title: at("title").textContent,
             row: list?.querySelector("[data-testid^=entry-]")?.dataset.testid,
             settings: !!at("settings"),
@@ -416,6 +417,15 @@ const cases = {
       chosen.slice(named, drawn).map((p) => Math.round(p.drawer)),
     );
     assert(steps.size >= 4, "the drawer moves: " + [...steps]);
+    // Its way is seen from the beginning, also with few frames a second.
+    const open = chosen[named].drawer;
+    const start = chosen.findIndex((p) => p.drawer < open - 1);
+    const early = chosen.filter(
+      (p, i) => i >= start && p.time < chosen[start].time + 30,
+    );
+    assert(early.at(-1).drawer > open * 0.6, "not at once");
+    const pale = Math.min(...chosen.slice(0, drawn).map((p) => p.shown));
+    assert(pale > 0.3 && pale < 0.9, "the last place turns pale: " + pale);
     assert(chosen[drawn].drawer < 40, "and is gone: " + chosen[drawn].drawer);
     // It fades in from the right and ends at its place.
     const rising = chosen.slice(drawn);

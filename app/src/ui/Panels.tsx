@@ -168,12 +168,17 @@ export function Panels(props: {
       at[side].setValue(0);
     });
   }, [turned]);
-  const settle = (side: Side, open: boolean) =>
-    move(at[side], open ? 1 : 0, open ? "enter" : "settle", () => {
+  // A drawer that a finger lets go of already moves.
+  const swiped = useRef(false);
+  const settle = (side: Side, open: boolean) => {
+    const kind = open ? "enter" : swiped.current ? "settle" : "close";
+    swiped.current = false;
+    move(at[side], open ? 1 : 0, kind, () => {
       // React keeps an update that changes nothing for the next render. There
       // it would undo the setMoving() above, and the panel would not move.
       if (latest.current.moving) setMoving(undefined);
     });
+  };
   const latest = useRef({ props, panels, window, drawer, moving, settle });
   latest.current = { props, panels, window, drawer, moving, settle };
   const last = useRef(drawer);
@@ -205,6 +210,7 @@ export function Panels(props: {
       const { props, drawer, settle } = latest.current;
       const speed = side === "left" ? vx : -vx;
       const open = Math.abs(speed) > 0.35 ? speed > 0 : position(dx) > 0.5;
+      swiped.current = true;
       if (open === !!drawer) {
         if (!open) setMoving(side);
         settle(side, open);

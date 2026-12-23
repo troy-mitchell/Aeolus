@@ -193,6 +193,8 @@ async function scenario(browser, listen, settle, f, token, theme, width) {
     const box = await entry.boundingBox();
     assert(box.x >= 0 && box.x + box.width <= width);
     if (width <= 800) assert(box.width >= 40 && box.height >= 40);
+    // The drawer that led here is still closing above the name.
+    if (width <= 800) await item("panel-left").waitFor({ state: "hidden" });
     // The name itself opens them, and nothing lies above it.
     const heading = await item("title").boundingBox();
     assert(heading.width > 60);
