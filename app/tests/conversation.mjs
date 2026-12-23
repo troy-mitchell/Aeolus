@@ -851,6 +851,24 @@ const cases = {
     );
     const pins = { expectedRun: run.id, expectedAttempt: run.attempt };
     await item("mode-interrupt").waitFor();
+    // A short translation can measure less than the minimum touch width.
+    // Reproduce it independently of the fonts installed on the runner.
+    for (const mode of ["queue", "interrupt"]) {
+      const size = await item("mode-" + mode).evaluate((button) => {
+        const label = document
+          .createTreeWalker(button, NodeFilter.SHOW_TEXT)
+          .nextNode();
+        const text = label.data;
+        try {
+          label.data = "I";
+          const { width, height } = button.getBoundingClientRect();
+          return { width, height };
+        } finally {
+          label.data = text;
+        }
+      });
+      assert(size.width >= 44 && size.height >= 44, mode);
+    }
     await draft.fill("Afterwards run the long checks");
     await ui.shot("modes");
     forget();

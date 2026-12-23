@@ -216,7 +216,12 @@ const useStyles = themed((c) => ({
   // The icon, not its touch target, ends with the text.
   first: { marginLeft: -9 },
   recipient: { flexGrow: 1, flexShrink: 1, flexBasis: 90 },
-  target: { minHeight: touch, justifyContent: "center" },
+  target: {
+    minWidth: touch,
+    minHeight: touch,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   choice: {
     minHeight: 34,
     justifyContent: "center",
