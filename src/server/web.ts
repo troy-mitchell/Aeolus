@@ -32,6 +32,7 @@ function send(
   res: ServerResponse,
   type: string,
   raw: Buffer,
+  level = 2,
 ) {
   res.appendHeader("Vary", "Accept-Encoding");
   res.setHeader("Content-Type", type);
@@ -51,7 +52,7 @@ function send(
     return finish(raw);
   let packed = compressed.get(raw);
   if (!packed) {
-    packed = compress(raw, { level: 2 }).catch(() => raw);
+    packed = compress(raw, { level }).catch(() => raw);
     compressed.set(raw, packed);
   }
   void packed.then(finish);
@@ -182,7 +183,8 @@ export async function startWeb(d: Dispatcher, listen: string) {
       if (file === unbuilt) res.statusCode = 503;
       if (file.immutable)
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-      return send(req, res, file.type, file.body);
+      // Each public file is compressed once and then kept.
+      return send(req, res, file.type, file.body, 9);
     }
     const bearer = req.headers.authorization ?? "";
     const user = bearer.startsWith("Bearer ")
