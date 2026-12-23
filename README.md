@@ -164,6 +164,7 @@ the system and links to the component specifications. See the
 - [x] Open [project conversations, activity, the inbox and settings](docs/guide/mobile.md#find-your-way).
 - [x] [Change a working connection](docs/guide/mobile.md#change-the-connection) in the app.
 - [x] Keep [unsent and unconfirmed messages](docs/guide/mobile.md#use-the-console) when the app is closed.
+- [x] Draw Android, iOS and the browser with [one set of components](docs/specs/17-native-client.md).
 - [ ] Test the iOS app on a real device.
 
 ### Architect support
