@@ -518,6 +518,33 @@ const cases = {
     capture("large-dark-console");
     ok("large text, the dark mode and the back action keep everything");
   },
+
+  // Android destroys the screen for a new font size and creates another one
+  // in the same process. The app may draw the old one once more in between.
+  async restarting() {
+    const process = () => {
+      try {
+        return shell("pidof", app).trim();
+      } catch {
+        return "none";
+      }
+    };
+    const before = process();
+    const late = fresh("late");
+    add(late, reply(late, 1));
+    for (let i = 0; i < 40; i++) {
+      setting("system", "font_scale", i % 2 ? "1.0" : "1.3");
+      data.text("reply-" + late, reply(late, 1 + (i % 5)));
+      await wait((i * 97) % 700);
+      assert.equal(process(), before, `The app ended after ${i + 1} restarts`);
+    }
+    await draft("Ask anything across your projects…");
+    await project("notes");
+    await draft("Message Field notes…");
+    await atEnd();
+    assert.equal(process(), before);
+    ok("the app survives screens that are created again while it draws");
+  },
 };
 
 try {
