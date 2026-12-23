@@ -221,26 +221,52 @@ try {
   await field("draft");
   step("back closes a sheet, then leaves the settings for the console");
 
-  // "input text" goes around the keyboard, so press its keys instead.
-  await tap("more");
-  await tap("action-search");
-  for (const letter of "ok") {
-    const { x, y } = await find(
-      "key " + letter,
-      (n) => n["content-desc"]?.toLowerCase() === letter,
-      30,
-      "--windows",
+  // "input text" goes around the keyboard, so press its keys instead. The
+  // composer has the letters in the same places.
+  const keyboard = async (shown) => {
+    for (let i = 0; i < 80; i++) {
+      const state = shell("dumpsys", "input_method");
+      if (state.includes("mInputShown=" + shown)) return wait(700);
+      await wait(250);
+    }
+    capture("failure");
+    assert.fail("Keyboard shown is not " + shown);
+  };
+  await tap("draft");
+  await keyboard(true);
+  const keys = [];
+  for (const letter of "ok")
+    keys.push(
+      await find(
+        "key " + letter,
+        (n) => n["content-desc"]?.toLowerCase() === letter,
+        30,
+        "--windows",
+      ),
     );
-    shell("input", "tap", String(x), String(y));
+  back();
+  await keyboard(false);
+  // Once is not enough. With React Native's own autoFocus the field stayed
+  // empty in 13 of 20 openings.
+  for (let i = 0; i < 5; i++) {
+    await tap("more");
+    await tap("action-search");
+    await keyboard(true);
+    for (const { x, y } of keys) {
+      shell("input", "tap", String(x), String(y));
+      // Without a pause the keyboard itself can miss the second key.
+      await wait(300);
+    }
+    await wait(400);
+    await find(
+      "typed text",
+      (n) => n["resource-id"] === "search" && n.text === "ok",
+    );
+    back();
+    await keyboard(false);
+    back();
+    await gone("search");
   }
-  await find(
-    "typed text",
-    (n) => n["resource-id"] === "search" && n.text === "ok",
-  );
-  back();
-  await wait(500);
-  back();
-  await gone("search");
   step("the search opens the keyboard and receives its keys");
 
   // Android starts the screen again in the same process for a new size.
