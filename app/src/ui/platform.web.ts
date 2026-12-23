@@ -21,6 +21,7 @@ export const mono = '"Geist Mono", ui-monospace, Menlo, Consolas, monospace';
 
 // react-native-web passes these to the page. React Native's types omit them.
 export const unwrapped = { whiteSpace: "pre" } as TextStyle;
+export const flowing = { whiteSpace: "normal" } as TextStyle;
 export const growing = { fieldSizing: "content" } as TextStyle;
 export const field = { outlineStyle: "none" } as unknown as TextStyle;
 

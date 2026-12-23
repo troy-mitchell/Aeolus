@@ -222,6 +222,15 @@ async function attempts(browser, listen, width) {
   show(run);
   await line(brief, update).waitFor();
 
+  if (width > 800) {
+    // A number alone names its unit to a mouse. The row around it says more.
+    const tail = line(item("step-parent-1"), "12,008");
+    await tail.hover();
+    assert.equal(await tail.getAttribute("title"), "12,008 tokens");
+    const step = await item("step-parent-1").getAttribute("title");
+    assert.match(step, /Check routing.*Inspecting the build/);
+  }
+
   await app.history();
   await line(card, update).waitFor();
   const head = () => card.getByRole("button", { name: /^Planner · / });

@@ -472,6 +472,10 @@ async function workers(browser, f, listen, width) {
   await f.until(
     (s) => s.runs.find((j) => j.id === consumer.id)?.member?.revision === 1,
   );
+  // The correction is a paragraph of its own. Two lines of a card show it.
+  const goal = dependent.getByText(/Cover <script>/);
+  await goal.waitFor();
+  assert.match(await goal.innerText(), /interface User correction .* Cover/);
   await head(dependent).click();
   await d
     .getByText(/Cover <script>/)
