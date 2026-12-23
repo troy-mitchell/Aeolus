@@ -279,7 +279,7 @@ pub enum Message {
     Input(usize),
     Run(usize),
     Summary,
-    Preview,
+    Preview(usize),
     System,
 }
 pub type Starts = Vec<(usize, Message)>;
@@ -565,6 +565,28 @@ fn interim(r: &Value) -> Option<&Value> {
         && reply["text"].is_string()
         && reply["id"].is_string())
     .then_some(reply)
+}
+pub(crate) fn reply_preview(run: &Value) -> Option<&Value> {
+    if !run["parent"].is_null() {
+        return None;
+    }
+    preview(run).or_else(|| interim(run))
+}
+
+fn preview_entry(lines: &mut Lines, starts: &mut Starts, app: &App, index: usize, width: usize) {
+    let Some(reply) = reply_preview(&app.data["runs"][index]) else {
+        return;
+    };
+    starts.push((lines.len(), Message::Preview(index)));
+    let role = if reply["truncated"] == true {
+        tr("Reply preview · truncated")
+    } else {
+        tr("Reply preview")
+    };
+    let temporary = serde_json::json!({
+        "role":role, "id":format!("preview:{}",reply["id"]), "text":reply["text"]
+    });
+    entry(lines, app, &temporary, width);
 }
 fn native_retry_at(r: &Value, now: u64) -> Option<u64> {
     let at = r["nativeQuotaRetryAt"].as_u64()?;
@@ -2185,20 +2207,8 @@ pub fn transcript(app: &App, id: &str, expanded: Option<usize>, width: usize) ->
             starts.push((lines.len(), Message::Input(index)));
             input_message(&mut lines, inputs[index]);
         }
-        if let Some(reply) = turn
-            .parent
-            .and_then(|index| preview(&runs[index]).or_else(|| interim(&runs[index])))
-        {
-            starts.push((lines.len(), Message::Preview));
-            let role = if reply["truncated"] == true {
-                tr("Reply preview · truncated")
-            } else {
-                tr("Reply preview")
-            };
-            let temporary = serde_json::json!({
-              "role":role, "id":format!("preview:{}",reply["id"]), "text":reply["text"]
-            });
-            entry(&mut lines, app, &temporary, width);
+        if let Some(index) = turn.parent {
+            preview_entry(&mut lines, &mut starts, app, index, width);
         }
         for &index in &turn.children {
             if expanded == Some(index) {

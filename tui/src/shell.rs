@@ -227,9 +227,11 @@ impl App {
         self.viewed.get_mut().clear();
         self.read_sent.retain(|key| {
             items(&next["inbox"]).iter().any(|item| item["id"] == *key)
-                || items(&next["runs"])
-                    .iter()
-                    .any(|run| run["quietReview"]["id"] == *key)
+                || items(&next["runs"]).iter().any(|run| {
+                    run["quietReview"]["id"] == *key
+                        || crate::transcript::reply_preview(run)
+                            .is_some_and(|p| p["readId"] == *key && p["read"] != true)
+                })
         });
         if self.revision == 0
             || [

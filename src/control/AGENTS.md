@@ -23,6 +23,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 - `endAndSend` is the user's confirmed cancellation of one closed attempt. Record its intent with the held turn before writing `.cancel` and never set `r.cancel`, which rejects the queue. It needs no stop proof and must never weaken the one `stopAndSend` requires. Promote only the recorded head after a confirmed exit. Keep it held on a question or an uncertain exit.
 - Promote one held turn atomically at parent settlement. Keep held text out of work packets and visibly reject the backlog on cancellation.
 - Keep live input open across interim replies while the adapter confirms active native background work. A task return cannot consume a user command. Drain input separately from process settlement.
+- Use native receipt order and the staged reply's command IDs to distinguish earlier corrections from competing assignments. Cover both orders in `tests/live-replies.test.ts`.
 - Keep activity and continuity evidence separate. Coalesce activity writes during a turn and drain the final records before settlement.
 - Keep interrupted command timing and reply previews scoped to the attempt. A preview cannot settle a run, release the workspace or advance the queue.
 - Publish worker evidence before relying on daemon observation. Coordinate changes with recovery and sessions.

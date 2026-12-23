@@ -1195,8 +1195,9 @@ test(
         subagent: { slot: 1, status: "unknown", previousSession: true } });
       assert(contract.parseActivity(previous));
       assert.equal(olderContract.parseActivity(previous), undefined);
+      const previewReads = { first: true, second: false };
       db.put("runs", { id: "native", subject: "s", status: "running", text: "Check",
-        attempt: "held", nativeQuotaRetryAt: 70000, activity });
+        attempt: "held", nativeQuotaRetryAt: 70000, activity, previewReads });
       db.put("runs", { id: "reconcile", subject: "s", status: "queued", text: "Original command",
         continuation: true, nativeReview: "pending" });
       const interruption = { established: "not_started", withdrawn: true };
@@ -1228,6 +1229,8 @@ test(
       db = new now.Store();
       assert.equal(db.run("prior").nativeQuotaRetryAt, undefined);
       assert.equal(db.run("native").activityAt, 3);
+      assert.deepEqual(db.run("native").previewReads, previewReads);
+      assert.equal(db.run("prior").previewReads, undefined);
       assert.equal(db.run("reconcile").activityAt, 4);
       assert.equal(db.run("reconcile").nativeReview, "pending");
       assert.equal(db.run("reconcile").continuation, true);

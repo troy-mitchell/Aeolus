@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import type { SessionDecision } from "../contracts/session.ts";
 import type { Form } from "../contracts/question.ts";
-import type { Run, Store } from "./db.ts";
+import type { ReplyPreview, Run, Store } from "./db.ts";
 import { id } from "./config.ts";
 
 // Private data for one addressed decision. Never accept it from a client.
@@ -125,7 +126,93 @@ function readable(item: Notice) {
   );
 }
 
+// The worker numbers its public results before it replaces each preview.
+// Equal text in another position, or a revision, is a different message.
+function previewKey(attempt: string, index: number, text: string) {
+  return (
+    "preview-" +
+    createHash("sha256")
+      .update(JSON.stringify([attempt, index, text]))
+      .digest("base64url")
+  );
+}
+
+export function offerPreview(r: Run, preview: ReplyPreview, index?: number) {
+  // Workers supply display evidence only. Never accept a read from a file.
+  delete preview.readId;
+  delete preview.read;
+  if (
+    !r.attempt ||
+    r.cancel ||
+    r.parent ||
+    r.status !== "running" ||
+    preview.truncated !== false ||
+    !preview.text.trim() ||
+    index === undefined ||
+    !Number.isSafeInteger(index) ||
+    index < 0
+  )
+    return;
+  const key = previewKey(r.attempt, index, preview.text);
+  const reads = (r.previewReads ??= {});
+  reads[key] ??= false;
+  preview.readId = key;
+  if (reads[key] === true) preview.read = true;
+}
+
+export function settledPreview(
+  reads: Run["previewReads"],
+  attempt: string,
+  index: number,
+  text: string,
+) {
+  if (!reads || text.length > 32768) return;
+  const id = previewKey(attempt, index, text);
+  if (typeof reads[id] === "boolean") return { id, read: reads[id] };
+}
+
+function readPreview(db: Store, key: string) {
+  for (const r of db.active()) {
+    const reads = r.previewReads;
+    if (
+      !reads ||
+      typeof reads[key] !== "boolean" ||
+      r.status !== "running" ||
+      r.cancel ||
+      r.parent
+    )
+      continue;
+    db.managed(r.subject);
+    if (!reads[key]) {
+      reads[key] = true;
+      for (const preview of [r.interimReply, r.interruptTimeline?.preview])
+        if (preview?.readId === key) preview.read = true;
+      db.put("runs", r);
+      db.event("run.preview_read", r.id);
+    }
+    return true;
+  }
+  // A second client may have read it after settlement. Check the original
+  // entry, not the console mirror, before acknowledging the duplicate.
+  const entry = db.db
+    .prepare(
+      `SELECT json_extract(body, '$.subject') AS subject FROM entries
+     WHERE json_extract(body, '$.id')=? AND json_extract(body, '$.subject')<>'main'
+     ORDER BY rowid DESC LIMIT 1`,
+    )
+    .get(key);
+  if (!entry) return false;
+  db.managed(String(entry.subject));
+  return true;
+}
+
 export function markRead(db: Store, key: string) {
+  if (
+    /^preview-[\w-]{43}$/.test(key) &&
+    !db.db.prepare("SELECT 1 FROM inbox WHERE id=?").get(key) &&
+    readPreview(db, key)
+  )
+    return { itemId: key };
   const item = attached(db, key);
   if (!readable(item))
     throw Error("This item requires a response or resolution");
@@ -167,8 +254,18 @@ export function disposition(
   return { itemId: key, throughSeq: db.seq() };
 }
 
-export function notifyRun(db: Store, r: Run, key: string, text: string) {
-  if (r.status === "cancelled" || (r.parent && r.status !== "uncertain")) {
+export function notifyRun(
+  db: Store,
+  r: Run,
+  key: string,
+  text: string,
+  read = false,
+) {
+  if (
+    r.status === "cancelled" ||
+    (read && r.status === "completed") ||
+    (r.parent && r.status !== "uncertain")
+  ) {
     withdraw(db, r.id);
     return;
   }

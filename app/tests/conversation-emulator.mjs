@@ -13,12 +13,24 @@ import { setTimeout as wait } from "node:timers/promises";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
-import { database, long, reply, turn } from "./conversation-data.mjs";
+import {
+  database,
+  liveReply,
+  long,
+  reply,
+  turn,
+} from "./conversation-data.mjs";
 
 const app = "io.github.troymitchell911.aeolus";
 const [apk, screenshots, only] = process.argv.slice(2);
 assert(apk && screenshots, "usage: conversation-emulator.mjs APK SCREENSHOTS");
 assert.match(process.env.ANDROID_SERIAL ?? "", /^emulator-/);
+// This separate exercise needs the built browser and terminal clients.
+const linked = only === "linkedReading";
+assert(
+  linked || !only?.split(",").includes("linkedReading"),
+  "Run linkedReading alone",
+);
 const adb = (...args) =>
   execFileSync("adb", args, { encoding: "utf8", maxBuffer: 64 << 20 });
 const shell = (...args) => adb("shell", ...args.map(String));
@@ -172,10 +184,17 @@ const f = await setup({
 });
 const token = readFileSync(f.dir + "/state/web.token", "utf8").trim();
 const data = database(f);
-// The first turn on the console stands far back in its project.
-long(data, "notes", 1000, [5, ...Array.from({ length: 8 }, (_, i) => 992 + i)]);
-data.subject("reads", "Reading list");
-data.entries(...turn("reads", "old", "An older request", reply("old", 6)));
+if (linked) {
+  data.subject("shared", "Shared reply");
+} else {
+  // The first turn on the console stands far back in its project.
+  long(data, "notes", 1000, [
+    5,
+    ...Array.from({ length: 8 }, (_, i) => 992 + i),
+  ]);
+  data.subject("reads", "Reading list");
+  data.entries(...turn("reads", "old", "An older request", reply("old", 6)));
+}
 const add = (id, text) => data.entries(turn("notes", id, "", text)[1]);
 const project = async (id) => {
   await tap("projects");
@@ -296,6 +315,23 @@ const cases = {
     await pressed("unfolding in the middle", row);
     await pressed("folding in the middle", row);
     ok("the pressed row stays while its turn unfolds and folds");
+  },
+
+  async liveReading() {
+    const id = fresh("preview");
+    data.subject(id, "Live replies");
+    await project(id);
+    posts.length = 0;
+    await liveReply(f, id, async (address) => {
+      await until("a native live read", () =>
+        posts.some((p) => p.endsWith("/read")),
+      );
+      assert.deepEqual(posts, ["inbox/" + address + "/read"]);
+    });
+    await byText("ok fixture-live-reply");
+    await wait(700);
+    assert.equal(posts.length, 1);
+    ok("one native live read survives settlement");
   },
 
   async reading() {
@@ -573,8 +609,21 @@ try {
   await tap("connect");
   await byId("draft");
 
-  for (const [name, run] of Object.entries(cases))
-    if (!only || only.split(",").includes(name)) await run();
+  if (linked) {
+    const { linkedReading } = await import("./linked-reading.mjs");
+    await linkedReading(f, listen, token, {
+      tap,
+      byId,
+      byText,
+      gone,
+      posts,
+      until,
+      ok,
+    });
+  } else {
+    for (const [name, run] of Object.entries(cases))
+      if (!only || only.split(",").includes(name)) await run();
+  }
 
   const log = adb("logcat", "-d");
   assert(!log.includes(token), "The log contains the token");

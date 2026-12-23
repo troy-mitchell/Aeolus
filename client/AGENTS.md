@@ -37,6 +37,9 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   from `compose.js`. `navigation.js` describes what surrounds it. Submit
   every request through `commands.js`, which repeats an unconfirmed one
   under its own ID.
+- Keep live reply eligibility and read coverage shared. Measure a complete
+  preview with a read address as its own row. Folded excerpts, truncated
+  text and activity cards never supply coverage.
 
 ## Connection
 

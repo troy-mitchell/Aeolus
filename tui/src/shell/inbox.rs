@@ -1,5 +1,6 @@
 use super::{App, items};
 use crate::i18n::tr;
+use crate::transcript::{Message, reply_preview};
 use ratatui::crossterm::event::KeyCode::{self, *};
 use serde_json::{Value, json};
 use std::{
@@ -451,28 +452,38 @@ impl App {
     pub(crate) fn begin_frame(&self) {
         self.reading.frame.borrow_mut().clear();
     }
-    pub(crate) fn visible_reply(
-        &self,
-        (index, first, end, total): (usize, usize, usize, usize),
-        width: u16,
-    ) {
-        let entries = items(&self.data["entries"]);
-        let Some(e) = entries.get(index) else {
-            return;
-        };
-        let (Some(id), Some(run), Some(subject)) =
-            (e["id"].as_str(), e["run"].as_str(), e["subject"].as_str())
-        else {
-            return;
-        };
-        if self.read_sent.contains(id) || e["pendingAnswer"] == true || !e["text"].is_string() {
-            return;
+    fn read_target(&self, message: Message) -> Option<(&str, &str)> {
+        if let Message::Preview(index) = message {
+            let run = items(&self.data["runs"]).get(index)?;
+            let p = reply_preview(run)?;
+            let id = p["readId"].as_str()?;
+            let subject = self.current();
+            return (p["truncated"] == false
+                && p["read"] != true
+                && !id.is_empty()
+                && !self.read_sent.contains(id)
+                && (subject == "main" || run["subject"] == subject))
+                .then_some((id, subject));
         }
-        let Some(item) = self.inbox().iter().find(|n| {
-            n["id"] == id && n["kind"] == "unread" && !Self::needs(n) && n["muted"] != true
-        }) else {
-            return;
+        let Message::Entry(index) = message else {
+            return None;
         };
+        if self.inbox().is_empty() {
+            return None;
+        }
+        let entries = items(&self.data["entries"]);
+        let e = entries.get(index)?;
+        let (id, run, subject) = (
+            e["id"].as_str()?,
+            e["run"].as_str()?,
+            e["subject"].as_str()?,
+        );
+        if self.read_sent.contains(id) || e["pendingAnswer"] == true || !e["text"].is_string() {
+            return None;
+        }
+        let item = self.inbox().iter().find(|n| {
+            n["id"] == id && n["kind"] == "unread" && !Self::needs(n) && n["muted"] != true
+        })?;
         let valid = if item["subject"] == "main" {
             subject == "main"
                 && item["source"] == run
@@ -495,7 +506,16 @@ impl App {
                                 && original["text"] == e["text"]
                         }))
         };
-        if valid && (first == 0 || self.reading.progress.contains_key(id)) {
+        valid.then_some((id, subject))
+    }
+    pub(crate) fn visible_reply(
+        &self,
+        (message, first, end, total): (Message, usize, usize, usize),
+        width: u16,
+    ) {
+        if let Some((id, subject)) = self.read_target(message)
+            && (first == 0 || self.reading.progress.contains_key(id))
+        {
             self.reading.frame.borrow_mut().push(Exposure {
                 id: id.to_owned(),
                 subject: subject.to_owned(),

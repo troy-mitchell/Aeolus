@@ -178,7 +178,9 @@ settings, `tests/activity.mjs` the activity, history and usage and
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
 with a release build. Check gestures, the keyboard and the system bars on a
-device.
+device. The optional [linkedReading case](../docs/development/testing.md#mobile-client)
+checks read receipts with a browser and the TUI on the same fixture daemon.
+Run it alone on a test emulator.
 
 `uiautomator` finds nothing on a screen that changes every second. Set the
 global `transition_animation_scale` to 0, which is Android's reduced motion,

@@ -1,5 +1,7 @@
 // Decide when a reply counts as read. A client measures which part of each
 // pending message is on screen and supplies its own monotonic clock.
+import { replyPreview } from "./model.js";
+
 export const PAUSE = 300;
 // Fractional layout can leave part of a pixel uncovered at an edge.
 const SLACK = 1;
@@ -11,7 +13,7 @@ const SLACK = 1;
  *
  * One row of an open conversation as messages() in model.js returns it. A
  * row without a message, such as a progress card, has no text.
- * @typedef {Partial<Entry> & { folded?: boolean, mirror?: boolean, link?: string }} Message
+ * @typedef {Partial<Entry> & { folded?: boolean, mirror?: boolean, link?: string, preview?: boolean }} Message
  *
  * The part of a message on screen, in the client's length unit from the top
  * of its heading.
@@ -33,6 +35,7 @@ const SLACK = 1;
 export function readable(state, e, notice, visited = false) {
   if (
     !e?.run ||
+    e.preview ||
     e.folded ||
     e.pendingAnswer ||
     typeof e.text !== "string" ||
@@ -140,13 +143,33 @@ export function receipts() {
   return {
     observe,
     /**
-     * @param {Pick<State, "inbox" | "exchanges">} state
+     * @param {Pick<State, "inbox" | "exchanges"> & Partial<Pick<State, "runs">>} state
      * @param {(id: string) => Message | undefined} entry
      */
-    targets: (state, entry) =>
-      state.inbox
+    targets(state, entry) {
+      const ids = state.inbox
         .filter((i) => readable(state, entry(i.id), i, i.id === visited))
-        .map((i) => i.id),
+        .map((i) => i.id);
+      // A snapshot can overtake the painted rows. A stale preview must
+      // never count as a new reply, a folded excerpt or a decision.
+      for (const run of state.runs ?? []) {
+        const p = replyPreview(run);
+        if (!p?.readId || p.read || p.truncated !== false) continue;
+        const e = entry(p.readId);
+        if (
+          e?.preview &&
+          !e.folded &&
+          !e.pendingAnswer &&
+          e.id === p.readId &&
+          e.run === run.id &&
+          e.subject === run.subject &&
+          e.text === p.text &&
+          !state.inbox.some((i) => i.id === p.readId)
+        )
+          ids.push(p.readId);
+      }
+      return ids;
+    },
     /**
      * Opening an inbox item acknowledges it after one pause on screen.
      * @param {string} [id] Without one, no item is open

@@ -100,6 +100,14 @@ work require their own resolution. A snapshot, stream read or list query
 never acknowledges a message. Schema 5 imports current waiting and
 uncertain runs and each subject's latest failure where applicable.
 
+During settlement, retain intermediate replies in the conversation and
+work history. Only replies addressed to a user command get their own
+unread notice. Background returns with an empty command list do not.
+The final report still has its own notice, even when the last background
+return supplied it. When the user explicitly ends a closed turn to send
+another message, its confirmed last report retains the same treatment.
+Do not reinterpret notices from earlier versions.
+
 A quiet architect step creates a readable `review` with source
 `architect-step:<attempt>` and a distinct entry ID. It carries no
 `questionId` or approval. Reading it dismisses the notice once. A new
@@ -375,8 +383,18 @@ foreground tool count and the ability to accept input.
 
 Optional `interimReply` contains the attempt, display ID, time in Unix
 milliseconds, at most 32,768 UTF-16 code units of public reply text and
-a truncation flag. Only render it on the matching active attempt, outside
-inbox and read tracking. Old workers omit it. Old readers can ignore it.
+a truncation flag. Only render it on the matching active attempt.
+Old workers may omit it. Old readers can ignore it.
+
+A complete `interimReply` or `interruptTimeline.preview` may carry an
+opaque `readId`. After displaying the full reply under the ordinary coverage
+rules, send `POST /v1/inbox/{readId}/read`. Acknowledgement adds `read: true`
+to the visible preview and emits `run.preview_read` for the run. A later
+preview can replace it before the receipt arrives. An exact match on
+attempt, reply position and full text keeps the ID at settlement, so a
+late read can acknowledge the same transcript entry. A different reply
+gets its own ID. No preview creates an inbox item or resolves a decision.
+Skip truncated previews and previews without a read address.
 
 ## Discussion before a decision
 
@@ -455,7 +473,7 @@ Deltas and clients without the header keep the original string format.
 A browser renders the same [timeline](#read-state) as the terminal. Keep
 the prompt, replies and progress together across paging. Use entry IDs
 for links and retain fold choices in the current client only. Skip
-automatic read receipts for previews, mismatched mirrors and decisions.
+automatic read receipts for excerpts, mismatched mirrors and decisions.
 A receipt follows the [terminal's coverage](05-tui.md#interaction) from
 heading to end. Browsers animate jumps, so a row counts only after 300 ms
 on screen. Opening an inbox item acknowledges that reply or informational

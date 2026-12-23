@@ -10,7 +10,13 @@ import { chromium } from "playwright-core";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
-import { database, long, reply, turn } from "./conversation-data.mjs";
+import {
+  database,
+  liveReply,
+  long,
+  reply,
+  turn,
+} from "./conversation-data.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots, only] = process.argv.slice(2);
@@ -490,6 +496,55 @@ const cases = {
     await ui.close();
   },
 
+  async liveReading() {
+    const id = fresh("preview");
+    data.subject(id, "Live replies");
+    const phone = await client("preview-phone");
+    const desktop = await client("preview-desktop", { width: 1360 });
+    const text = "ok fixture-live-reply";
+    await liveReply(f, id, async (address) => {
+      // A direct project turn stays folded on both consoles.
+      await phone.page
+        .getByText("fixture-live-reply", { exact: true })
+        .last()
+        .waitFor();
+      await phone.rest();
+      assert.deepEqual(phone.posts, []);
+      assert.deepEqual(desktop.posts, []);
+      await phone.open(id);
+      await phone.entry(address).waitFor();
+      assert.equal(
+        await phone.page.getByText(text, { exact: true }).count(),
+        1,
+      );
+      await until(
+        () => phone.posts.length,
+        "the phone acknowledges the live reply",
+      );
+      assert.deepEqual(
+        phone.posts.map((p) => p.path),
+        ["inbox/" + address + "/read"],
+      );
+      await f.until((s) =>
+        s.runs.some(
+          (r) => r.interimReply?.readId === address && r.interimReply.read,
+        ),
+      );
+      await desktop.open(id);
+      await desktop.entry(address).waitFor();
+      await desktop.rest();
+      assert.deepEqual(desktop.posts, []);
+    });
+    await phone.rest();
+    assert.equal(phone.posts.length, 1);
+    assert.deepEqual(desktop.posts, []);
+    await phone.close();
+    await desktop.close();
+    ok(
+      "a live reply read on one device stays read on another after settlement",
+    );
+  },
+
   async reading() {
     const ui = await client("reading");
     const { page, item, posts, wheel, rest } = ui;
@@ -796,6 +851,24 @@ const cases = {
     );
     const pins = { expectedRun: run.id, expectedAttempt: run.attempt };
     await item("mode-interrupt").waitFor();
+    // A short translation can measure less than the minimum touch width.
+    // Reproduce it independently of the fonts installed on the runner.
+    for (const mode of ["queue", "interrupt"]) {
+      const size = await item("mode-" + mode).evaluate((button) => {
+        const label = document
+          .createTreeWalker(button, NodeFilter.SHOW_TEXT)
+          .nextNode();
+        const text = label.data;
+        try {
+          label.data = "I";
+          const { width, height } = button.getBoundingClientRect();
+          return { width, height };
+        } finally {
+          label.data = text;
+        }
+      });
+      assert(size.width >= 44 && size.height >= 44, mode);
+    }
     await draft.fill("Afterwards run the long checks");
     await ui.shot("modes");
     forget();

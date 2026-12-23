@@ -28,6 +28,7 @@ import { tr } from "./text.js";
  * @property {string} [link] The conversation this row came from.
  * @property {string} [source] The entry there.
  * @property {boolean} [mirror]
+ * @property {boolean} [preview] A complete public reply awaiting settlement.
  * @property {{ actor?: string, id: string, superseded: boolean, elapsed: number }} [previous]
  * @property {Run} [progress]
  */
@@ -320,6 +321,17 @@ function segments(run) {
     ? line.segments
     : [];
 }
+/** Public text from the current command only. @param {Run} run */
+export function replyPreview(run) {
+  if (run.status !== "running" || run.parent || run.cancel || !run.attempt)
+    return;
+  const latest = run.interruptTimeline?.preview;
+  if (latest?.id && latest.text && segments(run).at(-1)?.id === latest.id)
+    return latest;
+  const reply = run.interimReply;
+  if (reply?.attempt === run.attempt && reply.text) return reply;
+}
+
 /** @param {Run} run @returns {{ id: string, started?: number, ended?: number }} */
 export function command(run) {
   const current = segments(run).at(-1);

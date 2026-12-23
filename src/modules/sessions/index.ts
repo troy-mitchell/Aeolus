@@ -56,6 +56,7 @@ export function finish(
   commandIds?: string[],
   summary?: string,
   source?: "daemon",
+  preview?: { id: string; read: boolean },
 ) {
   r.status = status;
   if (status === "cancelled" || status === "failed" || status === "completed")
@@ -164,8 +165,10 @@ export function finish(
     r.id,
     undefined,
     commandIds,
+    undefined,
+    preview?.id,
   );
-  notifyRun(db, r, key, message);
+  notifyRun(db, r, key, message, preview?.read);
   if (r.notify)
     db.entry(
       "main",

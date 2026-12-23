@@ -5,16 +5,18 @@ import {
   mkdtempSync,
   rmSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { Update } from "../src/contracts/architect.ts";
 import { architect } from "../src/modules/architects/index.ts";
 import { setup } from "./fixture.ts";
 import { runWorker } from "../src/control/worker.ts";
 
-async function peer(t: TestContext) {
-  const f = await setup({ timeoutMs: 60000 });
+async function peer(t: TestContext, config?: object) {
+  const f = await setup({ timeoutMs: 60000, ...config });
   t.after(async () => {
     try {
       const active = (await f.api()).runs.filter(
@@ -40,8 +42,15 @@ async function peer(t: TestContext) {
   return { ...f, frames };
 }
 
-async function background(t: TestContext) {
-  const f = await peer(t);
+async function background(t: TestContext, executor?: object) {
+  const f = await peer(t, executor && { executors: { check: executor } });
+  if (executor) {
+    symlinkSync(resolve("tests/fixtures/submit.ts"), f.dir + "/submit.ts");
+    writeFileSync(
+      f.dir + "/config/delegation.yaml",
+      "assignments:\n  code: {scope: Inspect changes, executor: check}\n",
+    );
+  }
   const { runId, subjectId } = await f.follow("watch");
   const first = (
     await f.until(
@@ -101,6 +110,17 @@ test("interim replies leave native helpers live across restart, append and a sec
     [[f.first.attempt], [], [next.inputId], [], [finish.inputId]],
   );
   assert.equal(done.commandIds, undefined);
+  // Every user command has a reply. Only the last unaddressed result is
+  // a final report, even if many helpers returned results of their own.
+  assert.deepEqual(
+    final.inbox.filter((i: any) => i.kind === "unread").map((i: any) => i.text),
+    [
+      ...done.replies
+        .filter((v: any) => v.commandIds.length)
+        .map((v: any) => v.text),
+      done.result,
+    ],
+  );
   const db = new DatabaseSync(f.dir + "/state/state.sqlite", {
     readOnly: true,
   });
@@ -117,6 +137,58 @@ test("interim replies leave native helpers live across restart, append and a sec
   } finally {
     db.close();
   }
+});
+
+test("a late task return preserves the follow-up question and its answer address across restart", async (t) => {
+  const f = await background(t);
+  const command = await f.send("choose");
+  const state = await f.until((s) => s.runs[0].status !== "running");
+  assert.equal(state.runs[0].status, "waiting");
+  assert.equal(state.inputs.find((i: any) => i.id === command.inputId).status, "completed");
+  const question = state.inbox.find((i: any) => i.kind === "question");
+  assert.equal(question.text, "Choose");
+  assert.deepEqual(question.form.choices, ["A", "B"]);
+  assert(!state.inbox.some((i: any) => i.text === "Last check returned"));
+  assert(state.entries.some((e: any) => e.text === "Last check returned"));
+  await f.restart();
+  const resumed = await f.api();
+  assert.deepEqual(resumed.inbox.find((i: any) => i.id === question.id), question);
+  assert.equal(f.frames().length, 2);
+});
+
+test("an interrupt followed by a corrected MCP proposal and a late task return launches one job", async (t) => {
+  const f = await background(t, {
+    command: process.execPath,
+    args: [
+      "-e",
+      `process.stdin.resume();
+       process.stdin.on('end', () => {
+         require('node:fs').appendFileSync('launches', '1');
+         console.log('Checked');
+       });`,
+    ],
+  });
+  const command = await f.send("assign after correction", "interrupt");
+  const state = await f.until((s) =>
+    ["completed", "failed", "uncertain", "waiting"].includes(s.runs[0].status),
+  );
+  assert.equal(state.runs[0].status, "completed");
+  assert.equal(state.runs[0].result, "Verified the revised scope");
+  assert.equal(
+    state.inputs.find((i: any) => i.id === command.inputId).status,
+    "completed",
+  );
+  assert.equal(readFileSync(f.cwd + "/launches", "utf8"), "1");
+  const turns = f.frames().filter((x) => x.id);
+  assert.equal(turns.length, 3);
+  assert.equal(turns[1].id, command.inputId);
+  assert(turns[0].session_id);
+  assert(turns[2].args.includes("--resume"));
+  assert.equal(new Set(turns.map((x) => x.session_id)).size, 1);
+  await f.restart();
+  assert.equal((await f.api()).runs[0].status, "completed");
+  assert.equal(f.frames().filter((x) => x.id).length, 3);
+  assert.equal(readFileSync(f.cwd + "/launches", "utf8"), "1");
 });
 
 test("interrupt targets native children after a user reply without revoking its completed receipt", async (t) => {
@@ -627,6 +699,36 @@ for (const shellFirst of [true, false]) {
     },
   );
 }
+
+test("two readers can acknowledge a live preview before a restart without hiding the next reply", async (t) => {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow("shell");
+  const live = await f.until((s) => s.runs[0]?.interimReply);
+  const { readId, text } = live.runs[0].interimReply;
+  assert(readId);
+  const path = "inbox/" + readId + "/read";
+  const [a, b] = await Promise.all([f.api(path, {}), f.api(path, {})]);
+  assert.equal(a.itemId, readId);
+  assert.deepEqual(a, b);
+  await f.restart();
+  const after = await f.api();
+  assert.equal(after.runs[0].interimReply.read, true);
+  assert(!("previewReads" in after.runs[0]));
+  assert.equal(after.runs[0].status, "running");
+  assert(!after.inbox.length);
+  assert(!after.entries.some((e: any) => e.id === readId));
+  await f.api("subjects/" + subjectId + "/send", {
+    text: "correction",
+    mode: "interrupt",
+    expectedRun: runId,
+    expectedAttempt: live.runs[0].attempt,
+  });
+  const settled = await f.until((s) => s.runs[0]?.status === "completed");
+  assert.equal(settled.entries.find((e: any) => e.id === readId).text, text);
+  assert.deepEqual(settled.inbox.map((i: any) => i.text), ["Answer to correction"]);
+  assert.deepEqual(await f.api(path, {}), a);
+  assert.equal((await f.api()).inbox.length, 1);
+});
 
 test("a background command keeps input open across restart, previews its public answer and accepts one correction", async (t) => {
   const f = await peer(t);

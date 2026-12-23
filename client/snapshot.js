@@ -98,7 +98,7 @@
  * @property {number} [quotaWaitMs]
  * @property {{ attempt?: string, reason: string, deadline: number }} [externalWait]
  * @property {{ attempt?: string, quietThreshold?: number, excessMs?: number, checkAt?: number, reason?: string }} [supervision]
- * @property {{ attempt: string, text: string, truncated?: boolean }} [interimReply]
+ * @property {ReplyPreview & { attempt: string }} [interimReply]
  * @property {Timeline} [interruptTimeline]
  * @property {{ cause: string, unknownEffects?: boolean, recovery?: { action: string, change?: string } }} [interruption]
  * @property {{ id: string, subject: string, attempt: string, text: string }} [quietReview]
@@ -117,7 +117,14 @@
  * @property {string} attempt
  * @property {{ id: string, started: number, superseded?: boolean }[]} segments
  * @property {number} [answeredAt]
- * @property {{ id: string, at: number, text: string }} [preview]
+ * @property {ReplyPreview & { id: string, at: number }} [preview]
+ *
+ * @typedef {object} ReplyPreview
+ * @property {string} text
+ * @property {number} [at]
+ * @property {boolean} [truncated]
+ * @property {string} [readId]
+ * @property {boolean} [read]
  *
  * @typedef {object} Parallel
  * @property {{ global: number, project: number, account: number }} [limits]

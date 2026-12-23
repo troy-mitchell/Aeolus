@@ -101,6 +101,9 @@ While waiting, show the latest confirmed, nonempty public reply as a
 provisional preview. Never derive it from tool output, a finding or
 private reasoning. Clear it on cancellation, replacement or settlement.
 Only settlement can post a report, publish an unread or advance work.
+A complete preview may accept a [read receipt](07-event-delivery.md#attention).
+Keep its position among the attempt's replies. A matching receipt
+suppresses only that reply's ordinary notice at settlement.
 A closed channel from an earlier worker remains closed.
 
 ### Native subagent evidence
@@ -160,6 +163,12 @@ A correlated control success permits one correction. A notification
 review can abort without a user command ID. Match it to a native run
 covered by the interrupt. Never revoke a completed command. Store
 distinct reviews with no command IDs separately in continuity history.
+
+A clean background return explicitly addressed to no command can follow
+a question or a staged proposal. It cannot answer the question, revoke
+the proposal or consume a correction. Keep the question and its choices
+or the validated proposal, and collect updated usage. A competing decision,
+unconfirmed delivery or a failure still blocks automatic delegation.
 
 If the client exits before the last review, keep interim reports as
 history. Mark the receipt as an error even for a clean exit. Only a

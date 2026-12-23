@@ -5853,6 +5853,92 @@ fn closed_input_alone_never_implies_client_exit() {
 }
 
 #[test]
+fn complete_preview_reads_follow_only_the_visible_attempt_and_retry_once() {
+    for pinned in [false, true] {
+        let mut a = running_project();
+        press(&mut a, Esc);
+        if pinned {
+            keys(&mut a, "p");
+        }
+        a.data["entries"] = json!([{"subject":"s","role":"You","run":"current","text":"Inspect"}]);
+        a.data["runs"][0]["interimReply"] = json!({
+            "attempt":"worker","id":"worker:0","readId":"public","text":"Live result","truncated":false
+        });
+        assert!(screen(&a, 108).contains("Liveresult"));
+        let now = std::time::Instant::now();
+        a.observe_frame(now, true);
+        a.observe_frame(now + std::time::Duration::from_millis(299), true);
+        assert!(a.take_read().is_none());
+        a.observe_frame(now + std::time::Duration::from_millis(301), false);
+        assert!(a.take_read().is_none());
+        dwell(&mut a);
+        let command = a.take_read().unwrap();
+        assert_eq!(command.0, "inbox/public/read");
+        a.update_snapshot(a.data.clone());
+        screen(&a, 108);
+        dwell(&mut a);
+        assert!(a.take_read().is_none());
+        a.read_failed(&command.0);
+        screen(&a, 108);
+        dwell(&mut a);
+        assert_eq!(a.take_read(), Some(command));
+        let mut acknowledged = a.data.clone();
+        acknowledged["runs"][0]["interimReply"]["read"] = json!(true);
+        a.update_snapshot(acknowledged);
+        assert!(screen(&a, 108).contains("Liveresult"));
+        dwell(&mut a);
+        assert!(a.take_read().is_none());
+    }
+}
+
+#[test]
+fn truncated_legacy_stale_and_hidden_previews_never_acknowledge_a_reply() {
+    for (field, value) in [
+        ("attempt", json!("stale")),
+        ("truncated", json!(true)),
+        ("truncated", Value::Null),
+        ("read", json!(true)),
+        ("readId", Value::Null),
+        ("text", json!("unseen row  \n".repeat(114))),
+    ] {
+        let mut a = running_project();
+        let mut reply = json!({
+            "attempt":"worker","id":"worker:0","readId":"public",
+            "text":"Live result","truncated":false
+        });
+        reply[field] = value;
+        a.data["runs"][0]["interimReply"] = reply;
+        screen(&a, 90);
+        dwell(&mut a);
+        assert!(a.take_read().is_none(), "{field}");
+    }
+}
+
+#[test]
+fn correction_preview_displaces_prior_progress_and_has_its_own_dwell() {
+    let mut a = running_project();
+    a.data["runs"][0]["interimReply"] = json!({
+        "attempt":"worker","id":"worker:0","readId":"first","text":"Old reply","truncated":false
+    });
+    assert!(screen(&a, 102).contains("Oldreply"));
+    let now = std::time::Instant::now();
+    a.observe_frame(now, true);
+    let mut next = a.data.clone();
+    next["runs"][0]["interruptTimeline"] = json!({
+        "attempt":"worker","segments":[{"id":"correction","started":5}],
+        "preview":{"id":"correction","at":6,"text":"New reply","readId":"updated","truncated":false}
+    });
+    a.update_snapshot(next);
+    let text = screen(&a, 102);
+    assert!(text.contains("Newreply") && !text.contains("Oldreply"));
+    a.observe_frame(now + std::time::Duration::from_millis(301), true);
+    assert!(a.take_read().is_none());
+    a.observe_frame(now + std::time::Duration::from_millis(601), true);
+    assert_eq!(a.take_read().unwrap().0, "inbox/updated/read");
+    assert!(a.take_read().is_none());
+}
+
+#[test]
 fn background_reply_is_visible_once_while_live_and_bound_to_the_attempt() {
     use crate::transcript::{state, transcript};
     let mut a = running_project();
@@ -8138,6 +8224,37 @@ fn console_timeline_places_each_status_with_its_request_and_skips_unrelated_acti
         a.draft().reader.borrow().message(),
         Some(crate::transcript::Message::Entry(2))
     );
+}
+
+#[test]
+fn console_preview_requires_an_expanded_foreground_turn_even_without_inbox_items() {
+    let mut a = timeline_app();
+    a.data["inbox"] = json!([]);
+    a.data["runs"][0]["status"] = json!("running");
+    a.data["runs"][0]["attempt"] = json!("current");
+    a.data["runs"][0]["interimReply"] = json!({
+        "attempt":"current","id":"current:1","readId":"live","text":"Interim result","truncated":false
+    });
+    assert!(!screen(&a, 114).contains("Interimresult"));
+    dwell(&mut a);
+    assert!(a.take_read().is_none());
+    keys(&mut a, "ggz");
+    assert_eq!(screen(&a, 114).matches("Interimresult").count(), 1);
+    keys(&mut a, "JJ");
+    assert_eq!(
+        a.draft().reader.borrow().message(),
+        Some(crate::transcript::Message::Preview(0))
+    );
+    keys(&mut a, "v");
+    screen(&a, 114);
+    dwell(&mut a);
+    assert!(a.take_read().is_none());
+    press(&mut a, Esc);
+    screen(&a, 114);
+    dwell(&mut a);
+    assert_eq!(a.take_read().unwrap().0, "inbox/live/read");
+    press(&mut a, Char('z'));
+    assert!(!screen(&a, 114).contains("Interimresult"));
 }
 
 #[test]

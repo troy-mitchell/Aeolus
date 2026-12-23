@@ -243,6 +243,12 @@ require("node:readline").createInterface({input:process.stdin}).on("line",l=>{
  setTimeout(()=>{
  log({type:"result",uuid,result,user_message_uuids:[uuid],usage:{output_tokens:5}})
  state("completed")
+ if(input==="fixture-live-reply"){
+   // Keep the native client open after its result, until the UI reads it.
+   const gate=setInterval(()=>{
+    if(released(process.env.HOME+"/settle-preview"))clearInterval(gate)
+   },50)
+ }
  }, slow?1500:input==="block"?30000:30)
 })
 `;

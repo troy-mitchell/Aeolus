@@ -148,7 +148,7 @@ token again. Keep the variable out of shell profiles and service settings.
   two lines per message and a distinct **You** label. Use **Expand turn**
   or **Fold turn** to change one turn in this tab, or press its text. The
   pressed row stays in place. Select the project name to open the
-  original message. Reading a preview leaves its reply unread.
+  original message. Reading a folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
   the window resizes or text arrives. Scroll up to stay where you are. The
   round button returns to the latest message. In a wide window, rest the
@@ -198,7 +198,10 @@ token again. Keep the variable out of shell profiles and service settings.
   answering. The arrow keys move between the offered answers. A reply
   becomes read once you have scrolled from its heading through the end and
   paused there for 300 ms in the focused tab. Jumping past unseen text
-  keeps it unread. Nothing counts as read while text is selected or a
+  keeps it unread. A complete **Reply preview** above the current card
+  follows the same rule. If the reply settles unchanged, it stays read
+  across devices. A truncated preview leaves the full reply unread.
+  Nothing counts as read while text is selected or a
   dialog or drawer is open. Opening a reply or a failure from the
   sidebar or this list reads it after the same pause, without scrolling.
   A failure opened any other way stays unread until you select **Mark

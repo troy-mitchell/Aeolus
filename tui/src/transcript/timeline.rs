@@ -13,7 +13,7 @@ pub(crate) fn selected(data: &Value, message: Message) -> Option<&Value> {
         Message::Entry(i) | Message::Excerpt(i) => {
             items(&turn["entries"]).iter().any(|v| index(v) == Some(i))
         }
-        Message::Card(i) => index(&turn["run"]) == Some(i),
+        Message::Card(i) | Message::Preview(i) => index(&turn["run"]) == Some(i),
         _ => false,
     })
 }
@@ -271,6 +271,9 @@ pub(super) fn render(app: &App, width: usize, turns: &[Value]) -> (Lines, Starts
             && r["parent"].is_null()
             && let Some(id) = r["id"].as_str()
         {
+            if !folded {
+                preview_entry(&mut lines, &mut starts, app, i, width);
+            }
             starts.push((lines.len(), Message::Card(i)));
             progress(
                 &mut lines,

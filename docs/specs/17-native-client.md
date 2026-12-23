@@ -98,6 +98,13 @@ down closes a sheet. The left panel stays open from 800 points of width and
 the right one from 1110. Render untrusted Markdown as native text nodes. Open
 only `http` and `https` links, in the system browser.
 
+Render a complete live reply with a [read address](07-event-delivery.md#attention)
+as a separate row above the current card. Measure from its heading through
+the last line independently of the card's height. Only a displayed row
+that matches the active attempt, subject, address and full text qualifies.
+Keep it visible when a peer acknowledges it. Folded turns, truncated
+previews and old snapshots without an address cannot send a live read.
+
 The device stores the appearance (system, light or dark) and the language.
 The language follows the daemon until the user chooses one. Text follows the
 system font size and movement the reduced motion setting. Both platforms use

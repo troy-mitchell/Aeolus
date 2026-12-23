@@ -124,12 +124,21 @@ export type NativeInput = {
     | "unknown";
   reason?: string;
 };
+export type ReplyPreview = {
+  id: string;
+  at: number;
+  text: string;
+  truncated: boolean;
+  readId?: string;
+  read?: true;
+};
+
 // Display-only evidence. Neither a workspace release nor a final answer.
 export type InterruptTimeline = {
   attempt: string;
   segments: { id: string; started: number; superseded?: true }[];
   answeredAt?: number;
-  preview?: { id: string; at: number; text: string; truncated: boolean };
+  preview?: ReplyPreview & { replyIndex?: number };
 };
 export type Run = {
   // Client bound for the latest attempt of this turn.
@@ -178,13 +187,9 @@ export type Run = {
   closedEndAttempt?: string;
   endForInput?: { attempt: string; input: string };
   // Provisional text only. Replies enter history at settlement.
-  interimReply?: {
-    attempt: string;
-    id: string;
-    at: number;
-    text: string;
-    truncated: boolean;
-  };
+  interimReply?: ReplyPreview & { attempt: string };
+  // Private until settlement. Only addresses actually offered can be read.
+  previewReads?: Record<string, boolean>;
   interruptAttempt?: string;
   interruptTimeline?: InterruptTimeline;
   watchInterrupt?: boolean;
@@ -875,6 +880,7 @@ export class Store {
           endForInput,
           interruptAttempt,
           watchInterrupt,
+          previewReads,
           direction,
           supervision,
           interrupt,

@@ -62,6 +62,9 @@ impl App {
         self.current() != "main"
             && matches!(self.focus, Focus::Read | Focus::Input)
             && self.draft().is_empty()
+            // A queue acknowledgement can win the race with its snapshot.
+            // Never turn a request to release that message into cancellation.
+            && !self.draft().pending_message.as_ref().is_some_and(|p| p.held)
             && !self.editor().is_selecting()
             && !self.draft().reader.borrow().selecting()
             && self

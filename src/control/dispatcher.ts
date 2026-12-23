@@ -9,7 +9,13 @@ import {
 } from "../modules/supervision/wait.ts";
 import { answerText } from "../contracts/question.ts";
 import type { Notice } from "../core/inbox.ts";
-import { disposition, markRead, publish, withdraw } from "../core/inbox.ts";
+import {
+  disposition,
+  markRead,
+  publish,
+  settledPreview,
+  withdraw,
+} from "../core/inbox.ts";
 import { searchScope } from "../modules/supervision/search.ts";
 import {
   advanceGroup,
@@ -1245,6 +1251,7 @@ export class Dispatcher {
       r.closedEndAttempt = undefined;
       r.endForInput = undefined;
       r.interimReply = undefined;
+      r.previewReads = undefined;
       r.watchInterrupt = undefined;
       r.progress = undefined;
       r.nativeQuotaRetryAt = undefined;
@@ -1328,6 +1335,9 @@ export class Dispatcher {
     r.closedEndAttempt = current.closedEndAttempt;
     r.endForInput = current.endForInput;
     r.watchInterrupt = current.watchInterrupt;
+    r.interimReply = current.interimReply;
+    r.interruptTimeline = current.interruptTimeline;
+    r.previewReads = current.previewReads;
     const path = base(r),
       a = this.db.get<Attempt>("attempts", r.attempt!);
     if (
@@ -1749,6 +1759,11 @@ export class Dispatcher {
         s.nativeUsage = out.totals ?? s.nativeUsage;
         this.db.put("subjects", s);
       }
+      const previews = r.previewReads;
+      if (previews) {
+        r.previewReads = undefined;
+        this.db.put("runs", r);
+      }
       for (const [index, reply] of (out.replies ?? []).entries()) {
         // Several independent task reviews can share an empty command list.
         record(this.db, r, {
@@ -1759,6 +1774,7 @@ export class Dispatcher {
           owner: a.generation,
           outcome: "reported",
         });
+        const preview = settledPreview(previews, a.id, index, reply.text);
         const key = this.db.entry(
           s.id,
           { role: "Architect", architect: s.adapter },
@@ -1766,8 +1782,18 @@ export class Dispatcher {
           r.id,
           reply.commandIds[0],
           reply.commandIds,
+          undefined,
+          preview?.id,
         );
-        if (!r.parent)
+        // Background updates stay in history. An explicitly ended turn
+        // carries its last report here instead of completing via finish().
+        const terminalReport =
+          ended && reply === out.replies?.at(-1) && reply.text === out.result;
+        if (
+          !r.parent &&
+          !preview?.read &&
+          (reply.commandIds.length || terminalReport)
+        )
           publish(this.db, {
             id: key,
             source: key,
@@ -2106,6 +2132,8 @@ export class Dispatcher {
           out.result,
           out.commandIds,
           out.summary,
+          undefined,
+          settledPreview(previews, a.id, out.replies?.length ?? 0, out.result),
         );
     });
   }

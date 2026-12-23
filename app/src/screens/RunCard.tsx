@@ -25,6 +25,7 @@ import { Lines, LineView, still, Subagents, useRepaint } from "./RunCardLines";
 export const RunCard = memo(function RunCard(props: {
   run: Run;
   brief?: boolean;
+  previewAbove?: boolean;
 }) {
   const { run, brief } = props;
   const styles = useStyles();
@@ -65,7 +66,7 @@ export const RunCard = memo(function RunCard(props: {
           <LineView key={line.key} line={line} />
         ),
       )}
-      {preview && (
+      {preview && !props.previewAbove && (
         <>
           <Text kind="small">{preview.label}</Text>
           <Markdown text={preview.text} />

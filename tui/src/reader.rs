@@ -75,7 +75,7 @@ pub struct Reader {
     // Cumulative visual heights, with a sentinel after the last row.
     starts: Vec<usize>,
     messages: Vec<usize>,
-    bodies: Vec<(usize, usize, usize)>,
+    bodies: Vec<(Message, usize, usize)>,
     pub(crate) painted_top: usize,
     cursor: Pos,
     anchor: Option<Pos>,
@@ -294,12 +294,13 @@ impl Reader {
         let mut row = 0;
         for group in rows.chunk_by(|a, b| a.message == b.message) {
             self.messages.push(row);
-            if let Message::Entry(index) = group[0].message
+            let message = group[0].message;
+            if matches!(message, Message::Entry(_) | Message::Preview(_))
                 && let Some(last) = group.iter().rposition(|r| !r.text.trim().is_empty())
                 && last > 0
             {
                 self.bodies
-                    .push((index, self.starts[row], self.starts[row + last + 1]));
+                    .push((message, self.starts[row], self.starts[row + last + 1]));
             }
             row += group.len();
         }
@@ -703,7 +704,7 @@ impl Reader {
     }
     // Report the visible interval of each original message, excluding
     // trailing separators. Off-screen rows never count as read.
-    pub(crate) fn displayed_entries(&self, area: Rect) -> Vec<(usize, usize, usize, usize)> {
+    pub(crate) fn displayed_entries(&self, area: Rect) -> Vec<(Message, usize, usize, usize)> {
         if area.width < 3 || area.height < 2 || self.anchor.is_some() {
             return vec![];
         }
@@ -755,7 +756,7 @@ impl Reader {
                         | Message::Entry(_)
                         | Message::Excerpt(_)
                         | Message::Input(_)
-                        | Message::Preview
+                        | Message::Preview(_)
                 );
             let skip = top.saturating_sub(self.starts[i]);
             // Start at the indexed grapheme, including for a single very long

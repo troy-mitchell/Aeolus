@@ -307,6 +307,12 @@ new command frames as gaps. Already running workers that lack the signal
 cannot report a count. A quiet reminder keeps its read address across an
 upgrade. Older daemons may again list the reminder as unread.
 
+Read addresses for complete live replies are optional. The current
+daemon keeps acknowledgements on the active attempt across restarts.
+A v0.1.5 writer preserves them on an unrelated run update. A downgrade
+during an active turn can restore the old notification behavior when
+that turn settles. Existing inbox items retain their original IDs.
+
 The optional `previousSession` marker on native child rows needs no
 database upgrade. A v0.1.5 writer preserves it across unrelated edits.
 Older snapshots and already running workers can lack the marker.

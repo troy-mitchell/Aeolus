@@ -7,6 +7,7 @@ import {
   folder,
   jobs,
   messages,
+  replyPreview,
   title,
 } from "./model.js";
 import { date, tr } from "./text.js";
@@ -55,6 +56,7 @@ import { date, tr } from "./text.js";
  * @property {string} key
  * @property {Run} run
  * @property {boolean} compact
+ * @property {boolean} [previewAbove] Its public reply has a measurable row.
  * @property {Run[]} children Jobs with cards of their own.
  * @property {{ label: string, open: Place }} [source] Set outside of a turn.
  */
@@ -113,7 +115,9 @@ function message(state, id, e, key) {
     text = e.text ?? "",
     time = date(e.at, true);
   const input = state.inputs.find((i) => i.id === e.inputId);
-  const notice = state.inbox.find((i) => i.id === e.id && !i.muted);
+  const notice = !e.preview
+    ? state.inbox.find((i) => i.id === e.id && !i.muted)
+    : undefined;
   const actor =
     typeof e.architect === "string"
       ? e.architect.replace(/^architect-/i, "").toLowerCase()
@@ -125,11 +129,13 @@ function message(state, id, e, key) {
       : id === "main" && e.run && state.runs.some((r) => r.id === e.run)
         ? e.role
         : tr(e.role ?? "");
-  const name = mine
-    ? tr("You")
-    : actor && agentName(actor) !== actor
-      ? agentName(actor)
-      : e.architect || role || "";
+  const name = e.preview
+    ? tr("Reply preview")
+    : mine
+      ? tr("You")
+      : actor && agentName(actor) !== actor
+        ? agentName(actor)
+        : e.architect || role || "";
   const unread = folded && notice && !notice.needs ? tr("Unread") : undefined;
   const progress = receipt(e, input);
   /** @type {Action[]} */
@@ -200,6 +206,30 @@ function row(state, id, e, key) {
     compact,
     children: compact ? [] : jobs(state, run),
   };
+}
+
+// Measure the reply itself. A tall card can be partly hidden even when
+// the entire reply has been read. Keep the row after acknowledgement.
+/**
+ * @param {State} state
+ * @param {string} id
+ * @param {Message | Previous | Progress} item
+ * @returns {(Message | Previous | Progress)[]}
+ */
+function withPreview(state, id, item) {
+  if (item.kind !== "progress" || item.compact) return [item];
+  const { run } = item;
+  const p = replyPreview(run);
+  if (!p?.readId || p.truncated !== false) return [item];
+  const entry = {
+    id: p.readId,
+    run: run.id,
+    subject: run.subject,
+    preview: true,
+    text: p.text,
+    at: p.at,
+  };
+  return [message(state, id, entry, p.readId), { ...item, previewAbove: true }];
 }
 
 // An older daemon sends the console no timeline, so its work follows the text.
@@ -282,7 +312,9 @@ export function transcript() {
       return {
         // Offer earlier messages.
         more: all.length > limit,
-        rows: [...rows, ...untimed(state, id)],
+        rows: [...rows, ...untimed(state, id)].flatMap((item) =>
+          withPreview(state, id, item),
+        ),
         // Stands before any work if there are no messages yet.
         empty: all.length
           ? undefined
