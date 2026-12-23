@@ -38,6 +38,9 @@ and the installed commands against synthetic releases and a stand-in for
 interrupted and simultaneous installations and the way from v0.1.6 to this
 version and back. That last case builds the old client from its tag and is
 skipped in a checkout without tags.
+Run `node --test tests/cli.test.ts tests/cli-readiness.test.ts tests/daemon-start.test.ts`
+to check startup, a cold or stale socket, concurrent launches and the cutoff
+for failed or unresponsive children. Check the installed daemon as well.
 `node --test tests/setup-plan.test.ts` checks setup previews, required
 roles, credential handling, policy generation, file conflicts and rollback.
 `node --test tests/setup-interactive.test.ts` drives the first start and

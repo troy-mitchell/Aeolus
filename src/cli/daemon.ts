@@ -4,7 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { config, home, identity, socket, type Config } from "../core/config.ts";
 import { entry, nodeCommand, packaged } from "../core/runtime.ts";
 import { clientIssue } from "../core/web-client.ts";
-import { call } from "./client.ts";
+import { call, waitForDaemon } from "./client.ts";
 import { validateListener } from "./listener.ts";
 import { inspectWeb } from "./served.ts";
 
@@ -59,13 +59,7 @@ async function launch() {
     stdio: "ignore",
   });
   p.unref();
-  for (let i = 0; i < 60; i++) {
-    await wait(100);
-    if ((await probe()) === "running") return;
-  }
-  throw Error(
-    "Startup failed. Run aeolus daemon in the foreground for details",
-  );
+  await waitForDaemon(p);
 }
 
 export async function start() {

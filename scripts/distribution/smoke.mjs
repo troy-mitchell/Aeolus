@@ -247,7 +247,8 @@ try {
   provider.close();
 }
 
-cli("daemon", "start");
+// Allow the CLI itself to start before the daemon readiness window.
+execFileSync("./bin/aeolus", ["daemon", "start"], { timeout: 35_000 });
 try {
   const health = JSON.parse(cli("daemon", "status"));
   assert.equal(health.commit, info.commit.slice(0, 7));

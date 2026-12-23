@@ -133,6 +133,14 @@ Without a backup, `./bin/aeolus daemon restart` replaces the stop and the
 start. Detached workers continue. It prepares everything first and
 [keeps the running daemon](web.md#build-the-client-in-a-checkout) if that fails.
 
+The CLI checks daemon health as soon as it starts a background process.
+On a slow cold start it allows up to 20 seconds for the new process to
+open its socket. The extra time applies only while the child is alive
+and the socket is missing or refusing connections. The CLI returns as
+soon as the daemon answers. A build of the browser client is not part of
+this time. After a startup error, check `aeolus daemon status` before trying
+again.
+
 ### Build the browser client
 
 A release contains the browser client. A source checkout builds it into
