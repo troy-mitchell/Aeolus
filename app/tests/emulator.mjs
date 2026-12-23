@@ -19,11 +19,12 @@ const adb = (...args) =>
   execFileSync("adb", args, { encoding: "utf8", maxBuffer: 64 << 20 });
 const shell = (...args) => adb("shell", ...args);
 
-function nodes() {
+/** On the screen. "--windows" adds the keyboard. */
+function nodes(...options) {
   let xml = "";
   // The dump fails while an animation runs.
   try {
-    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty");
+    xml = adb("exec-out", "uiautomator", "dump", ...options, "/dev/tty");
   } catch {}
   return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, source]) => {
     const node = Object.fromEntries(
@@ -33,10 +34,10 @@ function nodes() {
     return { ...node, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1 };
   });
 }
-async function find(label, check, seconds = 30) {
+async function find(label, check, seconds = 30, ...options) {
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) {
-    const node = nodes().find(check);
+    const node = nodes(...options).find(check);
     if (node) return node;
     await wait(250);
   }
@@ -219,6 +220,28 @@ try {
   await gone("theme-dark");
   await field("draft");
   step("back closes a sheet, then leaves the settings for the console");
+
+  // "input text" goes around the keyboard, so press its keys instead.
+  await tap("more");
+  await tap("action-search");
+  for (const letter of "ok") {
+    const { x, y } = await find(
+      "key " + letter,
+      (n) => n["content-desc"]?.toLowerCase() === letter,
+      30,
+      "--windows",
+    );
+    shell("input", "tap", String(x), String(y));
+  }
+  await find(
+    "typed text",
+    (n) => n["resource-id"] === "search" && n.text === "ok",
+  );
+  back();
+  await wait(500);
+  back();
+  await gone("search");
+  step("the search opens the keyboard and receives its keys");
 
   // Android starts the screen again in the same process for a new size.
   await type("draft", "Kept draft");

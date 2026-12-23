@@ -61,7 +61,9 @@ Import them from `src/ui`. The comments there describe the properties.
 
 Take colors from `themed` or `useColors`, never a literal. Give anything a
 finger hits 44 points and never a fixed height, because text grows with the
-system font scale. Animate with `move` from `motion.ts`, which respects
+system font scale. Pass a state as `aria-checked`, `aria-selected`,
+`aria-expanded`, `aria-busy` or `aria-disabled`. react-native-web ignores
+`accessibilityState`. Animate with `move` from `motion.ts`, which respects
 reduced motion. Pass a `testID` as `id`.
 
 ## Session
@@ -122,12 +124,16 @@ daemon. `tests/settings.mjs` operates the setup and the settings that way,
 `tests/activity.mjs` the activity, history and usage. `tests/conversation.mjs`
 measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
-with a release build. Check gestures, the keyboard and the system bars on a
-device.
+with a release build. `tests/projects.mjs` covers the project drawer, the
+inbox, questions and the search. Check gestures, the keyboard and the system
+bars on a device.
+
 `uiautomator` finds nothing on a screen that changes every second. Set the
 global `transition_animation_scale` to 0, which is Android's reduced motion,
 to stop the spinners. A running `Elapsed` still blocks it, so open such a
-screen without one or tap by position.
+screen without one or tap by position. `adb shell input text` goes around
+the keyboard. Press the keys that `uiautomator dump --windows` lists instead
+when a field or its focus changes.
 
 Update the [user guide](../docs/guide/mobile.md) when a screen, message or
 requirement changes. The [release guide](../docs/development/mobile-release.md)
