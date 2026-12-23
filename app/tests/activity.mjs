@@ -260,7 +260,7 @@ function example(now) {
         latest: {
           seq: 1,
           kind: "progress",
-          text: "Verifying duplicate submissions and retries in web/app.js",
+          text: "**“重复提交”**和重试已验证。 **Next**: web/app.js and __init__.py",
           at: now,
         },
         current: { tool: "Bash", label: "Running node --test" },
@@ -897,6 +897,15 @@ async function looks(name, options) {
   if (phone) await app.item("activity").click();
   const work = app.item("work-live");
   await work.getByText(t("Subagents") + " 2").waitFor();
+  // An update has emphasis instead of markers, and a name keeps its underscores.
+  await work.getByText(/“重复提交”和.* Next: .*__init__\.py$/).waitFor();
+  for (const text of ["“重复提交”", "Next"])
+    assert.equal(
+      await work
+        .getByText(text, { exact: true })
+        .evaluate((node) => getComputedStyle(node).fontWeight),
+      "600",
+    );
   // Only a drawer covers the conversation.
   assert.equal(await app.item("status").count(), phone ? 0 : 1);
   await app.capture("panel");

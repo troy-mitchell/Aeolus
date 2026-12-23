@@ -45,7 +45,7 @@ function example(time) {
       latest: {
         seq: 1,
         kind: "progress",
-        text: "Checking web/app.js, observe() and --json",
+        text: "**Checking** web/app.js, observe() and --json",
         at: time,
       },
       subagents: { items: [one, two] },
@@ -203,6 +203,15 @@ async function attempts(browser, listen, width) {
   const { page, item, brief, card, show } = app;
   const update = "Progress · Checking web/app.js, observe() and --json";
   const line = (place, text) => place.getByText(text, { exact: true });
+  // Every part of the line that has a style of its own, which has to be bold.
+  const marked = (text) =>
+    text.evaluate((node) =>
+      [...node.querySelectorAll("*")].map((part) =>
+        Number(getComputedStyle(part).fontWeight) >= 600 && !part.closest("a")
+          ? part.textContent
+          : part.outerHTML,
+      ),
+    );
   const gone = (place, text) =>
     line(place, text).waitFor({ state: "detached" });
   const asked = (count) =>
@@ -243,7 +252,8 @@ async function attempts(browser, listen, width) {
   await line(d, "Planner · Reviewing").waitFor();
   await line(d, "Delegation off · Executor review").waitFor();
   // Names of files and functions stay plain text above the helpers.
-  assert.equal(await line(d, update).evaluate((n) => n.childElementCount), 0);
+  for (const place of [card, d])
+    assert.deepEqual(await marked(line(place, update)), ["Checking"]);
   const top = async (found) => (await found.boundingBox()).y;
   assert((await top(line(d, update))) < (await top(child(1))));
   assert.match(await child(1).innerText(), /Inspecting the build/);
@@ -403,7 +413,7 @@ async function attempts(browser, listen, width) {
         latest.activity.latest,
         changed.activity.latest,
         a.latest,
-        { seq: 6, kind: "summary", text: "Reviewing public changes", at },
+        { seq: 6, kind: "summary", text: "Reviewing **public** changes", at },
       ],
       notesTruncated: true,
     }),
@@ -424,7 +434,11 @@ async function attempts(browser, listen, width) {
       "Reasoning summary · Reviewing public changes",
     ],
   );
-  assert.doesNotMatch(await d.innerText(), /hidden/);
+  assert.doesNotMatch(await d.innerText(), /hidden|\*/);
+  assert.deepEqual(
+    await marked(line(d, "Reasoning summary · Reviewing public changes")),
+    ["public"],
+  );
   // Only the seconds fit. The mouse finds the date.
   const seconds = events.first().getByText(/^\d\d:\d\d:\d\d$/);
   assert.match(await seconds.getAttribute("title"), /\d/);

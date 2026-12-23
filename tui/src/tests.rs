@@ -9,6 +9,7 @@ use ratatui::{
         KeyCode::{self, *},
         KeyEvent, KeyModifiers,
     },
+    prelude::{Line, Modifier},
 };
 use serde_json::{Value, json};
 
@@ -5093,6 +5094,66 @@ fn activity_shows_captions_even_when_a_timestamp_would_consume_the_pane() {
         "{text}"
     );
     assert!(!text.contains("00:00:01UTC"), "{text}");
+}
+
+#[test]
+fn public_updates_show_emphasis_in_cards_history_and_the_wrapped_panel() {
+    let bold = |lines: &[Line]| {
+        lines
+            .iter()
+            .flat_map(|line| &line.spans)
+            .filter(|span| span.style.add_modifier.contains(Modifier::BOLD))
+            .map(|span| span.content.to_string())
+            .collect::<String>()
+    };
+    let update = json!({"at":1000,"seq":2,"kind":"progress",
+        "text":"先看。 **“整段”是什么**：see __init__.py"});
+    let run = json!({"id":"r","attempt":"one","subject":"s","status":"running",
+        "activity":{"latest":update,"subagents":{"items":[
+            {"slot":1,"status":"running","title":"**Check** it"}]}}});
+    let shown = "Progress · 先看。 “整段”是什么：see __init__.py";
+
+    let mut lines = Vec::new();
+    crate::transcript::architect_progress(&mut lines, &run, 2000, usize::MAX);
+    assert_eq!(lines[0].to_string(), format!("   {shown}"));
+    assert_eq!(bold(&lines), "“整段”是什么");
+    // A narrow card cuts inside the bold part and keeps its style.
+    lines.clear();
+    crate::transcript::architect_progress(&mut lines, &run, 2000, 26);
+    assert_eq!(lines[0].to_string(), "   Progress · 先看。 “整…");
+    assert_eq!(bold(&lines), "“整…");
+    lines.clear();
+    crate::transcript::subagent_lines(&mut lines, &run, 80, true);
+    let children: String = lines.iter().map(Line::to_string).collect();
+    assert!(children.contains("Check it") && !children.contains('*'));
+
+    let mut a = app(json!({"subjects":[{"id":"s","title":"Run"}],"runs":[run]}));
+    a.feed = true;
+    a.activity.insert(
+        "r".into(),
+        json!({"run":"r","attempt":"one","tail":[],"notes":[update]}),
+    );
+    lines.clear();
+    crate::transcript::activity_detail_lines(&mut lines, &a, &a.data["runs"][0], 12, "");
+    let history = lines.last().unwrap();
+    assert_eq!(history.to_string(), format!("00:00:01 UTC · {shown}"));
+    assert_eq!(bold(&lines), "“整段”是什么");
+    // The time stays muted beside it.
+    assert_eq!(history.spans[1].style.fg, Some(crate::theme::MUTED));
+
+    // The side panel wraps the same line. Only the emphasis is bold there.
+    let mut terminal = Terminal::new(TestBackend::new(164, 40)).unwrap();
+    terminal.draw(|f| view::render(f, &a)).unwrap();
+    let cells = &terminal.backend().buffer().content;
+    for (symbol, expected) in [("整", true), ("什", true), ("先", false)] {
+        let mut found = cells.iter().filter(|c| c.symbol() == symbol).peekable();
+        assert!(found.peek().is_some(), "{symbol}");
+        assert!(
+            found.all(|c| c.modifier.contains(Modifier::BOLD) == expected),
+            "{symbol}"
+        );
+    }
+    assert!(!screen(&a, 164).contains("**"));
 }
 
 #[test]
