@@ -656,6 +656,36 @@ for (const shellFirst of [true, false]) {
   );
 }
 
+test("two readers can acknowledge a live preview before a restart without hiding the next reply", async (t) => {
+  const f = await peer(t);
+  const { runId, subjectId } = await f.follow("shell");
+  const live = await f.until((s) => s.runs[0]?.interimReply);
+  const { readId, text } = live.runs[0].interimReply;
+  assert(readId);
+  const path = "inbox/" + readId + "/read";
+  const [a, b] = await Promise.all([f.api(path, {}), f.api(path, {})]);
+  assert.equal(a.itemId, readId);
+  assert.deepEqual(a, b);
+  await f.restart();
+  const after = await f.api();
+  assert.equal(after.runs[0].interimReply.read, true);
+  assert(!("previewReads" in after.runs[0]));
+  assert.equal(after.runs[0].status, "running");
+  assert(!after.inbox.length);
+  assert(!after.entries.some((e: any) => e.id === readId));
+  await f.api("subjects/" + subjectId + "/send", {
+    text: "correction",
+    mode: "interrupt",
+    expectedRun: runId,
+    expectedAttempt: live.runs[0].attempt,
+  });
+  const settled = await f.until((s) => s.runs[0]?.status === "completed");
+  assert.equal(settled.entries.find((e: any) => e.id === readId).text, text);
+  assert.deepEqual(settled.inbox.map((i: any) => i.text), ["Answer to correction"]);
+  assert.deepEqual(await f.api(path, {}), a);
+  assert.equal((await f.api()).inbox.length, 1);
+});
+
 test("a background command keeps input open across restart, previews its public answer and accepts one correction", async (t) => {
   const f = await peer(t);
   const { runId, subjectId } = await f.follow("shell");

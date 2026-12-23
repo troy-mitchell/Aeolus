@@ -184,6 +184,7 @@ export async function runWorker(base: string, spec: Spec, open = architect) {
       const limit = 32768;
       timeline.preview = {
         id: current.id,
+        replyIndex: replies.length,
         at: Date.now(),
         text: outcome.result.slice(0, limit).toWellFormed(),
         truncated: outcome.result.length > limit,

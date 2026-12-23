@@ -832,7 +832,7 @@ test("cancelling during delegation rejects both new messages without replay", (t
 });
 
 test("a completed correction is readable while the client drains, without releasing the workspace", async (t) => {
-  const { until, send, run, restart, cwd } = await daemon(t, "claude");
+  const { until, send, run, restart, cwd, api } = await daemon(t, "claude");
   const correction = await send({
     ...target(run),
     mode: "interrupt",
@@ -846,6 +846,7 @@ test("a completed correction is readable while the client drains, without releas
   assert(timeline.segments[0].started >= run.started!);
   assert.equal(timeline.preview.id, correction.inputId);
   assert.equal(timeline.preview.text, "received");
+  assert(timeline.preview.readId);
   assert.equal(live.runs[0].status, "running");
   assert(!live.runs[0].canInterrupt);
   assert(!live.entries.some((e: Entry) => e.text === "received"));
@@ -855,8 +856,12 @@ test("a completed correction is readable while the client drains, without releas
   const resumed = await until((s) => s.runs[0].interruptTimeline?.preview);
   assert.deepEqual(resumed.runs[0].interruptTimeline, timeline);
   assert.equal(resumed.runs.length, 1);
+  await api("inbox/" + timeline.preview.readId + "/read", {});
   writeFileSync(join(cwd, "allow-exit"), "");
   const end = await until((s) => s.runs[1]?.status === "completed");
+  assert(!end.inbox.some((i: any) => i.id === timeline.preview.readId));
+  assert(end.entries.some((e: Entry) => e.id === timeline.preview.readId));
+  assert(end.inbox.some((i: any) => i.source === end.runs[1].id));
   assert.equal(end.runs[0].status, "completed");
   assert.equal(end.runs[0].interruptTimeline.preview, undefined);
   assert.equal(end.runs[0].interruptTimeline.answeredAt, timeline.preview.at);

@@ -24,7 +24,8 @@ mkdirSync(root + "/project");
 const { Store } = await import("../src/core/db.ts");
 const { testDispatcher } = await import("./runtime.ts");
 const { workspace, config, id } = await import("../src/core/config.ts");
-const { base, append, reconcile } = await import("../src/control/inputs.ts");
+const { base, append, reconcile, syncTimeline } =
+  await import("../src/control/inputs.ts");
 const { rotate } = await import("../src/modules/sessions/index.ts");
 after(() => rmSync(root, { recursive: true, force: true }));
 function fixture() {
@@ -1122,6 +1123,125 @@ test("a delivered answer precedes live corrections and intermediate replies reac
     );
   assert.deepEqual(reply?.commandIds, [r.attempt]);
   assert.equal(reply?.routing, null);
+});
+
+test("preview receipts match the full reply, its attempt and its position, including a late read", (t) => {
+  const { db, d, r, s, close } = fixture();
+  t.after(close);
+  const show = (index: number, text: string, truncated = false) => {
+    writeFileSync(
+      base(r) + ".interim",
+      JSON.stringify({
+        attempt: r.attempt,
+        id: r.attempt + ":" + index,
+        text,
+        truncated,
+        at: Date.now(),
+        readId: "forged",
+        read: true,
+      }),
+    );
+    syncTimeline(db, db.run(r.id), false);
+    return db.run(r.id).interimReply;
+  };
+  const read = (key: string) => d.action("/v1/inbox/" + key + "/read", {});
+  const first = show(0, "Repeated")!;
+  assert(first.readId && first.readId !== "forged" && !first.read);
+  const second = show(1, "Repeated")!;
+  assert(second.readId && second.readId !== first.readId);
+  assert(!show(2, "Excerpt", true)?.readId);
+  const fourth = show(3, "Draft")!;
+  assert(fourth.readId);
+  assert.throws(() => read("forged"));
+  read(first.readId);
+  read(fourth.readId);
+  assert(!db.pendingNotices().some((i) => i.subject === s.id));
+  writeFileSync(
+    base(r) + ".inputs",
+    JSON.stringify({ [r.attempt!]: "completed" }),
+  );
+  writeFileSync(
+    base(r) + ".done",
+    JSON.stringify({
+      replies: ["Repeated", "Repeated", "Excerpt"].map((text, i) => ({
+        commandIds: [i === 0 ? r.attempt : id()],
+        text,
+      })),
+      result: "Revised",
+    }),
+  );
+  d.observe(r); // An observer may hold a snapshot taken before a read.
+  const notices = () => db.pendingNotices().filter((i) => i.subject === s.id);
+  assert.deepEqual(
+    notices().map((i) => i.text),
+    ["Repeated", "Excerpt", "Revised"],
+  );
+  assert.equal(notices()[0].id, second.readId);
+  read(second.readId);
+  read(second.readId);
+  db.put("subjects", { ...s, detached: true });
+  assert.throws(() => read(second.readId!), /detached/);
+  db.put("subjects", s);
+  assert.throws(() => read(fourth.readId!));
+  assert.deepEqual(
+    notices().map((i) => i.text),
+    ["Excerpt", "Revised"],
+  );
+  assert(!db.run(r.id).previewReads);
+});
+
+test("a preview read rolls back with its event and cannot settle a matching question", (t) => {
+  const { db, d, r, s, close } = fixture();
+  t.after(close);
+  const preview = {
+    attempt: r.attempt!,
+    id: r.attempt + ":0",
+    at: Date.now(),
+    text: "Ready to proceed?",
+    truncated: false,
+  };
+  // An active attempt upgraded from a daemon without preview reads.
+  db.put("runs", { ...r, interimReply: preview });
+  writeFileSync(base(r) + ".interim", JSON.stringify(preview));
+  syncTimeline(db, db.run(r.id), false);
+  const key = db.run(r.id).interimReply!.readId;
+  assert(key);
+  const read = () => d.action("/v1/inbox/" + key + "/read", {});
+  const before = db.seq();
+  assert.throws(
+    () =>
+      db.tx(() => {
+        read();
+        assert(db.run(r.id).interimReply?.read);
+        throw Error("rollback");
+      }),
+    /rollback/,
+  );
+  assert.equal(db.seq(), before);
+  assert(!db.run(r.id).interimReply?.read);
+  const current = db.run(r.id);
+  db.put("runs", { ...current, cancel: true });
+  assert.throws(read);
+  db.put("runs", current);
+  db.put("subjects", { ...s, detached: true });
+  assert.throws(read, /detached/);
+  db.put("subjects", s);
+  read();
+  writeFileSync(
+    base(r) + ".inputs",
+    JSON.stringify({ [r.attempt!]: "completed" }),
+  );
+  writeFileSync(base(r) + ".done", JSON.stringify({ question: preview.text }));
+  d.observe(r);
+  const item = db.pendingNotices().find((i) => i.subject === s.id)!;
+  assert.equal(item.kind, "question");
+  assert.notEqual(item.id, key);
+  assert.throws(read);
+  assert.throws(
+    () => d.action("/v1/inbox/" + item.id + "/read", {}),
+    /requires/,
+  );
+  assert.equal(db.run(r.id).status, "waiting");
 });
 
 test("settling many background returns preserves history without flooding the inbox", (t) => {

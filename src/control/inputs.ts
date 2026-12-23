@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { home, id } from "../core/config.ts";
+import { offerPreview } from "../core/inbox.ts";
 import { parseQuestion } from "../contracts/question.ts";
 import type { Outcome } from "../contracts/architect.ts";
 import {
@@ -478,7 +479,7 @@ function syncInterim(db: Store, r: Run, terminal: boolean) {
       p?.attempt === r.attempt &&
       typeof p.id === "string" &&
       p.id.startsWith(r.attempt + ":") &&
-      /^\d{1,10}$/.test(p.id.slice(r.attempt.length + 1)) &&
+      /^(0|[1-9]\d{0,9})$/.test(p.id.slice(r.attempt.length + 1)) &&
       Number.isSafeInteger(p.at) &&
       p.at >= (r.started ?? 0) &&
       p.at <= Date.now() &&
@@ -495,7 +496,16 @@ function syncInterim(db: Store, r: Run, terminal: boolean) {
         truncated: p.truncated,
       };
   }
-  if (prior?.id === next?.id && prior?.at === next?.at) return;
+  if (
+    prior?.id === next?.id &&
+    prior?.at === next?.at &&
+    prior?.text === next?.text &&
+    prior?.truncated === next?.truncated &&
+    (!next || next.truncated || prior?.readId)
+  )
+    return;
+  if (next)
+    offerPreview(r, next, Number(next.id.slice(next.attempt.length + 1)));
   r.interimReply = next;
   db.put("runs", r);
   db.event("run.interim", r.id);
@@ -599,6 +609,7 @@ export function syncTimeline(db: Store, r: Run, terminal: boolean) {
       !Number.isSafeInteger(data.preview.at))
   )
     return;
+  if (data.preview) offerPreview(r, data.preview, data.preview.replyIndex);
   r.interruptTimeline = data;
   db.put("runs", r);
   db.event("run.timeline", r.id);

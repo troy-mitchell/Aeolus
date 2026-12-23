@@ -101,6 +101,9 @@ While waiting, show the latest confirmed, nonempty public reply as a
 provisional preview. Never derive it from tool output, a finding or
 private reasoning. Clear it on cancellation, replacement or settlement.
 Only settlement can post a report, publish an unread or advance work.
+A complete preview may accept a [read receipt](07-event-delivery.md#attention).
+Keep its position among the attempt's replies. A matching receipt
+suppresses only that reply's ordinary notice at settlement.
 A closed channel from an earlier worker remains closed.
 
 ### Native subagent evidence

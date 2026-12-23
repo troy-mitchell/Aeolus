@@ -26,6 +26,13 @@ Progress, tool events, dispatch receipts and delegated child reports belong
 in activity. On upgrade preserve outstanding decisions without flooding the
 inbox with old successes.
 
+An architect can return many updates between commands. Keep background
+updates in history without individual notices. An intermediate answer to
+a user command and the final report each remain eligible. Reading the
+complete public reply while the client is still running also counts if
+the same reply settles unchanged. A correction, another answer with the
+same words or a request for approval remains independent.
+
 Use `requiresResolution` for safety reviews. These reviews, questions
 and confirmations count as decisions. Show a quiet architect reminder
 with its active attempt under Running. Other informational reviews and
