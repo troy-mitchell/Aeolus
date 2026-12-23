@@ -46,7 +46,7 @@ export const usePress = (
 ): Omit<PressableProps, "style"> => ({});
 /** A Text with fewer lines than its content shows all of it that way. */
 export const cut: TextProps = {};
-/** Let the arrow keys choose between the tabs in this View. */
+/** Let the arrow keys choose between the tabs or radio buttons in this View. */
 export const tabKeys: ViewProps = {};
 /** The area around a sheet or a drawer. A press there closes it. */
 export const veil: PressableProps = {};
@@ -58,6 +58,9 @@ export const veil: PressableProps = {};
 export const useSurface = (covered: boolean, _above = false): ViewProps => ({
   "aria-hidden": covered,
 });
+
+/** Tell a screen reader that a sheet or a question is a dialog. */
+export const dialog = (_title: string): ViewProps => ({});
 
 /** Call `back` for the system back action until the component unmounts. */
 export function useSystemBack(back: () => boolean) {

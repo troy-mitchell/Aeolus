@@ -14,6 +14,7 @@ import { useActions, useSession, type View as Session } from "../session";
 import type { Store } from "../storage";
 import { Button, Empty, IconButton, themed, useReducedMotion } from "../ui";
 import { Composer } from "./Composer";
+import { useRoom } from "./ConversationDevice";
 import { ConversationList, type ListHandle } from "./ConversationList";
 import { useReading } from "./ConversationReading";
 import { Fold, type RowModel } from "./ConversationRow";
@@ -43,6 +44,7 @@ export function Conversation() {
   const styles = useStyles();
   const actions = useActions();
   const still = useReducedMotion();
+  const { above } = useRoom();
   const subject = useSession((s) => s.subject);
   const entry = useSession((s) => s.entry);
   const [memory] = useState(() => remember(actions.drafts));
@@ -121,7 +123,7 @@ export function Conversation() {
             onFollow={follow}
             onMove={observe}
             head={
-              <View style={[styles.head, empty && styles.alone]}>
+              <View style={[{ paddingTop: above }, empty && styles.alone]}>
                 {more && (
                   <View style={styles.earlier}>
                     <Button
@@ -181,7 +183,6 @@ function Latest(props: { news: boolean; onPress: () => void }) {
 const useStyles = themed((c) => ({
   screen: { flex: 1 },
   reader: { flex: 1 },
-  head: { paddingTop: 16 },
   alone: { flexGrow: 1 },
   earlier: { alignItems: "center", paddingBottom: 14 },
   jump: {
