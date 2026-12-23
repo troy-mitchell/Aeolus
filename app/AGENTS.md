@@ -30,6 +30,8 @@ export to [browsers](#browser).
 - Every screen also runs in a browser through react-native-web. Put what
   differs into `src/ui/platform.ts` and `src/storage.ts` and their `.web.ts`
   counterparts. Style with React Native properties only.
+- `scripts/packages.mjs` lists the packages inside a bundle from its source
+  map. A release records their license texts.
 
 ## Browser
 

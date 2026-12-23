@@ -492,8 +492,8 @@ other Node tests pass in a checkout with or without `web/`.
 
 Check the build itself with pnpm, the daemon's dependencies and an empty
 directory. The script builds into it and checks that the output is complete,
-names no local path and contains no development screen. App in
-[CI](#continuous-integration) runs it.
+names no local path, contains no development screen and that every bundled
+package has a license text. App in [CI](#continuous-integration) runs it.
 
 ```sh
 node app/tests/build.mjs "$(mktemp -d)"

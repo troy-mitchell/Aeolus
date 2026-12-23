@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import sys
 
-root, cargo = map(Path, sys.argv[1:3])
+root, cargo, bundled = map(Path, sys.argv[1:4])
 os.chdir(root)
 metadata = json.loads(Path("build-info.json").read_text())
 notices = Path("notices")
@@ -16,6 +16,12 @@ summary = [
     "Rust runtime: see notices/rust/. Input URLs and checksums: notices/inputs.tsv.",
 ]
 
+def copy(files, dest):
+    dest.mkdir(parents=True, exist_ok=True)
+    for file in files:
+        (dest / file.name).write_bytes(file.read_bytes())
+
+
 if metadata["component"] == "aeolus":
     summary.append("Terminal Markdown renderer: notices/markdown.LICENSE")
     for crate in sorted(json.loads(cargo.read_text())["packages"], key=lambda p: p["id"]):
@@ -23,11 +29,15 @@ if metadata["component"] == "aeolus":
             continue
         name = crate["name"] + "-" + crate["version"]
         summary.append("crate " + name + " " + (crate["license"] or "see crate"))
-        for file in Path(crate["manifest_path"]).parent.iterdir():
-            if file.is_file() and re.match(r"(licen[cs]e|copying|notice|copyright)", file.name, re.I):
-                dest = notices / "crates" / name / file.name
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(file.read_bytes())
+        files = [file for file in Path(crate["manifest_path"]).parent.iterdir()
+                 if file.is_file() and re.match(r"(licen[cs]e|copying|notice|copyright)", file.name, re.I)]
+        if files:
+            copy(files, notices / "crates" / name)
+    # app/scripts/packages.mjs lists what is inside the browser client.
+    for package in json.loads(bundled.read_text()):
+        name = package["name"] + "-" + package["version"]
+        summary.append("browser client %s@%s %s" % (package["name"], package["version"], package["license"]))
+        copy(map(Path, package["files"]), notices / "browser" / name)
 
 # Hoisted production dependencies have no store links. Never export pnpm
 # state (which contains builder paths), platform alternatives or build tools.

@@ -31,6 +31,17 @@ assert.equal(existsSync("node_modules/typescript"), false);
 assert.equal(existsSync("node_modules/@earendil-works/pi-coding-agent"), false);
 assert.equal(existsSync("runtime/aeolus-tui"), true);
 assert.equal(existsSync("node_modules/leanvec/NOTICE"), true);
+// The browser client is one script. Its packages are named only here.
+const notices = readFileSync("THIRD-PARTY-NOTICES", "utf8");
+for (const name of ["react", "react-dom", "react-native-web"]) {
+  const [, version] = notices.match(
+    new RegExp(`^browser client ${name}@(\\S+) MIT$`, "m"),
+  );
+  assert.match(
+    readFileSync(`notices/browser/${name}-${version}/LICENSE`, "utf8"),
+    /Permission is hereby granted/,
+  );
+}
 assert.ok(cli("-V").startsWith("aeolus " + info.version));
 assert.equal(existsSync(process.env.AEOLUS_HOME), false);
 const pi = JSON.parse(readFileSync("/pi/build-info.json"));

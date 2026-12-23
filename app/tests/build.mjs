@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -20,12 +21,14 @@ const dir = process.argv[2] && resolve(process.argv[2]);
 assert(dir, "usage: build.mjs EMPTY_DIRECTORY");
 const script = resolve("scripts/build-web.sh");
 const out = join(dir, "web");
+const packages = join(dir, "packages.json");
 
 mkdirSync(join(dir, "other"), { recursive: true });
 writeFileSync(join(dir, "other/notes"), "kept");
 for (const [args, problem] of [
   [["relative"], /usage/],
-  [[out, "extra"], /usage/],
+  [[out, "relative"], /usage/],
+  [[out, packages, "extra"], /usage/],
   [[join(dir, "other")], /no build created/],
 ]) {
   const { status, stderr } = spawnSync(script, args, { encoding: "utf8" });
@@ -39,7 +42,7 @@ console.log("ok only an earlier build is replaced");
 mkdirSync(out, { recursive: true });
 for (const name of ["build.json", "stale.js"])
   writeFileSync(join(out, name), "");
-execFileSync(script, [out], {
+execFileSync(script, [out, packages], {
   stdio: "inherit",
   env: {
     ...process.env,
@@ -101,3 +104,21 @@ assert.deepEqual(JSON.parse(readFileSync(out + "/build.json", "utf8")), {
   inputs: inputDigest(resolve(".")),
 });
 console.log("ok no path, source map or development screen is in the output");
+
+const bundled = JSON.parse(readFileSync(packages, "utf8"));
+const known = bundled.map((p) => p.name);
+for (const name of ["react", "react-dom", "react-native-web", "marked"])
+  assert(known.includes(name), name);
+// Installed for the build or for phones only.
+for (const name of ["typescript", "metro", "react-native", "expo-sqlite"]) {
+  assert(existsSync("app/node_modules/" + name), name);
+  assert(!known.includes(name), name);
+}
+for (const { name, version, license, files } of bundled) {
+  assert(version && license && files.length, name);
+  assert(
+    files.every((file) => readFileSync(file).length > 100),
+    name,
+  );
+}
+console.log(`ok ${bundled.length} bundled packages have a license text`);
