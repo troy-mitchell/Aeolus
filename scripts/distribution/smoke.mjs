@@ -12,6 +12,7 @@ import {
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
+import { Script } from "node:vm";
 import { Worker } from "node:worker_threads";
 import { Architects } from "./app/modules/architects/index.js";
 import { pi as adapter } from "./app/modules/executors/pi/index.js";
@@ -30,6 +31,17 @@ assert.equal(existsSync("node_modules/typescript"), false);
 assert.equal(existsSync("node_modules/@earendil-works/pi-coding-agent"), false);
 assert.equal(existsSync("runtime/aeolus-tui"), true);
 assert.equal(existsSync("node_modules/leanvec/NOTICE"), true);
+// The browser client is one script. Its packages are named only here.
+const notices = readFileSync("THIRD-PARTY-NOTICES", "utf8");
+for (const name of ["react", "react-dom", "react-native-web"]) {
+  const [, version] = notices.match(
+    new RegExp(`^browser client ${name}@(\\S+) MIT$`, "m"),
+  );
+  assert.match(
+    readFileSync(`notices/browser/${name}-${version}/LICENSE`, "utf8"),
+    /Permission is hereby granted/,
+  );
+}
 assert.ok(cli("-V").startsWith("aeolus " + info.version));
 assert.equal(existsSync(process.env.AEOLUS_HOME), false);
 const pi = JSON.parse(readFileSync("/pi/build-info.json"));
@@ -223,40 +235,47 @@ try {
   const health = JSON.parse(cli("daemon", "status"));
   assert.equal(health.commit, info.commit.slice(0, 7));
   assert.equal(health.version, info.version);
-  const page = await (await fetch(origin + "/")).text();
-  const modules = Array.from(
-    page.matchAll(/rel="modulepreload" href="([^"]+)"/g),
-    ([, href]) => href,
-  );
-  assert.ok(modules.includes("/app.js"));
-  assert.ok(modules.includes("/client/model.js"));
-  for (const file of [
-    ...modules,
-    "/",
-    "/license",
-    "/style.css",
-    "/workspace.css",
-    "/mark.svg",
-    "/geist-license.txt",
-    "/mono-license.txt",
-    "/lucide-license.txt",
-    "/zh-CN.json",
-  ]) {
+  const load = async (file, type, cache = "no-store") => {
     const response = await fetch(origin + file);
     assert.equal(response.status, 200, file);
-    const body = await response.text();
+    assert.equal(response.headers.get("content-type"), type, file);
+    assert.equal(response.headers.get("cache-control"), cache, file);
+    const body = Buffer.from(await response.arrayBuffer());
     assert.ok(body.length, file);
-    if (file === "/license")
-      assert.equal(body, readFileSync("LICENSE", "utf8"));
+    return body;
+  };
+  const text = "text/plain; charset=utf-8";
+  const page = String(await load("/", "text/html; charset=utf-8"));
+  // The page names everything that a browser loads for the first screen.
+  const files = Array.from(
+    page.matchAll(/(?:src|href)="([^"]+)"/g),
+    ([, file]) => file,
+  );
+  const scripts = files.filter((file) => file.endsWith(".js"));
+  assert.ok(scripts.length && files.includes("/page.css"), page);
+  for (const file of scripts) {
+    const body = await load(
+      file,
+      "text/javascript; charset=utf-8",
+      "public, max-age=31536000, immutable",
+    );
+    assert.deepEqual(body, readFileSync("web" + file));
+    new Script(String(body));
   }
-  for (const font of ["geist", "mono"]) {
-    const response = await fetch(origin + "/" + font + ".woff2");
-    assert.equal(response.headers.get("content-type"), "font/woff2");
+  for (const file of files.filter((file) => file.endsWith(".css")))
+    await load(file, "text/css; charset=utf-8");
+  await load("/mark.svg", "image/svg+xml; charset=utf-8");
+  for (const name of ["geist", "mono", "lucide"])
+    await load("/" + name + "-license.txt", text);
+  assert.equal(
+    String(await load("/license", text)),
+    readFileSync("LICENSE", "utf8"),
+  );
+  for (const font of ["geist", "mono"])
     assert.equal(
-      Buffer.from(await response.arrayBuffer()).toString("ascii", 0, 4),
+      (await load("/" + font + ".woff2", "font/woff2")).toString("ascii", 0, 4),
       "wOF2",
     );
-  }
   assert.equal((await fetch(origin + "/v1/snapshot")).status, 401);
   const token = readFileSync(
     process.env.AEOLUS_HOME + "/web.token",
@@ -269,7 +288,10 @@ try {
   const environment = await fetch(origin + "/v1/environment", {
     headers: { authorization: "Bearer " + token },
   });
-  assert.equal((await environment.json()).ready, true);
+  const { ready, checks } = await environment.json();
+  assert.equal(ready, true);
+  // Only a checkout compares the client with its sources.
+  assert.ok(!checks.some((check) => check.id === "web.client"));
   assert.ok(Array.isArray(JSON.parse(cli("status")).runs));
 } finally {
   assert.equal(JSON.parse(cli("daemon", "stop")).stopping, true);

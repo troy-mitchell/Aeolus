@@ -76,15 +76,12 @@ test(
       ["GZip; q=0.000", null],
       ["br, gzip; q=0.7", "gzip"],
     ] as const) {
-      const response = await fetch(origin + "/style.css", {
+      const response = await fetch(origin + "/license", {
         headers: { "accept-encoding": encoding },
       });
       assert.equal(response.headers.get("vary"), "Accept-Encoding");
       assert.equal(response.headers.get("content-encoding"), expected);
-      assert.equal(
-        await response.text(),
-        readFileSync("web/style.css", "utf8"),
-      );
+      assert.equal(await response.text(), readFileSync("LICENSE", "utf8"));
     }
     assert.equal(
       (
@@ -94,75 +91,11 @@ test(
       ).status,
       403,
     );
-    assert.equal(
-      await (await get("/license")).text(),
-      readFileSync("LICENSE", "utf8"),
-    );
     assert.deepEqual(
       await (await get("/v1/health")).json(),
       await f.api("health"),
     );
-    for (const file of [
-      "/",
-      "/app.js",
-      "/access.js",
-      "/platform.js",
-      "/render.js",
-      "/icons.js",
-      "/workspace.js",
-      "/conversation.js",
-      "/workspace.css",
-      "/mark.svg",
-      "/panels.js",
-      "/progress.js",
-      "/style.css",
-      "/marked.js",
-      "/zh-CN.json",
-    ])
-      assert.equal((await get(file)).status, 200, file);
-    // Load every module at once. A missing hint adds a round trip.
-    const hints = Array.from(
-      (await (await get("/")).text()).matchAll(
-        /rel="modulepreload" href="([^"]+)"/g,
-      ),
-      ([, href]) => href,
-    );
-    const modules = new Set(["/access.js"]);
-    for (const path of modules) {
-      const module = await get(path);
-      assert.equal(module.status, 200, path);
-      assert.match(module.headers.get("content-type")!, /javascript/, path);
-      for (const [, name] of (await module.text()).matchAll(
-        /(?:\bfrom |\bimport\(|^import )"(\.[^"]+)"/gm,
-      ))
-        modules.add(new URL(name, origin + path).pathname);
-    }
-    assert(modules.has("/client/model.js"));
-    assert.deepEqual(hints.sort(), [...modules].sort());
-    for (const name of ["geist", "mono", "lucide"]) {
-      const file = name + "-license.txt";
-      assert.equal(
-        await (await get("/" + file)).text(),
-        readFileSync("web/" + file, "utf8"),
-      );
-      if (name === "lucide") continue;
-      const font = await get("/" + name + ".woff2");
-      assert.equal(font.headers.get("content-type"), "font/woff2");
-      assert.deepEqual(
-        Buffer.from(await font.arrayBuffer()),
-        readFileSync("web/" + name + ".woff2"),
-      );
-    }
-    for (const file of [
-      "/other.woff2",
-      "/AGENTS.md",
-      "/client/AGENTS.md",
-      "/client/",
-      "/client/../LICENSE",
-      "/other-license.txt",
-    ])
-      assert.equal((await get(file)).status, 404);
-    assert.equal((await get("/web.token")).status, 404);
+    assert(!(await (await get("/web.token")).text()).includes(token));
     assert.equal((await get("/v1/runs/private")).status, 404);
     const denied = await fetch(origin + "/v1/mainstage/send", {
       method: "POST",

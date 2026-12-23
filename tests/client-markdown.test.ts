@@ -158,10 +158,10 @@ test("a lexer that fails leaves the plain text", () => {
   assert.deepEqual(markdown(fail, "**a**"), [{ type: "plain", text: "**a**" }]);
 });
 
-// Both clients must read a reply the same way.
-test("the mobile app uses the same marked version", () => {
-  const version = (file: string) =>
-    JSON.parse(readFileSync(file, "utf8")).dependencies.marked;
-  assert.match(version("package.json"), /^\d/);
-  assert.equal(version("app/package.json"), version("package.json"));
+// These tests must read a reply like the app.
+test("the app uses the same marked version", () => {
+  const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+  const version = read("package.json").devDependencies.marked;
+  assert.match(version, /^\d/);
+  assert.equal(read("app/package.json").dependencies.marked, version);
 });

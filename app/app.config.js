@@ -9,7 +9,8 @@ module.exports = {
   name: "Aeolus",
   slug: "aeolus",
   version,
-  // The shared components also run in a browser. Only tests export that.
+  // The browser client is the web export of the same components. See
+  // scripts/build-web.sh in the checkout's root.
   platforms: ["android", "ios", "web"],
   web: { bundler: "metro", output: "single" },
   orientation: "default",

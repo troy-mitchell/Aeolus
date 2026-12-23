@@ -1,8 +1,7 @@
 # Shared client logic
 
-Plain ES modules that the browser and the mobile app both use. There is no
-build step. The daemon serves every `client/*.js` file under `/client/`.
-The app's `tsc` checks their JSDoc types.
+Plain ES modules that the app uses on phones and in the browser. Tests run
+them without a build step. The app's `tsc` checks their JSDoc types.
 
 - Decide here what a client shows and offers. Take the state as a parameter
   and return plain data. Leave elements, focus, scrolling and dialogs to the
@@ -14,8 +13,7 @@ The app's `tsc` checks their JSDoc types.
   transitions, like `delegationSwitch()`. Repaint it from its `view()`.
 - Take fetch, WebSocket, timers, storage, visibility and IDs from the caller.
   Use no DOM, React or platform globals. `tests/client-modules.test.ts`
-  compiles these files without them. The adapters are `web/platform.js` and
-  `app/src/platform.ts`.
+  compiles these files without them. The adapter is `app/src/platform.ts`.
 - Import only other files of this directory, with a relative path.
 - Take labels through `tr`, numbers through `number` and times through `date`
   from `text.js`. Return an English key for a problem and translate it in
@@ -33,9 +31,7 @@ The app's `tsc` checks their JSDoc types.
   to interpret.
 - Build view models from plain data. `reuse` in `reuse.js` keeps the identity
   of unchanged parts between two of them, so a client redraws only the rest.
-- Change a color in `theme.js` and in `web/style.css` together.
-- List a module that the browser imports as a `modulepreload` in
-  `web/index.html`. The web test compares that list with the actual imports.
+- Change a color in `theme.js` and in `app/public/page.css` together.
 - An open conversation takes its rows from `transcript.js` and its composer
   from `compose.js`. `navigation.js` describes what surrounds it. Submit
   every request through `commands.js`, which repeats an unconfirmed one

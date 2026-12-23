@@ -13,8 +13,8 @@ commit IDs and record the major version next to each pin.
   secrets one by one. Never inherit them, and never pass them to another
   job, a pull request or an artifact.
 - Keep Gradle and Xcode builds out of pull requests. The App suite checks
-  the app's lockfile, types and scripts. Mobile builds it on `test/mobile-*`
-  branches and for a release.
+  the app's lockfile, types, scripts and the browser client's build. Mobile
+  builds the app on `test/mobile-*` branches and for a release.
 - Use the commands in the [test matrix](../docs/development/testing.md).
   Report skipped capabilities and keep builds out of the source tree.
 - Reuse the CI suites, the Linux archive checks and the mobile builds for
