@@ -1,21 +1,53 @@
-import { ScrollView, View } from "react-native";
+import { memo, useMemo } from "react";
+import { Pressable, SectionList, View } from "react-native";
+import {
+  links,
+  pending,
+  sidebar,
+  type Group,
+  type Link,
+  type Session,
+} from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
-import { useActions, useSession } from "../session";
-import { bar, Icon, IconButton, Row, Text, themed, useDark } from "../ui";
+import { useActions, useSession, type Page } from "../session";
+import {
+  bar,
+  Dot,
+  Icon,
+  IconButton,
+  radius,
+  Row,
+  Spinner,
+  Text,
+  themed,
+  touch,
+  useDark,
+} from "../ui";
 
-/** The left panel. Placeholder of the projects task. */
+/** The left panel: the console, every project by what it does, and pages. */
 export function Navigator() {
   const styles = useStyles();
   const dark = useDark();
-  const actions = useActions();
-  const page = useSession((s) => s.page);
-  const subject = useSession((s) =>
-    s.page === "chat" ? s.subject : undefined,
+  const { go, open, setTheme, show } = useActions();
+  const inbox = useSession((s) => s.page === "inbox");
+  const pages = useSession((s) => links(s.state, s.page, s.subject));
+  const groups = useSession((s) => sidebar(s.state, s.page, s.subject));
+  const sections = useMemo(
+    () => groups.map((group) => ({ ...group, data: group.rows })),
+    [groups],
   );
-  const usage = useSession((s) => !!s.state.quotaEnabled);
-  const subjects = useSession((s) =>
-    s.state.subjects.map(({ id, title }) => ({ id, title })),
+  const link = ({ key, label, icon, current }: Link) => (
+    <Row
+      key={key}
+      id={key + "-link"}
+      icon={icon}
+      title={label}
+      selected={current}
+      onPress={() => (key === "main" ? open(key) : go(key as Page))}
+    />
   );
+  const [main, ...others] = pages;
+  const settings = others.pop();
   return (
     <View style={styles.panel}>
       <View style={styles.brand}>
@@ -24,60 +56,163 @@ export function Navigator() {
           Aeolus
         </Text>
         <IconButton
+          id="search-projects"
+          label={tr("Search")}
+          icon="search"
+          onPress={() => show("Search")}
+        />
+        <IconButton
+          id="new-project"
           label={tr("New project")}
           icon="new"
-          onPress={() => actions.show("NewProject")}
+          onPress={() => show("NewProject")}
         />
       </View>
-      <Row
-        id="console"
-        icon="chat"
-        title={tr("Console")}
-        selected={subject === "main"}
-        onPress={() => actions.open("main")}
-      />
-      <Row
-        icon="inbox"
-        title={tr("Inbox")}
-        selected={page === "inbox"}
-        onPress={() => actions.go("inbox")}
-      />
-      <ScrollView style={styles.list} contentContainerStyle={styles.rows}>
-        {subjects.map((x) => (
-          <Row
-            key={x.id}
-            title={x.title}
-            selected={x.id === subject}
-            onPress={() => actions.open(x.id)}
-          />
-        ))}
-      </ScrollView>
-      <View style={styles.foot}>
-        {usage && (
-          <Row
-            icon="usage"
-            title={tr("Usage")}
-            selected={page === "usage"}
-            onPress={() => actions.go("usage")}
+      {link(main)}
+      <SectionList
+        testID="project-list"
+        style={styles.list}
+        contentContainerStyle={styles.rows}
+        sections={sections}
+        keyExtractor={(row) => row.key}
+        stickySectionHeadersEnabled={false}
+        initialNumToRender={20}
+        renderSectionHeader={({ section }) => (
+          <Heading
+            group={section}
+            current={inbox}
+            onPress={section.key === "inbox" ? () => go("inbox") : undefined}
           />
         )}
+        renderItem={({ item }) => <SessionRow session={item} />}
+        renderSectionFooter={({ section }) =>
+          section.data.length ? null : (
+            <Text kind="small" style={styles.empty}>
+              {section.empty}
+            </Text>
+          )
+        }
+      />
+      <View style={styles.foot}>
+        {others.map(link)}
         <View style={styles.line}>
-          <View style={styles.grow}>
-            <Row
-              id="settings-link"
-              icon="settings"
-              title={tr("Settings")}
-              selected={page === "settings"}
-              onPress={() => actions.go("settings")}
-            />
-          </View>
+          <View style={styles.grow}>{settings && link(settings)}</View>
           <IconButton
+            id="theme"
             label={dark ? tr("Light") : tr("Dark")}
             icon={dark ? "sun" : "moon"}
-            onPress={() => actions.setTheme(dark ? "light" : "dark")}
+            onPress={() => setTheme(dark ? "light" : "dark")}
           />
         </View>
       </View>
+    </View>
+  );
+}
+
+/** The heading of the inbox opens its page. */
+function Heading(props: {
+  group: Pick<Group, "key" | "label" | "count">;
+  current: boolean;
+  onPress?: () => void;
+}) {
+  const styles = useStyles();
+  const { group, onPress } = props;
+  const current = props.current && !!onPress;
+  const content = (
+    <>
+      <Text kind="small" tone={current ? "ink" : "muted"} style={styles.label}>
+        {group.label}
+      </Text>
+      <Text kind="small">{group.count}</Text>
+    </>
+  );
+  if (!onPress)
+    return (
+      <View accessibilityRole="header" style={styles.heading}>
+        {content}
+      </View>
+    );
+  return (
+    <Pressable
+      testID={"group-" + group.key}
+      accessibilityRole="button"
+      accessibilityLabel={group.label + " " + group.count}
+      aria-selected={current}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.heading,
+        (pressed || current) && styles.active,
+      ]}
+    >
+      {content}
+      <View style={styles.grow} />
+      <Icon name="right" size={14} tone="muted" />
+    </Pressable>
+  );
+}
+
+const SessionRow = memo(function SessionRow(props: { session: Session }) {
+  const { drawer, open, show, state } = useActions();
+  const { key, title, label, hint, current, notice, ...row } = props.session;
+  const { delegation, status, question, open: place } = row;
+  function press() {
+    if (!question) return open(place.id, place.entry, place.visit);
+    // It may have been answered since this row was drawn.
+    const now = pending(state(), question);
+    if (now) show("Decision", { id: now.id });
+    else drawer();
+  }
+  return (
+    <Row
+      id={key}
+      title={title}
+      detail={notice?.text}
+      label={[label, status?.label, notice?.text, hint]
+        .filter(Boolean)
+        .join(" · ")}
+      selected={current}
+      leading={notice && <NoticeMark mark={notice.mark} />}
+      trailing={
+        <>
+          {delegation && <Undelegated finishing={delegation.finishing} />}
+          {status &&
+            (status.waiting ? (
+              <Icon name="clock" size={15} tone="muted" />
+            ) : (
+              <Spinner />
+            ))}
+        </>
+      }
+      onPress={press}
+    />
+  );
+});
+
+function NoticeMark({ mark }: Pick<NonNullable<Session["notice"]>, "mark">) {
+  const styles = useStyles();
+  return (
+    <View style={styles.notice}>
+      {mark === "unread" ? (
+        <Dot />
+      ) : (
+        <Icon name={mark} size={16} tone="amber" />
+      )}
+    </View>
+  );
+}
+
+/** Delegation is off. Half a disc while executor jobs still finish. */
+function Undelegated({ finishing }: { finishing: boolean }) {
+  const styles = useStyles();
+  if (!finishing)
+    return (
+      <Text testID="off-mark" tone="amber" style={styles.off}>
+        −
+      </Text>
+    );
+  return (
+    <View testID="finishing-mark" style={styles.disc}>
+      <View style={styles.half} />
     </View>
   );
 }
@@ -88,12 +223,36 @@ const useStyles = themed((c) => ({
     minHeight: bar,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
     paddingLeft: 10,
   },
-  name: { flex: 1 },
-  list: { flex: 1, marginTop: 10 },
+  name: { flex: 1, marginLeft: 10 },
+  list: { flex: 1, marginTop: 4 },
   rows: { paddingBottom: 16 },
+  heading: {
+    minHeight: touch,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 8,
+    paddingHorizontal: 11,
+    borderRadius: radius.control,
+  },
+  label: { fontWeight: "500" },
+  active: { backgroundColor: c.active },
+  empty: { paddingHorizontal: 11, paddingBottom: 6 },
+  notice: { width: 16, alignItems: "center" },
+  off: { width: 14, textAlign: "center", fontWeight: "700" },
+  disc: {
+    width: 12,
+    height: 12,
+    marginHorizontal: 1,
+    justifyContent: "flex-end",
+    borderWidth: 1.5,
+    borderColor: c.amber,
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  half: { height: "50%", backgroundColor: c.amber },
   foot: { paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
   line: { flexDirection: "row", alignItems: "center" },
   grow: { flex: 1 },
