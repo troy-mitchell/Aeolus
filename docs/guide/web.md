@@ -49,8 +49,9 @@ and can detect a conflicting IPv4 listener on Linux when procfs is
 available. You can keep a port already used by the current daemon.
 The address is only reserved when the daemon starts.
 
-In a source checkout [build the browser client](maintenance.md#build-the-browser-client)
-first. You can also edit these keys in the configuration directly.
+In a source checkout the next start also
+[builds the browser client](#build-the-client-in-a-checkout). You can also
+edit these keys in the configuration directly.
 
 ```json
 {
@@ -66,7 +67,6 @@ before restarting.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build:web
 ./bin/aeolus daemon restart
 ./bin/aeolus web status
 cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"
@@ -97,6 +97,30 @@ The daemon generates a random token in the private state directory. It
 survives restarts. To revoke access, stop at idle, move `web.token` to a
 private backup outside the state directory and start again. Connect with
 the new token. Do not reuse the previous credential.
+
+## Build the client in a checkout
+
+A source checkout with Web access enabled builds the browser client when it
+is missing, damaged or older than its sources. This happens before a daemon
+starts, whether you run `./bin/aeolus`, `daemon start`, `daemon restart` or
+`daemon` in the foreground. A release contains the client and never builds.
+Neither does a checkout with Web access disabled or with a matching client.
+
+After you update the sources, run `./bin/aeolus daemon restart`. A daemon
+that already runs keeps the client it loaded. Opening the terminal or
+running `daemon start` neither builds nor restarts it.
+
+| Situation | What happens when the build fails |
+| --- | --- |
+| No daemon runs | A warning shows the last lines of the build. The daemon starts with the earlier client, or the page explains that there is none. The terminal, the mobile app and the API work. |
+| A daemon runs and you restart it | The restart is cancelled with an error. The daemon keeps running and serves the same client as before. |
+
+If you need the new daemon more than the new client, stop the daemon and
+start it. That start only warns.
+
+The first build downloads the locked dependencies of `app/` and can take a
+few minutes. You can also
+[build it by hand](maintenance.md#build-the-browser-client) beforehand.
 
 ## Check the Web UI
 

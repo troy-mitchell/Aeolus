@@ -42,8 +42,11 @@ to check the same requirements on new work across entry points and
 preserve existing work. Run `node --test tests/pi-auth.test.ts` for the
 private login wrapper and non-refreshing status check. Use
 `node --test tests/web-command.test.ts tests/web.test.ts` for saved and
-active settings and the browser API. Confirm that the browser suite checks
-readiness and the terminal tests keep drafts when setup is incomplete.
+active settings, the client that the listener really serves and the browser
+API. `node --test tests/daemon-start.test.ts` checks when a start or a restart
+builds the client, and that a failure leaves the running daemon alone.
+Confirm that the browser suite checks readiness and the terminal tests keep
+drafts when setup is incomplete.
 
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.
@@ -535,6 +538,13 @@ kills or stops a build in each phase, also between the two renames, changes
 the sources meanwhile and breaks the export. The earlier client must stay the
 same byte for byte. Without `setpriv` it reports that it could not check the
 tools of a killed script.
+
+`tests/daemon-start.test.ts` and `tests/web-command.test.ts` start the command
+line from the copy in `tests/web-checkout.ts`. Its build script is a stub that
+a test can hold or let fail, so neither suite downloads anything. They compare
+bytes over HTTP before and after a restart, look for a second daemon in
+`/proc` and put other services at the address. The wait for a build that
+outlasts the health check takes real time.
 
 Check the build itself with pnpm, the daemon's dependencies and an empty
 directory. The script builds into it and checks that the output is complete,

@@ -62,13 +62,13 @@ Rust toolchain that supports the 2024 edition. Follow the same
 ```sh
 pnpm install --frozen-lockfile
 cargo build --release --locked --manifest-path tui/Cargo.toml
-pnpm build:web
 ./bin/aeolus --version
 ./bin/aeolus
 ```
 
-`pnpm build:web` creates the [browser client](maintenance.md#build-the-browser-client).
-Leave it out if you use only the terminal or the mobile app.
+With [Web access](web.md) enabled, the first start also
+[builds the browser client](web.md#build-the-client-in-a-checkout). That needs
+a few minutes and a network connection once.
 
 If setup is incomplete, you can still inspect previous work, answer
 pending questions and cancel active runs. Run `./bin/aeolus doctor` for

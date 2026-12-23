@@ -153,14 +153,7 @@ export function readiness(
     );
     const files = client();
     if (files)
-      checks.push(
-        check(
-          "web.client",
-          files,
-          "Run pnpm build:web, then restart the daemon",
-          false,
-        ),
-      );
+      checks.push(check("web.client", files, "aeolus daemon restart", false));
   } else checks.push(check("web", "disabled", "aeolus setup web", false));
   return { ready: !checks.some((c) => c.level === "required"), checks };
 }

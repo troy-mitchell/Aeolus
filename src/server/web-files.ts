@@ -74,8 +74,8 @@ function unbuilt(root: string, language: string): WebFile {
   </head>
   <body>
     <h1>${tr("The browser client is not built")}</h1>
-    <p>${tr("Run this command in the Aeolus checkout, then restart the daemon when it is idle.")}</p>
-    <pre>pnpm build:web</pre>
+    <p>${tr("Run this command in the Aeolus checkout when the daemon is idle. It builds the client first.")}</p>
+    <pre>./bin/aeolus daemon restart</pre>
     <p>${tr("The daemon, the terminal and the mobile app work without it.")}</p>
   </body>
 </html>

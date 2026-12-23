@@ -10,6 +10,8 @@ handling in services.ts and domain decisions in the owning service.
 - Isolate optional failures. Roll back required startup failures in dependency-safe order.
 - Dispose consumers before dependencies and close listeners on partial startup.
 - Reflect disabled capabilities in the transport and terminal.
+- Never build or download anything here. The [command line](../cli/AGENTS.md)
+  prepares the browser client. Start with whatever `web/` contains.
 
 ## Verification
 

@@ -104,16 +104,20 @@ conversations. No separate migration command is needed.
    the directory containing `config.json`. Keep the backup private.
    Include any custom locations selected by `AEOLUS_HOME` and `AEOLUS_CONFIG`.
 3. Update the source, then run the following commands. The launcher checks
-   the release build with Cargo on startup. Prebuild to avoid waiting.
+   the release build with Cargo on startup. Prebuild to avoid waiting. With
+   Web access enabled, the start also builds a changed browser client.
 
 ```sh
 pnpm install --frozen-lockfile
 cargo build --release --locked --manifest-path tui/Cargo.toml
-pnpm build:web
 ./bin/aeolus daemon start
 ./bin/aeolus daemon status
 ./bin/aeolus
 ```
+
+Without a backup, `./bin/aeolus daemon restart` replaces the stop and the
+start. Detached workers continue. It prepares everything first and
+[keeps the running daemon](web.md#build-the-client-in-a-checkout) if that fails.
 
 ### Build the browser client
 
@@ -142,7 +146,7 @@ The daemon never builds anything itself. It reads `web/` once when it starts.
 | Situation | What you see |
 | --- | --- |
 | No client was built | The browser shows the command to run. The terminal, the mobile app and the API work. |
-| The sources changed after the build | The daemon serves the older client. **Settings → Environment** and the daemon's error output ask for a rebuild. |
+| The sources changed after the build | The daemon serves the older client. **Settings → Environment** and `./bin/aeolus web status` say so. |
 | The client was built after the daemon started | The daemon serves what it read before. Restart it when it is idle. |
 | "holds files that no build created" | `web/` contains something else, such as the sources of an older version. Move it, then build again. |
 

@@ -16,9 +16,10 @@ cargo build --locked --manifest-path tui/Cargo.toml
 ./bin/aeolus --version
 ```
 
-Run [`pnpm build:web`](../guide/maintenance.md#build-the-browser-client) before
-you open the browser client, and again after changing `app/`, `client/` or
-`ui/`. The Node tests need no build.
+A daemon with Web access enabled gets its browser client
+[built before it starts](../guide/web.md#build-the-client-in-a-checkout). Restart
+it after changing `app/`, `client/` or `ui/`. The browser suite needs
+`pnpm build:web` first, and the Node tests need no build.
 
 The default tests use fixtures. See [getting started](../guide/getting-started.md)
 before launching a configured client. Use disposable directories for

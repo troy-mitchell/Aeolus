@@ -34,6 +34,9 @@ Use `./bin/aeolus tui --debug` for a development build. For command-line use, st
 ./bin/aeolus daemon status
 ```
 
+The first command does nothing if a daemon already runs. With Web access
+enabled, a source checkout first
+[builds a changed browser client](web.md#build-the-client-in-a-checkout).
 The second command reports the running daemon's health and startup version.
 Use `./bin/aeolus status` for a snapshot of conversations and tasks. The
 snapshot can include private prompts, directory names, and results.
@@ -127,14 +130,20 @@ task can keep running after the exchange finishes.
 
 Run `./bin/aeolus daemon restart` to reload the configuration and modules
 from the current shell environment. If the daemon is stopped, this command
-starts it. Otherwise it checks the settings, requests shutdown, waits for
-the old instance to exit and checks the replacement's health. A shutdown
-timeout returns an error without forcing termination.
+starts it. Otherwise it first does everything that can fail while the daemon
+still serves. It checks the settings and the browser listener and, in a source
+checkout with Web access enabled, builds a changed browser client. An error
+in one of these steps cancels the restart, and the running daemon stays as it
+was. Then it requests shutdown, waits for the old instance to exit and checks
+the replacement's health. With Web access enabled it also requests the client
+from the address and compares it with the build. A shutdown timeout returns an
+error without forcing termination.
 
 Detached workers continue their current attempts. The new daemon collects
 their results. Let outstanding console replies finish first because
-in-process model calls can be interrupted. If startup fails, run
-`./bin/aeolus daemon` in the foreground for diagnostics.
+in-process model calls can be interrupted. The command says so if the new
+daemon does not start. Run `./bin/aeolus daemon` in the foreground for
+diagnostics.
 
 ## Stop the daemon
 

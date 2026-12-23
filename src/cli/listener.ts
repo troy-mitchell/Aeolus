@@ -60,7 +60,6 @@ export function localAddress(listen: string) {
 // to another process. The daemon still checks the actual bind at startup.
 function conflict(listen: string) {
   const [host, port] = listen.split(":");
-  if (!localAddress(listen)) return "unavailable";
   const target = host
     .split(".")
     .reverse()
@@ -91,15 +90,18 @@ export function checkWeb(result: Readiness, cfg: Config, active: ActiveWeb) {
       issue: "restart",
       action: "Restart the daemon when idle",
     });
-  if (
-    !web?.enabled ||
+  if (!web?.enabled) return;
+  // The running daemon keeps its port, but nobody can bind a lost address.
+  const kept =
     active === "unknown" ||
     (typeof active === "object" &&
       active.enabled &&
-      active.listen === web.listen)
-  )
-    return;
-  const issue = conflict(web.listen);
+      active.listen === web.listen);
+  const issue = !localAddress(web.listen)
+    ? "unavailable"
+    : kept
+      ? undefined
+      : conflict(web.listen);
   if (!issue) return;
   result.checks.push({
     id: "web.listener",
@@ -110,7 +112,7 @@ export function checkWeb(result: Readiness, cfg: Config, active: ActiveWeb) {
   result.ready = false;
 }
 
-// A wizard, unattended plan and web enable must reject the same
+// A wizard, unattended plan, web enable and a restart must reject the same
 // unusable settings, while allowing the active daemon to keep its port.
 export async function validateListener(cfg: Config, state: string) {
   readWebToken(join(state, "web.token"));

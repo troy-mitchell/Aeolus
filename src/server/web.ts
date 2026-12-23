@@ -176,7 +176,7 @@ export async function startWeb(d: Dispatcher, listen: string) {
     console.error(
       "The browser client " +
         issues[running.client] +
-        ". Run pnpm build:web in the checkout and restart the daemon.",
+        ". Run aeolus daemon restart to build it.",
     );
   const devices = trusted ? undefined : webDevices(home, secret(), listen),
     dispatch = application(d, false, () => running),

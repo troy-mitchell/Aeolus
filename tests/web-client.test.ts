@@ -361,7 +361,7 @@ test(
       id: "web.client",
       level: "warning",
       issue,
-      action: "Run pnpm build:web, then restart the daemon",
+      action: "aeolus daemon restart",
     });
 
     // Without a build.
@@ -372,7 +372,7 @@ test(
       assert.equal(page.headers["content-type"], "text/html; charset=utf-8");
       const text = page.body.toString();
       assert.match(text, /<html lang="zh-CN">[^]*网页客户端尚未构建/);
-      assert.match(text, /<pre>pnpm build:web<\/pre>/);
+      assert.match(text, /<pre>\.\/bin\/aeolus daemon restart<\/pre>/);
       // The policy allows nothing inline, and there is no other file.
       assert.doesNotMatch(text, /<script|<style|<link|style=|src=/);
       assert(!text.includes(root));
@@ -391,7 +391,7 @@ test(
       assert.deepEqual(text.body, readFileSync(file));
     }
     assert.deepEqual(await check(), item("missing"));
-    assert.match(log, /not built\. Run pnpm build:web/);
+    assert.match(log, /is not built\. Run aeolus daemon restart/);
 
     // With one.
     log = "";
@@ -445,7 +445,7 @@ test(
     await f.restart(() => write(root, { "client/model.js": "changed" }));
     assert.equal((await get("/")).status, 200);
     assert.deepEqual(await check(), item("outdated"));
-    assert.match(log, /does not match its sources\. Run pnpm build:web/);
+    assert.match(log, /does not match its sources\. Run aeolus daemon restart/);
     record(root);
     assert.deepEqual(await check(), item("outdated"));
 
