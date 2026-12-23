@@ -437,6 +437,7 @@ fixture daemon and also fail on any warning or violation. App in
 | --- | --- |
 | `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, a lost revocation and the daemon's checks after a reconnect |
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, clocks without a snapshot and one usage check at a time |
+| `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, read receipts, sends, lost answers and drafts. A third argument names the cases to run |
 
 ```sh
 (cd app && node_modules/.bin/expo export --platform web \
@@ -464,6 +465,10 @@ restart, the background and the request headers. It fails if the view
 hierarchy names a web view. Look at the screenshots. It cannot check a
 phone's Tailscale connection.
 
+`app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
+the conversation scenario with the native scroll view, the keyboard, the back
+action, larger text and the dark mode.
+
 `app/scripts/build-ios.sh` needs macOS with Xcode 26.4. The workflow builds
 the unsigned IPA and drives a simulator with Maestro against
 `app/tests/stub.mjs`, on an address in the Tailscale range. A simulator
@@ -476,6 +481,7 @@ simulator.
 | `client/` | `node --test tests/client-*.test.ts tests/browser-*.test.ts`, the [browser suite](#web-client) and the App suite |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
 | A screen of the app | Its browser scenario above |
+| Conversation or composer in the app | Also `node --test tests/client-places.test.ts` and `app/tests/conversation-emulator.mjs` |
 | Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
 | iOS, native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) for both platforms |
 | Signing, artifacts or publication | `node --test tests/release.test.ts` and actionlint |

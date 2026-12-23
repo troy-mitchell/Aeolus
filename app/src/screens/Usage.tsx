@@ -183,7 +183,8 @@ function RefreshButton(props: {
       testID={"refresh-" + target}
       accessibilityRole="button"
       accessibilityLabel={props.title + " · " + label}
-      accessibilityState={{ busy, disabled }}
+      aria-busy={busy}
+      aria-disabled={disabled}
       disabled={disabled}
       onPress={() => props.onPress(target)}
       style={({ pressed }) => [styles.refresh, pressed && styles.pressed]}
