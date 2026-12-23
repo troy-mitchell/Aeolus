@@ -254,7 +254,7 @@ const cases = {
 
   async folding() {
     await tap("projects");
-    await tap("console");
+    await tap("main-link");
     await wait(1000);
     // A source on the console leads to an entry almost 2,000 rows back.
     const first = "fold-ask-notes5";
@@ -274,7 +274,7 @@ const cases = {
     ok("a source opens its entry far back and stays there");
 
     await tap("projects");
-    await tap("console");
+    await tap("main-link");
     await wait(1000);
     await atEnd();
     const folds = () => nodes().filter((n) => n.id.startsWith("fold-"));
