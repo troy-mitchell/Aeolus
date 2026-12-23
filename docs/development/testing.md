@@ -430,10 +430,10 @@ CHROME_BIN="$(command -v google-chrome)" node app/tests/web.mjs \
 
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
-client, one recorded send, a new process, an unreachable daemon, a daemon
-restart, the background and the request headers. It fails if the view
-hierarchy names a web view. Look at the screenshots. It cannot check a
-phone's Tailscale connection.
+client, one recorded send, a search typed on the keyboard, a new process, an
+unreachable daemon, a daemon restart, the background and the request
+headers. It fails if the view hierarchy names a web view. Look at the
+screenshots. It cannot check a phone's Tailscale connection.
 
 `app/tests/projects.mjs` covers the project drawer, a new project, the
 inbox, questions, the settings of a conversation and the search. It operates

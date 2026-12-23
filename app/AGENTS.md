@@ -109,7 +109,9 @@ daemon. Check gestures, the keyboard and the system bars on a device.
 `uiautomator` finds nothing on a screen that changes every second. Set the
 global `transition_animation_scale` to 0, which is Android's reduced motion,
 to stop the spinners. A running `Elapsed` still blocks it, so open such a
-screen without one or tap by position.
+screen without one or tap by position. `adb shell input text` goes around
+the keyboard. Press the keys that `uiautomator dump --windows` lists instead
+when a field or its focus changes.
 
 Update the [user guide](../docs/guide/mobile.md) when a screen, message or
 requirement changes. The [release guide](../docs/development/mobile-release.md)
