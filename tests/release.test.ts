@@ -571,6 +571,31 @@ test("every package version must agree with the release tag", (t) => {
   assert.ok(!existsSync(file("output")));
 });
 
+// A former account name can be registered by anybody, who would then serve
+// the installer behind each address that still uses it.
+test("every address of the repository uses its current name", () => {
+  const found = execFileSync(
+    "git",
+    [
+      ...["grep", "-IoiE", "github(usercontent)?\\.com[/:][^/ ]+/aeolus"],
+      // The client of v0.1.6 asks for the former name.
+      ...["--", ".", ":!tests/releases.ts"],
+    ],
+    { encoding: "utf8" },
+  )
+    .trim()
+    .split("\n")
+    .map((line) => line.split(/:(.*)/));
+  const names = found.map(([, address]) => address.split(/[/:]/, 2)[1]);
+  assert.deepEqual([...new Set(names)], ["troy-mitchell"]);
+  const files = new Set(found.map(([file]) => file));
+  for (const file of [
+    ...["README.md", "install.sh", "client/environment.js"],
+    "scripts/distribution/tree.py",
+  ])
+    assert(files.has(file), file);
+});
+
 test("invalid signatures, empty notes, changed targets and existing releases never publish", (t) => {
   const { response, create, file, object } = fixture(t);
   const original = structuredClone(response);

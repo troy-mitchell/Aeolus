@@ -328,7 +328,8 @@ filter, version fields, main ancestry, signature results, unchanged tag
 identity and preservation of Markdown headings. Test that exactly the two
 archives, the APK and `SHA256SUMS` are published, the digests passed between
 jobs, a description that differs from the tag or the archives, missing files,
-symlinks and extra files. Check that a missing signing secret stops the first job, that only
+symlinks and extra files. Check that every public address names one repository,
+that a missing signing secret stops the first job, that only
 the Android release step names one and that its keystore is private and gone
 after a failed build. Actionlint covers the calls between workflows.
 Run the [Linux distribution checks](distribution.md) on an x86_64 host

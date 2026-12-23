@@ -25,12 +25,13 @@ export const installer = join(checkout, "install.sh");
 export const core = "aeolus-linux-x86_64.tar.gz";
 export const addon = "aeolus-pi-linux-x86_64.tar.gz";
 export const sums = "SHA256SUMS";
-export const downloads =
-  "https://github.com/TroyMitchell911/Aeolus/releases/download/";
-export const latest =
-  "https://github.com/TroyMitchell911/Aeolus/releases/latest/download/";
-// The last release that described itself in release.txt.
+const releases = "https://github.com/troy-mitchell/Aeolus/releases/";
+export const downloads = releases + "download/";
+export const latest = releases + "latest/download/";
+// The last release that described itself in release.txt. It asks under the
+// former name of the GitHub account, which GitHub redirects.
 export const legacy = "v0.1.6";
+export const former = "https://github.com/TroyMitchell911/Aeolus/releases/";
 export const tagged =
   spawnSync("git", ["cat-file", "-e", legacy + "^{commit}"], { cwd: checkout })
     .status === 0;
@@ -123,6 +124,7 @@ while [ $# -gt 0 ]; do
 done
 [ "$secure" = ++ ] || exit 2
 echo "$url" >> "$MIRROR/requests"
+case $url in ${former}*) url=${releases}\${url#${former}} ;; esac
 case $url in
   ${latest}*) file=v$(cat "$MIRROR/latest")/\${url##*/} ;;
   ${downloads}*) file=\${url#${downloads}} ;;

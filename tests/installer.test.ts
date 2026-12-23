@@ -23,6 +23,7 @@ import {
   core,
   downloads,
   environment,
+  former,
   installer,
   latest,
   legacy,
@@ -528,7 +529,7 @@ test(
       ["update", "pi"],
     ]) {
       f.refused(f.cli(...args), /Download failed\. No version was switched/);
-      assert.deepEqual(f.requests(), [latest + "release.txt"]);
+      assert.deepEqual(f.requests(), [former + "latest/download/release.txt"]);
     }
     const next = join(f.mirror, "v0.1.7");
     assert.notEqual(f.cli("update", "--from", next).status, 0);

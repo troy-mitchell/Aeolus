@@ -451,7 +451,7 @@ async function settings(served, listen, token, f, names) {
   await item("source").click();
   await (await popup).waitForLoadState();
   await (await popup).close();
-  assert.match(visited[0], /^https:\/\/github\.com\/TroyMitchell911\/Aeolus/);
+  assert.match(visited[0], /^https:\/\/github\.com\/troy-mitchell\/Aeolus/);
 
   const files = [];
   s.page.on("request", (request) => {

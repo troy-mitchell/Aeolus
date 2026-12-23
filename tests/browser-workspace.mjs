@@ -612,7 +612,7 @@ async function settings({ page, item, shot }) {
     await source.evaluate((n) => [n.nodeName, n.href, n.target, n.rel]),
     [
       "A",
-      "https://github.com/TroyMitchell911/Aeolus",
+      "https://github.com/troy-mitchell/Aeolus",
       "_blank",
       "noopener noreferrer",
     ],

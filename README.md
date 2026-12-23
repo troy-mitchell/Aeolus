@@ -57,24 +57,24 @@ with `Space u`, including separate Gemini and Claude/GPT pools for `agy`.
 
 ## Install on Linux x86_64
 
-This installs the [latest stable release](https://github.com/TroyMitchell911/Aeolus/releases/latest)
+This installs the [latest stable release](https://github.com/troy-mitchell/Aeolus/releases/latest)
 for your user:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TroyMitchell911/Aeolus/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/troy-mitchell/Aeolus/main/install.sh | sh
 ```
 
 To include a private Pi executor, use this command instead. It leaves
 any Pi already on your PATH and its personal profile alone.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TroyMitchell911/Aeolus/main/install.sh | sh -s -- --with-pi
+curl -fsSL https://raw.githubusercontent.com/troy-mitchell/Aeolus/main/install.sh | sh -s -- --with-pi
 ```
 
 To choose a release, starting with v0.1.6, name its version:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TroyMitchell911/Aeolus/main/install.sh | sh -s -- --version 0.1.6
+curl -fsSL https://raw.githubusercontent.com/troy-mitchell/Aeolus/main/install.sh | sh -s -- --version 0.1.6
 ```
 
 [The installer](install.sh) checks every archive before it switches the

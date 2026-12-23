@@ -66,7 +66,7 @@ test("readiness separates what blocks work from what is only missing", () => {
 });
 
 test("the source link names a commit only if it can exist", () => {
-  const repository = "https://github.com/TroyMitchell911/Aeolus";
+  const repository = "https://github.com/troy-mitchell/Aeolus";
   const commit = "0123abc";
   const view = version({ version: "1.2.3", commit });
   assert.equal(view.source, repository + "/tree/0123abc");

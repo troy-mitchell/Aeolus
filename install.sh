@@ -9,7 +9,7 @@ install_aeolus() {
   umask 077
   fail() { printf '%s\n' "Aeolus: $*" >&2; exit 1; }
   usage='usage: sh install.sh [--with-pi] [--prefix /path] [--version X.Y.Z] [--from /offline/directory]'
-  repo=https://github.com/TroyMitchell911/Aeolus/releases
+  repo=https://github.com/troy-mitchell/Aeolus/releases
   sums=SHA256SUMS
   prefix=$HOME/.local
   requested=

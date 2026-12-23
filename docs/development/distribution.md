@@ -114,5 +114,11 @@ Each installed version keeps the description in `.aeolus-release` as one
 line with the seven fields of `release.txt`, which lets v0.1.6 and later
 versions switch to each other.
 
+The README, the installer, the client and the notices in the archives carry
+the address of the repository. Change all of them when it moves. A redirect
+from a former name ends as soon as somebody else registers that name, who
+could then serve the installer. `tests/release.test.ts` refuses a second
+address. Only the fixture of v0.1.6 keeps the one that release asks for.
+
 See [maintenance](../guide/maintenance.md) for offline installation,
 upgrades and rollback. No additional Aeolus source bundle is built.

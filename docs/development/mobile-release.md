@@ -48,7 +48,7 @@ The two password commands ask for the value, so it stays out of the shell
 history. Enter the same password for both.
 
 ```sh
-repo=TroyMitchell911/Aeolus
+repo=troy-mitchell/Aeolus
 base64 < aeolus-release.keystore |
   gh secret set AEOLUS_ANDROID_KEYSTORE_BASE64 --repo "$repo"
 gh secret set AEOLUS_ANDROID_KEYSTORE_PASSWORD --repo "$repo"
@@ -96,8 +96,8 @@ you install the next. Test builds read no secret.
 
 ```sh
 git push "${remote:?Set the GitHub remote name}" HEAD:refs/heads/test/mobile-example
-gh run list --repo TroyMitchell911/Aeolus --branch test/mobile-example
-gh run download RUN_ID --repo TroyMitchell911/Aeolus
+gh run list --repo troy-mitchell/Aeolus --branch test/mobile-example
+gh run download RUN_ID --repo troy-mitchell/Aeolus
 ```
 
 Delete the branch afterwards. Follow the [test

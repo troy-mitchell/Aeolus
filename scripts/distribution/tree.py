@@ -11,7 +11,7 @@ metadata = json.loads(Path("build-info.json").read_text())
 notices = Path("notices")
 summary = [
     "Aeolus, GNU AGPL v3.0 only. See LICENSE.",
-    "Source: https://github.com/TroyMitchell911/Aeolus/tree/" + metadata["commit"],
+    "Source: https://github.com/troy-mitchell/Aeolus/tree/" + metadata["commit"],
     "Node.js (unofficial musl build), musl, libgcc and libstdc++: see notices/.",
     "Rust runtime: see notices/rust/. Input URLs and checksums: notices/inputs.tsv.",
 ]

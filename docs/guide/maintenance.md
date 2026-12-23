@@ -91,6 +91,10 @@ executor bindings, and v0.1.6 stays available for `aeolus rollback`. From
 then on `aeolus update` works. `aeolus install pi` in v0.1.6 still adds the
 Pi of that version.
 
+v0.1.6 downloads under the former name of the GitHub account. That works only
+while GitHub redirects the name, so prefer the installation command, which
+uses the current one.
+
 ## Update a source checkout
 
 The daemon upgrades supported databases automatically when it opens
