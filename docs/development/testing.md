@@ -463,7 +463,7 @@ phone's form for an address, which only an export with
 | Scenario | Covers |
 | --- | --- |
 | `access.mjs` | Browser sign-in: tabs, a remembered browser, expiry, revocation, slow and refused answers, state left by the earlier page and a listener without sign-in |
-| `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, a lost revocation and the daemon's checks after a reconnect |
+| `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, the three appearances, a lost revocation and the daemon's checks after a reconnect |
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, clocks without a snapshot and one usage check at a time |
 | `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, read receipts, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
 | `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings and search: lost, late and refused answers, and names, touch sizes and overflow at every screenshot |

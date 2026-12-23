@@ -37,7 +37,7 @@ Use `aeolus doctor` on the host to check settings for the next start.
 
 The browser loads Geist, Geist Mono and Lucide assets locally, including
 in the Linux package. Open **Settings → About** to read their licenses
-separately from the Aeolus license.
+under **Third-party licenses**, separately from the Aeolus license.
 
 ## Start on loopback
 

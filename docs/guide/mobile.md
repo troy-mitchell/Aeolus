@@ -242,6 +242,7 @@ Open **Settings** at the bottom of the projects panel.
 **General** holds what belongs to this device and its connection.
 
 - **Appearance** and **Language** take effect at once and stay on the phone.
+  **System** follows the light or dark mode of the phone.
 - **Connection** shows the address and whether the daemon answers. **Edit
   connection** opens the form of the first start. Enter the token again, even
   if only the address changes. **Cancel** stops a running check. If the check
@@ -264,4 +265,5 @@ that repairs a problem. A dot marks the tab when something needs attention.
 Run the command on the computer. An older daemon has no such tab.
 
 **About** shows the version of the daemon, not of the app. It opens the
-matching source, the license and the license of the icons.
+matching source and the license. **Third-party licenses** has that of the
+icons.

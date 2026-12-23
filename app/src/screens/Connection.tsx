@@ -12,7 +12,9 @@ import { problems } from "../../../client/labels.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession, type Problem } from "../session";
 import {
+  Appear,
   Button,
+  Card,
   Dot,
   Fact,
   Field,
@@ -284,12 +286,17 @@ export function Connection() {
         </Fact>
       </View>
       {editing ? (
-        <View style={styles.edit}>
-          <ConnectionForm
-            kept={tr("The saved connection stays in use.")}
-            onCancel={() => setEditing(false)}
-          />
-        </View>
+        <Appear style={styles.edit}>
+          <Card>
+            <Text kind="heading" style={styles.heading}>
+              {tr("Edit connection")}
+            </Text>
+            <ConnectionForm
+              kept={tr("The saved connection stays in use.")}
+              onCancel={() => setEditing(false)}
+            />
+          </Card>
+        </Appear>
       ) : (
         <View style={styles.actions}>
           <Button
@@ -299,6 +306,7 @@ export function Connection() {
           />
           <Button
             id="sign-out"
+            kind="danger"
             icon="logout"
             label={tr("Sign out")}
             onPress={() => void leave()}
@@ -326,6 +334,13 @@ const useStyles = themed((c) => ({
   focused: { borderColor: c.accent },
   wrong: { borderColor: c.red },
   disabled: { opacity: 0.6 },
-  edit: { width: "100%", maxWidth: 400, paddingTop: 4 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  edit: { width: "100%", maxWidth: 430 },
+  heading: { paddingBottom: 4 },
+  // Signing out is far from what is pressed more often.
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 8,
+  },
 }));

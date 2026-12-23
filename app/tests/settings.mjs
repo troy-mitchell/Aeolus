@@ -253,6 +253,8 @@ async function connection(served, token, f) {
   const before = await saved();
 
   await item("edit-connection").click();
+  await item("token").scrollIntoViewIfNeeded();
+  await s.capture("edit");
   await item("token").fill("1".repeat(64));
   // Another tab of the settings does not throw the entries away.
   await item("tab-about").click();
@@ -350,6 +352,36 @@ async function settings(served, listen, token, f, names) {
   await text(tr("Appearance")).waitFor();
   await item("revoke-" + device).waitFor();
   await s.capture("general");
+  // Three equal pictures beside each other, each with its name on one line.
+  const themes = ["theme-light", "theme-dark", "theme-system"];
+  const pictures = await Promise.all(
+    themes.map(async (id) => {
+      const { x, y, width } = await item(id).boundingBox();
+      const { height } = await item(id).locator("[dir=auto]").boundingBox();
+      return { x, y, width, height };
+    }),
+  );
+  const near = (a, b) => assert(Math.abs(a - b) < 1, `${a} and ${b}`);
+  for (const [i, { x, y, width, height }] of pictures.entries()) {
+    near(y, pictures[0].y);
+    near(width, pictures[0].width);
+    near(height, 21);
+    if (i) assert(x > pictures[i - 1].x + width);
+  }
+  // Signing out looks different and is not beside what is pressed more often.
+  const [edit, out, column] = await Promise.all(
+    ["edit-connection", "sign-out", "tab-general"].map((id) =>
+      item(id).boundingBox(),
+    ),
+  );
+  near(edit.x, column.x - 1);
+  assert(out.x - edit.x - edit.width > 40);
+  const ink = (id) =>
+    item(id)
+      .locator("[dir=auto]")
+      .evaluate((node) => getComputedStyle(node).color);
+  for (const id of ["sign-out", "revoke-" + device])
+    assert.notEqual(await ink(id), await ink("edit-connection"));
   const ground = () =>
     page.evaluate(() => {
       const [x, y] = [innerWidth / 2, innerHeight - 2];
@@ -358,16 +390,35 @@ async function settings(served, listen, token, f, names) {
         if (color !== "rgba(0, 0, 0, 0)") return color;
       }
     });
+  const [night, day] = ["rgb(19, 19, 20)", "rgb(255, 255, 255)"];
+  const chosen = async (id, color) => {
+    assert.deepEqual(
+      await Promise.all(themes.map(checked)),
+      themes.map((theme) => String(theme === id)),
+    );
+    assert.equal(await item(id).locator("svg").count(), 1);
+    // The page hears of the system's change a moment later.
+    for (let i = 0; i < 40 && (await ground()) !== color; i++)
+      await page.waitForTimeout(25);
+    assert.equal(await ground(), color);
+  };
   for (const [id, color] of [
-    ["theme-dark", "rgb(19, 19, 20)"],
-    ["theme-light", "rgb(255, 255, 255)"],
+    ["theme-dark", night],
+    ["theme-light", day],
   ]) {
     await item(id).click();
-    assert.equal(await checked(id), "true");
-    assert.equal(await checked("theme-system"), "false");
-    assert.equal(await ground(), color);
+    await chosen(id, color);
   }
-  await item("theme-system").click();
+  // They are one group for the keyboard, too.
+  await page.keyboard.press("ArrowLeft");
+  for (const [colorScheme, color] of [
+    ["dark", night],
+    ["light", day],
+    [scheme, scheme === "dark" ? night : day],
+  ]) {
+    await page.emulateMedia({ colorScheme });
+    await chosen("theme-system", color);
+  }
   step(`${name}: appearance and language take effect at once`);
 
   // The answer to the first revocation is lost after the daemon acted.

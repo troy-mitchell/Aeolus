@@ -29,6 +29,7 @@ function SignedIn() {
         <View style={{ flexDirection: "row" }}>
           <Button
             id="sign-out"
+            kind="danger"
             icon="logout"
             label={tr("Sign out")}
             onPress={signOut}
