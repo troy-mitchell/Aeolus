@@ -189,9 +189,9 @@ try {
       page.screenshot({ path: `${screenshots}/${name}-${part}.png` });
     const gone = (id) => item(id).waitFor({ state: "detached" });
 
-    await page.goto("http://" + served.listen);
+    const address = "http://" + served.listen + "/";
+    await page.goto(address);
     await item(`language-${language}`).click();
-    await capture("components");
     // Also a name of one letter leaves room for a finger, in every font.
     const small = await page
       .locator("button, [role=radio], [role=checkbox], [role=switch]")
@@ -206,18 +206,48 @@ try {
         }),
       );
     if (phone) assert.deepEqual(small, []);
+    await capture("components");
     const touch = await page.context().newCDPSession(page);
-    async function swipe(x, y, toX, toY) {
+    // Some builds of Chrome deliver the last move of a swipe during the next.
+    const late = (clientX, clientY) =>
+      page.evaluate(
+        ([clientX, clientY]) => {
+          const target = document.elementFromPoint(195, 400);
+          const finger = { identifier: 0, target, clientX, clientY };
+          const touches = [
+            new Touch({ ...finger, pageX: clientX, pageY: clientY }),
+          ];
+          const move = new TouchEvent("touchmove", {
+            bubbles: true,
+            touches,
+            targetTouches: touches,
+            changedTouches: touches,
+          });
+          Object.defineProperty(move, "timeStamp", { value: 1 });
+          target.dispatchEvent(move);
+        },
+        [clientX, clientY],
+      );
+    async function swipe(x, y, toX, toY, stale) {
       const send = (type, ...touchPoints) =>
         touch.send("Input.dispatchTouchEvent", { type, touchPoints });
       await send("touchStart", { x, y });
-      for (let i = 1; i <= 8; i++)
+      for (let i = 1; i <= 8; i++) {
         await send("touchMove", {
           x: x + ((toX - x) * i) / 8,
           y: y + ((toY - y) * i) / 8,
         });
+        if (i === 1 && stale) await late(...stale);
+      }
       await send("touchEnd");
     }
+    // Only some builds of Chromium have the gesture that goes back.
+    assert.equal(
+      await page.evaluate(
+        () => getComputedStyle(document.documentElement).overscrollBehaviorX,
+      ),
+      phone ? "none" : "auto",
+    );
     for (const side of phone ? ["left", "right"] : []) {
       const drawer = item("panel-" + side);
       const [edge, inside] = side === "left" ? [30, 280] : [360, 110];
@@ -232,8 +262,9 @@ try {
       await swipe(inside, 400, edge, 400);
       await drawer.waitFor({ state: "hidden" });
       // Only the edge belongs to a drawer.
-      await swipe(195, 400, side === "left" ? 380 : 10, 400);
+      await swipe(195, 400, side === "left" ? 380 : 10, 400, [edge, 400]);
       await page.waitForTimeout(300);
+      assert.equal(page.url(), address, "A swipe left the page");
       assert.equal(
         await page
           .getByTestId(/^panel-/)
