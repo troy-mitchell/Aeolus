@@ -29,7 +29,9 @@ export function Switch(props: {
       accessibilityRole="switch"
       accessibilityLabel={props.label}
       accessibilityHint={props.detail}
-      accessibilityState={{ checked: value, disabled, busy }}
+      aria-checked={value}
+      aria-disabled={disabled}
+      aria-busy={busy}
       disabled={disabled}
       onPress={() => props.onChange(!value)}
       style={({ pressed }) => [styles.switch, pressed && styles.pressed]}
@@ -79,7 +81,8 @@ export function Segments<T extends string | number>(props: {
             key={value}
             testID={props.id && props.id + "-" + value}
             accessibilityRole="radio"
-            accessibilityState={{ checked, disabled }}
+            aria-checked={checked}
+            aria-disabled={disabled}
             disabled={disabled}
             onPress={() => props.onChange(value)}
             style={({ pressed }) => [
@@ -131,7 +134,8 @@ export function Options<T extends string | number>(props: {
             key={value}
             testID={props.id && props.id + "-" + value}
             accessibilityRole={multiple ? "checkbox" : "radio"}
-            accessibilityState={{ checked, disabled }}
+            aria-checked={checked}
+            aria-disabled={disabled}
             disabled={disabled}
             onPress={() =>
               props.onChange(

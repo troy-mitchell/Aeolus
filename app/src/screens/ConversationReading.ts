@@ -1,0 +1,73 @@
+import { useCallback, useEffect, useRef, type RefObject } from "react";
+import type { receipts } from "../../../client/reading.js";
+import { read as markRead } from "../../../client/transcript.js";
+import { useActions, useSession } from "../session";
+import { useCovered } from "../ui";
+import { useForeground } from "./ConversationDevice";
+import type { ListHandle } from "./ConversationList";
+import type { RowModel } from "./ConversationRow";
+
+/**
+ * Mark replies as read once the rules of client/reading.js say so. Returns
+ * what to call when anything on screen may have changed. Nothing counts
+ * while the app is away or offline, or below a sheet or a drawer.
+ */
+export function useReading(
+  reads: ReturnType<typeof receipts>,
+  rows: RowModel[],
+  list: RefObject<ListHandle | null>,
+) {
+  const { state, perform } = useActions();
+  const inbox = useSession((s) => s.state.inbox);
+  const online = useSession((s) => s.online);
+  const drawer = useSession((s) => !!s.drawer);
+  const covered = useCovered();
+  const foreground = useForeground();
+  const visible = online && foreground && !covered && !drawer;
+
+  const latest = useRef({ rows, visible });
+  latest.current = { rows, visible };
+  const frame = useRef<number>(undefined);
+  const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // Scrolling, layout and snapshots can all arrive within one frame.
+  const observe = useCallback(() => {
+    frame.current ??= requestAnimationFrame(measure);
+    async function acknowledge(id: string) {
+      if (!(await perform(markRead(id)))) reads.failed(id);
+    }
+    function measure() {
+      frame.current = undefined;
+      clearTimeout(pause.current);
+      const { rows, visible } = latest.current;
+      // The list calls again once it is in place.
+      if (!visible || !list.current?.steady()) return;
+      const entries = new Map(
+        rows.flatMap((row) =>
+          row.kind === "message" ? [[row.key, row.entry]] : [],
+        ),
+      );
+      const exposures = reads
+        .targets(state(), (id) => entries.get(id))
+        .flatMap((id) => list.current?.exposure(id) ?? []);
+      const { read, wait } = reads.observe(exposures, true, performance.now());
+      for (const id of read) void acknowledge(id);
+      if (wait !== undefined) pause.current = setTimeout(observe, wait);
+    }
+  }, [reads, list, state, perform]);
+
+  useEffect(() => {
+    if (visible) return observe();
+    // The app may draw no other frame.
+    clearTimeout(pause.current);
+    reads.observe([], false);
+  }, [observe, reads, rows, inbox, visible]);
+  useEffect(
+    () => () => {
+      if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+      clearTimeout(pause.current);
+    },
+    [],
+  );
+  return observe;
+}

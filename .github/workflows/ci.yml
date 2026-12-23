@@ -71,7 +71,7 @@ jobs:
           node_modules/.bin/expo export --platform web --output-dir "$out/app"
           cd ..
           node app/tests/web.mjs "$out/gallery" "$out/screenshots"
-          for scenario in settings activity; do
+          for scenario in settings activity conversation projects; do
             node "app/tests/$scenario.mjs" "$out/app" "$out/screenshots"
           done
 

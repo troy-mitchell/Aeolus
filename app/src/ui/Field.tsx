@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import {
   TextInput,
   View,
@@ -29,7 +29,19 @@ export function Field(
     ref?: Ref<TextInputInstance>;
   },
 ) {
-  const { id, label, hint, error, bare, minLines, maxLines, ...input } = props;
+  const { id, label, hint, error, bare, minLines, maxLines, ...rest } = props;
+  const { autoFocus, ref, ...input } = rest;
+  const own = useRef<TextInputInstance>(null);
+  useImperativeHandle(ref, () => own.current!, []);
+  // On Android a field without a size gets no keyboard, or one whose keys
+  // never arrive. React Native's own autoFocus always asks too early, and a
+  // command overtakes the layout of its frame. Timers run after the layout.
+  const wanted = useRef(autoFocus);
+  function laidOut() {
+    if (!wanted.current) return;
+    wanted.current = false;
+    setTimeout(() => own.current?.focus(), 1);
+  }
   const styles = useStyles();
   const colors = useColors();
   const [focused, setFocused] = useState(false);
@@ -37,12 +49,17 @@ export function Field(
   const around = bare ? 6 : 22;
   const field = (
     <TextInput
+      ref={own}
       testID={id}
       accessibilityLabel={label}
       placeholderTextColor={colors.muted}
       selectionColor={colors.accent}
       cursorColor={colors.accent}
       {...input}
+      onLayout={(event) => {
+        laidOut();
+        input.onLayout?.(event);
+      }}
       onFocus={(event) => {
         setFocused(true);
         input.onFocus?.(event);
@@ -54,14 +71,6 @@ export function Field(
       style={[
         styles.input,
         platform.field,
-        input.multiline && [
-          platform.growing,
-          styles.multiline,
-          {
-            minHeight: (minLines ?? 3) * line + around,
-            maxHeight: (maxLines ?? 8) * line + around,
-          },
-        ],
         bare
           ? styles.bare
           : [
@@ -70,6 +79,15 @@ export function Field(
               !!error && styles.wrong,
               input.editable === false && styles.disabled,
             ],
+        // After the smallest height of a single line.
+        input.multiline && [
+          platform.growing,
+          styles.multiline,
+          {
+            minHeight: (minLines ?? 3) * line + around,
+            maxHeight: (maxLines ?? 8) * line + around,
+          },
+        ],
       ]}
     />
   );

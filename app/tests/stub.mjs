@@ -29,10 +29,11 @@ export async function startStub({ listen, token }) {
   const state = () => ({
     throughSeq: seq,
     language: "en",
+    mainstage: true,
     features: {},
     subjects: [],
     entries,
-    timeline: [],
+    timeline: entries.map((_, i) => ({ entries: [i] })),
     runs: [],
     inputs: [],
     inbox: [],
@@ -129,9 +130,12 @@ export async function startStub({ listen, token }) {
       });
     });
   });
+  // Without a heartbeat the app takes the stream for a dead one.
+  let ticks = 0;
   const timer = setInterval(() => {
+    const heartbeat = ++ticks % 60 === 0;
     for (const [client, last] of readers) {
-      if (last === seq) continue;
+      if (last === seq && !heartbeat) continue;
       client.send(String(seq));
       readers.set(client, seq);
     }
