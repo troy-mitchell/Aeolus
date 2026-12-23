@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { connect, navigate, settled } from "./browser-client.mjs";
 
 // Read real layouts with native scrolling and frames. Deadlines, snapshots
 // and receipts are controlled. A reply stays pending after its write.
@@ -53,17 +54,8 @@ export async function readingScenarios(browser, listen) {
           : {},
       });
     });
-    const main = page.locator("main");
-    const button = (name) =>
-      page.getByRole("button", { name, exact: true }).first();
-    const navigate = async (name) => {
-      if (width <= 800) await button("Projects").click();
-      await page
-        .locator("#navigator")
-        .getByRole("button", { name, exact: true })
-        .click();
-    };
-    const row = (id) => page.locator('[data-entry="' + id + '"]');
+    const main = page.getByTestId("entries");
+    const row = (id) => page.getByTestId("entry-" + id);
     // Leave the reader where it is for much longer than any pause.
     const frames = () =>
       page.evaluate(async () => {
@@ -96,25 +88,27 @@ export async function readingScenarios(browser, listen) {
       return writes.pop();
     };
     const arrive = async (id, notice, body = text) => {
-      await navigate("Console");
+      await navigate(page, "main-link");
       const reply = { id, subject: "notes", run: "run", text: body };
       state.entries = [
         { ...reply, id: "ask", role: "You", text: "Check the notes" },
         { ...reply, role: "Architect" },
       ];
       state.inbox = [{ ...notice, id, subject: "notes", source: "run" }];
-      stream.send(String(++state.throughSeq));
-      await page.locator('[data-key="notice-' + id + '"]').waitFor({
-        state: "attached",
-      });
+      await Promise.all([
+        page.waitForResponse((r) => r.url().includes("/v1/snapshot")),
+        stream.send(String(++state.throughSeq)),
+      ]);
+      await frames();
     };
     const place = () =>
       main.evaluate((n) => ({
         top: n.scrollTop,
         left: n.scrollHeight - n.clientHeight - n.scrollTop,
         heading:
-          n.querySelector("[data-entry]:last-of-type").getBoundingClientRect()
-            .top - n.getBoundingClientRect().top,
+          [...n.querySelectorAll('[data-testid^="entry-"]')]
+            .at(-1)
+            .getBoundingClientRect().top - n.getBoundingClientRect().top,
       }));
     const press = async (key) => {
       await main.evaluate((n) => {
@@ -137,15 +131,12 @@ export async function readingScenarios(browser, listen) {
           });
       });
       await page.clock.install();
-      await page.goto("http://" + listen);
-      await page.evaluate(() => window.keepFrames());
-      await page.fill("#token", "synthetic");
-      await button("Connect").click();
-      await page.locator(".thread").waitFor();
+      page.once("load", () => page.evaluate(() => window.keepFrames()));
+      await connect(page, listen, "synthetic");
 
       // The ordinary project link shows the end of the reply, as does End.
       await arrive("scrolled", { kind: "unread" });
-      await navigate("Field notes");
+      await navigate(page, "subject-notes");
       await row("scrolled").waitFor();
       await unread("project link");
       assert((await place()).left < 2);
@@ -166,7 +157,9 @@ export async function readingScenarios(browser, listen) {
       await unread("page " + pages);
       // A selection interrupts reading until it is released.
       await page.evaluate(() =>
-        getSelection().selectAllChildren(document.querySelector("header")),
+        getSelection().selectAllChildren(
+          document.querySelector('[data-testid="status"]').parentElement,
+        ),
       );
       await press("End");
       await unread("selected text");
@@ -175,34 +168,37 @@ export async function readingScenarios(browser, listen) {
 
       // Search shows the same message without visiting the inbox.
       await arrive("listed", { kind: "unread" });
-      await page.keyboard.press("Control+k");
-      await page.locator("dialog[open] input").fill("step 70");
-      await page.locator("dialog[open] .summary").click();
-      await page.locator("dialog").waitFor({ state: "detached" });
+      await page.getByTestId("more").click();
+      await page.getByTestId("action-search").click();
+      await page.getByTestId("search").fill("step 70");
+      await page.getByTestId(/^result-/).click();
+      await page.getByTestId("search").waitFor({ state: "detached" });
       await unread("search result");
-      await navigate("Console");
+      await navigate(page, "main-link");
       lose = true;
-      await navigate("Unread · Field notes");
+      await navigate(page, "notice-listed");
       await row("listed").waitFor();
+      await settled(page);
       const { heading, left } = await place();
       assert(heading >= 0 && heading < 100, width + " heading " + heading);
       assert(left > 700);
       const [, first] = await read("listed", "opened from the unread list");
       // The lost response waits for another display and keeps its identity.
-      await button("Actions").click();
+      await page.getByTestId("more").click();
+      await page.getByTestId("close").waitFor();
       await page.keyboard.press("Escape");
-      await page.locator("dialog").waitFor({ state: "detached" });
+      await page.getByTestId("close").waitFor({ state: "detached" });
       lose = false;
       const [, second] = await read("listed", "retry");
       assert.equal(second, first);
 
       // A short failure is fully visible. Only its inbox entry reads it.
       await arrive("failure", { kind: "review", text: "Stopped" }, "Stopped");
-      await navigate("Field notes");
+      await navigate(page, "subject-notes");
       await row("failure").waitFor();
       await unread("visible failure");
-      await navigate(/^Inbox/);
-      await main.getByRole("button", { name: "Field notes" }).first().click();
+      await navigate(page, "group-inbox");
+      await page.getByTestId("item-failure").click();
       await row("failure").waitFor();
       await read("failure", "opened failure");
       assert.deepEqual(errors, []);
