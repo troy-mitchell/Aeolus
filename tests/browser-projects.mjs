@@ -621,6 +621,7 @@ async function workers(browser, f, listen, width) {
   await check("timeline-dark");
   await go("settings-link");
   await item("sign-out").click();
+  await item("confirm").click();
   await item("token").waitFor();
   assert.deepEqual(errors, []);
   await page.close();

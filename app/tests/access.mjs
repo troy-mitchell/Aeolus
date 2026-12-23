@@ -428,6 +428,7 @@ async function devices(served, token) {
   await peer.item("send").click();
   await peer.item("confirm").waitFor();
   await next.item("sign-out").click();
+  await next.item("confirm").click();
   for (const s of [next, peer]) {
     await s.item("confirm").waitFor({ state: "detached" });
     await s.form();
@@ -449,6 +450,7 @@ async function devices(served, token) {
     route.request().method() === "POST" ? route.abort() : route.continue(),
   );
   await next.item("sign-out").click();
+  await next.item("confirm").click();
   await next.form(
     "Signed out here. Device revocation was not confirmed. Check Settings after reconnecting.",
   );
@@ -652,6 +654,10 @@ async function settings(served, token) {
     await s.capture("about");
     await item("tab-general").click();
     await item("sign-out").click();
+    await item("dismiss").click();
+    await item("confirm").waitFor({ state: "detached" });
+    await item("sign-out").click();
+    await item("confirm").click();
     await s.form();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth),

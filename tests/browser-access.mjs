@@ -118,6 +118,7 @@ export async function rememberedScenarios(browser, listen, secret) {
     await settings(next);
     await next.getByText(/^This browser · /).waitFor();
     await next.getByTestId("sign-out").click();
+    await next.getByTestId("confirm").click();
     for (const tab of [next, peer]) await token(tab).waitFor();
     // A copy of what the browser had is worth nothing now.
     const copy = await open(await profile({ storageState: saved }));

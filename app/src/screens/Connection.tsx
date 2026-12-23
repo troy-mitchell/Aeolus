@@ -26,6 +26,7 @@ import {
   touch,
   useBack,
 } from "../ui";
+import { SignOut } from "./SignOut";
 
 // The daemon refuses its own address only if it was entered differently.
 const places: Partial<Record<Problem, "host" | "port" | "token">> = {
@@ -256,22 +257,8 @@ export function Connection() {
   const styles = useStyles();
   const saved = useSession((s) => s.connection);
   const online = useSession((s) => s.online);
-  const { signOut, confirm } = useActions();
   const [editing, setEditing] = useState(false);
   useBack(editing, () => setEditing(false));
-  async function leave() {
-    if (
-      await confirm({
-        title: tr("Sign out?"),
-        text: tr(
-          "This device forgets the token. Drafts stay here for the same daemon.",
-        ),
-        action: tr("Sign out"),
-        danger: true,
-      })
-    )
-      void signOut();
-  }
   return (
     <Section title={tr("Connection")}>
       <View>
@@ -304,12 +291,10 @@ export function Connection() {
             label={tr("Edit connection")}
             onPress={() => setEditing(true)}
           />
-          <Button
-            id="sign-out"
-            kind="danger"
-            icon="logout"
-            label={tr("Sign out")}
-            onPress={() => void leave()}
+          <SignOut
+            note={tr(
+              "This device forgets the token. Drafts stay here for the same daemon.",
+            )}
           />
         </View>
       )}

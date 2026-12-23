@@ -171,8 +171,8 @@ handing a device to anyone else.
 
 Open **Settings → General** to see how this browser is signed in under
 **Connection**, and its device ID and expiration under **Remembered devices**.
-**Sign out** revokes this browser's remembered access and signs out other
-tabs using that grant. A tab signed in separately with the main token
+**Sign out** asks first. It revokes this browser's remembered access and signs
+out other tabs using that grant. A tab signed in separately with the main token
 keeps its own session. To revoke another device, sign in with the main
 token without remembering it, for example in a private window. Match its
 short ID and sign-in time, then select **Revoke**. If the answer is lost,

@@ -769,6 +769,7 @@
   "Hide token": "隐藏令牌",
   "The saved connection stays in use.": "仍使用已保存的连接。",
   "Sign out?": "退出登录？",
+  "This browser needs the token to sign in again. Unsent drafts are discarded.": "再次登录需要访问令牌。未发送的草稿会被丢弃。",
   "This device forgets the token. Drafts stay here for the same daemon.": "此设备将忘记令牌。草稿会留在这里，供同一守护进程使用。",
   "Icons": "图标",
   "Enter the web listener of your daemon and its token.": "请输入守护进程的网页监听地址和令牌。",
