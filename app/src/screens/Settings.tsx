@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Linking, View } from "react-native";
 import { parseAddress } from "../../../client/address.js";
 import { devices } from "../../../client/devices.js";
 import {
@@ -18,6 +18,7 @@ import {
   Fact,
   Icon,
   Page,
+  Press,
   radius,
   Row,
   Rows,
@@ -25,6 +26,7 @@ import {
   Segments,
   Sheet,
   Spinner,
+  tabKeys,
   Text,
   themed,
   touch,
@@ -51,6 +53,7 @@ export function Settings() {
   return (
     <Page id="settings">
       <View
+        {...tabKeys}
         accessibilityRole="tablist"
         accessibilityLabel={tr("Settings")}
         style={styles.tabs}
@@ -92,18 +95,16 @@ function Choice(props: {
   const styles = useStyles();
   const { role, label, detail, chosen } = props;
   return (
-    <Pressable
-      testID={props.id}
+    <Press
+      id={props.id}
       accessibilityRole={role}
       accessibilityLabel={detail ? label + " · " + detail : label}
       // react-native-web knows only these names of the state.
       aria-selected={role === "tab" ? chosen : undefined}
       aria-checked={role === "radio" ? chosen : undefined}
       onPress={props.onPress}
-      style={({ pressed }) => [
-        styles.choice,
-        (pressed || chosen) && styles.active,
-      ]}
+      fill={chosen ? "tint" : "none"}
+      style={[styles.choice, chosen && styles.active]}
     >
       <Text
         kind="label"
@@ -113,7 +114,7 @@ function Choice(props: {
         {label}
       </Text>
       {!!detail && <View style={styles.issue} />}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -208,16 +209,12 @@ function Sample({ name }: { name: "light" | "dark" }) {
     </View>
   );
   return (
-    <Pressable
-      testID={"theme-" + name}
+    <Press
+      id={"theme-" + name}
       accessibilityRole="radio"
       aria-checked={chosen}
       onPress={() => setTheme(name)}
-      style={({ pressed }) => [
-        styles.sample,
-        pressed && styles.active,
-        chosen && styles.chosen,
-      ]}
+      style={[styles.sample, chosen && styles.chosen]}
     >
       <View
         aria-hidden
@@ -244,7 +241,7 @@ function Sample({ name }: { name: "light" | "dark" }) {
         </Text>
         {chosen && <Icon name="check" size={15} />}
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
