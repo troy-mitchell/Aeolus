@@ -140,7 +140,8 @@ no screen has to.
 - Every control reacts to a mouse above it, except one that is disabled or
   already chosen.
 - Only keyboard focus draws a ring. Enter and the space bar press a control,
-  and the arrow keys change a tab.
+  and the arrow keys change a tab or a choice. In a row of tabs or choices the
+  tab key stops only at the chosen one.
 - Ctrl+K or Command+K opens the search, but not above a sheet or a question.
 - Either panel can be hidden while it stays open beside the content. The
   browser keeps the choice for its next visit. The content follows the panel,

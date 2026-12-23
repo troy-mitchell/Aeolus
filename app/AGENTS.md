@@ -84,7 +84,8 @@ Import them from `src/ui`. The comments there describe the properties.
   `danger`, `quiet`), `busy` and `disabled`.
 - Groups: `Page`, `Section`, `Fold`, `Card`, `Rows` with `Row`, `Fact`,
   `Empty`.
-- Input: `Field`, `Switch`, `Segments`, `Options`.
+- Input: `Field`, `Switch`, `Segments`, `Options`. `Tabs` changes the page of a
+  screen and looks like `Segments`.
 - Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
@@ -110,10 +111,11 @@ system font scale. Pass a state as `aria-checked`, `aria-selected`,
 
 Whatever appears, disappears or changes its place says so with a short
 movement, except at the first drawing of a screen. Use `Appear` for something
-new, `Presence` for something that also leaves and `Chevron` for a mark that
-unfolds. Anything else animates with `move` from `motion.ts`, which respects
-reduced motion. Animate only the opacity and the transform. Both leave the
-layout alone and run on a phone while JavaScript is busy.
+new, with `again` for a place whose content changes, `Presence` for something
+that also leaves and `Chevron` for a mark that unfolds. Anything else animates
+with `move` from `motion.ts`, which respects reduced motion. Animate only the
+opacity and the transform. Both leave the layout alone and run on a phone while
+JavaScript is busy.
 
 ## Session
 

@@ -23,6 +23,214 @@ const focused = (page, read) =>
     read,
   );
 
+const box = (locator) =>
+  locator.evaluate((node) => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x, y, width, height };
+  });
+const near = (a, b) => Math.abs(a - b) < 0.6;
+/** The segment that the thumb of a group lies in. Nothing may stick out. */
+async function behind(item, group, value) {
+  const [thumb, segment] = await Promise.all(
+    ["thumb", value].map((part) => box(item(group + "-" + part))),
+  );
+  for (const side of ["x", "y"])
+    assert(near(thumb[side], segment[side] + 3), `${group} ${side}`);
+  for (const side of ["width", "height"])
+    assert(near(thumb[side], segment[side] - 6), `${group} ${side}`);
+}
+
+/** A track notices its new width or font after the window did. */
+async function soon(check) {
+  for (const end = Date.now() + 2000; ;)
+    try {
+      return await check();
+    } catch (error) {
+      if (Date.now() > end) throw error;
+    }
+}
+
+/** Groups of choices look like one control in every width and font size. */
+async function choices(page, item, phone, capture) {
+  const levels = ["Default · high", "low", "medium", "high", "xhigh", "max"];
+  /** How many segments are in each line of their track. */
+  const lines = async () => {
+    const found = await Promise.all(
+      levels.map((level) => box(item("level-" + level))),
+    );
+    const track = await box(
+      page.getByRole("radiogroup", { name: "Reasoning" }),
+    );
+    const rows = Map.groupBy(found, (place) => Math.round(place.y));
+    for (const row of rows.values()) {
+      assert(near(row[0].x, track.x + 1), "a line starts at the track");
+      const end = row.at(-1).x + row.at(-1).width;
+      assert(near(end, track.x + track.width - 1), "a line fills the track");
+    }
+    return [...rows.values()].map((row) => row.length);
+  };
+  for (const [group, value] of [
+    ["size", "large"],
+    ["level", "max"],
+    ["tab", "about"],
+    ["tab", "checks"],
+  ]) {
+    await item(group + "-" + value).click();
+    await behind(item, group, value);
+  }
+  assert.deepEqual(await lines(), phone ? [3, 3] : [6]);
+  await item("level-max").scrollIntoViewIfNeeded();
+  await capture("choices");
+
+  const size = page.viewportSize();
+  await page.setViewportSize({ ...size, width: phone ? 1360 : 390 });
+  await page.waitForFunction(
+    (width) => document.documentElement.clientWidth === width,
+    phone ? 1360 : 390,
+  );
+  await soon(async () => assert.deepEqual(await lines(), phone ? [6] : [3, 3]));
+  for (const [group, value] of [
+    ["size", "large"],
+    ["level", "max"],
+    ["tab", "checks"],
+  ])
+    await behind(item, group, value);
+  await page.setViewportSize(size);
+
+  // The system font at twice its size, also for segments on a new line.
+  const font = (scale) =>
+    page.evaluate((scale) => {
+      const sheet = new CSSStyleSheet();
+      const style = `font-size: ${14.5 * scale}px !important;
+        line-height: ${21 * scale}px !important`;
+      if (scale)
+        sheet.replaceSync(
+          `:is([role=radiogroup], [role=tablist]) [dir=auto] { ${style} }`,
+        );
+      document.adoptedStyleSheets = scale ? [sheet] : [];
+    }, scale);
+  await font(2);
+  await soon(async () => {
+    await lines();
+    assert.deepEqual(
+      await page.getByRole("radio").evaluateAll((all) =>
+        all.flatMap((node) => {
+          const outer = node.getBoundingClientRect();
+          const inner = node
+            .querySelector("[dir=auto]")
+            .getBoundingClientRect();
+          const fits = inner.left >= outer.left && inner.right <= outer.right;
+          return fits && inner.height <= outer.height ? [] : [node.innerText];
+        }),
+      ),
+      [],
+    );
+  });
+  await behind(item, "level", "max");
+  if (phone) assert.deepEqual(await lines(), [2, 2, 2]);
+  await item("level-max").scrollIntoViewIfNeeded();
+  await capture("choices-large");
+  await font(0);
+}
+
+/** What a change shows on its way, with a clock that only this test moves. */
+async function motion(address) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", (error) => problems.push(`motion: ${error}`));
+  const item = (id) => page.getByTestId(id);
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await page.goto(address);
+  await item("components").waitFor();
+  const wait = (time) => page.clock.runFor(time);
+  /** The place of a mark and how much of it shows, moved or not. */
+  const look = (node) =>
+    node.evaluate((node) => {
+      const { x, y, width } = node.getBoundingClientRect();
+      return [x, y, width, Number(getComputedStyle(node).opacity)];
+    });
+  /**
+   * Press a control and compare what a mark looks like in between with what
+   * it looked like before and looks like afterwards.
+   */
+  async function moves(id, mark, value, moving = true) {
+    const before = (await look(mark))[value];
+    await item(id).click();
+    const first = (await look(mark))[value];
+    if (moving) assert(near(first, before), `${id} starts at ${first}`);
+    await wait(50);
+    const between = (await look(mark))[value];
+    await wait(400);
+    const after = (await look(mark))[value];
+    assert.notEqual(before, after, id);
+    assert.equal(
+      between > Math.min(before, after) && between < Math.max(before, after),
+      moving,
+      `${id}: ${before}, ${between}, ${after}`,
+    );
+    if (!moving) assert.equal(between, after, id);
+  }
+  const [x, y, width, opacity] = [0, 1, 2, 3];
+  const knob = item("switch").locator("> :last-child > :last-child");
+  const inside = (id) => item(id).locator("> :first-child > div");
+  const bar = item("meter").locator("> div > :nth-child(2) > div");
+  // Time stands since before the page was drawn, so a mark that moves then
+  // would still be at its start.
+  await behind(item, "size", "medium");
+  await behind(item, "tab", "general");
+  const marks = [knob, inside("one-0"), bar, item("page")];
+  marks.push(item("opened-content").locator(".."));
+  const drawn = await Promise.all(marks.map(look));
+  await wait(400);
+  assert.deepEqual(await Promise.all(marks.map(look)), drawn);
+  assert(drawn.every((mark) => mark[opacity] === 1));
+
+  for (const [allowed, reducedMotion] of [
+    [true, "no-preference"],
+    [false, "reduce"],
+  ]) {
+    await page.emulateMedia({ reducedMotion });
+    const from = allowed ? ["large", "small"] : ["small", "large"];
+    await item("size-" + from[1]).click();
+    await wait(400);
+    await moves("size-" + from[0], item("size-thumb"), x, allowed);
+    await behind(item, "size", from[0]);
+    // From one line of the track to the other, and to a wider segment
+    await item("level-low").click();
+    await wait(400);
+    await moves("level-max", item("level-thumb"), y, allowed);
+    await moves("level-Default · high", item("level-thumb"), width, allowed);
+    await behind(item, "level", "Default · high");
+    await moves("tab-about", item("tab-thumb"), x, allowed);
+    await moves("tab-general", item("tab-thumb"), x, allowed);
+    await moves("switch", knob, x, allowed);
+    await moves("many-0", inside("many-0"), opacity, allowed);
+    await moves("one-1", inside("one-1"), opacity, allowed);
+    await moves("spend", bar, width, allowed);
+    // What unfolds and the page of another tab fade in.
+    for (const [id, part] of [
+      ["closed", item("closed-content").locator("..")],
+      ["tab-checks", item("page")],
+    ]) {
+      await item(id).click();
+      await wait(30);
+      const [, , , early] = await look(part);
+      assert.equal(early < 1, allowed, `${id}: ${early}`);
+      await wait(400);
+      assert.equal((await look(part))[opacity], 1);
+    }
+    await item("closed").click();
+    await item("closed-content").waitFor({ state: "detached" });
+    await item("tab-general").click();
+    await item("many-0").click();
+    await item("one-0").click();
+    await wait(400);
+  }
+  await page.close();
+  console.log("ok a choice, a fold, a tab and a meter move only if allowed");
+}
+
 /** What a mouse finds on every control and every text. */
 async function mouse(page, item) {
   const controls = page.locator(
@@ -117,6 +325,32 @@ async function keyboard(page, item, language) {
     // Without an answer the space bar scrolls the page.
     assert.equal(await top(), before);
   }
+
+  // The tab key stops at the chosen one of a group. The arrow keys choose.
+  await item("size-small").click();
+  await page.getByRole("switch", { name: "Delegation" }).focus();
+  await press("Tab");
+  assert.equal(await focused(page, "id"), "size-small");
+  for (const [key, id] of [
+    ["ArrowRight", "size-medium"],
+    ["ArrowDown", "size-large"],
+    ["ArrowRight", "size-small"],
+    ["ArrowLeft", "size-large"],
+  ]) {
+    await press(key);
+    assert.equal(await focused(page, "id"), id);
+    assert.equal(await item(id).getAttribute("aria-checked"), "true");
+    await behind(item, "size", id.slice(5));
+  }
+  await press("Tab");
+  assert.match(await focused(page, "id"), /^level-/);
+  await item("tab-general").click();
+  await press("ArrowRight");
+  assert.equal(await focused(page, "id"), "tab-checks");
+  assert.equal(await item("tab-checks").getAttribute("aria-selected"), "true");
+  await page
+    .getByRole("tab", { name: "Environment · Setup required" })
+    .waitFor();
 
   // Sheet and question take the focus, keep it and give it back.
   await item("form").focus();
@@ -301,6 +535,7 @@ try {
       .first()
       .evaluate((node) => node.scrollIntoView());
     await capture("markdown");
+    await choices(page, item, phone, capture);
     if (!phone) {
       await mouse(page, item);
       await keyboard(page, item, language);
@@ -312,6 +547,7 @@ try {
     await page.close();
     console.log("ok", name);
   }
+  await motion("http://" + served.listen + "/");
   assert.deepEqual(problems, []);
   const { raw, gzip } = served.size;
   console.log(`ok no violation, warning or error, ${raw} bytes, ${gzip} gzip`);

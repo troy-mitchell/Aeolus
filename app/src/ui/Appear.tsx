@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, type StyleProp, type ViewStyle } from "react-native";
 import { Icon } from "./Icon";
 import { move, stands } from "./motion";
@@ -7,19 +7,25 @@ import type { Tone } from "./theme";
 /**
  * Fades in once, when it mounts: a row that arrives, an answer to a press or
  * what unfolds. `from` is how far below its place it starts. With `still` it
- * is simply there, for example what a screen shows from the beginning.
+ * is simply there, for example what a screen shows from the beginning. It
+ * fades in anew whenever `again` changes, and its children stay mounted.
  */
 export function Appear(props: {
   id?: string;
   from?: number;
   still?: boolean;
+  again?: string;
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
 }) {
   const { from = 6 } = props;
-  const rest = useRef(props.still || stands()).current;
-  const at = useRef(new Animated.Value(rest ? 1 : 0)).current;
+  const mounted = useRef(false);
+  const { rest, at } = useMemo(() => {
+    const rest = (!mounted.current && props.still) || stands();
+    return { rest, at: new Animated.Value(rest ? 1 : 0) };
+  }, [props.again]);
   useEffect(() => {
+    mounted.current = true;
     if (!rest) move(at, 1, "appear");
   }, [at, rest]);
   return (

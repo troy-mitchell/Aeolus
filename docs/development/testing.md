@@ -441,8 +441,10 @@ ANDROID_SERIAL=emulator-5580 node app/tests/emulator.mjs \
 Draw the components without a device through react-native-web. The gallery
 shows each of them in every state. `app/tests/web.mjs` opens its export in
 Chromium at phone and desktop widths and in both themes, operates the
-drawers, sheets and questions, and fails on any warning or violation of the
-listener's content security policy. Look at the screenshots.
+drawers, sheets, questions and choices, and fails on any warning or violation
+of the listener's content security policy. With a clock of its own it compares
+a choice, a tab, a fold and a meter on their way, with and without reduced
+motion. Look at the screenshots.
 
 ```sh
 (cd app && EXPO_PUBLIC_AEOLUS_GALLERY=1 node_modules/.bin/expo export \

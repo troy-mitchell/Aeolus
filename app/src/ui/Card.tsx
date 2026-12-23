@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { Icon } from "./Icon";
+import { Appear, Chevron } from "./Appear";
 import { Press } from "./Press";
 import { radius, touch } from "./sizes";
 import { Badge } from "./Status";
@@ -67,23 +67,31 @@ export function Fold(props: {
 }) {
   const styles = useStyles();
   const [open, setOpen] = useState(!!props.open);
+  const [pressed, setPressed] = useState(false);
   return (
     <View>
       <Press
         id={props.id}
         accessibilityRole="button"
         aria-expanded={open}
-        onPress={() => setOpen(!open)}
+        onPress={() => {
+          setPressed(true);
+          setOpen(!open);
+        }}
         style={styles.fold}
       >
-        <Icon name={open ? "down" : "right"} size={16} tone="muted" />
+        <Chevron open={open} />
         <Text kind="label" style={styles.title}>
           {props.title}
         </Text>
         <View style={styles.space} />
         {!!props.detail && <Text kind="small">{props.detail}</Text>}
       </Press>
-      {open && <View style={styles.folded}>{props.children}</View>}
+      {open && (
+        <Appear still={!pressed} style={styles.folded}>
+          {props.children}
+        </Appear>
+      )}
     </View>
   );
 }
