@@ -1,7 +1,8 @@
 import { decodeSaved, encodeSaved, type Saved } from "../../client/saved.js";
 import type { Store } from "./storage";
 
-// Like the browser client: a token and drafts last as long as the tab.
+// A saved address, only for the app's own setup in a browser. The sign-in of
+// a page keeps its credentials in access.web.ts.
 const key = "aeolus.connections";
 export async function load() {
   return decodeSaved(sessionStorage.getItem(key));
@@ -19,4 +20,10 @@ const over = (area: Storage, prefix: string): Store => ({
   remove: (key) => area.removeItem(prefix + key),
 });
 export const device = over(localStorage, "");
-export const scoped = (origin: string) => over(sessionStorage, origin + " ");
+// Drafts last as long as the tab. A page belongs to one daemon and keeps the
+// names that earlier versions of it used.
+export const scoped = (origin: string) =>
+  over(
+    sessionStorage,
+    process.env.EXPO_PUBLIC_AEOLUS_ADDRESS === "1" ? origin + " " : "",
+  );

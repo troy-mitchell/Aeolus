@@ -8,7 +8,8 @@ and the [client rules](../client/AGENTS.md) first.
   or a web container. `@expo/dom-webview` and `@expo/log-box` come with Expo
   and stay excluded from native linking in `package.json`.
 - Keep decisions another client would repeat in `client/`. This directory
-  holds screens and the adapters in `src/platform.ts` and `src/storage.ts`.
+  holds screens and the adapters in `src/platform.ts`, `src/storage.ts` and
+  `src/access.ts`.
 - Generate `android/` and `ios/` with `expo prebuild`. Never commit or edit
   them. Change `app.config.js` or a plugin. Check the generated files after
   an Expo upgrade.
@@ -27,8 +28,12 @@ and the [client rules](../client/AGENTS.md) first.
   The type check follows each import, so an imported module needs JSDoc
   types.
 - Every screen also runs in a browser through react-native-web. Put what
-  differs into `src/ui/platform.ts` and `src/storage.ts` and their `.web.ts`
-  counterparts. Style with React Native properties only.
+  differs into a `.web.ts` or `.web.tsx` file beside the native one, such as
+  `src/ui/platform`, `src/storage`, `src/access` or `src/screens/Setup`. Never
+  branch on `Platform.OS` in a screen. Style with React Native properties only.
+- A browser asks for the token and never for an address. Its form for an
+  address exists only in an export with `EXPO_PUBLIC_AEOLUS_ADDRESS=1`, which
+  lets a scenario operate the phone's setup.
 
 ## Structure
 
@@ -36,6 +41,7 @@ and the [client rules](../client/AGENTS.md) first.
 | --- | --- |
 | `src/ui/` | Components, sizes and motion. No Aeolus state. |
 | `src/session.tsx` | The connection, its state, sending, drafts, preferences and what is open |
+| `src/access.ts`, `src/access.web.ts` | Signing in, staying signed in and signing out, on a phone and in a browser |
 | `src/Shell.tsx` | Header, side panels, the page and the open sheets |
 | `src/screens/` | One file for each screen and sheet |
 | `src/Gallery.tsx` | Every component in every state, for development |
@@ -114,7 +120,9 @@ node app/tests/web.mjs /absolute/gallery /absolute/screenshots
 `tests/web.mjs` operates the components in Chromium under the listener's
 content security policy and fails on any violation or warning. `serveExport`
 in `tests/serve.mjs` also puts an export of the app in front of a fixture
-daemon. `tests/settings.mjs` operates the setup and the settings that way.
+daemon. `tests/access.mjs` signs in, restores, revokes and expires a browser
+that way. `tests/settings.mjs` operates the phone's setup and connection and
+needs the export with `EXPO_PUBLIC_AEOLUS_ADDRESS=1`.
 Check gestures, the keyboard and the system bars on a device.
 `uiautomator` finds nothing on a screen that changes every second. Set the
 global `transition_animation_scale` to 0, which is Android's reduced motion,
