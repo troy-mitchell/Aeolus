@@ -19,8 +19,8 @@ and behavior check, not a subscription call.
 tree. It exercises both launcher layouts, child processes, manifest
 validation and the built terminal boundary without starting a provider.
 The [Linux distribution job](distribution.md) tests the actual archives
-in a PTY and an empty container. Recheck it when changing assets, runtime
-dependencies, the Pi CLI contract or any child process.
+in a PTY and an empty container. Recheck it when changing the browser client's
+build, runtime dependencies, the Pi CLI contract or any child process.
 Use `node --test tests/pi-runtime.test.ts tests/pi-profiles.test.ts tests/executor-probes.test.ts`
 for executable selection, pinned job compatibility, overlays and probes.
 `node --test tests/environment.test.ts tests/native-console.test.ts` checks
@@ -279,7 +279,8 @@ batch databases. A local checkout without that tag reports a skip.
 Terminal runs Rust formatting, Clippy and tests, builds the debug
 binary and drives it through a PTY and tmux. App installs the mobile app's
 own lockfile and checks its types and build scripts without Gradle or Xcode.
-It then exports the app and the component gallery for the web and runs their
+It [builds the browser client](#web-client) and checks the output. It then
+exports the app and the component gallery for the web and runs their
 [browser scenarios](#mobile-client). All suites install the daemon's
 dependencies from the lockfile. None needs a model login.
 
@@ -474,6 +475,7 @@ simulator.
 | Change | Check |
 | --- | --- |
 | `client/` | `node --test tests/client-*.test.ts tests/browser-*.test.ts`, the [browser suite](#web-client) and the App suite |
+| `app/public/`, the app's configuration or `scripts/build-web.sh` | `node app/tests/build.mjs` and the [distribution job](distribution.md) |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
 | A screen of the app | Its browser scenario above |
 | Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
@@ -482,13 +484,28 @@ simulator.
 
 ### Web client
 
+The browser client is a build of `app/`. `tests/web-client.test.ts` needs none.
+It runs a daemon from a copy of the sources without a build, with one and with
+an outdated one. It checks the instructions, content types, cache headers, the
+content security policy, paths outside the build and the reported state. The
+other Node tests pass in a checkout with or without `web/`.
+
+Check the build itself with pnpm, the daemon's dependencies and an empty
+directory. The script builds into it and checks that the output is complete,
+names no local path and contains no development screen. App in
+[CI](#continuous-integration) runs it.
+
+```sh
+node app/tests/build.mjs "$(mktemp -d)"
+```
+
 Runtime discovers the browser model, catalog and HTTP transport tests.
 The `tests/client-*.test.ts` files check the decisions of the
 [shared modules](../../client/AGENTS.md) without a page: rows and their
 order, both languages, exact requests, replaced attempts, lost responses
 and snapshots from an older daemon.
-`tests/client-connection.test.ts` drives the connection with the browser's
-adapter beside the app's. The [access scenarios](../../tests/browser-access.mjs)
+`tests/client-connection.test.ts` drives the connection like a browser tab
+beside the app. The [access scenarios](../../tests/browser-access.mjs)
 repeat a hidden tab, a redirect, a malformed reply and a timeout in Chromium
 and fail on any console message about the connection.
 The browser script checks native child rows at phone and desktop widths.
@@ -511,8 +528,8 @@ daemon. The state machine behind it runs in `tests/browser-delegation.test.ts`.
 The browser script also compares worker counts, limits and resource
 owners, amends a dependency, reconnects and cancels only the selected job
 with a sibling still running. With
-the locked development dependencies and Chrome or Chromium installed,
-run `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
+the locked development dependencies and Chrome or Chromium installed, run
+`pnpm build:web`, then `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
 CI uses the runner browser. The script starts a disposable daemon, exercises
 the desktop and phone layouts against a fixture architect, answers a
 multi-select question, checks Markdown isolation, restarts with a draft,

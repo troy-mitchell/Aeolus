@@ -108,6 +108,16 @@ test("emitted CLI starts the matching daemon and terminal without Git or Cargo",
     dirty: false,
   });
   await cli("daemon", "stop");
+  // Only a checkout has sources to compare the browser client with. The
+  // emitted app/ directory must not pass for them.
+  mkdirSync(join(root, ".config/aeolus"), { recursive: true });
+  writeFileSync(
+    join(root, ".config/aeolus/config.json"),
+    JSON.stringify({ web: { enabled: true } }),
+  );
+  const { stdout } = await cli("doctor", "--json").catch((e) => e);
+  const ids = JSON.parse(stdout).checks.map((c: { id: string }) => c.id);
+  assert(ids.includes("web") && !ids.includes("web.client"), String(ids));
   for (const bad of [
     { ...info, version: "other" },
     { ...info, commit: "not-a-commit" },

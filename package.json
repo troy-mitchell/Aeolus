@@ -12,6 +12,7 @@
     "test": "node --test --test-concurrency=3 tests/*.test.ts",
     "test:fast": "node tests/live/fast-routing.ts",
     "typecheck": "tsc --noEmit",
+    "build:web": "scripts/build-web.sh",
     "probe": "node probes/cli.ts",
     "test:coverage": "node --test --test-concurrency=3 --experimental-test-coverage --test-coverage-include='src/**/*.ts' tests/*.test.ts"
   },
@@ -21,7 +22,6 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "cordis": "4.0.0-rc.15",
     "leanvec": "0.2.0",
-    "marked": "17.0.1",
     "smol-toml": "1.9.1",
     "ws": "8.23.2",
     "yaml": "^2.9.1",
@@ -30,6 +30,7 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/ws": "8.18.1",
+    "marked": "17.0.1",
     "playwright-core": "1.56.1",
     "prettier": "^3.0.0",
     "typescript": "^6.0.0"

@@ -19,10 +19,14 @@ Run terminal transport tests for wire changes.
 
 See the [related guide](../../docs/specs/07-event-delivery.md) and [repository rules](../../AGENTS.md).
 
-Keep the [browser](../../web/AGENTS.md) allowlist separate from local
-process administration. Authenticate before snapshots, commands and socket
+`web-files.ts` reads the [browser client](../../app/AGENTS.md#browser) once and
+compares requests with its names. Never build a path from a request. Only
+files named after their content may be cached. Without a build the listener
+explains how to create one and the API goes on. Keep public files separate
+from local process administration. Authenticate before snapshots, commands and socket
 notifications. Serve the root license verbatim. Test origin denial, cursor
-replacement, reconnects and cleanup in tests/web.test.ts.
+replacement, reconnects and cleanup in tests/web.test.ts. Test files, their
+headers and a missing or outdated build in tests/web-client.test.ts.
 Keep device grants in the listener's private registry. Require both
 credential halves and check revocation on open sockets. Run
 `tests/web-devices.test.ts` for credential and file compatibility.

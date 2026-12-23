@@ -415,8 +415,10 @@ cursor, read a fresh snapshot after creation.
 The optional IPv4 HTTP listener accepts the configured Host, a same-origin
 browser and a bearer token. Mutations also require Origin and JSON. The
 listener excludes daemon stop, raw run records, metrics and Unix event
-streams. The public resources are a fixed list of interface files and the
-repository license. Only the Unix socket exposes full snapshots.
+streams. The public resources are the files of the browser client, read once
+at startup, and the repository license. In a checkout without a browser client
+every other page request returns 503 with instructions, and the API works as
+usual. Only the Unix socket exposes full snapshots.
 
 The browser-only `/v1/web/devices` endpoint is disabled in temporary
 network-trust mode. With token authentication, GET lists grant IDs,
@@ -439,7 +441,9 @@ apply array replacements to that revision only. Expired revisions and
 restarts return full state. Reconnects never resubmit a command.
 Browsers that advertise gzip can receive compressed interface files and
 snapshots. The listener shares the current encoded full revision in memory
-and sends `Cache-Control: no-store`. Authentication precedes revision lookup.
+and sends `Cache-Control: no-store`. Only a script or style whose name contains
+the hash of its content may stay in a cache. Authentication precedes revision
+lookup.
 
 With `X-Aeolus-Text-Refs: 1`, a full snapshot can set `entryTextRefs: 1`.
 A numeric value in entry `text`, run `text` or `result`, or exchange

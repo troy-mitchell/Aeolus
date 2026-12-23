@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Issue, Readiness } from "../../contracts/environment.ts";
 import { home, type Config } from "../../core/config.ts";
+import { clientIssue } from "../../core/web-client.ts";
 import { readWebToken } from "../../core/web-token.ts";
 import { Architects } from "../architects/index.ts";
 import { modelIssue } from "../models/index.ts";
@@ -104,7 +105,12 @@ function privatePath(path: string, directory: boolean) {
   }
 }
 
-export function readiness(cfg: Config, state = home): Readiness {
+// A running daemon passes what it found at startup. It keeps serving that.
+export function readiness(
+  cfg: Config,
+  state = home,
+  client: () => Issue | undefined = clientIssue,
+): Readiness {
   const checks = [
     ...requirements(cfg),
     check(
@@ -145,6 +151,16 @@ export function readiness(cfg: Config, state = home): Readiness {
           : "Protect web.token (0600)",
       ),
     );
+    const files = client();
+    if (files)
+      checks.push(
+        check(
+          "web.client",
+          files,
+          "Run pnpm build:web, then restart the daemon",
+          false,
+        ),
+      );
   } else checks.push(check("web", "disabled", "aeolus setup web", false));
   return { ready: !checks.some((c) => c.level === "required"), checks };
 }
