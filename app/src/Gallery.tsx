@@ -96,6 +96,16 @@ export function Gallery() {
             onChange={setTheme}
           />
           <Segments
+            id="short"
+            label="Short names"
+            options={[
+              { value: 1, label: "1" },
+              { value: 2, label: "i" },
+            ]}
+            value={1}
+            onChange={() => {}}
+          />
+          <Segments
             id="language"
             label={tr("Language")}
             options={[
@@ -223,6 +233,7 @@ function Components() {
       <Section title="Buttons">
         <Flow>
           <Button label="Default" onPress={nothing} />
+          <Button label="i" onPress={nothing} />
           <Button label="Primary" kind="primary" onPress={nothing} />
           <Button label="Danger" kind="danger" onPress={nothing} />
           <Button label="Quiet" kind="quiet" onPress={nothing} />

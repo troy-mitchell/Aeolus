@@ -192,6 +192,20 @@ try {
     await page.goto("http://" + served.listen);
     await item(`language-${language}`).click();
     await capture("components");
+    // Also a name of one letter leaves room for a finger, in every font.
+    const small = await page
+      .locator("button, [role=radio], [role=checkbox], [role=switch]")
+      .evaluateAll((all) =>
+        all.flatMap((node) => {
+          const { width, height } = node.getBoundingClientRect();
+          const name = node.ariaLabel ?? node.innerText;
+          // The box of a task list has no name and takes no press.
+          return name && width && (width < 44 || height < 44)
+            ? [`${name} is ${width} by ${height}`]
+            : [];
+        }),
+      );
+    if (phone) assert.deepEqual(small, []);
     const touch = await page.context().newCDPSession(page);
     async function swipe(x, y, toX, toY) {
       const send = (type, ...touchPoints) =>
