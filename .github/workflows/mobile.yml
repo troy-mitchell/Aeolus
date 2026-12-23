@@ -114,7 +114,8 @@ jobs:
         shell: python3 {0}
         run: |
           import os
-          text = open(os.environ["RUNNER_TEMP"] + "/android.log", errors="replace") if os.path.exists(os.environ["RUNNER_TEMP"] + "/android.log") else __import__("io").StringIO("no log").read()[-14000:]
+          path = os.environ["RUNNER_TEMP"] + "/android.log"
+          text = open(path, errors="replace").read()[-14000:] if os.path.exists(path) else "no log"
           for n in range(0, len(text), 3000):
               part = text[n:n + 3000].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
               print(f"::notice title=android {n // 3000 + 1}::{part}")
