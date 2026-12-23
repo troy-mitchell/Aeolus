@@ -428,6 +428,23 @@ CHROME_BIN="$(command -v google-chrome)" node app/tests/web.mjs \
   /absolute/gallery /absolute/screenshots
 ```
 
+`app/tests/conversation.mjs` drives the conversation and the composer of an
+export of the app against a fixture daemon. It follows a line of text
+through every painted frame while messages arrive, grow, fold and page in.
+It also counts the read receipts and sends, loses answers and compares the
+drafts. Name some of its cases as a third argument to run only those.
+
+```sh
+(cd app && node_modules/.bin/expo export --platform web \
+  --output-dir /absolute/export)
+CHROME_BIN="$(command -v google-chrome)" node app/tests/conversation.mjs \
+  /absolute/export /absolute/screenshots
+```
+
+`app/tests/conversation-emulator.mjs` takes the same arguments as
+`emulator.mjs`. It repeats these checks with the native scroll view, the
+keyboard, the back action, larger text and the dark mode.
+
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
 client, one recorded send, a new process, an unreachable daemon, a daemon
@@ -445,6 +462,7 @@ does not verify sideloading, the device keychain or a VPN. Mobile runs on
 | --- | --- |
 | `client/` | `node --test tests/client-*.test.ts tests/browser-*.test.ts`, the [browser suite](#web-client) and the App suite |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
+| Conversation or composer in the app | `node --test tests/client-places.test.ts`, `app/tests/conversation.mjs` and `app/tests/conversation-emulator.mjs` |
 | Android screens, network or storage | `app/tests/emulator.mjs` with a release build |
 | iOS, native configuration or Expo versions | A [`test/mobile-*` build](mobile-release.md#run-a-test-build) for both platforms |
 | Signing, artifacts or publication | `node --test tests/release.test.ts` and actionlint |

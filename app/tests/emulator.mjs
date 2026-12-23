@@ -179,7 +179,8 @@ try {
   await text("Console response from the app");
   capture("5-sent");
   assert.equal((await exchanges("Local reply from the app")).length, 1);
-  assert.equal(heads.filter((h) => h.method === "POST").length, 1);
+  const sends = heads.filter((h) => h.path === "/v1/mainstage/send");
+  assert.equal(sends.length, 1);
   step("the daemon recorded one message from one POST");
 
   // Android's own back gesture takes the outermost part of the edge.
@@ -269,7 +270,7 @@ try {
   await tap("send");
   await find(
     "empty draft",
-    (n) => n.text === "What would you like to work on?",
+    (n) => n.text === "Ask anything across your projects…",
   );
   assert.equal((await exchanges("Local reply sent twice")).length, 1);
   step("a new process repeats an unconfirmed send without a second message");

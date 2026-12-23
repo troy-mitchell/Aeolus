@@ -57,7 +57,7 @@ appId: io.github.troymitchell911.aeolus
 
 # The stub adds this once the event socket is authenticated.
 - extendedWaitUntil:
-    visible: "Message from another client"
+    visible: ".*Message from another client"
     timeout: 120000
 
 - tapOn:
@@ -67,10 +67,10 @@ appId: io.github.troymitchell911.aeolus
     id: "send"
 # Only a confirmed send clears the draft and shows the placeholder again.
 - extendedWaitUntil:
-    visible: "What would you like to work on.*"
+    visible: "Ask anything across your projects.*"
     timeout: 120000
 - extendedWaitUntil:
-    visible: "Hello from the app"
+    visible: ".*Hello from the app"
     timeout: 120000
 - takeScreenshot: console
 
@@ -78,7 +78,7 @@ appId: io.github.troymitchell911.aeolus
 - stopApp
 - launchApp
 - extendedWaitUntil:
-    visible: "Hello from the app"
+    visible: ".*Hello from the app"
     timeout: 120000
 - assertNotVisible:
     id: "token"

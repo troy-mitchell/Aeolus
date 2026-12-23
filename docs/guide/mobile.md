@@ -133,7 +133,45 @@ when you return. It sends no notifications.
 
 ## Read and write in a conversation
 
-<!-- GAP J: conversations, folded turns, reading, drafts and send modes -->
+A conversation opens at its latest message and follows new text while you
+are there. Scroll up to read earlier text. It stays in place while the work
+continues below. The round button at the lower edge returns to the latest
+message, and a dot on it marks new ones. **Earlier messages** at the top
+loads more.
+
+On the console, the turns of your projects are folded to a short preview.
+Tap the preview or the arrow above it to unfold or fold the turn. The name
+beside the arrow opens the same message in its project.
+
+A reply counts as read once you have scrolled from its beginning to its
+end, with nothing in front of the conversation. A reply that you open from
+the inbox counts right away. A failure counts only that way, or when you
+select **Mark read**.
+
+Touch and hold a text to select a part of it. The button beside a message
+or in a code block copies all of it. Links open in your browser.
+
+### Send a message
+
+Each conversation keeps its own draft on the phone, even if the app ends or
+you sign out. The draft goes only after the daemon has confirmed the
+message. Enter starts a new line. On Android, Ctrl+Enter or Cmd+Enter of a
+hardware keyboard sends the message. iOS does not report these keys to the
+app.
+
+While a project works, more buttons can stand beside the send button:
+
+| Button | What happens |
+| --- | --- |
+| **Queue** | Your message waits until the current turn has finished. |
+| **Interrupt** | The current step stops and the client reads your message. |
+| **Stop and send** | The client no longer accepts input. It stops, then your message runs next. |
+| **End turn and send** | The same, but unfinished background work of the client also stops. The app asks first. |
+
+A waiting message can offer **End turn and send now**. The [browser
+guide](web.md#work-with-conversations) describes these actions in detail.
+**Answer** opens a question of the project. While a question is open, the
+text you send answers it.
 
 ## Projects, inbox and questions
 
