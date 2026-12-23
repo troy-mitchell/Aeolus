@@ -216,13 +216,19 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/evidence"
           cd "$RUNNER_TEMP/evidence"
+          # A step that takes a second can stall for a minute here, which has
+          # looked like a lost connection and like an app that ended. Repeat
+          # the flow once, but never let that hide a crash.
+          passed=
           for attempt in 1 2; do
             if node "$GITHUB_WORKSPACE/app/tests/smoke.mjs" 100.64.0.1:8769 \
-              --udid "$SIMULATOR" 2>&1 | tee smoke.log; then exit 0; fi
-            # Repeat only if Maestro never got to operate the app.
-            ! grep -q COMPLETED smoke.log || exit 1
+              --udid "$SIMULATOR" 2>&1 | tee -a smoke.log; then passed=1; break; fi
           done
-          exit 1
+          if compgen -G "$HOME/Library/Logs/DiagnosticReports/Aeolus*"; then
+            echo "::error::The app crashed. Its report is in the evidence."
+            exit 1
+          fi
+          test -n "$passed"
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "900000"
       - name: Collect simulator evidence

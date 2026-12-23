@@ -104,7 +104,9 @@ gh run download RUN_ID --repo TroyMitchell911/Aeolus
 
 The iOS job of a test build also drives the app in a simulator and keeps
 the log, screenshots and app messages as `ios-evidence`. It needs about an
-hour. Delete the branch afterwards. Follow the [test
+hour. The hosted simulator can stall for a minute, so a failed flow runs once
+more. A crash report of the app fails the job in any case. Delete the branch
+afterwards. Follow the [test
 matrix](testing.md#mobile-client) for a local Android build and the emulator.
 
 GitHub can run out of macOS runners. It then cancels the waiting job with
