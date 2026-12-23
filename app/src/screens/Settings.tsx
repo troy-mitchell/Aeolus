@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { View } from "react-native";
 import { parseAddress } from "../../../client/address.js";
 import { devices } from "../../../client/devices.js";
 import {
@@ -10,7 +10,7 @@ import {
 } from "../../../client/environment.js";
 import { tr } from "../../../client/text.js";
 import { dark, light } from "../../../client/theme.js";
-import { platform } from "../platform";
+import { fonts, platform } from "../platform";
 import { useActions, useSession } from "../session";
 import {
   Button,
@@ -18,6 +18,7 @@ import {
   Fact,
   Icon,
   Page,
+  Press,
   radius,
   Row,
   Rows,
@@ -25,11 +26,13 @@ import {
   Segments,
   Sheet,
   Spinner,
+  tabKeys,
+  tabStop,
   Text,
   themed,
   touch,
 } from "../ui";
-import { mono } from "../ui/platform";
+import { mono, settings } from "../ui/platform";
 import { Connection } from "./Connection";
 
 type Tab = "general" | "environment" | "about";
@@ -49,8 +52,9 @@ export function Settings() {
   };
   const tab = tabs.includes(chosen) ? chosen : "general";
   return (
-    <Page id="settings">
+    <Page id="settings" width={settings}>
       <View
+        {...tabKeys}
         accessibilityRole="tablist"
         accessibilityLabel={tr("Settings")}
         style={styles.tabs}
@@ -92,18 +96,17 @@ function Choice(props: {
   const styles = useStyles();
   const { role, label, detail, chosen } = props;
   return (
-    <Pressable
-      testID={props.id}
+    <Press
+      id={props.id}
       accessibilityRole={role}
       accessibilityLabel={detail ? label + " · " + detail : label}
       // react-native-web knows only these names of the state.
       aria-selected={role === "tab" ? chosen : undefined}
       aria-checked={role === "radio" ? chosen : undefined}
+      {...(role === "tab" && tabStop(chosen))}
       onPress={props.onPress}
-      style={({ pressed }) => [
-        styles.choice,
-        (pressed || chosen) && styles.active,
-      ]}
+      fill={chosen ? "tint" : "none"}
+      style={[styles.choice, chosen && styles.active]}
     >
       <Text
         kind="label"
@@ -113,7 +116,7 @@ function Choice(props: {
         {label}
       </Text>
       {!!detail && <View style={styles.issue} />}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -208,16 +211,12 @@ function Sample({ name }: { name: "light" | "dark" }) {
     </View>
   );
   return (
-    <Pressable
-      testID={"theme-" + name}
+    <Press
+      id={"theme-" + name}
       accessibilityRole="radio"
       aria-checked={chosen}
       onPress={() => setTheme(name)}
-      style={({ pressed }) => [
-        styles.sample,
-        pressed && styles.active,
-        chosen && styles.chosen,
-      ]}
+      style={[styles.sample, chosen && styles.chosen]}
     >
       <View
         aria-hidden
@@ -244,7 +243,7 @@ function Sample({ name }: { name: "light" | "dark" }) {
         </Text>
         {chosen && <Icon name="check" size={15} />}
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -384,6 +383,16 @@ function About() {
             setLicense({ title: "Lucide", path: "/lucide-license.txt" })
           }
         />
+        {fonts.map(({ name, path }) => (
+          <Row
+            key={name}
+            id={"font-" + name}
+            title={tr("Font")}
+            detail={name}
+            trailing={more}
+            onPress={() => setLicense({ title: name, path })}
+          />
+        ))}
       </Rows>
       {license && (
         <Sheet title={license.title} onClose={() => setLicense(undefined)}>
@@ -400,7 +409,7 @@ function Repository({ source = repository }: { source?: string }) {
       id="source"
       title={tr("Source repository")}
       trailing={<Icon name="external" size={16} tone="muted" />}
-      onPress={() => void Linking.openURL(source).catch(() => {})}
+      href={source}
     />
   );
 }

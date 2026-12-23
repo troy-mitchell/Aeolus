@@ -1,14 +1,16 @@
-# Mobile client
+# Mobile and browser client
 
 An Expo project with its own lockfile. The daemon's installation never
 installs it. Read the [native client contract](../docs/specs/17-native-client.md)
-and the [client rules](../client/AGENTS.md) first.
+and the [client rules](../client/AGENTS.md) first. The daemon serves the web
+export to [browsers](#browser).
 
 - Draw React Native components only. Never add a WebView, a DOM component
   or a web container. `@expo/dom-webview` and `@expo/log-box` come with Expo
   and stay excluded from native linking in `package.json`.
 - Keep decisions another client would repeat in `client/`. This directory
-  holds screens and the adapters in `src/platform.ts` and `src/storage.ts`.
+  holds screens and the adapters in `src/platform.ts`, `src/storage.ts` and
+  `src/access.ts`.
 - Generate `android/` and `ios/` with `expo prebuild`. Never commit or edit
   them. Change `app.config.js` or a plugin. Check the generated files after
   an Expo upgrade.
@@ -27,8 +29,35 @@ and the [client rules](../client/AGENTS.md) first.
   The type check follows each import, so an imported module needs JSDoc
   types.
 - Every screen also runs in a browser through react-native-web. Put what
-  differs into `src/ui/platform.ts` and `src/storage.ts` and their `.web.ts`
-  counterparts. Style with React Native properties only.
+  differs into a `.web.ts` or `.web.tsx` file beside the native one, such as
+  `src/ui/platform`, `src/storage`, `src/access` or `src/screens/Setup`. Never
+  branch on `Platform.OS` in a screen. Style with React Native properties only.
+- A browser asks for the token and never for an address. Its form for an
+  address exists only in an export with `EXPO_PUBLIC_AEOLUS_ADDRESS=1`, which
+  lets a scenario operate the phone's setup.
+- `scripts/packages.mjs` lists the packages inside a bundle from its source
+  map. A release records their license texts.
+
+## Browser
+
+`pnpm build:web` in the root runs `scripts/build-web.sh`. It exports this
+project to the git-ignored `web/`, which the [listener](../src/server/AGENTS.md)
+reads at startup.
+
+- `public/index.html` is the page and `public/page.css` holds only what
+  react-native-web cannot express, such as the font faces, the focus ring and
+  the colors before the script runs. The export copies everything in `public/`
+  as it is, so keep only public files there. Bundle a font with its license.
+- The listener's policy allows scripts and styles from its own files only. Add
+  none to the page.
+- Interpret no HTML from a message. Load no remote image and put no credential
+  in a URL.
+- Keep the primary token out of persistent browser storage. Remember a device
+  only on request and clear only its own grant on sign-out.
+- A new file that decides the export and lies directly in this directory
+  belongs in the list in `src/core/web-client.ts`.
+
+Check the build with `tests/build.mjs`.
 
 ## Structure
 
@@ -36,6 +65,7 @@ and the [client rules](../client/AGENTS.md) first.
 | --- | --- |
 | `src/ui/` | Components, sizes and motion. No Aeolus state. |
 | `src/session.tsx` | The connection, its state, sending, drafts, preferences and what is open |
+| `src/access.ts`, `src/access.web.ts` | Signing in, staying signed in and signing out, on a phone and in a browser |
 | `src/Shell.tsx` | Header, side panels, the page and the open sheets |
 | `src/screens/` | One file for each screen and sheet |
 | `src/Gallery.tsx` | Every component in every state, for development |
@@ -57,13 +87,24 @@ Import them from `src/ui`. The comments there describe the properties.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.
-- `useBack(active, handler)` takes over the system back action.
+- `useBack(active, handler)` takes over the system back action, which is
+  Escape in a browser.
+- Anything else that reacts to a press: `Press`, never `Pressable`. It gives a
+  mouse, a finger and the keyboard the same answer everywhere. Pass a plain
+  `style`, name what it draws at rest with `fill`, and give a control without
+  a visible name a `tip`. `Text` with `lines` shows its cut text by itself.
+  `useTip()` explains any other mark. `tabKeys` moves between tabs and
+  `tabStop` lets the tab key stop at the chosen one only.
+- `PanelButton` opens and closes a side panel, as a drawer or beside the
+  content. `usePanels()` tells which of the two it is and whether it is shown.
+- `useShortcut(key, run)` answers Ctrl or Command with a key in a browser.
 
 Take colors from `themed` or `useColors`, never a literal. Give anything a
 finger hits 44 points and never a fixed height, because text grows with the
 system font scale. Pass a state as `aria-checked`, `aria-selected`,
 `aria-expanded`, `aria-busy` or `aria-disabled`. react-native-web ignores
-`accessibilityState`. Animate with `move` from `motion.ts`, which respects
+`accessibilityState`. Mark the row of the open page with `currentRow`, as
+`Row` does with `selected`. Animate with `move` from `motion.ts`, which respects
 reduced motion. Pass a `testID` as `id`.
 
 ## Session
@@ -87,15 +128,22 @@ reduced motion. Pass a `testID` as `id`.
 
 ## Conversation list
 
-`src/screens/ConversationList.tsx` mounts only the rows near the reader. The
-scroll view holds one child in place whenever the content changes: the last
-one at the end, else a visible row. Its index counts the head and the room
-above the rows, so keep the order of the children. Android and iOS hold it
-themselves. `ConversationDevice.web.ts` does it in a browser. A list that
-knows neither the child nor its height, like `FlatList`, moves the text
-under the reader when a turn unfolds.
+`src/screens/ConversationList.tsx` mounts only the rows near the reader. A
+browser mounts the first pages of a history completely, for a selection and
+its own search. The scroll view holds one child in place whenever the content
+changes: the last one at the end, else a visible row. Its index counts the
+head and the room above the rows, so keep the order of the children. Android
+and iOS hold it themselves. `ConversationDevice.web.ts` does it in a browser.
+A list that knows neither the child nor its height, like `FlatList`, moves
+the text under the reader when a turn unfolds.
 
-A row may change its height at any time. Never scroll from a row.
+A row may change its height at any time. Never scroll from a row. Whatever
+the list does by itself ends when the reader scrolls, with a finger through
+`onScrollBeginDrag` and in a browser with the wheel, the scroll bar or a key.
+
+What only a mouse, a keyboard or a wide window needs in a conversation is in
+`ConversationDevice.web.ts`. Its native counterpart names each part and does
+nothing.
 
 ## Verification
 
@@ -120,20 +168,23 @@ node app/tests/web.mjs /absolute/gallery /absolute/screenshots
 `tests/web.mjs` operates the components in Chromium under the listener's
 content security policy and fails on any violation or warning. `serveExport`
 in `tests/serve.mjs` also puts an export of the app in front of a fixture
-daemon. `tests/settings.mjs` operates the setup and the settings that way,
-`tests/activity.mjs` the activity, history and usage. `tests/conversation.mjs`
-measures every painted frame of a conversation, and
+daemon. `tests/access.mjs` signs in, restores, revokes and expires a browser
+that way. The others operate the phone's form and need the export with
+`EXPO_PUBLIC_AEOLUS_ADDRESS=1`: `tests/settings.mjs` the setup and the
+settings, `tests/activity.mjs` the activity, history and usage and
+`tests/projects.mjs` the project drawer, the inbox, questions and the search.
+`tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
-with a release build. `tests/projects.mjs` covers the project drawer, the
-inbox, questions and the search. Check gestures, the keyboard and the system
-bars on a device.
+with a release build. Check gestures, the keyboard and the system bars on a
+device.
 
 `uiautomator` finds nothing on a screen that changes every second. Set the
 global `transition_animation_scale` to 0, which is Android's reduced motion,
 to stop the spinners. A running `Elapsed` still blocks it, so open such a
 screen without one or tap by position. `adb shell input text` goes around
 the keyboard. Press the keys that `uiautomator dump --windows` lists instead
-when a field or its focus changes.
+when a field or its focus changes. Pause between the keys and repeat the
+whole attempt, because a lost focus shows only in some of them.
 
 Update the [user guide](../docs/guide/mobile.md) when a screen, message or
 requirement changes. The [release guide](../docs/development/mobile-release.md)

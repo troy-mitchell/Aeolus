@@ -72,6 +72,40 @@ test("the live section lists what the attempt does in a fixed order", () => {
   assert.deepEqual(live(undefined), []);
 });
 
+test("notes of an earlier attempt or an ended turn are dropped", () => {
+  const change = {
+    quietReview: { id: "w", subject: "s", attempt: "a", text: "Check it" },
+    activity: { backgroundCommands: 2 },
+  };
+  const notes = ["Quiet · Check it", "Background commands 2"];
+  assert.deepEqual(lines(change), notes);
+  for (const stale of [
+    { attempt: "b" },
+    { subject: "x" },
+    { parent: "p" },
+    { cancel: true },
+    { ended: now },
+    { status: "completed" },
+  ])
+    assert(!lines({ ...change, ...stale }).includes(notes[0]));
+  for (const stale of [
+    { attempt: null },
+    { parent: "p" },
+    { cancel: true },
+    { ended: now },
+    { status: "completed" },
+    { activity: { backgroundCommands: 1, gap: true } },
+    ...[0, -1, 1.5, 17, "2"].map((backgroundCommands) => ({
+      activity: { backgroundCommands },
+    })),
+  ])
+    assert(
+      !lines({ ...change, ...stale })
+        .join()
+        .includes("Background"),
+    );
+});
+
 test("a model request has a clock until the client waits for its own retry", () => {
   const activity = { requestStartedAt: now - 5000 };
   assert.deepEqual(live({ ...run, activity }, false, now), [
@@ -153,6 +187,19 @@ test("subagent rows carry a tone, an accessible label and their next change", ()
   assert.deepEqual(
     [rows[2].text, rows[2].tone, rows[2].detail, rows[2].tokens],
     ["Failed", "error", "Tools 0", "— tokens"],
+  );
+  // An older daemon sends only a category, which may be unknown.
+  const steps = ["edit", "write", "search", "new_tool"];
+  const plain = steps.map((step, i) => ({
+    slot: i + 1,
+    status: "running",
+    step,
+  }));
+  assert.deepEqual(
+    view({ activity: { subagents: { items: plain } } }).rows.map(
+      (c: any) => c.text,
+    ),
+    ["Editing", "Writing", "Searching", "Running"],
   );
   // The earliest caption decides when to read the list again.
   assert.equal(until, now + 20_000);

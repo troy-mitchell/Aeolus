@@ -59,6 +59,7 @@ export function readiness(report) {
     invalid: tr("Invalid settings"),
     unused: tr("Not assigned"),
     unavailable: tr("Unavailable"),
+    outdated: tr("Rebuild needed"),
   };
   return {
     title: report.ready ? tr("Local requirements met") : tr("Setup required"),

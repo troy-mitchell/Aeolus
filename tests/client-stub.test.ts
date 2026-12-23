@@ -33,7 +33,7 @@ test("the mobile stub applies the listener's host, origin, token and type rules"
       ["GET", "/v1/snapshot", { authorization, origin: "http://other" }],
       ["GET", "/v1/snapshot", { authorization, host: "localhost:1" }],
       ["GET", "/v1/snapshot?since=short", { authorization }],
-      ["GET", "/elsewhere", { authorization }],
+      ["GET", "/v1/elsewhere", { authorization }],
       ["POST", "/v1/mainstage/send", { authorization, origin, ...json }],
       ["POST", "/v1/mainstage/send", { authorization, ...json }],
       ["POST", "/v1/mainstage/send", { origin, ...json }],

@@ -1,7 +1,7 @@
 import { memo, useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
 import type { Child, Children, Line } from "../../../client/progress.js";
-import { Elapsed, Text, themed } from "../ui";
+import { Elapsed, Text, themed, useTip } from "../ui";
 
 /**
  * Draw the calling component again when `at` passes, for a caption that
@@ -105,7 +105,12 @@ const Subagent = memo(function Subagent(props: {
   const styles = useStyles();
   const { label, text, tone, detail, tokens, accessible } = props.child;
   return (
-    <View accessible accessibilityLabel={accessible} style={styles.child}>
+    <View
+      {...useTip(accessible)}
+      accessible
+      accessibilityLabel={accessible}
+      style={styles.child}
+    >
       <Text kind="label" tone="muted" style={styles.slot}>
         {label}
       </Text>

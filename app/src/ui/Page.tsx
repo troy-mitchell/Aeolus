@@ -8,14 +8,23 @@ import { Text } from "./Text";
 import { themed } from "./theme";
 
 /** The scrolling content of a screen in one centered column. */
-export function Page(props: { id?: string; children: ReactNode }) {
+export function Page(props: {
+  id?: string;
+  /** Of the column, if it is not as wide as that of most pages. */
+  width?: number;
+  children: ReactNode;
+}) {
   const styles = useStyles();
   const bottom = useBottom();
   return (
     <ScrollView
       testID={props.id}
       style={styles.scroll}
-      contentContainerStyle={[styles.page, { paddingBottom: bottom + 36 }]}
+      contentContainerStyle={[
+        styles.page,
+        !!props.width && { maxWidth: props.width + 2 * side },
+        { paddingBottom: bottom + 36 },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
       {props.children}

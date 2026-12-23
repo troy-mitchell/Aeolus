@@ -395,7 +395,7 @@ const cases = {
     // The excerpt of the reply unfolds as well. Then the reply is what stays.
     const entry = middle.replace("fold-ask", "entry-reply");
     await still(entry, "a press on the text", () =>
-      item(entry).getByRole("button").click(),
+      item(entry).getByText("begins here").click(),
     );
     await page.getByText(`Reply ${entry.slice(12)} begins here.`).waitFor();
     ok("the pressed row stays while its turn unfolds and folds");
@@ -568,14 +568,14 @@ const cases = {
           }),
       ],
       selection: [
-        () => page.getByText("Reply old ends here.").selectText(),
+        () => page.getByText("Reply again ends here.").selectText(),
         () => page.evaluate(() => getSelection().removeAllRanges()),
       ],
     };
     for (const [name, [cover, uncover]] of Object.entries(covers)) {
       const short = fresh("short");
       if (name === "selection") {
-        data.entries(...turn(id, "old", "", reply("old", 1)).slice(1));
+        data.entries(...turn(id, "again", "", reply("again", 1)).slice(1));
         await rest();
       }
       await cover();

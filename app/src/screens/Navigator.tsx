@@ -1,5 +1,5 @@
 import { memo, useMemo } from "react";
-import { Pressable, SectionList, View } from "react-native";
+import { SectionList, View } from "react-native";
 import {
   links,
   pending,
@@ -12,9 +12,13 @@ import { tr } from "../../../client/text.js";
 import { useActions, useSession, type Page } from "../session";
 import {
   bar,
+  currentRow,
   Dot,
+  fold,
   Icon,
   IconButton,
+  PanelButton,
+  Press,
   radius,
   Row,
   Spinner,
@@ -22,13 +26,16 @@ import {
   themed,
   touch,
   useDark,
+  usePanels,
 } from "../ui";
+import { line } from "../ui/platform";
 
 /** The left panel: the console, every project by what it does, and pages. */
 export function Navigator() {
   const styles = useStyles();
   const dark = useDark();
-  const { go, open, setTheme, show } = useActions();
+  const { drawer, go, open, setTheme, show } = useActions();
+  const { docked } = usePanels().left;
   const inbox = useSession((s) => s.page === "inbox");
   const pages = useSession((s) => links(s.state, s.page, s.subject));
   const groups = useSession((s) => sidebar(s.state, s.page, s.subject));
@@ -43,6 +50,7 @@ export function Navigator() {
       icon={icon}
       title={label}
       selected={current}
+      low={docked}
       onPress={() => (key === "main" ? open(key) : go(key as Page))}
     />
   );
@@ -55,18 +63,23 @@ export function Navigator() {
         <Text kind="title" style={styles.name}>
           Aeolus
         </Text>
-        <IconButton
-          id="search-projects"
-          label={tr("Search")}
-          icon="search"
-          onPress={() => show("Search")}
-        />
+        {!(fold && docked) && <SearchButton />}
         <IconButton
           id="new-project"
           label={tr("New project")}
           icon="new"
           onPress={() => show("NewProject")}
         />
+        {fold && (
+          <PanelButton
+            close
+            side="left"
+            id="hide-projects"
+            label={tr("Hide sidebar")}
+            icon="menu"
+            onDrawer={() => drawer(undefined)}
+          />
+        )}
       </View>
       {link(main)}
       <SectionList
@@ -81,10 +94,11 @@ export function Navigator() {
           <Heading
             group={section}
             current={inbox}
+            low={docked}
             onPress={section.key === "inbox" ? () => go("inbox") : undefined}
           />
         )}
-        renderItem={({ item }) => <SessionRow session={item} />}
+        renderItem={({ item }) => <SessionRow session={item} low={docked} />}
         renderSectionFooter={({ section }) =>
           section.data.length ? null : (
             <Text kind="small" style={styles.empty}>
@@ -109,14 +123,28 @@ export function Navigator() {
   );
 }
 
+/** In the header if the docked panel can be hidden, otherwise in the panel. */
+export function SearchButton() {
+  const { show } = useActions();
+  return (
+    <IconButton
+      id="search-projects"
+      label={tr("Search")}
+      icon="search"
+      onPress={() => show("Search")}
+    />
+  );
+}
+
 /** The heading of the inbox opens its page. */
 function Heading(props: {
   group: Pick<Group, "key" | "label" | "count">;
   current: boolean;
+  low: boolean;
   onPress?: () => void;
 }) {
   const styles = useStyles();
-  const { group, onPress } = props;
+  const { group, low, onPress } = props;
   const current = props.current && !!onPress;
   const content = (
     <>
@@ -128,30 +156,34 @@ function Heading(props: {
   );
   if (!onPress)
     return (
-      <View accessibilityRole="header" style={styles.heading}>
+      <View
+        accessibilityRole="header"
+        style={[styles.heading, low && styles.low]}
+      >
         {content}
       </View>
     );
   return (
-    <Pressable
-      testID={"group-" + group.key}
+    <Press
+      id={"group-" + group.key}
       accessibilityRole="button"
       accessibilityLabel={group.label + " " + group.count}
-      aria-selected={current}
+      {...currentRow(current)}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.heading,
-        (pressed || current) && styles.active,
-      ]}
+      fill={current ? "tint" : "none"}
+      style={[styles.heading, low && styles.low, current && styles.active]}
     >
       {content}
       <View style={styles.grow} />
       <Icon name="right" size={14} tone="muted" />
-    </Pressable>
+    </Press>
   );
 }
 
-const SessionRow = memo(function SessionRow(props: { session: Session }) {
+const SessionRow = memo(function SessionRow(props: {
+  session: Session;
+  low: boolean;
+}) {
   const { drawer, open, show, state } = useActions();
   const { key, title, label, hint, current, notice, ...row } = props.session;
   const { delegation, status, question, open: place } = row;
@@ -171,6 +203,7 @@ const SessionRow = memo(function SessionRow(props: { session: Session }) {
         .filter(Boolean)
         .join(" · ")}
       selected={current}
+      low={props.low}
       leading={notice && <NoticeMark mark={notice.mark} />}
       trailing={
         <>
@@ -237,6 +270,7 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 11,
     borderRadius: radius.control,
   },
+  low: { minHeight: line },
   label: { fontWeight: "500" },
   active: { backgroundColor: c.active },
   empty: { paddingHorizontal: 11, paddingBottom: 6 },

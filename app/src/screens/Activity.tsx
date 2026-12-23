@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { cards } from "../../../client/navigation.js";
 import type { Run } from "../../../client/snapshot.js";
 import { tr } from "../../../client/text.js";
@@ -12,13 +12,14 @@ import {
   Elapsed,
   Empty,
   Icon,
-  IconButton,
+  PanelButton,
+  Press,
   radius,
   Spinner,
   Text,
   themed,
   touch,
-  usePanels,
+  useTip,
 } from "../ui";
 import { useRepaint } from "./RunCardLines";
 
@@ -26,7 +27,6 @@ import { useRepaint } from "./RunCardLines";
 export function Activity() {
   const styles = useStyles();
   const { show, drawer } = useActions();
-  const { docked } = usePanels().right;
   const work = useSession((s) => cards(s.state, s.page, s.subject).map(lean));
   const expiry = work.flatMap((c) => c.until ?? []);
   useRepaint(expiry.length ? Math.min(...expiry) : undefined);
@@ -37,14 +37,14 @@ export function Activity() {
         <Text kind="heading">{tr("Activity")}</Text>
         <Badge count={work.length} />
         <View style={styles.fill} />
-        {!docked && (
-          <IconButton
-            id="hide-activity"
-            label={tr("Hide activity")}
-            icon="panel"
-            onPress={() => drawer(undefined)}
-          />
-        )}
+        <PanelButton
+          close
+          side="right"
+          id="hide-activity"
+          label={tr("Hide activity")}
+          icon="panel"
+          onDrawer={() => drawer(undefined)}
+        />
       </View>
       {work.length ? (
         <ScrollView testID="work" contentContainerStyle={styles.list}>
@@ -96,11 +96,11 @@ const WorkCard = memo(function WorkCard(props: { card: Work; first: boolean }) {
       testID={"work-" + card.key}
       style={[styles.card, !props.first && styles.next]}
     >
-      <Pressable
+      <Press
         accessibilityRole="button"
         accessibilityLabel={card.label}
         onPress={() => show("AttemptDetail", card.open)}
-        style={({ pressed }) => [styles.line, pressed && styles.pressed]}
+        style={styles.line}
       >
         <AgentMark agent={card.actor} size={17} />
         <View style={styles.fill}>
@@ -114,7 +114,7 @@ const WorkCard = memo(function WorkCard(props: { card: Work; first: boolean }) {
         {(since ?? elapsed) !== undefined && (
           <Elapsed since={since} elapsed={elapsed} />
         )}
-      </Pressable>
+      </Press>
       <Text tone="mid" lines={4}>
         {card.text}
       </Text>
@@ -143,12 +143,13 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
   const styles = useStyles();
   const { show } = useActions();
   return (
-    <Pressable
-      testID={"step-" + step.key}
+    <Press
+      id={"step-" + step.key}
+      tip={step.label}
       accessibilityRole="button"
       accessibilityLabel={step.label}
       onPress={() => show("AttemptDetail", step.open)}
-      style={({ pressed }) => [styles.step, pressed && styles.pressed]}
+      style={styles.step}
     >
       <View style={styles.mark}>
         {step.running ? <Spinner size={10} /> : <Dot tone="muted" />}
@@ -161,10 +162,16 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
           {step.text}
         </Text>
       </View>
-      <Text kind="small" lines={1} style={styles.tail}>
+      {/* `lines` would replace the tip with the text that is cut off. */}
+      <Text
+        kind="small"
+        numberOfLines={1}
+        style={styles.tail}
+        {...useTip(step.tailLabel)}
+      >
         {step.tail}
       </Text>
-    </Pressable>
+    </Press>
   );
 });
 
@@ -192,7 +199,6 @@ const useStyles = themed((c) => ({
     paddingBottom: 4,
     borderRadius: radius.control,
   },
-  pressed: { backgroundColor: c.active },
   title: { fontWeight: "600" },
   steps: { gap: 2, paddingTop: 4 },
   step: {

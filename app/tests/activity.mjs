@@ -69,16 +69,22 @@ async function open(name, { width = 390, dark = false, change } = {}) {
   page.on("pageerror", (error) => problems.push(`${name}: ${error}`));
   const [host, port] = served.listen.split(":");
   await page.addInitScript(
-    ([saved, language]) => {
+    ([token, saved, language]) => {
+      sessionStorage.setItem("aeolus.token", token);
+      // An export with the address form signs in with what that form saves.
       sessionStorage.setItem("aeolus.connections", saved);
       localStorage.setItem("aeolus.language", language);
     },
-    [encodeSaved({ host, port: Number(port), token }), dark ? "zh-CN" : "en"],
+    [
+      token,
+      encodeSaved({ host, port: Number(port), token }),
+      dark ? "zh-CN" : "en",
+    ],
   );
   const t = (key) => (dark ? chinese[key] : key);
   // The conversation behind a sheet can show the same run and text.
   const front = (found) =>
-    found.and(page.locator(':not([aria-hidden="true"] *)'));
+    found.and(page.locator(':not([aria-hidden="true"] *, [inert] *)'));
   const app = {
     page,
     t,
@@ -891,7 +897,8 @@ async function looks(name, options) {
   if (phone) await app.item("activity").click();
   const work = app.item("work-live");
   await work.getByText(t("Subagents") + " 2").waitFor();
-  assert.equal(await app.item("hide-activity").count(), phone ? 1 : 0);
+  // Only a drawer covers the conversation.
+  assert.equal(await app.item("status").count(), phone ? 0 : 1);
   await app.capture("panel");
   await work.getByRole("button").first().click();
   await app.page.getByLabel(new RegExp(t("Failed") + "$")).waitFor();

@@ -56,7 +56,8 @@ function fixture(t: TestContext) {
       "build-info.json": JSON.stringify(info),
       "runtime/aeolus-tui": "",
       "app/daemon.js": "",
-      "web/index.html": "",
+      "web/index.html": '<script src="/_expo/index-0.js" defer></script>',
+      "web/_expo/index-0.js": "",
       "ui/zh-CN.json": "{}",
       LICENSE: "license",
     })) {
@@ -119,6 +120,10 @@ test("the installer refuses a conflicting path, a concurrent switch, a failed bu
   const broken = stage("1.2.4");
   writeFileSync(join(broken, "core/bin/aeolus"), "#!/bin/sh\nexit 1\n");
   await assert.rejects(apply(broken), /version check/);
+  // An earlier release has other scripts. Only the page knows them.
+  const page = stage("1.2.5");
+  unlinkSync(join(page, "core/web/_expo/index-0.js"));
+  await assert.rejects(apply(page), /Incomplete release/);
   await assert.rejects(
     apply(stage("1.2.3", 12, "e".repeat(40))),
     /different contents/,

@@ -56,7 +56,11 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y shellcheck
           fi
-          shellcheck scripts/*.sh
+          shellcheck scripts/*.sh ../scripts/build-web.sh
+
+      - name: Build the browser client
+        if: matrix.suite == 'App'
+        run: node app/tests/build.mjs "$RUNNER_TEMP/aeolus-web"
 
       - name: Operate the mobile app in a browser
         if: matrix.suite == 'App'
@@ -68,9 +72,12 @@ jobs:
           cd app
           EXPO_PUBLIC_AEOLUS_GALLERY=1 node_modules/.bin/expo export \
             --platform web --output-dir "$out/gallery"
-          node_modules/.bin/expo export --platform web --output-dir "$out/app"
+          # A browser never asks for an address. This export keeps the form.
+          EXPO_PUBLIC_AEOLUS_ADDRESS=1 node_modules/.bin/expo export \
+            --platform web --output-dir "$out/app"
           cd ..
           node app/tests/web.mjs "$out/gallery" "$out/screenshots"
+          node app/tests/access.mjs "$RUNNER_TEMP/aeolus-web/web" "$out/screenshots"
           for scenario in settings activity conversation projects; do
             node "app/tests/$scenario.mjs" "$out/app" "$out/screenshots"
           done
@@ -138,4 +145,5 @@ jobs:
         run: |
           export CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome)}"
           test -x "$CHROME_BIN"
+          pnpm build:web
           node tests/browser.mjs

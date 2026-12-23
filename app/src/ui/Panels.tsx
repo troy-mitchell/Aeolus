@@ -1,9 +1,11 @@
 import {
   Activity,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -18,25 +20,41 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tr } from "../../../client/text.js";
 import { useBack } from "./back";
+import { IconButton } from "./Button";
+import type { IconId } from "./Icon";
 import { useBottom } from "./insets";
-import { move } from "./motion";
-import { touched } from "./platform";
-import { docked as from } from "./sizes";
+import { move, useReducedMotion } from "./motion";
+import {
+  fold,
+  folded,
+  landmark,
+  panel,
+  slide,
+  touched,
+  useSurface,
+  veil,
+} from "./platform";
+import { docked as from, type Side } from "./sizes";
 import { themed } from "./theme";
 
-type Side = "left" | "right";
 const sides: Side[] = ["left", "right"];
 // Android's own back gesture takes the outermost 24 to 40 points.
 const edge = 96;
 
-/** How wide each panel is, and whether it stays open at this window width. */
+/**
+ * How wide each panel is, whether this window has room for it beside the
+ * content, and whether it is `shown` there. Only a browser can hide it.
+ */
 export function usePanels() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const hidden = useSyncExternalStore(folded.subscribe, folded.get, folded.get);
   const narrow = width < from.left;
+  const wide = width >= from.right;
   return {
     left: {
       docked: !narrow,
+      shown: !narrow && !hidden.left,
       // A camera beside the content takes nothing from it.
       width:
         insets.left +
@@ -45,14 +63,40 @@ export function usePanels() {
           : Math.min(286, Math.max(234, width * 0.187))),
     },
     right: {
-      docked: width >= from.right,
+      docked: wide,
+      shown: wide && !hidden.right,
       width:
         insets.right +
-        (width < from.right
-          ? Math.min(348, width * 0.91)
-          : Math.min(322, Math.max(252, width * 0.204))),
+        (wide
+          ? Math.min(322, Math.max(252, width * 0.204))
+          : Math.min(348, width * 0.91)),
     },
   };
+}
+
+/**
+ * The button beside the content that opens a panel or, with `close`, the one
+ * in the panel that closes it. It is there only while it has something to do.
+ */
+export function PanelButton(props: {
+  side: Side;
+  close?: boolean;
+  id: string;
+  label: string;
+  icon: IconId;
+  /** Open or close the drawer. A docked panel does it by itself. */
+  onDrawer: () => void;
+}) {
+  const { side, close = false, onDrawer, ...button } = props;
+  const { docked, shown } = usePanels()[side];
+  if (docked && (close ? !fold : shown)) return null;
+  return (
+    <IconButton
+      {...button}
+      panel={{ side, open: close }}
+      onPress={() => (docked ? fold?.(side, close) : onDrawer())}
+    />
+  );
 }
 
 /**
@@ -64,6 +108,8 @@ export function Panels(props: {
   left: ReactNode;
   /** Omit it on a screen without this panel. */
   right?: ReactNode;
+  /** Announced for each panel. */
+  names: Record<Side, string>;
   /** The open drawer. A docked panel ignores it. */
   open: Side | undefined;
   onOpen: (side: Side | undefined) => void;
@@ -81,8 +127,44 @@ export function Panels(props: {
     left: new Animated.Value(0),
     right: new Animated.Value(0),
   }).current;
-  // Keep a drawer drawn while it moves.
+  // Keep a panel drawn while it moves. One that closes must stay from the
+  // start, or it would take the focus along before the content can have it.
   const [moving, setMoving] = useState<Side>();
+  const still = useReducedMotion();
+  const [seen, setSeen] = useState({ drawer, panels });
+  const [turned, setTurned] = useState<{
+    side: Side;
+    shown: boolean;
+    /** It turned back before it had arrived. */
+    midway: boolean;
+  }>();
+  const differs = (side: Side) =>
+    seen.panels[side].shown !== panels[side].shown;
+  if (seen.drawer !== drawer || sides.some(differs)) {
+    setSeen({ drawer, panels });
+    const before = seen.drawer;
+    if (before && before !== drawer && !panels[before].docked)
+      setMoving(before);
+    // A docked panel slides when it is hidden or shown again, but not when
+    // the window changes.
+    const side = sides.find(
+      (side) =>
+        seen.panels[side].docked && panels[side].docked && differs(side),
+    );
+    if (side) {
+      setMoving(side);
+      setTurned({ side, ...panels[side], midway: moving === side });
+    }
+  }
+  useLayoutEffect(() => {
+    if (!turned) return;
+    const { side, shown, midway } = turned;
+    if (!midway) at[side].setValue(shown ? 0 : 1);
+    move(at[side], shown ? 1 : 0, "enter", () => {
+      setMoving(undefined);
+      at[side].setValue(0);
+    });
+  }, [turned]);
   const settle = (side: Side, open: boolean) =>
     move(at[side], open ? 1 : 0, open ? "enter" : "settle", () =>
       setMoving(undefined),
@@ -91,10 +173,7 @@ export function Panels(props: {
   useEffect(() => {
     const before = last.current;
     last.current = drawer;
-    if (before && before !== drawer) {
-      setMoving(before);
-      settle(before, false);
-    }
+    if (before && before !== drawer) settle(before, false);
     if (drawer) {
       Keyboard.dismiss();
       settle(drawer, true);
@@ -156,22 +235,23 @@ export function Panels(props: {
   return (
     <View style={styles.fill} {...pan.panHandlers}>
       <View
-        aria-hidden={!!drawer}
+        {...useSurface(!!drawer)}
         style={[
           styles.fill,
+          moving && panels[moving].docked && !still && slide,
           {
-            marginLeft: panels.left.docked ? panels.left.width : 0,
+            marginLeft: panels.left.shown ? panels.left.width : 0,
             marginRight:
-              panels.right.docked && props.right ? panels.right.width : 0,
+              panels.right.shown && props.right ? panels.right.width : 0,
           },
         ]}
       >
         {props.children}
       </View>
       {sides.map((side) => {
-        const { docked, width } = panels[side];
+        const { docked, width, ...now } = panels[side];
         const shown =
-          !!props[side] && (docked || moving === side || drawer === side);
+          !!props[side] && (now.shown || moving === side || drawer === side);
         const hidden = side === "left" ? -width - 1 : width + 1;
         return (
           <Activity key={side} mode={shown ? "visible" : "hidden"}>
@@ -181,6 +261,7 @@ export function Panels(props: {
                 pointerEvents={drawer === side ? "auto" : "none"}
               >
                 <Pressable
+                  {...veil}
                   style={styles.fill}
                   accessibilityRole="button"
                   accessibilityLabel={tr("Close")}
@@ -190,6 +271,7 @@ export function Panels(props: {
             )}
             <Animated.View
               testID={"panel-" + side}
+              {...panel(side, props.names[side], docked)}
               accessibilityViewIsModal={!docked}
               style={[
                 themedStyles.panel,
@@ -199,18 +281,26 @@ export function Panels(props: {
                 {
                   transform: [
                     {
-                      translateX: docked
-                        ? 0
-                        : at[side].interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [hidden, 0],
-                          }),
+                      translateX:
+                        docked && moving !== side
+                          ? 0
+                          : at[side].interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [hidden, 0],
+                            }),
                     },
                   ],
                 },
               ]}
             >
-              <PanelContent side={side}>{props[side]}</PanelContent>
+              <PanelContent
+                side={side}
+                name={props.names[side]}
+                open={drawer === side}
+                covered={docked ? !now.shown : drawer !== side}
+              >
+                {props[side]}
+              </PanelContent>
             </Animated.View>
           </Activity>
         );
@@ -220,11 +310,20 @@ export function Panels(props: {
 }
 
 // Keep the content clear of the system bars and a rounded screen.
-function PanelContent(props: { side: Side; children: ReactNode }) {
+function PanelContent(props: {
+  side: Side;
+  name: string;
+  /** As a drawer above the screen */
+  open: boolean;
+  covered: boolean;
+  children: ReactNode;
+}) {
   const insets = useSafeAreaInsets();
   const bottom = useBottom();
   return (
     <View
+      {...useSurface(props.covered, props.open)}
+      {...landmark(props.name)}
       style={{
         flex: 1,
         paddingTop: insets.top,

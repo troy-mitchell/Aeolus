@@ -1,5 +1,6 @@
 // Exercise the gallery's web export in Chromium under the listener's
-// Content-Security-Policy. The shared components must work there too.
+// Content-Security-Policy. The shared components must work there too, also
+// with a mouse and a keyboard.
 // Usage from the checkout root, with the daemon's dependencies installed:
 //   CHROME_BIN=/usr/bin/chromium node app/tests/web.mjs EXPORT SCREENSHOTS
 import assert from "node:assert/strict";
@@ -13,6 +14,154 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium",
 });
 const problems = [];
+const focused = (page, read) =>
+  page.evaluate(
+    (read) =>
+      read === "id"
+        ? document.activeElement.dataset.testid
+        : getComputedStyle(document.activeElement).outlineStyle,
+    read,
+  );
+
+/** What a mouse finds on every control and every text. */
+async function mouse(page, item) {
+  const controls = page.locator(
+    ":is(button, [role=switch], [role=radio], [role=checkbox]):visible",
+  );
+  // The control or, for a round button, what it draws inside.
+  const look = (control) =>
+    control.evaluate((node) =>
+      JSON.stringify(
+        [node, node.firstElementChild].map((n) => {
+          const { backgroundColor, opacity } = getComputedStyle(n ?? node);
+          return [backgroundColor, opacity];
+        }),
+      ),
+    );
+  const count = await controls.count();
+  assert(count > 40, `only ${count} controls`);
+  for (const control of await controls.all()) {
+    const name = await control.evaluate((n) => n.ariaLabel ?? n.innerText);
+    // A chosen one already has the color that the others get.
+    const answers = await control.evaluate(
+      (n) =>
+        n.ariaDisabled !== "true" &&
+        n.ariaSelected !== "true" &&
+        n.ariaCurrent !== "page" &&
+        (n.ariaChecked !== "true" || n.role === "switch"),
+    );
+    await page.mouse.move(0, 0);
+    await control.scrollIntoViewIfNeeded();
+    const rest = await look(control);
+    const { x, y, width, height } = await control.boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    assert.equal((await look(control)) !== rest, answers, `hover on ${name}`);
+    await page.mouse.move(0, 0);
+    assert.equal(await look(control), rest, `after ${name}`);
+  }
+
+  const title = async (text) => {
+    await page.mouse.move(0, 0);
+    await text.hover();
+    return text.evaluate((node) => node.closest("[title]")?.title);
+  };
+  for (const label of ["Mark", "Send"])
+    assert.equal(await title(page.getByLabel(label, { exact: true })), label);
+  const path = "Reading src/control/dispatcher.ts and its tests";
+  const { width, height } = page.viewportSize();
+  assert.equal(await title(page.getByText(path)), undefined);
+  await page.setViewportSize({ width: 330, height });
+  assert.equal(await title(page.getByText(path)), path);
+  await page.setViewportSize({ width, height });
+  assert.equal(await title(page.getByText(path)), undefined);
+
+  const heading = page.getByText("Build report").first();
+  await heading.scrollIntoViewIfNeeded();
+  const from = await heading.boundingBox();
+  await page.mouse.move(from.x + 1, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 300, from.y + from.height + 40, { steps: 8 });
+  await page.mouse.up();
+  const selected = await page.evaluate(() => getSelection().toString());
+  assert.match(selected, /^Build report\s+\S/);
+  await page.mouse.click(from.x + from.width - 2, from.y - 6);
+
+  await item("switch").click();
+  await item("switch").click();
+  assert.equal(await focused(page), "none", "A mouse needs no focus ring");
+}
+
+/** Every control without a mouse, and the way back with Escape. */
+async function keyboard(page, item, language) {
+  const press = (...keys) =>
+    keys.reduce(
+      (last, key) => last.then(() => page.keyboard.press(key)),
+      Promise.resolve(),
+    );
+  await item("language-" + language).focus();
+  await press("Tab");
+  assert.notEqual(await focused(page), "none", "A keyboard needs a focus ring");
+  for (const control of [
+    item("switch"),
+    page.getByRole("radio", { name: "small" }),
+    page.getByRole("checkbox", { name: "Core" }),
+  ]) {
+    await control.focus();
+    const top = () => control.evaluate((n) => n.getBoundingClientRect().top);
+    const [state, before] = [
+      await control.getAttribute("aria-checked"),
+      await top(),
+    ];
+    await press("Space");
+    assert.notEqual(await control.getAttribute("aria-checked"), state);
+    // Without an answer the space bar scrolls the page.
+    assert.equal(await top(), before);
+  }
+
+  // Sheet and question take the focus, keep it and give it back.
+  await item("form").focus();
+  await press("Enter");
+  await item("sheet-first").waitFor();
+  const reached = new Set();
+  for (let i = 0; i < 12; i++) {
+    await press("Tab");
+    reached.add(await focused(page, "id"));
+    assert(
+      await page.evaluate(() => {
+        const { activeElement: active, body } = document;
+        return active === body || !active.closest("[inert]");
+      }),
+    );
+  }
+  assert(
+    reached.has("sheet-last") && reached.has("close"),
+    [...reached].join(),
+  );
+  for (const id of ["form", "sheet", "ask"]) assert(!reached.has(id), id);
+  await item("sheet-first").focus();
+  // An input method uses Escape to leave its own suggestions.
+  await page.evaluate(() =>
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        isComposing: true,
+        bubbles: true,
+      }),
+    ),
+  );
+  // Only a script can open a question while the sheet covers its button.
+  await item("ask").dispatchEvent("click");
+  await item("confirm").waitFor();
+  assert.equal(await focused(page, "id"), "dismiss");
+  await press("Escape");
+  await item("confirm").waitFor({ state: "detached" });
+  await item("sheet-first").waitFor();
+  assert.equal(await focused(page, "id"), "sheet-first");
+  await press("Escape");
+  await item("sheet-first").waitFor({ state: "detached" });
+  assert.equal(await focused(page, "id"), "form");
+}
+
 try {
   for (const [name, width, height, scheme, language] of [
     ["phone", 390, 844, "light", "en"],
@@ -107,6 +256,10 @@ try {
       .first()
       .evaluate((node) => node.scrollIntoView());
     await capture("markdown");
+    if (!phone) {
+      await mouse(page, item);
+      await keyboard(page, item, language);
+    }
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth),
       width,

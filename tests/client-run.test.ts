@@ -68,6 +68,58 @@ test("a client retry ends at its deadline", () => {
   assert.equal(status(waiting, now), "Running");
 });
 
+test("only the live attempt of an architect waits for a client", () => {
+  const retry = { nativeQuotaRetryAt: now + 1 };
+  const closed = { inputClosed: true };
+  const background = { ...closed, activity: { backgroundCommands: 2 } };
+  const cases: [label: string, change: object, stale: object[]][] = [
+    [
+      "Client quota wait",
+      retry,
+      [{ nativeQuotaRetryAt: 1 }, { nativeQuotaRetryAt: "private" }],
+    ],
+    ...["canStopAndSend", "stoppingForInput", "endingForInput"].map(
+      (key): [string, object, object[]] => [
+        "Waiting for client exit",
+        { ...closed, [key]: true },
+        [{ inputClosed: false }],
+      ],
+    ),
+    [
+      "Background work",
+      background,
+      [
+        { activity: { backgroundCommands: 1, gap: true } },
+        ...[0, -1, 1.5, 17, "2"].map((backgroundCommands) => ({
+          activity: { backgroundCommands },
+        })),
+      ],
+    ],
+  ];
+  const replaced = [
+    { attempt: null },
+    { parent: "other" },
+    { ended: now },
+    { cancel: true },
+    { status: "completed" },
+  ];
+  for (const [label, change, stale] of cases) {
+    assert.equal(status({ ...run, ...change }, now), label);
+    for (const other of [...stale, ...replaced])
+      assert.notEqual(
+        status({ ...run, ...change, ...other }, now),
+        label,
+        label + JSON.stringify(other),
+      );
+  }
+  // A closed input says nothing about the work, nor does an offer to end it.
+  for (const change of [closed, { ...closed, canEndAndSend: true }]) {
+    assert.equal(status({ ...run, ...change }, now), "Running");
+    const reviewing = { ...run, ...change, reviewing: true };
+    assert.equal(status(reviewing, now), "Reviewing");
+  }
+});
+
 test("a brief card names the reason it waits, or counts its workers", () => {
   const parallel = {
     limits: { global: 3, project: 2, account: 1 },

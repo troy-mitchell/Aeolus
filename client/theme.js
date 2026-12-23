@@ -1,5 +1,5 @@
-// Colors of every client, as #rrggbb or #rrggbbaa. The browser repeats them as
-// custom properties in web/style.css and tests/client-modules.test.ts compares both.
+// Colors of every client, as #rrggbb or #rrggbbaa. app/public/page.css repeats
+// a few of them and tests/client-modules.test.ts compares both.
 export const light = {
   bg: "#ffffff",
   panel: "#f7f7f8",

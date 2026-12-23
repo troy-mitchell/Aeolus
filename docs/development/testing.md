@@ -19,8 +19,8 @@ and behavior check, not a subscription call.
 tree. It exercises both launcher layouts, child processes, manifest
 validation and the built terminal boundary without starting a provider.
 The [Linux distribution job](distribution.md) tests the actual archives
-in a PTY and an empty container. Recheck it when changing assets, runtime
-dependencies, the Pi CLI contract or any child process.
+in a PTY and an empty container. Recheck it when changing the browser client's
+build, runtime dependencies, the Pi CLI contract or any child process.
 Use `node --test tests/pi-runtime.test.ts tests/pi-profiles.test.ts tests/executor-probes.test.ts`
 for executable selection, pinned job compatibility, overlays and probes.
 `node --test tests/environment.test.ts tests/native-console.test.ts` checks
@@ -279,7 +279,8 @@ batch databases. A local checkout without that tag reports a skip.
 Terminal runs Rust formatting, Clippy and tests, builds the debug
 binary and drives it through a PTY and tmux. App installs the mobile app's
 own lockfile and checks its types and build scripts without Gradle or Xcode.
-It then exports the app and the component gallery for the web and runs their
+It [builds the browser client](#web-client) and checks the output. It then
+exports the app and the component gallery for the web and runs their
 [browser scenarios](#mobile-client). All suites install the daemon's
 dependencies from the lockfile. None needs a model login.
 
@@ -429,20 +430,24 @@ CHROME_BIN="$(command -v google-chrome)" node app/tests/web.mjs \
   /absolute/gallery /absolute/screenshots
 ```
 
-The screens have their own scenarios. They use a normal export in front of a
+The screens have their own scenarios. They use an export in front of a
 fixture daemon and also fail on any warning or violation. App in
-[CI](#continuous-integration) runs all of them.
+[CI](#continuous-integration) runs all of them. `access.mjs` signs in like a
+browser and takes the output of `pnpm build:web`. The others operate the
+phone's form for an address, which only an export with
+`EXPO_PUBLIC_AEOLUS_ADDRESS=1` contains.
 
 | Scenario | Covers |
 | --- | --- |
+| `access.mjs` | Browser sign-in: tabs, a remembered browser, expiry, revocation, slow and refused answers, state left by the earlier page and a listener without sign-in |
 | `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, a lost revocation and the daemon's checks after a reconnect |
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, clocks without a snapshot and one usage check at a time |
 | `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, read receipts, sends, lost answers and drafts. A third argument names the cases to run |
 | `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings and search: lost, late and refused answers, and names, touch sizes and overflow at every screenshot |
 
 ```sh
-(cd app && node_modules/.bin/expo export --platform web \
-  --output-dir /absolute/app)
+(cd app && EXPO_PUBLIC_AEOLUS_ADDRESS=1 node_modules/.bin/expo export \
+  --platform web --output-dir /absolute/app)
 CHROME_BIN="$(command -v google-chrome)" node app/tests/settings.mjs \
   /absolute/app /absolute/screenshots
 ```
@@ -480,6 +485,7 @@ simulator.
 | Change | Check |
 | --- | --- |
 | `client/` | `node --test tests/client-*.test.ts tests/browser-*.test.ts`, the [browser suite](#web-client) and the App suite |
+| `app/public/`, the app's configuration or `scripts/build-web.sh` | `node app/tests/build.mjs` and the [distribution job](distribution.md) |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
 | A screen of the app | Its browser scenario above |
 | Conversation or composer in the app | Also `node --test tests/client-places.test.ts` and `app/tests/conversation-emulator.mjs` |
@@ -489,37 +495,66 @@ simulator.
 
 ### Web client
 
+The browser client is a build of `app/`. `tests/web-client.test.ts` needs none.
+It runs a daemon from a copy of the sources without a build, with one and with
+an outdated one. It checks the instructions, content types, cache headers, the
+content security policy, paths outside the build and the reported state. The
+other Node tests pass in a checkout with or without `web/`.
+
+Check the build itself with pnpm, the daemon's dependencies and an empty
+directory. The script builds into it and checks that the output is complete,
+names no local path, contains no development screen and that every bundled
+package has a license text. App in [CI](#continuous-integration) runs it.
+
+```sh
+node app/tests/build.mjs "$(mktemp -d)"
+```
+
 Runtime discovers the browser model, catalog and HTTP transport tests.
 The `tests/client-*.test.ts` files check the decisions of the
 [shared modules](../../client/AGENTS.md) without a page: rows and their
 order, both languages, exact requests, replaced attempts, lost responses
 and snapshots from an older daemon.
-`tests/client-connection.test.ts` drives the connection with the browser's
-adapter beside the app's. The [access scenarios](../../tests/browser-access.mjs)
-repeat a hidden tab, a redirect, a malformed reply and a timeout in Chromium
-and fail on any console message about the connection.
+`tests/client-connection.test.ts` drives the connection like a browser tab
+beside the app. `app/tests/access.mjs` repeats a hidden tab, a redirect, a
+malformed reply and a timeout in Chromium. The
+[access scenarios](../../tests/browser-access.mjs) open the page of the
+listener itself. They sign in with the keyboard, count one snapshot, fail on
+any console message, also about the content policy, and follow the cookie of a
+remembered browser until a copy of its profile is refused.
 The browser script checks native child rows at phone and desktop widths.
-It also runs [workspace scenarios](../../tests/browser-workspace.mjs)
-for both themes, keyboard and drawer navigation, attempt replacement,
-read visibility, settings, model groups and small quota balances.
+It also runs [workspace scenarios](../../tests/browser-workspace.mjs) for
+both themes, the width of each panel, hiding a panel and its movement, drawers,
+the search, the settings, the quota page and attempt replacement. They follow
+the keyboard focus through all of it, also with a project that changes its
+group.
 The [reading scenarios](../../tests/browser-reading.mjs) scroll a reply
 several screens long at both widths with native frames, jump with End,
-open it from the inbox and lose a receipt.
-Restore three unfinished helpers, resume two and check that the third
-stays outside current counts until the same slot resumes.
-It drives caption expiry and out-of-order activity responses before login,
-then verifies live counters, tool calls and public milestones through the
-daemon stream. Replacing the attempt retires its open detail view.
+select text, open the reply from the inbox and lose a receipt.
+The [thread scenarios](../../tests/browser-thread.mjs) write, read and answer
+with a mouse, a keyboard and a touch screen. They replace a run or a question
+below the pointer and compare every request, press each key of the composer,
+drag across a folded message, turn the wheel while the list moves to its end
+and keep a selection far back in a long history.
+The [activity scenarios](../../tests/browser-progress.mjs) play the daemon
+and hold each answer back. They restore three unfinished helpers, resume two
+and check that the third stays outside current counts until the same slot
+resumes. Captions expire to the millisecond on a stopped clock. Activity
+answers arrive out of order, late, for another run or not at all, and every
+request is counted. Replacing the attempt retires its open detail view.
 [Conversation scenarios](../../tests/browser-conversation.mjs) operate the
 delegation switch against a separate fixture daemon at both widths and in
 both themes. They lose a response and count one stored change, let a second
 client win, restart under the open dialog and hide the entry from an older
 daemon. The state machine behind it runs in `tests/browser-delegation.test.ts`.
-The browser script also compares worker counts, limits and resource
-owners, amends a dependency, reconnects and cancels only the selected job
+The [project scenarios](../../tests/browser-projects.mjs) follow live counters,
+tool calls and public milestones of real workers through the daemon stream.
+They compare worker counts, limits and resource
+owners, amend a dependency, reconnect and cancel only the selected job
 with a sibling still running. With
-the locked development dependencies and Chrome or Chromium installed,
-run `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
+the locked development dependencies and Chrome or Chromium installed, run
+`pnpm build:web`, then `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
+Name scenarios such as `reading activity` after it to run only those.
 CI uses the runner browser. The script starts a disposable daemon, exercises
 the desktop and phone layouts against a fixture architect, answers a
 multi-select question, checks Markdown isolation, restarts with a draft,

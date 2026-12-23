@@ -16,6 +16,10 @@ cargo build --locked --manifest-path tui/Cargo.toml
 ./bin/aeolus --version
 ```
 
+Run [`pnpm build:web`](../guide/maintenance.md#build-the-browser-client) before
+you open the browser client, and again after changing `app/`, `client/` or
+`ui/`. The Node tests need no build.
+
 The default tests use fixtures. See [getting started](../guide/getting-started.md)
 before launching a configured client. Use disposable directories for
 integration work. Running a project architect may modify files with the

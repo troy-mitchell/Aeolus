@@ -3,6 +3,7 @@ import {
   Text as NativeText,
   type TextProps as NativeProps,
 } from "react-native";
+import { cut, flowing, sans } from "./platform";
 import { type } from "./sizes";
 import { useColors, type Tone } from "./theme";
 
@@ -28,11 +29,14 @@ export function Text({
     <NativeText
       accessibilityRole={heading ? "header" : undefined}
       numberOfLines={lines}
+      {...(lines && cut)}
       {...props}
       style={[
         styles.text,
+        sans,
         type[kind],
         { color: colors[tone ?? (kind === "small" ? "muted" : "ink")] },
+        !!lines && lines > 1 && flowing,
         style,
       ]}
     />

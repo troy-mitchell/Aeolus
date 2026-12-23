@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { refusal } from "../../../client/commands.js";
 import { delegationSwitch } from "../../../client/delegation.js";
@@ -7,6 +7,7 @@ import { tr } from "../../../client/text.js";
 import { newRequestId } from "../platform";
 import { useActions, useSession } from "../session";
 import { AgentMark, Fact, Sheet, Switch, Text, themed } from "../ui";
+import { useFirst } from "./ConversationDevice";
 
 /** What a conversation runs with, and whether it may delegate. */
 export function ConversationSettings(props: {
@@ -63,14 +64,16 @@ export function ConversationSettings(props: {
           </Fact>
         ))}
       </View>
-      <Switch
-        id="delegation"
-        label={tr("Delegation")}
-        detail={tr(label)}
-        value={on}
-        disabled={!enabled}
-        onChange={() => void toggle()}
-      />
+      <First>
+        <Switch
+          id="delegation"
+          label={tr("Delegation")}
+          detail={tr(label)}
+          value={on}
+          disabled={!enabled}
+          onChange={() => void toggle()}
+        />
+      </First>
       <Text kind="small">{tr(effect)}</Text>
       {!!note && (
         <Text kind="small" tone="red" accessibilityRole="alert">
@@ -80,6 +83,12 @@ export function ConversationSettings(props: {
     </Sheet>
   );
 }
+
+// The sheet draws its content by itself, so only a part of it can tell when
+// it is there.
+const First = ({ children }: { children: ReactNode }) => (
+  <View {...useFirst()}>{children}</View>
+);
 
 const useStyles = themed((c) => ({
   facts: {

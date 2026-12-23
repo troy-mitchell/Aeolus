@@ -49,19 +49,25 @@ test("shared modules use no platform and import only each other", () => {
       assert.match(name, /^\.\/[\w-]+\.js$/, file);
 });
 
-test("the browser shows the shared colors", () => {
-  const css = readFileSync("web/style.css", "utf8");
-  const full = (color: string) =>
-    color.length > 5 ? color : color.replace(/[\da-f]/g, "$&$&");
-  const [light, dark] = [2, 3].map((i) =>
-    Object.fromEntries(
-      Array.from(
-        css.matchAll(/--([a-z]+): light-dark\((#[\da-f]+), (#[\da-f]+)\);/g),
-        (m) => [m[1], full(m[i])],
-      ),
-    ),
+// The page shows these before the script runs. Another value would flash.
+test("the browser's page repeats the shared colors", () => {
+  const css = readFileSync("app/public/page.css", "utf8");
+  const found = [
+    ...css.matchAll(/--([a-z]+): light-dark\((#[\da-f]+), (#[\da-f]+)\);/g),
+  ];
+  assert.deepEqual(
+    found.map(([, name]) => name).sort(),
+    [
+      ...new Set([...css.matchAll(/var\(--([a-z]+)\)/g)].map((m) => m[1])),
+    ].sort(),
   );
-  assert(Object.keys(light).length > 10);
-  assert.deepEqual({ ...theme.light }, light);
-  assert.deepEqual({ ...theme.dark }, dark);
+  assert(found.some(([, name]) => name === "bg"));
+  for (const [, name, light, dark] of found)
+    assert.deepEqual(
+      [light, dark],
+      [theme.light[name], theme.dark[name]],
+      name,
+    );
+  assert.match(css, /background: var\(--bg\)/);
+  assert.match(css, /color-scheme: light dark;/);
 });

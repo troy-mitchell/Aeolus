@@ -1,23 +1,165 @@
-import { useEffect } from "react";
-import type { GestureResponderEvent, TextProps, TextStyle } from "react-native";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent as Key,
+  type MouseEvent,
+} from "react";
+import type {
+  GestureResponderEvent,
+  PressableProps,
+  TextProps,
+  TextStyle,
+  ViewProps,
+  ViewStyle,
+} from "react-native";
+import { touch, type Side } from "./sizes";
+import { store } from "./store";
 
 export const nativeDriver = false;
 
-export const mono = "ui-monospace, Menlo, Consolas, monospace";
+// The page loads both faces. The system's fonts cover other scripts.
+export const sans: TextStyle = { fontFamily: "Geist, System" };
+export const mono = '"Geist Mono", ui-monospace, Menlo, Consolas, monospace';
 
 // react-native-web passes these to the page. React Native's types omit them.
 export const unwrapped = { whiteSpace: "pre" } as TextStyle;
+export const flowing = { whiteSpace: "normal" } as TextStyle;
 export const growing = { fieldSizing: "content" } as TextStyle;
 export const field = { outlineStyle: "none" } as unknown as TextStyle;
 
 export const link = (href: string) =>
   ({
+    accessibilityRole: "link",
     href,
     hrefAttrs: { target: "_blank", rel: "noopener noreferrer" },
-  }) as TextProps;
+  }) as {};
 
 export const touched = (event: GestureResponderEvent) =>
   !(event.nativeEvent as unknown as Event).type.startsWith("mouse");
+
+export function useTip(text?: string) {
+  const node = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (text) node.current!.title = text;
+    else node.current!.removeAttribute("title");
+  }, [text]);
+  return { ref: node };
+}
+
+// react-native-web answers the space bar only for a button. The page would
+// scroll instead.
+const choices = ["checkbox", "radio", "switch", "tab"];
+const keys = {
+  onKeyDown(event: Key<HTMLElement>) {
+    const { currentTarget: node, target } = event;
+    if (event.key !== " " || target !== node) return;
+    if (!choices.includes(node.getAttribute("role")!)) return;
+    event.preventDefault();
+    if (!event.repeat) node.click();
+  },
+} as unknown as PressableProps;
+// The browser takes the focus from a button that is disabled, for example
+// while it is busy. It gets it back unless something else has it by then.
+// React holds its own events back while it changes the page.
+let waiting: HTMLElement | undefined;
+// The panel that was hidden or shown last. Its other button gets the focus.
+let turned: string | undefined;
+// What was removed with the focus on it. A row that moves to another group of
+// its list is drawn anew there, and the focus goes with it.
+let removed: string | undefined;
+document.addEventListener("focusout", ({ target }) => {
+  if ((target as HTMLButtonElement).disabled) waiting = target as HTMLElement;
+});
+const unfocused = () =>
+  !document.activeElement || document.activeElement === document.body;
+function focus(node: HTMLElement) {
+  node.focus({ preventScroll: true });
+  waiting = document.activeElement === node ? undefined : node;
+}
+export function usePress(tip?: string, disabled = false) {
+  const { ref } = useTip(tip);
+  useLayoutEffect(() => {
+    const node = ref.current!;
+    if (turned && node.getAttribute("aria-controls") === turned) {
+      turned = undefined;
+      focus(node);
+    } else if (!disabled && waiting === node && unfocused()) focus(node);
+  }, [disabled]);
+  useLayoutEffect(() => {
+    const node = ref.current!;
+    const { testid } = node.dataset;
+    if (testid && testid === removed) focus(node);
+    return () => {
+      if (document.activeElement !== node) return;
+      removed = testid;
+      queueMicrotask(() => (removed = undefined));
+    };
+  }, []);
+  return { ...keys, ref };
+}
+
+export const cut = {
+  onMouseEnter({ currentTarget: node }: MouseEvent<HTMLElement>) {
+    node.removeAttribute("title");
+    const hidden =
+      node.scrollWidth > node.clientWidth ||
+      node.scrollHeight > node.clientHeight + 1;
+    // A control around it says more.
+    if (hidden && !node.closest("[title]")) node.title = node.innerText;
+  },
+} as TextProps;
+
+export const tabKeys = {
+  onKeyDown(event: Key<HTMLElement>) {
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[
+      event.key
+    ];
+    const all = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        "[role=tab], [role=radio]",
+      ),
+    ];
+    const at = all.indexOf(event.target as HTMLElement);
+    if (!step || at < 0) return;
+    event.preventDefault();
+    const next = all[(at + step + all.length) % all.length];
+    next.focus();
+    // A press on the answer that is chosen would take it back.
+    if (next.ariaChecked !== "true") next.click();
+  },
+} as unknown as ViewProps;
+
+// Escape closes too, so the tab key can pass it by.
+export const veil: PressableProps = { tabIndex: -1 };
+
+const focusable = "input, textarea, a[href], [tabindex='0']";
+export function useSurface(covered: boolean, above = false) {
+  const node = useRef<HTMLElement>(null);
+  const last = useRef<HTMLElement>(undefined);
+  useLayoutEffect(() => {
+    if (covered) return;
+    const surface = node.current!;
+    const remember = (event: FocusEvent) => {
+      last.current = event.target as HTMLElement;
+    };
+    surface.addEventListener("focusin", remember);
+    // Nothing has the focus any more, or only something covered has it.
+    if (unfocused() || document.activeElement!.closest("[inert]")) {
+      const first = above && surface.querySelector<HTMLElement>(focusable);
+      const next = last.current ?? (first || undefined);
+      if (next) focus(next);
+    }
+    return () => surface.removeEventListener("focusin", remember);
+  }, [covered]);
+  return { ref: node, inert: covered } as unknown as ViewProps;
+}
+
+export const dialog = (title: string): ViewProps => ({
+  role: "dialog",
+  "aria-modal": true,
+  "aria-label": title,
+});
 
 export function useSystemBack(back: () => boolean) {
   useEffect(() => {
@@ -29,4 +171,55 @@ export function useSystemBack(back: () => boolean) {
     document.addEventListener("keydown", press, true);
     return () => document.removeEventListener("keydown", press, true);
   }, [back]);
+}
+
+export const currentRow = (selected?: boolean) =>
+  ({ "aria-current": selected ? "page" : undefined }) as ViewProps;
+export const tabStop = (chosen: boolean): ViewProps => ({
+  tabIndex: chosen ? 0 : -1,
+});
+export const settings = 686;
+export const line = matchMedia("(pointer: fine)").matches ? 36 : touch;
+
+const kept = (side: Side) => localStorage.getItem("aeolus." + side);
+export const folded = store({
+  left: kept("left") === "hidden",
+  right: kept("right") === "hidden",
+});
+export function fold(side: Side, hidden: boolean) {
+  localStorage.setItem("aeolus." + side, hidden ? "hidden" : "shown");
+  turned = "panel-" + side;
+  folded.set({ ...folded.get(), [side]: hidden });
+}
+export const panel = (side: Side, name: string, docked: boolean) =>
+  ({
+    id: "panel-" + side,
+    ...(!docked && { role: "dialog", "aria-modal": true, "aria-label": name }),
+  }) as ViewProps;
+// react-native-web draws another element for this role. On the panel itself it
+// would come and go with the window, and the content would start anew.
+export const landmark = (name: string) =>
+  ({ role: "complementary", "aria-label": name }) as ViewProps;
+export const controls = (side: Side, open: boolean) =>
+  ({ "aria-controls": "panel-" + side, "aria-expanded": open }) as ViewProps;
+// As long as the panel itself moves.
+export const slide = {
+  transitionProperty: "margin-left, margin-right",
+  transitionDuration: "340ms",
+  transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+} as unknown as ViewStyle;
+
+export function useShortcut(key: string, run: () => boolean) {
+  const latest = useRef(run);
+  latest.current = run;
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.isComposing) return;
+      if (event.key.toLowerCase() === key && latest.current())
+        event.preventDefault();
+    };
+    // Before a field, as for Escape.
+    document.addEventListener("keydown", press, true);
+    return () => document.removeEventListener("keydown", press, true);
+  }, [key]);
 }

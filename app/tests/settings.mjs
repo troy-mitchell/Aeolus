@@ -1,6 +1,9 @@
-// Operate setup, connection and settings in Chromium against a disposable
-// daemon through the app's web export. Usage from the checkout root, with
-// the daemon's dependencies installed:
+// Operate the phone's setup, connection and settings in Chromium against a
+// disposable daemon. Only an export with the address form has them, and
+// access.mjs covers the sign-in of a browser. Usage from the checkout root,
+// with the daemon's dependencies installed:
+//   (cd app && EXPO_PUBLIC_AEOLUS_ADDRESS=1 node_modules/.bin/expo export \
+//     --platform web --output-dir EXPORT)
 //   CHROME_BIN=/usr/bin/chromium node app/tests/settings.mjs EXPORT SCREENSHOTS
 //
 // AEOLUS_TEST_TAILNET=100.64.0.1 also checks a listener without sign-in. It

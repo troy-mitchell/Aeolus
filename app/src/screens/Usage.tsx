@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Pressable, View } from "react-native";
+import { AppState, View } from "react-native";
 import { tr } from "../../../client/text.js";
 import {
   quotaReader,
@@ -16,6 +16,7 @@ import {
   Icon,
   Meter,
   Page,
+  Press,
   radius,
   Spinner,
   store,
@@ -179,15 +180,15 @@ function RefreshButton(props: {
   const styles = useStyles();
   const { target, label, busy, disabled } = props.refresh;
   return (
-    <Pressable
-      testID={"refresh-" + target}
+    <Press
+      id={"refresh-" + target}
       accessibilityRole="button"
       accessibilityLabel={props.title + " · " + label}
       aria-busy={busy}
       aria-disabled={disabled}
       disabled={disabled}
       onPress={() => props.onPress(target)}
-      style={({ pressed }) => [styles.refresh, pressed && styles.pressed]}
+      style={styles.refresh}
     >
       {busy ? (
         <Spinner tone="muted" />
@@ -195,7 +196,7 @@ function RefreshButton(props: {
         <Icon name="refresh" size={14} tone="muted" />
       )}
       <Text kind="small">{label}</Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -217,6 +218,5 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 8,
     borderRadius: radius.control,
   },
-  pressed: { backgroundColor: c.active },
   meter: { gap: 4, paddingTop: 6 },
 }));
