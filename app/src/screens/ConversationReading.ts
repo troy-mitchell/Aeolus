@@ -19,7 +19,7 @@ export function useReading(
   list: RefObject<ListHandle | null>,
   leaving: boolean,
 ) {
-  const { state, perform } = useActions();
+  const { state, submit } = useActions();
   const inbox = useSession((s) => s.state.inbox);
   const online = useSession((s) => s.online);
   const drawer = useSession((s) => !!s.drawer);
@@ -36,7 +36,9 @@ export function useReading(
   const observe = useCallback(() => {
     frame.current ??= requestAnimationFrame(measure);
     async function acknowledge(id: string) {
-      if (!(await perform(markRead(id)))) reads.failed(id);
+      const { path, body } = markRead(id);
+      // The user asked for nothing, so a failure is nothing to tell.
+      if (!(await submit(path, body, true))) reads.failed(id);
     }
     function measure() {
       frame.current = undefined;
@@ -56,7 +58,7 @@ export function useReading(
       for (const id of read) void acknowledge(id);
       if (wait !== undefined) pause.current = setTimeout(observe, wait);
     }
-  }, [reads, list, state, perform]);
+  }, [reads, list, state, submit]);
 
   useEffect(() => {
     if (visible) return observe();

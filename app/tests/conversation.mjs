@@ -695,6 +695,9 @@ const cases = {
     arrive(lost, 1);
     const first = await reads(lost, "a lost receipt");
     await unread("a repetition without a reason");
+    // The user did not send it, so there is nothing to tell.
+    const said = (text) => page.getByText(text).count();
+    assert.equal(await said("Response not confirmed"), 0);
     await page.unrouteAll({ behavior: "wait" });
     await wheel(-3000);
     await rest();
@@ -703,6 +706,22 @@ const cases = {
     assert.equal(second.body.requestId, first.body.requestId);
     await gone(lost);
     ok("a lost receipt is repeated once the reply is shown again");
+
+    await page.route("**/v1/inbox/*/read", (route) =>
+      route.fulfill({ status: 409, json: { error: "Error: unknown inbox" } }),
+    );
+    const refused = fresh("refused");
+    arrive(refused, 1);
+    await reads(refused, "a refused receipt");
+    assert.equal(await said("unknown inbox"), 0);
+    await page.unrouteAll({ behavior: "wait" });
+    assert((await f.api()).inbox.some((i) => i.id === "reply-" + refused));
+    await wheel(-3000);
+    await rest();
+    await item("latest").click();
+    await reads(refused, "another look after a refusal");
+    await gone(refused);
+    ok("a refused receipt says nothing and leaves the reply unread");
 
     const button = fresh("button");
     arrive(button, 14);

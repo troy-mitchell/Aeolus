@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error Browser modules run directly without a compilation step.
-import { PAUSE, readable, receipts } from "../client/reading.js";
+import { PAUSE, readable, receipts, settled } from "../client/reading.js";
 
 // A reader 700 pixels tall over messages measured in CSS pixels. Time only
 // moves when a test advances it.
@@ -39,6 +39,22 @@ function reader() {
 }
 const total = 3000;
 const end = total - height;
+
+test("an address is settled once no snapshot part waits for its receipt", () => {
+  const preview = { attempt: "a", readId: "live", text: "Answer" };
+  const run = { id: "r", subject: "s", status: "running", attempt: "a" };
+  const at = (id: string, inbox: object[] = [], change: object = {}) =>
+    settled({ inbox, runs: [{ ...run, ...change }] }, id);
+  assert.equal(at("n"), true);
+  assert.equal(at("n", [{ id: "n" }]), false);
+  assert.equal(at("n", [{ id: "other" }]), true);
+  assert.equal(at("w", [], { quietReview: { id: "w" } }), false);
+  assert.equal(at("live", [], { interimReply: preview }), false);
+  assert.equal(
+    at("live", [], { interimReply: { ...preview, read: true } }),
+    true,
+  );
+});
 
 test("live reads require the same complete preview in the snapshot and the painted row", () => {
   const reads = receipts();

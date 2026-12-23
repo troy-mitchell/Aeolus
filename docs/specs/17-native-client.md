@@ -129,6 +129,11 @@ that matches the active attempt, subject, address and full text qualifies.
 Keep it visible when a peer acknowledges it. Folded turns, truncated
 previews and old snapshots without an address cannot send a live read.
 
+The client sends a receipt by itself, so its failure shows no message. The
+reply stays unread, and another look sends the receipt again. If the user marks
+something as read that the newest snapshot no longer holds, another client was
+faster and the command counts as done.
+
 The device stores the appearance (system, light or dark) and the language.
 The language follows the daemon until the user chooses one. Text follows the
 system font size and movement the reduced motion setting. Both platforms use

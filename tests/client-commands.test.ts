@@ -12,7 +12,11 @@ const path = "subjects/p/send",
 
 // One client process. Requests wait until a test settles them. IDs are
 // numbered per process, so a repeated one is visible.
-function start(name: string, saved = new Map<string, string>()) {
+function start(
+  name: string,
+  saved = new Map<string, string>(),
+  settled?: (id: string) => boolean,
+) {
   const requests: any[] = [],
     updates: PromiseWithResolvers<void>[] = [];
   let ids = 0;
@@ -33,6 +37,7 @@ function start(name: string, saved = new Map<string, string>()) {
       remove: async (key: string) => void saved.delete(key),
     },
     newId: () => name + ++ids,
+    settled,
   });
   return { ...client, requests, updates, saved };
 }
@@ -106,6 +111,43 @@ test("only the daemon's refusal ends an identity without a result", async () => 
     undefined,
   ])
     assert.equal(refusal(unclear), undefined);
+});
+
+test("a receipt for something already gone counts as done", async () => {
+  const gone = new Set<string>();
+  const c = start("a", undefined, (id) => gone.has(id));
+  const refused = new ConnectionError("rejected", "Error: unknown inbox");
+  const fail = async (path: string, error: Error) => {
+    const outcome = c.submit(path, {});
+    await idle();
+    c.requests.at(-1).reject(error);
+    await idle();
+    return outcome;
+  };
+  // The daemon refused, so only a snapshot read after that can tell why.
+  const first = fail("inbox/n/read", refused);
+  await idle();
+  assert.equal(c.updates.length, 1);
+  gone.add("n");
+  c.updates[0].resolve();
+  assert.deepEqual(await first, { result: {} });
+  // Something that is still there was refused for another reason.
+  const second = fail("inbox/m/read", refused);
+  await idle();
+  c.updates[1].resolve();
+  assert.deepEqual(await second, { note: "Error: unknown inbox" });
+  // Without an answer nothing is read, and the snapshot on display decides.
+  assert.deepEqual(await fail("inbox/n/read", lost), { result: {} });
+  assert.deepEqual(await fail("inbox/m/read", lost), {
+    note: "Response not confirmed",
+  });
+  assert.deepEqual([...c.saved.keys()], ["aeolus.retry.inbox/m/read"]);
+  // An answer that nobody took is never done.
+  for (const path of ["inbox/n/answer", "inbox/n/ignore", "runs/n/cancel"])
+    assert.deepEqual(await fail(path, refused), {
+      note: "Error: unknown inbox",
+    });
+  assert.equal(c.updates.length, 2);
 });
 
 test("a changed command after an unconfirmed send waits for the user's agreement", async () => {

@@ -134,7 +134,8 @@ JavaScript is busy.
   `perform(request, label, danger)` asks the question of a request from
   `client/` and submits it. `submit(path, body)` sends a command once. Both
   explain a failure in a toast and resolve to undefined, in which case the
-  draft must stay. `api(path)` reads and rejects with a `ConnectionError`.
+  draft must stay. Pass `quiet` to `submit` for what the app sends by itself.
+  `api(path)` reads and rejects with a `ConnectionError`.
   `drafts` stores text for the connected daemon and survives the process.
 - Add a sheet to `Sheets` in `session.tsx` and to the table in `Shell.tsx`.
   It receives its parameters and `close`.

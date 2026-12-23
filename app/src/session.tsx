@@ -12,6 +12,7 @@ import { commands } from "../../client/commands.js";
 import type { Request } from "../../client/compose.js";
 import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
+import { settled } from "../../client/reading.js";
 import { reuse } from "../../client/reuse.js";
 import type { Action } from "../../client/run.js";
 import type { Saved } from "../../client/saved.js";
@@ -203,7 +204,12 @@ function createSession() {
             live = {
               client,
               store,
-              commands: commands({ ...client, store, newId: newRequestId }),
+              commands: commands({
+                ...client,
+                store,
+                newId: newRequestId,
+                settled: (id) => settled(view.get().state, id),
+              }),
             };
             const first = way.start();
             update({
@@ -276,16 +282,18 @@ function createSession() {
    * Send a command once. Resolves with the daemon's receipt after the
    * snapshot includes it. Otherwise it explains the problem in a toast and
    * resolves to undefined, and the draft must stay. The daemon records the
-   * same command only once, even if the app ended before the answer.
+   * same command only once, even if the app ended before the answer. With
+   * `quiet`, for what the app sends by itself, it explains nothing.
    */
-  async function submit(path: string, body: object) {
+  async function submit(path: string, body: object, quiet = false) {
     const target = live?.commands;
+    const say = quiet ? () => {} : toast;
     if (!target) return;
-    if (!view.get().online) return void toast(tr("Offline. Draft kept."));
+    if (!view.get().online) return void say(tr("Offline. Draft kept."));
     let outcome = await target.submit(path, body);
     if (outcome.confirm && (await ask(outcome.confirm, tr("Send"))))
       outcome = await target.submit(path, body, true);
-    if (outcome.note) toast(outcome.note);
+    if (outcome.note) say(outcome.note);
     return outcome.result;
   }
 
