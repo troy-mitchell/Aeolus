@@ -33,9 +33,10 @@ export function Field(
   const { autoFocus, ref, ...input } = rest;
   const own = useRef<TextInputInstance>(null);
   useImperativeHandle(ref, () => own.current!, []);
-  // On Android a field without a size gets no keyboard, or one whose keys
-  // never arrive. React Native's own autoFocus always asks too early, and a
-  // command overtakes the layout of its frame. Timers run after the layout.
+  // With React Native's own autoFocus the Android keyboard opened, but often
+  // nothing typed on it reached the field. A focus command from an effect
+  // sometimes came before the field had a size, and Android then opened no
+  // keyboard. Neither was seen with a timer after the layout.
   const wanted = useRef(autoFocus);
   function laidOut() {
     if (!wanted.current) return;
