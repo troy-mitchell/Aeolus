@@ -125,6 +125,15 @@ JavaScript is busy. `LiveRows` does all of this for a list whose rows come and
 go, and hands the focus of a row that leaves to the next one. `useDrawn()`
 tells a component whether it was drawn before, for `still`.
 
+Android differs from a browser where no scenario in Chromium shows it:
+
+- `focus()` runs before the changes of the same frame are drawn, so a field
+  that was not editable ignores it. Ask one `requestAnimationFrame` later.
+- The back action hides the keyboard and leaves the focus in the field, where
+  another `focus()` does nothing. Call `Keyboard.dismiss()` first.
+- A row that wraps, with rows inside that grow, takes the height of a line for
+  each of them. Measure the parts and choose the lines, as `Segments` does.
+
 ## Session
 
 - `useSession((s) => …)` selects from `View`. It draws again only when the

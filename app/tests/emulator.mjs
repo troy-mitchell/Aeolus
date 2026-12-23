@@ -298,9 +298,33 @@ try {
   capture("8-form-keyboard");
   back();
   await keyboard(false);
+  step("the buttons of a sheet stay above the keyboard");
+
+  // The field still has the focus, only its keyboard is gone.
+  await tap("create");
+  await keyboard(true);
+  for (const [name, value] of [
+    ["project-cwd", "/nowhere"],
+    ["project-text", "Hello"],
+  ]) {
+    back();
+    await keyboard(false);
+    await tap(name);
+    await keyboard(true);
+    shell("input", "text", value);
+  }
+  back();
+  await keyboard(false);
+  // It takes no focus until the daemon has answered.
+  await tap("create");
+  await text("This directory does not exist");
+  await keyboard(true);
+  capture("8-form-refused");
+  back();
+  await keyboard(false);
   back();
   await gone("create");
-  step("the buttons of a sheet stay above the keyboard");
+  step("a field with a problem opens the keyboard again");
 
   // Android starts the screen again in the same process for a new size.
   await type("draft", "Kept draft");

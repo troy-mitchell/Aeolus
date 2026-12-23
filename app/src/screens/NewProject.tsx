@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { View, type TextInputInstance } from "react-native";
+import { Keyboard, View, type TextInputInstance } from "react-native";
 import {
   createProject,
   directories,
@@ -44,9 +44,12 @@ export function NewProject({ close }: { close: () => void }) {
     cwd: useRef<TextInputInstance>(null),
     text: useRef<TextInputInstance>(null),
   };
-  // Once the field takes the focus again, after the answer.
+  // The field takes no focus while the daemon answers, and Android runs this
+  // command before it draws the change.
   useEffect(() => {
-    if (refused?.cwd) fields.cwd.current?.focus();
+    if (!refused?.cwd) return;
+    const frame = requestAnimationFrame(() => fields.cwd.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [refused]);
   const values = projectValues(form, typed);
   const made = createProject(values);
@@ -78,6 +81,9 @@ export function NewProject({ close }: { close: () => void }) {
     onChangeText: (value: string) => change({ [key]: value }),
   });
   async function create() {
+    // Android's back action can leave the focus in a field without a keyboard,
+    // and then the same field would not open it again.
+    Keyboard.dismiss();
     setPressed(true);
     setRefused(undefined);
     if (made.missing) {
@@ -148,7 +154,7 @@ export function NewProject({ close }: { close: () => void }) {
                 onPress={() => change({ cwd })}
               />
             ))}
-            {!offered.length && (
+            {!offered.length && !refused?.cwd && (
               <Text kind="small">{tr("No project in this directory yet")}</Text>
             )}
           </View>

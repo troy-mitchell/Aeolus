@@ -490,9 +490,10 @@ AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
 
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
-client, one recorded send, a search typed on the keyboard, a new process, an
-unreachable daemon, a daemon restart, the background and the request
-headers. It fails if the view hierarchy names a web view. Look at the
+client, one recorded send, the way back with the button in the header and with
+the system's, a search typed on the keyboard, a form with a refused field, a new
+process, an unreachable daemon, a daemon restart, the background and the
+request headers. It fails if the view hierarchy names a web view. Look at the
 screenshots. It cannot check a phone's Tailscale connection.
 
 `app/tests/conversation-emulator.mjs` takes the same arguments. It repeats
