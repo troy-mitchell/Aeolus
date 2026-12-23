@@ -9,6 +9,7 @@ export const bar = 56;
 export const side = 18;
 /** The widest column of a page, a conversation and a dialog. */
 export const column = { page: 790, reading: 756, dialog: 542 };
+export type Side = "left" | "right";
 /** From these window widths the side panels stay open. */
 export const docked = { left: 800, right: 1110 };
 

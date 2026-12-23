@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Linking, View } from "react-native";
+import { View } from "react-native";
 import { parseAddress } from "../../../client/address.js";
 import { devices } from "../../../client/devices.js";
 import {
@@ -27,11 +27,12 @@ import {
   Sheet,
   Spinner,
   tabKeys,
+  tabStop,
   Text,
   themed,
   touch,
 } from "../ui";
-import { mono } from "../ui/platform";
+import { mono, settings } from "../ui/platform";
 import { Connection } from "./Connection";
 
 type Tab = "general" | "environment" | "about";
@@ -51,7 +52,7 @@ export function Settings() {
   };
   const tab = tabs.includes(chosen) ? chosen : "general";
   return (
-    <Page id="settings">
+    <Page id="settings" width={settings}>
       <View
         {...tabKeys}
         accessibilityRole="tablist"
@@ -102,6 +103,7 @@ function Choice(props: {
       // react-native-web knows only these names of the state.
       aria-selected={role === "tab" ? chosen : undefined}
       aria-checked={role === "radio" ? chosen : undefined}
+      {...(role === "tab" && tabStop(chosen))}
       onPress={props.onPress}
       fill={chosen ? "tint" : "none"}
       style={[styles.choice, chosen && styles.active]}
@@ -407,7 +409,7 @@ function Repository({ source = repository }: { source?: string }) {
       id="source"
       title={tr("Source repository")}
       trailing={<Icon name="external" size={16} tone="muted" />}
-      onPress={() => void Linking.openURL(source).catch(() => {})}
+      href={source}
     />
   );
 }

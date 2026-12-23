@@ -79,6 +79,7 @@ export function Gallery() {
         key={locale}
         left={<Side title={tr("Projects")} />}
         right={<Side title={tr("Activity")} />}
+        names={{ left: tr("Projects"), right: tr("Activity") }}
         open={drawer}
         onOpen={setDrawer}
       >

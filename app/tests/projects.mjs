@@ -209,7 +209,7 @@ async function scenario(options) {
     await item("conversation").waitFor();
   }
   async function capture(part) {
-    const faults = await page.evaluate(() => {
+    const faults = await page.evaluate((phone) => {
       const faults = [];
       if (document.documentElement.scrollWidth > innerWidth)
         faults.push("the page is too wide");
@@ -220,13 +220,15 @@ async function scenario(options) {
         // A page does not show how far the target of a folded row reaches
         // beyond it.
         const row = node.closest("[data-testid=entries]");
-        if (!row && width && (width < 44 || height < 44))
+        // The lines of a panel beside the conversation are for a mouse.
+        const line = !phone && node.closest("[data-testid=panel-left]");
+        if (!row && width && (width < 44 || height < (line ? 36 : 44)))
           faults.push(`${node.dataset.testid} is ${width} by ${height}`);
         if (!node.ariaLabel && !node.textContent)
           faults.push(`${node.dataset.testid} has no name`);
       }
       return faults;
-    });
+    }, phone);
     assert.deepEqual(faults, [], part);
     await page.screenshot({
       path: `${screenshots}/projects-${name}-${part}.png`,
@@ -577,8 +579,8 @@ async function scenario(options) {
   await row(reader).click();
   await heading("Reader");
   await drawer();
-  assert.equal(await row(reader).getAttribute("aria-selected"), "true");
-  assert.equal(await row(busy).getAttribute("aria-selected"), "false");
+  assert.equal(await row(reader).getAttribute("aria-current"), "page");
+  assert.equal(await row(busy).getAttribute("aria-current"), null);
   await capture("drawer-groups");
 
   // The search finds projects by directory and messages by their text.

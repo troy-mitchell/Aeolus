@@ -107,6 +107,12 @@ no screen has to.
   already chosen.
 - Only keyboard focus draws a ring. Enter and the space bar press a control,
   and the arrow keys change a tab.
+- Ctrl+K or Command+K opens the search, but not above a sheet or a question.
+- Either panel can be hidden while it stays open beside the content. The
+  browser keeps the choice for its next visit. The content follows the panel,
+  and the focus moves to the button that brings it back. The app has no such
+  choice, and a hidden panel is still a drawer in a narrow window.
+- With a mouse the lines of the project panel are lower than a finger needs.
 - A resting mouse shows the name of an icon and the whole of a cut text, and
   nothing for a text that is complete.
 - Text of messages can be selected.
@@ -114,6 +120,7 @@ no screen has to.
   browser has its own way back. An input method keeps its own Escape.
 - What a sheet, a question or a drawer covers cannot take the focus. Closing it
   returns the focus to where it was, also to a button that was busy meanwhile.
+  A project that moves to another group takes the focus along.
 
 ## Builds
 
