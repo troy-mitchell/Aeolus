@@ -164,9 +164,10 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
           {step.text}
         </Text>
       </View>
+      {/* `lines` would replace the tip with the text that is cut off. */}
       <Text
         kind="small"
-        lines={1}
+        numberOfLines={1}
         style={styles.tail}
         {...useTip(step.tailLabel)}
       >
