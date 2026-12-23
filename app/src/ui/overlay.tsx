@@ -27,7 +27,7 @@ import { useBack } from "./back";
 import { Button, IconButton } from "./Button";
 import { useBottom } from "./insets";
 import { move } from "./motion";
-import { touched, useSurface, veil } from "./platform";
+import { dialog, touched, useSurface, veil } from "./platform";
 import { column, docked, radius, side } from "./sizes";
 import { store } from "./store";
 import { Text } from "./Text";
@@ -195,7 +195,8 @@ const LayerView = memo(function LayerView(props: {
   useBack(!leaving, () => latest.current.layer.onClose());
 
   useEffect(() => {
-    if (!height) return;
+    // It can be closed before it was laid out.
+    if (!height || leaving) return;
     move(y, 0, "enter");
     // Moves a screen reader into the sheet.
     if (heading.current)
@@ -204,7 +205,7 @@ const LayerView = memo(function LayerView(props: {
   useEffect(() => {
     if (!leaving) return;
     move(y, height, "leave", () => remove(layer.id));
-  }, [leaving]);
+  }, [leaving, !height]);
 
   const pan = useMemo(() => {
     const settle = (dy: number, vy: number) => {
@@ -267,6 +268,7 @@ const LayerView = memo(function LayerView(props: {
           accessibilityViewIsModal
           accessibilityRole={question ? "alert" : undefined}
           onAccessibilityEscape={layer.onClose}
+          {...dialog(layer.title)}
           onLayout={({ nativeEvent }) => {
             const next = nativeEvent.layout.height;
             if (!height) y.setValue(next);

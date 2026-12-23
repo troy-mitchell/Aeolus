@@ -1,11 +1,12 @@
-import { useCallback, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { useRef, useState } from "react";
+import { View, type TextInputInstance } from "react-native";
 import {
   compose,
   delivered,
   draftKey,
   edit,
   prepare,
+  shortcut,
   type Draft,
   type Mode,
 } from "../../../client/compose.js";
@@ -15,13 +16,16 @@ import {
   column,
   Field,
   IconButton,
+  Press,
   radius,
   Text,
   themed,
   touch,
   useBottom,
+  useFeedback,
 } from "../ui";
-import { useSendKey } from "./ConversationDevice";
+import { resume, useFrame, useKeys, useRoom } from "./ConversationDevice";
+import { pinned } from "./ConversationRow";
 
 /** Height of a line of the field. */
 const LINE = 23;
@@ -33,6 +37,8 @@ const LINE = 23;
 export function Composer(props: { room: number; onSent: () => void }) {
   const styles = useStyles();
   const bottom = useBottom();
+  const { below } = useRoom();
+  const frame = useFrame();
   const subject = useSession((s) => s.subject);
   const now = useSession((s) => compose(s.state, s.subject, s.online));
   const { state, perform, show, drafts, toast } = useActions();
@@ -40,6 +46,7 @@ export function Composer(props: { room: number; onSent: () => void }) {
   const stored = (): Draft | null => JSON.parse(drafts.get(key) ?? "null");
   const [text, setText] = useState(() => stored()?.text ?? "");
   const [focused, setFocused] = useState(false);
+  const field = useRef<TextInputInstance>(null);
   const [sending, setSending] = useState<string>();
   const busy = useRef(false);
 
@@ -65,21 +72,34 @@ export function Composer(props: { room: number; onSent: () => void }) {
     if (!receipt || !delivered(stored(), draft)) return;
     change("");
     props.onSent();
+    resume(field.current);
   }
-  // The shortcut does what a press on the button does, and no more.
-  const press = useRef(() => {});
-  press.current = () => {
-    if (now.enabled) void send();
-  };
-  const keys = useSendKey(
-    useCallback(() => press.current(), []),
+  const keys = useKeys(
+    {
+      send: () => void send(),
+      enabled: now.enabled,
+      shortcut(key) {
+        if (!text.trim()) return false;
+        const { mode, note } = shortcut(state(), subject, key);
+        if (mode) void send(mode);
+        if (note) toast(note);
+        return !!(mode || note);
+      },
+    },
     focused,
   );
 
   const { question } = now;
   return (
-    <View style={[styles.composer, { marginBottom: Math.max(10, bottom) }]}>
+    <View
+      style={[
+        styles.composer,
+        { marginBottom: Math.max(below, bottom) },
+        focused && frame,
+      ]}
+    >
       <Field
+        ref={field}
         bare
         multiline
         id="draft"
@@ -115,7 +135,7 @@ export function Composer(props: { room: number; onSent: () => void }) {
         )}
         {now.modes.map((mode) => (
           <Choice
-            key={mode.key}
+            key={pinned(mode.key, mode.pins)}
             id={"mode-" + mode.key}
             label={mode.label}
             disabled={!!sending}
@@ -137,7 +157,7 @@ export function Composer(props: { room: number; onSent: () => void }) {
   );
 }
 
-/** A small button with the full touch target. */
+/** A small button with the full touch target. Only the inner part shows a press. */
 function Choice(props: {
   id: string;
   label: string;
@@ -145,20 +165,21 @@ function Choice(props: {
   onPress: () => void;
 }) {
   const styles = useStyles();
+  const feedback = useFeedback("tint");
   return (
-    <Pressable
-      testID={props.id}
+    <Press
+      id={props.id}
       accessibilityRole="button"
       aria-disabled={props.disabled}
       disabled={props.disabled}
       onPress={props.onPress}
       style={styles.target}
     >
-      {({ pressed }) => (
+      {(press) => (
         <View
           style={[
             styles.choice,
-            pressed && styles.pressed,
+            feedback(press),
             props.disabled && styles.disabled,
           ]}
         >
@@ -167,7 +188,7 @@ function Choice(props: {
           </Text>
         </View>
       )}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -203,6 +224,5 @@ const useStyles = themed((c) => ({
     borderRadius: radius.control,
     backgroundColor: c.raised,
   },
-  pressed: { backgroundColor: c.active },
   disabled: { opacity: 0.45 },
 }));

@@ -143,11 +143,15 @@ token again. Keep the variable out of shell profiles and service settings.
   also shows direct project messages in submission order. Each request keeps its
   replies and progress, even when a newer request finishes first.
   A line separates turns. Direct project turns start folded, with up to
-  two lines per message and a distinct **You** label. If you're reading
-  at the bottom, the last message stays visible when the window resizes.
-  Use **Expand turn** or **Fold turn**
-  to change one turn in this tab. Select the project name to open the
-  original message. Reading a preview leaves its reply unread. Existing console
+  two lines per message and a distinct **You** label. Use **Expand turn**
+  or **Fold turn** to change one turn in this tab, or press its text. The
+  pressed row stays in place. Select the project name to open the
+  original message. Reading a preview leaves its reply unread.
+  If you're reading at the bottom, the last message stays visible when
+  the window resizes or text arrives. Scroll up to stay where you are. The
+  round button returns to the latest message. In a wide window, rest the
+  mouse on a message to see its time. On a preview it shows the full text.
+  Existing console
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
@@ -159,8 +163,10 @@ token again. Keep the variable out of shell profiles and service settings.
   Multiple conversations can run in the same checkout. The project editor
   shows the number of other active conversations sharing that workspace.
   Coordinate edits to shared files or use separate worktrees.
-- **Send** uses the normal project input path. On a desktop, Enter sends
-  and Shift+Enter inserts a newline. Queue and Interrupt appear only for
+- **Send** uses the normal project input path. With a mouse or a touchpad,
+  Enter sends and Shift+Enter inserts a newline. On a touch screen Enter
+  inserts a newline and Ctrl+Enter or Command+Enter of an attached
+  keyboard sends. Queue and Interrupt appear only for
   eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
   focused draft and no selection. A delegated interruption asks the
   architect to decide whether to stop the child. If the client has closed
@@ -187,9 +193,11 @@ token again. Keep the variable out of shell profiles and service settings.
   final answer.
 - **Inbox** separates decisions, ordinary unread replies and running
   projects. Open a decision to review its prompt before approving or
-  answering. A reply becomes read once you have scrolled from its heading
-  through the end and paused there for 300 ms in the focused tab. Jumping
-  past unseen text keeps it unread. Opening a reply or a failure from the
+  answering. The arrow keys move between the offered answers. A reply
+  becomes read once you have scrolled from its heading through the end and
+  paused there for 300 ms in the focused tab. Jumping past unseen text
+  keeps it unread. Nothing counts as read while text is selected or a
+  dialog or drawer is open. Opening a reply or a failure from the
   sidebar or this list reads it after the same pause, without scrolling.
   A failure opened any other way stays unread until you select **Mark
   read**, which also works on any reply. Ignoring a decision

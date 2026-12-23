@@ -525,7 +525,12 @@ for both themes, keyboard and drawer navigation, attempt replacement,
 read visibility, settings, model groups and small quota balances.
 The [reading scenarios](../../tests/browser-reading.mjs) scroll a reply
 several screens long at both widths with native frames, jump with End,
-open it from the inbox and lose a receipt.
+select text, open the reply from the inbox and lose a receipt.
+The [thread scenarios](../../tests/browser-thread.mjs) write, read and answer
+with a mouse, a keyboard and a touch screen. They replace a run or a question
+below the pointer and compare every request, press each key of the composer,
+drag across a folded message, turn the wheel while the list moves to its end
+and keep a selection far back in a long history.
 The [activity scenarios](../../tests/browser-progress.mjs) play the daemon
 and hold each answer back. They restore three unfinished helpers, resume two
 and check that the third stays outside current counts until the same slot
