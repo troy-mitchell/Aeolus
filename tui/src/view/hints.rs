@@ -78,7 +78,7 @@ pub(crate) fn hints(app: &App) -> Vec<&'static str> {
         Focus::Read if console => {
             let card = matches!(
                 app.draft().reader.borrow().message(),
-                Some(crate::transcript::Message::Card(_))
+                Some(crate::transcript::Message::Card(_) | crate::transcript::Message::Preview(_))
             );
             let opens = card
                 || matches!(app.draft().reader.borrow().message(), Some(crate::transcript::Message::Entry(i) | crate::transcript::Message::Excerpt(i))

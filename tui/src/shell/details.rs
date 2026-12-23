@@ -8,6 +8,7 @@ pub(super) struct PendingMessage {
     collection: &'static str,
     id: String,
     expand: bool,
+    pub(super) held: bool,
 }
 
 impl PendingMessage {
@@ -25,6 +26,7 @@ impl PendingMessage {
             collection,
             id: receipt[key].as_str()?.to_owned(),
             expand: false,
+            held: collection == "inputs" && receipt["delivery"] == "held",
         };
         pending.row(data, subject).is_none().then_some(pending)
     }
@@ -92,7 +94,7 @@ impl App {
             return;
         };
         let focus = match message {
-            Message::Card(_) => turn["exchange"]
+            Message::Card(_) | Message::Preview(_) => turn["exchange"]
                 .as_u64()
                 .map(|i| Message::Prompt(i as usize))
                 .or_else(|| turn["target"].as_u64().map(|i| Message::Entry(i as usize)))
@@ -131,7 +133,7 @@ impl App {
         let message = self.draft().reader.borrow().message();
         let target = || timeline::target(&self.data, timeline::selected(&self.data, message?)?);
         let x = match message {
-            Some(Message::Card(i)) => {
+            Some(Message::Card(i) | Message::Preview(i)) => {
                 let subject = runs.get(i)?["subject"].as_str()?;
                 let item = target().filter(|e| e["subject"] == subject);
                 return Some((subject, item.and_then(|e| e["id"].as_str())));
@@ -186,7 +188,9 @@ impl App {
         };
         let message = self.draft().reader.borrow().message();
         let id = match message {
-            Some(Message::Run(i) | Message::Card(i)) => runs.get(i)?["id"].as_str()?,
+            Some(Message::Run(i) | Message::Card(i) | Message::Preview(i)) => {
+                runs.get(i)?["id"].as_str()?
+            }
             Some(Message::Entry(i)) => {
                 let entry = items(&self.data["entries"]).get(i)?;
                 if entry["subject"] != subject {
@@ -213,7 +217,7 @@ impl App {
             Some(Message::Input(i)) => {
                 inputs().nth(i).filter(|row| actionable(row))?["run"].as_str()?
             }
-            Some(Message::Preview | Message::Summary) | None => {
+            Some(Message::Summary) | None => {
                 local().rev().find(|r| r["parent"].is_null())?["id"].as_str()?
             }
             _ => return None,
@@ -237,6 +241,33 @@ impl App {
         draft.expanded = expand.then_some(target);
         draft.reveal_details.set(expand);
     }
+}
+
+#[test]
+fn held_receipt_blocks_an_empty_draft_stop_until_the_snapshot_catches_up() {
+    use serde_json::json;
+    let mut a = App {
+        online: true,
+        ..App::default()
+    };
+    a.open("s".into());
+    let mut data = json!({
+        "subjects":[{"id":"s"}],
+        "features":{"send":["queue"]},
+        "runs":[{"id":"r","subject":"s","status":"running","attempt":"a",
+            "inputClosed":true,"canEndAndSend":true}]
+    });
+    a.update_snapshot(data.clone());
+    assert!(a.ctrl_x_stops());
+    let receipt = json!({"subjectId":"s","inputId":"next","delivery":"held"});
+    a.draft_mut().pending_message = PendingMessage::new(&receipt, "s", &data);
+    a.update_snapshot(data.clone());
+    assert!(!a.ctrl_x_stops());
+    assert!(!a.can_release());
+    data["inputs"] = json!([{"id":"next","run":"r","subject":"s","status":"held"}]);
+    data["entries"] = json!([{"inputId":"next","run":"r","subject":"s","text":"Correction"}]);
+    a.update_snapshot(data);
+    assert!(a.can_release());
 }
 
 #[test]

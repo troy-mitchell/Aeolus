@@ -668,7 +668,10 @@ The count is separate from the native subagent list.
 
 A matched background command can keep input open after a reply.
 **Reply preview** shows the latest public response while work continues.
-It does not count as unread. Ctrl+X requests a native interruption when
+Read a complete preview in an expanded console turn, project preview or
+pinned tab. If that reply settles unchanged it stays read on every device.
+Folded and truncated previews do not count. A later answer keeps its own
+read status. Ctrl+X requests a native interruption when
 available. Check the next response before assuming the command stopped.
 A declared external wait supplies its own deadline. A background command
 by itself supplies no deadline.

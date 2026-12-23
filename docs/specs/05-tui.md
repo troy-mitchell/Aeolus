@@ -240,6 +240,10 @@ Check pane visibility off the input thread. Never auto-read a decision
 or a review. Explicit inbox opening can acknowledge a longer ordinary item
 once the reader locates it. Opening a source link still requires coverage.
 Exclude folded excerpts. A mirrored result retains its original address.
+Apply the same coverage rules to a complete live reply with a daemon
+read address, even when the inbox is empty. Render it once above the
+current card in the expanded console turn and project reader. Ignore
+stale attempts, truncated previews and already acknowledged addresses.
 
 ## Reading and copying
 
@@ -338,7 +342,9 @@ which needs `Space r` first. Closing a tab or the client never stops work.
 - With a `canEndAndSend` offer and a held message, Ctrl+X on that empty
   draft releases the oldest held message instead. Two presses send
   `endAndSend` without text. While the turn is ending, further presses do
-  nothing. A stop would reject the message. `X` still stops the run.
+  nothing. If a queue receipt arrives before its input row, keep empty
+  draft Ctrl+X inactive until the matching snapshot arrives. A stop
+  would reject the message. `X` still stops the run.
 - `x` without modifiers on the selected subject in the Subjects panel, or
   on a selected row of the inbox Running group, arms a stop bound to the
   subject, run ID, status and attempt. A second `x` stops only while these

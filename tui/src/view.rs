@@ -282,7 +282,7 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
         active,
         message_marker(app.data["messageMarkerColor"].as_str()),
     );
-    if unobscured && std::ptr::eq(draft, app.draft()) && !app.inbox().is_empty() {
+    if unobscured && std::ptr::eq(draft, app.draft()) {
         for entry in reader.displayed_entries(inner) {
             app.visible_reply(entry, inner.width);
         }

@@ -672,13 +672,17 @@ def send_modes(home, closed=False, proven=True):
             until(lambda s: s["runs"][0].get("canEndAndSend")
                   and not s["runs"][0].get("canStopAndSend"))
             open_project()
+            live = until(lambda s: s["runs"][0].get("interimReply", {}).get("read"))
+            address = live["runs"][0]["interimReply"]["readId"]
+            assert not live["inbox"]
             os.write(master, b"icorrect this")
             expect("end turn & send")
             os.write(master, b"\x05")
             until(lambda s: s["inputs"] and s["inputs"][0]["status"] == "held")
-            # Only changed cells are redrawn, so match short stable parts.
+            # The write receipt can precede the snapshot. Wait for the held
+            # message's hint rather than the old draft's "& send" hint.
             os.write(master, b"i")
-            expect("& send")
+            expect("held")
             os.write(master, b"\x18")
             expect("Press Ctrl+X")
             assert not api()["runs"][0].get("endingForInput")
@@ -688,6 +692,9 @@ def send_modes(home, closed=False, proven=True):
             assert end["runs"][0]["issue"] == "interrupted"
             # A confirmed reply survives the ended turn exactly once.
             assert [e["text"] for e in end["entries"]].count("Started one more check") == 1
+            assert any(e["id"] == address and e["text"] == "Started one more check"
+                       for e in end["entries"])
+            assert all(i["id"] != address for i in end["inbox"])
             frames = [json.loads(line) for line in (project / "frames").read_text().splitlines()]
             assert [e["text"].rpartition("\nCurrent request:\n")[2] for e in frames] == [
                 prompt, "correct this"]
