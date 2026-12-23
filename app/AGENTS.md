@@ -57,7 +57,13 @@ Import them from `src/ui`. The comments there describe the properties.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.
-- `useBack(active, handler)` takes over the system back action.
+- `useBack(active, handler)` takes over the system back action, which is
+  Escape in a browser.
+- Anything else that reacts to a press: `Press`, never `Pressable`. It gives a
+  mouse, a finger and the keyboard the same answer everywhere. Pass a plain
+  `style`, name what it draws at rest with `fill`, and give a control without
+  a visible name a `tip`. `Text` with `lines` shows its cut text by itself.
+  `useTip()` explains any other mark and `tabKeys` moves between tabs.
 
 Take colors from `themed` or `useColors`, never a literal. Give anything a
 finger hits 44 points and never a fixed height, because text grows with the

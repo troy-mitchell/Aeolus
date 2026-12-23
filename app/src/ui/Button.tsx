@@ -1,5 +1,6 @@
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Icon, type IconId } from "./Icon";
+import { Press, useFeedback } from "./Press";
 import { radius, touch } from "./sizes";
 import { Spinner } from "./Status";
 import { Text } from "./Text";
@@ -31,17 +32,17 @@ export function Button(
   const styles = useStyles();
   const disabled = !!props.disabled || busy;
   return (
-    <Pressable
-      testID={props.id}
+    <Press
+      id={props.id}
       accessibilityRole="button"
       aria-disabled={disabled}
       aria-busy={busy}
       disabled={disabled}
       onPress={props.onPress}
-      style={({ pressed }) => [
+      fill={kind === "primary" ? "solid" : "none"}
+      style={[
         styles.button,
         styles[kind],
-        pressed && (kind === "primary" ? styles.dimmed : styles.pressed),
         props.wide && styles.wide,
         disabled && styles.disabled,
       ]}
@@ -54,7 +55,7 @@ export function Button(
       <Text kind="label" tone={tones[kind]} style={styles.label}>
         {props.label}
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -73,11 +74,13 @@ export function IconButton(
   const { kind = "quiet", busy = false, small = false } = props;
   const styles = useStyles();
   const colors = useColors();
+  const feedback = useFeedback(kind === "primary" ? "solid" : "none");
   const tone = small && kind === "quiet" ? "muted" : tones[kind];
   const disabled = !!props.disabled || busy;
   return (
-    <Pressable
-      testID={props.id}
+    <Press
+      id={props.id}
+      tip={props.label}
       accessibilityRole="button"
       accessibilityLabel={props.label}
       aria-disabled={disabled}
@@ -86,12 +89,12 @@ export function IconButton(
       onPress={props.onPress}
       style={styles.target}
     >
-      {({ pressed }) => (
+      {(state) => (
         <View
           style={[
             styles.round,
             styles[kind],
-            pressed && (kind === "primary" ? styles.dimmed : styles.pressed),
+            feedback(state),
             disabled && styles.disabled,
           ]}
         >
@@ -107,7 +110,7 @@ export function IconButton(
           )}
         </View>
       )}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -130,14 +133,13 @@ const useStyles = themed((c) => ({
   primary: { backgroundColor: c.ink },
   danger: { borderColor: c.edge },
   quiet: { borderColor: "transparent" },
-  pressed: { backgroundColor: c.active },
-  dimmed: { opacity: 0.8 },
   disabled: { opacity: 0.45 },
   target: {
     width: touch,
     height: touch,
     alignItems: "center",
     justifyContent: "center",
+    borderRadius: touch / 2,
   },
   round: {
     width: 38,

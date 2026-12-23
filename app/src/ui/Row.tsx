@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Icon, type IconId } from "./Icon";
+import { Press } from "./Press";
 import { radius, touch } from "./sizes";
 import { Text } from "./Text";
 import { themed, type Tone } from "./theme";
@@ -56,22 +57,24 @@ export function Row(props: {
       </View>
     );
   return (
-    <Pressable
-      testID={props.id}
+    <Press
+      id={props.id}
+      tip={props.label}
       accessibilityRole="button"
       accessibilityLabel={props.label}
       aria-selected={selected}
       aria-disabled={props.disabled}
       disabled={props.disabled}
       onPress={props.onPress}
-      style={({ pressed }) => [
+      fill={selected ? "tint" : "none"}
+      style={[
         styles.row,
-        (pressed || selected) && styles.active,
+        selected && styles.active,
         props.disabled && styles.disabled,
       ]}
     >
       {content}
-    </Pressable>
+    </Press>
   );
 }
 

@@ -53,6 +53,7 @@ export function Field(
       }}
       style={[
         styles.input,
+        platform.sans,
         platform.field,
         bare
           ? styles.bare

@@ -1,7 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Animated, Pressable, View } from "react-native";
+import { Animated, View } from "react-native";
 import { Icon } from "./Icon";
 import { move } from "./motion";
+import { Press } from "./Press";
 import { radius, touch } from "./sizes";
 import { Spinner } from "./Status";
 import { Text } from "./Text";
@@ -24,8 +25,8 @@ export function Switch(props: {
   const at = useRef(new Animated.Value(value ? 16 : 0)).current;
   useEffect(() => move(at, value ? 16 : 0, "settle"), [at, value]);
   return (
-    <Pressable
-      testID={props.id}
+    <Press
+      id={props.id}
       accessibilityRole="switch"
       accessibilityLabel={props.label}
       accessibilityHint={props.detail}
@@ -34,7 +35,7 @@ export function Switch(props: {
       aria-busy={busy}
       disabled={disabled}
       onPress={() => props.onChange(!value)}
-      style={({ pressed }) => [styles.switch, pressed && styles.pressed]}
+      style={styles.switch}
     >
       <View style={styles.text}>
         <Text kind="label">{props.label}</Text>
@@ -52,7 +53,7 @@ export function Switch(props: {
           style={[styles.thumb, { transform: [{ translateX: at }] }]}
         />
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -77,17 +78,18 @@ export function Segments<T extends string | number>(props: {
       {props.options.map(({ value, label, disabled }) => {
         const checked = value === props.value;
         return (
-          <Pressable
+          <Press
             key={value}
-            testID={props.id && props.id + "-" + value}
+            id={props.id && props.id + "-" + value}
             accessibilityRole="radio"
             aria-checked={checked}
             aria-disabled={disabled}
             disabled={disabled}
             onPress={() => props.onChange(value)}
-            style={({ pressed }) => [
+            fill={checked ? "tint" : "none"}
+            style={[
               styles.segment,
-              (checked || pressed) && styles.active,
+              checked && styles.active,
               disabled && styles.disabled,
             ]}
           >
@@ -98,7 +100,7 @@ export function Segments<T extends string | number>(props: {
             >
               {label}
             </Text>
-          </Pressable>
+          </Press>
         );
       })}
     </View>
@@ -130,9 +132,9 @@ export function Options<T extends string | number>(props: {
         const checked = chosen.includes(value);
         const disabled = !!props.disabled || !!option.disabled;
         return (
-          <Pressable
+          <Press
             key={value}
-            testID={props.id && props.id + "-" + value}
+            id={props.id && props.id + "-" + value}
             accessibilityRole={multiple ? "checkbox" : "radio"}
             aria-checked={checked}
             aria-disabled={disabled}
@@ -146,9 +148,9 @@ export function Options<T extends string | number>(props: {
                     : [...chosen, value],
               )
             }
-            style={({ pressed }) => [
+            fill="tint"
+            style={[
               styles.option,
-              pressed && styles.pressed,
               checked && styles.chosen,
               disabled && styles.disabled,
             ]}
@@ -172,7 +174,7 @@ export function Options<T extends string | number>(props: {
               <Text>{label}</Text>
               {!!detail && <Text kind="small">{detail}</Text>}
             </View>
-          </Pressable>
+          </Press>
         );
       })}
     </View>
@@ -181,7 +183,6 @@ export function Options<T extends string | number>(props: {
 
 const useStyles = themed((c) => ({
   text: { flex: 1, minWidth: 0 },
-  pressed: { backgroundColor: c.active },
   disabled: { opacity: 0.45 },
   plain: { fontWeight: "400" },
   switch: {

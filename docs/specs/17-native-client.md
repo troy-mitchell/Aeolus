@@ -68,6 +68,21 @@ The language follows the daemon until the user chooses one. Text follows the
 system font size and movement the reduced motion setting. Both platforms use
 their own fonts.
 
+A browser adds a mouse and a keyboard. The shared components answer both, so
+no screen has to.
+
+- Every control reacts to a mouse above it, except one that is disabled or
+  already chosen.
+- Only keyboard focus draws a ring. Enter and the space bar press a control,
+  and the arrow keys change a tab.
+- A resting mouse shows the name of an icon and the whole of a cut text, and
+  nothing for a text that is complete.
+- Text of messages can be selected.
+- Escape closes the topmost question, sheet or drawer and nothing else. The
+  browser has its own way back. An input method keeps its own Escape.
+- What a sheet, a question or a drawer covers cannot take the focus. Closing it
+  returns the focus to where it was, also to a button that was busy meanwhile.
+
 ## Builds
 
 `expo prebuild` generates the native projects. They are never committed.

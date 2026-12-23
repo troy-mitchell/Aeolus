@@ -9,7 +9,7 @@ import { title } from "../../../client/model.js";
 import { reuse } from "../../../client/reuse.js";
 import type { Run } from "../../../client/snapshot.js";
 import { useActions, useSession, type Sheets } from "../session";
-import { Markdown, Sheet, Text, themed } from "../ui";
+import { Markdown, Sheet, Text, themed, useTip } from "../ui";
 import { Lines, LineView, still, Subagents, useRepaint } from "./RunCardLines";
 
 /** One attempt with its history, followed until another one replaces it. */
@@ -120,7 +120,7 @@ const EventRow = memo(function EventRow({ event }: { event: Event }) {
         .join(" · ")}
       style={styles.event}
     >
-      <Text kind="small" style={styles.time}>
+      <Text {...useTip(date)} kind="small" style={styles.time}>
         {time}
       </Text>
       <Text style={styles.text}>{text}</Text>
