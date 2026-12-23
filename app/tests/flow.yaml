@@ -63,6 +63,22 @@ appId: io.github.troymitchell911.aeolus
 - assertVisible: ${TOKEN}
 - assertVisible: ${HOST}
 - pressKey: Enter
+# A stalled simulator can also exceed the 16 seconds that a connection has.
+# The app says so, and a user presses the button again.
+- repeat:
+    times: 4
+    while:
+      notVisible: "Stub ready"
+    commands:
+      - extendedWaitUntil:
+          visible: "Stub ready|Connection timed out.*"
+          timeout: 120000
+      - runFlow:
+          when:
+            visible: "Connection timed out.*"
+          commands:
+            - tapOn:
+                id: "connect"
 - extendedWaitUntil:
     visible: "Stub ready"
     timeout: 120000

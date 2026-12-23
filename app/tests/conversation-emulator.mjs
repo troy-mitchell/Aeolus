@@ -540,7 +540,7 @@ const cases = {
     }
     await draft("Ask anything across your projects…");
     await project("notes");
-    await draft("Message Field notes…");
+    await byText(`Reply ${late} ends here.`);
     await atEnd();
     assert.equal(process(), before);
     ok("the app survives screens that are created again while it draws");
