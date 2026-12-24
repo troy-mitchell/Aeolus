@@ -363,9 +363,18 @@ test("no clock stops a live helper and EOF without a final review never settles 
   const out = JSON.parse(readFileSync(base + ".done", "utf8"));
   assert.equal(out.nativeReview, true);
   assert.match(out.error, /without a final architect review/);
+  assert(Number.isSafeInteger(out.replies[0].at));
   assert.deepEqual(out.replies, [
-    { text: "Still working", commandIds: [commandId] },
+    { text: "Still working", commandIds: [commandId], at: out.replies[0].at },
   ]);
+  // The preview names the same reply, so settlement can recognize it.
+  const interim = JSON.parse(readFileSync(base + ".interim", "utf8"));
+  assert.deepEqual(interim, {
+    attempt: commandId,
+    id: commandId + ":0",
+    truncated: false,
+    ...out.replies[0],
+  });
 });
 
 function stream(t: TestContext) {
@@ -850,9 +859,10 @@ test("the worker vetoes a previously authorized stop after a new decision", asyn
   assert(kill.mock.calls.every((call) => call.arguments[1] === 0));
   assert.equal(done.question, "Which?");
   assert(!done.issue && !done.error);
-  assert.deepEqual(done.replies, [
-    { commandIds: [spec.commandId], text: "Report" },
-  ]);
+  assert.deepEqual(
+    done.replies.map(({ at, ...reply }: any) => reply),
+    [{ commandIds: [spec.commandId], text: "Report" }],
+  );
 });
 
 test("a decision arriving during stop keeps its choices and the held correction", async (t) => {
