@@ -243,7 +243,8 @@ starts a new native session at the next idle point and asks you first.
 
 The panel on the right shows the current work of all projects, or of the
 project that is open. Each card shows the latest progress with the
-subagents and workers below it. Press a card or a row to open its details:
+subagents and workers below it. Turns that wait follow with their reason.
+Press a card or a row to open its details:
 the task, times, tool calls and the result as far as they are known. The
 details follow the attempt while it runs. If another attempt replaces it,
 a note says so. Close the details and open the current card.

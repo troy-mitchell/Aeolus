@@ -11,6 +11,7 @@ import {
   jobs,
   title,
   waitingForClientExit,
+  waitingRuns,
   workspaceGroups,
 } from "./model.js";
 import {
@@ -67,6 +68,7 @@ import { date, number, tr } from "./text.js";
  * @typedef {object} Card
  * @property {string} key
  * @property {Run} run
+ * @property {boolean} waiting It does not work. The text says why.
  * @property {string | undefined} actor
  * @property {string} title
  * @property {string} label
@@ -443,8 +445,8 @@ function worker(run) {
   };
 }
 
-/** @param {State} state @param {Run} run @param {number} now @returns {Card} */
-function card(state, run, now) {
+/** @param {State} state @param {Run} run @param {boolean} waiting @param {number} now @returns {Card} */
+function card(state, run, waiting, now) {
   const subject = state.subjects.find((s) => s.id === run.subject),
     actor = run.architect || subject?.adapter,
     name = title(state, run.subject),
@@ -464,7 +466,10 @@ function card(state, run, now) {
       agentName(actor),
       subject?.model,
     ),
-    ...progress(run),
+    waiting,
+    ...(waiting
+      ? { text: reason(state, run, now) ?? status(run, now) }
+      : progress(run)),
     since: ended ? undefined : started || undefined,
     elapsed: started && ended ? Math.max(0, ended - started) : undefined,
     until: expiry.length ? Math.min(...expiry) : undefined,
@@ -477,12 +482,19 @@ function card(state, run, now) {
 }
 
 /**
- * The activity panel of the open conversation. The console shows all work.
+ * The activity panel of the open conversation: what works, then what waits.
+ * The console shows all of it.
  * @param {State} state
  * @param {string} page
  * @param {string} id
  */
 export function cards(state, page, id, now = Date.now()) {
   if (page !== "chat") return [];
-  return running(state, id).map((run) => card(state, run, now));
+  const waiting = waitingRuns(state)
+    .filter((r) => id === "main" || r.subject === id)
+    .reverse();
+  return [
+    ...running(state, id).map((run) => card(state, run, false, now)),
+    ...waiting.map((run) => card(state, run, true, now)),
+  ];
 }

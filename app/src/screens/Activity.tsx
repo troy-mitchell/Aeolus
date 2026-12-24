@@ -25,6 +25,7 @@ import {
   useTip,
 } from "../ui";
 import { useRepaint } from "./RunCardLines";
+import { RunMark } from "./RunMark";
 
 /** The right panel: what runs in the open conversation, or everywhere. */
 export function Activity() {
@@ -32,6 +33,8 @@ export function Activity() {
   const { show, drawer } = useActions();
   const work = useSession((s) => cards(s.state, s.page, s.subject).map(lean));
   const place = useSession((s) => s.page + s.subject);
+  // What waits is listed too, but the number is about work.
+  const working = work.filter((c) => !c.waiting).length;
   const expiry = work.flatMap((c) => c.until ?? []);
   useRepaint(expiry.length ? Math.min(...expiry) : undefined);
   return (
@@ -39,7 +42,7 @@ export function Activity() {
       <View style={styles.head}>
         <Icon name="pulse" tone="mid" />
         <Text kind="heading">{tr("Activity")}</Text>
-        <Badge count={work.length} />
+        <Badge count={working} />
         <View style={styles.fill} />
         <IconButton
           id="activity-history"
@@ -63,7 +66,9 @@ export function Activity() {
           rows={work}
           empty={<Empty icon="pulse" title={tr("No active work")} />}
         >
-          {(card, i) => <WorkCard card={card} first={!i} />}
+          {(card, i) => (
+            <WorkCard card={card} first={!i} heads={i === working} />
+          )}
         </LiveRows>
       </ScrollView>
     </View>
@@ -89,16 +94,26 @@ const lean = ({ run, children, workers, ...card }: Card) => ({
 type Work = ReturnType<typeof lean>;
 type Step = NonNullable<Work["workers"]>["rows"][number];
 
-const WorkCard = memo(function WorkCard(props: { card: Work; first: boolean }) {
+const WorkCard = memo(function WorkCard(props: {
+  card: Work;
+  first: boolean;
+  /** The first of those that wait. */
+  heads: boolean;
+}) {
   const styles = useStyles();
   const { show } = useActions();
   const { card } = props;
-  const { since, elapsed, children, earlier, workers } = card;
+  const { since, elapsed, children, earlier, workers, waiting } = card;
   return (
     <View
       testID={"work-" + card.key}
       style={[styles.card, !props.first && styles.next]}
     >
+      {waiting && props.heads && (
+        <Text kind="small" accessibilityRole="header">
+          {tr("Waiting")}
+        </Text>
+      )}
       <Press
         accessibilityRole="button"
         accessibilityLabel={card.label}
@@ -114,11 +129,12 @@ const WorkCard = memo(function WorkCard(props: { card: Work; first: boolean }) {
             {card.caption}
           </Text>
         </View>
+        {waiting && <RunMark mark="waiting" />}
         {(since ?? elapsed) !== undefined && (
           <Elapsed since={since} elapsed={elapsed} />
         )}
       </Press>
-      <Text tone="mid" lines={4}>
+      <Text tone={waiting ? "amber" : "mid"} lines={4}>
         {card.nodes ? <Emphasis nodes={card.nodes} /> : card.text}
       </Text>
       {children && <Steps {...children} />}

@@ -63,6 +63,14 @@ export function title(state, id) {
 export function known(state, id) {
   return id === "main" || state.subjects.some((s) => s.id === id);
 }
+const unsettled = [
+  "queued",
+  "running",
+  "delegated",
+  "waiting_quota",
+  "waiting",
+  "uncertain",
+];
 /** Whether nothing more happens to a run. @param {Run} run */
 export function finished(run) {
   return ["completed", "cancelled", "failed"].includes(run.status);
@@ -70,17 +78,7 @@ export function finished(run) {
 /** @param {State} state @param {string} id */
 export function active(state, id) {
   return state.runs.find(
-    (r) =>
-      r.subject === id &&
-      !r.parent &&
-      [
-        "queued",
-        "running",
-        "delegated",
-        "waiting_quota",
-        "waiting",
-        "uncertain",
-      ].includes(r.status),
+    (r) => r.subject === id && !r.parent && unsettled.includes(r.status),
   );
 }
 /** @param {State} state @param {Run} [parent] @returns {Run[]} */
@@ -169,6 +167,13 @@ export function working(state) {
           (r.status === "delegated" && !blocked.has(r.subject))
         : ["running", "delegated"].includes(r.status) &&
           !blocked.has(r.subject)),
+  );
+}
+/** The turns that have begun or wait to, but do not work. @param {State} state */
+export function waitingRuns(state) {
+  const busy = new Set(working(state));
+  return state.runs.filter(
+    (r) => !r.parent && unsettled.includes(r.status) && !busy.has(r),
   );
 }
 /**

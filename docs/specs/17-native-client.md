@@ -153,6 +153,9 @@ the number of jobs. All turns fold and unfold together from the actions. The
 first row that begins on the screen and remains keeps its place. If one turn
 fills the screen, its request moves to the top. The end stays the end.
 
+The activity panel lists the turns at work and below them those that wait, with
+their reason. Its number counts only the turns at work.
+
 A question before something stops names it. Its buttons are **Back** and the
 action itself.
 

@@ -251,8 +251,10 @@ token again. Keep the variable out of shell profiles and service settings.
   if the earlier command had already finished. Queued requests wait below
   the live work in the project view.
 - **Activity** shows runs, delegated jobs, observed progress and declared
-  waits. The **Background commands** count can stay visible after a
-  launch tool returns. Read the [timing breakdown](terminal.md#diagnose-a-delay).
+  waits. Turns that wait stand below those at work, with their reason. The
+  number in the heading counts only turns at work. The **Background
+  commands** count can stay visible after a launch tool returns. Read the
+  [timing breakdown](terminal.md#diagnose-a-delay).
   Open a card for the assignment, result and bounded tool history.
   The interface displays snapshots and published previews. It cannot
   manufacture token-by-token output from a client that only returns a

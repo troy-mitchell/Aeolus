@@ -356,6 +356,33 @@ test("a card names its client, its clock and what the attempt does", () => {
   );
 });
 
+test("what waits follows what works and says why, but is not counted", () => {
+  const state = snapshot({
+    runs: [
+      run("one"),
+      run("two", { status: "waiting_quota" }),
+      run("one", { id: "next", status: "queued", blockedReason: "session" }),
+      run("three", { status: "queued", blockedBy: ["run-one"] }),
+      run("three", { id: "done", status: "completed" }),
+      run("one", { id: "job", status: "queued", parent: "run-one" }),
+    ],
+  });
+  const list = (id: string) =>
+    web
+      .cards(state, "chat", id)
+      .map(({ key, waiting, text }: any) => [key, waiting, text]);
+  assert.deepEqual(list("main"), [
+    ["run-one", false, "Running"],
+    ["run-three", true, "Waiting for workspace · Project one"],
+    ["next", true, "Waiting for session"],
+    ["run-two", true, "Waiting for quota"],
+  ]);
+  assert.deepEqual(list("two"), [["run-two", true, "Waiting for quota"]]);
+  // The mark in the header is about work.
+  assert.equal(web.header(state, "chat", "two").working, false);
+  assert.equal(web.sidebar(state, "chat", "main")[1].count, "1");
+});
+
 test("card lines avoid repeating names and expire with their captions", () => {
   const now = 1000000,
     at = now - 20000;
