@@ -90,6 +90,8 @@ before adding a local style.
 | Reading pane, sheet, card | Corner radii of 32, 36 and 26 |
 | Bubble, field | Corner radii of 22 and 16 |
 | Phone content | 18 at the sides, 12 between groups, 18 inside a card |
+| Desktop at 1440 | 244 for projects, 802 for the conversation, 298 for activity, 24 around and between them |
+| Desktop text | Center up to 706 for messages and 730 for the composer. Secondary pages use up to 790 |
 | Controls | Give a finger at least 44 by 44. Let the height grow with text |
 
 Use green for the primary action and live work, blue for navigation and

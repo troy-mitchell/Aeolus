@@ -5,10 +5,12 @@
 export const touch = 44;
 /** Height of the header. */
 export const bar = 56;
+/** Align the first row of both side panels with the reading pane. */
+export const headerHeight = { compact: bar + 10, desktop: 90 };
 /** Free space beside the content of a screen. */
 export const side = 18;
 /** The widest column of a page, a conversation, a floating one and a dialog. */
-export const column = { page: 790, reading: 756, float: 640, dialog: 542 };
+export const column = { page: 790, reading: 706, float: 640, dialog: 542 };
 export type Side = "left" | "right";
 /** From these window widths the side panels stay open. */
 export const docked = { left: 800, right: 1110 };

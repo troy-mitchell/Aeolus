@@ -13,7 +13,7 @@ import { tr } from "../../../client/text.js";
 import { useHint } from "../keys";
 import { useActions, useSession, type Page } from "../session";
 import {
-  bar,
+  headerHeight,
   Chevron,
   Brand,
   Frost,
@@ -48,6 +48,7 @@ export function Navigator() {
   const opening = useOpening();
   const {
     phone,
+    gutter,
     left: { docked },
   } = usePanels();
   const inbox = useSession((s) => s.page === "inbox");
@@ -100,7 +101,7 @@ export function Navigator() {
   const [main, ...others] = pages;
   const settings = others.pop();
   return (
-    <View style={[styles.panel, phone && styles.phone]}>
+    <View style={[styles.panel, { paddingHorizontal: gutter }]}>
       <View style={[styles.brand, docked && styles.tall]}>
         <View style={styles.name}>
           {!phone && <Brand size={32} />}
@@ -462,9 +463,8 @@ function Undelegated({ finishing }: { finishing: boolean }) {
 }
 
 const useStyles = themed((c) => ({
-  panel: { flex: 1, paddingHorizontal: 16 },
-  phone: { paddingHorizontal: 18 },
-  tall: { minHeight: 86 },
+  panel: { flex: 1 },
+  tall: { minHeight: headerHeight.desktop },
   search: {
     flexDirection: "row",
     alignItems: "center",
@@ -507,7 +507,7 @@ const useStyles = themed((c) => ({
     borderTopWidth: 0,
   },
   brand: {
-    minHeight: bar + 10,
+    minHeight: headerHeight.compact,
     flexDirection: "row",
     alignItems: "center",
     marginHorizontal: -6,

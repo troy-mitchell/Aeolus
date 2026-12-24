@@ -9,7 +9,7 @@ import {
   SubjectMark,
   usePanels,
   Badge,
-  bar,
+  headerHeight,
   Dot,
   Elapsed,
   Empty,
@@ -36,7 +36,7 @@ import { RunMark } from "./RunMark";
 export function Activity() {
   const styles = useStyles();
   const { show, drawer } = useActions();
-  const { phone, right } = usePanels();
+  const { phone, gutter, right } = usePanels();
   const work = useSession((s) => cards(s.state, s.page, s.subject).map(lean));
   const place = useSession((s) => s.page + s.subject);
   const open = useTurn(useSession((s) => s.subject));
@@ -45,7 +45,7 @@ export function Activity() {
   const expiry = work.flatMap((c) => c.until ?? []);
   useRepaint(expiry.length ? Math.min(...expiry) : undefined);
   return (
-    <View style={styles.panel}>
+    <View style={[styles.panel, { paddingHorizontal: gutter - 16 }]}>
       <View style={[styles.head, right.docked && styles.tall]}>
         <Text kind={phone ? "hero" : "title"} lines={1} style={styles.shrink}>
           {tr("Activity")}
@@ -246,10 +246,10 @@ const useStyles = themed((c) => ({
   clock: { flexShrink: 0 },
   meta: { flexDirection: "row", alignItems: "center", gap: 4 },
   shrink: { flexShrink: 1 },
-  phone: { paddingHorizontal: 18 },
-  tall: { minHeight: 86 },
+  phone: { paddingHorizontal: 16 },
+  tall: { minHeight: headerHeight.desktop },
   head: {
-    minHeight: bar + 10,
+    minHeight: headerHeight.compact,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,

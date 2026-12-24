@@ -612,7 +612,7 @@ async function sliding({ page, still }) {
     }, id);
   const between = (seen, i, width) =>
     seen.filter((at) => at[i] > (i === 1 ? 17 : 1) && at[i] < width - 1).length;
-  const width = 1280 * 0.187;
+  const width = 234;
   for (const [id, sign] of [
     ["hide-projects", -1],
     ["projects", 1],
@@ -688,8 +688,10 @@ async function widths(open) {
   const t = await open({ viewport: { width: 2000, height: 800 } });
   const { page, item, box, still, shot } = t;
   for (const [width, left, right] of [
-    [2000, 286, 322],
-    [1360, 1360 * 0.187, 1360 * 0.204],
+    [2000, 292, 346],
+    [1440, 292, 346],
+    [1360, 263, 299],
+    [1280, 234, 252],
     [1111, 234, 252],
     [1000, 234],
     [801, 234],
@@ -717,6 +719,9 @@ async function widths(open) {
   await page.keyboard.press("Escape");
   await item("usage").waitFor({ state: "detached" });
   await item("group-inbox").click();
+  await still();
+  assert.equal((await box("inbox-needs")).width, 762);
+  await page.setViewportSize({ width: 1600, height: 800 });
   await still();
   assert.equal((await box("inbox-needs")).width, 790);
   await item("main-link").click();

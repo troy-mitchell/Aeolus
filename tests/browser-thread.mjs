@@ -254,9 +254,9 @@ async function appearance({ page, item, name, width }) {
     assert.deepEqual(
       [await wide(item("entry-review-order")), await wide(composer)],
       [
-        756,
+        706,
         Math.min(
-          780,
+          730,
           Math.round((await item("entries").boundingBox()).width * 0.92),
         ),
       ],

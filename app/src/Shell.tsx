@@ -47,7 +47,7 @@ import {
   type View as Session,
 } from "./session";
 import {
-  bar,
+  headerHeight,
   SubjectMark,
   fold,
   IconButton,
@@ -312,7 +312,8 @@ function Header({ writing }: { writing: boolean }) {
         phone && styles.phone,
         {
           paddingTop: insets.top,
-          minHeight: insets.top + (large ? 86 : bar + 10),
+          minHeight:
+            insets.top + (large ? headerHeight.desktop : headerHeight.compact),
         },
       ]}
     >

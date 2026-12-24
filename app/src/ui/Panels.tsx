@@ -53,8 +53,12 @@ export function usePanels() {
   const phone = width < 600;
   const narrow = width < from.left;
   const wide = width >= from.right;
+  // Give wider panels room for secondary lines without squeezing the
+  // reading pane. From 1280 to 1440 it grows from 794 to 802 points.
+  const extra = Math.min(1, Math.max(0, (width - 1280) / 160));
   return {
     phone,
+    gutter: phone ? 18 : 16 + 8 * extra,
     left: {
       docked: !narrow,
       shown: !narrow && !hidden.left,
@@ -65,7 +69,7 @@ export function usePanels() {
           ? phone
             ? width - insets.left
             : Math.min(304, width * 0.85)
-          : Math.min(286, Math.max(234, width * 0.187))),
+          : 234 + 58 * extra),
     },
     right: {
       docked: wide,
@@ -73,7 +77,7 @@ export function usePanels() {
       width:
         insets.right +
         (wide
-          ? Math.min(322, Math.max(252, width * 0.204))
+          ? 252 + 94 * extra
           : phone
             ? width - insets.right
             : Math.min(348, width * 0.91)),
@@ -264,13 +268,13 @@ export function Panels(props: {
             marginLeft: panels.left.shown
               ? panels.left.width
               : panels.left.docked
-                ? 16
+                ? panels.gutter
                 : 0,
             marginRight:
               panels.right.shown && props.right
                 ? panels.right.width
                 : panels.left.docked && props.right
-                  ? 16
+                  ? panels.gutter
                   : 0,
           },
         ]}

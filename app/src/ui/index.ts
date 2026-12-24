@@ -29,7 +29,7 @@ export { PanelButton, Panels, usePanels } from "./Panels";
 export { currentRow, fold, tabKeys, tabStop, useTip } from "./platform";
 export { Press, useFeedback } from "./Press";
 export { Fact, Row, Rows } from "./Row";
-export { bar, column, radius, side, touch, type } from "./sizes";
+export { bar, column, headerHeight, radius, side, touch, type } from "./sizes";
 export { Badge, Dot, Elapsed, Spinner } from "./Status";
 export { store } from "./store";
 export { Span, Text, type TextProps } from "./Text";
