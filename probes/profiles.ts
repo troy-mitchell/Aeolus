@@ -1,7 +1,13 @@
 // Real client, disposable files and loopback responses. No native login.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { profileFixture } from "./profile-fixture.ts";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -11,7 +17,12 @@ import { reply } from "./replies.ts";
 const adapter = process.argv[2] ?? "claude";
 assert(adapter === "claude" || adapter === "codex");
 const nested = process.argv[3] === "--nested";
-assert(process.argv.length <= 3 || (nested && process.argv.length === 4));
+const parallel = process.argv[3] === "--parallel";
+const home = process.argv[3] === "--home" && adapter === "claude";
+assert(
+  process.argv.length <= 3 ||
+    ((nested || home || parallel) && process.argv.length === 4),
+);
 const requests: string[] = [];
 const actions: { name: string; args: object; native: true }[] = [];
 const server = createServer(async (req, res) => {
@@ -35,8 +46,10 @@ const url = "http://127.0.0.1:" + address.port;
 const instance = await setup(
   {
     architect: { adapter, enabled: [adapter] },
+    executors: parallel
+      ? { worker: { command: "/bin/false", args: [] } }
+      : undefined,
     timeoutMs: 14000,
-    modules: { mainstage: { enabled: false } },
   },
   {
     PATH: process.env.PATH,
@@ -245,10 +258,130 @@ env={SERVICE_FILE="${dir}/personal-started"}
       req,
       /Personal preference|Ancestor preference|Console preference|personal-example|personal-other|console-example|Private skill body|Unrelated preference/,
     );
+  if (home) {
+    // A project at HOME still has legitimate root instructions.
+    // Its .claude directory is the personal profile, even on resume.
+    put("AGENTS.md", "Home project rules.");
+    put("CLAUDE.md", "Home project guidelines.");
+    put(".claude/AGENTS.md", "Personal agent rules.");
+    const slug = dir.replace(/[^a-zA-Z0-9]/g, "-");
+    put(
+      ".claude/projects/" + slug + "/memory/MEMORY.md",
+      "Personal auto memory.",
+    );
+    put(".claude/settings.local.json", hook("personal-hook"));
+    put(".claude/rules/example.md", "Personal path rules.");
+    const first = await instance.follow(
+      "Check the home project.",
+      adapter,
+      dir,
+    );
+    const before = requests.length;
+    let session: string | undefined;
+    for (let turn = 0; turn < 2; turn++) {
+      const id = turn
+        ? (
+            await api("subjects/" + first.subjectId + "/send", {
+              text: "Continue.",
+            })
+          ).runId
+        : first.runId;
+      const result = await until((s) =>
+        s.runs.some(
+          (r: any) =>
+            r.id === id &&
+            ["completed", "failed", "uncertain"].includes(r.status),
+        ),
+      );
+      const run = result.runs.find((r: any) => r.id === id);
+      assert.equal(run.status, "completed");
+      session ??= run.session;
+      assert(session);
+      assert.equal(session, run.session);
+      assert.equal(requests.length, before + turn + 1);
+      const raw = requests.at(-1)!;
+      for (const marker of [
+        "Home project rules.",
+        "Home project guidelines.",
+        "Work preference two.",
+      ])
+        assert(raw.includes(marker), "Missing " + marker);
+      for (const marker of [
+        "Personal preference.",
+        "Personal agent rules.",
+        "Personal path rules.",
+        "Personal auto memory.",
+        "personal-example",
+      ])
+        assert(!raw.includes(marker), "Unexpected " + marker);
+      assert(
+        !existsSync(join(dir, "personal-hook")),
+        "Unexpected profile hook",
+      );
+    }
+  }
+  if (parallel) {
+    writeFileSync(
+      join(dir, "config/delegation.yaml"),
+      "assignments:\n  code: {scope: Update code, executor: worker}\n",
+    );
+    const base = requests.length;
+    const first = await instance.follow("Check the fixture.", adapter);
+    const path = "subjects/" + first.subjectId;
+    let session: string | undefined;
+    for (const [index, setting] of [
+      "inherit",
+      "off",
+      "off",
+      "inherit",
+    ].entries()) {
+      let id = first.runId;
+      if (index) {
+        if (index !== 2)
+          await api(path + "/configure", { delegation: setting });
+        id = (await api(path + "/send", { text: "Continue." })).runId;
+      }
+      const result = await until((s) =>
+        s.runs.some(
+          (r: any) =>
+            r.id === id &&
+            ["completed", "failed", "uncertain"].includes(r.status),
+        ),
+      );
+      const run = result.runs.find((r: any) => r.id === id);
+      assert.equal(run.status, "completed", run.result);
+      session ??= run.session;
+      assert(session);
+      assert.equal(session, run.session);
+      assert.equal(requests.length, base + index + 1);
+      const body = JSON.parse(requests.at(-1)!);
+      const names = body.tools
+        .flatMap((tool: any) => [
+          tool.name,
+          ...(tool.tools ?? []).map((nested: any) => nested.name),
+        ])
+        .filter(Boolean);
+      const native = setting === "off";
+      const spawn: string = adapter === "claude" ? "Agent" : "spawn_agent";
+      console.log(adapter, index, setting, spawn, names.includes(spawn));
+      assert.equal(
+        names.includes(spawn),
+        native,
+        "Native launch tool after " + setting,
+      );
+      if (adapter === "codex") {
+        for (const tool of ["delegate", "delegate_batch", "inspect_workspace"])
+          assert.equal(names.includes(tool), !native, tool);
+      } else if (!native) {
+        for (const tool of ["Task", "SendMessage", "Workflow"])
+          assert(!names.includes(tool), tool);
+      }
+    }
+  }
   console.log(
     "PASS",
     adapter,
-    nested ? "subdirectory" : "project root",
+    home ? "home directory" : nested ? "subdirectory" : "project root",
     "work and project profiles, shared MCP and resume",
     requests.length,
   );

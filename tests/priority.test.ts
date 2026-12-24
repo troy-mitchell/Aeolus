@@ -317,13 +317,28 @@ test("one run fails over, returns at review and resumes both sessions without du
     .trim()
     .split("\n")
     .map((s) => JSON.parse(s));
-  assert.equal(x.length, 2);
-  assert.equal(x[1].method, "thread/resume");
-  assert.equal(x[1].threadId, x[0].threadId);
+  assert.deepEqual(
+    x.map((call) => call.method),
+    ["thread/start", "thread/resume", "thread/inject_items"],
+  );
+  assert.equal(new Set(x.map((call) => call.threadId)).size, 1);
+  const reminder = JSON.parse(
+    readFileSync(cwd + "/codex-developer", "utf8")
+      .trim()
+      .split("\n")
+      .at(-1)!,
+  );
+  assert.equal(reminder.items.length, 1);
+  assert.match(reminder.items[0], /Do not start or revive native subagents/);
+  assert.doesNotMatch(
+    reminder.items[0],
+    /Verification job J7|# Delegation rules/,
+  );
   const prompts = readFileSync(cwd + "/codex-inputs", "utf8")
     .trim()
     .split("\n")
     .map((s) => JSON.parse(s));
+  assert.equal(prompts.length, 2);
   assert.match(prompts[0], /checkpoint/);
   assert.match(prompts[1], /delta/);
   assert.match(prompts[1], /Review found a race/);

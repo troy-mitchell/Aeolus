@@ -165,6 +165,14 @@ separately from the fixtures. Use the [delegation probes](../PROBES.md#native-mc
 to check both paths into Pi. Run the Pi mount check on a Linux host with
 Bubblewrap temporary overlays if the CI environment skips it.
 
+For parallel work, run `node --test tests/conversation-delegation.test.ts tests/continuity.test.ts tests/agy.test.ts tests/work-profiles.test.ts tests/codex-profiles.test.ts`.
+Check both switch directions, unchanged resumes, pending decisions,
+discussion, compaction, quota recovery and different receiving clients.
+Run the [profile probes](../PROBES.md#project-profiles) with `--parallel`
+for the installed Claude Code and Codex CLI. ACP fixtures check instructions
+and child updates only. Tool availability and actual overlap need separate
+evidence. Never infer either from a plan.
+
 ## Subject retrieval
 
 Run `node --test tests/topics.test.ts tests/topic-encoder.test.ts tests/topic-search.test.ts tests/semantic-routing.test.ts tests/path-references.test.ts`.

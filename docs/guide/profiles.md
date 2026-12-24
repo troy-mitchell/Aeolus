@@ -99,6 +99,15 @@ Earlier messages can remain in native history.
 
 ### Claude Code
 
+Aeolus disables automatic memory for project launches and excludes personal
+instruction files and rules, including a custom `CLAUDE_CONFIG_DIR`.
+When your home directory is the project, its top-level `AGENTS.md` and
+`CLAUDE.md` still apply. Personal settings, agents, commands and skills
+under `~/.claude` stay private. Masking those entries for a home project
+requires `/usr/bin/bwrap` and Linux user namespaces. A failure to isolate
+them stops the launch. Other projects and standalone Claude Code keep
+their settings. Previous messages in a resumed session remain visible.
+
 Claude reads repository and project-local settings, including skills and
 hooks. The work directory is a local Claude plugin root when it contains
 a skills directory. Use the skill names Claude advertises, which may

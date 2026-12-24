@@ -418,22 +418,25 @@ def loopback_pane(prefix, snapshot):
                     continue
                 threading.Thread(target=handle, args=(conn,), daemon=True).start()
 
-        threading.Thread(target=serve, daemon=True).start()
+        listener = threading.Thread(target=serve, daemon=True)
+        listener.start()
         tmux = ["tmux", "-S", tmp + "/tmux.sock"]
 
         def run(*args):
             return subprocess.check_output(tmux + list(args), env=env, timeout=5, text=True).strip()
 
-        pane = run("-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}",
-                   "-x", "120", "-y", "30", "exec " + shlex.quote(str(BIN)))
-        screen = pane_screen(run, pane)
-
         try:
-            yield screen, writes
+            pane = run("-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}",
+                       "-x", "120", "-y", "30", "exec " + shlex.quote(str(BIN)))
+            yield pane_screen(run, pane), writes
         finally:
-            subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
-            stop.set()
-            server.close()
+            try:
+                subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
+            finally:
+                # Let the bounded accept finish before closing its descriptor.
+                stop.set()
+                listener.join()
+                server.close()
 
 
 def claude_fixture():

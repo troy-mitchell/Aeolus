@@ -27,7 +27,7 @@ serial assignment or a validated dependency graph for the worker. The parent arc
   collection and admission. Keep the failed child and its evidence intact.
 - Derive the resume hint from the current parent and binding. Recheck at collection even if the tool accepted a proposal. Keep older worker receipts readable.
 - Reject stale, cancelled or conflicting work. Keep delegation out of executor launches.
-- Own the per-conversation switch in setting.ts. Keep the captured policy and native binding key independent of it. While off, offer no assignment tool except a decision on a pending batch review. Keep native subagents available at default effort for ordinary work under the architect’s direction.
+- Own the per-conversation switch in setting.ts. Keep the captured policy and native binding key independent of it. While off, offer no assignment tool except a decision on a pending batch review. Keep shared planning and review in guidance.ts. Direct parallel work to Aeolus executors with active assignments and to default-effort native subagents when off. A decision-only review must never request either kind of work.
 - Keep manual completion separate from worker acceptance. Require a withdrawn job, satisfied prerequisites and evidence before releasing dependent work.
 - Treat the switch marker as advisory. The MCP tool declines new work while it exists; the dispatcher's result handling stays the durable decision.
 

@@ -280,6 +280,20 @@ request. The Claude probe attempts a write in a sibling subtree. A
 regular file read there must leave the write blocked until the actual
 instruction files have been read.
 
+Run `node probes/profiles.ts claude --home` to exercise the case where the
+home directory itself is the project. Check the synthetic root documents
+and work preferences on creation and resume. Personal memory, instructions,
+skills and startup hooks stay excluded. This case requires Bubblewrap.
+
+Append `--parallel` to either profile command to inspect the model-visible
+tool catalog across an assignment policy, a switch off, an unchanged
+resume and a switch back. The probe uses loopback responses and submits
+no jobs. Check for the same native session throughout. Verify that
+`Agent` or `spawn_agent` appears only on the two off turns. Codex also
+lists the corresponding MCP tools. Claude can defer those until search.
+These observations cover Claude Code 2.1.354 and Codex CLI 0.179.0.
+A visible tool alone cannot prove that a model will call it.
+
 ## Native CLI compatibility
 
 Run `node probes/native-lifecycle.ts` in a disposable Linux environment

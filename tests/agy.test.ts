@@ -11,6 +11,7 @@ import {
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import type { Spec, Update } from "../src/contracts/architect.ts";
+import { launchGuidance } from "../src/modules/delegation/setting.ts";
 import { setup, calls } from "./fixture.ts";
 
 const root = mkdtempSync("/tmp/aeolus-acp-");
@@ -263,6 +264,41 @@ test("Agy gets the current multi-job contract on new and resumed ACP sessions wi
     assert.equal(bridge.name, "aeolus");
     assert.deepEqual(JSON.parse(bridge.args.at(-1)), tool);
     assert(!c.sent.some((m) => m.method === "session/prompt"));
+  }
+});
+
+test("Agy replaces parallel instructions without turning child events into permissions", () => {
+  const policy = "# Delegation rules\nUse the assigned category.";
+  for (const resume of [false, true]) {
+    for (const setting of [{}, { delegation: "off" }, {}] as const) {
+      const mode = launchGuidance(policy, true, setting);
+      const native = mode.nativeSubagents;
+      const cli = client({
+        ...mode,
+        resume,
+        tool: {
+          categories: native ? [] : ["code"],
+          jobId: "fixture",
+          file: join(root, "delegate"),
+        },
+      });
+      assert.deepEqual(cli.sent[0].params.clientCapabilities, {
+        subagents: {},
+      });
+      cli.result(init);
+      const request = cli.sent[1];
+      assert.equal(request.method, resume ? "session/resume" : "session/new");
+      const text = request.params._meta.antigravity.systemPrompt.append;
+      const categories = JSON.parse(
+        request.params.mcpServers[0].args.at(-1),
+      ).categories;
+      assert.equal(text.includes("user requests parallel work"), native);
+      assert.equal(text.includes("Do not launch or reactivate"), !native);
+      assert.equal(text.includes("delegate_batch"), !native);
+      assert.deepEqual(categories, native ? [] : ["code"]);
+      assert(!text.includes(cli.spec.prompt));
+      cli.cli.dispose?.();
+    }
   }
 });
 

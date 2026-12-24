@@ -1,4 +1,5 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { nativeWork } from "./guidance.ts";
 import type { Outcome } from "../../contracts/architect.ts";
 import type { Interruption } from "../../contracts/supervision.ts";
 import type { Run, Store, Subject } from "../../core/db.ts";
@@ -8,20 +9,15 @@ import type { Run, Store, Subject } from "../../core/db.ts";
 // The switch never changes a run's captured policy or the native binding key.
 // It is applied at each architect attempt as replacement guidance and tools.
 
-// Ordinary work keeps the native client's capabilities. Decision-only
-// batch reviews and user restrictions still take precedence.
-const nativeWork =
-  "You remain the architect. Own the design, interfaces, task split, integration, review and final verification. Actively use available native subagents for focused, independent work. Give each a clear scope and acceptance check. Parallelize disjoint work, avoid competing writes and verify the results yourself. Use the client's default reasoning effort for each subagent. Omit model and effort overrides. Respect user and project restrictions. If native subagents are unavailable or the task is trivial, proceed directly.";
-
 export const noAssignments =
-  "No Aeolus assignments. Own design, review and verification as architect. Use available native subagents at default reasoning effort for independent work when permitted. Avoid competing writes.";
+  "No Aeolus assignments. Own design, review and verification as architect. When permitted, start independent work together using native subagents at default reasoning effort. Avoid competing writes.";
 
 // Neither notice may start with the generated "# Delegation rules" heading.
 export const offNotice =
   "Only Aeolus executor delegation is off for this conversation. This replaces earlier Aeolus delegation instructions, including mandatory assignments and previous Aeolus guidance to work alone. Do not request Aeolus assignments. " +
   nativeWork;
 export const offReviewNotice =
-  "Aeolus executor delegation is off. Review only the returned job. No new assignment or revision is available. Leave other jobs to their own reviews.";
+  "Aeolus executor delegation is off. Review only the returned job. Use delegate_batch with jobs: [] to accept or reject it with evidence. Do not start any other work or helpers. Leave other jobs to their own reviews.";
 export const offReviewDirection =
   "The user turned off Aeolus executor assignments. Own this review. Do not propose a new assignment or revision. Check only this job while a batch remains open.\n";
 // Replies of the assignment tool after the switch turned off mid-turn.
@@ -60,16 +56,38 @@ export function launchGuidance(
   delegation: boolean,
   s: Pick<Subject, "delegation">,
   reviewing?: string,
-): { instructions?: string; delegation: boolean; offer: Offer } {
+  turn?: Pick<Run, "discussion" | "reviewPlan">,
+): {
+  instructions?: string;
+  delegation: boolean;
+  offer: Offer;
+  nativeSubagents?: boolean;
+} {
+  const limited = (instructions: string, offer?: Offer) => ({
+    instructions,
+    delegation: false,
+    offer,
+    nativeSubagents: false,
+  });
+  if (turn?.discussion)
+    return limited(
+      "Explain or acknowledge only. Keep the question open. Do not start work, assignments or native subagents.",
+    );
   if (!delegationOff(s))
-    return { instructions: policy, delegation, offer: policy ? "policy" : undefined };
-  if (policy && reviewing)
-    return {
-      instructions: policy + "\n\n" + offReviewNotice,
-      delegation,
-      offer: "decision",
-    };
-  return { instructions: offNotice, delegation: false, offer: undefined };
+    return policy
+      ? { instructions: policy, delegation, offer: "policy", nativeSubagents: false }
+      : { instructions: policy, delegation, offer: undefined };
+  if (policy && reviewing) return limited(offReviewNotice, "decision");
+  if (turn?.reviewPlan === "take_over")
+    return limited(
+      "Review the redirected job yourself. Do not assign it or start native subagents.",
+    );
+  return {
+    instructions: offNotice,
+    delegation: false,
+    offer: undefined,
+    nativeSubagents: true,
+  };
 }
 
 // A decision on the returned batch job is still recorded while off. Any

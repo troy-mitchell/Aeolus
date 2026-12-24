@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { architect, type Spec } from "../src/modules/architects/index.ts";
@@ -85,6 +86,107 @@ test("Claude uses both project instruction formats and only the selected work re
     withTool.args.join("\n"),
     /To delegate|delegate_batch|serialReason|hidden-value/,
   );
+});
+
+test("Claude separates a home project from personal rules and hooks across resume", (t) => {
+  const { base, dir, spec } = fixture(t);
+  const previous = {
+    HOME: process.env.HOME,
+    CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+  };
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.HOME = base;
+  const personal = join(base, ".claude");
+  const custom = join(base, "custom");
+  process.env.CLAUDE_CONFIG_DIR = custom;
+  const preference = join(personal, "settings.json");
+  put(preference, '{"private":"never-pass"}');
+  put(join(personal, "settings.local.json"), "{}");
+  put(join(personal, "skills/example/SKILL.md"), "Personal skill");
+  put(join(custom, "CLAUDE.md"), "Personal instructions");
+  put(join(base, "src/.claude/CLAUDE.md"), "Nested instructions");
+  const work = workProfile(dir, base, base);
+  for (const resume of [false, true]) {
+    const invocation = architect({ ...spec, resume, work });
+    const args = invocation.args;
+    assert.equal(invocation.bin, "/usr/bin/bwrap");
+    assert(args.includes(preference));
+    assert(args.includes(join(personal, "settings.local.json")));
+    assert(args.includes(join(personal, "skills")));
+    assert(!args.includes(personal));
+    assert(!args.includes(custom));
+    assert.deepEqual(invocation.files?.slice(1), ["{}", "{}"]);
+    assert.match(invocation.files![0], /Common work preferences/);
+    assert.doesNotMatch(JSON.stringify([args, invocation.files]), /never-pass/);
+    const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+    assert.equal(settings.autoMemoryEnabled, false);
+    for (const path of [personal, custom])
+      for (const name of ["AGENTS.md", "CLAUDE.md", "rules/**"])
+        assert(settings.claudeMdExcludes.includes(join(path, name)));
+    for (const name of ["AGENTS.md", "CLAUDE.md", "src/.claude/CLAUDE.md"])
+      assert(!settings.claudeMdExcludes.includes(join(base, name)));
+    const check = (file_path: string) => {
+      const command = settings.hooks.PreToolUse[0].hooks[0].command;
+      const result = spawnSync("/bin/sh", ["-c", command], {
+        cwd: base,
+        encoding: "utf8",
+        input: JSON.stringify({
+          hook_event_name: "PreToolUse",
+          tool_input: { file_path },
+        }),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    assert.equal(check("custom/child.txt"), "");
+    assert.match(check("src/new.ts"), /src\/\.claude\/CLAUDE\.md/);
+    invocation.dispose?.();
+  }
+  assert.equal(readFileSync(preference, "utf8"), '{"private":"never-pass"}');
+  assert.equal(architect(spec).bin, "claude");
+  symlinkSync(custom, join(personal, "agents"));
+  assert.throws(() => architect({ ...spec, work }), /Unsupported personal/);
+});
+
+test("Claude refreshes the current execution path after compaction without replaying a message", (t) => {
+  const { spec, cwd } = fixture(t);
+  for (const nativeSubagents of [true, false]) {
+    const cli = architect({ ...spec, nativeSubagents, resume: true });
+    const args = cli.args;
+    const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+    const hook = settings.hooks.SessionStart[0];
+    assert.equal(hook.matcher, "compact");
+    assert.equal(args.includes("--disallowedTools"), !nativeSubagents);
+    assert(!args.join(" ").includes("Common work preferences"));
+    const result = spawnSync("/bin/sh", ["-c", hook.hooks[0].command], {
+      cwd,
+      encoding: "utf8",
+      input: JSON.stringify({
+        hook_event_name: "SessionStart",
+        source: "compact",
+      }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const context = JSON.parse(result.stdout).hookSpecificOutput;
+    assert.equal(context.hookEventName, "SessionStart");
+    assert.match(context.additionalContext, /never reopens earlier work/);
+    assert.match(
+      context.additionalContext,
+      nativeSubagents
+        ? /user requests native subagents/
+        : /Do not start or revive/,
+    );
+    assert.doesNotMatch(
+      context.additionalContext,
+      /Common work preferences|Request/,
+    );
+    cli.dispose?.();
+  }
 });
 
 test("the Claude hook checks nested rules on first write, after a change and after compaction", (t) => {

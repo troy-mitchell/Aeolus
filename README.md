@@ -52,6 +52,8 @@ with `Space u`, including separate Gemini and Claude/GPT pools for `agy`.
 > and modify files with your account's permissions without asking first.
 > Delegated executors, project hooks, extensions, configured MCP servers and
 > local routing scripts can also run with your account's permissions.
+> For a [home-directory project](docs/guide/profiles.md#claude-code),
+> Claude Code may also need Bubblewrap to isolate personal settings.
 > Use a trusted environment and review the
 > [trust boundary](docs/ARCHITECTURE.md#trust-boundary).
 

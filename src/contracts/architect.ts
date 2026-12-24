@@ -52,6 +52,9 @@ export type Spec = {
   // Private display hints from the same run and native binding only.
   previousAgentSlots?: (string | null)[];
   delegation?: boolean;
+  // Launch-only. False excludes native helpers, true requests them for
+  // independent work. Omitted leaves the client's default availability.
+  nativeSubagents?: boolean;
   model?: string;
   effort?: string;
   executor?: Launch;

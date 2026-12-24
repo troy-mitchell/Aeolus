@@ -21,8 +21,14 @@ function target(r: Run) {
   return { expectedRun: r.id, expectedAttempt: r.attempt };
 }
 
-async function daemon(t: TestContext, adapter: string) {
-  const f = await setup({ architect: { adapter }, timeoutMs: 60000 });
+async function daemon(t: TestContext, adapter: string, assignments = false) {
+  const f = await setup({
+    architect: { adapter },
+    timeoutMs: 60000,
+    executors: assignments
+      ? { worker: { command: "/bin/false", args: [] } }
+      : undefined,
+  });
   t.after(async () => {
     try {
       const active = (await f.api()).runs.filter(
@@ -40,6 +46,11 @@ async function daemon(t: TestContext, adapter: string) {
     readFileSync("tests/fixtures/interrupt.cjs"),
     { mode: 0o700 },
   );
+  if (assignments)
+    writeFileSync(
+      f.dir + "/config/delegation.yaml",
+      "assignments:\n  code: {scope: Change code, executor: worker}\n",
+    );
   const { runId, subjectId } = await f.follow("hold step");
   const send = (b: object) => f.api("subjects/" + subjectId + "/send", b);
   const frames = () =>
@@ -54,6 +65,38 @@ async function daemon(t: TestContext, adapter: string) {
   assert.equal(start.runs[0].id, runId);
   return { ...f, frames, send, run: start.runs[0] as Run };
 }
+
+test("a Codex policy reminder before a resumed turn preserves interruptions", async (t) => {
+  const { send, run, until, frames } = await daemon(t, "codex", true);
+  await send({ ...target(run), mode: "interrupt", text: "first correction" });
+  await until((s) => s.runs[0].status === "completed");
+  await send({ text: "hold again" });
+  const next = await until((s) => {
+    const second = s.runs[1];
+    return second && (second.activity?.current || second.result);
+  });
+  const held = next.runs[1];
+  assert.equal(held.canInterrupt, true, held.result);
+  await send({ ...target(held), mode: "interrupt", text: "next correction" });
+  await until((s) => s.runs[1].status === "completed");
+  const events = frames();
+  assert.deepEqual(
+    events.map((event) =>
+      event.interrupt ? "interrupt" : event.preferences ? "policy" : event.text,
+    ),
+    [
+      "hold step",
+      "interrupt",
+      "first correction",
+      "policy",
+      "hold again",
+      "interrupt",
+      "next correction",
+    ],
+  );
+  assert.equal(events[3].preferences, events[0].session);
+  assert.equal(events[4].session, events[0].session);
+});
 
 for (const adapter of ["claude", "codex"]) {
   test(

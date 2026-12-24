@@ -131,6 +131,41 @@ assignments:
     }
   }
 });
+test("Codex applies the selected tool path and one short reminder on unchanged resumes", () => {
+  for (const nativeSubagents of [false, true]) {
+    const { cli, sent, send } = rpc({
+      ...spec,
+      refreshWork: false,
+      nativeSubagents,
+      tool: { ...spec.tool!, workspace: { subject: "s", others: 2 } },
+    });
+    assert.equal(cli.args.includes("agents.enabled=false"), !nativeSubagents);
+    assert.equal(
+      cli.args.includes("features.multi_agent_v2=true"),
+      nativeSubagents,
+    );
+    send("skills", {});
+    send("thread", { thread: { id: spec.session } });
+    const update = sent.at(-1);
+    assert.equal(update.method, "thread/inject_items");
+    assert.equal(update.params.items.length, 1);
+    assert.equal(update.params.items[0].role, "developer");
+    const notice = update.params.items[0].content[0].text;
+    assert.match(notice, /this turn only\): 2/);
+    assert.match(
+      notice,
+      nativeSubagents
+        ? /user requests native subagents/
+        : /Do not start or revive/,
+    );
+    assert.match(notice, /never reopens earlier work/);
+    assert.doesNotMatch(notice, /Worker preferences|Original message/);
+    assert(!sent.some((event) => event.method === "turn/start"));
+    send("preferences", {});
+    assert.equal(sent.at(-1).params.input[0].text, spec.prompt);
+  }
+});
+
 test("a shared workspace on resume adds only a short turn notice before the original input", () => {
   const { sent, send } = rpc({
     ...spec,

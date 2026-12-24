@@ -248,7 +248,8 @@ export function prepare(
   r: Run,
   attempt: string,
   limit: number,
-  nativeContinuation?: string,
+  // Null forbids reviving helpers, including on a matching binding.
+  nativeContinuation?: string | null,
 ) {
   const intent =
     r.discussion === "clarify"
@@ -307,7 +308,9 @@ export function prepare(
       : r.withheldProposal
         ? continuationDirection(s)
         : r.freshReview === "pending"
-          ? "The requested executor session is unavailable. No task was launched. Review the last assignment, existing worktree, uncommitted changes and verification evidence. Reassess the remaining authorized work. Use delegate_batch for independent outcomes or a self-contained fresh assignment for a single outcome. Omit resume. Do not repeat completed or uncertain effects. Ask only for a genuine unresolved decision."
+          ? delegationOff(s)
+            ? "The requested assignment did not start. Inspect existing work and checks before continuing under the current conversation setting. Do not repeat completed or uncertain effects."
+            : "The requested executor session is unavailable. No task was launched. Review the last assignment, existing worktree, uncommitted changes and verification evidence. Reassess the remaining authorized work. Use delegate_batch for independent outcomes or a self-contained fresh assignment for a single outcome. Omit resume. Do not repeat completed or uncertain effects. Ask only for a genuine unresolved decision."
           : r.review
             ? ""
             : r.continuation
@@ -380,7 +383,9 @@ export function prepare(
         ? takeoverReady(db, r, reviewed)
           ? withdrawnBatchDirection
           : "Do not perform this task. Its prerequisites are unresolved. Record reject with jobs: [] and explain the blocker.\n"
-        : withdrawnDirection
+        : off
+          ? withdrawnDirection
+          : continuationDirection(s)
       : "");
   const report = r.review ? instructions + direction + r.review : "";
   const direct =
@@ -432,10 +437,12 @@ export function prepare(
   const afterQuota =
     r.continuation && r.exhaustedAt && !r.discussion && !r.withheldProposal
       ? " After the quota interruption, check pending native subagents, local changes, remote processes and test results before continuing. Do not duplicate completed or still-running work. Verify uncertain effects before retrying. Respect cancellations, permissions and the current scope." +
-        (sameSession
-          ? " Prefer resuming unfinished native subagents in this session when permitted. " +
-            (nativeContinuation ?? "")
-          : " The previous client's native subagents cannot be assumed accessible here. Reconcile their results and cover only missing work.")
+        (!sameSession
+          ? " The previous client's native subagents cannot be assumed accessible here. Reconcile their results and cover only missing work."
+          : nativeContinuation === null
+            ? " Reconcile any previous helper results without reactivating them."
+            : " Prefer resuming unfinished native subagents in this session when permitted. " +
+              (nativeContinuation ?? ""))
       : "";
   let guide = "";
   const build = () =>
