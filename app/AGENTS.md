@@ -99,9 +99,12 @@ Import them from `src/ui`. The comments there describe the properties.
 - Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`. A `Sheet`
   follows the height of its content. One that is `fixed` does not, and its
   content scrolls itself. With `menu` it opens on a wide window below the button
-  inside `MenuPlace`, and with `wide` it has room for two columns there. A
-  `toast` can carry one action, such as **Undo**. It disappears by itself, so the
-  same must be possible elsewhere.
+  inside `MenuPlace`, and with `wide` it has room for two columns there. With
+  `float` it is a whole screen above the one it was opened from, at the right
+  edge of a wide window. What it shows keeps clear of the lower edge by itself.
+  `useCovered()` counts only what is above the caller, so a floating screen is
+  covered by a question and not by itself. A `toast` can carry one action, such
+  as **Undo**. It disappears by itself, so the same must be possible elsewhere.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.
