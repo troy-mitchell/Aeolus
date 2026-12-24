@@ -40,67 +40,92 @@ const linux = {
 const erase = ({ f }: Fixture, { s }: Seeded) =>
   f.db.tx(() => forget(f.db, s.id, artifacts(f.db, s.id)));
 
-test(
-  "a deletion leaves only the tombstone and touches nothing else",
-  linux,
-  async (t) => {
-    const d = deletionFixture(t);
-    const other = await d.seed("Parser", safe);
-    // Its scratch directory is still in use and not due for collection.
-    d.f.db.put("attempts", { id: other.work, run: other.child, started: 1 });
-    const c = await d.seed("Compiler", secret);
-    assert(d.recorded(c).length > 20 && d.stored(c).length > 50);
-    d.f.db.db.exec("UPDATE main_summary SET summary=''");
-    const before = [d.recorded(other), d.stored(other)];
-    const x = await d.confirm(c.s);
-    assert.equal(x.kind, "managed", x.answer);
-    await d.settle();
-    // The console turn that asked for the deletion names its target.
-    const own = d.f.db
-      .all<Exchange>("exchanges")
-      .filter((e) => e.text === "Delete Compiler" || e.id === x.id)
-      .map((e) => e.id);
-    assert.equal(own.length, 2);
-    const left = d
-      .recorded(c)
-      .filter((row) => !own.some((id) => row.includes(id)))
-      .map((row) => row.split(" ")[0]);
-    // Besides the tombstone, a usage record and the source of the notice.
-    assert.deepEqual(left.sort(), [
-      "deleted_subjects",
-      "executor_state",
-      "inbox",
-    ]);
-    assert(!JSON.stringify(d.recorded(c)).includes(secret));
-    assert.deepEqual(
-      d.stored(c).map(([name]) => name),
-      [`drafts/draft-${c.s.id}.retired`],
-    );
-    assert.deepEqual([d.recorded(other), d.stored(other)], before);
-    // Nothing is left between the rows either once the file is rebuilt.
-    const copy = join(home, "copy.sqlite");
-    d.f.db.db.prepare("VACUUM INTO ?").run(copy);
-    assert(!readFileSync(copy, "latin1").includes(secret));
-    assert(readFileSync(copy, "latin1").includes(safe));
-    // The project keeps its history and the unmerged branch.
-    assert.equal(git(c.s.cwd, "log", "--format=%s", "dev"), "initial");
-    assert(!existsSync(c.clean.directory));
-    assert.equal(
-      git(c.s.cwd, "branch", "--list", "aeolus/*", "--format=%(refname:short)"),
-      c.unmerged.branch,
-    );
-    assert.equal(
-      git(c.unmerged.path, "log", "-1", "--format=%s"),
-      secret + " work",
-    );
-    const [notice, ...more] = d.notices().filter((n) => n.kind === "review");
-    assert.equal(more.length, 0);
-    const text = d.message(notice);
-    assert.match(text, /Deleted · Compiler\. Worktrees with unmerged/);
-    assert(text.includes(c.unmerged.path + " · " + c.unmerged.branch));
-    assert(!text.includes(c.clean.branch));
-  },
-);
+for (const from of ["console", "client", "client without the console"])
+  test(
+    `a deletion from the ${from} leaves only the tombstone and touches nothing else`,
+    linux,
+    async (t) => {
+      const d = deletionFixture(t);
+      const { f } = d;
+      const waiting = from !== "console";
+      const other = await d.seed("Parser", safe, waiting);
+      // Its scratch directory is still in use and not due for collection.
+      f.db.put("attempts", { id: other.work, run: other.child, started: 1 });
+      const c = await d.seed("Compiler", secret, waiting);
+      assert(d.recorded(c).length > 20 && d.stored(c).length > 50);
+      f.db.db.exec("UPDATE main_summary SET summary=''");
+      const before = [d.recorded(other), d.stored(other)];
+      // The console turn that asked for the deletion names its target.
+      let own: string[] = [];
+      const allowed = ["deleted_subjects", "executor_state", "inbox"];
+      if (from === "console") {
+        const x = await d.confirm(c.s);
+        assert.equal(x.kind, "managed", x.answer);
+        own = f.db
+          .all<Exchange>("exchanges")
+          .filter((e) => e.text === "Delete Compiler" || e.id === x.id)
+          .map((e) => e.id);
+        assert.equal(own.length, 2);
+      } else {
+        if (from !== "client") f.dispatcher.stage = undefined;
+        const { stamp, ...shown } = await d.preview(c.s);
+        assert.deepEqual(shown, {
+          subjectId: c.s.id,
+          title: "Compiler",
+          cwd: c.s.cwd,
+          // A question, a queued message, a quota wait and a held message.
+          waiting: 4,
+          worktrees: [{ path: c.unmerged.path, branch: c.unmerged.branch }],
+        });
+        const { status, body } = await d.remove(c.s, { stamp });
+        assert.equal(status, 202, body.error);
+        assert.deepEqual(body, { subjectId: c.s.id, throughSeq: f.db.seq() });
+        // The receipt and the event carry the ID of the tombstone.
+        allowed.push("events", "receipts");
+      }
+      await d.settle();
+      const left = d
+        .recorded(c)
+        .filter((row) => !own.some((id) => row.includes(id)))
+        .map((row) => row.split(" ")[0]);
+      assert.deepEqual(left.sort(), allowed.sort());
+      assert(!JSON.stringify(d.recorded(c)).includes(secret));
+      for (const row of d.recorded(c))
+        if (!row.startsWith("executor_state "))
+          assert(
+            c.ids.slice(1).every((id) => !row.includes(id)),
+            row,
+          );
+      assert.deepEqual(
+        d.stored(c).map(([name]) => name),
+        [`drafts/draft-${c.s.id}.retired`],
+      );
+      assert.deepEqual([d.recorded(other), d.stored(other)], before);
+      // Nothing is left between the rows either once the file is rebuilt.
+      const copy = join(home, "copy.sqlite");
+      f.db.db.prepare("VACUUM INTO ?").run(copy);
+      assert(!readFileSync(copy, "latin1").includes(secret));
+      assert(readFileSync(copy, "latin1").includes(safe));
+      // The project keeps its history and the unmerged branch.
+      const { cwd } = c.s;
+      assert.equal(git(cwd, "log", "--format=%s", "dev"), "initial");
+      assert(!existsSync(c.clean.directory));
+      assert.equal(
+        git(cwd, "branch", "--list", "aeolus/*", "--format=%(refname:short)"),
+        c.unmerged.branch,
+      );
+      assert.equal(
+        git(c.unmerged.path, "log", "-1", "--format=%s"),
+        secret + " work",
+      );
+      const [notice, ...more] = d.notices().filter((n) => n.kind === "review");
+      assert.equal(more.length, 0);
+      const text = d.message(notice);
+      assert.match(text, /Deleted · Compiler\. Worktrees with unmerged/);
+      assert(text.includes(c.unmerged.path + " · " + c.unmerged.branch));
+      assert(!text.includes(c.clean.branch));
+    },
+  );
 
 test(
   "a worker that still writes after its result leaves no file",

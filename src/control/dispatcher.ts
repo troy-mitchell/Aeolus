@@ -210,7 +210,14 @@ export class Dispatcher {
     this.cfg = cfg;
     this.worktrees = new Worktrees(db);
     this.scratch = new Scratch(db);
-    this.deletions = new Deletions(db, this.scratch);
+    this.deletions = new Deletions(db, {
+      worktrees: this.worktrees,
+      scratch: this.scratch,
+      release: (r) => {
+        this.routing?.cancel(r.id);
+        this.slotWait.delete(r.id);
+      },
+    });
     this.supervisor = new Supervisor(db);
     this.supervisor.reconcile = (r) => {
       const a = db.get<Attempt>("attempts", r.attempt!);

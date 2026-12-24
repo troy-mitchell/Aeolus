@@ -58,6 +58,12 @@ A successful command receipt identifies an accepted action. Check the run
 and its inputs for execution and delivery outcomes. See the
 [local protocol](07-event-delivery.md) for retry semantics.
 
+The dispatcher owns the [deletion](12-session-management.md#detach-and-delete)
+of a subject. One transaction checks the confirmation, removes the rows and
+records the tombstone, the receipt and the remaining work in
+`deletion_journal`. The dispatcher works through the journal on its ticks and
+at startup. A restart repeats a step only where a repetition is harmless.
+
 ## Run states
 
 | State | Meaning | Next action |

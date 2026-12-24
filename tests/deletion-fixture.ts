@@ -12,17 +12,21 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
+import { createServer as httpServer } from "node:http";
+import { createServer, type AddressInfo } from "node:net";
 import { dirname, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Notice } from "../src/core/inbox.ts";
 import type { Binding, Run, Subject } from "../src/core/db.ts";
 import type { Config } from "../src/core/config.ts";
+import type { DeletionPreview } from "../src/contracts/deletion.ts";
+import type { Inference, ModelRequest } from "../src/contracts/model.ts";
 import { call, consoleFixture, project } from "./console-fixture.ts";
 const { home } = await import("../src/core/config.ts");
 const { finish } = await import("../src/modules/sessions/index.ts");
 const { syncTimeline } = await import("../src/control/inputs.ts");
 const { pathOf } = await import("../src/modules/worktrees/index.ts");
+const { application } = await import("../src/server/http.ts");
 const { Architects } = await import("../src/modules/architects/index.ts");
 
 export const secret = "zebrafish";
@@ -85,13 +89,18 @@ export function stateFiles() {
   return found;
 }
 
-export function deletionFixture(t: TestContext, options: Partial<Config> = {}) {
+export function deletionFixture(
+  t: TestContext,
+  options: Partial<Config> = {},
+  reply?: (request: ModelRequest) => Promise<Inference> | undefined,
+) {
   const f = consoleFixture(
     t,
     (req, exchangeId) =>
-      req.kind === "title"
+      reply?.(req) ??
+      (req.kind === "title"
         ? { text: "Named" }
-        : call("manage_subject", { exchangeId, operation: "delete" }),
+        : call("manage_subject", { exchangeId, operation: "delete" })),
     options,
   );
   const profile = new Architects().get("claude").sessions!.profile();
@@ -393,6 +402,30 @@ export function deletionFixture(t: TestContext, options: Partial<Config> = {}) {
     f.db.pendingNotices().filter((n) => n.subject === "main");
   const message = (n: Notice) =>
     f.db.snapshot().entries.find((e) => e.id === n.id)!.text;
+  // The local interface over a real connection.
+  async function http(path: string, body?: object | string) {
+    const server = httpServer(application(f.dispatcher, true));
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        body: typeof body === "object" ? JSON.stringify(body) : body,
+      });
+      return { status: response.status, body: (await response.json()) as any };
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  }
+  async function preview(s: Pick<Subject, "id">) {
+    const { status, body } = await http(`subjects/${s.id}/deletion`);
+    assert.equal(status, 200, body.error);
+    return body as DeletionPreview;
+  }
+  const remove = (s: Pick<Subject, "id">, body: object) =>
+    http(`subjects/${s.id}/delete`, { requestId: uuid(), ...body });
   // The user confirms in the console.
   async function confirm(s: Subject) {
     const x = await f.ask("Delete " + s.title);
@@ -414,5 +447,9 @@ export function deletionFixture(t: TestContext, options: Partial<Config> = {}) {
     notices,
     message,
     confirm,
+    http,
+    preview,
+    remove,
+    rows,
   };
 }

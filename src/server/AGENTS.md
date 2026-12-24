@@ -5,6 +5,7 @@ health, quota and the event stream. Coordinate payloads with the Rust client.
 
 - Validate methods, target IDs and event cursors before acting.
 - Keep command identity stable across retries. Reject mismatched payloads.
+- Take the deletion step from `deletions.prepare` before opening the receipt transaction. It runs Git. Keep `deleted` in both snapshots and free of titles.
 - Preserve snapshot capability flags and explicit errors for disabled services.
 - Respect stream backpressure and release timers when clients disconnect.
 - Keep event order and resume cursors compatible with the terminal reader.
@@ -13,7 +14,7 @@ health, quota and the event stream. Coordinate payloads with the Rust client.
 
 ## Verification
 
-Run `node --test tests/daemon.test.ts tests/cli.test.ts tests/faults.test.ts`.
+Run `node --test tests/daemon.test.ts tests/cli.test.ts tests/faults.test.ts tests/deletion-http.test.ts`.
 Check invalid cursors, reconnect, repeated commands and disconnect cleanup.
 Run terminal transport tests for wire changes.
 

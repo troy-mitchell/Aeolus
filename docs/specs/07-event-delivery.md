@@ -18,6 +18,7 @@ project work. Keep the directory and socket private.
 | `/v1/quota?platforms=1` | Read current platform health without running probes |
 | `/v1/quota` | Refresh architect usage and [configured executor accounts](../guide/executor-routing.md) |
 | `/v1/snapshot` | Current state and its event cursor |
+| `/v1/subjects/:id/deletion` | What a [deletion](#delete-a-conversation) removes and keeps, and whether it is possible now |
 | `/v1/runs/:id` | A single run |
 | `/v1/runs/:id/activity` | Bounded activity tail of a visible architect run or delegated child |
 | `/v1/events/stream` | Server-sent events after a cursor |
@@ -38,8 +39,10 @@ the rest of the snapshot usable. Availability is checked again on later
 reads. Launch still validates the file and reports errors. A subject
 carries `delegation: "off"` only
 while its [switch](#conversation-settings) is off. The `architects` array lists enabled adapter IDs. Snapshot
-runs omit the assignment policy. Treat all responses as private because
-they can include project text.
+runs omit the assignment policy. `deleted` lists the newest 200 deleted
+conversations as `{id, at}`, oldest first, in local and browser snapshots.
+Clients drop their drafts for these IDs. A detached subject is not in the
+list. Treat all responses as private because they can include project text.
 
 The optional `timeline` orders console and direct project requests by
 submission time. Each turn contains indices into this same snapshot. An
@@ -192,6 +195,7 @@ ID. The table lists additional body fields.
 | `/v1/subjects/:id/send` | `text`, optionally `mode` with `expectedRun` and `expectedAttempt`. Only `endAndSend` can omit `text`. |
 | `/v1/subjects/:id/rotate` | None |
 | `/v1/subjects/:id/configure` | `delegation` set to `off` or `inherit`. See [conversation settings](#conversation-settings). |
+| `/v1/subjects/:id/delete` | `stamp` from the preview. See [delete a conversation](#delete-a-conversation). |
 | `/v1/runs/:id/answer` | `questionId` and either `text` or `choices` (zero-based indices) |
 | `/v1/runs/:id/cancel` | `expectedAttempt` (null before launch) and `expectedStatus` from the displayed run |
 | `/v1/runs/:id/resolve` | `confirmStopped` set to `true` after [manual verification](01-runtime-and-control.md#recovery) |
@@ -276,6 +280,39 @@ transaction and publishes `delegation.withdrawn` with each job ID. A
 proposal refused at collection publishes `delegation.withheld` with the run
 ID when the run continues itself, or `delegation.progress_review` when a
 batch review is corrected. See the [execution policy](06-execution-policy.md#conversation-switch).
+
+## Delete a conversation
+
+When `features.subjects` includes `delete`, read
+`GET /v1/subjects/:id/deletion` and show it as the confirmation. The daemon
+answers from its records and starts no client. It runs Git only to check
+managed worktrees.
+
+| Field | Meaning |
+| --- | --- |
+| `subjectId`, `title`, `cwd` | The conversation |
+| `blocked` | `active`, `uncertain`, `rotating` or `busy`. Missing when a deletion is possible. |
+| `waiting` | Messages, questions and quota waits that will be discarded |
+| `worktrees` | `path` and `branch` of each managed worktree that stays, because it has unmerged commits or local files |
+| `stamp` | Identifies everything above and the state of the conversation |
+
+Post `{"requestId":"...","stamp":"..."}` to `/v1/subjects/:id/delete` to
+confirm. The body may contain only these fields. The receipt has `subjectId`
+and the `throughSeq` of the `subject.deleted` event. That event carries the
+subject ID.
+
+- A changed conversation gets HTTP 409 and nothing is deleted. Read the
+  preview again. New messages, results, a new name, another session or new
+  work in a worktree change the stamp.
+- A blocked conversation gets HTTP 409 with the reason. The daemon never
+  stops work for a deletion.
+- The console, an unknown and a [detached](12-session-management.md#detach-and-delete)
+  conversation are refused.
+- A conversation that is already deleted returns the same success, whatever
+  the stamp. This covers a retry, a lost response and a second client.
+
+The rows are gone when the receipt arrives. Files and worktrees follow. See
+[detach and delete](12-session-management.md#detach-and-delete).
 
 ## Batch job controls
 

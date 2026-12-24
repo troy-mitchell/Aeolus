@@ -482,6 +482,18 @@ commit to embed the intended revision without a `-dirty` suffix.
 
 ## Session removal
 
+| A deletion removes | It keeps |
+| --- | --- |
+| Messages, runs, results, notices and saved bindings | The project directory, its Git history and your branches |
+| Linked console messages and the console's summary | Console text that mentions the project without a link |
+| Drafts, temporary files and executor sessions | Worktrees with unmerged commits or local files |
+| Managed worktrees without work of their own, with their temporary branch | Usage and quota records, which contain IDs and no text |
+| | Backups, and the contents of freed database pages until SQLite reuses them |
+
+A client that supports direct deletion also discards queued messages, open
+questions and quota waits, and says how many. It refuses running or uncertain
+work. The result is the same as for a deletion that the console confirmed.
+
 Deleting a subject erases the console messages linked to it and resets
 the derived routing summary. The message that confirmed the deletion
 stays, and so does text that mentions the project without a link. Used
@@ -498,11 +510,9 @@ native request may already have succeeded. The daemon preserves the
 local subject in that case and never resends the deletion. Check the
 client and the exact session ID before requesting further action.
 
-A deletion also removes the private logs of executor sessions below
-`executors/pi/ALIAS/sessions`, scratch directories and managed worktrees
-that hold nothing of their own. A worktree with unmerged commits or local
-files stays. Find it with `git worktree list` in the project. Usage and
-quota records stay. They contain IDs and no text.
+The private logs of executor sessions are below
+`executors/pi/ALIAS/sessions`. A console message names each worktree that
+stays. You can also find it with `git worktree list` in the project.
 
 The table `deleted_subjects` holds the ID, time and title of each deleted
 subject. The daemon refuses these IDs from then on. It clears a title after
@@ -515,9 +525,11 @@ time and needs no conversion either.
 
 v0.1.6 can open the same state. It ignores both tables and finds no erased
 text. It removes the files it knows. The current version removes the rest
-when it starts again. A deletion made by v0.1.6 or earlier leaves the console messages in
-place and records no ID. After an upgrade those messages stay visible. The
-console model no longer receives the ones that started, answered or
+when it starts again.
+
+A deletion made by v0.1.6 or earlier leaves the console messages in place and
+records no ID. After an upgrade those messages stay visible. The console
+model no longer receives the ones that started, answered or
 cancelled work, or the requests they used. Aeolus cannot recognize older
 direct answers about a deleted project, so the model can still see them.
 

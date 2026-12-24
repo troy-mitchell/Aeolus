@@ -15,7 +15,7 @@ import {
 import type { Interruption } from "../contracts/supervision.ts";
 import { delegationState, delegationViews } from "./delegation.ts";
 import { migrateInbox, quietAttempt, type Notice } from "./inbox.ts";
-import { expireTitles } from "./deleted.ts";
+import { expireTitles, recentDeletions } from "./deleted.ts";
 import { DatabaseSync } from "node:sqlite";
 import { supportedSchema } from "./schema.ts";
 import { join } from "node:path";
@@ -871,9 +871,10 @@ export class Store {
         inbox: ["ignore", "restore"],
         send: ["queue", "interrupt"],
         jobs: ["amend", "redirect", "cancel"],
-        subjects: ["configure"],
+        subjects: ["configure", "delete"],
         environment: ["checks", "requiresConsole"],
       },
+      deleted: recentDeletions(this),
       inbox: notices.map(({ action, ...item }) => {
         const report = reports.get(item.source);
         if (

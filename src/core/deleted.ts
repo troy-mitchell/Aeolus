@@ -37,6 +37,18 @@ export function deletedTitles(db: Store) {
     .map((row) => String(row.title));
 }
 
+// Clients drop drafts of these conversations. Newest last, so that one more
+// deletion appends to the list.
+export function recentDeletions(db: Store) {
+  return db.db
+    .prepare(
+      `SELECT id,at FROM (SELECT rowid AS n,id,at FROM deleted_subjects
+      ORDER BY rowid DESC LIMIT 200) ORDER BY n`,
+    )
+    .all()
+    .map((row) => ({ id: String(row.id), at: Number(row.at) }));
+}
+
 export function expireTitles(db: Store) {
   db.db
     .prepare(

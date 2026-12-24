@@ -160,6 +160,7 @@ the system and links to the component specifications. See the
 - [x] [Answer questions](docs/guide/terminal.md#answer-a-question) from the console or a project architect.
 - [x] [Name conversations](docs/guide/terminal.md#name-a-conversation) from their contents or a manual label.
 - [x] [Delete a conversation](docs/guide/terminal.md#delete-a-conversation) with a separate confirmation for native history.
+- [ ] Delete a selected conversation directly in the terminal, the browser and the app.
 - [x] [Detach and restore](docs/guide/terminal.md#detach-and-restore) a subject without losing its history.
 - [x] [Resume a local session](docs/guide/terminal.md#adopt-a-local-session) with a saved or updated request when the original client closes.
 - [x] [Turn delegation off](docs/guide/delegation.md#turn-delegation-off-for-one-conversation) for one conversation, also while its jobs are running.

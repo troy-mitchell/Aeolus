@@ -173,10 +173,12 @@ Aeolus display label only. Keep native IDs, history and draft addresses.
 
 ## Detach and delete
 
-Initiate both operations in console language. Ask for a target when several
-subjects match. Show the target, project and exact consequences before
-confirmation. Refuse mutations of active or uncertain work, recheck the
-identity on commit and invalidate stale proposals.
+Initiate both operations in console language, or delete a selected subject
+through the [local API](07-event-delivery.md#delete-a-conversation). In the
+console ask for a target when several subjects match. Show the target,
+project and exact consequences before confirmation. Refuse mutations of
+active or uncertain work, recheck the identity on commit and invalidate
+stale proposals.
 
 - **Detach** hides a subject from management. Retain local history,
   bindings and drafts so the user can explicitly restore it.
@@ -200,6 +202,12 @@ Record the ID, the time and the title of the deleted subject. Refuse the ID
 permanently and clear the title after 30 days. A repeated deletion changes
 nothing. See [console history](03-mainstage.md#deleted-conversations) for
 the rules on model input.
+
+A direct deletion discards waiting work with the subject: queued messages,
+open questions and quota waits. It refuses a running, delegated or uncertain
+run, also of a child, a pending rotation and a deletion by the console that
+has started. The console refuses any open work, because its confirmation
+does not list it. Both use the same transaction and leave the same state.
 
 The same transaction records the files that are left, by exact ID, in a
 journal. The dispatcher finishes them, with or without the console module,

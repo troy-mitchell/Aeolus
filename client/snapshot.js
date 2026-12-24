@@ -208,6 +208,7 @@
  * @property {Run[]} runs
  * @property {Notice[]} inbox
  * @property {Exchange[]} exchanges
+ * @property {{ id: string, at: number }[]} [deleted] The newest 200 deleted conversations.
  * @property {{ exchange?: number, target?: number, entries: number[], run?: number, previous?: { run: number, segment: number } }[]} [timeline]
  *
  * @typedef {object} Snapshot
