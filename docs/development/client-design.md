@@ -182,6 +182,11 @@ Allow long titles to yield to controls. Provide the full name to assistive
 technology. Respect a remembered reading position and avoid moving the
 composer when a status changes.
 
+Render the visible rows first while a conversation fades in. A browser
+then fills in the rest of the loaded page for selection and Find, holding
+the same text in place. Skip that staging with reduced motion. Long
+histories still mount a window around the reader.
+
 Use the shared motion helpers. Fade and slide a newly opened view, show
 where a sheet came from and move the selected segment. Animate transforms
 and opacity, keep identity across live updates and skip nonessential

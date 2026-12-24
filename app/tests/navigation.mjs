@@ -694,14 +694,14 @@ const cases = {
   async motion() {
     const ui = await client("motion", { motion: true });
     const { page, item } = ui;
-    const settledDock = async (tab) => {
-      const filter = await item("dock-" + tab).evaluate(
-        (dock) =>
-          getComputedStyle(dock.firstElementChild.firstElementChild)
-            .backdropFilter,
-      );
-      assert(filter.includes("blur("), tab + " has settled");
-    };
+    const settledDock = (tab) =>
+      page.waitForFunction((tab) => {
+        const dock = document.querySelector('[data-testid="dock-' + tab + '"]');
+        const layer = dock?.firstElementChild?.firstElementChild;
+        return (
+          layer && getComputedStyle(layer).backdropFilter.includes("blur(")
+        );
+      }, tab);
     /** What is painted while `change` runs, from the press on. */
     const frames = async (change) => {
       await page.evaluate(() => {
@@ -726,6 +726,8 @@ const cases = {
             title: at("title").textContent,
             row: list?.querySelector("[data-testid^=entry-]")?.dataset.testid,
             settings: !!at("settings"),
+            older: !!at("entry-ask-notes50"),
+            last: !!at("entry-reply-notes59"),
             shown: visible(list),
             x: list?.getBoundingClientRect().x,
             drawer: panel?.checkVisibility()
@@ -762,7 +764,7 @@ const cases = {
     // From one project to another. From the console one would float.
     await ui.choose("subject-other");
     await ui.drawer();
-    await page.waitForTimeout(500);
+    await settledDock("left");
     await settledDock("left");
     const chosen = await frames(() => item("subject-notes").click());
     const named = chosen.findIndex((p) => p.title === "Field notes");
@@ -797,15 +799,19 @@ const cases = {
     assert(chosen[drawn].drawer < 40, "and is gone: " + chosen[drawn].drawer);
     // It fades in from the right and ends at its place.
     const rising = chosen.slice(drawn);
+    // Show the newest reply first. The older request is well offscreen.
+    assert(rising[0].last && !rising[0].older);
+    // Keep the browser's own search and selection across this history.
+    await item("entry-ask-notes50").waitFor({ state: "attached" });
+    assert(Math.abs((await ui.place()).left) <= 1, "the end stays in place");
     const levels = new Set(rising.map((p) => p.shown.toFixed(1)));
     assert(levels.size >= places(rising, 3), "it fades in: " + [...levels]);
     assert.equal(rising.at(-1).shown, 1);
     assert.equal(rising.at(-1).x, 0);
     assert(Math.max(...rising.map((p) => p.x)) > 2);
 
-    // The same for a press beside it.
-    await ui.drawer();
-    await page.waitForTimeout(500);
+    // The same for a second press on the current tab.
+    await item("projects").click();
     await settledDock("left");
     const closed = await frames(() => item("left-projects").tap());
     await settledDock("chat");

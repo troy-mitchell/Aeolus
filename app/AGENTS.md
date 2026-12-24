@@ -269,8 +269,10 @@ holds what floats. `expand()` makes it the place and `land()` closes it.
 ## Conversation list
 
 `src/screens/ConversationList.tsx` mounts only the rows near the reader. A
-browser mounts the first pages of a history completely, for a selection and
-its own search. The scroll view holds one child in place whenever the content
+browser first paints the reading position during entry. When the fade
+finishes, it fills in the first pages for selection and browser search.
+Keep those pages complete from the start with reduced motion.
+The scroll view holds one child in place whenever the content
 changes: the last one at the end, else a visible row. Its index counts the
 head and the room above the rows, so keep the order of the children. Android
 holds it itself, and iOS should (untested). `ConversationDevice.web.ts` does

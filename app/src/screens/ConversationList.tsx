@@ -187,6 +187,9 @@ export function ConversationList(props: {
     let frame: number | undefined;
     let landing: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
+    // Render the visible part first. The browser can fill in the rest
+    // for Find and selection once the list has faded in.
+    let opening = complete > 0 && !still && !latest.current.instant;
     let gone = false;
     /** The rows that fade in, from draw() until they are mounted. */
     let fresh = new Set<string>();
@@ -388,7 +391,16 @@ export function ConversationList(props: {
       if (!settled) {
         settled = true;
         if (latest.current.instant) visible.setValue(1);
-        else move(visible, 1, "appear");
+        else move(visible, 1, "appear", () => {
+          if (!opening || gone) return;
+          opening = false;
+          if (
+            rows?.length &&
+            rows.length <= complete &&
+            !covers(mounted(), { first: 0, end: rows.length })
+          )
+            redraw();
+        });
       }
       check();
       latest.current.onMove();
@@ -546,7 +558,9 @@ export function ConversationList(props: {
         }
         start = undefined;
         const range =
-          rows.length > complete ? wanted() : { first: 0, end: rows.length };
+          opening || rows.length > complete
+            ? wanted()
+            : { first: 0, end: rows.length };
         next = { range, anchor: anchor() };
         const { first, end } = range;
         const i = next.anchor
