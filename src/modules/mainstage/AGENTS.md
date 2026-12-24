@@ -28,12 +28,18 @@ the project's final result.
 - Scope console preferences and skill selection to one exchange. Validate the exact name and exchange ID. Exclude skill loading from the second call, summaries and titles.
 - Keep title generation independent of routing. Use bounded visible evidence and discard late suggestions after a manual change.
 - Share in-flight compaction. Advance the settled prefix and late-event cursor only on a valid summary and matching version.
+- Report the phase of a turn through `live.ts` and pass `thinking()` to each
+  model request of a turn. Live data stays in memory. Never write it to the
+  ledger, an event, a snapshot, a log or a model request.
+- Show thinking only through `thinking.ts`. It holds back what a later piece
+  can still turn into a credential. When a rule in `redact.ts` starts to look
+  at more context, extend `thinking.ts` and its tests with it.
 - Mark interrupted inference on restart without silently resending it.
 - Keep deleted conversations out of every model request. Store the subject and source turns on each new kind of exchange, or deletion cannot find it. Refuse a recorded ID before any fallback. Check for a deletion before each request that follows an asynchronous step. Titles of deleted conversations are a hint, never a safeguard.
 
 ## Verification
 
-Run `node --test tests/console-report.test.ts tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts tests/removal.test.ts tests/architect-turns.test.ts`.
+Run `node --test tests/console-progress.test.ts tests/console-thinking.test.ts tests/console-report.test.ts tests/path-references.test.ts tests/stage-daemon.test.ts tests/fork.test.ts tests/daemon.test.ts tests/adoption.test.ts tests/semantic-routing.test.ts tests/console-questions.test.ts tests/removal.test.ts tests/architect-turns.test.ts`.
 Exercise reversed completion, a gap during compaction, a late report,
 ambiguous follow-ups, repeated lookups, work in the same turn as a closure
 report, adjacent path text and a restart. Inspect the next model input and

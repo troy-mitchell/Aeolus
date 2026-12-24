@@ -73,6 +73,56 @@ test("concurrent calls cancel independently, late results cannot change totals a
   assert.equal(service.totals.output, 3);
   assert(service.totals.elapsedMs > 0);
 });
+test("thinking is reported while a turn runs, and a broken reader changes no answer", async () => {
+  const pending: { request: ModelRequest; resolve: () => void }[] = [];
+  const service = new ModelService(
+    new Map([
+      [
+        settings.provider,
+        async () => ({
+          infer: (_, request) =>
+            new Promise<ModelResult>((resolve) =>
+              pending.push({ request, resolve: () => resolve(response) }),
+            ),
+        }),
+      ],
+    ]),
+    50,
+  );
+  const next = () => new Promise((r) => setImmediate(r));
+  const report = ({ request }: (typeof pending)[number], text: string) => {
+    assert(request.kind === "turn" && request.onThinking);
+    request.onThinking({ text });
+  };
+  const seen: string[] = [];
+  const turn: ModelInput = {
+    ...input,
+    kind: "turn",
+    onThinking: ({ text }) => {
+      seen.push(text!);
+      if (text === "broken") throw Error("Reader failed");
+    },
+  };
+  const answered = service.infer(settings, turn);
+  await next();
+  report(pending[0], "first");
+  report(pending[0], "broken");
+  report(pending[0], "second");
+  pending[0].resolve();
+  assert.deepEqual(await answered, response.output);
+  report(pending[0], "late");
+
+  const controller = new AbortController();
+  const cancelled = service.infer(settings, turn, controller.signal);
+  const expired = service.infer(settings, turn);
+  await next();
+  controller.abort();
+  report(pending[1], "late");
+  await assert.rejects(cancelled, /cancelled/);
+  await assert.rejects(expired, /timed out/);
+  report(pending[2], "late");
+  assert.deepEqual(seen, ["first", "broken", "second"]);
+});
 test("cold startup is inside the deadline, with no retries or model substitution", async () => {
   let count = 0;
   const infer = async () => {

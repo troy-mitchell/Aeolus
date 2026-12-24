@@ -853,12 +853,18 @@ for (const [name, reply] of Object.entries<
       const pending = say(text, async (exchangeId, req) => {
         if (!req.tools.length) return { text: "a second request" };
         assert(req.history.includes(secret));
+        assert(req.kind === "turn");
+        req.onThinking!({ text: `The report says ${secret} and ` });
+        assert(f.stage.live()[0].text!.includes(secret));
         started.resolve();
         await gate.promise;
+        req.onThinking!({ text: `again ${secret} and ` });
+        assert.deepEqual(f.stage.live(), []);
         return reply(p, exchangeId);
       });
       await started.promise;
       await p.approve(q);
+      assert.deepEqual(f.stage.live(), []);
       const requests = f.requests.length;
       const before = count(p);
       gate.resolve();

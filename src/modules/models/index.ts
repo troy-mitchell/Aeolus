@@ -5,6 +5,7 @@ import type {
   ModelProvider,
   NativeSettings,
   Inference,
+  Thinking,
 } from "../../contracts/model.ts";
 import type { ModelSettings } from "../../core/models.ts";
 
@@ -42,8 +43,21 @@ export class ModelService<S extends {provider:string;model?:string} = ModelSetti
       () => controller.abort(Error("Console inference timed out")),
       this.timeout,
     );
+    // A late or broken report changes neither the answer nor its deadline.
+    const report = input.kind === "turn" ? input.onThinking : undefined;
+    const onThinking =
+      report &&
+      ((update: Thinking) => {
+        if (controller.signal.aborted || !this.active.has(controller)) return;
+        try {
+          report(update);
+        } catch {
+          // Nobody can see this turn's thinking now. Its answer still counts.
+        }
+      });
     const request = {
       ...input,
+      ...(onThinking && { onThinking }),
       id: crypto.randomUUID(),
       deadline: Date.now() + this.timeout,
       signal: controller.signal,

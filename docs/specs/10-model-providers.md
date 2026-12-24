@@ -119,6 +119,15 @@ result or one error. The output contract depends on the request.
   Cap endpoint output at 128 tokens or the configured maximum, whichever
   is smaller. Validate the 80-character title locally for every provider.
 
+A console turn can carry an optional `onThinking` callback. A provider
+reports a piece of thinking text, which continues where the last one ended,
+or an estimated number of thinking tokens, which replaces the last number.
+A provider without such data never calls it. The callback only informs the
+[user who waits](07-event-delivery.md#running-console-turns). It never
+changes the result, the usage, the deadline or cancellation. The model
+service drops a report after the request ended and catches a failing
+reader. Summaries, titles and inspections have no callback.
+
 Only the mainstage can resolve a [console skill request](03-mainstage.md#console-instructions-and-skills).
 This can add one fast call per exchange. Each provider invocation still
 returns a single result and has no access to the skill directory.

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { LiveTurn } from "../contracts/live.ts";
 import { displayTitle } from "../contracts/work.ts";
 import { workspaceNotice } from "../contracts/architect.ts";
 import { maxNativeRetryMs } from "../contracts/quota.ts";
@@ -188,6 +189,7 @@ export class Dispatcher {
       body: Record<string, unknown>,
     ): Receipt & { exchangeId?: string };
     tick(): void;
+    live(): LiveTurn[];
     stop(): void;
   };
   collaboration?: Collaboration;

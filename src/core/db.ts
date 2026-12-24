@@ -873,6 +873,7 @@ export class Store {
         jobs: ["amend", "redirect", "cancel"],
         subjects: ["configure", "delete"],
         environment: ["checks", "requiresConsole"],
+        live: ["turns"],
       },
       deleted: recentDeletions(this),
       inbox: notices.map(({ action, ...item }) => {

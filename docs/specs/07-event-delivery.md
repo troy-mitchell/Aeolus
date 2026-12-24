@@ -19,6 +19,7 @@ project work. Keep the directory and socket private.
 | `/v1/quota` | Refresh architect usage and [configured executor accounts](../guide/executor-routing.md) |
 | `/v1/snapshot` | Current state and its event cursor |
 | `/v1/subjects/:id/deletion` | What a [deletion](#delete-a-conversation) removes and keeps, and whether it is possible now |
+| `/v1/live` | What each unanswered console message is doing. See [running console turns](#running-console-turns). |
 | `/v1/runs/:id` | A single run |
 | `/v1/runs/:id/activity` | Bounded activity tail of a visible architect run or delegated child |
 | `/v1/events/stream` | Server-sent events after a cursor |
@@ -92,6 +93,51 @@ while a program runs or `paused` until a requested retry. The child's
 `executorTarget` and `executorDecision` describe the admitted choice.
 See [executor routing](14-executor-routing.md). The UI event cursor is
 independent of subject work positions and native delivery receipts.
+
+## Running console turns
+
+`GET /v1/live` returns `{ "turns": [...] }`, one record for each console
+message without an answer. It is empty when nothing runs. The daemon offers
+it when the snapshot has `features.live: ["turns"]`. The local socket and a
+signed-in browser get the same response. An older daemon answers 404.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The exchange ID in the snapshot |
+| `phase` | `received`, `history`, `thinking`, `reading` or `dispatching` |
+| `since` | When the daemon accepted the message, or found it again after a restart, in Unix milliseconds |
+| `at` | When this record last changed |
+| `seq` | Rises with each change of any record. Ignore a record with a lower number than the one on screen. |
+| `text` | Optional. The end of the console model's thinking, at most 400 characters. |
+| `tokens` | Optional. An estimate of the thinking tokens of one model request, when the provider gives only a count. |
+
+`history` covers topic search and compaction. `thinking` is a request to the
+console model. A correction or a second request returns to it. `reading`
+loads a console skill or a report between two requests, so it is short.
+`dispatching` applies the plan, including a check of a native session.
+
+A phase appears at once. `text` and `tokens` change at most twice a second,
+and the last words of a request still appear after its phase ended. They
+stay until the next request of the turn reports something. A provider
+without such data gives the phase and the times only.
+
+**Privacy.** While a turn runs, the daemon shows the thinking of the console
+model to its signed-in user. It keeps that thinking in memory and nowhere
+else. It never enters the database, an event, a snapshot, the console
+history, a later model request, a log or a file. The record goes away with
+the answer, a failure, a cancellation, a daemon stop or the deletion of the
+message. A turn that ran while a conversation was deleted is no longer
+listed. Architects and executors have no part in this list.
+
+The text is plain. Terminal sequences, control characters and characters
+that nobody can see are left out. Known credentials are masked by the
+[shared rules](01-runtime-and-control.md#credential-masks). The daemon
+judges far more text than it shows. It holds back words that could still
+become part of a credential, so the last word or the rest of a line can
+arrive later. A credential without a known shape or label stays visible.
+
+A change here creates no event. Clients poll this path while they show a
+running console message, and never refresh the snapshot for it.
 
 ## Attention
 

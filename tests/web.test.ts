@@ -75,6 +75,13 @@ test(
     for (const secret of [token, f.dir, listen, "127.0.0.1", "private"])
       assert(!JSON.stringify(checks).includes(secret));
     assert.equal((await fetch(origin + "/v1/snapshot")).status, 401);
+    // A signed-in browser can follow a running turn like a local client.
+    assert.equal((await fetch(origin + "/v1/live")).status, 401);
+    const live = await get("/v1/live");
+    assert.equal(live.status, 200);
+    assert.deepEqual(await live.json(), { turns: [] });
+    assert.deepEqual(await f.api("live"), { turns: [] });
+    assert.deepEqual((await f.api("snapshot")).features.live, ["turns"]);
     for (const [encoding, expected] of [
       ["identity", null],
       ["br, gzip;q=0, *", null],

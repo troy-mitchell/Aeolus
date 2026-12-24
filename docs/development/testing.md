@@ -155,6 +155,15 @@ Run the [native probes](../PROBES.md#continuity-observations) separately
 when client versions change. The PTY script also exercises a wait,
 a retained draft and cancellation.
 
+## Running console turns
+
+Run `node --test tests/console-progress.test.ts tests/console-thinking.test.ts tests/model-service.test.ts tests/web.test.ts tests/removal.test.ts`.
+The first suite covers phases, the rate of changes, late reports, turns side
+by side and every way a turn ends. It searches the database, the files and
+the next requests for the shown thinking. The second one streams every known
+credential character by character, also with invisible characters in it and
+where the kept text is cut. Repeat it after a change to the credential masks.
+
 ## Console skills
 
 Run `node --test tests/profiles.test.ts tests/console-skills.test.ts tests/stage-daemon.test.ts tests/fast-opt-in.test.ts`.
