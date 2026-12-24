@@ -89,8 +89,9 @@ that a tool is broken.
 ### Channel
 
 An architect worker translates native tool events into the same private
-channel. It hashes operation IDs and reduces command labels to a closed
-vocabulary before writing. These summaries are display data only.
+channel. It hashes operation IDs and reduces a command to its
+[masked first line](16-architect-turns.md#activity-and-time) before writing.
+These summaries are display data only.
 
 An executor module that supports activity declares `activity: true`. The
 dispatcher passes a private attempt file, `workers/<attempt>.activity`,
@@ -128,7 +129,7 @@ is visible in both launch variants. No descriptor is inherited.
 | `kind` | `session.started`, `request.started`, `request.usage`, `request.failed`, `message.completed`, `retry.scheduled`, `tool.started`, `tool.ended`, `tool.unconfirmed`, `subagent.update`, `background.commands`, `architect.note`, `overflow` |
 | `operation` | Tool call ID or its digest, at most 128 characters, required for tool records |
 | `tool` | Built-in tool name or `tool` for other tools. Accepted input matches `[A-Za-z0-9_.:-]` up to 64 characters |
-| `label` | Optional on starts. The daemon derives fixed labels and accepts only [recognized shell summaries](16-architect-turns.md#activity-and-time) after revalidation. |
+| `label` | Optional on starts. The daemon derives fixed labels. For a shell step of an architect it shows the [command summary](16-architect-turns.md#activity-and-time) instead, one line of at most 120 characters, and masks it again. Labels of an executor are never shown and have at most 80 letters, digits, spaces and `._:()-`. |
 | `outcome` | `succeeded` or `failed` for `tool.ended` |
 | `repeatedFailure` | Optional literal `true` on a failed `tool.ended` |
 | `repeatedWrite` | Optional literal `true` on a `write` tool end |

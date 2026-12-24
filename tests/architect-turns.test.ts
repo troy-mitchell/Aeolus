@@ -12,7 +12,7 @@ import {
 } from "../src/modules/architects/index.ts";
 import { finish } from "../src/modules/sessions/index.ts";
 
-test("a shell step reports activity without arguments or output", () => {
+test("a shell step reports its first line without a credential or its output", () => {
   const client = architect({
     adapter: "claude",
     session: crypto.randomUUID(),
@@ -36,7 +36,8 @@ test("a shell step reports activity without arguments or output", () => {
               id: "first",
               name: "Bash",
               input: {
-                command: "git fetch https://secret.example/work?token=hidden",
+                command:
+                  "git fetch https://example.org/work?token=hidden <<EOF\nsecret",
               },
             },
           ],

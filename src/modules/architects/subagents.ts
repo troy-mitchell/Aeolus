@@ -79,7 +79,7 @@ export function nativeAgents(
     )
       return;
     const previous = captions.get(row.slot) ?? {};
-    // An unrecognized command can replace a labelled command while the
+    // A command without a readable line can replace a labelled one while the
     // native step stays "command". Explicitly retire that earlier label.
     const note =
       displayNote(kind, value, row.slot) ??

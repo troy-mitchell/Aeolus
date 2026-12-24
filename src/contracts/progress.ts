@@ -1,4 +1,5 @@
 import { commandSummary } from "./command-summary.ts";
+import { boundedLine, fit, saysNothing, visible } from "./display-line.ts";
 import { mask, redact, star } from "./redact.ts";
 import { maxSubagents, type Subagent } from "./subagents.ts";
 
@@ -21,8 +22,6 @@ export type TimedText = { text: string; at: number };
 // A star of inline code or of a mask, until the whole line is known.
 const literalStar = star;
 const hiddenValue = literalStar.repeat(mask.length);
-const invisible =
-  /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|(?![\t-\r])[\p{Cc}\p{Cf}\p{Cs}\ufdd0-\ufdef]/gu;
 
 // Clients draw the emphasis of a line. Code has none, so its other markers
 // get the escape that every client understands.
@@ -60,21 +59,6 @@ function joined(text: string) {
     .join("\n");
 }
 
-// Cuts a line at its limit and never inside a mask. A cut line can read
-// differently, so it is masked again.
-function fit(text: string, max: number) {
-  let line = redact(text);
-  for (let room = max; ; room--) {
-    const points = Array.from(line);
-    if (points.length <= max) return line;
-    let cut = points.slice(0, room - 1).join("");
-    for (const { 0: unit, index } of line.matchAll(/(?:\\[*~_[\]\\])+|\*{3}/g))
-      if (index < cut.length && index + unit.length > cut.length)
-        cut = line.slice(0, index);
-    line = redact(cut.replace(/[\s…]+$/u, "") + "…");
-  }
-}
-
 // Only explicitly public statements or dedicated presentation fields are
 // candidates. Never accept prompts, raw commands, diffs, reasoning blocks,
 // tool output or a terminal report as a source for this function: it masks
@@ -82,7 +66,7 @@ function fit(text: string, max: number) {
 // again returns it unchanged.
 export function publicLine(value: unknown, max = 120) {
   if (typeof value !== "string" || value.length > 8192) return;
-  const text = joined(redact(value.replace(invisible, ""), hiddenValue))
+  const text = joined(redact(visible(value), hiddenValue))
     .replace(/(?<!\x60)(\x60+)(?!\x60)([^]*?[^\x60])\1(?!\x60)/g, (...found) =>
       literal(found[2]),
     )
@@ -96,8 +80,7 @@ export function publicLine(value: unknown, max = 120) {
     line.endsWith("…") ||
     Array.from(line).length > max;
   line = fit(line.replaceAll(literalStar, pairs ? "\\*" : "*"), max);
-  // Punctuation and masks alone say nothing.
-  return /^[\s\p{P}]*$/u.test(line) ? undefined : line;
+  return saysNothing(line) ? undefined : line;
 }
 
 const limit = (kind: NoteKind, slot?: number) =>
@@ -144,20 +127,11 @@ export function readNote(note: unknown): DisplayNote | undefined {
     return;
   const { kind, text, slot } = note as DisplayNote;
   if (typeof text !== "string" || slot === null || !allowed(kind, slot)) return;
-  if (kind === "action")
-    return displayNote(kind, text, slot)?.text === text
-      ? { kind, text, slot }
-      : undefined;
   if (slot !== undefined && !text) return { kind, text, slot };
   const max = limit(kind, slot);
-  if (
-    !text.trim() ||
-    text.length > 2 * max ||
-    Array.from(text).length > max ||
-    /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(text)
-  )
-    return;
-  const shown = fit(text, max);
+  if (!boundedLine(text, max)) return;
+  const shown =
+    kind === "action" ? (commandSummary(text) ?? "") : fit(text, max);
   return slot === undefined
     ? { kind, text: shown }
     : { kind, text: shown, slot };

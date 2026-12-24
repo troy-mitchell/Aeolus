@@ -73,7 +73,7 @@ export function output(previous?: (string | null)[]) {
                   ? "started"
                   : undefined;
           if (!outcome) return;
-          // Only a recognized shell command can contribute a display summary.
+          // Only the command of a shell step can contribute a display summary.
           const tool =
             event.name === "invoke_subagent" ||
             event.name === "manage_subagents"

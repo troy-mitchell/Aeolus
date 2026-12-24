@@ -228,6 +228,15 @@ it matches new workers, and drain active workers before a downgrade. Stored
 notes are readable by both versions. An older browser or phone client does not
 show a note with `<`, `>`, `{` or `}`.
 
+The label of a shell step can be any command line since the version after
+v0.1.6. A daemon of v0.1.6 or earlier accepts a label with letters, digits,
+spaces and `._:()-` up to 80 characters, or in its own short form such as
+`git fetch …`, and shows `Running command` for an unknown one. It rejects every
+other label of a running worker, which leaves a gap with the effects above and
+no entry for that step. No work is repeated. Drain active workers before a
+downgrade. Labels that a newer daemon already stored appear as
+`Running command`.
+
 Architect activity and client labels add optional fields to runs, attempts
 and replies in schema 7. Earlier readers can omit the extra detail. A
 schema 7 writer can retain these fields across unrelated edits but cannot

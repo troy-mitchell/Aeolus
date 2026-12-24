@@ -220,7 +220,7 @@ test("Claude separates interim remarks from final answers, private reasoning and
   assistant(
     [
       text("private text"),
-      tool("nest", "Bash", { command: "git diff private-path" }),
+      tool("nest", "Bash", { command: "git diff src/db.ts\nprivate" }),
     ],
     { parent_tool_use_id: "op", run_id: "run" },
   );
@@ -257,7 +257,7 @@ test("Claude separates interim remarks from final answers, private reasoning and
       kind: "summary",
       text: "Reading /var/log/dmesg with x-api-key: ***",
     },
-    { slot: 1, kind: "action", text: "git diff …" },
+    { slot: 1, kind: "action", text: "git diff src/db.ts …" },
   ]);
   assert.doesNotMatch(
     JSON.stringify(events.filter((e) => e.type === "activity")),
@@ -647,14 +647,14 @@ test("Codex keeps overlapping child tools, addressed captions and follow-ups iso
   assert.equal(agents.get("a")?.step, "write");
   end("k", "fileChange");
   assert.equal(agents.get("a")?.step, "read");
-  open("l", "commandExecution", { command: "git diff private" });
-  open("m", "commandExecution", { command: "unsupported private" });
+  open("l", "commandExecution", { command: "git diff src" });
+  open("m", "commandExecution", { command: ["private"] });
   assert.deepEqual(
     captions(events).map((v) => v.text),
-    ["git diff …", ""],
+    ["git diff src", ""],
   );
   end("m", "commandExecution");
-  assert.equal(captions(events).at(-1)?.text, "git diff …");
+  assert.equal(captions(events).at(-1)?.text, "git diff src");
   open("n", "agentMessage");
   const message = {
     id: "n",
@@ -686,9 +686,9 @@ test("Codex keeps overlapping child tools, addressed captions and follow-ups iso
   assert.deepEqual(captions(events).slice(3), [
     { slot: 1, kind: "progress", text: "Checking order" },
     // Closing a message restores the still-running command below it.
-    { slot: 1, kind: "action", text: "git diff …" },
+    { slot: 1, kind: "action", text: "git diff src" },
     { slot: 1, kind: "summary", text: "Comparing sample" },
-    { slot: 1, kind: "action", text: "git diff …" },
+    { slot: 1, kind: "action", text: "git diff src" },
     { slot: 2, kind: "progress", text: "Comparing totals" },
   ]);
   const report = (id: string, tool: string, status: string) =>
@@ -820,7 +820,7 @@ test("Codex tracks receiver threads without charging their totals to the parent"
   child("item/started", {
     id: "c",
     type: "commandExecution",
-    command: "hidden command",
+    command: "git status\nhidden command",
   });
   usage(one, "child-turn", {
     totalTokens: 121,

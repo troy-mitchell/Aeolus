@@ -3931,6 +3931,16 @@ fn architect_step_has_a_name_a_clock_and_a_safe_summary() {
         text.contains("running7m") && text.contains("gitfetch"),
         "{text}"
     );
+    // The longest summary wraps in a narrow pane and keeps its end.
+    let label = format!("dmesg | grep pcie && ls *.ts <{}>…", "x".repeat(88));
+    a.data["runs"][0]["activity"]["current"]["label"] = json!(label);
+    a.data["runs"][0]["activity"]["operations"] = json!(2);
+    for width in [56, 120] {
+        let text = screen(&a, width);
+        for part in ["7m12s·dmesg|greppcie&&ls", "*.ts<xxx", "x>…", "(+1open)"] {
+            assert!(text.contains(part), "{part} {text}");
+        }
+    }
 }
 
 #[test]

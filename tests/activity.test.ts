@@ -594,52 +594,51 @@ test("a recreated extension continues the sequence of the same attempt file", (t
   assert.equal(state.gap, undefined);
 });
 
-test("labels in the file are never displayed", () => {
-  const a = emptyActivity();
-  apply(
-    a,
-    {
-      v: 1,
-      seq: 1,
-      at: t0,
-      kind: "tool.started",
-      operation: "x",
-      tool: "custom_tool",
-      label: "Running tool",
-    },
-    t0,
-    t0 + 1,
-  );
-  assert.equal(a.open[0].label, "Running tool");
-  apply(
-    a,
-    {
-      v: 1,
-      seq: 2,
-      at: t0,
-      kind: "tool.started",
-      operation: "y",
-      tool: "bash",
-      label: "Deleting everything",
-    },
-    t0,
-    t0 + 1,
-  );
-  assert.equal(a.open[1].label, "Running command");
-  assert.equal(
-    parseActivity(
-      JSON.stringify({
-        v: 1,
-        seq: 1,
-        at: t0,
-        kind: "tool.started",
-        operation: "x",
-        tool: "bash",
-        label: "/home/user/.ssh/id_rsa",
-      }),
-    ),
+test("only an architect's file can name a command, and the daemon masks it", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "aeolus-labels-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.activity");
+  const read = (source: "executor" | "architect", labels: string[]) => {
+    writeFileSync(
+      file,
+      labels
+        .map(
+          (label, i) =>
+            JSON.stringify({
+              v: 1,
+              seq: i + 1,
+              at: t0,
+              kind: "tool.started",
+              operation: "op" + i,
+              tool: i ? "bash" : "custom_tool",
+              label,
+            }) + "\n",
+        )
+        .join(""),
+    );
+    const { activity } = track(file, undefined, t0, t0, false, false, source)!;
+    return [activity.open.map((o) => o.label), activity.gap];
+  };
+  const labels = ["Deleting everything", "Deleting everything"];
+  assert.deepEqual(read("executor", labels), [
+    ["Running tool", "Running command"],
     undefined,
+  ]);
+  // Paths and markup in an executor's label make the record invalid.
+  const path = "cat /home/user/.ssh/id_rsa";
+  assert.deepEqual(read("executor", ["x", path]), [["Running tool"], true]);
+  // Older workers wrote a closed list of names. The others are of a newer one.
+  assert.deepEqual(
+    read("architect", ["x", path, "git fetch …", "Bash", "API_TOKEN=ab ls"]),
+    [
+      ["Running tool", path, "git fetch …", "Bash", "API_TOKEN=*** ls"],
+      undefined,
+    ],
   );
+  assert.deepEqual(read("architect", ["x", "one\ntwo"]), [
+    ["Running tool"],
+    true,
+  ]);
 });
 
 test("duplicate operation results cannot advance the clock after restart", () => {

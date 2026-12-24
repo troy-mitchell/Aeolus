@@ -197,7 +197,10 @@ try {
     const [code] = await once(child, "close");
     assert.equal(code, 0, "Pi exited with " + code);
     const raw = readFileSync(file, "utf8");
-    const records = raw.trim().split("\n").map(parseActivity);
+    const records = raw
+      .trim()
+      .split("\n")
+      .map((line) => parseActivity(line));
     assert(records.every(Boolean), "invalid record in " + mode);
     const kinds = records.map((r) => r!.kind);
     const state = ingest(file, undefined, started, Date.now()).activity;

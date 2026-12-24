@@ -377,9 +377,9 @@ can report `finishing` (see `parallel.running`), `pending`, `review` or
 The activity endpoint returns the attempt ID, a matching executor session
 ID when available, the counters and up to 40 display records. Each record
 has a sequence number, a time, a kind and optionally a tool, a label
-derived from the tool name or a [safe command summary](16-architect-turns.md#activity-and-time),
-an outcome or an error class. It never contains raw arguments, output,
-prompts or paths. Runs of a detached subject return 404.
+derived from the tool name or a [command summary](16-architect-turns.md#activity-and-time)
+of an architect, an outcome or an error class. It never contains output,
+prompts or other arguments. Runs of a detached subject return 404.
 
 An active architect can also supply `activity.backgroundCommands`. This
 optional count describes [native commands](16-architect-turns.md#native-background-commands)

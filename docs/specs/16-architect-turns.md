@@ -16,13 +16,21 @@ Apply the [activity bounds](15-execution-supervision.md#persistence) to
 each attempt. Show the latest open tool, its age from the start record,
 and a short label on the card. The terminal advances both architect and
 executor clocks locally. Show the bounded history in `Space f`.
-For example, a card can show `Bash · running 7m12s · git fetch …`.
+For example, a card can show `Bash · running 7m12s · make -j32 ARCH=riscv`.
 
-Only recognized command names and safe operations from the first line
-may appear. Limit the summary to 120 characters, redact secrets and omit
-arguments, paths, hosts, output and prompt text. Fall back to the tool
-name when uncertain. Only the bounded display data crosses the activity
-channel. Never use the summary as a model input or work record.
+The label of a shell step is the first line of its command. Leave out the
+shell around it, as in `bash -lc '…'`, and any blank line or comment before
+it. [Mask credentials](01-runtime-and-control.md#credential-masks), remove control
+characters and limit the summary to 120 characters. `…` marks a longer line
+and any later line. Later lines never appear, because they can hold a script,
+a patch or the body of a here-document. No other part of a tool input and no
+output is a source. Without a readable line, show the tool name. Only this
+bounded display data crosses the activity channel. Never use the summary as a
+model input or work record.
+
+The daemon masks a summary again when it reads it, so the label of an older
+worker stays valid. It never shows the label of an executor. The tools of an
+executor can write to the activity file, and its steps keep fixed names.
 
 Identify architect cards, roles and console mirrors by the subject's
 adapter, for example `Architect-Claude` or `Architect-Codex`. Include the
@@ -217,8 +225,8 @@ from the matching turn. Retire transient captions when a new child turn
 starts, even if the previous end was lost. A wait spanning several turns
 can only settle receivers still on the observed turn. Match child item
 IDs before showing a caption.
-A recognized command action can show a read or search even when command
-arguments are withheld. Neither agent paths nor spawn prompts are titles.
+A recognized command action can show a read or search even without a
+readable command. Neither agent paths nor spawn prompts are titles.
 
 Antigravity CLI can offer `invoke_subagent` through ACP. Each entry in
 the call's `Subagents` array starts one row. A rejected initial tool call
@@ -244,8 +252,8 @@ Only an explicit running state can resume a stopped child. A child
 plan's active step and known tool kinds can supply progress. Match
 [tool updates](https://agentclientprotocol.com/protocol/v1/tool-calls)
 by child and open call ID. Apply changes to kind and input independently.
-Missing or null input keeps the previous safe command label. An unknown
-replacement command clears it. Child messages, private thought chunks,
+Missing or null input keeps the previous command label. A replacement
+without a readable line clears it. Child messages, private thought chunks,
 sender references, working directories
 and context occupancy never supply progress or parent answers. Aeolus
 does not prompt a child. Clients that omit structured child updates can
@@ -260,7 +268,7 @@ through `7d`. Leave explicit hard limits unchanged.
 
 At the deadline reconcile the attempt before attaching one reminder to
 the running attempt per step or uninterrupted period of silence. Show
-the tool, quiet interval and safe summary when available. With no open
+the tool, quiet interval and command summary when available. With no open
 tool, report the last known background count or closed input if observed.
 Silence alone cannot distinguish reasoning from a stalled client.
 Do not infer an idle model from incomplete activity.

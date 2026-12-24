@@ -61,7 +61,8 @@ test("a note has a known kind, one line and a bounded length", () => {
     { kind: "progress", text: 1 },
     { kind: "title", text: "title" },
     { kind: "action", text: "git diff" },
-    { kind: "action", slot: 1, text: "git diff hidden" },
+    { kind: "action", slot: 1, text: "git diff\nhidden" },
+    { kind: "action", slot: 1, text: "x".repeat(121) },
     { kind: "plan", slot: 1, text: "child" },
     ...[null, 0, 65, 1.5, "3"].map((slot) => ({
       kind: "title",
@@ -71,9 +72,13 @@ test("a note has a known kind, one line and a bounded length", () => {
   ])
     assert(!parse(note));
   assert(!parse({ kind: "progress", text: "update" }, "message.completed"));
-  const command = displayNote("action", "git diff private-file", 1);
-  assert.deepEqual(command, { kind: "action", slot: 1, text: "git diff …" });
-  assert(parse(command));
+  const command = displayNote("action", "git diff src/*.ts\nprivate", 1);
+  assert.deepEqual(command, {
+    kind: "action",
+    slot: 1,
+    text: "git diff src/*.ts …",
+  });
+  assert.deepEqual(parse(command)?.note, command);
   for (const [kind, slot, limit] of [
     ["title", 64, 80],
     ["summary", 2, 120],
@@ -347,6 +352,18 @@ test("notes of an older worker stay valid and get the mask of today", (t) => {
     activity.notes?.map((note) => "text" in note && note.text),
     notes.map(([, shown]) => shown),
   );
+  // The command of a subagent, in the short form of an older worker too.
+  for (const [text, shown] of [
+    ["git diff …", "git diff …"],
+    ["Bash", "Bash"],
+    ["bash -c 'API_TOKEN=abcd ls'", "API_TOKEN=*** ls"],
+    [mask, ""],
+  ])
+    assert.deepEqual(readNote({ kind: "action", slot: 1, text }), {
+      kind: "action",
+      slot: 1,
+      text: shown,
+    });
   assert.equal(activity.gap, undefined);
 });
 
@@ -538,7 +555,7 @@ test("child labels survive restart but ephemeral captions expire at settlement a
   agents.note("id1", "title", "Duplicate");
   agents.note("id1", "summary", "Compiling");
   agents.note("id1", "progress", "Running build");
-  agents.note("id1", "action", "cargo test secret");
+  agents.note("id1", "action", "cargo test parser\nsecret");
   agents.note("id2", "title", "Check the build");
   agents.note("id2", "title", "/private/key");
   agents.note("other", "summary", "Unrelated");
@@ -556,7 +573,7 @@ test("child labels survive restart but ephemeral captions expire at settlement a
   const row = summary(first).subagents!.items[0];
   assert.equal(row.title, "Run tests");
   assert.equal(row.summary?.text, "Compiling");
-  assert.equal(row.action, "cargo test …");
+  assert.equal(row.action, "cargo test parser …");
   assert.equal(row.progress?.text, "Running build");
   assert.equal(row.tokens, 50);
   assert.equal(first.subagents!.items[1].title, "Check the build");
