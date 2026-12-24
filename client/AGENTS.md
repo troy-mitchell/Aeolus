@@ -31,6 +31,10 @@ them without a build step. The app's `tsc` checks their JSDoc types.
 - `usage.js` reduces every limit to one share for each architect and account
   and to an average for each role. It also decides when to ask again, with the
   timer of the caller.
+- `live.js` decides what the console shows while it works on a message, and
+  reads it beside the snapshot. Its cases are in
+  `tests/fixtures/console-work.json`. Never store a record or put one into the
+  state.
 - Describe the state you read in `snapshot.js` and import its types. Keep one
   description for every module.
 - Draw icons from `icons.js` and replies from the tree of `markdown.js`. Pass

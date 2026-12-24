@@ -167,6 +167,9 @@ where the kept text is cut. Repeat it after a change to the credential masks.
 follows the turn over the socket and the browser listener.
 `tests/native-console.test.ts` covers the reports of the native clients.
 
+`node --test tests/client-live.test.ts` covers what a client shows of a turn,
+the order of the records and the requests with a controlled clock.
+
 ## Console skills
 
 Run `node --test tests/profiles.test.ts tests/console-skills.test.ts tests/stage-daemon.test.ts tests/fast-opt-in.test.ts`.
