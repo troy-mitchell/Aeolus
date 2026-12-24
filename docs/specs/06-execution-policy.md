@@ -62,12 +62,20 @@ attempt then chooses its guidance and tool in one of three ways.
 | --- | --- | --- |
 | Not off | The captured policy, unchanged | As configured |
 | Off, no batch review pending | A fixed notice that delegation is off, the question protocol and reporting rules | None. Categories are empty and no planning, batch, fresh review or resume hint is offered |
-| Off, batch review pending | The captured policy followed by a notice to record only the decision | `delegate_batch` limited to a decision on the returned job, as in a takeover review |
+| Off, batch review pending | Only the current decision protocol, without the earlier assignment instructions | `delegate_batch` limited to a decision on the returned job, as in a takeover review |
+
+With assignments enabled, use only Aeolus for parallel work. The architect
+keeps investigation, design, scope decisions and review. In both paths it
+identifies independent outcomes before implementing, separates shared
+validation from independent edits, reuses checks and reviews results as
+they arrive. Keep the shared guidance out of the native compatibility key.
 
 The off notice replaces earlier delegation rules in the native session,
 including required delegation. It applies only to Aeolus executors. For
-ordinary work direct the architect to use native subagents when available
-for independent tasks. Leave model and effort overrides unset. The
+ordinary work the setting requests concurrent native subagents as soon as
+independent outcomes are ready. No further chat request is required.
+Use the client's own limits and completion notifications. Reassess after
+each return, interruption and handoff. Preserve explicit restrictions. Leave model and effort overrides unset. The
 architect retains the design, integration, review and verification. Keep
 batch decisions and prerequisite checks restricted to their current job.
 A serial or interrupted review adds the

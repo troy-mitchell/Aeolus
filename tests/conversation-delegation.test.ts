@@ -142,6 +142,43 @@ test("off limits Aeolus executors while the architect directs native subagents",
   }
 });
 
+test("the switch changes who does independent work, not what the architect checks", () => {
+  const policy = "# Delegation rules\nDelegate all execution work.";
+  const launch = (off: boolean, job?: string) => {
+    const { instructions, delegation } = launchGuidance(
+      policy,
+      true,
+      off ? { delegation: "off" } : {},
+      job,
+    );
+    return rules(instructions, delegation);
+  };
+  const on = launch(false);
+  const off = launch(true);
+  for (const text of [off, on]) {
+    assert.match(text, /independently reviewable outcomes.*shared writes/);
+    assert.match(text, /coupled edits.*regression tests together/);
+    assert.match(text, /later check.*shared build, device or lock/);
+    assert.match(text, /only authorized temporary resources/);
+    assert.match(text, /focused tests.*integration checks.*full regression/);
+    assert.match(text, /Reuse successful gates/);
+    assert.match(text, /completion notifications.*Never sleep/);
+    assert.equal(text.split("Own the design and interfaces").length, 2);
+  }
+  assert.match(on, /Do not launch or reactivate native subagents/);
+  assert.match(on, /delegate_batch.*independent outcomes together/);
+  assert.doesNotMatch(on, /start their subagents|No additional chat request/);
+  assert.match(off, /user requests parallel work with native subagents/);
+  assert.match(off, /start their subagents together before.*waiting/);
+  assert.match(off, /On each completion.*without waiting.*newly independent/);
+  assert.match(off, /compaction.*Never duplicate/);
+  assert.doesNotMatch(off, /inspect_workspace|verificationOnly|serialReason/);
+  const decision = launch(true, "job");
+  assert.match(decision, /delegate_batch with jobs: \[\]/);
+  assert.doesNotMatch(decision, /Delegate all|start their subagents|serialReason/);
+  assert.equal(launch(false), on);
+});
+
 test("the switch guidance never reuses the rewritten policy heading", () => {
   for (const text of [offNotice, offReviewNotice, offReviewDirection])
     assert(!text.startsWith("# Delegation rules\n"));
@@ -164,8 +201,8 @@ test("the switch guidance never reuses the rewritten policy heading", () => {
   assert.deepEqual(
     launchGuidance(policy, true, { delegation: "off" }, "job1"),
     {
-      instructions: policy + "\n\n" + offReviewNotice,
-      delegation: true,
+      instructions: offReviewNotice,
+      delegation: false,
       offer: "decision",
     },
   );
@@ -755,6 +792,7 @@ test("a batch review while off records only the job decision", async (t) => {
   assert.equal(reviewTool.allowFreshReview, false);
   assert.equal(reviewTool.resumeCategory, undefined);
   assert(review.system.includes(offReviewNotice));
+  assert.doesNotMatch(review.system, /# Delegation rules|start their subagents/);
   assert(review.input.includes(offReviewDirection));
   assert.match(review.input, /Use jobs: \[\] and only accept or reject this job/);
   // The synthesis after the last decision runs with no assignment tool.

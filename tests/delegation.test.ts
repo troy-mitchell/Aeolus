@@ -241,8 +241,9 @@ test("serial handoffs share a snapshot, survive restart and re-read rules on new
     );
     assert.match(
       c.system,
-      /independently reviewable outcomes.*delegate_batch.*independent outcomes together/,
+      /independently reviewable outcomes.*shared writes/,
     );
+    assert.match(c.system, /delegate_batch.*independent outcomes together/);
     assert.match(
       c.system,
       /independent edits.*verificationOnly.*after listing the edits/,

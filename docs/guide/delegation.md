@@ -160,6 +160,8 @@ assignments:
 ```
 
 With this policy, the architect may handle small, low-risk changes directly.
+With active assignments, parallel work goes to Aeolus executors. The
+architect is instructed to keep native subagents out of this path.
 An explicit request to delegate still applies. Set `requireDelegation` to
 `true` to instruct the architect to delegate even minor execution work.
 That setting requires at least one assignment.
@@ -189,15 +191,21 @@ policy again. See the [local API](../specs/07-event-delivery.md#conversation-set
 The switch controls Aeolus executor jobs. It overrides
 `requireDelegation: true` for this conversation only. The architect keeps
 the design, integration, review and final checks. For independent tasks
-it is instructed to use the client's native subagents at their default
-reasoning effort, without choosing a model or effort for them. Simple work
+the switch itself requests parallel work with the client's native
+subagents. You do not need to repeat that request in chat. The architect
+starts independent tasks together when supported, reviews each result
+as it arrives and starts newly unblocked work. It leaves the model and
+reasoning effort at the client's defaults. Simple work
 and clients without that tool continue directly. Project rules and explicit
 user restrictions still apply.
 
 Native subagents use the client's own permissions and quota. They do not
 create Aeolus jobs, reserve worker slots or receive separate Aeolus
-worktrees. Tell the architect explicitly if you also want it to work
-alone.
+worktrees. A shared device check can wait until the edits are ready.
+Conflicting writes stay serial unless the architect can isolate them.
+The model judges independence. Aeolus does not infer task counts from
+message text or guarantee a particular number of concurrent agents.
+Tell the architect explicitly if you also want it to work alone.
 
 With Claude Code, a reply while native background work continues can
 be an interim update. You can add context to the same turn. An interrupt
