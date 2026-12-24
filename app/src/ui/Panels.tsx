@@ -22,7 +22,7 @@ import { tr } from "../../../client/text.js";
 import { useBack } from "./back";
 import { IconButton } from "./Button";
 import type { IconId } from "./Icon";
-import { Sky } from "./Surfaces";
+import { Sky, SlidingDrawer } from "./Surfaces";
 import { useBottom } from "./insets";
 import { move, useReducedMotion } from "./motion";
 import {
@@ -162,6 +162,8 @@ export function Panels(props: {
     const before = seen.drawer;
     if (before && before !== drawer && !panels[before].docked)
       setMoving(before);
+    else if (!before && drawer && panels.phone && !moving && !still)
+      setMoving(drawer);
     // A docked panel slides when it is hidden or shown again, but not when
     // the window changes.
     const side = sides.find(
@@ -190,7 +192,7 @@ export function Panels(props: {
     move(at[side], open ? 1 : 0, kind, () => {
       // React keeps an update that changes nothing for the next render. There
       // it would undo the setMoving() above, and the panel would not move.
-      if (latest.current.moving) setMoving(undefined);
+      if (latest.current.moving === side) setMoving(undefined);
     });
   };
   const latest = useRef({ props, panels, window, drawer, moving, settle });
@@ -257,6 +259,7 @@ export function Panels(props: {
     });
   }, [at]);
 
+  const sliding = panels.phone && !!moving && !still;
   return (
     <View style={styles.fill} {...pan.panHandlers}>
       <View
@@ -279,7 +282,11 @@ export function Panels(props: {
           },
         ]}
       >
-        {props.children}
+        {/* An opaque phone panel covers the whole workspace. There is no
+            reason to restore the filters underneath until it leaves. */}
+        <SlidingDrawer value={sliding || (panels.phone && !!drawer)}>
+          {props.children}
+        </SlidingDrawer>
       </View>
       {sides.map((side) => {
         const { docked, width, ...now } = panels[side];
@@ -309,7 +316,7 @@ export function Panels(props: {
               style={[
                 themedStyles.panel,
                 themedStyles[side],
-                !docked && themedStyles.raised,
+                !docked && !panels.phone && themedStyles.raised,
                 { width },
                 {
                   transform: [
@@ -333,7 +340,7 @@ export function Panels(props: {
                 open={drawer === side}
                 covered={docked ? !now.shown : drawer !== side}
               >
-                {props[side]}
+                <SlidingDrawer value={sliding}>{props[side]}</SlidingDrawer>
               </PanelContent>
             </Animated.View>
           </Activity>

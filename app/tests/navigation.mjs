@@ -694,6 +694,14 @@ const cases = {
   async motion() {
     const ui = await client("motion", { motion: true });
     const { page, item } = ui;
+    const settledDock = async (tab) => {
+      const filter = await item("dock-" + tab).evaluate(
+        (dock) =>
+          getComputedStyle(dock.firstElementChild.firstElementChild)
+            .backdropFilter,
+      );
+      assert(filter.includes("blur("), tab + " has settled");
+    };
     /** What is painted while `change` runs, from the press on. */
     const frames = async (change) => {
       await page.evaluate(() => {
@@ -709,7 +717,11 @@ const cases = {
         requestAnimationFrame(function sample() {
           const panel = at("panel-left");
           const list = at("entries") ?? at("settings");
+          const glass = at("dock-left")?.firstElementChild?.firstElementChild;
+          const paint = glass && getComputedStyle(glass);
           window.painted.push({
+            blur: paint?.backdropFilter,
+            shadow: paint?.boxShadow,
             time: performance.now(),
             title: at("title").textContent,
             row: list?.querySelector("[data-testid^=entry-]")?.dataset.testid,
@@ -751,6 +763,7 @@ const cases = {
     await ui.choose("subject-other");
     await ui.drawer();
     await page.waitForTimeout(500);
+    await settledDock("left");
     const chosen = await frames(() => item("subject-notes").click());
     const named = chosen.findIndex((p) => p.title === "Field notes");
     const drawn = chosen.findIndex((p) => p.row?.includes("notes"));
@@ -760,8 +773,16 @@ const cases = {
       chosen.slice(named, drawn).map((p) => Math.round(p.drawer)),
     );
     assert(steps.size >= places(chosen, 4), "the drawer moves: " + [...steps]);
-    // Its way is seen from the beginning, also with few frames a second.
+    // Keep the rim and tint. Sampling the backdrop or blurring shadows
+    // for each new position can cost the whole slide on a phone.
     const open = chosen[named].drawer;
+    const sliding = chosen.filter((p) => p.drawer > 2 && p.drawer < open - 2);
+    assert(sliding.length > 0);
+    for (const p of sliding) {
+      assert.equal(p.blur, "none", "a moving dock samples no background");
+      assert.equal(p.shadow, "none", "a moving dock casts no shadow");
+    }
+    // Its way is seen from the beginning, also with few frames a second.
     const start = chosen.findIndex((p) => p.drawer < open - 1);
     const early = chosen.filter(
       (p, i) => i >= start && p.time < chosen[start].time + 30,
@@ -785,7 +806,9 @@ const cases = {
     // The same for a press beside it.
     await ui.drawer();
     await page.waitForTimeout(500);
+    await settledDock("left");
     const closed = await frames(() => item("left-projects").tap());
+    await settledDock("chat");
     const slid = new Set(closed.map((p) => Math.round(p.drawer)));
     assert(slid.size >= places(closed, 5), "the drawer closes: " + [...slid]);
     assert.equal(closed.at(-1).drawer, 0);

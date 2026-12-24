@@ -185,7 +185,10 @@ composer when a status changes.
 Use the shared motion helpers. Fade and slide a newly opened view, show
 where a sheet came from and move the selected segment. Animate transforms
 and opacity, keep identity across live updates and skip nonessential
-motion when requested. Respect focus, Escape, Android back and browser
+motion when requested. A full-width drawer has no outer shadow. While
+it slides, use the rim and a denser tint on the controls. Restore their
+shadows and backdrop only on the surface that comes to rest in view.
+Respect focus, Escape, Android back and browser
 history. Keep text input and its main action in reach above the keyboard.
 
 ## Checks

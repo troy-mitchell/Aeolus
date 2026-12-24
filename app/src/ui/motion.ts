@@ -16,7 +16,7 @@ export const stands = reduced.get;
 const enter = Easing.bezier(0.22, 1, 0.36, 1);
 const leave = Easing.bezier(0.4, 0, 0.8, 0.25);
 // Starts slowly enough to be seen where a phone shows only a few frames.
-const close = Easing.bezier(0.3, 0, 0.2, 1);
+const close = Easing.bezier(0.43, 0, 0.27, 1);
 
 /**
  * In milliseconds: a surface that comes or goes, a drawer or a sheet that
