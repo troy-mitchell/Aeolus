@@ -636,9 +636,13 @@ const cases = {
       assert(pencil.x > tab.x + tab.width && pencil.y <= tab.y);
       await bounds("projects");
       await bounds("to-console");
+      const editor = await draft.elementHandle();
+      const metrics = (el) => [el.placeholder, getComputedStyle(el).lineHeight];
+      const beforeFocus = await editor.evaluate(metrics);
       await draft.tap();
       await item("composer-actions").waitFor();
-      assert(await draft.evaluate((el) => document.activeElement === el));
+      assert(await editor.evaluate((el) => document.activeElement === el));
+      assert.deepEqual(await editor.evaluate(metrics), beforeFocus);
       assert((await bounds("projects")).y < 60);
       await draft.fill("draft in Console");
       await item("composer-actions").tap();

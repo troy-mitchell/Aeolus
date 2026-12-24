@@ -269,8 +269,22 @@ try {
         "--windows",
       ),
     );
+  // The Write control becomes the composer under the first tap. Exercise
+  // its actual input connection before using the same keys for search.
+  for (const [n, { x, y }] of keys.entries()) {
+    shell("input", "tap", String(x), String(y));
+    await find(
+      "first letters from the keyboard",
+      (node) =>
+        node["resource-id"] === "draft" &&
+        node.text.toLowerCase() === "ok".slice(0, n + 1),
+    );
+  }
+  shell("input", "keyevent", "67", "67");
   back();
   await keyboard(false);
+  await field("dock-chat");
+  step("Write receives native keyboard input and returns to the dock");
   // Once is not enough. With React Native's own autoFocus the field stayed
   // empty in 13 of 20 openings.
   for (let i = 0; i < 5; i++) {

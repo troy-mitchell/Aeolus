@@ -78,7 +78,7 @@ export function Field(
       ref={own}
       testID={id}
       accessibilityLabel={label}
-      placeholderTextColor={launcher ? colors.ink : colors.muted}
+      placeholderTextColor={launcher ? "transparent" : colors.muted}
       selectionColor={colors.accent}
       cursorColor={colors.accent}
       aria-busy={busy}
@@ -107,17 +107,18 @@ export function Field(
           : inset
             ? styles.inner
             : [styles.boxed, large && styles.large, outline],
-        // After the smallest height of a single line.
+        // Keep the text metrics and hint stable as the phone editor opens.
+        // Replacing empty native text on focus can invalidate Android's
+        // first input connection before its first commit reaches us.
+        input.multiline && [
+          platform.growing,
+          styles.multiline,
+          {
+            minHeight: (minLines ?? 3) * line + around,
+            maxHeight: (maxLines ?? 8) * line + around,
+          },
+        ],
         launcher && styles.launcher,
-        input.multiline &&
-          !launcher && [
-            platform.growing,
-            styles.multiline,
-            {
-              minHeight: (minLines ?? 3) * line + around,
-              maxHeight: (maxLines ?? 8) * line + around,
-            },
-          ],
       ]}
     />
   );
@@ -174,7 +175,7 @@ const useStyles = themed((c) => ({
   },
   inner: { flex: 1, alignSelf: "stretch", paddingVertical: 10 },
   bare: { paddingHorizontal: 4, paddingVertical: 3 },
-  launcher: { minHeight: 66, padding: 0 },
+  launcher: { minHeight: 66, maxHeight: 66, padding: 0 },
   focused: { borderColor: c.accent },
   wrong: { borderColor: c.red },
   disabled: { opacity: 0.6 },

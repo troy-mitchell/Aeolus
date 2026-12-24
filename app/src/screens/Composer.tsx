@@ -236,7 +236,7 @@ export function Composer(props: {
                     : tr("Write a message")
                   : tr("Message")
               }
-              placeholder={compact ? "" : now.placeholder}
+              placeholder={now.placeholder}
               minLines={1}
               // A third of the screen, also above a keyboard.
               maxLines={Math.max(
