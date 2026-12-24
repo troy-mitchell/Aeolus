@@ -55,8 +55,10 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   from `compose.js`. `navigation.js` describes what surrounds it and counts what
   waits for the user in `outstanding`, the only place that does. `trail.js`
   names each place and the way back. `position.js` decides where it opens and
-  what is new there. Take both from it and keep no second memory. Submit
-  every request through `commands.js`, which repeats an unconfirmed one
+  what is new there. Take both from it and keep no second memory. `draft.js`
+  owns the text of a composer and its way to the daemon. Keep one object for
+  each conversation, because two composers can show it and only one may write.
+  Submit every request through `commands.js`, which repeats an unconfirmed one
   under its own ID. Only `move()` in `archive.js` does not, because the receipt
   of a lost request would answer a later press for the same change.
 - What a client keeps passes two modules, and each rule has one owner.

@@ -221,7 +221,11 @@ begins on the screen and remains, else the request of the turn that fills it.
 
 `ConversationPosition.ts` opens the list and writes the reader's place down,
 by the rules of `client/position.js`. It belongs to one mounted conversation
-and shares only the store, so several can be mounted. `spot()` names the place
+and shares only the store, so several can be mounted. `ConversationVisits.ts`
+holds what belongs to the conversation itself: its folds, its receipts and its
+draft. A conversation that mounts while the same one is still there takes its
+place. It starts with the place, the cursor and the news that the older one
+hands over, and the older one writes nothing any more. `spot()` names the place
 by a message, and `start` returns to it. Both measure below the line between
 two turns, which the first row of a page does not have. A position is written
 once the list rests, on leaving and when the tab or the app is hidden, never

@@ -1,20 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import {
   Animated,
   StyleSheet,
   View,
   type TextInputInstance,
 } from "react-native";
-import {
-  compose,
-  delivered,
-  draftKey,
-  edit,
-  prepare,
-  shortcut,
-  type Draft,
-  type Mode,
-} from "../../../client/compose.js";
+import { compose, shortcut, type Mode } from "../../../client/compose.js";
+import type { drafting } from "../../../client/draft.js";
 import { tr } from "../../../client/text.js";
 import { usePlace } from "../place";
 import { useActions, useSession } from "../session";
@@ -36,66 +35,63 @@ import {
   useFeedback,
 } from "../ui";
 import { move } from "../ui/motion";
-import { resume, useFrame, useKeys, useRoom } from "./ConversationDevice";
+import {
+  carry,
+  resume,
+  useFrame,
+  useKeys,
+  useRoom,
+} from "./ConversationDevice";
 import { pinned } from "./ConversationRow";
+import type { Cursor } from "./ConversationVisits";
 
 /** Height of a line of the field. */
 const LINE = 23;
 
 /**
  * Writes to the open conversation. The draft stays until the daemon has
- * confirmed it. `room` is the height of the conversation with the composer.
+ * confirmed it. It belongs to the conversation, not to this composer, because
+ * the floating and the full one can both be there for a moment. `room` is the
+ * height of the conversation with the composer.
  */
-export function Composer(props: { room: number; onSent: () => void }) {
+export function Composer(props: {
+  room: number;
+  draft: ReturnType<typeof drafting>;
+  /** Where the user writes, kept for a composer that takes the place. */
+  cursor: RefObject<Cursor>;
+  onSent: () => void;
+}) {
   const styles = useStyles();
   const bottom = useBottom();
   const { below } = useRoom();
   const frame = useFrame();
   const { subject } = usePlace();
   const now = useSession((s) => compose(s.state, subject, s.online));
-  const { state, perform, show, drafts, toast } = useActions();
-  const key = draftKey(subject);
-  const stored = (): Draft | null => JSON.parse(drafts.get(key) ?? "null");
-  const [text, setText] = useState(() => stored()?.text ?? "");
+  const { state, perform, show, toast } = useActions();
+  const { draft, cursor } = props;
+  const { text, sending } = useSyncExternalStore(
+    draft.subscribe,
+    draft.get,
+    draft.get,
+  );
   const [focused, setFocused] = useState(false);
   const field = useRef<TextInputInstance>(null);
-  const [sending, setSending] = useState<string>();
-  const busy = useRef(false);
+  useLayoutEffect(() => carry(field.current, cursor.current), [cursor]);
 
-  // Another tab can have stored a text that this field does not show.
-  const shown = useRef(text);
-  function display(text: string) {
-    shown.current = text;
-    setText(text);
-  }
-  useEffect(
-    () => drafts.watch(key, () => display(stored()?.text ?? "")),
-    [drafts, key],
-  );
-  function change(text: string) {
-    const draft = edit(state(), subject, shown.current ? stored() : null, text);
-    if (draft) drafts.set(key, JSON.stringify(draft));
-    else drafts.remove(key);
-    display(text);
-  }
   async function send(mode?: Mode) {
-    if (busy.current) return;
-    const draft = stored();
-    if (draft?.text !== shown.current) return;
-    const { request, question, note } = prepare(state(), subject, draft, mode);
-    if (note) toast(note);
-    if (question) show("Decision", { id: question.id });
-    if (!request || !draft) return;
-    busy.current = true;
-    setSending(mode?.key ?? "send");
-    const receipt = await perform(request, mode?.label, !!request.confirm);
-    busy.current = false;
-    setSending(undefined);
-    // Text typed in the meantime stays.
-    if (!receipt || !delivered(stored(), draft)) return;
-    change("");
+    const sent = await draft.send(mode, {
+      say: toast,
+      ask: ({ id }) => show("Decision", { id }),
+      submit: (request, mode) =>
+        perform(request, mode?.label, !!request.confirm),
+    });
+    if (!sent) return;
     props.onSent();
     resume(field.current);
+  }
+  function focus(focused: boolean) {
+    cursor.current = { ...cursor.current, focused };
+    setFocused(focused);
   }
   const keys = useKeys(
     {
@@ -132,9 +128,12 @@ export function Composer(props: { room: number; onSent: () => void }) {
         // A third of the screen, also above a keyboard.
         maxLines={Math.max(2, Math.min(9, Math.floor(props.room / 3 / LINE)))}
         value={text}
-        onChangeText={change}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onChangeText={draft.change}
+        onFocus={() => focus(true)}
+        onBlur={() => focus(false)}
+        onSelectionChange={({ nativeEvent: { selection } }) => {
+          cursor.current = { ...cursor.current, selection };
+        }}
         {...keys}
       />
       <View style={styles.line}>

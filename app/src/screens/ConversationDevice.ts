@@ -11,6 +11,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { tr } from "../../../client/text.js";
+import type { Cursor } from "./ConversationVisits";
 
 /** How far a list is scrolled, if that is known without waiting for an event. */
 export const offset = (_list: ScrollViewInstance): number | undefined =>
@@ -107,6 +108,15 @@ export function useKeys(
 }
 /** Continue writing after a message was sent. The app never left the field. */
 export const resume = (_field: TextInputInstance | null) => {};
+/** Continue in the field that takes the place of another one, where it was. */
+export function carry(
+  field: TextInputInstance | null,
+  { focused, selection }: Cursor,
+) {
+  if (!focused) return;
+  field?.focus();
+  if (selection) field?.setSelection(selection.start, selection.end);
+}
 
 /** What the text of a folded message is, which unfolds its turn. */
 export const folded = (label: string): PressableProps => ({

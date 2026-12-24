@@ -34,9 +34,11 @@ const apparent = () => AppState.currentState !== "background";
 
 /**
  * Ask the daemon what it does while a WorkCard is on the screen, and never
- * otherwise. Returns what to call when anything on the screen may have moved.
+ * otherwise. Only the console has one, and a project beside it changes nothing.
+ * Returns what to call when anything on the screen may have moved.
  */
 export function useWatching(
+  main: boolean,
   rows: RowModel[],
   list: RefObject<ListHandle | null>,
   leaving: boolean,
@@ -49,14 +51,17 @@ export function useWatching(
   latest.current = { rows, active };
   const look = useCallback(() => {
     const { rows, active } = latest.current;
+    if (!main) return;
     turns.watch(
       active &&
         rows.some(
           (row) => row.kind === "work" && list.current?.exposure(row.key),
         ),
     );
-  }, [turns, list]);
+  }, [main, turns, list]);
   useEffect(look, [look, rows, active]);
-  useEffect(() => () => turns.watch(false), [turns]);
+  useEffect(() => {
+    if (main) return () => turns.watch(false);
+  }, [main, turns]);
   return look;
 }
