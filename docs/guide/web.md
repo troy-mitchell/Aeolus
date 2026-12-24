@@ -255,8 +255,12 @@ settings.
   inserts a newline and Ctrl+Enter or Command+Enter of an attached
   keyboard sends. Queue and Interrupt appear only for
   eligible turns. Ctrl+E queues and Ctrl+X interrupts with a nonempty
-  focused draft and no selection. A delegated interruption asks the
-  architect to decide whether to stop the child. If the client has closed
+  focused draft and no selection. While a project works and the draft is
+  empty, the send button stops the turn. It asks first and names the task.
+  Ctrl+X in the empty draft does the same, or runs your oldest queued message
+  next if the client offers that. Text of any kind, even a space, keeps both
+  from stopping, and Enter never does. The console has no such button. A
+  delegated interruption asks the architect to decide whether to stop the child. If the client has closed
   input and **Stop and send** appears, that action or Ctrl+X authorizes
   stopping the client and its process group. The correction runs first
   after a confirmed exit. If a question arrives during shutdown, answer

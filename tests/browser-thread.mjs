@@ -607,12 +607,16 @@ async function keys(test) {
   await frames();
   assert.equal(await text(), "draft");
   assert.deepEqual(bodies(), [], name("no interruption"));
-  // Ctrl+X cuts a selection. Without one it interrupts, and Ctrl+E queues.
+  // Ctrl+X cuts a selection. Without one it interrupts, and Ctrl+E queues. On
+  // an empty draft the first asks before it stops the turn.
   await publish(() => (run.canInterrupt = true));
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Control+x");
   assert.equal(await text(), "");
   await page.keyboard.press("Control+x");
+  await item("confirm").waitFor();
+  await page.keyboard.press("Escape");
+  await item("confirm").waitFor({ state: "detached" });
   await page.keyboard.press("Control+e");
   await frames();
   assert.deepEqual(bodies(), [], name("selection and empty draft"));

@@ -177,6 +177,9 @@ While a project works, more buttons can stand beside the send button:
 | **Stop and send** | The client no longer accepts input. It stops, then your message runs next. |
 | **End turn and send** | The same, but unfinished background work of the client also stops. The app asks first. |
 
+As long as you have written nothing, the send button shows a square instead and
+stops the task. The app asks first. The console has no such button.
+
 A waiting message can offer **End turn and send now**. The [browser
 guide](web.md#work-with-conversations) describes these actions in detail.
 **Answer** opens a question of the project. While a question is open, the

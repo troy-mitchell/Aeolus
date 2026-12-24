@@ -12,7 +12,13 @@ import {
   View,
   type TextInputInstance,
 } from "react-native";
-import { compose, shortcut, type Mode } from "../../../client/compose.js";
+import {
+  bare,
+  compose,
+  shortcut,
+  type Mode,
+  type Press as Ending,
+} from "../../../client/compose.js";
 import type { drafting } from "../../../client/draft.js";
 import { tr } from "../../../client/text.js";
 import { usePlace } from "../place";
@@ -67,6 +73,7 @@ export function Composer(props: {
   const frame = useFrame();
   const { subject } = usePlace();
   const now = useSession((s) => compose(s.state, subject, s.online));
+  const online = useSession((s) => s.online);
   const { state, perform, show, toast } = useActions();
   const { draft, cursor } = props;
   const { text, sending } = useSyncExternalStore(
@@ -89,6 +96,13 @@ export function Composer(props: {
     props.onSent();
     resume(field.current);
   }
+  // From the press until the snapshot shows that the turn stops.
+  const [ending, setEnding] = useState(false);
+  async function end({ request, label, danger }: Ending) {
+    setEnding(true);
+    await perform(request, label, danger);
+    setEnding(false);
+  }
   function focus(focused: boolean) {
     cursor.current = { ...cursor.current, focused };
     setFocused(focused);
@@ -98,6 +112,12 @@ export function Composer(props: {
       send: () => void send(),
       enabled: now.enabled,
       shortcut(key) {
+        if (!text) {
+          const now = key === "x" && online && !sending && !ending;
+          const press = now ? bare(state(), subject) : undefined;
+          if (press) void end(press);
+          return !!press;
+        }
         if (!text.trim()) return false;
         const { mode, note } = shortcut(state(), subject, key);
         if (mode) void send(mode);
@@ -152,9 +172,13 @@ export function Composer(props: {
         </Presence>
         {!!now.note && <Text kind="small">{now.note}</Text>}
         <Send
-          busy={!!sending}
+          busy={!!sending || ending}
           ready={now.enabled && !!text.trim()}
-          onPress={() => void send()}
+          stop={text || sending ? undefined : now.stop?.label}
+          onPress={() => {
+            if (text || !now.stop) void send();
+            else void end(now.stop);
+          }}
         />
       </View>
     </View>
@@ -185,22 +209,33 @@ function Modes(props: {
   );
 }
 
-/** Grows once there is something to send, and shows that it is on its way. */
-function Send(props: { ready: boolean; busy: boolean; onPress: () => void }) {
+/**
+ * Grows once there is something to send, and shows that it is on its way.
+ * Without a draft it can `stop` the turn. It stays the same button, so the
+ * focus stays on it.
+ */
+function Send(props: {
+  ready: boolean;
+  busy: boolean;
+  /** What it is called then. */
+  stop?: string;
+  onPress: () => void;
+}) {
   const styles = useStyles();
   const feedback = useFeedback("solid");
-  const { busy } = props;
-  const ready = props.ready && !busy;
+  const { busy, stop } = props;
+  const ready = (props.ready || !!stop) && !busy;
+  const label = stop ?? tr("Send");
   const at = useRef(new Animated.Value(ready ? 1 : 0)).current;
   useEffect(() => move(at, ready ? 1 : 0, "settle"), [at, ready]);
   const between = (from: number) =>
     at.interpolate({ inputRange: [0, 1], outputRange: [from, 1] });
   return (
     <Press
-      id="send"
-      tip={tr("Send")}
+      id={stop ? "stop" : "send"}
+      tip={label}
       accessibilityRole="button"
-      accessibilityLabel={tr("Send")}
+      accessibilityLabel={label}
       aria-disabled={!ready}
       aria-busy={busy}
       disabled={!ready}
@@ -215,8 +250,11 @@ function Send(props: { ready: boolean; busy: boolean; onPress: () => void }) {
           }}
         >
           <View style={[styles.send, feedback(state)]}>
-            <Presence shown={!busy} style={styles.sign}>
+            <Presence shown={!busy && !stop} style={styles.sign}>
               <Icon name="send" size={19} tone="bg" />
+            </Presence>
+            <Presence shown={!busy && !!stop} style={styles.sign}>
+              <Icon name="stop" size={15} tone="bg" />
             </Presence>
             <Presence shown={busy} style={styles.sign}>
               <Spinner tone="bg" />

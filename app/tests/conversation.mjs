@@ -2960,6 +2960,75 @@ const cases = {
     await ui.close();
   },
 
+  /** Without a single character in the draft the button stops the turn. */
+  async stopping() {
+    for (const width of [390, 1360]) {
+      const id = await project("Import order " + width);
+      const ui = await client("stopping-" + width, { width });
+      const { page, item } = ui;
+      const draft = item("draft");
+      const stop = page.getByRole("button", { name: "Stop task" });
+      const send = page.getByRole("button", { name: "Send", exact: true });
+      // The architect of the fixture names the project itself.
+      const question = page.getByText("Stop task “Inspect project”?");
+      const sent = (end) => ui.posts.filter(({ path }) => path.endsWith(end));
+      const answer = (id) => item(id).click();
+      await ui.open(id);
+      assert.equal(await stop.count(), 0, "nothing runs");
+      await draft.fill("block");
+      await send.click();
+      const { runs } = await f.until((s) =>
+        s.runs.some((r) => r.subject === id && r.status === "running"),
+      );
+      const run = runs.find((r) => r.subject === id && r.status === "running");
+      await stop.waitFor();
+      assert.equal(await send.count(), 0);
+      await ui.shot("stop");
+      // Text makes it the button to send again, and blank text neither.
+      await draft.fill("Look at the export");
+      await send.waitFor();
+      assert.equal(await stop.count(), 0);
+      await draft.fill("\n ");
+      assert(await send.isDisabled(), "blank text");
+      await draft.press("Control+x");
+      await draft.fill("");
+      await stop.waitFor();
+      // Enter never stops anything.
+      await draft.press("Enter");
+      await draft.fill("");
+      await ui.rest(200);
+      assert.equal(await question.count(), 0);
+      await draft.press("Control+x");
+      await question.waitFor();
+      await ui.shot("question");
+      await answer("dismiss");
+      await question.waitFor({ state: "detached" });
+      assert.deepEqual(sent("/cancel"), []);
+      assert(await draft.evaluate((n) => n === document.activeElement));
+      // The console runs on and has no such button.
+      await ui.open("main");
+      assert.equal(await stop.count(), 0, "the console");
+      await draft.press("Control+x");
+      await ui.rest(200);
+      assert.equal(await question.count(), 0);
+      await ui.open(id);
+      await stop.click();
+      await question.waitFor();
+      await answer("confirm");
+      await until(() => sent("/cancel").length, "stopped");
+      const [{ path, body }] = sent("/cancel");
+      assert.equal(path, `runs/${run.id}/cancel`);
+      assert.equal(body.expectedAttempt, run.attempt);
+      assert.equal(body.expectedStatus, "running");
+      await f.until((s) => !s.runs.some((r) => r.status === "running"));
+      await send.waitFor();
+      assert(await send.isDisabled());
+      assert.equal(sent("/cancel").length, 1);
+      await ui.close();
+    }
+    ok("without a draft the button and Ctrl+X stop the turn after a question");
+  },
+
   async layouts() {
     const id = await project("Notes review");
     const shown = (await f.api()).entries

@@ -8,6 +8,7 @@ import {
   sendBody,
   title,
 } from "./model.js";
+import { stop } from "./run.js";
 import { tr } from "./text.js";
 
 /**
@@ -30,6 +31,9 @@ import { tr } from "./text.js";
  * A request to submit as it is. It stays pinned even if the conversation
  * moves on while the user confirms it.
  * @typedef {{ path: string, body: object, confirm?: import("./run.js").Question }} Request
+ *
+ * What a press does without a draft. `label` names it in its question.
+ * @typedef {{ label: string, danger: boolean, request: Request }} Press
  */
 
 /** @param {State} state @param {string} id */
@@ -101,8 +105,23 @@ export function edit(state, id, draft, text) {
 export const delivered = (draft, sent) => draft?.text === sent.text;
 
 /**
+ * Stop the turn of a project. The console has none, because the button of its
+ * composer would not say which of its messages it ends.
+ * @param {State} state
+ * @param {string} id
+ * @returns {Press | undefined}
+ */
+function halt(state, id) {
+  const action = id === "main" ? undefined : stop(state, active(state, id));
+  if (!action) return;
+  const { label, confirm, request } = action;
+  return { label, danger: true, request: { ...request, confirm } };
+}
+
+/**
  * The composer. `question` opens its decision. `modes` follow in order
- * before the ordinary send button, which `enabled` controls.
+ * before the ordinary send button, which `enabled` controls. Without a single
+ * character in the draft that button is `stop` instead, if there is one.
  * @param {State} state
  * @param {string} id
  * @param {boolean} online
@@ -144,7 +163,26 @@ export function compose(state, id, online) {
     modes: offered,
     note: blocked ? tr("Setup required") : undefined,
     enabled: online && !blocked && !noInput,
+    stop: online ? halt(state, id) : undefined,
   };
+}
+
+/**
+ * What Ctrl+X does without a single character in the draft, as in the
+ * terminal: it runs a held message next where the client offers that, and
+ * stops the turn otherwise. Both ask first. Nothing leaves the key its usual
+ * effect.
+ * @param {State} state
+ * @param {string} id
+ * @returns {Press | undefined}
+ */
+export function bare(state, id) {
+  const run = active(state, id);
+  const held = run && releasable(state, run);
+  const request = held && release(state, id, held);
+  if (request)
+    return { label: tr("End turn and send now"), danger: true, request };
+  return halt(state, id);
 }
 
 /**

@@ -270,6 +270,14 @@ their reason. Its number counts only the turns at work.
 A question before something stops names it. Its buttons are **Back** and the
 action itself.
 
+Without a single character in the draft the button to send stops the turn of a
+project instead, whatever that turn waits for. A blank draft neither sends nor
+stops. The button is not there for a turn that already stops, for one that
+needs a review, offline and on the console. In a browser Ctrl+X on the empty
+draft does what it does in the [terminal](05-tui.md#stopping-a-run): it runs
+the oldest held message next if the client offers that, and stops the turn
+otherwise. A browser has no armed key, so both ask first. Enter stops nothing.
+
 The header of the console shows [what is left](../guide/web.md#see-what-is-left)
 in at most two bars, one for the enabled architects and one for the executor
 accounts. [One module](../../client/usage.js) decides what they show:
