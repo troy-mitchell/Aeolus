@@ -7719,12 +7719,15 @@ fn without(a: &App, id: &str, seq: u64) -> Value {
 
 /// The dialog's text between its borders, one row each.
 fn dialog(a: &App, width: u16) -> Vec<String> {
+    panel_rows(a, width, "Delete conversation")
+}
+
+fn panel_rows(a: &App, width: u16, title: &str) -> Vec<String> {
     let rows = columns(a, width, width);
-    let mut rows = rows
-        .iter()
-        .skip_while(|r| !r.contains("╭ Delete conversation"));
+    let title = format!("╭ {title}");
+    let mut rows = rows.iter().skip_while(|r| !r.contains(&title));
     let head = rows.next().expect("the dialog");
-    let edge = head.split_once("╭ Delete conversation").unwrap().0;
+    let edge = head.split_once(&title).unwrap().0;
     let left = edge.chars().count() + 1;
     rows.map(|r| r.chars().skip(left).collect::<String>())
         .take_while(|r| !r.contains('╯'))
@@ -8165,6 +8168,674 @@ fn settings_are_hidden_without_the_daemon_offer() {
     assert!(!bottom(&a, 160).contains("c settings"));
     press(&mut a, Char('c'));
     assert!(a.settings.is_none());
+}
+
+const DAY: u64 = 24 * 60 * 60 * 1000;
+
+/// Three listed conversations and three archived ones, oldest first as the
+/// daemon sends them. The first was hidden before the archive existed.
+fn archivable() -> Value {
+    let now = crate::transcript::now_ms();
+    let mut data = removable();
+    data["features"]["subjects"] = json!(["configure", "delete", "archive", "restore"]);
+    data["archived"] = json!([
+        {"id":"hidden","title":"Hidden","cwd":"/work/hidden","at":now - 190 * DAY,"lastActivity":now - 200 * DAY},
+        {"id":"old","title":"Old parser","cwd":"/work/old","at":now - 2 * DAY,"reason":"age",
+         "lastActivity":now - 36 * DAY,"unread":2},
+        {"id":"mine","title":"Mine","cwd":"/work/mine","at":now - DAY,"reason":"user",
+         "lastActivity":now - 3 * DAY}]);
+    data
+}
+
+/// The state after the daemon moved one conversation to the other list.
+fn moved(a: &App, id: &str, seq: u64) -> Value {
+    let mut next = a.data.clone();
+    next["throughSeq"] = json!(seq);
+    let (from, to) = if a.data["archived"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["id"] == id)
+    {
+        ("archived", "subjects")
+    } else {
+        ("subjects", "archived")
+    };
+    let rows = next[from].as_array_mut().unwrap();
+    let at = rows.iter().position(|s| s["id"] == id).unwrap();
+    let mut row = rows.remove(at);
+    if to == "archived" {
+        let now = crate::transcript::now_ms();
+        row["at"] = json!(now);
+        row["reason"] = json!("user");
+        row["lastActivity"] = json!(now - 5 * DAY);
+    }
+    next[to].as_array_mut().unwrap().push(row);
+    next
+}
+
+/// The one change that waits for the main loop, answered as given.
+fn settle(a: &mut App, result: Answer) -> (String, Value) {
+    let (number, path, body) = a.take_archive().expect("a waiting call");
+    assert!(a.take_archive().is_none(), "one call for each press");
+    a.receive_archive(number, result);
+    (path, body.unwrap())
+}
+
+/// Select with the keys. They also accept a list that has changed.
+fn move_to(a: &mut App, id: &str) {
+    press(a, Char('k'));
+    let at = a.tree().iter().position(|row| row == id).unwrap();
+    while a.selected != at {
+        press(a, Char(if a.selected < at { 'j' } else { 'k' }));
+    }
+}
+
+fn unfold(a: &mut App) {
+    tree_focus(a);
+    move_to(a, "archived");
+    press(a, Enter);
+    assert!(a.archive.open);
+}
+
+#[test]
+fn archived_conversations_are_a_folded_group_below_the_others() {
+    let mut a = app(archivable());
+    tree_focus(&mut a);
+    assert_eq!(a.tree(), ["parser", "next", "last", "archived"]);
+    let folded = rows(&a, 80);
+    assert!(folded.contains(" ▸ Archived 3"), "{folded}");
+    assert!(!folded.contains("Mine") && !folded.contains("/work/mine"));
+    select_subject(&mut a, "archived");
+    let hint = bottom(&a, 160);
+    assert!(hint.contains("Enter fold/expand · q close"), "{hint}");
+    // Nothing else acts on the heading.
+    for key in ['a', 'd', 'c', 'n', 'x', 'i'] {
+        press(&mut a, Char(key));
+        assert!(a.overlay.is_empty() && a.take_archive().is_none(), "{key}");
+        assert!(a.take_deletion().is_none() && a.focus == Focus::Tree);
+    }
+    for key in [Enter, Char('z')] {
+        press(&mut a, key);
+        assert_eq!(a.tree()[3..], ["archived", "mine", "old", "hidden"]);
+        assert_eq!(a.selected, 3, "the heading stays selected");
+        press(&mut a, key);
+        assert_eq!(a.tree().len(), 4);
+    }
+    press(&mut a, Char('z'));
+    let shown = columns(&a, 80, 34);
+    let at = |text: &str| {
+        shown
+            .iter()
+            .position(|r| r.contains(text))
+            .unwrap_or_else(|| panic!("{text}\n{}", shown.join("\n")))
+    };
+    let heading = at("▾ Archived 3");
+    assert_eq!(at("Mine"), heading + 1);
+    assert!(shown[heading + 2].contains("3d · /work/mine"));
+    assert_eq!(at("Old parser"), heading + 3);
+    assert!(shown[heading + 4].contains("36d · 2 unread · "));
+    assert_eq!(at("Hidden"), heading + 5);
+    assert!(shown[heading + 6].contains("200d · /work/hidden"));
+    // z folds the group from any of its rows and stays on the group.
+    select_subject(&mut a, "hidden");
+    let hint = bottom(&a, 160);
+    assert!(
+        hint.contains("Enter details · a restore · z fold · d delete · q close"),
+        "{hint}"
+    );
+    press(&mut a, Char('z'));
+    assert_eq!(a.tree()[a.selected], "archived");
+    // An open group stays open while the list is closed.
+    press(&mut a, Char('z'));
+    press(&mut a, Char('q'));
+    assert_ne!(a.focus, Focus::Tree);
+    tree_focus(&mut a);
+    assert!(rows(&a, 80).contains("▾ Archived 3"));
+    // Above the group z has nothing to fold and types nothing.
+    select_subject(&mut a, "next");
+    press(&mut a, Char('z'));
+    assert!(a.archive.open && a.focus == Focus::Tree);
+    // An empty archive has no group.
+    let mut next = a.data.clone();
+    next["throughSeq"] = json!(11);
+    next["archived"] = json!([]);
+    a.update_snapshot(next);
+    assert_eq!(a.tree(), ["parser", "next", "last"]);
+    assert!(!rows(&a, 80).contains("Archived"));
+}
+
+#[test]
+fn an_older_daemon_shows_no_archive() {
+    let mut data = archivable();
+    // A daemon without the feature could still send the list one day.
+    data["features"]["subjects"] = json!(["configure", "delete", "restore"]);
+    let mut a = app(data);
+    tree_focus(&mut a);
+    assert_eq!(a.tree(), ["parser", "next", "last"]);
+    select_subject(&mut a, "parser");
+    let shown = rows(&a, 160);
+    assert!(
+        !shown.contains("Archived") && !shown.contains("a archive"),
+        "{shown}"
+    );
+    press(&mut a, Char('a'));
+    assert_eq!(a.info, "Update the daemon to archive conversations.");
+    assert!(a.take_archive().is_none() && a.focus == Focus::Tree);
+    a.overlay = "Help".into();
+    let help = rows(&a, 120);
+    assert!(
+        help.contains("Subjects") && !help.contains("a archive"),
+        "{help}"
+    );
+    let mut a = app(archivable());
+    a.overlay = "Help".into();
+    let help = rows(&a, 120);
+    for text in ["a archive or restore", "z fold Archived"] {
+        assert!(help.contains(text), "{help}");
+    }
+}
+
+#[test]
+fn a_archives_at_once_and_a_restore_brings_the_draft_back() {
+    use std::{fs, os::unix::fs::DirBuilderExt};
+    let state = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
+    let mut a = app(archivable());
+    a.enable_drafts(&state);
+    a.open("next".into());
+    press(&mut a, Char('p'));
+    a.open("parser".into());
+    press(&mut a, Char('p'));
+    press(&mut a, Char('i'));
+    a.paste("unsent words");
+    press(&mut a, Esc);
+    tree_focus(&mut a);
+    select_subject(&mut a, "parser");
+    let hint = bottom(&a, 160);
+    assert!(hint.contains("a archive · d delete"), "{hint}");
+    press(&mut a, Char('a'));
+    let (path, body) = settle(&mut a, Ok(json!({"subjectId":"parser","throughSeq":12})));
+    assert_eq!(path, "subjects/parser/archive");
+    assert!(uuid::Uuid::parse_str(body["requestId"].as_str().unwrap()).is_ok());
+    assert_eq!(body.as_object().unwrap().len(), 1);
+    // The row moves with the snapshot and not with the receipt.
+    assert_eq!(a.tree()[0], "parser");
+    let next = moved(&a, "parser", 12);
+    a.update_snapshot(next);
+    assert_eq!(
+        a.info,
+        "Archived. To undo, press a in the Archived group · Parser"
+    );
+    let row = bottom(&a, 80);
+    assert!(
+        row.contains("Archived. To undo, press a in the Archived group"),
+        "{row}"
+    );
+    assert_eq!(a.tree(), ["next", "last", "archived"]);
+    assert!(a.overlay.is_empty());
+    assert_eq!(a.focus, Focus::Tree, "the user stays in the list");
+    assert_ne!(a.current(), "parser");
+    assert!(a.tabs.iter().all(|d| d.id != "parser") && !a.parked.contains_key("parser"));
+    let file = state.join("drafts/draft-parser.json");
+    assert!(fs::read_to_string(&file).unwrap().contains("unsent words"));
+    // The next a does not take the row that moved up.
+    press(&mut a, Char('a'));
+    assert_eq!(a.info, "Subject changed. Select the item again.");
+    assert!(a.take_archive().is_none());
+
+    unfold(&mut a);
+    select_subject(&mut a, "parser");
+    press(&mut a, Char('a'));
+    let (path, second) = settle(&mut a, Ok(json!({"subjectId":"parser","throughSeq":14})));
+    assert_eq!(path, "subjects/parser/restore");
+    assert_ne!(second["requestId"], body["requestId"]);
+    let next = moved(&a, "parser", 14);
+    a.update_snapshot(next);
+    assert_eq!(a.info, "Restored · Parser");
+    assert!(a.archived_subject("parser").is_none() && a.tree().contains(&"parser".into()));
+    a.open("parser".into());
+    assert_eq!(a.editor().lines(), ["unsent words"]);
+    fs::remove_dir_all(state).unwrap();
+}
+
+#[test]
+fn a_held_or_repeated_a_never_takes_the_change_back() {
+    let mut a = app(archivable());
+    unfold(&mut a);
+    select_subject(&mut a, "mine");
+    for _ in 0..4 {
+        press(&mut a, Char('a'));
+    }
+    settle(&mut a, Ok(json!({"subjectId":"mine","throughSeq":12})));
+    // The restored row can stay under the selection. The key still repeats.
+    let next = moved(&a, "mine", 12);
+    a.update_snapshot(next);
+    move_to(&mut a, "mine");
+    press(&mut a, Char('a'));
+    assert!(a.take_archive().is_none());
+    let mut repeated = KeyEvent::new(Char('a'), KeyModifiers::NONE);
+    repeated.kind = KeyEventKind::Repeat;
+    a.key(repeated);
+    a.key(KeyEvent::new(Char('a'), KeyModifiers::ALT));
+    assert!(a.take_archive().is_none() && a.focus == Focus::Tree);
+    // Let the time pass in which an a counts as a repeated one.
+    let last = &mut a.archive.last.as_mut().unwrap().1;
+    *last = last.checked_sub(Duration::from_secs(1)).unwrap();
+    press(&mut a, Char('a'));
+    let (path, _) = settle(&mut a, Ok(json!({"subjectId":"mine","throughSeq":13})));
+    assert_eq!(path, "subjects/mine/archive");
+    // The unfolded group shows the row, but the selection does not follow it.
+    let next = moved(&a, "mine", 13);
+    a.update_snapshot(next);
+    assert!(a.tree().contains(&"mine".into()));
+    assert_ne!(a.tree()[a.selected], "mine");
+    a.archive.last = None;
+    press(&mut a, Char('a'));
+    assert_eq!(a.info, "Subject changed. Select the item again.");
+    assert!(a.take_archive().is_none());
+}
+
+#[test]
+fn a_refused_archive_is_explained_in_the_daemons_words() {
+    let obstacle = "This conversation has an open question. Answer it before you archive it.";
+    let mut a = app(archivable());
+    a.data["inbox"] = json!([{"id":"n","subject":"main","kind":"unread"}]);
+    tree_focus(&mut a);
+    select_subject(&mut a, "main");
+    press(&mut a, Char('a'));
+    assert_eq!(a.info, "The console cannot be archived.");
+    a.online = false;
+    select_subject(&mut a, "parser");
+    press(&mut a, Char('a'));
+    assert_eq!(a.info, "Offline. Nothing was changed.");
+    assert!(a.take_archive().is_none());
+    a.online = true;
+    select_subject(&mut a, "next");
+    press(&mut a, Char('a'));
+    settle(&mut a, refused(&format!("Error: {obstacle}")));
+    let shown = panel_rows(&a, 80, "Not archived");
+    assert_eq!(shown[..3], [" Next", " /work/next", ""]);
+    assert_eq!(shown[3..].join("").trim(), obstacle);
+    assert!(rows(&a, 80).contains(" Esc close "));
+    assert!(!rows(&a, 80).contains("a restore"));
+    // The panel is a message. Its keys change nothing.
+    for key in ['a', 'd', 'Y'] {
+        press(&mut a, Char(key));
+        assert!(a.take_archive().is_none() && a.take_deletion().is_none());
+        assert_eq!(a.overlay, "Archive");
+    }
+    press(&mut a, Esc);
+    assert!(a.overlay.is_empty() && a.focus == Focus::Tree);
+    // Someone who went on working gets it in the status line.
+    select_subject(&mut a, "last");
+    press(&mut a, Char('a'));
+    press(&mut a, Char('q'));
+    settle(&mut a, refused(&format!("Error: {obstacle}")));
+    assert!(a.overlay.is_empty());
+    assert_eq!(a.info, obstacle);
+    // A lost answer says so. The snapshot decides what became of it.
+    tree_focus(&mut a);
+    select_subject(&mut a, "parser");
+    press(&mut a, Char('a'));
+    settle(&mut a, lost());
+    let shown = panel_rows(&a, 80, "Not archived").join("\n");
+    assert!(shown.contains("Not confirmed. Press a to try again. · No response"));
+    let next = moved(&a, "parser", 12);
+    a.update_snapshot(next);
+    assert!(a.overlay.is_empty());
+    assert_eq!(a.info, "Archived · Parser");
+}
+
+#[test]
+fn the_archive_panel_says_when_and_why() {
+    let mut a = app(archivable());
+    unfold(&mut a);
+    for (id, title, facts, absent) in [
+        (
+            "old",
+            "Old parser",
+            vec![
+                " · 36d ago",
+                " Archived after 34 days without activity",
+                " Unread results · 2",
+            ],
+            "Archived by you",
+        ),
+        (
+            "mine",
+            "Mine",
+            vec![" · 3d ago", " Archived by you · "],
+            "Archived after",
+        ),
+        // Nobody knows why or when this one was hidden.
+        ("hidden", "Hidden", vec![" · 200d ago"], "Archived "),
+    ] {
+        select_subject(&mut a, id);
+        press(&mut a, Enter);
+        assert_eq!(a.overlay, "Archive");
+        let shown = panel_rows(&a, 80, "Archived conversation");
+        let cwd = a.archived_subject(id).unwrap()["cwd"].as_str().unwrap();
+        assert_eq!(
+            shown[..3],
+            [format!(" {title}"), format!(" {cwd}"), "".into()]
+        );
+        assert!(shown[3].starts_with(" Last activity · 20"), "{shown:?}");
+        let text = shown.join("\n");
+        for fact in facts {
+            assert!(text.contains(fact), "{fact}\n{text}");
+        }
+        assert!(!text.contains(absent), "{text}");
+        assert!(text.contains(" Its messages are kept. Restore the conversation to read them."));
+        assert!(rows(&a, 80).contains(" a restore and open · d delete · Esc close "));
+        press(&mut a, Esc);
+        assert!(a.overlay.is_empty() && a.tree()[a.selected] == id);
+    }
+    // Chinese and a narrow frame with a long title and path.
+    let mut next = a.data.clone();
+    next["throughSeq"] = json!(11);
+    next["language"] = json!("zh-CN");
+    next["archived"][1]["title"] = json!("长标题".repeat(20));
+    next["archived"][1]["cwd"] = json!(format!("/work/{}", "deep/".repeat(30)));
+    a.update_snapshot(next);
+    select_subject(&mut a, "old");
+    press(&mut a, Enter);
+    let shown = screen(&a, 50);
+    crate::i18n::select(None);
+    for text in [
+        "已归档的会话",
+        "34天没有活动",
+        "未读结果·2",
+        "a恢复并打开",
+        "Esc关闭",
+    ] {
+        assert!(shown.contains(text), "{text}\n{shown}");
+    }
+}
+
+#[test]
+fn the_archive_panel_restores_and_opens() {
+    let mut a = app(archivable());
+    unfold(&mut a);
+    select_subject(&mut a, "old");
+    press(&mut a, Enter);
+    a.online = false;
+    press(&mut a, Char('a'));
+    assert!(rows(&a, 80).contains("Offline. Nothing was changed."));
+    assert!(a.take_archive().is_none());
+    a.online = true;
+    // A refusal keeps the panel and its keys.
+    press(&mut a, Char('a'));
+    settle(
+        &mut a,
+        refused("Error: Conversation deletion is in progress."),
+    );
+    let shown = rows(&a, 80);
+    assert!(shown.contains("Conversation deletion is in progress."));
+    assert!(shown.contains("╭ Archived conversation") && shown.contains("a restore and open"));
+    press(&mut a, Char('a'));
+    let shown = rows(&a, 80);
+    assert!(shown.contains(" Restoring… · Esc close "), "{shown}");
+    assert!(!shown.contains("deletion is in progress"));
+    press(&mut a, Char('a'));
+    let (path, _) = settle(&mut a, Ok(json!({"subjectId":"old","throughSeq":12})));
+    assert_eq!(path, "subjects/old/restore");
+    assert_eq!(a.overlay, "Archive", "it opens with the snapshot");
+    let next = moved(&a, "old", 12);
+    a.update_snapshot(next);
+    assert!(a.overlay.is_empty() && a.archive.dialog.is_none());
+    assert_eq!(a.current(), "old");
+    assert_eq!(a.info, "Restored · Old parser");
+}
+
+#[test]
+fn the_archive_panel_follows_other_clients() {
+    // Restored elsewhere: the list is there again and nothing opens.
+    let mut a = app(archivable());
+    unfold(&mut a);
+    select_subject(&mut a, "old");
+    press(&mut a, Enter);
+    let next = moved(&a, "old", 12);
+    a.update_snapshot(next);
+    assert!(a.overlay.is_empty() && a.focus == Focus::Tree);
+    assert_eq!(
+        (a.info.as_str(), a.current()),
+        ("Restored · Old parser", "main")
+    );
+    // Deleted elsewhere.
+    select_subject(&mut a, "mine");
+    press(&mut a, Enter);
+    let mut next = a.data.clone();
+    next["throughSeq"] = json!(13);
+    next["archived"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s["id"] != "mine");
+    a.update_snapshot(next);
+    assert!(a.overlay.is_empty());
+    assert_eq!(a.info, "This conversation is deleted.");
+    // A closed panel does not open the conversation it restores.
+    select_subject(&mut a, "hidden");
+    press(&mut a, Enter);
+    press(&mut a, Char('a'));
+    press(&mut a, Esc);
+    settle(&mut a, Ok(json!({"subjectId":"hidden","throughSeq":14})));
+    let next = moved(&a, "hidden", 14);
+    a.update_snapshot(next);
+    assert_eq!(
+        (a.info.as_str(), a.current()),
+        ("Restored · Hidden", "main")
+    );
+}
+
+#[test]
+fn a_conversation_archived_elsewhere_closes_and_keeps_its_draft() {
+    use std::{fs, os::unix::fs::DirBuilderExt};
+    let state = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
+    for pinned in [false, true] {
+        let mut a = app(archivable());
+        a.enable_drafts(&state);
+        a.open("next".into());
+        if pinned {
+            press(&mut a, Char('p'));
+        }
+        press(&mut a, Char('i'));
+        let text = if pinned { " again" } else { "typed here" };
+        a.paste(text);
+        assert!(a.inserting());
+        let next = moved(&a, "next", 12);
+        a.update_snapshot(next);
+        assert_eq!(a.current(), "main");
+        assert!(!a.inserting() && a.tabs.iter().all(|d| d.id != "next"));
+        assert_eq!(a.info, "This conversation is archived. Its draft is kept.");
+        let next = moved(&a, "next", 13);
+        a.update_snapshot(next);
+        a.open("next".into());
+        let kept = if pinned {
+            "typed here again"
+        } else {
+            "typed here"
+        };
+        assert_eq!(a.editor().lines(), [kept]);
+    }
+    fs::remove_dir_all(state).unwrap();
+}
+
+#[test]
+fn an_archived_conversation_is_deleted_in_the_same_dialog() {
+    let mut a = app(archivable());
+    unfold(&mut a);
+    let mut preview = deletion_preview();
+    preview["subjectId"] = json!("old");
+    preview["title"] = json!("Old parser");
+    for from_panel in [true, false] {
+        select_subject(&mut a, "old");
+        if from_panel {
+            press(&mut a, Enter);
+        }
+        press(&mut a, Char('d'));
+        assert_eq!(a.overlay, "Delete conversation");
+        assert!(a.archive.dialog.is_none());
+        let (path, _) = answer(&mut a, Ok(preview.clone()));
+        assert_eq!(path, "subjects/old/deletion");
+        let shown = rows(&a, 120);
+        assert!(shown.contains(" Old parser") && shown.contains(" Y delete · Esc cancel "));
+        if from_panel {
+            press(&mut a, Esc);
+            assert!(a.overlay.is_empty() && a.take_deletion().is_none());
+        }
+    }
+    press(&mut a, Char('Y'));
+    let (path, _) = answer(&mut a, Ok(json!({"subjectId":"old","throughSeq":12})));
+    assert_eq!(path, "subjects/old/delete");
+    let mut next = a.data.clone();
+    next["throughSeq"] = json!(12);
+    next["archived"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s["id"] != "old");
+    a.update_snapshot(next);
+    assert_eq!(a.info, "Deleted · Old parser");
+    assert_eq!(a.tree()[3..], ["archived", "mine", "hidden"]);
+    // Restored elsewhere while its deletion is on the screen: still the same one.
+    move_to(&mut a, "mine");
+    press(&mut a, Char('d'));
+    let next = moved(&a, "mine", 13);
+    a.update_snapshot(next);
+    assert_eq!(a.overlay, "Delete conversation");
+}
+
+#[test]
+fn the_archive_questions_keep_names_and_mark_only_the_deletion() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../tests/fixtures/archive.json")).unwrap();
+    let case = |name: &str| cases.iter().find(|c| c["name"] == name).unwrap();
+    let text = |v: &Value| {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for (name, kind) in [
+        ("one match", "question"),
+        ("the old one goes", "confirmation"),
+    ] {
+        let case = case(name);
+        let mut form = json!({"choices": case["choices"]});
+        if kind == "confirmation" {
+            form = Value::Null;
+        }
+        for (language, body, choices, footer) in [
+            (
+                "en",
+                "text",
+                "choices",
+                if kind == "question" {
+                    "Enter send"
+                } else {
+                    "Y approve"
+                },
+            ),
+            (
+                "zh-CN",
+                "zh",
+                "zhChoices",
+                if kind == "question" { "Enter" } else { "Y" },
+            ),
+        ] {
+            let mut a = app(json!({}));
+            a.update_snapshot(json!({
+                "language": language,
+                "exchanges":[{"id":"one","text":"Go on","status":"done"}],
+                "entries":[{"subject":"main","run":"one","role":"Console","id":"item","text":text(&case["text"])}],
+                "inbox":[{"id":"item","subject":"main","kind":kind,"questionId":"q","source":"one",
+                          "text":text(&case["text"]),"form":form}]
+            }));
+            // The transcript, the list of messages and the dialog agree.
+            let first = case[body][0].as_str().unwrap().replace(' ', "");
+            let short: String = first.chars().take(12).collect();
+            let shown = screen(&a, 120);
+            assert!(shown.contains(&short), "{shown}");
+            // The title and the directory keep their own lines there too.
+            for line in &case[body].as_array().unwrap()[1..3] {
+                let line = line.as_str().unwrap().replace(' ', "");
+                assert!(shown.contains(&format!("│{line}│")), "{line}\n{shown}");
+            }
+            press(&mut a, Char(' '));
+            press(&mut a, Char('n'));
+            assert!(screen(&a, 120).contains(&short));
+            press(&mut a, Enter);
+            assert!(a.prompt.is_some());
+            let shown = screen(&a, 80);
+            for line in case[body].as_array().unwrap().iter().take(4) {
+                let line = line.as_str().unwrap().replace(' ', "");
+                let start: String = line.chars().take(20).collect();
+                assert!(shown.contains(&start), "{start}\n{shown}");
+            }
+            for choice in case[choices].as_array().into_iter().flatten() {
+                assert!(shown.contains(&choice.as_str().unwrap().replace(' ', "")));
+            }
+            let mut t = Terminal::new(TestBackend::new(80, 40)).unwrap();
+            t.draw(|f| view::render(f, &a)).unwrap();
+            let buffer = t.backend().buffer();
+            let red = (0..40)
+                .flat_map(|y| (0..80).map(move |x| (x, y)))
+                .filter(|p| buffer[*p].fg == crate::theme::DANGER)
+                .map(|p| buffer[p].symbol())
+                .collect::<String>();
+            assert_eq!(red.contains(footer), kind == "confirmation", "{red}");
+            crate::i18n::select(None);
+        }
+    }
+}
+
+#[test]
+fn the_transcript_speaks_the_users_language_about_the_archive() {
+    let line = "3 conversations archived after 30 days without activity";
+    let pressed = "Continue the old conversation";
+    let (chinese, answer) = ("3个会话在30天没有活动后已归档", "继续原来的会话");
+    // The user says the same in a project and wrote the second one here.
+    let said = "Continue the old conversation, please";
+    for timeline in [true, false] {
+        for language in ["en", "zh-CN"] {
+            let mut a = app(json!({}));
+            let mut state = json!({
+                "throughSeq": 1,
+                "language": language,
+                "subjects": [{"id":"s","title":"Parser","cwd":"/work/parser"}],
+                "exchanges": [
+                    {"id":"one","text":pressed,"status":"done"},
+                    {"id":"two","text":said,"status":"done"}
+                ],
+                "entries": [
+                    {"subject":"main","run":"one","role":"Console","id":"a","text":line},
+                    {"subject":"main","run":"two","role":"Console","id":"b","text":line},
+                    {"subject":"s","role":"You","id":"c","text":pressed}
+                ]
+            });
+            if timeline {
+                state["timeline"] =
+                    json!([{"exchange":0,"entries":[0]},{"exchange":1,"entries":[1]}]);
+                // The second turn shows its one-line form.
+                a.console_folds.insert("exchange:two".into());
+            }
+            a.update_snapshot(state);
+            let shown = screen(&a, 120);
+            let count = |text: &str| shown.matches(&text.replace(' ', "")).count();
+            let zh = language == "zh-CN";
+            assert_eq!(count(chinese), if zh { 2 } else { 0 }, "{shown}");
+            assert_eq!(count(line), if zh { 0 } else { 2 }, "{shown}");
+            assert_eq!(count(answer), usize::from(zh), "{shown}");
+            assert_eq!(count(said), 1, "{shown}");
+            assert_eq!(shown.contains("▸"), timeline, "{shown}");
+            a.open("s".into());
+            assert!(screen(&a, 120).contains(&pressed.replace(' ', "")));
+            crate::i18n::select(None);
+        }
+    }
 }
 
 #[test]

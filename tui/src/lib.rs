@@ -1,3 +1,4 @@
+mod archive;
 pub mod clipboard;
 pub mod daemon;
 mod feed;

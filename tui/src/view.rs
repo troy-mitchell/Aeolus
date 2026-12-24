@@ -1,5 +1,6 @@
 use crate::i18n::tr;
 mod activity;
+mod archive;
 mod delete;
 mod hints;
 mod inbox;
@@ -521,6 +522,10 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, active: bool) {
             }
         }
     }
+    let width = usize::from(rect.width.saturating_sub(2));
+    if let Some(line) = archive::rows(app, width, index, &mut tree) {
+        sel = line;
+    }
     clear_overlay(f, rect);
     f.render_widget(
         Paragraph::new(tree)
@@ -628,6 +633,8 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
             return settings::draw(f, app, middle);
         } else if app.overlay == crate::shell::DELETION {
             return delete::draw(f, app, middle);
+        } else if app.overlay == crate::shell::ARCHIVE {
+            return archive::draw(f, app, middle);
         } else {
             lines.extend([
                 format!(
@@ -729,6 +736,8 @@ fn subject_keys(app: &App) -> String {
             app.offers_create(),
             tr("n new conversation in the same directory"),
         ),
+        (app.supports_archive(), tr("a archive or restore")),
+        (app.supports_archive(), tr("z fold Archived")),
         (app.supports_delete(), tr("d delete conversation")),
     ]
     .into_iter()

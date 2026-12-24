@@ -226,7 +226,9 @@ The tmux suite checks discovery in a real pane with a scripted client,
 manual confirmation and delivery of a saved request after reported
 closure. Verify that a second project does not redirect the request. It also
 deletes conversations with the built terminal and the real daemon. The files
-of the native sessions are synthetic and lie in its disposable home. The
+of the native sessions are synthetic and lie in its disposable home. In the
+same way it archives and restores with `a`, reads the panel at 120 and 80
+columns, checks a refusal and finds the draft again. The
 [app scenario](#mobile-client) `deletion.mjs` does the same in a browser with
 the scripted client. `client-deletion` and `client-stored` check the decisions
 and the stored texts without a page.
@@ -248,7 +250,9 @@ and a daemon without the console. `archive-console` lets a scripted model name
 an archived conversation through every tool and searches each recorded request
 for its messages and path. It rolls each answer back once, repeats it after a
 restart and answers it from two clients. Both suites open the state with
-v0.1.6, which needs the release tag.
+v0.1.6, which needs the release tag. The daemon's fixed texts about the
+archive and their translation are in `tests/fixtures/archive.json`. The Rust
+suite checks the terminal against it.
 
 Exercise a replacement during dispatch and a failed enqueue. Verify that
 the original reminder and its dependent previews retire only with the

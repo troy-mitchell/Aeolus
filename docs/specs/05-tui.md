@@ -16,7 +16,8 @@ offer direct creation independently.
 
 When another client archives a subject or removes it, discard the
 corresponding preview, pins and cached editors. Return to the console in
-NORMAL if the active editor disappeared. Keep other drafts intact.
+NORMAL if the active editor disappeared. Keep other drafts intact. The draft
+of an archived subject stays in its file and opens again after a restore.
 
 ## Panels and tabs
 
@@ -479,6 +480,56 @@ The row stays until a snapshot no longer has it. The deletion then closes the
 tabs, previews and drafts of the conversation and leaves the user in the
 panel. The row that moves up is not selected for `d`. The user has to select
 a row with `j` or `k` first, however often `d` is pressed.
+
+### Archive and restore
+
+When snapshot `features.subjects` contains `archive` and `restore`, the last
+group of the Subjects panel is **Archived** with the number of rows in
+[`archived`](07-event-delivery.md#archive-and-restore). Hide the group when
+the list is empty, and hide everything below with an older daemon. The group
+is folded when the client starts. Enter on its heading, or `z` on any of its
+rows, folds and unfolds it. Keep that state until the client ends and store
+it nowhere.
+
+List the conversation archived last first. A row has the title, the time
+since the last activity, the number of unread results and the directory,
+shortened from the left to fit.
+
+`a` without modifiers sends one `subjects/{id}/archive` for a listed subject
+or `subjects/{id}/restore` for an archived one, without a question, because
+either can be taken back. The row changes its group only with a snapshot. The
+status row then names the conversation, and after an archive also the way
+back.
+
+- A user who archives the open conversation in the panel stays in the panel.
+  Otherwise follow the rule for a subject that another client archives.
+- Show a refusal in the daemon's words in an overlay titled **Not archived**.
+  If the user has left the panel, show it in the status row.
+- Ignore an `a` within one second of the one before on the same subject. A
+  held key must not archive and restore in turn. Like `d`, the key needs a
+  new selection after the selected row has moved.
+- The console cannot be archived. Offline, send nothing and say so. After a
+  lost response the next snapshot shows the result, and `a` can be repeated.
+
+Enter on an archived row opens the **Archived conversation** overlay. It
+shows the title, the directory, the last activity, why the conversation is in
+the archive and the number of unread results. For the timer the reason names
+the days without activity, for a user the time. Leave the reason out if the
+daemon sends none. The messages are not in the snapshot. Say that they are
+kept and that a restore shows them.
+
+`a` restores the conversation and opens it once a snapshot lists it. `d` goes
+on to the overlay above. Esc, `q` and `N` close the overlay. It also closes
+when another client restores or deletes the conversation, and the status row
+says which. A restore requested before closing still happens and opens
+nothing.
+
+Translate the daemon's line about the number of archived conversations and
+its [questions](03-mainstage.md) about an archived one with their fixed
+choices, also in the inbox and in a folded turn. A pressed choice reads the
+same in the transcript. Titles, paths and the user's request stay as they
+are. The deletion question alone has the danger color. All clients share
+these rules through `tests/fixtures/archive.json`.
 
 ### New conversation in the same directory
 

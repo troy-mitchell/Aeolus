@@ -171,6 +171,9 @@ impl App {
         let Some(id) = self.tree().get(self.selected).cloned() else {
             return;
         };
+        if !ignore && self.open_archived(&id) {
+            return;
+        }
         let rows = self.tree_notices(&id);
         if ignore && rows.len() > 1 {
             self.open_list(Some(id), false);

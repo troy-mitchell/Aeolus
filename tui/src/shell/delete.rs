@@ -119,7 +119,7 @@ impl Deletion {
 }
 
 /// The daemon's own message. The catalog has the ones a deletion can get.
-fn refusal(message: &str) -> String {
+pub(super) fn refusal(message: &str) -> String {
     tr(message.strip_prefix("Error: ").unwrap_or(message)).to_owned()
 }
 
@@ -137,9 +137,15 @@ impl App {
         let Some(id) = self.tree().get(self.selected).cloned() else {
             return;
         };
-        let refused = if self.list.tree_changed {
-            "Subject changed. Select the item again."
-        } else if id == "main" {
+        if self.list.tree_changed {
+            self.info = tr("Subject changed. Select the item again.").into();
+        } else if id != super::ARCHIVED {
+            self.delete_conversation(id);
+        }
+    }
+
+    pub(super) fn delete_conversation(&mut self, id: String) {
+        let refused = if id == "main" {
             "The console cannot be deleted."
         } else if !self.supports_delete() {
             "Update the daemon to delete conversations."
@@ -321,7 +327,10 @@ impl App {
 
     /// Follow the snapshot. It alone removes the row, whoever deleted it.
     pub(super) fn check_deletion(&mut self) {
-        let listed = |id: &str| items(&self.data["subjects"]).iter().any(|s| s["id"] == id);
+        let listed = |id: &str| {
+            items(&self.data["subjects"]).iter().any(|s| s["id"] == id)
+                || super::archive::archived_in(&self.data, id)
+        };
         if let Some(d) = &self.deletion.dialog
             && (self.overlay != OVERLAY || !listed(&d.subject))
         {

@@ -288,6 +288,62 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_an_archived_conversation_takes_the_place_of_the_block() {
+        let question = concat!(
+            "Do you mean this archived conversation? Nothing was sent.\n",
+            "Parser\nProject · /project\nLast activity · 2026-01-02"
+        );
+        for width in [40, 80, 120] {
+            let mut a = asked();
+            report(&mut a, 1, json!({"text":TEXT}));
+            let before = draw(&a, width, NOW);
+            // Archived during the turn, which has read about it.
+            change(&mut a, |next| {
+                let mut s = next["subjects"][0].take();
+                s["at"] = json!(NOW);
+                next["archived"] = json!([s]);
+                next["subjects"] = json!([]);
+            });
+            assert!(a.live.turn("x").is_some(), "the turn still works");
+            change(&mut a, |next| {
+                next["exchanges"][0]["status"] = json!("done");
+                next["exchanges"][0]["kind"] = json!("choose");
+                next["entries"].as_array_mut().unwrap().push(json!(
+                    {"id":"4","role":"Console","subject":"main","run":"x","text":question}
+                ));
+                next["inbox"] = json!([{"id":"4","subject":"main","source":"x","questionId":"q",
+                    "kind":"question","text":question,"form":{"choices":["Continue the old conversation"]}}]);
+                next["timeline"][0]["entries"] = json!([3]);
+            });
+            let after = draw(&a, width, NOW);
+            let block = row(&before, "Console · Thinking");
+            let asks = row(&after, "Do you mean this");
+            assert!(asks == block || asks == block + 1, "{after:#?}");
+            let nothing_left = |a: &App, rows: &[String]| {
+                assert!(!a.working() && a.live.turn("x").is_none());
+                for old in ["Console · ", "failing case"] {
+                    assert!(!rows.concat().contains(old), "{old}: {rows:#?}");
+                }
+            };
+            nothing_left(&a, &after);
+            // No model decides about the answer, so no block appears again.
+            change(&mut a, |next| {
+                next["exchanges"].as_array_mut().unwrap().push(json!(
+                    {"id":"z","text":"Continue the old conversation","status":"done","kind":"dispatch"}
+                ));
+                next["inbox"] = json!([]);
+                next["timeline"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"exchange":2,"entries":[]}));
+            });
+            let rows = draw(&a, width, NOW);
+            row(&rows, "Continue the old conversation");
+            nothing_left(&a, &rows);
+        }
+    }
+
+    #[test]
     fn the_note_of_a_dispatch_is_left_out_only_when_the_turn_shows_its_work() {
         let shows = |edit: &dyn Fn(&mut Value)| {
             let mut a = asked();

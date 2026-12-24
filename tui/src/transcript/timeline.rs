@@ -1,6 +1,7 @@
 //! The console uses the daemon's turn order. None of these rows enter the
 //! router history or change the recipient of the main editor.
 use super::*;
+use crate::archive;
 use unicode_segmentation::UnicodeSegmentation;
 
 fn index(value: &Value) -> Option<usize> {
@@ -220,7 +221,7 @@ pub(super) fn render(
         let exchange = index(&turn["exchange"]).and_then(|i| Some((i, exchanges.get(i)?)));
         if let Some((i, x)) = exchange {
             starts.push((lines.len(), Message::Prompt(i)));
-            let text = x["text"].as_str().unwrap_or_default();
+            let text = archive::answered(x["text"].as_str().unwrap_or_default());
             let mut label = format!("{} {}", if folded { "▸" } else { "▾" }, tr("You"));
             if let Some(project) = title(x)
                 && (folded || x["kind"] != "dispatch" || x["inputId"].is_string())
@@ -283,10 +284,16 @@ pub(super) fn render(
                 if e["pendingAnswer"] == true {
                     label += &format!(" · {}", tr("receipt pending"));
                 }
+                let text = e["text"].as_str().unwrap_or_default();
+                let text = if role == "Console" {
+                    archive::spoken(text)
+                } else {
+                    text.into()
+                };
                 compact(
                     &mut lines,
                     &label,
-                    e["text"].as_str().unwrap_or_default(),
+                    &text,
                     width,
                     if first { ACCENT } else { OK },
                 );

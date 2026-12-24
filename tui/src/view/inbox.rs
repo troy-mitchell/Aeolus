@@ -1,4 +1,5 @@
 use super::{App, clear_overlay, panel};
+use crate::archive::{choice as spoken_choice, deletes, spoken};
 use crate::i18n::tr;
 use crate::shell::items;
 use crate::theme::*;
@@ -152,6 +153,16 @@ pub(super) fn draw(f: &mut Frame, app: &App, middle: Rect) {
     }
 }
 
+/// One unit is enough to tell old from new.
+pub(super) fn age(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m", seconds / 60),
+        3600..86400 => format!("{}h", seconds / 3600),
+        _ => format!("{}d", seconds / 86400),
+    }
+}
+
 fn messages(
     f: &mut Frame,
     app: &App,
@@ -172,17 +183,11 @@ fn messages(
             Some("review") => (tr("Review"), if needs { DANGER } else { MUTED }),
             _ => (tr("Unread"), ACCENT),
         };
-        let seconds = now.saturating_sub(item["at"].as_u64().unwrap_or(now)) / 1000;
-        let age = match seconds {
-            0..60 => format!("{seconds}s"),
-            60..3600 => format!("{}m", seconds / 60),
-            3600..86400 => format!("{}h", seconds / 3600),
-            _ => format!("{}d", seconds / 86400),
-        };
+        let age = age(now.saturating_sub(item["at"].as_u64().unwrap_or(now)) / 1000);
         let title =
             crate::transcript::sanitize(app.title(item["subject"].as_str().unwrap_or_default()));
-        let text = item["text"].as_str().unwrap_or_default();
-        let text = crate::transcript::sanitize(&crate::markdown::summary(text));
+        let text = spoken(item["text"].as_str().unwrap_or_default());
+        let text = crate::transcript::sanitize(&crate::markdown::summary(&text));
         let heading = Line::from(vec![
             format!(" {label:<8} ").fg(color),
             format!("{age:>4} · ").fg(MUTED),
@@ -237,7 +242,7 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
         .or_else(|| p.item["text"].as_str())
         .unwrap_or_default();
     let wrap = |text: &str| crate::markdown::wrap_plain_limited(text, width, usize::MAX);
-    let lines = wrap(question);
+    let lines = wrap(&spoken(question));
     let mut labels = vec![];
     let mut selected = 0;
     for (i, choice) in p.choices().iter().enumerate() {
@@ -255,7 +260,8 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
         if p.selected == i {
             selected = labels.len()
         }
-        for s in wrap(&format!("{mark}{}", choice.as_str().unwrap_or_default())) {
+        let choice = spoken_choice(question, choice.as_str().unwrap_or_default());
+        for s in wrap(&format!("{mark}{choice}")) {
             labels.push(Line::from(
                 if i == p.selected && (p.chosen || p.multiple()) {
                     s.bg(SELECT).bold()
@@ -324,7 +330,13 @@ pub(super) fn prompt(f: &mut Frame, app: &App, middle: Rect) {
         Paragraph::new(labels.into_iter().skip(start).collect::<Vec<_>>()),
         list,
     );
-    let color = if p.error.is_empty() { ACCENT } else { WARN };
+    let color = if !p.error.is_empty() {
+        WARN
+    } else if confirm && deletes(question) {
+        DANGER
+    } else {
+        ACCENT
+    };
     f.render_widget(Paragraph::new(footer.join("\n")).fg(color), help);
     if end > 0 {
         f.render_widget(

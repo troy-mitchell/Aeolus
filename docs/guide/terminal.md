@@ -184,20 +184,38 @@ same subject ID.
 ## Archive and restore
 
 Aeolus [archives](configuration.md#archive-old-conversations) a conversation
-after 30 days without activity. You can also ask the console:
+after 30 days without activity. To archive one yourself, select it in the
+Subjects panel (`Space e`) and press `a`. It happens at once, because you can
+undo it.
+
+The archive hides the conversation, its pending results and its open tabs in
+all clients. Its messages, your draft and the native session stay. Shared
+console messages remain visible.
+
+The last group in the panel is **Archived**. It is folded at first. Press
+Enter on it, or `z` on any of its rows, to fold or unfold it.
+
+| Key on an archived conversation | Effect |
+| --- | --- |
+| `a` | Restore it. It returns to the list. |
+| Enter | Show its directory, its last activity and why it is archived. In this panel `a` restores and opens it, and `d` deletes it. |
+| `d` | [Delete it](#delete-a-conversation) after a confirmation with `Y`. |
+
+Restore a conversation to read its messages.
+
+If a conversation cannot be archived, a panel names the reason. Finish or
+cancel its work first, answer its questions, and merge or remove work in its
+worktrees. The keys need a daemon that supports them. After an update, restart
+the daemon.
+
+You can also ask the console. Confirm the change in `Space n`:
 
 ```text
 Archive Parser investigation.
 Restore Parser investigation.
 ```
 
-Select the target if necessary and confirm the requested change in
-`Space n`. Archiving hides the subject, its pending results and its
-open tabs in connected terminals. Local history, drafts and native
-bindings remain available for restoration. Shared console messages
-remain visible. Finish or resolve active work first, and merge or remove
-work in its worktrees. A new run or changed binding invalidates the old
-confirmation.
+A new run or changed binding invalidates that confirmation.
 
 If a message seems to mean an archived conversation, the console sends
 nothing yet. It shows the title, the directory and the last activity in
@@ -298,6 +316,8 @@ See [recovery](maintenance.md#session-removal) for details.
 | `Space b d` | Close the current pinned tab. Its work continues. |
 | `c` in Subjects (daemon offers it) | [Configure the selected conversation](#configure-a-conversation). |
 | `n` in Subjects (daemon offers it) | [Start another conversation in the same directory](#start-another-conversation-in-the-same-directory). |
+| `a` in Subjects (daemon offers it) | [Archive the selected conversation, or restore an archived one](#archive-and-restore). |
+| `z` in Subjects (daemon offers it) | Fold or unfold the **Archived** group from one of its rows. |
 | `d` in Subjects (daemon offers it) | [Delete the selected conversation](#delete-a-conversation) after a confirmation with `Y`. |
 
 Return to NORMAL mode before using shortcuts. Pin or dismiss the preview

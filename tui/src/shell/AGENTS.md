@@ -32,6 +32,10 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Keep deletion in delete.rs. Only `Y` on a preview that was on the screen to
   its end confirms, and a held key never confirms a second preview. Remove a
   row only when the snapshot does. Afterwards `d` needs a new selection.
+- Keep the archive in archive.rs. `a` acts at once because it can be taken
+  back, so a held key must not do both, and a row that moved up needs a new
+  selection. Move a row only when the snapshot does. The fold is a view state
+  of this process and is never stored.
 - Keep stopping in control.rs. Bind a two-press `x` stop to subject, run ID, status and attempt. Send the observed status and attempt on every stop. Disarm on any other key, focus or overlay change and on a snapshot that changes the run or attempt. Never stop a run that needs review.
 - Keep Space j and Space x tied to the selected batch child. Verify parent, revision and attempt before submitting. Never reinterpret an older job draft as a project follow-up.
 - Never send a restored answer to a different question. Preserve unsent text on transport failure.

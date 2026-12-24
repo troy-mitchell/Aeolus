@@ -627,7 +627,7 @@ def test_daemon_routes():
         screen("NORMAL  Draft", "●")
 
         # a. The hint row follows focus.
-        tree = bottom("Enter open", "c settings · n new here · d delete · q close", keys=["Space", "e"])
+        tree = bottom("Enter open", "c settings · n new here · a archive · d delete · q close", keys=["Space", "e"])
         show("a: Subjects panel hint row", tree)
         # The generated title may arrive here.
         reader = select("Enter", "Enter details", last=True, absent=("c settings",))
@@ -858,7 +858,7 @@ def test_deletion():
                 edge = rows[head].index("╭ Delete conversation")
                 if rows[head + 1][edge:].startswith(f"│ {title} "):
                     return shown
-                screen("d delete", keys=["Escape"], absent=("Delete conversation",))
+                screen("NORMAL  Subjects", keys=["Escape"], absent=("Delete conversation",))
                 press("jd")
             raise AssertionError(("no row", title, shown))
 
@@ -926,6 +926,137 @@ def test_deletion():
         assert not notes.exists() and not notes_in.exists()
         assert kept.exists() and parser_in.exists()
         assert names() == {"Kept", "Broken"}
+
+
+def test_archive():
+    """Archive, find and restore conversations with the built terminal and the
+    real daemon."""
+    client = f"#!{sys.executable}\nprint('[]')\n"
+    with daemon_pane("aeolus-archive-", "claude", client, {"architect": {"adapter": "claude"}}) as d:
+        api, until, screen, project = d["api"], d["until"], d["screen"], d["project"]
+        day = 24 * 60 * 60 * 1000
+        now = int(time.time() * 1000)
+        long_title = "Parser rewrite with a title that is much longer than the list is wide"
+        db = sqlite3.connect(d["home"] / "state/state.sqlite", timeout=5)
+        with db:
+            for name, title, quiet, extra in (
+                    ("kept", "Kept", 1, {}), ("notes", "Notes", 3, {}), ("broken", "Broken", 2, {}),
+                    ("aged", long_title, 36, dict(detached=True, archived=dict(at=now - 6 * day, reason="age"))),
+                    # Hidden by a version that had no archive.
+                    ("hidden", "Hidden earlier", 80, dict(detached=True))):
+                db.execute("INSERT INTO subjects VALUES(?,?)", (name, json.dumps(dict(
+                    extra, id=name, title=title, cwd=str(project), key=str(project), adapter="claude", turns=1))))
+                db.execute("INSERT INTO entries VALUES(?)", (json.dumps(dict(
+                    id=name + "-entry", subject=name, role="Architect", text="Reply of " + name,
+                    at=now - quiet * day)),))
+            db.execute("INSERT INTO runs VALUES(?,?)", ("lost-run", json.dumps(dict(
+                id="lost-run", subject="broken", status="uncertain", issue="worker_lost", attempt="lost",
+                text="Synthetic", cwd=str(project)))))
+            db.execute("INSERT INTO inbox VALUES(?,?,?)", ("kept-entry", "kept-run", json.dumps(dict(
+                id="kept-entry", source="kept-run", subject="kept", kind="unread", text="Reply of kept", at=now))))
+        db.close()
+
+        def press(keys):
+            d["run"]("send-keys", "-t", d["pane"], "-l", keys)
+
+        def listed(which="subjects"):
+            return {s["id"] for s in api()[which]}
+
+        def choose(title):
+            """Move the highlight in the list to a row, one step at a time."""
+            before = None
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                styled = d["run"]("capture-pane", "-e", "-p", "-t", d["pane"])
+                cells = [(r.split("│") + [""])[1] for r in styled.splitlines()]
+                marked = [i for i, c in enumerate(cells) if "\x1b[48;" in c]
+                wanted = [i for i, c in enumerate(cells) if title in c]
+                if len(marked) != 1 or not wanted:
+                    continue
+                if marked == wanted[:1]:
+                    return
+                if marked != before:  # The last step has arrived.
+                    press("j" if marked[0] < wanted[0] else "k")
+                    before = marked
+                time.sleep(0.03)
+            raise AssertionError(("no row", title, styled))
+
+        api("subjects/kept/configure", delegation="off")
+        folded = screen("Kept", "Notes", "Broken", "▸ Archived 2", keys=["Space", "e"],
+                        absent=("Hidden earlier", "Parser rewrite"))
+        show("archive: folded group at 120 columns", folded)
+        # The header counts no reply of a conversation while it is archived.
+        screen("Unread 1", "Kept")
+        api("subjects/kept/archive", requestId=None)
+        screen("Unread 0", "▸ Archived 3")
+        api("subjects/kept/restore", requestId=None)
+        screen("Unread 1", "▸ Archived 2")
+
+        # a. A draft stays with a conversation that is archived and restored.
+        choose("Notes")
+        screen("Reply of notes", keys=["Enter"])
+        screen("INSERT", keys=["p", "i"])
+        press("unsent words")
+        screen("unsent words")
+        screen("NORMAL", keys=["Escape"], last=True)
+        screen("▸ Archived 2", keys=["C-h"])
+        choose("Notes")
+        shown = screen("Archived. To undo, press a in the Archived group", "▸ Archived 3", keys=["a"],
+                       absent=("Reply of notes", "unsent words"))
+        show("archive: after a", shown)
+        assert listed() == {"kept", "broken"} and "notes" in listed("archived")
+        # The row that moved up needs a selection of its own.
+        press("aaa")
+        screen("Subject changed. Select the item again.")
+        assert listed() == {"kept", "broken"}
+
+        # b. The daemon says why it refuses.
+        choose("Broken")
+        shown = screen("Not archived", "The outcome of the last work is unknown.", "Esc close", keys=["a"])
+        show("archive: refused", shown)
+        assert listed() == {"kept", "broken"}
+        screen("Archived 3", keys=["Escape"], absent=("Not archived",))
+
+        # c. The group and the panel in two sizes.
+        choose("▸ Archived")
+        shown = screen("▾ Archived 3", "Hidden earlier", "Parser rewrite", "36d · ", "80d · ", keys=["Enter"])
+        order = [shown.index(t) for t in ("▾ Archived 3", "Notes", "Parser rewrite", "Hidden earlier")]
+        assert order == sorted(order), shown
+        show("archive: open group at 120 columns", shown)
+        choose("Parser rewrite")
+        facts = ("Archived conversation", "Last activity · 20", " · 36d ago", "Archived after 30 days without activity",
+                 "a restore and open · d delete · Esc close")
+        show("archive: panel at 120 columns", screen(*facts, keys=["Enter"]))
+        d["run"]("resize-window", "-t", d["pane"], "-x", "80", "-y", "24")
+        show("archive: panel at 80 columns", screen(*facts))
+        shown = screen("▾ Archived 3", keys=["Escape"], absent=("Archived conversation",))
+        show("archive: open group at 80 columns", shown)
+
+        # d. The panel restores and opens. A conversation without a reason says nothing about one.
+        choose("Hidden earlier")
+        shown = screen("Archived conversation", " · 80d ago", keys=["Enter"], absent=("Archived after", "Archived by"))
+        screen("Reply of hidden", "Restored · Hidden earlier", keys=["a"], absent=("Archived conversation",))
+        assert "hidden" in listed()
+
+        # e. a in the group restores, and the draft is there again.
+        d["run"]("resize-window", "-t", d["pane"], "-x", "120", "-y", "30")
+        screen("NORMAL  Subjects", "q close", keys=["Escape"], last=True)
+        choose("Notes")
+        screen("Restored · Notes", "▾ Archived 1", keys=["a"])
+        assert "notes" in listed()
+        choose("Notes")
+        screen("Reply of notes", "unsent words", keys=["Enter"])
+        screen("NORMAL  Subjects", "q close", keys=["Escape"], last=True)
+
+        # f. The panel leads to the same deletion as everywhere.
+        choose("Parser rewrite")
+        screen("Archived conversation", keys=["Enter"])
+        shown = screen("Delete conversation", "Will be deleted", "Y delete", keys=["d"],
+                       absent=("Archived conversation",))
+        show("archive: deletion", shown)
+        screen("Deleted · Parser rewrite", keys=["Y"], absent=("Delete conversation", "Archived 1"))
+        until(lambda s: not s["archived"], "the archive is empty")
+        assert [x["id"] for x in api()["deleted"]] == ["aged"]
 
 
 def test_stop_hints():
@@ -1156,6 +1287,7 @@ if __name__ == "__main__":
     test_settings_hints()
     test_caret()
     test_deletion()
+    test_archive()
     test_daemon_routes()
     test_handoff()
     test_attention()
