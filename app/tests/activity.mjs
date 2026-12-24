@@ -499,6 +499,10 @@ async function batch(project) {
   const amend = app.item("amend-" + consumer.id);
   const field = app.item("job-text");
   await amend.click();
+  const recipient = app.item("job-recipient");
+  await recipient.getByText("consumer", { exact: true }).waitFor();
+  await recipient.getByText("Queued", { exact: true }).waitFor();
+  await app.text("Selected task").waitFor();
   assert(await app.item("job-send").isDisabled());
   await field.fill("Cover <b>every</b> boundary");
   await app.page.keyboard.press("Escape");
@@ -682,6 +686,17 @@ async function synthetic() {
   app.broken("subjects/queue/send");
   await app.item("run-writer").getByRole("button").click();
   await app.item("redirect-writer").click();
+  await app
+    .item("job-recipient")
+    .getByText(/Queue backoff · Neon/)
+    .waitFor();
+  await app
+    .item("job-recipient")
+    .getByText("Running", { exact: true })
+    .waitFor();
+  const send = await app.item("job-send").boundingBox();
+  assert(send.width >= app.page.viewportSize().width - 60 && send.height >= 48);
+  await app.capture("instructions");
   // The run ends below the sheet. It stays with its text.
   await app.item("job-text").fill("Keep the current schedule");
   const batch = runs.find((r) => r.id === "batch");

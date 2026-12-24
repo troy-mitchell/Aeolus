@@ -311,6 +311,9 @@ settings.
   history.
   **Activity history** groups runs by local date. **Search activity** filters
   all runs in that view by project, task or agent before paging the results.
+  When you amend or redirect a job, check its name, project and task above
+  **Instructions**. Your message stays addressed to the selected job even
+  if the list changes while you type.
   The interface displays snapshots and published previews. It cannot
   manufacture token-by-token output from a client that only returns a
   final answer.

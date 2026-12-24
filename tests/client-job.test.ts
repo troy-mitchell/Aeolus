@@ -76,6 +76,12 @@ test("a job offers its actions in order with a fixed address", () => {
     limit: 2000,
   });
   assert.equal(amend.confirm, undefined);
+  assert.deepEqual(amend.recipient, {
+    detail: "Subject · code",
+    queued: true,
+    task: "Prepare the interface",
+  });
+  assert.equal(cancel.recipient, undefined);
   const guard = {
     expectedParent: "p",
     expectedStatus: "queued",
@@ -96,11 +102,13 @@ test("a job offers its actions in order with a fixed address", () => {
 
   const [redirect] = jobActions(state, two);
   assert.equal(redirect.input.limit, 8000);
+  assert.equal(redirect.recipient.queued, false);
   assert.equal(redirect.input.hint, "The architect may stop this job.");
   const { path, body } = withText(redirect, "Stop");
   assert.equal(path, "subjects/s/send");
   assert.equal(body.expectedJobAttempt, "worker");
   assert.equal(body.text, "Stop");
+  assert(!("recipient" in body));
 
   // An older daemon advertises nothing and a settled job takes nothing.
   assert.deepEqual(jobActions({ runs: state.runs }, one), []);
@@ -110,6 +118,23 @@ test("a job offers its actions in order with a fixed address", () => {
     inChinese(() => jobActions(state, one)[1].confirm.title),
     "停止子任务“writer”？",
   );
+});
+
+test("the message keeps the selected job even when another executor takes its place", () => {
+  const task = { ...two, executor: "worker-a" };
+  const project = { id: "s", title: "Atlas" };
+  const open = () => jobActions({ ...state, subjects: [project] }, task)[0];
+  const selected = open();
+  project.title = "Renamed";
+  Object.assign(task, {
+    text: "Other work",
+    attempt: "next",
+    executor: "worker-b",
+  });
+  assert.equal(selected.recipient.detail, "Atlas · worker-a · code");
+  assert.equal(selected.recipient.task, "Prepare the interface");
+  assert.equal(open().recipient.detail, "Renamed · worker-b · code");
+  assert.equal(withText(selected, "Wait").body.expectedJobAttempt, "worker");
 });
 
 test("a job explains its state, dependencies and resource holders", () => {

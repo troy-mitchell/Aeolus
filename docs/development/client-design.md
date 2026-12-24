@@ -103,6 +103,13 @@ conversation. `AgentMark` identifies the provider. A dot, label or clock
 describes current activity separately. Never use a file path or remote
 image as an icon.
 
+## Instructions for a job
+
+Put the action in the sheet title and the selected job beneath it.
+Keep its project, executor, state and task together above the editable
+instructions. They describe the target when the sheet opened. A live
+update must never attach a draft to a different job or attempt.
+
 ## Usage
 
 Name one account or model group and one limit inside the ring. The arc

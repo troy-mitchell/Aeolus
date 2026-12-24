@@ -358,6 +358,7 @@ the header. Press a run to open its details. At their lower edge you can stop
 a task, review an interrupted one, or amend, redirect or stop a
 [delegated job](web.md#inspect-a-batch). The app names what it is about to
 stop and asks first. **Back** changes nothing.
+Before sending, check the project, job and task shown above **Instructions**.
 A message to a job stays on the phone until the daemon has accepted it,
 even if you close the sheet. If a job has changed in the meantime, the
 daemon refuses the message. Open the action again and send it once more.

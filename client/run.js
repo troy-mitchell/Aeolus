@@ -26,6 +26,7 @@ import { date, excerpt, number, tr } from "./text.js";
  * @property {Question} [confirm] Ask this before sending the request
  * @property {{ title: string, hint: string, limit: number }} [input]
  *   Ask for a message and add it with `withText()` from `job.js`
+ * @property {import("./job.js").Recipient} [recipient]
  * @property {Request} request
  */
 /**
