@@ -97,7 +97,7 @@ export function ConversationSettings(props: {
                 <AgentMark agent={row.actor} />
               ) : (
                 <Icon
-                  name={row.key === "model" ? "layers" : "sliders"}
+                  name={row.key === "model" ? "layers" : "brain"}
                   tone="mid"
                 />
               )}

@@ -15,6 +15,7 @@ import {
   folder,
   inputClosed,
   jobs,
+  reasoningLevel,
   title,
   waitingForClientExit,
   waitingRuns,
@@ -550,7 +551,9 @@ export function history(
  * @param {string} id
  */
 export function facts(state, id) {
-  const { cwd, adapter, model } = state.subjects.find((s) => s.id === id) ?? {};
+  const subject = state.subjects.find((s) => s.id === id);
+  const { cwd, adapter, model } = subject ?? {};
+  const level = reasoningLevel(state, subject);
   return {
     title: title(state, id),
     rows: [
@@ -562,6 +565,9 @@ export function facts(state, id) {
         actor: adapter,
       },
       { key: "model", label: tr("Model"), text: model || tr("Default model") },
+      ...(level
+        ? [{ key: "reasoning", label: tr("Reasoning"), text: level }]
+        : []),
     ],
   };
 }

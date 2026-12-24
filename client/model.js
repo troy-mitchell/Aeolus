@@ -64,6 +64,18 @@ export function agentName(name) {
 export function folder(cwd) {
   return cwd?.split("/").filter(Boolean).at(-1);
 }
+/**
+ * The selected level for this architect. A preference for a previous
+ * architect does not follow a handoff to a different one.
+ * @param {State} state
+ * @param {Subject} [subject]
+ */
+export function reasoningLevel(state, subject) {
+  if (!subject?.adapter) return;
+  if (subject.effortPreference?.adapter === subject.adapter)
+    return subject.effortPreference.level;
+  return state.profiles?.find((p) => p.adapter === subject.adapter)?.effort;
+}
 /** @param {number} [peers] */
 export function workspaceLabel(peers = 0) {
   return peers > 0 ? tr("Other active sessions") + " " + peers : undefined;

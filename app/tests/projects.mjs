@@ -720,6 +720,8 @@ async function scenario(options) {
       .getByText(tr(label), { exact: true })
       .waitFor();
   await delegates(true, "On");
+  await shows("Reasoning");
+  await page.getByText("high", { exact: true }).waitFor();
   await capture("settings");
   await toggle.click();
   await delegates(false, "Off");

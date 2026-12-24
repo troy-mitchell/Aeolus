@@ -454,6 +454,25 @@ test("the header and the menu describe the open conversation", () => {
   );
 });
 
+test("conversation settings follow the level chosen for their current architect", () => {
+  const state = snapshot({
+    profiles: [
+      { adapter: "claude", effort: "medium" },
+      { adapter: "codex", effort: "low" },
+    ],
+  });
+  const level = () =>
+    web.facts(state, "one").rows.find((r: any) => r.key === "reasoning")?.text;
+  assert.equal(level(), "medium");
+  const [one] = state.subjects;
+  one.effortPreference = { adapter: "claude", level: "high" };
+  assert.equal(level(), "high");
+  one.adapter = "codex";
+  assert.equal(level(), "low");
+  state.profiles = [];
+  assert.equal(level(), undefined);
+});
+
 test("history holds the open conversation or everything, the latest first", () => {
   const state = snapshot({
     runs: [

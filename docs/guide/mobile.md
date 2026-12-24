@@ -297,7 +297,9 @@ panels on the left and right show all of it.
 ### Settings of a conversation
 
 Tap the name of the project in the header. It shows the directory, the
-architect and the model. **Delegation** decides whether its architect may
+architect and the model. **Reasoning** shows the level selected for that
+architect in this conversation or its configured default when available.
+**Delegation** decides whether its architect may
 hand work to executors. The switch changes after the daemon has saved it and
 is disabled while the app is offline.
 

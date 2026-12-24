@@ -559,7 +559,11 @@ or offline. If such a check fails, the last numbers stay.
 
 Open a project and select its name in the header, or
 **Actions → Conversation settings**. The dialog shows the title,
-directory, architect and model. The **Delegation** switch controls
+directory, architect and model. **Reasoning** shows the same level as
+the composer when the daemon supplies one. A preference for another
+architect stays with that architect after a handoff.
+
+The **Delegation** switch controls
 Aeolus executor jobs for this conversation only. See
 [what turning it off does](delegation.md#turn-delegation-off-for-one-conversation).
 Space or Enter toggles the focused switch.
