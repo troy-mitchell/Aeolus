@@ -195,12 +195,18 @@ with a live provider.
 
 ## Managed conversations
 
-Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal}.test.ts`
+Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal,deletion}.test.ts`
 in a shell with brace expansion. Check terminal question delivery, pending
 items, title changes, detach, restoration and deletion in the PTY suite.
 The tmux suite checks discovery in a real pane with a scripted client,
 manual confirmation and delivery of a saved request after reported
 closure. Verify that a second project does not redirect the request.
+
+`tests/deletion-fixture.ts` creates a conversation with every kind of row
+and file. Add each new kind there. The deletion suite then searches the
+database and the state directory for what is left and compares a second
+conversation byte for byte. Its v0.1.6 case needs the release tag. The
+process cases need Linux.
 
 Exercise a replacement during dispatch and a failed enqueue. Verify that
 the original reminder and its dependent previews retire only with the

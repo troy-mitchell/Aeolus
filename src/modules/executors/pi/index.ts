@@ -5,7 +5,7 @@ import { entry } from "../../../core/runtime.ts";
 import { projectArgs, withServers } from "./profile.ts";
 import { observation } from "./routing.ts";
 import { binary, identity } from "./binary.ts";
-import { revision } from "./session.ts";
+import { erase, revision } from "./session.ts";
 import { probe } from "./probe.ts";
 import { verificationLevels } from "./evidence.ts";
 import type {
@@ -62,6 +62,9 @@ export const pi: ExecutorModule = {
   effortLevels: levels,
   sessionRevision(alias, home, session, cwd) {
     return revision(directory(home, alias), session, cwd);
+  },
+  forget(alias, home, session, remove) {
+    erase(directory(home, alias), session, remove);
   },
   observe: observation,
   probe(alias, home, target, timeout, signal, options) {

@@ -123,7 +123,6 @@ export class MainStage {
         if (x.status === "running" || x.job?.type === "remove")
           this.interrupt(x);
     });
-    cleanFiles(db);
   }
   stop() {
     this.lifetime.abort();

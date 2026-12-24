@@ -476,6 +476,9 @@ export class Store {
             attempt TEXT PRIMARY KEY, run TEXT NOT NULL, owner TEXT NOT NULL, identity TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS deleted_subjects(
             id TEXT PRIMARY KEY, at INTEGER NOT NULL, title TEXT);
+          CREATE TABLE IF NOT EXISTS deletion_journal(
+            kind TEXT NOT NULL, id TEXT NOT NULL, subject TEXT NOT NULL,
+            body TEXT NOT NULL, PRIMARY KEY(kind,id));
           CREATE TABLE IF NOT EXISTS turn_history(
             id INTEGER PRIMARY KEY CHECK(id=1), first_start INTEGER NOT NULL);
           CREATE INDEX IF NOT EXISTS attempt_activity ON attempts(json_extract(body,'$.run'))

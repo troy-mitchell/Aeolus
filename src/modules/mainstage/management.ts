@@ -269,10 +269,10 @@ export function proposeChange(
       s.cwd,
       s.adapter + " · " + s.id,
       operation === "delete"
-        ? "Remove local history, run records, bindings, drafts and linked console messages. Keep project files." +
+        ? "Remove local history, run records, executor sessions, bindings, drafts and linked console messages. Keep project files and worktrees with unmerged commits or local files." +
           (includeNative
             ? "\nNext, verify the current native session and confirm again. Nothing is deleted at this step."
-            : " Keep all native sessions. This cannot be undone.")
+            : " Keep all native architect sessions. This cannot be undone.")
         : restore
           ? "Return this conversation to the subject list with its saved history and draft. No work starts."
           : "Hide this conversation and its pending results. Keep history, drafts and native sessions for restoration.",

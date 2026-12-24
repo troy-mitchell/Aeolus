@@ -67,6 +67,13 @@ export class Executors {
     if (target?.effort !== undefined) parts.push(target.effort);
     return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
   }
+  // The alias can have left the settings since the session ended. Every
+  // adapter finds only its own private log.
+  forget(alias: string, home: string, session: string, remove: boolean) {
+    if (!/^[\w-]+$/.test(alias)) throw Error("Invalid executor name");
+    for (const m of this.modules.values())
+      m.forget?.(alias, home, session, remove);
+  }
   get(options: ExecutorConfig) {
     const m = this.modules.get(options.adapter ?? "command");
     if (!m) throw Error("Unknown executor adapter");

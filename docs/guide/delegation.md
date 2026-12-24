@@ -654,7 +654,8 @@ daemon reclaims the directory after a terminal result and process drain.
 A private SQLite journal associates the attempt with the directory identity.
 Settlement schedules a check after commit. A clean shutdown runs a final
 pass before closing storage. Restart retries collection. Uncertain
-writers, substituted paths or nested mounts prevent removal.
+writers, substituted paths or nested mounts prevent removal. Deleting the
+conversation reclaims its directories under the same rules.
 
 Before reclaiming scratch or an accepted worktree, Aeolus also checks for
 visible processes of the same local user that still have a working

@@ -74,7 +74,7 @@ export async function prepareRemoval(
           "Subject " + s.id,
           s.adapter + " · " + s.session,
           removal.description,
-          "Delete local history, bindings, run records, drafts and linked console messages. Keep the project, older generations and other clients' sessions.",
+          "Delete local history, bindings, run records, executor sessions, drafts and linked console messages. Keep the project, worktrees with unmerged commits or local files, older generations and other clients' sessions.",
           "Close other clients first. This cannot be undone.",
         ].join("\n"),
       };

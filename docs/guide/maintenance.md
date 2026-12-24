@@ -492,18 +492,30 @@ guarantee of erasure from database pages, other clients or backups.
 
 If local file cleanup fails, inspect the private state directory for
 unsafe links or permissions. Restart after correcting the cause. The
-daemon retries only cleanup for the recorded local IDs. An interrupted
+daemon retries only cleanup for the recorded local IDs. A worker that is
+still running can delay the cleanup until it exits. An interrupted
 native request may already have succeeded. The daemon preserves the
 local subject in that case and never resends the deletion. Check the
 client and the exact session ID before requesting further action.
+
+A deletion also removes the private logs of executor sessions below
+`executors/pi/ALIAS/sessions`, scratch directories and managed worktrees
+that hold nothing of their own. A worktree with unmerged commits or local
+files stays. Find it with `git worktree list` in the project. Usage and
+quota records stay. They contain IDs and no text.
 
 The table `deleted_subjects` holds the ID, time and title of each deleted
 subject. The daemon refuses these IDs from then on. It clears a title after
 30 days, at the next start or within an hour. The table needs no conversion
 and leaves the database version unchanged.
 
-v0.1.6 can open the same state. It ignores the table and finds no erased
-text. A deletion made by v0.1.6 or earlier leaves the console messages in
+The table `deletion_journal` lists work that a deletion still has to
+finish: files, scratch directories and worktrees. It is empty most of the
+time and needs no conversion either.
+
+v0.1.6 can open the same state. It ignores both tables and finds no erased
+text. It removes the files it knows. The current version removes the rest
+when it starts again. A deletion made by v0.1.6 or earlier leaves the console messages in
 place and records no ID. After an upgrade those messages stay visible. The
 console model no longer receives the ones that started, answered or
 cancelled work, or the requests they used. Aeolus cannot recognize older

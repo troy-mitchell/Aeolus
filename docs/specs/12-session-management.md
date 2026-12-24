@@ -184,8 +184,8 @@ identity on commit and invalidate stale proposals.
   the original native session by default. A separate, explicit native
   scope must name the affected session and require confirmation. Fail
   closed for unsupported targets or ambiguous effects. Never delete a
-  checkout, worktree or client profile. Never replay a native delete on
-  recovery.
+  client profile, a project directory or its Git history. Never replay a
+  native delete on recovery.
 
 Deletion also covers the console's copies. In the transaction that
 removes the subject, erase the text and answer of each linked console turn,
@@ -200,6 +200,24 @@ Record the ID, the time and the title of the deleted subject. Refuse the ID
 permanently and clear the title after 30 days. A repeated deletion changes
 nothing. See [console history](03-mainstage.md#deleted-conversations) for
 the rules on model input.
+
+The same transaction records the files that are left, by exact ID, in a
+journal. The dispatcher finishes them, with or without the console module,
+and starts again after a restart until nothing is left:
+
+- Per-attempt worker files, launch instructions, drafts, scratch
+  directories and the private logs of executor sessions. Accept only a
+  regular file or socket of the same user with one link, below a real path.
+  An unsafe path found before the transaction refuses the deletion. One
+  found later is reported once and retried at the next start.
+- A worker can write after its result. Repeat the sweep while the recorded
+  worker or its process group is alive.
+- [Managed worktrees](09-workspaces.md#deleted-conversations) without work
+  of their own. The rest stays and one console notice names path and branch.
+- Keep an executor session that a job of another subject also uses.
+
+Refuse a deletion while Git creates or removes a managed worktree. Usage
+and quota records stay. They hold run IDs and no text.
 
 Console text without a link to the subject stays, as do existing backups.
 Removing a subject cannot recall information already sent to a model.

@@ -83,6 +83,9 @@ export interface ExecutorModule {
     session: string,
     cwd: string,
   ): string | undefined;
+  // Delete the private log of one session by its exact ID, for a deleted
+  // conversation. Without `remove` only check it. An unsafe path throws.
+  forget?(alias: string, home: string, session: string, remove: boolean): void;
   fingerprint?(
     alias: string,
     home: string,

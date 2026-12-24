@@ -203,7 +203,10 @@ Delete the Parser investigation conversation.
 
 The default removes local subject history, run records, saved bindings
 and its draft. It also removes the linked messages and answers from the
-console. It keeps the project and every native conversation.
+console, temporary files and the histories of its executor sessions. It
+keeps the project, its Git history and every native architect conversation.
+A worktree with unmerged commits or local files stays. A console message
+then names its path and branch, so that you can review and remove it.
 `Space b d` only closes a pinned tab.
 
 The console no longer uses the deleted conversation as context. A console
@@ -228,7 +231,7 @@ Delete Parser investigation and its current native session too.
 
 Claude Code removal covers one local JSONL transcript. Codex removal
 requests deletion of one thread. Older generations, other clients,
-executor histories, attachments and backups have separate lifetimes.
+attachments and backups have separate lifetimes.
 If verification fails, local history stays available. Check the native
 client after an interrupted deletion.
 See [recovery](maintenance.md#session-removal) for details.
