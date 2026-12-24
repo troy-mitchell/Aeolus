@@ -3,7 +3,7 @@ import { controls } from "./controls.ts";
 import { backgroundCommands } from "./commands.ts";
 import { claudeAgents } from "./subagents.ts";
 import { restoredTitles } from "./history.ts";
-import { projectSettings } from "./instructions.ts";
+import { projectLaunch, projectSettings } from "./instructions.ts";
 import { observations } from "../observations.ts";
 import { stdio } from "../../delegation/bridge.ts";
 import { claudeQuota } from "./quota.ts";
@@ -86,6 +86,7 @@ export const claude: ArchitectAdapter = {
     if (spec.work?.mcp) args.push(spec.work.mcp);
     if (spec.model) args.push("--model", spec.model);
     if (spec.effort) args.push("--effort", spec.effort);
+    const launch = projectLaunch(args, spec.work);
     const work = observations(spec.previousAgentSlots);
     let emit: ((update: Update) => void) | undefined;
     // A shell notification and a child review can overlap. Only the
@@ -147,7 +148,8 @@ export const claude: ArchitectAdapter = {
     const totals: Record<string, number> = {};
     let context: number | undefined;
     return {
-      bin: "claude",
+      bin: launch.bin,
+      args: launch.args,
       agentSlots: work.agents.snapshot,
       defaults: {
         // EOF can precede the last native review. Claude's print-mode
@@ -167,8 +169,8 @@ export const claude: ArchitectAdapter = {
           spec.tool?.waitAttempt,
           spec.tool?.workspace?.others,
         ),
+        ...launch.files,
       ],
-      args,
       cancel: "SIGTERM",
       bind(write, notify) {
         emit = notify;

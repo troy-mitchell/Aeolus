@@ -1,10 +1,19 @@
 import { nodeCommand } from "../../../core/runtime.ts";
 // This file also runs as a short-lived Claude Code hook. Avoid loading the daemon.
 import { revisions } from "../../profiles/revisions.ts";
-import { appendFileSync, existsSync, readFileSync, unlinkSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+} from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { WorkProfile } from "../../../contracts/profile.ts";
+import { profile } from "./history.ts";
 
 const files = [
   "AGENTS.md",
@@ -14,16 +23,80 @@ const files = [
   ".claude/CLAUDE.md",
 ];
 
+function personalDirectories() {
+  const paths = new Set([join(homedir(), ".claude"), profile()]);
+  for (const path of paths) if (existsSync(path)) paths.add(realpathSync(path));
+  return paths;
+}
+
+// At HOME the project settings layer points at the personal profile.
+// Disabling that layer also discards real root documents. Mask just the
+// colliding entries and leave credentials and session storage writable.
+export function projectLaunch(args: string[], work?: WorkProfile) {
+  const mounts: string[] = [];
+  const files: string[] = [];
+  if (work) {
+    const personal = personalDirectories();
+    for (const dir of new Set([work.root, work.cwd])) {
+      const path = join(dir, ".claude");
+      if (!personal.has(path)) continue;
+      for (const name of [
+        "settings.json",
+        "settings.local.json",
+        "agents",
+        "commands",
+        "skills",
+      ]) {
+        const entry = join(path, name);
+        const stat = lstatSync(entry, { throwIfNoEntry: false });
+        if (!stat) continue;
+        if (name.endsWith(".json") && stat.isFile()) {
+          // The system prompt already owns descriptor 3.
+          mounts.push("--ro-bind-data", String(4 + files.length), entry);
+          files.push("{}");
+        } else if (!name.endsWith(".json") && stat.isDirectory()) {
+          mounts.push("--tmpfs", entry);
+        } else throw Error("Unsupported personal Claude profile entry");
+      }
+    }
+  }
+  return mounts.length
+    ? {
+        bin: "/usr/bin/bwrap",
+        args: [
+          "--die-with-parent",
+          "--dev-bind",
+          "/",
+          "/",
+          ...mounts,
+          "--",
+          "claude",
+          ...args,
+        ],
+        files,
+      }
+    : { bin: "claude", args, files };
+}
+
 function exclusions(root: string) {
-  const paths: string[] = [];
+  const paths = new Set<string>();
+  for (const dir of personalDirectories()) {
+    for (const name of [
+      "CLAUDE.md",
+      "AGENTS.md",
+      "CLAUDE.local.md",
+      "rules/**",
+    ])
+      paths.add(join(dir, name));
+  }
   // A checkout under HOME makes the personal .claude directory an ancestor,
   // even with the user settings source disabled.
   while (root !== dirname(root)) {
     root = dirname(root);
     for (const name of [...files, ".claude/rules/**"])
-      paths.push(join(root, name));
+      paths.add(join(root, name));
   }
-  return paths;
+  return [...paths];
 }
 
 function quote(value: string) {
@@ -46,6 +119,7 @@ export function projectSettings(work?: WorkProfile, state?: string) {
     };
   return {
     settings: JSON.stringify({
+      autoMemoryEnabled: false,
       pluginConfigs: {
         "cc-plugin-agents-md@builtin": {
           options: { instructionFiles: "claude-md-and-agents-md" },
@@ -84,7 +158,10 @@ function guard(
   }
   const file = event.tool_input?.file_path ?? event.tool_input?.notebook_path;
   if (!file) return;
-  const rules = revisions(root, cwd, file, files);
+  const personal = personalDirectories();
+  const rules = revisions(root, cwd, file, (dir) =>
+    files.filter((name) => !personal.has(dirname(join(dir, name)))),
+  );
   if (!rules.size) return;
   if (event.hook_event_name === "PostToolUse") {
     // Claude discovers rules below its working directory. Reading a

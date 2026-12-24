@@ -4,7 +4,7 @@ Translate Claude Code's streaming session, control and usage events.
 This adapter runs project work with bypassPermissions.
 
 - Keep session creation distinct from resumption. Ignore events for foreign sessions.
-- Keep project and local settings. Test first writes, compaction and resume. Run `node probes/profiles.ts claude` both with and without `--nested` to distinguish descendant discovery from explicit reads in sibling directories.
+- Keep project and local settings. Exclude personal instructions and automatic memory even when HOME is the project. Verify the collision with `node probes/profiles.ts claude --home`. Test first writes, compaction and resume. Run `node probes/profiles.ts claude` both with and without `--nested` to distinguish descendant discovery from explicit reads in sibling directories.
 - Inject current policy once and preserve native tools.
 - Request explicit effort with the native launch flag. Leave it out of quota lookups and omit the flag entirely when unset.
 - Correlate follow-up receipts with the submitted command. A final reply alone cannot acknowledge an input.

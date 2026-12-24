@@ -280,6 +280,11 @@ request. The Claude probe attempts a write in a sibling subtree. A
 regular file read there must leave the write blocked until the actual
 instruction files have been read.
 
+Run `node probes/profiles.ts claude --home` to exercise the case where the
+home directory itself is the project. Check the synthetic root documents
+and work preferences on creation and resume. Personal memory, instructions,
+skills and startup hooks stay excluded. This case requires Bubblewrap.
+
 ## Native CLI compatibility
 
 Run `node probes/native-lifecycle.ts` in a disposable Linux environment
