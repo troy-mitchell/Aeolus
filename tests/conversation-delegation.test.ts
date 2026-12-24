@@ -339,6 +339,7 @@ test("configure validates, stores the switch once and replays a request ID", asy
   assert.deepEqual(s.features.subjects, [
     "configure",
     "delete",
+    "appearance",
     "archive",
     "restore",
   ]);
@@ -1194,9 +1195,17 @@ test("availability follows the loadable policy and a disabled module refuses the
   assert.deepEqual(s.features.subjects, [
     "configure",
     "delete",
+    "appearance",
     "archive",
     "restore",
   ]);
+  await g.api("subjects/" + subjectId + "/configure", {
+    appearance: { icon: "code", color: "azure" },
+  });
+  assert.deepEqual(subjectOf(await g.api(), subjectId).appearance, {
+    icon: "code",
+    color: "azure",
+  });
   await assert.rejects(
     configure(g, subjectId, "off"),
     /Delegation module disabled or unavailable/,

@@ -45,6 +45,8 @@ function project(d: Dispatcher) {
         effortPreference,
         rotatePending,
         delegation,
+        titleIcon,
+        appearance,
         workspacePeers,
       }) => ({
         id,
@@ -55,6 +57,8 @@ function project(d: Dispatcher) {
         effortPreference,
         rotatePending,
         delegation,
+        titleIcon,
+        appearance,
         workspacePeers,
       }),
     ),

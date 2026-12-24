@@ -247,7 +247,7 @@ ID. The table lists additional body fields.
 | `/v1/inbox/:id/answer` | `questionId` and one of `text`, `choices` (zero-based indices), or `decision` for a console prompt |
 | `/v1/subjects/:id/send` | `text`, optionally `mode` with `expectedRun` and `expectedAttempt`. Only `endAndSend` can omit `text`. |
 | `/v1/subjects/:id/rotate` | None |
-| `/v1/subjects/:id/configure` | `delegation` set to `off` or `inherit`. See [conversation settings](#conversation-settings). |
+| `/v1/subjects/:id/configure` | One delegation or appearance change. See [conversation settings](#conversation-settings). |
 | `/v1/subjects/:id/archive`, `/v1/subjects/:id/restore` | Optional `stamp`. See [archive and restore](#archive-and-restore). |
 | `/v1/subjects/:id/delete` | `stamp` from the preview. See [delete a conversation](#delete-a-conversation). |
 | `/v1/runs/:id/answer` | `questionId` and either `text` or `choices` (zero-based indices) |
@@ -320,10 +320,22 @@ Clients should keep using the actual status for actions.
 
 ## Conversation settings
 
+When `features.subjects` includes `appearance`, the same endpoint accepts
+`{"requestId":"...","appearance":{"icon":"mountain","color":"azure"}}`.
+Send one or both keys. Omit a key to preserve it, or set it to `null` to
+restore the automatic choice. The daemon accepts only the [fixed names](../../src/core/appearance.ts)
+and rejects empty patches, unknown fields and mixed settings. This command
+works with delegation disabled. It has the same receipt, replay and change
+event semantics as the switch below. It never changes a running attempt.
+
+The subject carries an optional `titleIcon` suggestion and optional
+`appearance.icon` and `appearance.color` overrides. Only known names appear
+in snapshots. Old clients may ignore them. Hide editing on an older daemon.
+
 When `features.subjects` includes `configure`, post
 `{"requestId":"...","delegation":"off"}` to `/v1/subjects/:id/configure`
 to turn delegation off for that conversation, and `"inherit"` to follow
-`delegation.yaml` again. The body may contain only `requestId` and
+`delegation.yaml` again. A switch request may contain only `requestId` and
 `delegation`. Any other field or value returns HTTP 409 with
 `Unknown conversation setting`. The subject must exist and be attached.
 A disabled delegation module returns `Delegation module disabled or

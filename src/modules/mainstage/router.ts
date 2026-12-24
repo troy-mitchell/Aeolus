@@ -22,7 +22,7 @@ import {
   search as searchArchive,
 } from "./archive.ts";
 import { chooseSubject } from "./management.ts";
-import { validTitle } from "./titles.ts";
+import { validTitle, type TitleSuggestion } from "./titles.ts";
 import type { Lookup, Attachment } from "../sessions/external.ts";
 import { excerpt } from "../../contracts/work.ts";
 import { parseQuestion, type Form } from "../../contracts/question.ts";
@@ -103,6 +103,7 @@ export type Plan = Pick<
   action?: Decision;
   cwd?: string;
   title?: string;
+  suggestion?: TitleSuggestion;
   refs?: string[];
   bindings?: Binding[];
   questionId?: string;

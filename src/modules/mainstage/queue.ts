@@ -429,7 +429,10 @@ export class MainStage {
         return proposal;
       }
       if (change.operation === "regenerate")
-        plan.title = await this.titles.suggest(this.cfg.models!.fast!, s.id);
+        plan.suggestion = await this.titles.suggest(
+          this.cfg.models!.fast!,
+          s.id,
+        );
       return plan;
     }
     if (!plan.lookup) return plan;
@@ -590,7 +593,7 @@ export class MainStage {
       for (const target of plan.bindings ?? []) checkBinding(db, target);
       checkOffer(db, plan);
       if (plan.management) {
-        const subject = rename(db, plan.management, plan.title);
+        const subject = rename(db, plan.management, plan.suggestion);
         plan.kind = "managed";
         plan.subject = subject.id;
         plan.answer = "Renamed · " + subject.title;

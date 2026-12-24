@@ -568,6 +568,13 @@ archives anything. To see when it last looked, read `at` and `hold` in
 
 ## Browser and language options
 
+Conversation icons and colors are optional display hints in the subject
+record. They do not raise the database version. A subject without them
+needs no migration. An older daemon that can already open this database
+ignores the hints and preserves them on unrelated subject updates. The
+current daemon filters unknown names when serving snapshots. Editing the
+appearance requires a daemon that advertises this command.
+
 The new client requires no SQLite migration. With no new settings, the
 daemon keeps English labels and the Unix-only listener. Older strict
 configuration readers reject the optional `ui` and `web` sections. Remove

@@ -21,6 +21,12 @@ import {
   type RestingSubjects,
 } from "./archive.ts";
 import { expireTitles, recentDeletions } from "./deleted.ts";
+import {
+  type Appearance,
+  type SubjectIcon,
+  isSubjectIcon,
+  visibleAppearance,
+} from "./appearance.ts";
 import { DatabaseSync } from "node:sqlite";
 import { supportedSchema } from "./schema.ts";
 import { join } from "node:path";
@@ -31,6 +37,8 @@ export type Subject = {
   title: string;
   naming?: "awaiting" | "ready" | "running" | "generated" | "manual" | "failed";
   titleRevision?: string;
+  titleIcon?: SubjectIcon;
+  appearance?: Appearance;
   effortPreference?: { adapter: string; level: string };
   detached?: boolean;
   // Only valid while `detached`. Owned by core/archive.ts.
@@ -904,7 +912,7 @@ export class Store {
         inbox: ["ignore", "restore"],
         send: ["queue", "interrupt"],
         jobs: ["amend", "redirect", "cancel"],
-        subjects: ["configure", "delete", "archive", "restore"],
+        subjects: ["configure", "delete", "appearance", "archive", "restore"],
         environment: ["checks", "requiresConsole"],
         live: ["turns"],
       },
@@ -942,6 +950,8 @@ export class Store {
       // Report the delegation switch only when it is effectively off.
       subjects: subjects.map((s) => ({
         ...s,
+        titleIcon: isSubjectIcon(s.titleIcon) ? s.titleIcon : undefined,
+        appearance: visibleAppearance(s.appearance),
         delegation: s.delegation === "off" ? s.delegation : undefined,
         workspacePeers: otherSessions(s, active) || undefined,
       })),
