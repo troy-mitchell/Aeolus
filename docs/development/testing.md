@@ -128,10 +128,10 @@ routing and upgrade suites for unsupported levels, unchanged legacy
 bindings and pinned revisions. The [routed probes](../PROBES.md#native-mcp-delegation)
 inspect the actual requests to a loopback provider.
 
-Run `node --test tests/redact.test.ts` after changing the credential masks. It
-compares tables of development text and credentials, repeats the mask on random
-joins and bounds the time for hostile input. Run it on an idle machine when a
-time limit fails.
+Run `node --test tests/redact.test.ts tests/work.test.ts` after changing the
+credential masks. The first suite compares tables of development text and
+credentials, repeats the mask on random joins and bounds the time for hostile
+input. Run it on an idle machine when a time limit fails.
 
 Run `node --test tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/priority.test.ts tests/quota-wait.test.ts tests/delegation.test.ts`
 for native evidence, restart, cursor gaps, repeated transfers and quota recovery.

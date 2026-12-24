@@ -140,7 +140,7 @@ test("recover partial visible work after process loss without copying tool paylo
   try {
     const work = history(reopened, run.subject);
     assert.equal(work.filter((e) => e.kind === "finding").length, 1);
-    assert.match(work[0].text, /example.org\/reference \[redacted\]/);
+    assert.match(work[0].text, /example.org\/reference API_TOKEN=\*{3}/);
     assert.deepEqual(
       work
         .filter((e) => e.kind === "tool")
@@ -289,16 +289,28 @@ test("partial frames, missing evidence and repeated receipts retain scoped posit
     );
     assert.equal(
       excerpt("-----BEGIN PRIVATE KEY-----secret-----END PRIVATE KEY-----"),
-      "[redacted]",
+      "***",
     );
     assert.equal(
-      excerpt("https://user:pass@host/\u001b"),
-      "https://[redacted]@host/",
+      excerpt("https://user:hunter2@host/\u001b"),
+      "https://***@host/",
     );
     assert.equal(excerpt("abc", 2), "ab [excerpt]");
   } finally {
     close(db);
   }
+});
+
+test("an excerpt masks a credential before it cuts and keeps the other lines", () => {
+  const token = "ghp_" + "aB3dE5fG7h".repeat(3);
+  const text = `Built spacemit,bifurcation-gpios.\n\tUse ${token} for /dev/ttyUSB0\n`;
+  const shown = text.replace(token, "***");
+  assert.equal(excerpt(text), shown);
+  assert.equal(excerpt(shown), shown);
+  for (let limit = 0; limit < shown.length; limit++)
+    assert.equal(excerpt(text, limit), shown.slice(0, limit) + " [excerpt]");
+  // A control character inside a label or a credential hides neither.
+  assert.equal(excerpt("API_\u0007TOKEN=a\u0008bc now"), "API_TOKEN=*** now");
 });
 
 test("failed writes, truncation and vanished observation files expose a gap without losing the receipt", async () => {

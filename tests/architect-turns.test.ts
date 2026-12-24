@@ -152,14 +152,14 @@ test("the waiting explanation bounds the excerpt and keeps an ignored reminder m
     questionId: r.questionId,
   });
   r.question =
-    "Use token=privateValue?\n\t" +
+    "Use API_TOKEN=privateValue?\n\t" +
     String.fromCharCode(27) +
     "`" +
     "x".repeat(500) +
     "tail";
   f.db.put("runs", r);
   const x = await f.ask("Continue inspecting the library");
-  assert.match(x.answer!, /Use \[redacted\]/);
+  assert.match(x.answer!, /Use API_TOKEN=\*{3}/);
   assert.match(x.answer!, /Space n .*ignored/);
   assert.match(x.answer!, /\[excerpt\]/);
   assert.doesNotMatch(x.answer!, /privateValue|\x1b|tail/);

@@ -153,8 +153,8 @@ common credentials cannot detect every secret in user or assistant prose.
 
 ### Credential masks
 
-`src/contracts/redact.ts` holds the rules for credentials in text that is
-stored or shown. It replaces a recognized credential by `***` and keeps
+`src/contracts/redact.ts` is the one filter for work records and for text
+shown to a person. It replaces a recognized credential by `***` and keeps
 every other character. Paths, URLs, names and commands stay readable. It
 follows the rules of Hermes Agent at a pinned commit and recognizes:
 
@@ -169,4 +169,5 @@ such shape and stays visible. So does `password=example` in the middle of a
 sentence, while `DB_PASSWORD=example` is masked. The value of a name like
 `token` has to look random, because such names also label limits and caches.
 Variables, placeholders and paths are no credentials. Masking masked text
-changes nothing.
+changes nothing. Records of v0.1.6 and earlier have `[redacted]` in place of
+a label and its value. They stay as they are.

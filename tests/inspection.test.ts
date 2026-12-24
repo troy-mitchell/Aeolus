@@ -164,7 +164,7 @@ test("the packet is bounded, excludes private paths and keeps evidence as data",
     text:
       "Read " +
       root +
-      "/private-checkout/file. Avoid ~/private-checkout/data. token=synthetic-value " +
+      "/private-checkout/file. Avoid ~/private-checkout/data. ACCESS_TOKEN=synthetic-value " +
       "Benchmark ".repeat(50000),
   };
   const text = packet(db, request(huge), now);
