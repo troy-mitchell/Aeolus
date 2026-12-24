@@ -21,7 +21,7 @@ import {
   turn,
 } from "./conversation-data.mjs";
 
-const app = "io.github.troymitchell911.aeolus";
+const app = "io.github.troymitchell.aeolus";
 const [apk, screenshots, only] = process.argv.slice(2);
 assert(apk && screenshots, "usage: conversation-emulator.mjs APK SCREENSHOTS");
 assert.match(process.env.ANDROID_SERIAL ?? "", /^emulator-/);

@@ -13,6 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -592,6 +593,29 @@ test("every address of the repository uses its current name", () => {
   for (const file of [
     ...["README.md", "install.sh", "client/environment.js"],
     "scripts/distribution/tree.py",
+  ])
+    assert(files.has(file), file);
+});
+
+// A phone installs an update only over the same ID.
+test("the app, its build checks and its scenarios use the one published ID", () => {
+  const id = "io.github.troymitchell.aeolus";
+  const app = createRequire(import.meta.url)("../app/app.config.js");
+  assert.equal(app.android.package, id);
+  assert.equal(app.ios.bundleIdentifier, id);
+  const found = execFileSync(
+    "git",
+    ["grep", "-IoiE", "io\\.github\\.[a-z0-9_.-]+\\.aeolus"],
+    { encoding: "utf8" },
+  )
+    .trim()
+    .split("\n")
+    .map((line) => line.split(":", 2));
+  assert.deepEqual([...new Set(found.map(([, name]) => name))], [id]);
+  const files = new Set(found.map(([file]) => file));
+  for (const file of [
+    ...["app/scripts/build-android.sh", "app/scripts/build-ios.sh"],
+    ...["app/tests/emulator.mjs", "app/tests/flow.yaml"],
   ])
     assert(files.has(file), file);
 });

@@ -11,7 +11,7 @@ import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
 
-const id = "io.github.troymitchell911.aeolus";
+const id = "io.github.troymitchell.aeolus";
 const [apk, screenshots] = process.argv.slice(2);
 assert(apk && screenshots, "usage: emulator.mjs APK SCREENSHOTS");
 assert.match(process.env.ANDROID_SERIAL ?? "", /^emulator-/);

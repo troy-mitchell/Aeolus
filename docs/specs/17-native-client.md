@@ -184,7 +184,9 @@ no screen has to.
 ## Builds
 
 `expo prebuild` generates the native projects. They are never committed.
-The application ID is `io.github.troymitchell911.aeolus` on both platforms.
+The application ID is `io.github.troymitchell.aeolus` on both platforms.
+It is permanent from the first published APK on. A phone takes another ID
+for another app, which gets neither the update nor the saved connection.
 The icon and the splash show the shared mark in the shared colors. The splash
 follows the system's light or dark mode and stays until the first screen.
 

@@ -1,7 +1,7 @@
 # Drives the installed app on an emulator against stub.mjs. HOST and TOKEN
 # come from smoke.mjs. The port keeps its default. A slow machine can take
 # half a minute for one step. Untested on iOS.
-appId: io.github.troymitchell911.aeolus
+appId: io.github.troymitchell.aeolus
 ---
 - launchApp:
     clearState: true

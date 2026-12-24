@@ -45,7 +45,7 @@ verify() {
   [[ $(lipo -archs "$app/Aeolus") == "$arch" ]] ||
     fail "Expected an $arch binary, found $(lipo -archs "$app/Aeolus")"
   [[ -s $app/main.jsbundle ]] || fail 'Missing JavaScript bundle'
-  [[ $(read_plist CFBundleIdentifier) == io.github.troymitchell911.aeolus ]] ||
+  [[ $(read_plist CFBundleIdentifier) == io.github.troymitchell.aeolus ]] ||
     fail 'Unexpected bundle identifier'
   [[ $(read_plist CFBundleShortVersionString) == "$(expected release)" ]] ||
     fail 'Unexpected version'
