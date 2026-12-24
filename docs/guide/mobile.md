@@ -349,6 +349,8 @@ the result as far as they are known. The details follow the attempt while it
 runs. If another attempt replaces it, a note says so. Close the details and
 open the current card. **Open conversation** leads to the request that the
 attempt works on.
+**Run details** can show elapsed time, tools that finished (including
+failures) and reported output tokens. Missing numbers stay blank.
 
 **Activity history**, the clock at the top of the panel, lists the latest 20
 runs grouped by local date. **Earlier runs** at its end adds more.

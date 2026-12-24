@@ -103,6 +103,16 @@ conversation. `AgentMark` identifies the provider. A dot, label or clock
 describes current activity separately. Never use a file path or remote
 image as an icon.
 
+## Run details
+
+Put the project mark, title and agent beside a way back to the source.
+Show reported measurements in a short strip with individual labels. Keep
+the elapsed clock local to its cell. Count tool calls with a known outcome.
+Output tokens exclude the incoming context. Leave a reading out if the
+attempt is incomplete or its totals could span multiple commands.
+Use time, a small glyph and text for a history event, in daemon order.
+An attempt change removes the old measurements and controls together.
+
 ## Instructions for a job
 
 Put the action in the sheet title and the selected job beneath it.

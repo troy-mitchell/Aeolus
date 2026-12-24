@@ -1,4 +1,8 @@
 {
+  "Tools finished": "已结束的工具调用",
+  "Output tokens": "输出令牌",
+  "Run details": "任务详情",
+  "Recent activity": "最近活动",
   "Instructions": "补充指令",
   "Selected task": "选中的任务",
   "Overview": "概览",

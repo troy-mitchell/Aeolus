@@ -7,6 +7,7 @@ import { CompactButton, themed } from "../ui";
 
 /** The first line of a sheet: whose it is, and the way to its conversation. */
 export function Origin(props: {
+  id?: string;
   /** Omit it while the conversation is on the screen anyway. */
   open?: Place;
   children: ReactNode;
@@ -16,7 +17,9 @@ export function Origin(props: {
   const place = props.open;
   return (
     <View style={styles.line}>
-      <View style={styles.text}>{props.children}</View>
+      <View testID={props.id} style={styles.text}>
+        {props.children}
+      </View>
       {place && (
         <View style={styles.link}>
           <CompactButton

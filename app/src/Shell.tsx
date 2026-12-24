@@ -350,7 +350,7 @@ function Header({ writing }: { writing: boolean }) {
       {page === "inbox" && !panels.right.shown && (
         <IconButton
           glass
-          id="inbox-history"
+          id="header-history"
           label={tr("Activity history")}
           icon="history"
           onPress={() => actions.show("History")}

@@ -309,6 +309,9 @@ settings.
   [timing breakdown](terminal.md#diagnose-a-delay).
   Open a card inside its project for the assignment, result and bounded tool
   history.
+  The figures in **Run details** show elapsed time, tools that finished
+  and reported output tokens when available. Tool failures count as
+  finished calls. Open calls stay in the activity list.
   **Activity history** groups runs by local date. **Search activity** filters
   all runs in that view by project, task or agent before paging the results.
   When you amend or redirect a job, check its name, project and task above

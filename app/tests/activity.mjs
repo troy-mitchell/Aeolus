@@ -740,8 +740,15 @@ async function synthetic() {
   await app.state("Claude · Running");
   await eventually(() => release, "a request");
   const run = runs.find((r) => r.id === "live");
+  const metrics = app.item("run-measurements");
+  await metrics.getByText("3", { exact: true }).waitFor();
+  assert.equal(await metrics.getByText("Output tokens").count(), 0);
   run.activity.completed = 4;
+  run.activity.timing.tokens = { context: 8112, output: 1240 };
   app.publish();
+  await metrics.getByText("1,240", { exact: true }).waitFor();
+  await metrics.getByText("4", { exact: true }).waitFor();
+  await app.capture("measurements");
   await app.text("Completed 4 · Failed 0").waitFor();
   assert.deepEqual(asked, ["live"]);
   answer = () => reply(tail(30, "Reading file"));
@@ -777,6 +784,7 @@ async function synthetic() {
   await app.text("Activity no longer matches this attempt").waitFor();
   assert.equal(await row.count(), 0);
   assert.equal(await app.item("attempt").count(), 0);
+  assert.equal(await metrics.count(), 0);
   assert.equal(asked.length, 3);
   await app.closeSheet();
   await app.closeSheet();
