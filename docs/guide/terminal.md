@@ -373,8 +373,11 @@ share a screen update. Moving past the last line keeps focus in the reader.
 With a single collapsed status heading, `G`, `j` and Down stop on the final
 reply. When there are additional progress rows, you can reach the last one.
 
-Press `v` to select characters or `V` to select whole lines, then move to
-the end of the selection. Live text and timers such as **Last progress**
+Press `v` to select characters, `V` to select whole lines or Ctrl+V to
+select a column, then move to the end of the selection. A column covers
+the screen rows you see, so a wrapped line counts as several rows. `$`
+extends it to the end of every row. If your terminal pastes on Ctrl+V,
+remove that binding to use column selection. Live text and timers such as **Last progress**
 pause in the console, previews and pinned tabs. You can move the cursor
 or resize the window while work continues in the background. Press `y`
 to copy the displayed text or Esc to cancel. Either key brings the view
@@ -387,7 +390,31 @@ returns to the same lines. Use `G` in the reader to follow the latest
 replies again. This works in the console, previews and pinned tabs.
 Press `i`, `a`, or Ctrl+J
 again to start typing. Alt+Enter inserts a newline. Enter submits the
-message. Esc leaves INSERT mode. If Ctrl+J sends the message unexpectedly,
+message. Esc leaves INSERT mode.
+
+The badge at the bottom left shows the mode: blue for NORMAL, green for
+INSERT and purple for a selection. The cursor is a block in NORMAL and a
+thin bar in INSERT. A terminal without cursor shapes keeps its own shape
+in INSERT.
+
+NORMAL mode in the draft understands these vim commands:
+
+| Keys | Action |
+| --- | --- |
+| `h j k l` or arrows, `0` `^` `$`, `w b e`, `gg` `G` | Move the cursor |
+| `f` / `F` followed by a character | Find a character in the line |
+| `i` `a` `I` `A` `o` `O` | Start typing at the cursor, at a line end or on a new line |
+| `d` `c` `y` with a motion, `iw` or `aw` | Delete, change or copy, for example `d$` or `ciw` |
+| `dd` `cc` `yy` | Delete, change or copy the line |
+| `x` `D` `C` `s` `S` | Delete or change characters, the rest of the line or the line |
+| `u` / Ctrl+R | Undo or redo one command or one typing session |
+
+`I` and `A` also work from the reader. `y` copies to the clipboard. Paste
+with your terminal, since `p` pins a preview. Esc leaves the cursor after
+the last typed character, so `i` continues there. Undo also restores the
+recipient of the text and ends when the message is sent.
+
+If Ctrl+J sends the message unexpectedly,
 check that the terminal sends line feed for Ctrl+J and carriage return
 for Enter.
 

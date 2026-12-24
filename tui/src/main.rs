@@ -325,7 +325,7 @@ fn main() -> std::io::Result<()> {
         event::DisableFocusChange,
         event::DisableBracketedPaste
     );
-    ratatui::restore();
+    terminal::restore();
     result
 }
 

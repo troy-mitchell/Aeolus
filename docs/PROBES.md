@@ -163,6 +163,8 @@ requires tmux. Rebuild the debug binary before running them.
   inactive controls, timeouts, and transport errors.
 - The terminal test drives the binary through a pseudoterminal. It checks
   native input, reconnects, draft restoration and clipboard output.
+  It edits a stored draft with vim commands and undo, copies a column with
+  Ctrl+V and reads the cursor commands for INSERT, NORMAL and both exits.
   It drives Enter and Ctrl+E on a blocked Codex fixture, closes the
   terminal, then uses Ctrl+X in a second client. Check the exact three
   input frames recorded by the fixture and two completed project turns.
@@ -180,6 +182,8 @@ requires tmux. Rebuild the debug binary before running them.
   user's clipboard.
 - The pane test starts a separate tmux server on a temporary socket. It
   checks movement between three panes with each sidebar open and closed.
+  It compares tmux's own cursor position, visibility and shape with the
+  draft in both modes, after a resize and after leaving.
   Against a loopback snapshot with one running subject it reads the hint
   bar in the draft, reader and Subjects panel. It arms `x`, cancels with
   Esc without a request, then checks one cancel from Ctrl+X.

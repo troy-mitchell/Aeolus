@@ -279,14 +279,20 @@ ordinary cell diff without synchronization commands.
 | --- | --- |
 | `h j k l` or arrows | Move the cursor |
 | `w b e` | Move by word |
-| `0` / `$` | Go to the beginning or end of the line |
+| `0` / `^` / `$` | Go to the beginning, first character or end of the line |
 | `gg` / `G` | Go to the first or last line |
 | `f` / `F` followed by a character | Find a character forward or backward |
-| `v` / `V`, motion, `y` | Copy a character or line selection |
+| `v` / `V` / Ctrl+V, motion, `y` | Copy a character, line or column selection |
 | `yy`, `y0`, `y$` | Copy the line or copy to a line boundary |
 | `yiw`, `yi(`, `ya(` | Copy a word, the inside of parentheses, or the enclosing pair |
 
-During `v` or `V` selection, keep the displayed logical lines, message
+A column is a rectangle of screen rows and cells. Include every grapheme
+it touches, so a wide character is never cut in half. Copy one line per
+screen row, empty where the row is shorter. `$` extends the column to the
+end of each row until the next horizontal motion. `j` and `k` keep the
+wanted cell across shorter rows.
+
+During a selection, keep the displayed logical lines, message
 addresses and clock values fixed across motions and resizes. Rewrap the
 same text to fit. Drain the event stream and keep only the latest accepted
 snapshot. Honor sequence checks within each connection and reset the
@@ -311,6 +317,25 @@ Ctrl+J moves from the reader to the draft in NORMAL mode. Press it again to
 enter INSERT mode. Use `i` or `a` to start typing, Alt+Enter for a newline,
 Enter to submit, and Esc to return to NORMAL. A terminal must distinguish
 Ctrl+J (line feed) from Enter (carriage return).
+
+NORMAL in the draft follows vim for the [documented commands](../guide/terminal.md#read-and-reply).
+An unfinished command such as `d` appears beside the mode and owns the
+next key. An unsuitable key breaks it off without another effect. A
+global shortcut, Enter or Esc cannot act through it. Motions rest on
+characters. After Esc or a restart the cursor can rest after the last one.
+
+Keep up to 100 undo steps for each draft in memory. Each step holds the text
+with its recipient and unconfirmed send. Undo can then neither redirect
+an answer nor repeat a lost request under a new identity. A sent message
+and an explicit new recipient end the history. Undo stores the draft
+like any other edit.
+
+Show the mode twice. A filled label at the bottom left has one color for
+NORMAL, INSERT and selections. The client draws a block cursor in NORMAL.
+In INSERT it shows the terminal's own cursor as a steady bar at the
+insertion point, which also places input method windows. Hide that cursor
+under overlays and outside the draft. Restore the user's cursor shape on
+exit, on errors and after a panic.
 
 In a running subject with a nonblank INSERT draft and no selection, Enter
 appends at the next step. Ctrl+E holds the message for the next turn and

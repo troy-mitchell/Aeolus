@@ -89,7 +89,7 @@ impl App {
         self.dismiss();
         self.tab = 0;
         self.feed_target = None;
-        self.tabs[0].recipient = Some(target);
+        self.tabs[0].address(target);
         self.insert();
     }
 }

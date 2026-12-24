@@ -790,6 +790,66 @@ def test_stop_hints():
         assert writes[0][1]["expectedStatus"] == "running", writes
 
 
+def test_caret():
+    """tmux tracks the cursor like a real terminal. It is visible at the draft
+    in INSERT only, and the shell gets its own cursor back afterwards."""
+    with tempfile.TemporaryDirectory(prefix="aeolus-caret-", dir="/tmp") as tmp:
+        env = dict(HOME=tmp, PATH=os.environ["PATH"], TERM="xterm-256color",
+                   SHELL="/bin/sh", LC_ALL="C.UTF-8", AEOLUS_HOME=tmp,
+                   AEOLUS_SOCKET=tmp + "/offline.sock")
+        tmux = ["tmux", "-S", tmp + "/tmux.sock"]
+
+        def run(*args):
+            return subprocess.check_output(tmux + list(args), env=env, timeout=5, text=True).strip()
+
+        pane = run("-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}",
+                   "-x", "80", "-y", "24",
+                   f"read start; {shlex.quote(str(BIN))}; echo left $?; exec sleep 60")
+        screen = pane_screen(run, pane)
+
+        def state():
+            # Older tmux versions leave the shape empty.
+            flag, x, y, shape = run(
+                "display-message", "-p", "-t", pane,
+                "#{cursor_flag} #{cursor_x} #{cursor_y} [#{cursor_shape}]").split()
+            return flag == "1", (int(x), int(y)), shape.strip("[]")
+
+        def cursor(visible, at=None, *, keys=()):
+            if keys:
+                run("send-keys", "-t", pane, *keys)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                got = state()
+                if got[0] == visible and at in (None, got[1]):
+                    return got[2]
+                time.sleep(0.03)
+            raise AssertionError((keys, visible, at, got))
+
+        try:
+            shell = cursor(True)
+            screen("NORMAL  Draft", "Offline", keys=["Enter"])
+            cursor(False)
+            # The draft is the third row from the bottom, inside the border.
+            assert cursor(True, (1, 21), keys=["i"]) in ("", "bar")
+            screen("INSERT  Draft")
+            cursor(True, (4, 21), keys=["a", "界"])
+            cursor(True, (2, 21), keys=["Left"])
+            # The box grows upward, so its last line keeps the row.
+            cursor(True, (1, 21), keys=["End", "M-Enter"])
+            cursor(False, keys=["Escape"])
+            screen("NORMAL  Draft", "a界")
+            screen("Reader", keys=["C-k"])
+            cursor(False)
+            assert cursor(True, keys=["i"]) in ("", "bar")
+            # Repaint everything around an unmoved caret.
+            run("resize-window", "-t", pane, "-x", "90", "-y", "26")
+            cursor(True, (1, 23))
+            screen("left 0", keys=["C-c"])
+            assert cursor(True) == shell
+        finally:
+            subprocess.run(tmux + ["kill-server"], env=env, capture_output=True, timeout=5)
+
+
 def test_settings_hints():
     # The daemon offers conversation settings and explicit creation. The
     # bottom row lists c and n; the overlay ignores other keys and one
@@ -827,6 +887,7 @@ def test_settings_hints():
 if __name__ == "__main__":
     test_stop_hints()
     test_settings_hints()
+    test_caret()
     test_daemon_routes()
     test_handoff()
     test_attention()

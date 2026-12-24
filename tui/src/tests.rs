@@ -9,7 +9,7 @@ use ratatui::{
         KeyCode::{self, *},
         KeyEvent, KeyModifiers,
     },
-    prelude::{Line, Modifier},
+    prelude::{Buffer, Color, Line, Modifier},
 };
 use serde_json::{Value, json};
 
@@ -811,7 +811,8 @@ fn draft_shows_the_latest_reply_before_reader_focus() {
     ]);
     t.draw(|f| view::render(f, &a)).unwrap();
     let draft = t.backend().buffer();
-    assert!(!draft.content.iter().any(|c| c.bg == crate::theme::CURSOR));
+    // Only the draft shows a cursor. Its one line sits above the status row.
+    assert_eq!(cursor_blocks(draft), [(1, 12)]);
     let text = draft.content.iter().map(|c| c.symbol()).collect::<String>();
     assert!(text.contains("result."), "{draft:?}");
     ctrl(&mut a, 'k');
@@ -1340,7 +1341,7 @@ fn main_copy_motions_and_cancellation_leave_the_draft_untouched() {
     }
     ctrl(&mut a, 'j');
     keys(&mut a, "vyy");
-    assert!(a.clipboard.is_none());
+    assert_eq!(a.clipboard.take().as_deref(), Some("unsent"));
     assert_eq!(a.editor().lines(), ["unsent"]);
 }
 
@@ -3398,7 +3399,8 @@ fn visible_reader_region_follows_the_foreground_and_ignores_covered_content() {
     let mut t = Terminal::new(TestBackend::new(142, 30)).unwrap();
     let mut draw = |a: &App| {
         let mut result = None;
-        t.draw(|f| result = view::render_frame(f, a)).unwrap();
+        t.draw(|f| result = view::render_frame(f, a).reader)
+            .unwrap();
         result
     };
     assert!(draw(&a).is_none());
@@ -3447,7 +3449,7 @@ fn reader_borders_alone_do_not_form_a_scroll_region() {
     let mut a = app(json!({}));
     ctrl(&mut a, 'k');
     let mut t = Terminal::new(TestBackend::new(2, 20)).unwrap();
-    t.draw(|f| assert!(view::render_frame(f, &a).is_none()))
+    t.draw(|f| assert!(view::render_frame(f, &a).reader.is_none()))
         .unwrap();
 }
 
@@ -4181,7 +4183,7 @@ fn send_keys_never_edit_an_ineligible_draft() {
     press(&mut a, Char('x'));
     assert_eq!(a.editor().lines(), ["bc   "]);
     press(&mut a, Char('$'));
-    assert_eq!(a.editor().cursor(), (0, 5));
+    assert_eq!(a.editor().cursor(), (0, 4));
     a.open("main".into());
     ctrl(&mut a, 'j');
     ctrl(&mut a, 'j');
@@ -4191,6 +4193,123 @@ fn send_keys_never_edit_an_ineligible_draft() {
     assert_eq!(a.editor().cursor(), (0, 1));
     ignored(&mut a);
     assert!(a.request_mode(Some(Queue)).is_err());
+}
+
+#[test]
+fn draft_text_is_never_underlined() {
+    let mut a = app(json!({"subjects":[{"id":"s","title":"logs"}]}));
+    for subject in ["main", "s"] {
+        a.open(subject.into());
+        press(&mut a, Char('i'));
+        a.paste("letters 汉字\nsecond line");
+        for _ in 0..2 {
+            let mut t = Terminal::new(TestBackend::new(100, 40)).unwrap();
+            t.draw(|f| view::render(f, &a)).unwrap();
+            let cells = &t.backend().buffer().content;
+            assert!(cells.iter().any(|c| c.symbol() == "汉"));
+            assert!(
+                cells
+                    .iter()
+                    .all(|c| !c.modifier.contains(Modifier::UNDERLINED))
+            );
+            press(&mut a, Esc);
+        }
+    }
+}
+
+#[test]
+fn append_and_insert_reach_the_draft_from_every_reader() {
+    for (subject, pinned) in [(false, false), (true, false), (true, true)] {
+        let mut a = app(json!({"subjects":[{"id":"s","title":"logs"}],
+            "exchanges":[{"id":"m","status":"done","text":"first last"}],
+            "entries":[{"subject":"s","role":"You","text":"first last"}]}));
+        if subject {
+            a.open("s".into());
+            if pinned {
+                press(&mut a, Char('p'));
+            }
+        }
+        press(&mut a, Char('i'));
+        a.paste("  one two");
+        for (key, cursor) in [('A', (0, 9)), ('I', (0, 2))] {
+            press(&mut a, Esc);
+            keys(&mut a, "0w");
+            ctrl(&mut a, 'k');
+            screen(&a, 120);
+            // A selection owns its keys until it ends.
+            keys(&mut a, "v");
+            press(&mut a, Char(key));
+            assert!(!a.inserting() && a.selecting());
+            press(&mut a, Esc);
+            press(&mut a, Char(key));
+            assert!(a.inserting(), "{key} {subject} {pinned}");
+            assert_eq!(a.editor().cursor(), cursor);
+        }
+        assert_eq!(a.preview.is_some(), subject && !pinned);
+        assert_eq!(a.editor().lines(), ["  one two"]);
+    }
+}
+
+#[test]
+fn an_unfinished_draft_command_owns_the_next_key() {
+    let mut a = app(json!({"subjects":[{"id":"s","title":"logs"}]}));
+    a.open("s".into());
+    ctrl(&mut a, 'j');
+    a.paste("one two");
+    press(&mut a, Char('d'));
+    assert!(bottom(&a, 120).starts_with(" NORMAL d Draft"));
+    // Without a command `p` pins the preview.
+    press(&mut a, Char('p'));
+    assert!(a.preview.is_some());
+    assert!(bottom(&a, 120).starts_with(" NORMAL  Draft"));
+    for key in [Char('q'), Esc, Tab, Char('X'), Char('R'), Char(' ')] {
+        press(&mut a, Char('d'));
+        press(&mut a, key);
+        assert!(a.preview.is_some() && a.shortcuts.is_none(), "{key:?}");
+        assert_eq!(a.focus, Focus::Input, "{key:?}");
+        assert!(a.info.is_empty(), "{key:?} {}", a.info);
+    }
+    // Pasted text breaks it off as well.
+    press(&mut a, Char('d'));
+    a.paste("!");
+    press(&mut a, Char('d'));
+    assert_eq!(a.editor().lines(), ["one two!"]);
+    press(&mut a, Esc);
+    press(&mut a, Char('p'));
+    assert!(a.preview.is_none());
+}
+
+#[test]
+fn undo_updates_the_stored_draft_with_its_recipient() {
+    use std::{fs, os::unix::fs::DirBuilderExt};
+    let state = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
+    let file = state.join("drafts/draft-main.json");
+    let mut a = App {
+        online: true,
+        ..Default::default()
+    };
+    a.enable_drafts(&state);
+    a.open("main".into());
+    a.paste("first\nsecond");
+    let stored = fs::read(&file).unwrap();
+    keys(&mut a, "ddx");
+    assert_ne!(fs::read(&file).unwrap(), stored);
+    keys(&mut a, "dd");
+    assert!(!file.exists());
+    keys(&mut a, "uuu");
+    assert_eq!(fs::read(&file).unwrap(), stored);
+    // A restored draft starts without history.
+    let mut restored = App {
+        online: true,
+        ..Default::default()
+    };
+    restored.enable_drafts(&state);
+    restored.open("main".into());
+    keys(&mut restored, "u");
+    assert_eq!(restored.editor().lines(), ["first", "second"]);
+    assert_eq!(fs::read(&file).unwrap(), stored);
+    fs::remove_dir_all(state).unwrap();
 }
 
 #[test]
@@ -8747,4 +8866,419 @@ fn copy_in_editor_blocks_reads_but_keeps_recipient_checks_live() {
     screen(&a, 100);
     dwell(&mut a);
     assert!(a.take_read().is_some());
+}
+
+#[test]
+fn ctrl_v_copies_a_column_in_the_console_a_preview_and_a_pinned_tab() {
+    use ratatui::crossterm::event::KeyEventKind;
+    for surface in ["console", "preview", "pinned"] {
+        let mut a = app(json!({}));
+        a.update_snapshot(json!({
+            "throughSeq": 4,
+            "subjects":[{"id":"s","title":"Task"}],
+            "entries":[
+                {"id":"m","subject":"main","role":"You","text":"abcd\nefgh\nijkl"},
+                {"id":"p","subject":"s","role":"You","text":"mnop\nqrst\nuvwx"}
+            ]
+        }));
+        let (want, first, fresh) = if surface == "console" {
+            ("fg\njk", "abcd", "MAIN")
+        } else {
+            a.open("s".into());
+            ("rs\nvw", "mnop", "TASK")
+        };
+        if surface == "pinned" {
+            press(&mut a, Char('p'));
+        }
+        assert_eq!(a.preview.is_some(), surface == "preview");
+        ctrl(&mut a, 'k');
+        screen(&a, 100);
+        keys(&mut a, "G0l");
+        a.info = "Old notice".into();
+        ctrl(&mut a, 'v');
+        assert!(a.info.is_empty());
+        keys(&mut a, "kl");
+        let text = screen(&a, 100);
+        assert!(text.contains("VISUALBLOCK"), "{surface} {text}");
+        // Only the reader in front takes the key.
+        let selecting = a.tabs.iter().chain(&a.preview);
+        assert_eq!(
+            selecting.filter(|d| d.reader.borrow().selecting()).count(),
+            1
+        );
+        // A repeat or release report of the key leaves the selection alone.
+        for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+            let event = KeyEvent::new_with_kind(Char('v'), KeyModifiers::CONTROL, kind);
+            assert!(!a.key(event));
+        }
+        let mut next = a.data.clone();
+        next["throughSeq"] = json!(5);
+        next["entries"][0]["text"] = json!("MAIN");
+        next["entries"][1]["text"] = json!("TASK");
+        a.update_snapshot(next);
+        assert_eq!(a.data["throughSeq"], 4, "{surface}");
+        let text = screen(&a, 72);
+        assert!(text.contains(first) && !text.contains(fresh), "{text}");
+        assert!(a.clipboard.is_none());
+        keys(&mut a, "y");
+        assert_eq!(a.clipboard.take().as_deref(), Some(want), "{surface}");
+        assert_eq!(a.data["throughSeq"], 5);
+        assert!(!a.selecting());
+        let text = screen(&a, 100);
+        assert!(text.contains(fresh) && text.contains("NORMAL"), "{text}");
+        assert_eq!(a.focus, Focus::Read);
+    }
+}
+
+#[test]
+fn ctrl_v_starts_no_selection_outside_the_reader() {
+    let idle = |a: &App| {
+        assert_eq!(a.draft().reader.borrow().mode(), "NORMAL");
+        assert!(!a.selecting() && a.clipboard.is_none());
+    };
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Task"}],
+        "entries":[{"subject":"main","role":"You","text":"abcd\nefgh"}]
+    }));
+    screen(&a, 120);
+    keys(&mut a, "i");
+    a.paste("unsent");
+    for inserting in [true, false] {
+        assert_eq!((a.focus, a.inserting()), (Focus::Input, inserting));
+        ctrl(&mut a, 'v');
+        idle(&a);
+        assert_eq!(a.editor().lines(), ["unsent"]);
+        assert_eq!(a.editor().cursor(), (0, 6));
+        press(&mut a, Esc);
+    }
+    assert_eq!(a.focus, Focus::Read);
+    keys(&mut a, " ");
+    ctrl(&mut a, 'v');
+    idle(&a);
+    // The menu still waits for its key.
+    keys(&mut a, "n");
+    assert_eq!(a.overlay, "Inbox");
+    ctrl(&mut a, 'v');
+    idle(&a);
+    assert_eq!(a.overlay, "Inbox");
+    press(&mut a, Esc);
+    keys(&mut a, " h");
+    assert_eq!(a.overlay, "Help");
+    // Help closes on any key and does nothing else with it.
+    ctrl(&mut a, 'v');
+    idle(&a);
+    assert!(a.overlay.is_empty());
+    keys(&mut a, " ej");
+    let selected = a.selected;
+    ctrl(&mut a, 'v');
+    idle(&a);
+    assert_eq!((a.focus, a.selected), (Focus::Tree, selected));
+    // The same press selects as soon as the reader has the focus.
+    ctrl(&mut a, 'l');
+    ctrl(&mut a, 'v');
+    assert_eq!(a.draft().reader.borrow().mode(), "VISUAL BLOCK");
+}
+
+const DARK_TEXT: Color = Color::Rgb(0x1a, 0x1b, 0x26);
+
+/// One frame and the caret it asks the terminal to show.
+fn caret_frame(a: &App, width: u16, height: u16) -> (Buffer, Option<(u16, u16)>) {
+    let mut t = Terminal::new(TestBackend::new(width, height)).unwrap();
+    let mut caret = None;
+    t.draw(|f| caret = view::render_frame(f, a).caret).unwrap();
+    (t.backend().buffer().clone(), caret.map(|p| (p.x, p.y)))
+}
+
+/// Every cell painted as a cursor. All of them carry the dark text.
+fn cursor_blocks(b: &Buffer) -> Vec<(u16, u16)> {
+    let cells = b.content.iter().enumerate();
+    cells
+        .filter(|(_, c)| c.bg == crate::theme::CURSOR)
+        .map(|(i, c)| {
+            assert_eq!(c.fg, DARK_TEXT);
+            b.pos_of(i)
+        })
+        .collect()
+}
+
+/// A console draft with its cursor on the character `at` = (row, column).
+fn caret_app(text: &str, at: (u16, u16)) -> App {
+    let mut a = app(json!({}));
+    press(&mut a, Char('i'));
+    a.paste(text);
+    let jump = ratatui_textarea::CursorMove::Jump(at.0, at.1);
+    a.draft_mut().text.move_cursor(jump);
+    a
+}
+
+#[test]
+fn insert_reports_a_caret_and_normal_paints_the_only_block() {
+    let mut a = app(json!({}));
+    // An input box of three rows ends above the status row.
+    let (b, caret) = caret_frame(&a, 60, 20);
+    assert_eq!((cursor_blocks(&b), caret), (vec![(1, 17)], None));
+    press(&mut a, Char('i'));
+    let (b, caret) = caret_frame(&a, 60, 20);
+    assert_eq!((cursor_blocks(&b), caret), (vec![], Some((1, 17))));
+    a.paste("one\ntwo");
+    for insert in [true, false] {
+        a.insert_mode = insert;
+        let (b, _) = caret_frame(&a, 60, 20);
+        assert_eq!(b[(1, 16)].symbol(), "o");
+        let styled = Modifier::UNDERLINED | Modifier::REVERSED;
+        assert!(b.content.iter().all(|c| !c.modifier.intersects(styled)));
+        assert_eq!(cursor_blocks(&b).len(), usize::from(!insert));
+    }
+}
+
+#[test]
+fn caret_and_block_stand_on_the_drawn_character() {
+    // The text, the cursor by characters, and the cells before it.
+    for (text, at, cells, under) in [
+        ("abc", (0, 0), 0, "a"),
+        ("abc", (0, 1), 1, "b"),
+        ("abc", (0, 3), 3, " "),
+        ("界面x", (0, 1), 2, "面"),
+        ("界面x", (0, 2), 4, "x"),
+        ("界面", (0, 2), 4, " "),
+        ("a\tb", (0, 1), 1, " "),
+        ("a\tb", (0, 2), 4, "b"),
+        ("界\tb", (0, 2), 4, "b"),
+        ("e\u{301}x", (0, 2), 1, "x"),
+        // Several characters join into one glyph of two cells.
+        ("👍🏽x", (0, 2), 2, "x"),
+        ("❤\u{fe0f}x", (0, 2), 2, "x"),
+        ("👨\u{200d}👩\u{200d}👧 界x", (0, 7), 5, "x"),
+        ("👍🏽\tx", (0, 3), 6, "x"),
+        ("long first\n界b", (1, 1), 2, "b"),
+        ("long first\n界b", (1, 2), 3, " "),
+    ] {
+        let mut a = caret_app(text, at);
+        let expected = (1 + cells, 17);
+        let (b, caret) = caret_frame(&a, 60, 20);
+        assert_eq!(caret, Some(expected), "{text:?} {at:?}");
+        assert_eq!(b[expected].symbol(), under, "{text:?} {at:?}");
+        assert!(cursor_blocks(&b).is_empty());
+        a.insert_mode = false;
+        let (b, caret) = caret_frame(&a, 60, 20);
+        assert_eq!(cursor_blocks(&b), [expected], "{text:?} {at:?}");
+        assert_eq!(b[expected].symbol(), under, "{text:?} {at:?}");
+        assert_eq!(caret, None);
+    }
+}
+
+#[test]
+fn caret_stays_inside_a_scrolled_draft() {
+    // Eighteen columns of a long line fit between the borders.
+    let line: String = ('a'..='z').cycle().take(100).collect();
+    let mut a = caret_app(&line, (0, 100));
+    let (b, caret) = caret_frame(&a, 20, 20);
+    assert_eq!(caret, Some((18, 17)));
+    assert_eq!(b[(17, 17)].symbol(), "v");
+    a.insert_mode = false;
+    assert_eq!(cursor_blocks(&caret_frame(&a, 20, 20).0), [(18, 17)]);
+    a.insert_mode = true;
+    let jump = |a: &mut App, row, col| {
+        let to = ratatui_textarea::CursorMove::Jump(row, col);
+        a.draft_mut().text.move_cursor(to);
+    };
+    // Moving left inside the window keeps the scroll offset.
+    jump(&mut a, 0, 90);
+    let (b, caret) = caret_frame(&a, 20, 20);
+    assert_eq!((caret, b[(8, 17)].symbol()), (Some((8, 17)), "m"));
+    jump(&mut a, 0, 0);
+    let (b, caret) = caret_frame(&a, 20, 20);
+    assert_eq!((caret, b[(1, 17)].symbol()), (Some((1, 17)), "a"));
+
+    let a = caret_app(&"界".repeat(50), (0, 50));
+    let (b, caret) = caret_frame(&a, 20, 20);
+    assert_eq!((caret, b[(16, 17)].symbol()), (Some((18, 17)), "界"));
+
+    // The box shows eight of twelve lines.
+    let lines: Vec<_> = (b'A'..=b'L').map(|c| char::from(c).to_string()).collect();
+    let mut a = caret_app(&lines.join("\n"), (11, 0));
+    for (row, y, first) in [(11, 27, "E"), (8, 24, "E"), (0, 20, "A")] {
+        jump(&mut a, row, 0);
+        let (b, caret) = caret_frame(&a, 20, 30);
+        assert_eq!(caret, Some((1, y)), "row {row}");
+        assert_eq!(b[(1, 20)].symbol(), first, "row {row}");
+        assert_eq!(b[(1, y)].symbol(), lines[usize::from(row)]);
+    }
+}
+
+#[test]
+fn only_the_focused_draft_has_a_cursor_in_every_view() {
+    for mode in ["console", "preview", "pinned"] {
+        let mut a = app(json!({"subjects":[{"id":"s","title":"Project"}],
+            "entries":[{"subject":"s","role":"You","text":"Question"}]}));
+        press(&mut a, Char('i'));
+        a.paste("parent");
+        press(&mut a, Esc);
+        if mode != "console" {
+            a.open("s".into());
+        }
+        if mode == "pinned" {
+            press(&mut a, Char('p'));
+        }
+        ctrl(&mut a, 'k');
+        let (b, caret) = caret_frame(&a, 120, 40);
+        let [(_, y)] = cursor_blocks(&b)[..] else {
+            panic!("{mode}: a reader has one cursor and its draft none");
+        };
+        assert!(y < 30 && caret.is_none(), "{mode}");
+        ctrl(&mut a, 'j');
+        press(&mut a, Char('i'));
+        a.paste(" 界XY");
+        let (b, caret) = caret_frame(&a, 120, 40);
+        let x = b.content.windows(2).position(|c| {
+            let text = [c[0].symbol(), c[1].symbol()];
+            text == ["X", "Y"]
+        });
+        let end = b.pos_of(x.unwrap() + 2);
+        assert_eq!(caret, Some(end), "{mode}");
+        assert!(cursor_blocks(&b).is_empty(), "{mode}");
+        // The console draft stays visible below the preview.
+        assert_eq!(b[(1, 37)].symbol() == "p", mode != "pinned", "{mode}");
+        assert_eq!(end.1 == 37, mode != "preview", "{mode}");
+        press(&mut a, Esc);
+        let to = ratatui_textarea::CursorMove::Head;
+        a.draft_mut().text.move_cursor(to);
+        let (b, caret) = caret_frame(&a, 120, 40);
+        assert_eq!(caret, None, "{mode}");
+        let left = if mode == "preview" { end.0 - 5 } else { 1 };
+        assert_eq!(cursor_blocks(&b), [(left, end.1)], "{mode}");
+    }
+}
+
+#[test]
+fn a_covered_draft_has_neither_caret_nor_block_in_insert() {
+    let mut a = prompt_app(json!({"choices":["Core","Terminal"]}));
+    let insert = |a: &mut App| {
+        a.focus = Focus::Input;
+        a.insert_mode = true;
+    };
+    let shown = |a: &App| {
+        let (b, caret) = caret_frame(a, 100, 30);
+        assert!(cursor_blocks(&b).is_empty());
+        caret.is_some()
+    };
+    insert(&mut a);
+    assert!(shown(&a));
+    for overlay in ["Help", "Inbox", "Architect quota"] {
+        a.overlay = overlay.into();
+        assert!(!shown(&a), "{overlay}");
+    }
+    a.overlay.clear();
+    a.shortcuts = Some(crate::shell::ShortcutMenu::Root);
+    assert!(!shown(&a));
+    a.shortcuts = None;
+    a.recovery = Some(("run".into(), Value::Null, Value::Null));
+    assert!(!shown(&a));
+    a.recovery = None;
+    assert!(shown(&a));
+    a.insert_mode = false;
+    keys(&mut a, " n");
+    press(&mut a, Enter);
+    assert!(a.prompt.is_some());
+    insert(&mut a);
+    a.overlay.clear();
+    assert!(!shown(&a));
+    a.prompt = None;
+    assert!(shown(&a));
+    // The mode alone is not enough while another pane has focus.
+    a.focus = Focus::Tree;
+    assert!(!shown(&a));
+}
+
+#[test]
+fn mode_badge_fills_its_padding_and_keeps_the_row_text() {
+    use crate::theme::ACCENT;
+    let (blue, green, violet) = (
+        Color::Rgb(0x7a, 0xa2, 0xf7),
+        Color::Rgb(0x9e, 0xce, 0x6a),
+        Color::Rgb(0xbb, 0x9a, 0xf7),
+    );
+    let check = |a: &App, start: &str, badge: u16, color: Color| {
+        let row = bottom(a, 120);
+        assert!(row.starts_with(start), "{row}");
+        let (b, _) = caret_frame(a, 120, 40);
+        for x in 0..badge {
+            let cell = &b[(x, 39)];
+            assert_eq!((cell.bg, cell.fg), (color, DARK_TEXT), "{start} {x}");
+            assert!(cell.modifier.contains(Modifier::BOLD), "{start} {x}");
+        }
+        for x in badge..120 {
+            let cell = &b[(x, 39)];
+            assert_eq!(cell.bg, Color::Reset, "{start} {x}");
+            assert!(!cell.modifier.contains(Modifier::BOLD), "{start} {x}");
+        }
+        b
+    };
+    let mut a = reading("one two");
+    check(&a, " NORMAL  Reader  ● ", 8, blue);
+    press(&mut a, Char('y'));
+    let b = check(&a, " NORMAL y Reader  ● ", 8, blue);
+    assert_eq!(b[(8, 39)].fg, ACCENT);
+    press(&mut a, Esc);
+    press(&mut a, Char('v'));
+    check(&a, " VISUAL  Reader  ● ", 8, violet);
+    press(&mut a, Esc);
+    press(&mut a, Char('V'));
+    check(&a, " VISUAL LINE  Reader  ● ", 13, violet);
+    ctrl(&mut a, 'v');
+    check(&a, " VISUAL BLOCK  Reader  ● ", 14, violet);
+    press(&mut a, Esc);
+    ctrl(&mut a, 'j');
+    check(&a, " NORMAL  Draft  ● ", 8, blue);
+    press(&mut a, Char('i'));
+    check(&a, " INSERT  Draft  ● ", 8, green);
+}
+
+#[test]
+fn mode_badge_translates_the_reader_and_the_draft_alike() {
+    let mut a = reading("one two");
+    crate::i18n::select(Some("zh-CN"));
+    for expected in ["普通", "普通", "插入"] {
+        let (b, _) = caret_frame(&a, 80, 40);
+        let text: String = [1, 3].map(|x| b[(x, 39)].symbol()).concat();
+        assert_eq!(text, expected);
+        // A terminal colors both halves of a wide glyph like the first.
+        for x in [0, 1, 3, 5] {
+            assert_ne!(b[(x, 39)].bg, Color::Reset, "{expected} {x}");
+        }
+        assert_eq!(b[(6, 39)].bg, Color::Reset);
+        ctrl(&mut a, 'j');
+    }
+    press(&mut a, Esc);
+    ctrl(&mut a, 'k');
+    for (key, expected) in [('v', "可视  阅读区"), ('V', "可视行  阅读区")] {
+        press(&mut a, Char(key));
+        let row = bottom(&a, 80).replace(' ', "");
+        assert!(row.starts_with(&expected.replace(' ', "")), "{row}");
+    }
+    ctrl(&mut a, 'v');
+    let row = bottom(&a, 80).replace(' ', "");
+    assert!(row.starts_with("可视块阅读区"), "{row}");
+    crate::i18n::select(None);
+}
+
+#[test]
+fn a_narrow_window_clips_the_badge_and_keeps_the_caret_inside() {
+    for (width, caret) in [(1, None), (2, None), (3, Some((1, 9))), (4, Some((2, 9)))] {
+        // A wider window keeps the scroll offset of an earlier frame.
+        let a = caret_app("abc", (0, 3));
+        let (b, got) = caret_frame(&a, width, 12);
+        assert_eq!(got, caret, "width {width}");
+        for x in 0..width {
+            assert_eq!(b[(x, 11)].bg, crate::theme::OK, "width {width}");
+        }
+    }
+    for (width, blocks) in [(2, vec![]), (3, vec![(1, 9)]), (10, vec![(4, 9)])] {
+        let mut a = caret_app("abc", (0, 3));
+        a.insert_mode = false;
+        let (b, _) = caret_frame(&a, width, 12);
+        assert_eq!(cursor_blocks(&b), blocks, "width {width}");
+        let filled = (0..width).filter(|x| b[(*x, 11)].bg == crate::theme::ACCENT);
+        assert_eq!(filled.count(), usize::from(width.min(8)));
+    }
 }

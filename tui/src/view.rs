@@ -10,9 +10,12 @@ use crate::{
     transcript::transcript,
 };
 use ratatui::{
+    buffer::CellWidth,
     prelude::*,
     widgets::{Block, Clear, Paragraph, Wrap},
 };
+use ratatui_textarea::TextArea;
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 // A wide background glyph can straddle the left edge of an overlay.
@@ -296,7 +299,40 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
     };
     (band, reader.painted_top)
 }
-fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
+/// The screen cell under the draft's cursor. Valid once `text` is drawn in
+/// `inner`, because drawing records the scroll offset.
+fn cursor_cell(text: &TextArea<'_>, inner: Rect) -> Option<Position> {
+    let (cursor, at) = (text.cursor(), text.screen_cursor());
+    let (top, left) = text.scroll_offset();
+    let line = &text.lines()[cursor.0];
+    let end = line
+        .char_indices()
+        .nth(cursor.1)
+        .map_or(line.len(), |(i, _)| i);
+    // The component adds up single characters, but the grid draws a joined
+    // emoji as one glyph. Without the difference the cursor drifts right.
+    let cells = |s: &str| i64::from(s.cell_width());
+    let drift: i64 = line[..end]
+        .graphemes(true)
+        .filter(|g| !g.contains(char::is_control))
+        .map(|g| {
+            let single = g.chars().map(|c| cells(c.encode_utf8(&mut [0; 4])));
+            single.sum::<i64>() - cells(g)
+        })
+        .sum();
+    let col = i64::try_from(at.col).ok()? - drift - i64::from(left);
+    let cell = Position::new(
+        u16::try_from(col).ok()?.checked_add(inner.x)?,
+        u16::try_from(at.row)
+            .ok()?
+            .checked_sub(top)?
+            .checked_add(inner.y)?,
+    );
+    inner.contains(cell).then_some(cell)
+}
+/// Draw one draft. NORMAL paints a block into the cells. INSERT returns the
+/// position instead, because a cell cannot show a bar between two glyphs.
+fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) -> Option<Position> {
     let name = if let Some(cwd) = crate::shell::creation_dir(draft) {
         let label = tr("New conversation in");
         // Panel borders and the spaces around the title take four cells.
@@ -388,7 +424,17 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
     }
     let inner = b.inner(area);
     f.render_widget(b, area);
-    f.render_widget(&draft.text, inner);
+    let text: &TextArea<'_> = &draft.text;
+    f.render_widget(text, inner);
+    if !active || app.focus != Focus::Input {
+        return None;
+    }
+    let cell = cursor_cell(text, inner)?;
+    if app.inserting() {
+        return Some(cell);
+    }
+    f.buffer_mut()[cell].set_style(Style::new().bg(CURSOR).fg(DARK));
+    None
 }
 fn tree(f: &mut Frame, app: &App, rect: Rect, active: bool) {
     let mut tree = vec![];
@@ -457,7 +503,7 @@ fn tree(f: &mut Frame, app: &App, rect: Rect, active: bool) {
         rect,
     )
 }
-fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) -> (Rect, usize) {
+fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) -> ((Rect, usize), Option<Position>) {
     let w = ((area.width as u32 * 85 / 100) as u16)
         .max(80)
         .min(area.width.saturating_sub(2));
@@ -475,8 +521,7 @@ fn preview(f: &mut Frame, app: &App, d: &Draft, area: Rect) -> (Rect, usize) {
     ])
     .areas(inner);
     let viewport = reader(f, app, d, body, app.focus == Focus::Read);
-    editor(f, app, d, input, true);
-    viewport
+    (viewport, editor(f, app, d, input, true))
 }
 fn menus(f: &mut Frame, app: &App, middle: Rect) {
     if app.prompt.is_some() {
@@ -571,10 +616,11 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                     .into(),
                 "".into(),
                 tr("Ctrl+H/L panes or tmux   Ctrl+J draft   Ctrl+K back to reader or sidebar").into(),
-                tr("i/a or Ctrl+J insert   Enter send   Alt+Enter newline").into(),
-                tr("Esc normal mode   h/j/k/l move   w/b words   x/dd delete").into(),
+                tr("i/a/I/A/o/O or Ctrl+J insert   Enter send   Alt+Enter newline").into(),
+                tr("Esc normal mode   h/j/k/l 0 ^ $ w/b/e f/F gg/G move   d/c/y with a motion, iw or doubled").into(),
+                tr("Draft   x D C s S delete or change   u undo   Ctrl+R redo").into(),
                 tr("Enter preview   p pin   H/L switch tabs   Esc close preview").into(),
-                tr("Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses").into(),
+                tr("Reader   J/K next/previous message   v/V/Ctrl+V select text, lines or a column   y copy   yy line   yi( inside parentheses").into(),
                 tr("Console   z fold or expand this turn   Enter open the source").into(),
                 tr("R rotate   X cancel   q quit").into(),
                 tr("Stop   X or Ctrl+X with an empty draft   x twice in Subjects or Inbox Running").into(),
@@ -665,7 +711,16 @@ pub struct ReaderViewport {
     pub top: usize,
 }
 
-pub fn render_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
+/// What the terminal needs besides the cells of a frame.
+pub struct Drawn {
+    /// Set while the foreground reader has focus and nothing covers it.
+    pub reader: Option<ReaderViewport>,
+    /// Where typed text goes. Set only in INSERT while nothing covers the
+    /// draft. The terminal shows its own cursor there and hides it otherwise.
+    pub caret: Option<Position>,
+}
+
+pub fn render_frame(f: &mut Frame, app: &App) -> Drawn {
     let now = if app.selecting() {
         app.frame_ms.get().unwrap_or_else(crate::transcript::now_ms)
     } else {
@@ -675,7 +730,7 @@ pub fn render_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
     crate::transcript::at_time(now, || draw_frame(f, app))
 }
 
-fn draw_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
+fn draw_frame(f: &mut Frame, app: &App) -> Drawn {
     app.viewed.borrow_mut().clear();
     app.begin_frame();
     let area = f.area();
@@ -724,20 +779,20 @@ fn draw_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
         };
         tree(f, app, rect, base && app.focus == Focus::Tree)
     }
-    editor(f, app, pinned, input, base);
+    let mut caret = editor(f, app, pinned, input, base);
     if let Some(d) = &app.preview {
-        viewport = preview(f, app, d, area);
+        (viewport, caret) = preview(f, app, d, area);
     }
     let reading = app.focus == Focus::Read;
     let reader = app.draft().reader.borrow();
-    let mode = if app.inserting() {
-        tr("INSERT")
-    } else if reading {
-        reader.mode()
+    let (mode, badge) = if app.inserting() {
+        (tr("INSERT"), OK)
+    } else if reading && reader.mode() != "NORMAL" {
+        (tr(reader.mode()), VISUAL)
     } else {
-        tr("NORMAL")
+        (tr("NORMAL"), ACCENT)
     };
-    let pending = if reading { reader.pending() } else { "" };
+    let pending = app.pending_keys();
     let focus = match app.focus {
         Focus::Read => tr("Reader"),
         Focus::Input => tr("Draft"),
@@ -745,7 +800,8 @@ fn draw_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
         Focus::Feed => tr("Activity"),
     };
     let left = Line::from(vec![
-        format!(" {mode} {pending} ").fg(ACCENT),
+        format!(" {mode} ").fg(DARK).bg(badge).bold(),
+        format!("{pending} ").fg(ACCENT),
         format!("{focus}  ").fg(FG),
         if app.online {
             "● ".fg(OK)
@@ -771,15 +827,16 @@ fn draw_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
         f.render_widget(Line::from(hint.fg(MUTED)).right_aligned(), right);
     }
     menus(f, app, middle);
-    (reading
-        && app.overlay.is_empty()
+    let uncovered = app.overlay.is_empty()
         && app.shortcuts.is_none()
         && app.prompt.is_none()
-        && app.recovery.is_none()
-        && !viewport.0.is_empty())
-    .then(|| ReaderViewport {
-        subject: app.current().to_owned(),
-        area: viewport.0,
-        top: viewport.1,
-    })
+        && app.recovery.is_none();
+    Drawn {
+        reader: (reading && uncovered && !viewport.0.is_empty()).then(|| ReaderViewport {
+            subject: app.current().to_owned(),
+            area: viewport.0,
+            top: viewport.1,
+        }),
+        caret: caret.filter(|_| uncovered),
+    }
 }

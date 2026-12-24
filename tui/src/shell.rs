@@ -7,15 +7,17 @@ mod inbox;
 mod jobs;
 mod settings;
 mod usage;
+mod vim;
 use crate::daemon;
 pub(crate) use create::creation_dir;
 use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyEventKind, KeyModifiers as M};
-use ratatui_textarea::{CursorMove, TextArea};
+use ratatui_textarea::TextArea;
 use serde_json::{Value, json};
 pub(crate) use settings::{Delegation, OVERLAY as SETTINGS};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 pub(crate) use usage::UsageTarget;
+pub use vim::Editor;
 
 #[derive(Debug, PartialEq, Default, Copy, Clone)]
 pub enum Focus {
@@ -65,7 +67,8 @@ pub struct Draft {
     // Explicit inbox visits may acknowledge on open. A project link still
     // requires full foreground coverage of the original reply.
     pub(crate) seek: std::cell::RefCell<Option<(String, bool)>>,
-    pub text: TextArea<'static>,
+    pub text: Editor,
+    history: vim::History,
     // Pin the recipient while typing, even when another client answers a question.
     pub(crate) recipient: Option<(String, Value)>,
     pub(crate) save_error: Option<String>,
@@ -123,7 +126,8 @@ pub struct App {
     pub(crate) draft_return: Option<Focus>,
     pub feed: bool,
     pub feed_target: Option<String>,
-    pub pending_delete: bool,
+    /// Keys of an unfinished draft command such as `d` or `gg`.
+    pub(crate) pending: String,
     pub overlay: String,
     pub(crate) prompt: Option<inbox::Prompt>,
     pub(crate) recovery: Option<(String, Value, Value)>,
@@ -433,6 +437,7 @@ impl App {
     fn focus(&mut self, focus: Focus) {
         self.draft_mut().reader.get_mut().cancel();
         self.draft_mut().text.cancel_selection();
+        self.draft_mut().history.close();
         // A selection may change under the draft. Preserve that guard on
         // the way down, across editing mode changes and on the way back.
         if self.draft_return != Some(Focus::Tree) || !matches!(focus, Focus::Input | Focus::Tree) {
@@ -443,7 +448,7 @@ impl App {
         }
         self.focus = focus;
         self.insert_mode = false;
-        self.pending_delete = false;
+        self.pending.clear();
         self.pending_stop = None;
         self.info.clear();
     }
@@ -795,7 +800,8 @@ impl App {
             return Err("Not delivered".into());
         }
         let draft = self.draft_mut();
-        draft.text = TextArea::default();
+        draft.text = Editor::default();
+        draft.history = Default::default();
         draft.expanded = None;
         draft.reveal_details.set(false);
         draft.retry = None;
@@ -821,11 +827,16 @@ impl App {
         }
         Ok(())
     }
-    fn edit(&mut self, action: impl FnOnce(&mut TextArea<'static>)) {
+    fn edit(&mut self, action: impl FnOnce(&mut Editor)) {
         self.info.clear();
         let target = self.recipient();
+        let typing = self.insert_mode;
+        self.draft_mut().change(typing, action);
+        self.settle(target);
+    }
+    /// Keep the recipient, retry and stored copy in step with changed text.
+    fn settle(&mut self, target: (String, Value)) {
         let draft = self.draft_mut();
-        action(&mut draft.text);
         if draft.is_empty() {
             // Replacing all text must not silently turn a clarification into
             // consent, or a new conversation into a console request.
@@ -842,6 +853,7 @@ impl App {
     }
     pub fn paste(&mut self, s: &str) {
         self.pending_stop = None;
+        self.pending.clear();
         if self.focus == Focus::Input && self.overlay.is_empty() && self.shortcuts.is_none() {
             self.edit(|t| {
                 t.insert_str(s);
@@ -852,50 +864,6 @@ impl App {
         if let Err(e) = self.send(mode) {
             self.info = e
         }
-    }
-    fn draft_motion(&mut self, key: KeyCode) -> bool {
-        use CursorMove as C;
-        let twice = std::mem::take(&mut self.pending_delete);
-        let motion = match key {
-            Char('h') | Left => C::Back,
-            Char('l') | Right => C::Forward,
-            Char('j') | Down => C::Down,
-            Char('k') | Up => C::Up,
-            Char('0') | Home => C::Head,
-            Char('$') | End => C::End,
-            Char('w') => C::WordForward,
-            Char('b') => C::WordBack,
-            Char('x') => {
-                self.edit(|t| {
-                    t.delete_next_char();
-                });
-                return true;
-            }
-            Char('d') => {
-                if twice {
-                    self.edit(|t| {
-                        t.move_cursor(C::Head);
-                        if !t.lines()[t.cursor().0].is_empty() {
-                            t.delete_line_by_end();
-                        }
-                        if t.lines().len() > 1 {
-                            if t.cursor().0 + 1 < t.lines().len() {
-                                t.delete_next_char();
-                            } else {
-                                t.delete_char();
-                                t.move_cursor(C::Head);
-                            }
-                        }
-                    })
-                } else {
-                    self.pending_delete = true
-                }
-                return true;
-            }
-            _ => return false,
-        };
-        self.edit(|t| t.move_cursor(motion));
-        true
     }
     pub(crate) fn quota_enabled(&self) -> bool {
         self.data["quotaEnabled"] != false
@@ -1177,6 +1145,11 @@ impl App {
                 Char('j') => self.focus_draft(),
                 Char('h') => self.horizontal(PaneDirection::Left),
                 Char('l') => self.horizontal(PaneDirection::Right),
+                Char('r') if self.focus == Focus::Input && !self.insert_mode => self.undo(true),
+                Char('v') if self.focus == Focus::Read && k.kind == KeyEventKind::Press => {
+                    self.info.clear();
+                    self.draft_mut().reader.get_mut().block()
+                }
                 _ => {}
             }
             return false;
@@ -1228,17 +1201,12 @@ impl App {
                     return false;
                 }
                 Action::Copy(text) => {
-                    if text.len() > 1024 * 1024 {
-                        self.info = tr("Selection exceeds 1 MiB").into();
-                    } else {
-                        self.info = tr("Sent to clipboard").into();
-                        self.clipboard = Some(text);
-                    }
+                    self.copy(text);
                     return false;
                 }
             }
         }
-        if self.focus == Focus::Input && self.draft_motion(k.code) {
+        if self.focus == Focus::Input && self.draft_key(k.code) {
             return false;
         }
         match k.code {
@@ -1263,11 +1231,12 @@ impl App {
                     self.new_here();
                 }
             }
-            Char('i' | 'a') => {
-                if k.code == Char('a') && self.focus == Focus::Input {
-                    self.edit(|t| t.move_cursor(CursorMove::Forward))
-                }
-                self.insert()
+            // The draft has handled its own keys. From another pane the
+            // same ones go straight to typing.
+            Char('i' | 'a') => self.insert(),
+            Char('I' | 'A') => {
+                self.focus(Focus::Input);
+                self.draft_key(k.code);
             }
             Char('p') if self.preview.is_some() => self.pin(),
             Esc | Char('q') if self.preview.is_some() => self.dismiss(),

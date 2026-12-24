@@ -1,12 +1,27 @@
 //! Transcript navigation. Positions count graphemes, never terminal cells.
-use crate::theme::{ACCENT, CURSOR, OK};
+//! Only blocks and the column kept by vertical motions are measured in cells.
+use crate::theme::{ACCENT, CURSOR, DARK, OK};
 use crate::transcript::{Message, Starts};
 use ratatui::crossterm::event::KeyCode::{self, *};
 use ratatui::prelude::*;
+use std::ops::{Range, RangeInclusive};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 type Pos = (usize, usize);
+// A goal column past every cell keeps vertical motions at the line end.
+const LINE_END: usize = usize::MAX;
+
+/// Word class of a grapheme: 0 blank or empty, 1 word, 2 other.
+pub(crate) fn class(symbol: &str) -> u8 {
+    match symbol.chars().next() {
+        None => 0,
+        Some(c) if c.is_whitespace() => 0,
+        Some(c) if c.is_alphanumeric() || c == '_' => 1,
+        _ => 2,
+    }
+}
+
 struct Row {
     message: Message,
     offset: usize,
@@ -49,12 +64,58 @@ impl Row {
         self.len().saturating_sub(1)
     }
     fn class(&self, col: usize) -> u8 {
-        match self.at(col).chars().next() {
-            None => 0,
-            Some(c) if c.is_whitespace() => 0,
-            Some(c) if c.is_alphanumeric() || c == '_' => 1,
-            _ => 2,
+        class(self.at(col))
+    }
+    // Cells the grapheme takes on screen. Paint skips control characters.
+    fn cells(&self, col: usize) -> usize {
+        let symbol = self.at(col);
+        if symbol.is_empty() || symbol.chars().any(char::is_control) {
+            0
+        } else {
+            self.width(col)
         }
+    }
+    // One logical line has a part for each visual row.
+    fn part(&self, col: usize) -> usize {
+        self.wraps.partition_point(|&v| v <= col) - 1
+    }
+    fn span(&self, part: usize) -> Range<usize> {
+        self.wraps[part]..self.wraps.get(part + 1).copied().unwrap_or(self.len())
+    }
+    fn cell(&self, col: usize) -> usize {
+        (self.wraps[self.part(col)]..col)
+            .map(|i| self.cells(i))
+            .sum()
+    }
+    // The visible grapheme covering a cell, or the last one of a shorter part.
+    fn covering(&self, part: usize, cell: usize) -> usize {
+        let span = self.span(part);
+        let (mut found, mut end) = (span.start, 0);
+        for col in span {
+            let width = self.cells(col);
+            if width > 0 {
+                found = col;
+                end += width;
+                if end > cell {
+                    break;
+                }
+            }
+        }
+        found
+    }
+    // Graphemes touching the cells. A wide one is never cut in half.
+    fn overlap(&self, part: usize, cells: &RangeInclusive<usize>) -> Range<usize> {
+        let span = self.span(part);
+        let mut found = span.end..span.end;
+        let mut x = 0;
+        for col in span {
+            let width = self.cells(col);
+            if width > 0 && x <= *cells.end() && x + width > *cells.start() {
+                found = found.start.min(col)..col + 1;
+            }
+            x += width;
+        }
+        found
     }
 }
 
@@ -68,6 +129,19 @@ enum Viewport {
     Scrolled(usize),
 }
 
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Visual {
+    #[default]
+    Chars,
+    Lines,
+    Block,
+}
+// A rectangle on screen, in absolute visual rows and cells of the text.
+struct Block {
+    rows: RangeInclusive<usize>,
+    cells: RangeInclusive<usize>,
+}
+
 #[derive(Default)]
 pub struct Reader {
     pub(crate) layout: Option<crate::view::LayoutKey>,
@@ -79,7 +153,9 @@ pub struct Reader {
     pub(crate) painted_top: usize,
     cursor: Pos,
     anchor: Option<Pos>,
-    linewise: bool,
+    visual: Visual,
+    // The cell vertical motions aim for, even while a shorter row is passed.
+    goal: Option<usize>,
     pending: String,
     viewport: Viewport,
     width: usize,
@@ -95,6 +171,21 @@ impl Reader {
     pub fn cancel(&mut self) {
         self.pending.clear();
         self.anchor = None;
+        self.goal = None;
+    }
+    pub(crate) fn block(&mut self) {
+        self.pending.clear();
+        if !self.rows.is_empty() {
+            self.select(Visual::Block);
+        }
+    }
+    fn select(&mut self, visual: Visual) {
+        if self.anchor.is_some() && self.visual == visual {
+            self.cancel();
+        } else {
+            self.anchor.get_or_insert(self.cursor);
+            self.visual = visual;
+        }
     }
     pub(crate) fn selecting(&self) -> bool {
         self.anchor.is_some()
@@ -140,12 +231,11 @@ impl Reader {
         }
     }
     pub fn mode(&self) -> &str {
-        if self.anchor.is_none() {
-            "NORMAL"
-        } else if self.linewise {
-            "VISUAL LINE"
-        } else {
-            "VISUAL"
+        match self.visual {
+            _ if self.anchor.is_none() => "NORMAL",
+            Visual::Chars => "VISUAL",
+            Visual::Lines => "VISUAL LINE",
+            Visual::Block => "VISUAL BLOCK",
         }
     }
     pub fn pending(&self) -> &str {
@@ -175,9 +265,7 @@ impl Reader {
         // A ticking inline card changes only its own rows. Save the old
         // cursor height before moving unchanged grapheme indices across.
         let visual_y = |list: &[Row], (r, c): Pos| -> usize {
-            list[..r].iter().map(|row| row.wraps.len()).sum::<usize>()
-                + list[r].wraps.partition_point(|&v| v <= c)
-                - 1
+            list[..r].iter().map(|row| row.wraps.len()).sum::<usize>() + list[r].part(c)
         };
         let old_y = (!self.rows.is_empty() && self.cursor.0 < self.rows.len())
             .then(|| visual_y(&self.rows, self.cursor));
@@ -188,6 +276,8 @@ impl Reader {
             && self.cursor == self.row_end(self.bottom());
         let same_width = self.width == width;
         self.width = width;
+        // New wrap points move the text to other cells.
+        self.goal = self.goal.filter(|&x| same_width || x == LINE_END);
         let mut marks = starts.iter().peekable();
         let mut current = (0, Message::System);
         let rows: Vec<_> = lines
@@ -383,14 +473,59 @@ impl Reader {
             .unwrap_or_default()
     }
     fn selection(&self) -> Option<(Pos, Pos)> {
-        let a = self.anchor?;
+        let a = self.anchor.filter(|_| self.visual != Visual::Block)?;
         let mut start = a.min(self.cursor);
         let mut end = a.max(self.cursor);
-        if self.linewise {
+        if self.visual == Visual::Lines {
             start.1 = 0;
             end.1 = self.rows[end.0].last();
         }
         Some((start, end))
+    }
+    fn rectangle(&self) -> Option<Block> {
+        let anchor = self.anchor.filter(|_| self.visual == Visual::Block)?;
+        let corner = |(r, c): Pos| {
+            let row = &self.rows[r];
+            let x = row.cell(c);
+            // An empty row still has the cell of its cursor.
+            (self.starts[r] + row.part(c), x, x + row.cells(c).max(1) - 1)
+        };
+        let (a, b) = (corner(anchor), corner(self.cursor));
+        let right = if self.goal == Some(LINE_END) {
+            LINE_END
+        } else {
+            a.2.max(b.2)
+        };
+        Some(Block {
+            rows: a.0.min(b.0)..=a.0.max(b.0),
+            cells: a.1.min(b.1)..=right,
+        })
+    }
+    // Copy what the block highlights, one line for each visual row.
+    fn copy_block(&mut self, block: &Block) -> Action {
+        let place = |y: usize| {
+            let r = self.starts.partition_point(|&start| start <= y) - 1;
+            (r, y - self.starts[r])
+        };
+        let lines: Vec<_> = block
+            .rows
+            .clone()
+            .map(|y| {
+                let (r, part) = place(y);
+                let row = &self.rows[r];
+                let cols = row.overlap(part, &block.cells);
+                &row.text[row.bytes[cols.start]..row.bytes[cols.end]]
+            })
+            .collect();
+        let out = lines.join("\n");
+        let (r, part) = place(*block.rows.start());
+        self.cursor = (r, self.rows[r].covering(part, *block.cells.start()));
+        self.cancel();
+        if out.bytes().all(|b| b == b'\n') {
+            Action::Missing
+        } else {
+            Action::Copy(out)
+        }
     }
     fn copy(&self, start: Pos, end: Pos) -> Action {
         let mut out = String::new();
@@ -523,6 +658,7 @@ impl Reader {
         };
         if let Some(&row) = target.and_then(|index| self.messages.get(index)) {
             self.cursor = (row, 0);
+            self.goal = None;
             self.viewport = Viewport::Scrolled(self.starts[row]);
         }
         Action::Handled
@@ -530,8 +666,7 @@ impl Reader {
     fn down(&mut self, forward: bool) -> Action {
         let (r, c) = self.cursor;
         let row = &self.rows[r];
-        let segment = row.wraps.partition_point(|&v| v <= c) - 1;
-        let offset = c - row.wraps[segment];
+        let segment = row.part(c);
         let (target, part) = if forward {
             if segment + 1 < row.wraps.len() {
                 (r, segment + 1)
@@ -547,14 +682,8 @@ impl Reader {
         } else {
             return Action::Handled;
         };
-        let dest = &self.rows[target];
-        let last = dest
-            .wraps
-            .get(part + 1)
-            .copied()
-            .unwrap_or(dest.len())
-            .saturating_sub(1);
-        self.cursor = (target, (dest.wraps[part] + offset).min(last));
+        let goal = *self.goal.get_or_insert_with(|| row.cell(c));
+        self.cursor = (target, self.rows[target].covering(part, goal));
         Action::Handled
     }
     pub fn key(&mut self, key: KeyCode) -> Action {
@@ -567,7 +696,10 @@ impl Reader {
         if !pending.is_empty() {
             match (pending.as_str(), key) {
                 (_, Esc) => self.cancel(),
-                ("g", Char('g')) => self.cursor = (0, 0),
+                ("g", Char('g')) => {
+                    self.cursor = (0, 0);
+                    self.goal = None;
+                }
                 ("y", Char('$')) => return self.copy((r, c), (r, row.last())),
                 ("y", Char('0')) if c > 0 => return self.copy((r, 0), (r, c - 1)),
                 ("y", Char('y')) => return self.copy((r, 0), (r, row.last())),
@@ -581,7 +713,8 @@ impl Reader {
                     }
                     self.anchor = Some(a);
                     self.cursor = b;
-                    self.linewise = false;
+                    self.visual = Visual::Chars;
+                    self.goal = None;
                 }
                 ("f" | "F", Char(ch)) => {
                     let target = ch.to_string();
@@ -592,20 +725,47 @@ impl Reader {
                     };
                     if let Some(col) = found {
                         self.cursor.1 = col;
+                        self.goal = None;
                     }
                 }
                 _ => return Action::Missing,
             }
             return Action::Handled;
         }
+        // These motions choose the column that j and k keep afterwards.
+        if matches!(
+            key,
+            Char('h' | 'l' | '0' | '^' | 'w' | 'b' | 'e' | 'G') | Left | Right | Home
+        ) {
+            self.goal = None;
+        }
+        // The rows of a block are visual. Stay on this one instead of adding
+        // the rest of a wrapped line above or below it.
+        let block = self.rectangle().is_some();
+        let line = if block {
+            row.span(row.part(c))
+        } else {
+            0..row.len()
+        };
+        let last = line.end.saturating_sub(1).max(line.start);
         match key {
             Char('J' | 'K') => return self.jump_message(key == Char('J')),
             Char('j') | Down => return self.down(true),
             Char('k') | Up => return self.down(false),
-            Char('h') | Left => self.cursor.1 = c.saturating_sub(1),
-            Char('l') | Right => self.cursor.1 = (c + 1).min(row.last()),
-            Char('0') | Home => self.cursor.1 = 0,
-            Char('$') | End => self.cursor.1 = row.last(),
+            Char('$') | End => {
+                self.cursor.1 = if block {
+                    row.covering(row.part(c), LINE_END)
+                } else {
+                    last
+                };
+                self.goal = Some(LINE_END);
+            }
+            Char('h') | Left => self.cursor.1 = c.saturating_sub(1).max(line.start),
+            Char('l') | Right => self.cursor.1 = (c + 1).min(last),
+            Char('0') | Home => self.cursor.1 = line.start,
+            Char('^') => {
+                self.cursor.1 = line.clone().find(|&i| row.class(i) != 0).unwrap_or(last);
+            }
             Char('G') => {
                 self.cursor = self.row_end(self.bottom());
                 self.viewport = Viewport::Tail;
@@ -638,16 +798,12 @@ impl Reader {
                 }
                 self.cursor.1 = i;
             }
-            Char('v' | 'V') => {
-                let linewise = key == Char('V');
-                if self.anchor.is_some() && self.linewise == linewise {
-                    self.cancel();
-                } else {
-                    self.anchor.get_or_insert(self.cursor);
-                    self.linewise = linewise;
-                }
-            }
+            Char('v') => self.select(Visual::Chars),
+            Char('V') => self.select(Visual::Lines),
             Char('y') if self.anchor.is_some() => {
+                if let Some(block) = self.rectangle() {
+                    return self.copy_block(&block);
+                }
                 let (a, b) = self.selection().unwrap();
                 self.cancel();
                 self.cursor = (a.0, a.1.min(self.rows[a.0].last()));
@@ -667,7 +823,7 @@ impl Reader {
         let total = *self.starts.last().unwrap_or(&0);
         let tail = total.saturating_sub(height);
         let (r, c) = self.cursor;
-        let cursor_y = self.starts[r] + self.rows[r].wraps.partition_point(|&v| v <= c) - 1;
+        let cursor_y = self.starts[r] + self.rows[r].part(c);
         if !focused {
             // Keep a scrolled transcript anchored while writing. Follow new
             // replies only from the tail, including on return to the reader.
@@ -676,6 +832,7 @@ impl Reader {
             }
             if cursor_y < tail && self.anchor.is_none() {
                 self.cursor = self.end();
+                self.goal = None;
             }
             return tail;
         }
@@ -687,6 +844,7 @@ impl Reader {
             && self.cursor.0 < self.bottom()
         {
             self.cursor = self.row_end(self.bottom());
+            self.goal = None;
             self.viewport = Viewport::Tail;
             return tail;
         }
@@ -741,6 +899,7 @@ impl Reader {
         let cursor = focused.then_some(self.cursor);
         let current = cursor.map(|(r, _)| self.rows[r].message);
         let selection = cursor.and_then(|_| self.selection());
+        let block = cursor.and_then(|_| self.rectangle());
         let first = self.starts.partition_point(|y| *y <= top).saturating_sub(1);
         let mut y = top;
         for (i, (line, row)) in lines.iter().zip(&self.rows).enumerate().skip(first) {
@@ -771,7 +930,7 @@ impl Reader {
             let mut span_end = 0;
             let mut base = line.style;
             for (part, &start) in row.wraps.iter().enumerate().skip(skip) {
-                let end = row.wraps.get(part + 1).copied().unwrap_or(row.len());
+                let end = row.span(part).end;
                 if y >= top + height {
                     return;
                 }
@@ -785,6 +944,11 @@ impl Reader {
                 buf[(rect.x, rect.y)]
                     .set_symbol(if active { "▎" } else { " " })
                     .set_fg(if active { marker } else { Color::Reset });
+                // Measure only the rows on screen, once per frame.
+                let column = block
+                    .as_ref()
+                    .filter(|b| b.rows.contains(&y))
+                    .map_or(0..0, |b| row.overlap(part, &b.cells));
                 let mut x = rect.x + 1;
                 for col in start..end {
                     let offset = row.bytes[col] + margin;
@@ -802,8 +966,8 @@ impl Reader {
                         }
                     }
                     let symbol = row.at(col);
-                    let width = row.width(col) as u16;
-                    if width == 0 || symbol.chars().any(char::is_control) {
+                    let width = row.cells(col) as u16;
+                    if width == 0 {
                         continue;
                     }
                     if width > rect.right().saturating_sub(x) {
@@ -811,8 +975,10 @@ impl Reader {
                     }
                     let mut style = base;
                     if Some((i, col)) == cursor {
-                        style = style.bg(CURSOR).fg(Color::Rgb(0x1a, 0x1b, 0x26));
-                    } else if selection.is_some_and(|(a, b)| a <= (i, col) && (i, col) <= b) {
+                        style = style.bg(CURSOR).fg(DARK);
+                    } else if column.contains(&col)
+                        || selection.is_some_and(|(a, b)| a <= (i, col) && (i, col) <= b)
+                    {
                         style = style.bg(ACCENT).fg(Color::Black);
                     }
                     buf[(x, rect.y)].set_symbol(symbol).set_style(style);
@@ -1029,4 +1195,389 @@ fn reader_can_reach_every_line_below_a_switch_notice() {
     reader.sync(&lines, &marks, 12);
     assert_eq!(reader.viewport_top(3, true), top);
     assert_eq!(reader.message(), Some(Message::Summary));
+}
+
+#[cfg(test)]
+mod block_tests {
+    use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    const MARKS: [(usize, Message); 1] = [(0, Message::Entry(0))];
+
+    // The cursor starts on the first grapheme of the first line.
+    fn sample(rows: &[&str], width: usize) -> (Reader, Vec<Line<'static>>) {
+        let lines: Vec<_> = rows.iter().map(|r| Line::from(format!(" {r}"))).collect();
+        let mut reader = Reader::default();
+        reader.sync(&lines, &MARKS.to_vec(), width);
+        reader.cursor = (0, 0);
+        reader.viewport_top(9, true);
+        (reader, lines)
+    }
+    // ^V arrives as the control character a terminal sends for it.
+    fn press(reader: &mut Reader, keys: &str) {
+        for key in keys.chars() {
+            match key {
+                '\x16' => reader.block(),
+                '\x1b' => assert!(matches!(reader.key(Esc), Action::Handled)),
+                _ => assert!(matches!(reader.key(Char(key)), Action::Handled), "{key}"),
+            }
+        }
+    }
+    fn copied(reader: &mut Reader) -> Option<String> {
+        match reader.key(Char('y')) {
+            Action::Copy(text) => Some(text),
+            Action::Missing => None,
+            _ => panic!("y neither copied nor reported a missing text"),
+        }
+    }
+    // Highlighted glyphs of each visual row, including the cursor.
+    fn shown(reader: &mut Reader, lines: &[Line<'_>]) -> Vec<String> {
+        let height = *reader.starts.last().unwrap() as u16;
+        let width = reader.width as u16 + 1;
+        let mut t = Terminal::new(TestBackend::new(width, height)).unwrap();
+        t.draw(|f| reader.paint(f, f.area(), lines, true, OK))
+            .unwrap();
+        let cells = &t.backend().buffer().content;
+        cells
+            .chunks(usize::from(width))
+            .map(|row| {
+                row.iter()
+                    .filter(|c| c.bg == ACCENT || c.bg == CURSOR)
+                    .map(|c| c.symbol())
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_block_takes_the_same_columns_from_every_row() {
+        let (mut reader, lines) = sample(&["abcdef", "ghijkl", "mnopqr"], 10);
+        press(&mut reader, "l\x16jll");
+        assert_eq!(reader.mode(), "VISUAL BLOCK");
+        assert_eq!(shown(&mut reader, &lines), ["bcd", "hij", ""]);
+        assert_eq!(copied(&mut reader).as_deref(), Some("bcd\nhij"));
+        assert_eq!((reader.mode(), reader.cursor), ("NORMAL", (0, 1)));
+        assert_eq!(shown(&mut reader, &lines), ["b", "", ""]);
+    }
+
+    #[test]
+    fn a_wide_character_at_either_edge_is_taken_whole() {
+        let rows = ["a界b终c", "xyz中文w", "界界界界"];
+        let (mut reader, lines) = sample(&rows, 10);
+        // The cells are 2 and 3. They cut 界 on the left in the first row
+        // and 中 on the right in the second one.
+        press(&mut reader, "ll\x16jj");
+        assert_eq!(shown(&mut reader, &lines), ["界b", "z中", "界"]);
+        assert_eq!(copied(&mut reader).as_deref(), Some("界b\nz中\n界"));
+        assert_eq!(reader.cursor, (0, 1));
+        // A wide corner adds both of its cells.
+        for rows in [["界b", "xyz"], ["🦀b", "xyz"]] {
+            let (mut reader, lines) = sample(&rows, 10);
+            press(&mut reader, "\x16j");
+            assert_eq!(shown(&mut reader, &lines)[1], "xy");
+            assert_eq!(
+                copied(&mut reader).unwrap().split_once('\n').unwrap().1,
+                "xy"
+            );
+        }
+        let (mut reader, _) = sample(&["e\u{301}🦀z", "abcde"], 10);
+        press(&mut reader, "l\x16j");
+        assert_eq!(copied(&mut reader).as_deref(), Some("🦀\nbc"));
+    }
+
+    #[test]
+    fn a_control_character_takes_no_column() {
+        // Paint skips it, so b is on screen right above y.
+        let (mut reader, lines) = sample(&["a\u{7}bc", "xyz"], 10);
+        press(&mut reader, "jl\x16k");
+        assert_eq!(shown(&mut reader, &lines), ["b", "y"]);
+        assert_eq!(copied(&mut reader).as_deref(), Some("b\ny"));
+    }
+
+    #[test]
+    fn each_visual_row_of_a_wrapped_line_is_a_row_of_the_block() {
+        let (mut reader, lines) = sample(&["abcdefghij", "wxyz"], 4);
+        press(&mut reader, "l\x16jl");
+        assert_eq!(shown(&mut reader, &lines), ["bc", "fg", "", ""]);
+        press(&mut reader, "jj");
+        assert_eq!(shown(&mut reader, &lines), ["bc", "fg", "j", "xy"]);
+        assert_eq!(copied(&mut reader).as_deref(), Some("bc\nfg\nj\nxy"));
+        // Motions along a row do not wander into the rest of the line.
+        for (motion, want) in [
+            ("hhh", "e"),
+            ("0", "e"),
+            ("^", "e"),
+            ("lllll", "efgh"),
+            ("$", "efgh"),
+        ] {
+            let (mut reader, _) = sample(&["abcdefghij"], 4);
+            press(&mut reader, "j\x16");
+            press(&mut reader, motion);
+            assert_eq!(copied(&mut reader).as_deref(), Some(want), "{motion}");
+        }
+        // A wide character that no longer fits starts the next row.
+        let (mut reader, _) = sample(&["abc界def"], 4);
+        press(&mut reader, "l\x16j");
+        assert_eq!(copied(&mut reader).as_deref(), Some("ab\n界"));
+        // A resize keeps the corners and measures their new cells.
+        let (mut reader, mut lines) = sample(&["abcdefghij"], 4);
+        press(&mut reader, "l\x16j");
+        reader.rewrap(&lines, &MARKS.to_vec(), 5);
+        assert_eq!(shown(&mut reader, &lines), ["ab", "fg"]);
+        // So does a message that arrives above the selection.
+        lines.insert(0, Line::from(" new"));
+        let marks = vec![(0, Message::Entry(1)), (1, Message::Entry(0))];
+        reader.sync(&lines, &marks, 5);
+        assert_eq!(reader.mode(), "VISUAL BLOCK");
+        assert_eq!(shown(&mut reader, &lines), ["", "ab", "fg"]);
+    }
+
+    #[test]
+    fn short_rows_are_neither_padded_nor_trimmed() {
+        let (mut reader, lines) = sample(&["abcdef", "xy  ", "", "ghijkl"], 10);
+        press(&mut reader, "lll\x16jjjl");
+        assert_eq!(shown(&mut reader, &lines), ["de", " ", "", "jk"]);
+        assert_eq!(copied(&mut reader).as_deref(), Some("de\n \n\njk"));
+    }
+
+    #[test]
+    fn a_block_without_any_text_has_nothing_to_copy() {
+        let (mut reader, _) = sample(&["", "", "a"], 10);
+        press(&mut reader, "\x16j");
+        assert_eq!(copied(&mut reader), None);
+        assert_eq!((reader.mode(), reader.cursor), ("NORMAL", (0, 0)));
+        press(&mut reader, "j\x16j");
+        assert_eq!(copied(&mut reader).as_deref(), Some("\na"));
+        let mut empty = Reader::default();
+        empty.block();
+        assert_eq!(empty.mode(), "NORMAL");
+    }
+
+    #[test]
+    fn dollar_extends_every_row_to_its_own_end() {
+        let (mut reader, lines) = sample(&["abcdef", "ab", "ghijklmnop", "q"], 12);
+        press(&mut reader, "l\x16$jjjk");
+        assert_eq!(shown(&mut reader, &lines), ["bcdef", "b", "hijklmnop", ""]);
+        press(&mut reader, "h");
+        assert_eq!(shown(&mut reader, &lines), ["bcdef", "b", "hijklmno", ""]);
+        assert_eq!(copied(&mut reader).as_deref(), Some("bcdef\nb\nhijklmno"));
+        // The next selection starts without the line ends of this one.
+        press(&mut reader, "\x16$\x16\x16jj");
+        assert_eq!(copied(&mut reader).as_deref(), Some("f\n\nl"));
+        // In a wrapped line the rows are the visual ones.
+        let (mut reader, _) = sample(&["abcdefghij"], 4);
+        press(&mut reader, "l\x16$");
+        assert_eq!(reader.cursor, (0, 3));
+        press(&mut reader, "j");
+        assert_eq!(copied(&mut reader).as_deref(), Some("bcd\nfgh"));
+        press(&mut reader, "$");
+        assert_eq!(reader.cursor, (0, 9));
+    }
+
+    #[test]
+    fn every_horizontal_motion_ends_the_extension_of_dollar() {
+        for (keys, want) in [
+            (vec![], "bcdefghij\nlmno"),
+            (vec![End], "bcdefghij\nlmno"),
+            (vec![Char('h')], "bcd\nlmn"),
+            (vec![Left], "bcd\nlmn"),
+            (vec![Char('l')], "bcde\nlmno"),
+            (vec![Right], "bcde\nlmno"),
+            (vec![Char('w')], "bcde\nlmno"),
+            (vec![Char('e')], "bcde\nlmno"),
+            (vec![Char('b')], "ab\nkl"),
+            (vec![Char('0')], "ab\nkl"),
+            (vec![Home], "ab\nkl"),
+            (vec![Char('^')], "ab\nkl"),
+            (vec![Char('G')], "ab\nkl"),
+            (vec![Char('g'), Char('g')], "ab"),
+            (vec![Char('F'), Char('m')], "bc\nlm"),
+            (vec![Char('0'), Char('f'), Char('m')], "bc\nlm"),
+        ] {
+            let (mut reader, _) = sample(&["abcdefghij", "klmno"], 12);
+            press(&mut reader, "l\x16j$");
+            for &key in &keys {
+                reader.key(key);
+            }
+            assert_eq!(copied(&mut reader).as_deref(), Some(want), "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn a_block_grows_from_any_corner_and_leaves_the_cursor_at_its_top_left() {
+        let rows = ["abcdef", "ghijkl", "mnopqr"];
+        for (from, keys) in [
+            ((2, 4), "kkhhh"),
+            ((2, 1), "kklll"),
+            ((0, 4), "jjhhh"),
+            ((0, 1), "jjlll"),
+        ] {
+            let (mut reader, lines) = sample(&rows, 10);
+            reader.cursor = from;
+            press(&mut reader, "\x16");
+            press(&mut reader, keys);
+            assert_eq!(shown(&mut reader, &lines), ["bcde", "hijk", "nopq"]);
+            assert_eq!(copied(&mut reader).as_deref(), Some("bcde\nhijk\nnopq"));
+            assert_eq!(reader.cursor, (0, 1), "{keys}");
+        }
+        // The corner cell can be the second half of a wide character.
+        let (mut reader, _) = sample(&["a界b", "xyz"], 10);
+        press(&mut reader, "ll\x16jh");
+        assert_eq!(copied(&mut reader).as_deref(), Some("界b\nyz"));
+        assert_eq!(reader.cursor, (0, 1));
+    }
+
+    #[test]
+    fn visual_keys_switch_the_kind_around_one_anchor_and_toggle_it_off() {
+        let (mut reader, lines) = sample(&["abcdef", "ghijkl"], 10);
+        press(&mut reader, "lvjl");
+        for (key, mode, want) in [
+            ("", "VISUAL", ["bcdef", "ghi"]),
+            ("V", "VISUAL LINE", ["abcdef", "ghijkl"]),
+            ("\x16", "VISUAL BLOCK", ["bc", "hi"]),
+            ("V", "VISUAL LINE", ["abcdef", "ghijkl"]),
+            ("v", "VISUAL", ["bcdef", "ghi"]),
+            ("\x16", "VISUAL BLOCK", ["bc", "hi"]),
+            ("v", "VISUAL", ["bcdef", "ghi"]),
+        ] {
+            press(&mut reader, key);
+            assert_eq!(reader.mode(), mode);
+            assert_eq!(shown(&mut reader, &lines), want);
+        }
+        assert_eq!(copied(&mut reader).as_deref(), Some("bcdef\nghi"));
+        for (key, mode) in [
+            ("v", "VISUAL"),
+            ("V", "VISUAL LINE"),
+            ("\x16", "VISUAL BLOCK"),
+        ] {
+            press(&mut reader, key);
+            assert_eq!(reader.mode(), mode);
+            press(&mut reader, "l");
+            let cursor = reader.cursor;
+            press(&mut reader, key);
+            assert_eq!((reader.mode(), reader.cursor), ("NORMAL", cursor));
+            assert!(!reader.selecting());
+        }
+        // Ctrl+V drops a half-typed command. The second g starts a new one.
+        press(&mut reader, "G$g\x16");
+        assert_eq!(reader.pending(), "");
+        press(&mut reader, "g");
+        assert_eq!((reader.pending(), reader.cursor), ("g", (1, 5)));
+        // A text object is a run of characters, not a rectangle.
+        press(&mut reader, "\x1b\x16iw");
+        assert_eq!(reader.mode(), "VISUAL");
+        assert_eq!(copied(&mut reader).as_deref(), Some("ghijkl"));
+    }
+
+    #[test]
+    fn vertical_motions_keep_their_column_through_shorter_rows() {
+        let rows = ["abcdef", "", "界界界", "ab", "ghijkl"];
+        let (mut reader, lines) = sample(&rows, 10);
+        press(&mut reader, "lll");
+        for (key, want) in [
+            (Char('j'), (1, 0)),
+            (Down, (2, 1)),
+            (Char('j'), (3, 1)),
+            (Down, (4, 3)),
+            (Char('k'), (3, 1)),
+            (Up, (2, 1)),
+            (Char('k'), (1, 0)),
+            (Up, (0, 3)),
+        ] {
+            reader.key(key);
+            assert_eq!(reader.cursor, want);
+        }
+        // A copy leaves the cursor in place, so it keeps the column too.
+        press(&mut reader, "jjjy");
+        assert_eq!(copied(&mut reader).as_deref(), Some("ab"));
+        press(&mut reader, "j");
+        assert_eq!(reader.cursor, (4, 3));
+        press(&mut reader, "gg$jj");
+        assert_eq!(reader.cursor, (2, 2));
+        press(&mut reader, "jj");
+        assert_eq!(reader.cursor, (4, 5));
+        // Another column, a jump or the end of a selection forgets it.
+        for keys in ["h", "0", "^", "w", "v\x1b", "\x16\x16"] {
+            press(&mut reader, "gg$j");
+            press(&mut reader, keys);
+            press(&mut reader, "jjj");
+            assert_eq!(reader.cursor, (4, 0), "{keys}");
+        }
+        press(&mut reader, "$ggjj");
+        assert_eq!(reader.cursor, (2, 0));
+        press(&mut reader, "gglllj");
+        reader.sync(&lines, &MARKS.to_vec(), 8);
+        press(&mut reader, "jjj");
+        assert_eq!(reader.cursor, (4, 0));
+        let marks = vec![(0, Message::Entry(0)), (2, Message::Entry(1))];
+        reader.sync(&lines, &marks, 8);
+        press(&mut reader, "gg$Jjj");
+        assert_eq!(reader.cursor, (4, 0));
+    }
+
+    #[test]
+    fn caret_goes_to_the_first_text_of_the_logical_line() {
+        let (mut reader, _) = sample(&["    ab cd", "   ", ""], 5);
+        press(&mut reader, "$^");
+        assert_eq!(reader.cursor, (0, 4));
+        press(&mut reader, "0^");
+        assert_eq!(reader.cursor, (0, 4));
+        for (row, want) in [(1, 2), (2, 0)] {
+            reader.cursor = (row, 0);
+            press(&mut reader, "^");
+            assert_eq!(reader.cursor, (row, want));
+        }
+    }
+
+    #[test]
+    fn the_highlight_is_exactly_the_copied_text_for_every_pair_of_corners() {
+        let rows = [
+            "a界b终c",
+            "",
+            "xyz中文w",
+            "e\u{301}🦀z\u{200b}q\u{7}r",
+            "界",
+        ];
+        let (mut reader, lines) = sample(&rows, 5);
+        let places: Vec<Pos> = (0..rows.len())
+            .flat_map(|r| (0..=reader.rows[r].last()).map(move |c| (r, c)))
+            .collect();
+        for &anchor in &places {
+            for (&cursor, goal) in places.iter().zip([None, Some(LINE_END)].iter().cycle()) {
+                reader.visual = Visual::Block;
+                (reader.anchor, reader.cursor, reader.goal) = (Some(anchor), cursor, *goal);
+                let block = reader.rectangle().unwrap();
+                let mut marked = shown(&mut reader, &lines);
+                if cursor.0 == 1 {
+                    // Only the cursor itself is painted on an empty row.
+                    assert_eq!(std::mem::take(&mut marked[reader.starts[1]]), " ");
+                }
+                for (y, text) in marked.iter().enumerate() {
+                    assert!(block.rows.contains(&y) || text.is_empty());
+                }
+                let text = copied(&mut reader)
+                    .unwrap_or_default()
+                    // Neither of them has a cell to highlight.
+                    .replace(['\u{200b}', '\u{7}'], "");
+                assert_eq!(marked[block.rows].join("\n"), text, "{anchor:?} {cursor:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn classes_depend_on_the_first_character_only() {
+        for (symbol, want) in [
+            ("", 0),
+            (" ", 0),
+            ("\u{a0}", 0),
+            ("_", 1),
+            ("7", 1),
+            ("界", 1),
+            ("e\u{301}", 1),
+            ("(", 2),
+            ("🦀", 2),
+        ] {
+            assert_eq!(class(symbol), want, "{symbol}");
+        }
+    }
 }

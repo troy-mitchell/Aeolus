@@ -14,6 +14,10 @@ Own key transitions, focus, tab identity and per-editor draft storage.
 - Limit visual selection and text objects to the intended message. Preserve yy and yi( behavior.
 - Preserve the console fold and reader position by identity when a pending
   message moves. Opening a source link must not bypass read coverage.
+- Keep vim commands of the draft in vim.rs. Let an unfinished command
+  consume the next key before any global shortcut. Store the recipient and
+  retry identity with every undo step and start a new history after a send
+  or an explicit recipient. Leave `p`, `X`, `R`, `H` and `L` to their global actions.
 - Keep draft files private. Serialize compare-and-replace across clients and preserve recipient and retry identity.
 - For draft format changes, test restoring an older file and saving it
   again. Preserve unfamiliar fields or refuse an unsafe overwrite.

@@ -1,7 +1,8 @@
 //! Full-screen presentation with region scrolling and cell-level repairs.
-use aeolus_tui::view::ReaderViewport;
+use aeolus_tui::view::{Drawn, ReaderViewport};
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::buffer::{Buffer, Cell, CellWidth};
+use ratatui::layout::Position;
 use ratatui::{Frame, Terminal};
 use std::borrow::Cow;
 use std::io::{self, Write};
@@ -11,6 +12,7 @@ pub(super) struct Screen {
     terminal: Terminal<CrosstermBackend<io::Stdout>>,
     previous: Buffer,
     viewport: Option<ReaderViewport>,
+    caret: Option<Position>,
     enhanced: bool,
     output: Vec<u8>,
 }
@@ -20,6 +22,13 @@ pub(super) struct Screen {
 // ignore the private mode and display the ordinary commands inside it.
 const BEGIN_UPDATE: &[u8] = b"\x1b[?2026h";
 const END_UPDATE: &[u8] = b"\x1b[?2026l";
+
+// The caret in INSERT is the terminal's own cursor. Select a steady bar
+// (DECSCUSR 6). On exit, 0 returns to the shape the user configured.
+const HIDE_CARET: &[u8] = b"\x1b[?25l";
+const SHOW_CARET: &[u8] = b"\x1b[?25h";
+const BAR_CARET: &[u8] = b"\x1b[6 q";
+const DEFAULT_CARET: &[u8] = b"\x1b[0 q";
 
 fn supports_regions(term: &str) -> bool {
     matches!(
@@ -36,31 +45,39 @@ pub(super) fn init() -> io::Result<Screen> {
         if enhanced {
             reset_update(&mut io::stdout());
         }
-        ratatui::restore();
+        restore();
         hook(info);
     }));
     enable_raw_mode()?;
     let start = || {
         ratatui::crossterm::execute!(io::stdout(), EnterAlternateScreen)?;
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-        // The editor and reader both draw their own cursor in the cell grid.
+        // NORMAL and VISUAL paint their cursor into the cell grid. Only
+        // INSERT shows the terminal's cursor.
         terminal.hide_cursor()?;
         Ok(Screen {
             terminal,
             previous: Buffer::default(),
             viewport: None,
+            caret: None,
             enhanced,
             output: Vec::with_capacity(8192),
         })
     };
-    start().inspect_err(|_| ratatui::restore())
+    start().inspect_err(|_| restore())
+}
+
+/// Leave the terminal as the user had it. Every exit has to come through
+/// here, because `ratatui::restore` ignores the cursor's shape and visibility.
+pub(super) fn restore() {
+    let mut out = io::stdout();
+    let _ = out.write_all(&[DEFAULT_CARET, SHOW_CARET].concat());
+    let _ = out.flush();
+    ratatui::restore();
 }
 
 impl Screen {
-    pub(super) fn draw(
-        &mut self,
-        render: impl FnOnce(&mut Frame) -> Option<ReaderViewport>,
-    ) -> io::Result<()> {
+    pub(super) fn draw(&mut self, render: impl FnOnce(&mut Frame) -> Drawn) -> io::Result<()> {
         // Ratatui's standard draw compares against an immutable prior frame.
         // Use its manual frame API so the comparison surface can move with
         // the terminal. Swap the two cell grids instead of cloning the screen.
@@ -71,12 +88,14 @@ impl Screen {
             &mut self.output,
             &mut self.previous,
             current,
-            self.viewport.as_ref().zip(next.as_ref()),
+            self.viewport.as_ref().zip(next.reader.as_ref()),
+            (self.caret, next.caret),
             self.enhanced,
         )?;
         std::mem::swap(current, &mut self.previous);
         current.reset();
-        self.viewport = next;
+        self.viewport = next.reader;
+        self.caret = next.caret;
         present(self.terminal.backend_mut(), &self.output)
     }
 }
@@ -86,6 +105,7 @@ fn encode(
     previous: &mut Buffer,
     current: &Buffer,
     viewports: Option<(&ReaderViewport, &ReaderViewport)>,
+    (from, to): (Option<Position>, Option<Position>),
     enhanced: bool,
 ) -> io::Result<()> {
     output.clear();
@@ -95,6 +115,11 @@ fn encode(
         output.extend_from_slice(BEGIN_UPDATE);
     }
     let prefix = output.len();
+    // Painting moves the cursor through every changed cell.
+    if from.is_some() {
+        output.extend_from_slice(HIDE_CARET);
+    }
+    let hidden = output.len();
     if previous.area != current.area {
         *previous = Buffer::empty(current.area);
     } else if enhanced && let Some((old, new)) = viewports {
@@ -104,6 +129,20 @@ fn encode(
         &mut CrosstermBackend::new(&mut *output),
         updates(previous, current),
     )?;
+    let painted = output.len() > hidden;
+    if let Some(at) = to {
+        if !painted {
+            // Nothing to hide from. A move alone must not flicker.
+            output.truncate(prefix);
+        }
+        if painted || from != to {
+            if from.is_none() {
+                output.extend_from_slice(BAR_CARET);
+            }
+            write!(output, "\x1b[{};{}H", at.y + 1, at.x + 1)?;
+            output.extend_from_slice(SHOW_CARET);
+        }
+    }
     if output.len() == prefix {
         output.clear();
     } else if enhanced {
@@ -323,6 +362,8 @@ mod scroll_tests {
         style::{Color, Style},
     };
 
+    const OFF: (Option<Position>, Option<Position>) = (None, None);
+
     fn viewport(top: usize) -> ReaderViewport {
         ReaderViewport {
             subject: "subject".into(),
@@ -357,16 +398,16 @@ mod scroll_tests {
         let after = screen(5);
         let pair = (viewport(4), viewport(5));
         let views = Some((&pair.0, &pair.1));
-        encode(&mut out, &mut screen(4), &after, views, true).unwrap();
+        encode(&mut out, &mut screen(4), &after, views, OFF, true).unwrap();
         assert!(out.starts_with(b"\x1b[?2026h\x1b[2;9r\x1b[1S\x1b[r"));
         assert!(out.ends_with(b"\x1b[0m\x1b[?2026l"));
-        encode(&mut out, &mut screen(5), &after, None, true).unwrap();
+        encode(&mut out, &mut screen(5), &after, None, OFF, true).unwrap();
         assert!(out.is_empty());
 
         // Ordinary commands are identical with synchronization disabled.
         // Changing pane width must not trigger a region scroll.
         let mut plain = Vec::new();
-        encode(&mut plain, &mut screen(4), &after, views, false).unwrap();
+        encode(&mut plain, &mut screen(4), &after, views, OFF, false).unwrap();
         assert!(plain.starts_with(b"\x1b[2;"));
         let mut sidebar = viewport(5);
         sidebar.area.width -= 1;
@@ -375,6 +416,7 @@ mod scroll_tests {
             &mut screen(4),
             &after,
             Some((&pair.0, &sidebar)),
+            OFF,
             true,
         )
         .unwrap();
@@ -513,5 +555,132 @@ mod scroll_tests {
         assert_eq!(b, before);
         assert!(supports_regions("tmux-256color") && supports_regions("xterm-kitty"));
         assert!(!supports_regions("dumb") && !supports_regions("") && !supports_regions("unknown"));
+    }
+}
+
+#[cfg(test)]
+mod caret_tests {
+    use super::*;
+    use ratatui::{layout::Rect, style::Style};
+
+    fn grid(text: &str) -> Buffer {
+        let mut b = Buffer::empty(Rect::new(0, 0, 12, 3));
+        b.set_string(0, 1, text, Style::default());
+        b
+    }
+
+    /// The bytes for one frame, without and with synchronized updates.
+    fn frames(
+        before: &str,
+        after: &str,
+        from: Option<(u16, u16)>,
+        to: Option<(u16, u16)>,
+    ) -> [String; 2] {
+        let carets = (from.map(Position::from), to.map(Position::from));
+        [false, true].map(|enhanced| {
+            // A frame must not depend on what the reused buffer still holds.
+            let mut out = b"stale".to_vec();
+            let (mut previous, current) = (grid(before), grid(after));
+            encode(&mut out, &mut previous, &current, None, carets, enhanced).unwrap();
+            String::from_utf8(out).unwrap()
+        })
+    }
+
+    fn both(plain: &str) -> [String; 2] {
+        [plain.to_owned(), format!("\x1b[?2026h{plain}\x1b[?2026l")]
+    }
+
+    #[test]
+    fn a_new_caret_selects_the_bar_before_it_is_shown() {
+        assert_eq!(
+            frames("ab", "ab", None, Some((4, 2))),
+            both("\x1b[6 q\x1b[3;5H\x1b[?25h")
+        );
+    }
+
+    #[test]
+    fn a_caret_moves_without_repainting_or_hiding() {
+        assert_eq!(
+            frames("ab", "ab", Some((4, 2)), Some((0, 0))),
+            both("\x1b[1;1H\x1b[?25h")
+        );
+    }
+
+    #[test]
+    fn changed_cells_are_painted_while_the_caret_is_hidden() {
+        let [cells, _] = frames("ab", "ax", None, None);
+        assert!(cells.starts_with("\x1b[2;2H") && cells.contains('x'));
+        assert!(!cells.contains("\x1b[?25") && !cells.contains(" q"));
+        // Painting leaves the cursor behind the last cell, so an unmoved
+        // caret has to be addressed again.
+        for to in [(4, 2), (5, 2)] {
+            assert_eq!(
+                frames("ab", "ax", Some((4, 2)), Some(to)),
+                both(&format!("\x1b[?25l{cells}\x1b[3;{}H\x1b[?25h", to.0 + 1))
+            );
+        }
+        assert_eq!(
+            frames("ab", "ax", None, Some((4, 2))),
+            both(&format!("{cells}\x1b[6 q\x1b[3;5H\x1b[?25h"))
+        );
+        assert_eq!(
+            frames("ab", "ax", Some((4, 2)), None),
+            both(&format!("\x1b[?25l{cells}"))
+        );
+    }
+
+    #[test]
+    fn a_removed_caret_is_only_hidden() {
+        assert_eq!(frames("ab", "ab", Some((4, 2)), None), both("\x1b[?25l"));
+    }
+
+    #[test]
+    fn an_unchanged_frame_writes_nothing_with_or_without_a_caret() {
+        for caret in [None, Some((4, 2))] {
+            assert_eq!(frames("ab", "ab", caret, caret), ["", ""]);
+        }
+    }
+
+    #[test]
+    fn a_resized_screen_repaints_and_places_the_caret_again() {
+        let at = Some(Position::new(1, 1));
+        let mut out = Vec::new();
+        let mut previous = Buffer::empty(Rect::new(0, 0, 20, 5));
+        encode(&mut out, &mut previous, &grid("ab"), None, (at, at), true).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.starts_with("\x1b[?2026h\x1b[?25l\x1b[2;1Hab"));
+        assert!(text.ends_with("\x1b[2;2H\x1b[?25h\x1b[?2026l"));
+    }
+
+    #[test]
+    fn a_region_scroll_runs_between_hiding_and_showing_the_caret() {
+        let rows = |top: usize| {
+            let mut b = Buffer::empty(Rect::new(0, 0, 12, 10));
+            for y in 0..8 {
+                let c = char::from(b'a' + (top + y) as u8).to_string();
+                b.set_string(0, y as u16, c.repeat(12), Style::default());
+            }
+            b
+        };
+        let view = |top| ReaderViewport {
+            subject: "s".into(),
+            area: Rect::new(0, 0, 12, 8),
+            top,
+        };
+        let (old, new) = (view(1), view(2));
+        let at = Some(Position::new(3, 9));
+        let mut out = Vec::new();
+        encode(
+            &mut out,
+            &mut rows(1),
+            &rows(2),
+            Some((&old, &new)),
+            (at, at),
+            true,
+        )
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.starts_with("\x1b[?2026h\x1b[?25l\x1b[1;8r\x1b[1S\x1b[r"));
+        assert!(text.ends_with("\x1b[10;4H\x1b[?25h\x1b[?2026l"));
     }
 }

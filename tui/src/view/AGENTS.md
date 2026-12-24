@@ -8,6 +8,10 @@ state from the selected conversation, current layout and daemon snapshot.
   snapshot in settings.rs. Never show an unconfirmed value. Show a
   directory in the editor title only for the explicit new-conversation
   recipient.
+- Draw the block cursor of the focused draft in NORMAL. In INSERT report the
+  caret and let terminal.rs show the terminal's own bar cursor there. Report
+  none while anything covers the draft.
+- Give each mode label its own background. Keep its text and position.
 - Take pane hints from the single provider in hints.rs. Follow focus and state, show only keys that act now and drop the lowest priority first. Overlays keep their own hint lines.
 - Show the current message in the margin and heading across the console, floating previews and pinned tabs. Keep body styling, status colors, the cursor and explicit selections distinct.
 - Report only the unobscured foreground reader's painted rows. Clear a background glyph that straddles an overlay boundary before drawing its border.

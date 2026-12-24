@@ -124,7 +124,7 @@ impl App {
         }
         if let Some((_, body)) = self.job_address(job) {
             let key = format!("job/{id}");
-            self.draft_mut().recipient = Some((key, body));
+            self.draft_mut().address((key, body));
             self.insert();
         } else {
             self.info = tr("Job adjustment unavailable.").into();
