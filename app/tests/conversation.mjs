@@ -2799,9 +2799,20 @@ const cases = {
     assert.equal(await value(), "\n\n");
     assert((await draft.boundingBox()).height > height + 30);
     assert.deepEqual(sent(), []);
-    await ui.pinned("a growing draft", () =>
-      draft.fill(Array.from({ length: 30 }, (_, i) => "Line " + i).join("\n")),
-    );
+    const tall = Array.from({ length: 30 }, (_, i) => "Line " + i).join("\n");
+    await ui.pinned("a growing draft", () => draft.fill(tall));
+    // A larger viewport clamps the scroll offset. A scroll event for the
+    // clamp can reach the list before its next layout event.
+    await ui.pinned("a draft that shrinks and grows again", async () => {
+      for (let i = 0; i < 5; i++) {
+        await draft.fill("");
+        await ui.rest(80);
+        await draft.press("Enter");
+        await draft.press("Enter");
+        await draft.fill(tall);
+        await ui.rest(100);
+      }
+    });
     assert((await draft.boundingBox()).height < 844 / 3);
     assert((await place()).height > 844 / 2);
     await ui.shot("limit");

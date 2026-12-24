@@ -214,8 +214,8 @@ export function ConversationList(props: {
      */
     const due = () => Math.abs(content - Math.max(size(), height)) > BLANK;
     /** Whether to follow the end from here. The report would lead there. */
-    const close = (y: number) =>
-      end() - y < (brought || (held !== undefined && due()) ? 1 : NEAR);
+    const close = (y: number, viewport = height) =>
+      Math.max(0, size() - viewport) - y < (brought || (held !== undefined && due()) ? 1 : NEAR);
     /** The upper edge of the screen in the content. */
     function position() {
       if (goal?.key !== undefined) return want(goal);
@@ -631,7 +631,12 @@ export function ConversationList(props: {
             brought = false;
             line = undefined;
           }
-          if (!line && close(to)) follow(true);
+          // Clearing a tall draft grows the list. The browser clamps the
+          // offset and can send this scroll before the new layout. Compare
+          // the two measurements from this event so that the clamp does
+          // not look like a reader scrolling up.
+          const viewport = nativeEvent.layoutMeasurement.height || height;
+          if (!line && close(to, viewport)) follow(true);
           // Only the reader leaves the end. A keyboard does not.
           else if (by < -1) follow(false);
         }
