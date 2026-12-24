@@ -1,8 +1,12 @@
-# SHA-256  file  URL
-8bec239bb1d4f6eb4fce80a4d36d73aa639e5ef4a30e9c4bd10e4a041468f2b3  node-v24.23.0-linux-x64-musl.tar.xz  https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-x64-musl.tar.xz
-d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727  musl-1.2.5-r24.apk  https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk
-4279d14cbf43311312d3a7d43619f4c15ede2e46d5608ba421ed157ded57c700  libgcc-15.2.0-r2.apk  https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libgcc-15.2.0-r2.apk
-d4be2967a06d78b499f5e136323f4ebe51ad367b381933b3369539499c4f5752  libstdc++-15.2.0-r2.apk  https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libstdc++-15.2.0-r2.apk
-f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af  COPYING.musl  https://raw.githubusercontent.com/ifduyue/musl/v1.2.5/COPYRIGHT
-8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903  COPYING3  https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-15.2.0/COPYING3
-9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74  COPYING.RUNTIME  https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-15.2.0/COPYING.RUNTIME
+# target  SHA-256  file  URL
+x86_64  8bec239bb1d4f6eb4fce80a4d36d73aa639e5ef4a30e9c4bd10e4a041468f2b3  node-v24.23.0-linux-x64-musl.tar.xz  https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-x64-musl.tar.xz
+x86_64  d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727  musl-1.2.5-r24.apk  https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk
+x86_64  4279d14cbf43311312d3a7d43619f4c15ede2e46d5608ba421ed157ded57c700  libgcc-15.2.0-r2.apk  https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libgcc-15.2.0-r2.apk
+x86_64  d4be2967a06d78b499f5e136323f4ebe51ad367b381933b3369539499c4f5752  libstdc++-15.2.0-r2.apk  https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libstdc++-15.2.0-r2.apk
+arm64   6baa6960de9189c37938a220e9c05cb6c712797b2b263e08dae760ed35d3939d  node-v24.23.0-linux-arm64-musl.tar.xz  https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64-musl.tar.xz
+arm64   d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98  musl-1.2.5-r24.apk  https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-1.2.5-r24.apk
+arm64   eaaafda78fde1c904e1741680ddea91649f051e29a343152c8a4327605704b0f  libgcc-15.2.0-r2.apk  https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libgcc-15.2.0-r2.apk
+arm64   10d72e25f6fcc0f3d9fdd801c9bdaed81d6e836aa2b65b63f25d2d97f860a7d1  libstdc++-15.2.0-r2.apk  https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libstdc++-15.2.0-r2.apk
+all     f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af  COPYING.musl  https://raw.githubusercontent.com/ifduyue/musl/v1.2.5/COPYRIGHT
+all     8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903  COPYING3  https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-15.2.0/COPYING3
+all     9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74  COPYING.RUNTIME  https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-15.2.0/COPYING.RUNTIME

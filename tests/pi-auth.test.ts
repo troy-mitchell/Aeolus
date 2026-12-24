@@ -101,6 +101,19 @@ test("explicit private Pi status checks are non-refreshing and redact native res
   assert.doesNotMatch(failed.stderr + failed.stdout, /sensitive/);
   assert(!existsSync(join(f.root, "personal")));
 });
+test("Pi auth allows a cold start and stops before profile access on timeout", async (t) => {
+  const f = fixture(t);
+  f.stub('console.log(JSON.stringify({status:"ready",provider:"example"}));');
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const stuck = authenticate(f.api, f.file, "example");
+  t.mock.timers.tick(15_000);
+  await assert.rejects(stuck, /Local program unavailable/);
+  assert(!existsSync(f.logged));
+  const slow = authenticate(f.api, f.file, "example");
+  t.mock.timers.tick(14_999);
+  assert.deepEqual(await slow, { status: "ready", code: 0 });
+});
+
 test("login requires an explicit interactive alias and forwards only a supported flag", async (t) => {
   const f = fixture(t);
   f.stub("");

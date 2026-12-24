@@ -22,8 +22,10 @@ import { promisify } from "node:util";
 // client. Only the runtime, the terminal and Pi are stand-ins.
 const checkout = fileURLToPath(new URL("..", import.meta.url));
 export const installer = join(checkout, "install.sh");
-export const core = "aeolus-linux-x86_64.tar.gz";
-export const addon = "aeolus-pi-linux-x86_64.tar.gz";
+// Installing ends with a program of this machine, so describe its packages.
+const target = process.arch === "arm64" ? "linux-arm64" : "linux-x86_64";
+export const core = `aeolus-${target}.tar.gz`;
+export const addon = `aeolus-pi-${target}.tar.gz`;
 export const sums = "SHA256SUMS";
 const releases = "https://github.com/troy-mitchell/Aeolus/releases/";
 export const downloads = releases + "download/";
@@ -175,7 +177,7 @@ exec cp "$MIRROR/$file" "$out"
     const dir = out ?? join(mirror, "v" + version);
     const pi = "1.9.1";
     mkdirSync(dir, { recursive: true });
-    const info = { version, commit, pi, target: "linux-x86_64" };
+    const info = { version, commit, pi, target };
     const common = {
       "runtime/node": `#!/bin/sh\nexec '${process.execPath}' "$@"\n`,
       "package.json": JSON.stringify({ version, type: "module" }),

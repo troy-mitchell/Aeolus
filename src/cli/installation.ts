@@ -119,6 +119,12 @@ export function idle(state: string, schema = supportedSchema) {
   }
 }
 
+function nativeTarget() {
+  if (process.arch === "x64") return "linux-x86_64";
+  if (process.arch === "arm64") return "linux-arm64";
+  throw Error("Expected Linux x86_64 or ARM64");
+}
+
 function validate(path: string, part: Part, expected: Release) {
   ownDirectory(path);
   const info = JSON.parse(readFileSync(join(path, "build-info.json"), "utf8"));
@@ -126,7 +132,7 @@ function validate(path: string, part: Part, expected: Release) {
     info.component !== (part === "pi" ? "pi" : "aeolus") ||
     info.version !== expected.version ||
     info.commit !== expected.commit ||
-    info.target !== "linux-x86_64" ||
+    info.target !== nativeTarget() ||
     info.pi !== expected.pi ||
     !Number.isSafeInteger(info.schema) ||
     info.schema < 1
@@ -265,7 +271,7 @@ export async function activate(
     validate(dir, part, expected);
     if (part === "core") verifyCore(dir, expected);
     else {
-      const check = await checkPi(join(dir, "bin/pi"), 15000);
+      const check = await checkPi(join(dir, "bin/pi"));
       if (check.status !== "compatible" || check.version !== expected.pi)
         throw Error("Selected Pi did not pass its offline compatibility check");
     }
@@ -465,6 +471,10 @@ export function installation(command: string, args: string[]) {
 
 if (import.meta.main) {
   try {
+    // An older installer omits the target. A foreign executable can still
+    // start under binfmt, so compare with the host selected by the shell.
+    if (process.argv[5] !== undefined && process.argv[5] !== nativeTarget())
+      throw Error("Package architecture does not match the host");
     await activate(process.argv[2], process.argv[3], process.argv[4]);
   } catch (error) {
     console.error("Installation failed: " + (error as Error).message);

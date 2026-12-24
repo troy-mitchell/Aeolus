@@ -15,18 +15,25 @@ on:
         value: ${{ jobs.package.outputs.artifact }}
       checksum:
         value: ${{ jobs.package.outputs.checksum }}
+      arm64_artifact:
+        value: ${{ jobs.arm64.outputs.artifact }}
+      arm64_checksum:
+        value: ${{ jobs.arm64.outputs.checksum }}
 
 permissions:
   contents: read
 
 jobs:
   package:
+    name: Linux x86_64
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    outputs:
+    env:
+      MACHINE: x86_64
+    outputs: &linux_outputs
       artifact: ${{ steps.upload.outputs.artifact-id }}
       checksum: ${{ steps.verify.outputs.checksum }}
-    steps:
+    steps: &linux_steps
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -36,6 +43,7 @@ jobs:
           package-manager-cache: false
       - name: Prepare locked build tools
         run: |
+          test "$(uname -m)" = "$MACHINE"
           prefix="$RUNNER_TEMP/aeolus-tools"
           npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund pnpm@12.15.0
           export PATH="$prefix/node_modules/.bin:$PATH"
@@ -45,7 +53,7 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-update --no-self-update
           # --no-update skips requested targets on a preinstalled toolchain.
           rustup component add rustfmt
-          rustup target add x86_64-unknown-linux-musl
+          rustup target add "$MACHINE-unknown-linux-musl"
           echo "RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN" >> "$GITHUB_ENV"
           rustfmt --edition 2024 --check scripts/distribution/launcher.rs
       - name: Build Linux archives
@@ -62,8 +70,18 @@ jobs:
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: linux-x86-64-${{ github.run_id }}-${{ github.run_attempt }}
+          name: linux-${{ env.MACHINE }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
           compression-level: 0
           retention-days: 5
+
+  # Separate jobs preserve both upload IDs and digests for the caller.
+  arm64:
+    name: Linux ARM64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      MACHINE: aarch64
+    outputs: *linux_outputs
+    steps: *linux_steps

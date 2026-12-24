@@ -98,11 +98,15 @@ export type Compatibility = {
   missing?: string[];
 };
 
+// Each offline query starts a fresh Pi process. Use the same cold-start
+// allowance during installation, setup and explicit status checks.
+export const piProbeTimeoutMs = 15_000;
+
 // Explicit local command only. Never execute a discovered program as a
 // side effect of a snapshot, passive doctor check or daemon startup.
 export async function checkPi(
   path: string,
-  timeout = 5000,
+  timeout = piProbeTimeoutMs,
 ): Promise<Compatibility> {
   if (!isAbsolute(path) || !commands(path).length)
     return { status: "unavailable" };

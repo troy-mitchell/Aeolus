@@ -18,6 +18,8 @@ and behavior check, not a subscription call.
 `node --test tests/distribution.test.ts` emits the runtime into a temporary
 tree. It exercises both launcher layouts, child processes, manifest
 validation and the built terminal boundary without starting a provider.
+It checks the x86_64 and ARM64 download caches, rejects other targets and
+checks the archive filter with both matching and mismatched ELF files.
 The [Linux distribution job](distribution.md) tests the actual archives
 in a PTY and an empty container. Recheck it when changing the browser client's
 build, runtime dependencies, the Pi CLI contract or any child process.
@@ -26,13 +28,19 @@ for executable selection, pinned job compatibility, overlays and probes.
 `node --test tests/environment.test.ts tests/native-console.test.ts` checks
 that diagnosis runs no clients or inference, omits private values, and
 uses the same local prerequisites as the native Fast sandbox.
-Run `node --test tests/installation.test.ts` for version switches,
-incompatible state and rollback. `node --test tests/installer.test.ts` runs
-[the installer](../../install.sh) and the installed commands against
-synthetic releases and a stand-in for `curl`: both release formats, doubtful
-checksum files, unsafe archives, interrupted and simultaneous installations
-and the way from v0.1.6 to this version and back. That last case builds the
-old client from its tag and is skipped in a checkout without tags.
+Run `node --test tests/installation*.test.ts` for version switches,
+incompatible state and rollback, for a core, a Pi or an earlier version of
+another architecture, and for what the installer selects on each machine: both
+names of ARM64, x86_64, others and a release without its packages.
+`node --test tests/installer.test.ts` runs [the installer](../../install.sh)
+and the installed commands against synthetic releases and a stand-in for
+`curl`: both release formats, doubtful checksum files, unsafe archives,
+interrupted and simultaneous installations and the way from v0.1.6 to this
+version and back. That last case builds the old client from its tag and is
+skipped in a checkout without tags.
+Run `node --test tests/cli.test.ts tests/cli-readiness.test.ts tests/daemon-start.test.ts`
+to check startup, a cold or stale socket, concurrent launches and the cutoff
+for failed or unresponsive children. Check the installed daemon as well.
 `node --test tests/setup-plan.test.ts` checks setup previews, required
 roles, credential handling, policy generation, file conflicts and rollback.
 `node --test tests/setup-interactive.test.ts` drives the first start and
@@ -40,7 +48,9 @@ resume through a Linux PTY, checking hidden input and terminal restoration.
 Use `node --test tests/admission.test.ts tests/optional-execution.test.ts`
 to check the same requirements on new work across entry points and
 preserve existing work. Run `node --test tests/pi-auth.test.ts` for the
-private login wrapper and non-refreshing status check. Use
+private login wrapper and non-refreshing status check. The Pi runtime and
+auth tests use a mock clock to cover slow startup and the per-command
+deadline without waiting for a real timeout. Use
 `node --test tests/web-command.test.ts tests/web.test.ts` for saved and
 active settings, the client that the listener really serves and the browser
 API. `node --test tests/daemon-start.test.ts` checks when a start or a restart
@@ -325,15 +335,21 @@ Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
 suite includes these cases. They execute the workflow commands with
 temporary repositories and a local GitHub CLI stub. Check the stable tag
 filter, version fields, main ancestry, signature results, unchanged tag
-identity and preservation of Markdown headings. Test that exactly the two
-archives, the APK and `SHA256SUMS` are published, the digests passed between
-jobs, a description that differs from the tag or the archives, missing files,
-symlinks and extra files. Check that every public address names one repository,
+identity and preservation of Markdown headings. Test that exactly the
+four archives, the APK and `SHA256SUMS` are published, both artifact IDs and
+digests passed between jobs, a description that differs from the tag or the
+archives, an exchanged architecture, two Pi versions, missing files, symlinks
+and extra files. Check that every public address names one repository,
 that a missing signing secret stops the first job, that only
 the Android release step names one and that its keystore is private and gone
 after a failed build. Actionlint covers the calls between workflows.
-Run the [Linux distribution checks](distribution.md) on an x86_64 host
+Run the [Linux distribution checks](distribution.md) on x86_64 and ARM64 hosts
 with Docker. Keep the publish job free of repository and archive code.
+Use `act workflow_dispatch -W .github/workflows/distribution.yml -j package`
+for x86_64 or `-j arm64` for ARM64. Map `ubuntu-24.04-arm` to a native ARM64
+runner image. Both jobs need Docker access and a temporary directory the
+Docker host can mount at the same path. The ARM64 job checks `uname -m`
+before building. A dry run checks the workflow structure only.
 
 For a full rehearsal, use an isolated clone with a matching `origin/main`,
 an annotated stable tag and an act push event with `created: true`.
@@ -341,7 +357,7 @@ Run act against `.github/workflows/release.yml` using the same runner
 settings and an image with a stub `gh` on its PATH. Keep real tokens and
 signing keys out of the rehearsal. Confirm that a failed check prevents
 publication. Use a synthetic key for the four signing secrets. The release
-must consist of the two archives, the APK and `SHA256SUMS`, and the installer
+must consist of the four archives, the APK and `SHA256SUMS`, and the installer
 must accept that file.
 
 Two parts need help on a local runner. The smoke test starts a container of

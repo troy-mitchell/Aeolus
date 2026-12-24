@@ -55,10 +55,10 @@ with `Space u`, including separate Gemini and Claude/GPT pools for `agy`.
 > Use a trusted environment and review the
 > [trust boundary](docs/ARCHITECTURE.md#trust-boundary).
 
-## Install on Linux x86_64
+## Install on Linux
 
 This installs the [latest stable release](https://github.com/troy-mitchell/Aeolus/releases/latest)
-for your user:
+for your user. It selects the packages for x86_64 or ARM64 by itself:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/troy-mitchell/Aeolus/main/install.sh | sh
@@ -71,7 +71,9 @@ any Pi already on your PATH and its personal profile alone.
 curl -fsSL https://raw.githubusercontent.com/troy-mitchell/Aeolus/main/install.sh | sh -s -- --with-pi
 ```
 
-To choose a release, starting with v0.1.6, name its version:
+To choose a release, starting with v0.1.6, name its version. v0.1.6 has
+packages for x86_64 only. ARM64 needs a later release or a
+[build from source](docs/guide/getting-started.md#build-from-source).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/troy-mitchell/Aeolus/main/install.sh | sh -s -- --version 0.1.6
@@ -136,12 +138,12 @@ the system and links to the component specifications. See the
 
 ### Build and distribution
 
-- [x] Build and test [Linux x86_64 packages](docs/development/distribution.md) for the CLI, daemon, workers, terminal and browser.
+- [x] Build and test [Linux x86_64 and ARM64 packages](docs/development/distribution.md) for the CLI, daemon, workers, terminal and browser.
 - [x] Include a private Node.js runtime and offer a separate Pi package.
 - [x] Install, update, roll back and uninstall a per-user build.
 - [x] Attach tested packages and checksums to verified stable releases.
 - [ ] Provide separately signed checksums.
-- [ ] Support system-wide installations and AArch64 packages.
+- [ ] Support system-wide installations.
 
 ### Sessions and recovery
 

@@ -6,7 +6,7 @@ The [architecture](ARCHITECTURE.md) describes the implementation. The
 
 ## What v0.1 covers
 
-- A [per-user Linux x86_64 package](development/distribution.md) with the
+- [Per-user Linux packages for x86_64 and ARM64](development/distribution.md) with the
   terminal, daemon, browser assets, private runtime and optional Pi.
 - [First-run setup](guide/setup.md) and local checks for the required Fast
   model and default architect, optional executors and browser access.

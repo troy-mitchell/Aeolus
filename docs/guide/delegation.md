@@ -20,7 +20,9 @@ Pi is optional. The integration has been tested with Pi 1.9.1. Use
 aliases. This command runs no discovered program. To check a trusted
 executable, run `aeolus pi check /absolute/path/to/pi`. It reads the
 version and required command options in an empty temporary home with
-startup networking disabled. It cannot certify login or model access.
+startup networking disabled. Installation, setup, compatibility and local
+auth checks allow up to 15 seconds per offline Pi command for a cold start.
+The compatibility check cannot certify login or model access.
 Both commands accept `--json`.
 
 An alias with just the adapter keeps using `pi` on the daemon's `PATH`.

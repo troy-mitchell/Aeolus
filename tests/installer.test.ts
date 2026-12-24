@@ -34,7 +34,11 @@ import {
 } from "./releases.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "ae client-"));
-const old = { skip: tagged ? false : "git tag " + legacy + " is unavailable" };
+// v0.1.6 has packages for x86_64 only.
+const foreign = process.arch === "arm64" && "Linux x86_64 only";
+const old = {
+  skip: foreign || (!tagged && "git tag " + legacy + " is unavailable"),
+};
 let client: Client;
 let earlier: Client;
 before(async () => {
@@ -129,16 +133,16 @@ test("extra platforms and unknown notes in the checksum file are ignored", (t) =
   const f = fixture(t);
   const { dir } = f.release(client, { version: "1.2.3" });
   const file = join(dir, sums);
-  const arm = "aeolus-linux-aarch64.tar.gz";
+  const other = "aeolus-linux-riscv64.tar.gz";
   const lines = readFileSync(file, "utf8").trim().split("\n");
   lines.splice(2, 0, "# channel stable, for later", "#", "#plain");
-  lines.splice(4, 0, "# size " + arm + " 12");
-  lines.push("f".repeat(64) + "  " + arm);
+  lines.splice(4, 0, "# size " + other + " 12");
+  lines.push("f".repeat(64) + "  " + other);
   writeFileSync(file, lines.join("\n") + "\n");
   f.done(f.install("--from", dir));
   assert.equal(f.active(), "versions/1.2.3");
   // sha256sum itself accepts the file. It skips the description.
-  writeFileSync(join(dir, arm), "");
+  writeFileSync(join(dir, other), "");
   const check = f.run("sh", [
     "-c",
     'cd "$1" && sha256sum -c --ignore-missing ' + sums,
@@ -226,10 +230,10 @@ test("a wrong platform, a full disk and a foreign command stop before a download
   const f = fixture(t);
   f.release(client, { version: "1.2.3" });
   f.publish("1.2.3");
-  f.tool("uname", "echo Linux aarch64\n");
-  f.refused(f.install(), /Only Linux x86_64/);
+  f.tool("uname", "echo Linux armv7l\n");
+  f.refused(f.install(), /Expected Linux x86_64 or ARM64/);
   assert.ok(!existsSync(f.root));
-  f.tool("uname", "echo Linux x86_64\n");
+  f.tool("uname", 'exec /usr/bin/uname "$@"\n');
   f.tool("df", "echo Filesystem; echo disk 20000 2000 17000 9% /\n");
   f.refused(f.install(), /Insufficient space/);
   assert.deepEqual(f.requests(), [latest + sums]);
@@ -456,6 +460,7 @@ test("a rollback that cannot start the earlier version keeps the current one", (
 });
 
 test("the released format of v0.1.6 still installs, online and offline", (t) => {
+  if (foreign) return t.skip(foreign);
   const f = fixture(t);
   // The client is the current one here. Only the description is old.
   const { dir, descriptor } = f.release(

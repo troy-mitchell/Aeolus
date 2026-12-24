@@ -97,6 +97,19 @@ test("an explicit Pi compatibility check is isolated, bounded and checks the act
   assert.deepEqual(await checkPi("pi"), { status: "unavailable" });
 });
 
+test("Pi compatibility allows a cold start but still bounds the version probe", async (t) => {
+  const { runtime, script } = fixture(t);
+  script('if [ "$1" = --version ]; then echo 1.9.1; else exit 1; fi');
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const slow = checkPi(runtime);
+  t.mock.timers.tick(14_999);
+  // Reaching --help distinguishes an unsupported client from a timeout.
+  assert.deepEqual(await slow, { status: "unsupported", version: "1.9.1" });
+  const stuck = checkPi(runtime);
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(await stuck, { status: "unavailable" });
+});
+
 test("a selected binary covers direct, MCP and recovery launches and changes invalidate queued bindings", async (t) => {
   const { runtime, dir, script } = fixture(t);
   const legacy = { adapter: "pi" };

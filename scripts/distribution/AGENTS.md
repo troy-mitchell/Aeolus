@@ -17,5 +17,7 @@ the behavior of both entry points.
   packages inside it. They have no other copy in the archive.
 - Check artifacts in a clean Linux environment, including child processes.
   Use offline fixtures for users and providers. Never publish in a test.
+- Check both x86_64 and ARM64 when changing the runtime or native packages.
+  Keep each target's inputs separate and run the archives on that target.
 
 See [the repository rules](../../AGENTS.md) and [test matrix](../../docs/development/testing.md).

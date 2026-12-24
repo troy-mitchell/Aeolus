@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { ExecutorConfig } from "../../../contracts/executor.ts";
 import { commands } from "../../../core/commands.ts";
 import { runBounded } from "../../../core/program.ts";
-import { binary } from "./binary.ts";
+import { binary, piProbeTimeoutMs } from "./binary.ts";
 
 export function privateAlias(state: string, alias: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(alias)) throw Error("Invalid Pi alias.");
@@ -73,7 +73,7 @@ export async function authenticate(
       ["--agent-dir", profile, ...args],
       cwd,
       "",
-      10000,
+      piProbeTimeoutMs,
       new AbortController().signal,
       { ...env, PI_CODING_AGENT_DIR: profile },
     );
