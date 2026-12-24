@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { View } from "react-native";
+import { archivable } from "../../../client/archive.js";
 import { refusal } from "../../../client/commands.js";
 import { delegationSwitch } from "../../../client/delegation.js";
 import { deletable } from "../../../client/deletion.js";
@@ -17,7 +18,7 @@ export function ConversationSettings(props: {
 }) {
   const { subject, close } = props;
   const styles = useStyles();
-  const { api, show, state } = useActions();
+  const { api, archive, show, state } = useActions();
   const [change] = useState(() => delegationSwitch(subject));
   const [, repaint] = useReducer((n: number) => n + 1, 0);
   const online = useSession((s) => s.online);
@@ -28,6 +29,7 @@ export function ConversationSettings(props: {
     return {
       ...facts(state, subject),
       delegation: change.describe(state, online),
+      archivable: archivable(state, subject),
       deletable: deletable(state, subject),
     };
   });
@@ -82,15 +84,28 @@ export function ConversationSettings(props: {
           {tr(note)}
         </Text>
       )}
-      {view.deletable && (
+      {(view.archivable || view.deletable) && (
         <View style={styles.end}>
-          <Button
-            id="delete"
-            kind="danger"
-            icon="trash"
-            label={tr("Delete conversation")}
-            onPress={() => show("DeleteConversation", { subject })}
-          />
+          {view.archivable && (
+            <Button
+              id="archive"
+              icon="archive"
+              label={tr("Archive conversation")}
+              onPress={() => {
+                close();
+                void archive(subject);
+              }}
+            />
+          )}
+          {view.deletable && (
+            <Button
+              id="delete"
+              kind="danger"
+              icon="trash"
+              label={tr("Delete conversation")}
+              onPress={() => show("DeleteConversation", { subject })}
+            />
+          )}
         </View>
       )}
     </Sheet>
@@ -111,5 +126,10 @@ const useStyles = themed((c) => ({
     borderBottomColor: c.line,
   },
   name: { fontWeight: "600" },
-  end: { paddingTop: 12, borderTopWidth: 1, borderTopColor: c.line },
+  end: {
+    gap: 8,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: c.line,
+  },
 }));

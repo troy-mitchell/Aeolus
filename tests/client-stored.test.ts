@@ -85,6 +85,9 @@ test("a detached conversation keeps its text", () => {
   store.follow(before);
   for (const key of written("one", 1)) store.set(key, "text");
   store.follow({ ...gone("one"), deleted: undefined });
+  // An archived one only changes its list, and its text comes back with it.
+  const archived = [{ id: "one", title: "One", at: 1, lastActivity: 1 }];
+  store.follow({ ...gone("one"), deleted: [], archived } as any);
   store.follow({ ...gone("one"), deleted: [{ id: "two", at: 1 }] });
   for (const key of written("one", 1)) assert.equal(store.get(key), "text");
   assert.equal(data.size, 11);

@@ -12,7 +12,10 @@ import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { deletionFixture, git, safe, secret } from "./deletion-fixture.ts";
+import { inChinese } from "./client-language.ts";
 import { call } from "./console-fixture.ts";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { choice, deletes, spoken, told } from "../client/archive.js";
 import type { Exchange, Run, Subject } from "../src/core/db.ts";
 import type { Notice } from "../src/core/inbox.ts";
 import type { Inference, ModelRequest } from "../src/contracts/model.ts";
@@ -372,6 +375,70 @@ test("several matches ask which one before the three choices", async (t) => {
   assert.equal(done.subject, second.id);
   assert.equal(last<Run>(p, "runs").text, "Compiler rewrite: go on");
   assert(f.db.subject(first.id).detached);
+});
+
+// The clients translate these texts by their lines. A new line needs a
+// translation there and a case in tests/fixtures/archive.json.
+test("the clients can translate each fixed line of every question", async (t) => {
+  const p = scene(t);
+  const { archive } = p.f.dispatcher;
+  const c = await p.seed("Compiler rewrite", secret);
+  git(c.s.cwd, "merge", "-q", c.unmerged.branch);
+  p.rest(c.s);
+  const twin = p.rest(p.talk("Compiler rewrite", p.newProject("motor")));
+  const text = "Compiler rewrite: fix the parser\nYour request";
+  const fixed = (x: Exchange, ...verbatim: string[]) => {
+    const lines: string[] = inChinese(() => spoken(x.answer)).split("\n");
+    assert.equal(lines.length, x.answer!.split("\n").length);
+    assert.deepEqual(
+      lines.filter((l) => l && !/\p{Script=Han}/u.test(l)),
+      verbatim,
+    );
+    return p.notice(x)!;
+  };
+  const asked = await p.say(text, p.to({ newTopic: { title: "X" } }));
+  // The title names both.
+  const which = fixed(asked);
+  const { choices } = which.form!;
+  assert.equal(choices.length, 2);
+  for (const option of choices) {
+    const said = inChinese(() => choice(asked.answer, option));
+    assert.match(said, / · 最后活动 [\d-]+ · /);
+    assert(said.startsWith(option.split(" · last activity ")[0]), said);
+  }
+  const at = choices.findIndex((line) => line.includes(c.s.cwd));
+  const one = p.choose(which, { choices: [at] });
+  const meant = fixed(one, "Compiler rewrite");
+  for (const option of meant.form!.choices)
+    assert.match(
+      inChinese(() => choice(one.answer, option)),
+      /\p{Script=Han}/u,
+    );
+  // It changes while the question is open.
+  p.f.db.tx(() => archive.restore(c.s.id));
+  p.rest(c.s);
+  const changed = p.choose(meant, p.pick(meant, older));
+  assert.match(changed.answer!, /^The conversation changed\. Do you/);
+  const again = fixed(changed, "Compiler rewrite");
+  const review = p.choose(again, p.pick(again, replace));
+  fixed(review, "Compiler rewrite", c.s.cwd, ...text.split("\n"));
+  assert.deepEqual(
+    [asked, one, changed, review].map((x) => deletes(x.answer)),
+    [false, false, false, true],
+  );
+  // So is each press, which the transcript shows as the user's message.
+  const pressed = [one, changed, review];
+  pressed.push(p.choose(p.notice(review), { decision: "approve" }));
+  assert.equal(new Set(pressed.map((x) => x.text)).size, 4);
+  for (const { text } of pressed) {
+    const row = { role: "You", subject: "main", text };
+    assert.match(
+      inChinese(() => told(row)),
+      /^\p{Script=Han}[^\w]+$/u,
+      text,
+    );
+  }
+  assert(p.f.db.subject(twin.id).detached);
 });
 
 test("a conversation that changed, returned or went away asks again", async (t) => {

@@ -921,5 +921,12 @@
   "Delete this archived conversation and send your request to a new one? This cannot be undone.": "删除这个已归档的会话，并把你的请求发送到新会话？删除后无法恢复。",
   "Worktree": "工作树",
   "Your request": "你的请求",
-  "Project": "项目"
+  "Project": "项目",
+  "Archive": "归档",
+  "Archive conversation": "归档会话",
+  "Restore and open": "恢复并打开",
+  "Undo": "撤销",
+  "A conversation is archived after {days} day without activity. Set archive.afterDays in config.json to change this.": "会话 {days} 天没有活动后会自动归档。可在 config.json 中通过 archive.afterDays 修改。",
+  "A conversation is archived after {days} days without activity. Set archive.afterDays in config.json to change this.": "会话 {days} 天没有活动后会自动归档。可在 config.json 中通过 archive.afterDays 修改。",
+  "No conversation is archived by itself. Set archive.afterDays in config.json to change this.": "会话不会自动归档。可在 config.json 中通过 archive.afterDays 修改。"
 }

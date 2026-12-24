@@ -1,6 +1,7 @@
 // The confirmation before a conversation is deleted: what goes, what stays
 // and what became of the request. The daemon decides both lists. The terminal
 // lists the same facts in the same order in tui/src/view/delete.rs.
+import { resting } from "./archive.js";
 import { agentName } from "./model.js";
 import { number, tr } from "./text.js";
 
@@ -42,7 +43,11 @@ export const HOLD = 1000;
 export const deletable = (state, id) =>
   id !== "main" &&
   !!state.features?.subjects?.includes("delete") &&
-  state.subjects.some((s) => s.id === id);
+  !!listed(state, id);
+
+/** An archived conversation can be deleted as well. @param {State} state @param {string} id */
+const listed = (state, id) =>
+  state.subjects.find((s) => s.id === id) ?? resting(state, id);
 
 /** How the user can go on. @param {string} blocked */
 function reason(blocked) {
@@ -173,8 +178,6 @@ export function deletion(id) {
         : daemon(refusal);
   }
   const deleted = () => tr("Deleted") + " · " + (preview?.title ?? "");
-  /** @param {State} state */
-  const listed = (state) => state.subjects.find((s) => s.id === id);
   /** @param {boolean} online @returns {string | undefined} */
   function alert(online) {
     if (step === "sending") return;
@@ -235,7 +238,7 @@ export function deletion(id) {
         reload(daemon(message ?? ""));
         return { read: true, say: note };
       }
-      if (result || (message && !listed(state)))
+      if (result || (message && !listed(state, id)))
         return { done: true, say: deleted() };
       step = "ready";
       unsure = true;
@@ -253,7 +256,7 @@ export function deletion(id) {
     },
     /** @param {State} state @param {boolean} online @param {number} now @returns {View} */
     view(state, online, now) {
-      const subject = listed(state);
+      const subject = listed(state, id);
       const ready = step === "ready" && !preview?.blocked;
       const offer = ready || step === "sending";
       return {

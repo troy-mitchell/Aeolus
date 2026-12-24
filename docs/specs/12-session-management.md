@@ -243,6 +243,11 @@ time and the reason, `age` or `user`. It only counts together with
 `detached`, which hides the subject from lists, inbox, routing and commands
 and which older versions know. A subject that has `detached` alone was hidden
 before the archive existed. List it as well, without a reason.
+The [terminal](05-tui.md#archive-and-restore) and the
+[app](17-native-client.md#archive-and-restore) list the archive in a group of
+its own, folded at first, and show what the snapshot knows about a
+conversation. Its messages are not part of it, so no client promises them
+before a restore.
 
 The dispatcher archives a subject after `archive.afterDays` days without
 activity, 30 by default. A message, the start, end or answer of a run, the

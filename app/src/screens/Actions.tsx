@@ -7,7 +7,7 @@ import { Row, Rows, Sheet, Text, themed, usePanels, useTip } from "../ui";
 /** The menu behind the header's last button. */
 export function Actions({ close }: { close: () => void }) {
   const styles = useStyles();
-  const { fold, go, perform, show } = useActions();
+  const { archive, fold, go, perform, show } = useActions();
   const { docked } = usePanels().left;
   const subject = useSession((s) => s.subject);
   const groups = useSession((s) => menu(s.state, s.page, s.subject));
@@ -17,6 +17,7 @@ export function Actions({ close }: { close: () => void }) {
     inbox: () => go("inbox"),
     history: () => show("History"),
     configure: () => show("ConversationSettings", { subject }),
+    archive: () => void archive(subject),
     delete: () => show("DeleteConversation", { subject }),
     settings: () => go("settings"),
     fold: () => fold(true),

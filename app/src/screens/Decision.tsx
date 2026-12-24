@@ -93,11 +93,19 @@ export function Decision(props: {
             />
           )}
           <View style={styles.actions}>
-            {form.actions.map(({ key, label, primary, apart }) => (
+            {form.actions.map(({ key, label, primary, danger, apart }) => (
               <View key={key} style={apart && styles.apart}>
                 <Button
                   id={"answer-" + key}
-                  kind={primary ? "primary" : apart ? "quiet" : "default"}
+                  kind={
+                    danger
+                      ? "danger"
+                      : primary
+                        ? "primary"
+                        : apart
+                          ? "quiet"
+                          : "default"
+                  }
                   label={label}
                   busy={sending && pressed === key}
                   disabled={sending}

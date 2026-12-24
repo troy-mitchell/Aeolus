@@ -14,6 +14,7 @@ function project(d: Dispatcher) {
     delegationAvailable,
     deleted,
     archived,
+    archiveAfterDays,
     subjects,
     entries,
     timeline,
@@ -32,6 +33,7 @@ function project(d: Dispatcher) {
     delegationAvailable,
     deleted,
     archived,
+    archiveAfterDays,
     timeline,
     subjects: subjects.map(
       ({

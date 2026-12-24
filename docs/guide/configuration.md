@@ -467,7 +467,8 @@ session. Nothing is deleted. Change the number of days or turn it off with
 }
 ```
 
-Use a whole number. Restart the daemon to apply it. Opening or renaming a
+Use a whole number. Restart the daemon to apply it. The browser and the app
+show the current number under **Settings → General**. Opening or renaming a
 conversation does not count as activity, restoring it does. A conversation
 with work, an open question or a worktree with unmerged or uncommitted
 changes stays in the list, however old it is.

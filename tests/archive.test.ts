@@ -19,6 +19,8 @@ import { calls, setup } from "./fixture.ts";
 import type { Run, Subject } from "../src/core/db.ts";
 // @ts-expect-error Shared, uncompiled client module.
 import { merge } from "../client/snapshot.js";
+// @ts-expect-error Shared, uncompiled client module.
+import { outstanding, windowTitle } from "../client/navigation.js";
 const { home, parseConfig } = await import("../src/core/config.ts");
 const { lastActivity } = await import("../src/core/archive.ts");
 const { publish } = await import("../src/core/inbox.ts");
@@ -512,6 +514,27 @@ test("clients archive and restore once and an archived conversation can be delet
   assert.match(gone.body.error, /is deleted/);
 });
 
+test("the replies of an archived conversation wait in no count until it returns", async (t) => {
+  const d = deletionFixture(t);
+  const cwd = d.newProject("counts");
+  const [s] = ["Compiler", "Reader"].map((title) => quiet(d, title, 5, cwd));
+  const seen = () => {
+    const state = d.f.db.snapshot();
+    return [
+      outstanding(state).unread,
+      windowTitle(state, "chat", "main").title,
+      state.inbox.filter((i) => i.subject === s.id).length,
+      state.archived.map((a) => a.unread),
+    ];
+  };
+  assert.deepEqual(seen(), [2, "(2) Aeolus", 1, []]);
+  await change(d, "archive", s.id);
+  assert.deepEqual(seen(), [1, "(1) Aeolus", 0, [1]]);
+  // A client that still has the old list cannot read it meanwhile.
+  await change(d, "restore", s.id);
+  assert.deepEqual(seen(), [2, "(2) Aeolus", 1, []]);
+});
+
 test("a browser receives the archive in full and in an update", async (t) => {
   const d = deletionFixture(t);
   const s = quiet(d, "Compiler", 5, d.newProject("browser"));
@@ -554,6 +577,8 @@ test("a browser receives the archive in full and in an update", async (t) => {
   assert.deepEqual(full.state.archived, archived(d));
   assert.equal(full.state.archived[0].title, "Compiler");
   assert.equal(full.state.archived[0].reason, "user");
+  // The settings page names the limit.
+  assert.equal(full.state.archiveAfterDays, 30);
 });
 
 test("settings accept whole days and zero, and refuse anything else", () => {

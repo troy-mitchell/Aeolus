@@ -33,7 +33,7 @@ type Check = { at: number; hold: number; count: number };
 export class Archive {
   private readonly db: Store;
   private readonly owner: Owner;
-  private readonly days: number;
+  readonly days: number;
   private next = 0;
   // What the current check found. It is only a hint. Each conversation is
   // read again before it is archived.

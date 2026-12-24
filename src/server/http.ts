@@ -181,6 +181,7 @@ export function snapshot(d: Dispatcher) {
     profiles: d.profiles(),
     quotaEnabled:
       !!d.quotas || !!d.routing?.accounts?.enabled || !!d.routing?.hasPlatforms,
+    archiveAfterDays: d.archive.days,
     mainstage: !!d.stage && !!d.cfg.models,
     delegationAvailable: !!d.collaboration?.available?.(d.cfg),
   };

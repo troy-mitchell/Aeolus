@@ -28,6 +28,10 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   `project.js`, `environment.js`, `devices.js` and `deletion.js` serve one page
   or dialog each. Keep the lists of `deletion.js` in step with
   `tui/src/view/delete.rs`.
+- `archive.js` says what a client knows about an archived conversation and
+  translates the daemon's fixed texts about them. Change its cases in
+  `tests/fixtures/archive.json` for the terminal too. An archived conversation
+  is in `state.archived` and never in `subjects`.
 - `usage.js` reduces every limit to one share for each architect and account
   and to an average for each role. It also decides when to ask again, with the
   timer of the caller.
@@ -53,7 +57,8 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   names each place and the way back. `position.js` decides where it opens and
   what is new there. Take both from it and keep no second memory. Submit
   every request through `commands.js`, which repeats an unconfirmed one
-  under its own ID.
+  under its own ID. Only `move()` in `archive.js` does not, because the receipt
+  of a lost request would answer a later press for the same change.
 - What a client keeps passes two modules, and each rule has one owner.
   `stored.js` knows conversations. It wraps the device's storage and drops what
   belongs to a deleted one. Name the subject in the key of anything new that a

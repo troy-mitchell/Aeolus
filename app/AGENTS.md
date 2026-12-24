@@ -99,7 +99,9 @@ Import them from `src/ui`. The comments there describe the properties.
 - Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`. A `Sheet`
   follows the height of its content. One that is `fixed` does not, and its
   content scrolls itself. With `menu` it opens on a wide window below the button
-  inside `MenuPlace`, and with `wide` it has room for two columns there.
+  inside `MenuPlace`, and with `wide` it has room for two columns there. A
+  `toast` can carry one action, such as **Undo**. It disappears by itself, so the
+  same must be possible elsewhere.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.
@@ -151,6 +153,8 @@ Android differs from a browser where no scenario in Chromium shows it:
   identity by `key` or `id`, so give a list row to a `memo` component.
 - A screen reads the conversation it belongs to from `usePlace()`, never from
   the session. The session already names the next one while a screen leaves.
+  One whose conversation is no longer in the snapshot leaves at once, because
+  it has nothing to show and its reader's place is written on leaving.
 - `useActions()` returns functions that never change. `open(subject, entry?)`,
   `go(page)`, `back()`, `show(sheet, params)` and `drawer(side)` navigate. The
   way back is in `client/trail.js`, and in a browser `src/trail.web.ts` puts it
@@ -166,6 +170,8 @@ Android differs from a browser where no scenario in Chromium shows it:
   body)` returns the whole outcome without a message, for a sheet that shows
   it, and replaces an unconfirmed request of the same path.
   `api(path)` reads and rejects with a `ConnectionError`.
+  `archive(subject)` and `restore(subject, show?)` move a conversation, say what
+  happened and know which one this client is moving.
   `drafts` stores text for the connected daemon and survives the process, in a
   browser if it may outlive the tab, until the daemon reports its conversation
   as deleted. Follow a draft with `drafts.watch`, because another tab can send or
@@ -276,7 +282,10 @@ that way. The others operate the phone's form and need the export with
 settings, `tests/activity.mjs` the activity, history and usage and
 `tests/projects.mjs` the project drawer, the inbox, questions and the search,
 `tests/navigation.mjs` the header with what waits, the way back and the
-browser's history, `tests/deletion.mjs` deleting conversations on two devices.
+browser's history, `tests/deletion.mjs` deleting conversations on two devices
+and `tests/archive.mjs` archiving and restoring them. Both use
+`tests/device.mjs`, a browser that signs in, moves around and reads what it
+stores.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
 with a release build. Check gestures, the keyboard and the system bars on a

@@ -694,6 +694,26 @@ async function drafts(served, token) {
   await stays(one, left);
   step("a new tab continues where the last one stopped reading");
 
+  // The archive closes it under its reader, in the middle of a movement.
+  await one.item("draft").fill("Kept for later");
+  await one.item("entries").evaluate((list) => list.scrollBy(0, -1600));
+  const further = await place(one);
+  assert.notEqual(further[0], left[0]);
+  await f.api("subjects/history/archive", {});
+  await one.item("subject-history").waitFor({ state: "detached" });
+  await f.api("subjects/history/restore", {});
+  await one.item("subject-history").click();
+  const late = await open(address);
+  for (const s of [one, late]) {
+    await s.page.bringToFront();
+    await shows(s, "Kept for later");
+    await s.page.waitForTimeout(400);
+    await stays(s, further);
+  }
+  await late.page.close();
+  await one.item("draft").fill("");
+  step("an archived conversation returns with its draft and its reading place");
+
   const three = await open("/#project/passing");
   await one.page.bringToFront();
   await one.item("subject-passing").click();

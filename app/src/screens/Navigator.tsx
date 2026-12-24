@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { SectionList, View } from "react-native";
 import {
   links,
@@ -12,6 +12,7 @@ import { tr } from "../../../client/text.js";
 import { useActions, useSession, type Page } from "../session";
 import {
   bar,
+  Chevron,
   currentRow,
   Dot,
   fold,
@@ -39,9 +40,15 @@ export function Navigator() {
   const inbox = useSession((s) => s.page === "inbox");
   const pages = useSession((s) => links(s.state, s.page, s.subject));
   const groups = useSession((s) => sidebar(s.state, s.page, s.subject));
+  // The panel keeps this while it is closed, and nothing else does.
+  const [archive, setArchive] = useState(false);
   const sections = useMemo(
-    () => groups.map((group) => ({ ...group, data: group.rows })),
-    [groups],
+    () =>
+      groups.map((group) => ({
+        ...group,
+        data: group.key === "archived" && !archive ? [] : group.rows,
+      })),
+    [groups, archive],
   );
   const link = ({ key, label, icon, current }: Link) => (
     <Row
@@ -102,12 +109,19 @@ export function Navigator() {
             group={section}
             current={inbox}
             low={docked}
-            onPress={section.key === "inbox" ? () => go("inbox") : undefined}
+            unfolded={section.key === "archived" ? archive : undefined}
+            onPress={
+              section.key === "inbox"
+                ? () => go("inbox")
+                : section.key === "archived"
+                  ? () => setArchive(!archive)
+                  : undefined
+            }
           />
         )}
         renderItem={({ item }) => <SessionRow session={item} low={docked} />}
         renderSectionFooter={({ section }) =>
-          section.data.length ? null : (
+          section.rows.length ? null : (
             <Text kind="small" style={styles.empty}>
               {section.empty}
             </Text>
@@ -143,16 +157,18 @@ export function SearchButton() {
   );
 }
 
-/** The heading of the inbox opens its page. */
+/** The heading of the inbox opens its page, that of the archive its rows. */
 function Heading(props: {
   group: Pick<Group, "key" | "label" | "count">;
   current: boolean;
   low: boolean;
+  /** Whether its rows show, for a group that folds. */
+  unfolded?: boolean;
   onPress?: () => void;
 }) {
   const styles = useStyles();
-  const { group, low, onPress } = props;
-  const current = props.current && !!onPress;
+  const { group, low, unfolded, onPress } = props;
+  const current = props.current && group.key === "inbox";
   const content = (
     <>
       <Text kind="small" tone={current ? "ink" : "muted"} style={styles.label}>
@@ -176,13 +192,18 @@ function Heading(props: {
       accessibilityRole="button"
       accessibilityLabel={group.label + " " + group.count}
       {...currentRow(current)}
+      aria-expanded={unfolded}
       onPress={onPress}
       fill={current ? "tint" : "none"}
       style={[styles.heading, low && styles.low, current && styles.active]}
     >
       {content}
       <View style={styles.grow} />
-      <Icon name="right" size={14} tone="muted" />
+      {unfolded === undefined ? (
+        <Icon name="right" size={14} tone="muted" />
+      ) : (
+        <Chevron open={unfolded} size={14} />
+      )}
     </Press>
   );
 }
@@ -194,8 +215,10 @@ const SessionRow = memo(function SessionRow(props: {
   const { drawer, open, show, state } = useActions();
   const styles = useStyles();
   const { key, title, label, hint, current, notice, ...row } = props.session;
-  const { delegation, status, question, open: place } = row;
+  const { archived, delegation, status, question, open: place } = row;
   function press() {
+    if (archived !== undefined)
+      return show("ArchivedConversation", { subject: place.id });
     if (!question) return open(place.id, place.entry, place.visit);
     // It may have been answered since this row was drawn.
     const now = pending(state(), question);
@@ -206,8 +229,13 @@ const SessionRow = memo(function SessionRow(props: {
     <Row
       id={key}
       title={title}
-      detail={notice?.text ?? status?.reason}
-      label={[label, status?.reason ?? status?.label, notice?.text, hint]
+      detail={notice?.text ?? status?.reason ?? archived}
+      label={[
+        label,
+        status?.reason ?? status?.label,
+        notice?.text ?? archived,
+        hint,
+      ]
         .filter(Boolean)
         .join(" · ")}
       selected={current}

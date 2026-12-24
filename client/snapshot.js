@@ -15,6 +15,17 @@
  * @property {string} [delegation] "off", or missing while delegation.yaml applies.
  * @property {number} [workspacePeers]
  *
+ * A conversation that left the list. Its messages, runs and inbox items are
+ * not in the snapshot.
+ * @typedef {object} Archived
+ * @property {string} id
+ * @property {string} title
+ * @property {string} [cwd]
+ * @property {number} at When it was archived.
+ * @property {string} [reason] "age" or "user", or missing for one that was hidden before the archive.
+ * @property {number} lastActivity Zero if no record has a time.
+ * @property {number} [unread]
+ *
  * @typedef {object} Entry
  * @property {string} [id] Unique within a subject. A mirrored reply shares it.
  * @property {string} subject
@@ -222,6 +233,8 @@
  * @property {Run[]} runs
  * @property {Notice[]} inbox
  * @property {Exchange[]} exchanges
+ * @property {Archived[]} [archived] Oldest first.
+ * @property {number} [archiveAfterDays] 0 if none is archived by itself.
  * @property {{ id: string, at: number }[]} [deleted] The newest 200 deleted conversations.
  * @property {{ exchange?: number, target?: number, entries: number[], run?: number, previous?: { run: number, segment: number } }[]} [timeline]
  *

@@ -386,6 +386,10 @@ snapshots list all hidden conversations in `archived`, oldest first:
 | `lastActivity` | Its last message or run, its creation or its last restore. `0` when nothing recorded a time. |
 | `unread` | The number of unread results. Missing when there are none. |
 
+`archiveAfterDays` in both snapshots is the
+[limit](02-capability-hub.md#top-level-json-fields) in days, or `0` without the timer. A client only
+shows it. An older daemon sends none of these fields.
+
 Post `{"requestId":"..."}` to `/v1/subjects/:id/archive` or
 `/v1/subjects/:id/restore`. No other field is allowed except `stamp` from a
 [deletion preview](#delete-a-conversation). With it, a conversation that
