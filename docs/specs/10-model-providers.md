@@ -132,6 +132,7 @@ reader. Summaries, titles and inspections have no callback.
 | --- | --- |
 | `openai-compatible` | Reasoning text that the endpoint streams and Pi parses. The request does not ask for it. |
 | `codex` | Reasoning summaries. The client asks for none on its own, so a console turn sets `summary: "auto"` on `turn/start`. A server that sends the reasoning itself is accepted too. The first kind that arrives counts. |
+| `claude` | An estimated token count, which the client writes while the model thinks. The text of a thinking block is used when a block has one. Current models usually leave it empty. |
 
 Only the mainstage can resolve a [console skill request](03-mainstage.md#console-instructions-and-skills).
 This can add one fast call per exchange. Each provider invocation still
@@ -187,14 +188,16 @@ the owned process group, including startup helpers.
   no persisted session. A first-party subscription check precedes a
   single print turn. The console sends the system prompt through a
   [private descriptor](04-module-system.md#claude-code). Reserve this
-  descriptor before numbering sandbox masks. Verify the returned model
-  and parse a strict JSON envelope.
+  descriptor before numbering sandbox masks. Read the output as a stream of
+  JSON lines and ignore lines of an unknown type. Take the answer, the model
+  and the usage only from the last `result` line of a client that exits
+  successfully. Verify the returned model and parse a strict JSON envelope.
   Review [vendor restrictions](https://code.claude.com/docs/en/legal-and-compliance)
   before using a subscription in an integration.
 
 A response of a native client can hold 4 MiB. Lines that only report
-progress, such as a piece of a summary, do not count there. All output
-together can hold 32 MiB.
+progress, such as a piece of a summary or a token estimate, do not count
+there. All output together can hold 32 MiB.
 
 The native envelope contains a name and string value. A direct result
 carries text. A proposed action carries a JSON argument object encoded

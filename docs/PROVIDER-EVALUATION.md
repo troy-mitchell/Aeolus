@@ -28,22 +28,30 @@ Run `node probes/console-providers.ts` with both CLIs and Bubblewrap installed.
 The probe uses disposable home directories, instruction markers, a synthetic
 MCP registration and loopback endpoints. It inspects outbound model
 requests and reports unexpected tool declarations or leaked markers.
-The probe sends a synthetic success to Codex and an intentional HTTP
-error to Claude Code. Repeated attempts after that error can appear in
-the local output. It has no live mode.
+The probe answers both clients itself. It sends some thinking first and
+keeps the answer back until the client has passed that thinking on. Claude
+Code runs with the arguments of the console and its output goes through the
+console's own reader. The probe has no live mode.
 
 Run `node --test tests/native-console.test.ts` to check login rejection,
 model mismatch, process group cancellation, concurrent scratch isolation
 and unchanged host profiles using fixture commands. Sandbox execution
 tests require Linux user namespaces, Bubblewrap and Node at `/usr/bin/node`.
 
-| Observation | Codex CLI 0.177.3 | Claude Code 2.1.310 |
+| Observation | Codex CLI 0.179.0 | Claude Code 2.1.354 |
 | --- | --- | --- |
 | Requested model ID | `gpt-6-luna` | `claude-haiku-5-5` |
 | Model-visible functions in loopback | `exec`, `wait`, `request_user_input_async` | None observed |
 | Global instruction marker | Absent | Absent |
 | Test MCP callback | Absent | Absent |
 | Persistent client session in fixture home | Absent | Absent |
+| Passed on before the answer | Each piece of a reasoning summary | Each new estimate of thinking tokens |
+
+Codex passes summaries on but requests none from its server unless
+`turn/start` sets `summary`. With streamed output Claude Code asks the
+service for progress notes instead of no thinking text at all. A console
+turn calls no tools, so it gets no such notes. These are observations of a
+loopback server. They do not show what a live service sends.
 
 ## Limited live check
 

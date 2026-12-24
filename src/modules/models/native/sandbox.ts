@@ -115,10 +115,14 @@ export const progress = Symbol("progress");
 export type Conversation<T> = {
   start: string;
   files?: string[];
+  // One line of output. A result here ends the client.
   receive: (
     line: string,
     send: (data: string) => void,
   ) => T | typeof progress | undefined;
+  // The result of a client that ends by itself, after its last line. It
+  // counts only if the client reports success.
+  finish?: () => T;
 };
 
 const megabyte = 1024 * 1024;
@@ -187,7 +191,7 @@ export async function run<T>(
     for await (const chunk of child.stdout!) {
       total += Buffer.byteLength(chunk);
       buffer += chunk;
-      const parts = client === "claude" ? [buffer] : buffer.split("\n");
+      const parts = buffer.split("\n");
       buffer = parts.pop()!;
       for (const part of parts) {
         const value = conversation.receive(part, send);
@@ -204,9 +208,9 @@ export async function run<T>(
     }
     const code = await closed;
     signal.throwIfAborted();
-    if (client === "claude" && code === 0) {
-      const value = conversation.receive(buffer, send);
-      if (value !== undefined && value !== progress) return value;
+    if (conversation.finish && code === 0) {
+      if (buffer) conversation.receive(buffer, send);
+      return conversation.finish();
     }
     throw Error(
       "Native console failed. Check bubblewrap, CLI version and subscription login.",
