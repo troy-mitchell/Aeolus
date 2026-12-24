@@ -1557,7 +1557,12 @@ const cases = {
     const name = fresh("arrival");
     const reply_ = `[data-testid="entry-reply-${name}"]`;
     fades(
-      await opacity(reply_, () => add(id, name, reply(name, 2))),
+      await opacity(reply_, async () => {
+        add(id, name, reply(name, 2));
+        // Start the settling interval when the client has the row. A
+        // database write can be a whole snapshot interval ahead of it.
+        await page.locator(reply_).waitFor({ state: "attached" });
+      }),
       "a message at the end",
     );
     assert((await ui.place()).left <= 1);
