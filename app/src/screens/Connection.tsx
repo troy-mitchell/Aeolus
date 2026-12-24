@@ -12,17 +12,19 @@ import { useActions, useSession, type Problem } from "../session";
 import {
   Appear,
   Button,
-  Card,
   Dot,
-  Fact,
   Field,
-  Section,
+  Group,
+  Row,
+  Rows,
+  Icon,
   Text,
   themed,
   useBack,
 } from "../ui";
 import { TokenField } from "./TokenField";
 import { TokenHint } from "./Welcome";
+import { Devices } from "./Devices";
 import { SignOut } from "./SignOut";
 
 // The daemon refuses its own address only if it was entered differently.
@@ -196,45 +198,45 @@ export function Connection() {
   const [editing, setEditing] = useState(false);
   useBack(editing, () => setEditing(false));
   return (
-    <Section title={tr("Connection")}>
-      <View>
-        <Fact label={tr("Address")}>
-          {saved ? saved.host + ":" + saved.port : "—"}
-        </Fact>
-        <Fact label={tr("State")}>
-          <Dot tone={online ? "green" : "red"} />
-          <Text kind="small" testID="connection-state">
-            {online ? tr("Connected") : tr("Offline")}
-          </Text>
-        </Fact>
-      </View>
+    <Group title={tr("Connection")}>
+      <Rows>
+        <Devices />
+        <Row
+          id={editing ? undefined : "edit-connection"}
+          title={tr("Edit connection")}
+          icon="cable"
+          onPress={editing ? undefined : () => setEditing(true)}
+          detail={saved ? saved.host + ":" + saved.port : "—"}
+          trailing={
+            <View style={styles.state}>
+              <Dot tone={online ? "green" : "red"} />
+              <Text kind="small" testID="connection-state">
+                {online ? tr("Connected") : tr("Offline")}
+              </Text>
+              {!editing && <Icon name="right" tone="muted" size={16} />}
+            </View>
+          }
+        />
+      </Rows>
       {editing ? (
         <Appear style={styles.edit}>
-          <Card>
-            <Text kind="heading" style={styles.heading}>
-              {tr("Edit connection")}
-            </Text>
-            <ConnectionForm
-              kept={tr("The saved connection stays in use.")}
-              onCancel={() => setEditing(false)}
-            />
-          </Card>
+          <ConnectionForm
+            kept={tr("The saved connection stays in use.")}
+            onCancel={() => setEditing(false)}
+          />
         </Appear>
       ) : (
-        <View style={styles.actions}>
-          <Button
-            id="edit-connection"
-            label={tr("Edit connection")}
-            onPress={() => setEditing(true)}
-          />
-          <SignOut
-            note={tr(
-              "This device forgets the token. Drafts stay here for the same daemon.",
-            )}
-          />
+        <View style={styles.line}>
+          <Rows>
+            <SignOut
+              note={tr(
+                "This device forgets the token. Drafts stay here for the same daemon.",
+              )}
+            />
+          </Rows>
         </View>
       )}
-    </Section>
+    </Group>
   );
 }
 
@@ -243,12 +245,6 @@ const useStyles = themed((c) => ({
   host: { flexGrow: 3, flexBasis: 151 },
   port: { flexGrow: 1, flexBasis: 78 },
   edit: { width: "100%", maxWidth: 430 },
-  heading: { paddingBottom: 4 },
-  // Signing out is far from what is pressed more often.
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    gap: 8,
-  },
+  line: { borderTopColor: c.line, borderTopWidth: 1 },
+  state: { flexDirection: "row", alignItems: "center", gap: 6 },
 }));

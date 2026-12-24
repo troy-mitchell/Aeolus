@@ -103,8 +103,11 @@ Import them from `src/ui`. The comments there describe the properties.
   as its `badge`. Say it in the `label` too. `CompactButton` is lower and
   stands in a row or beside a text. Put what stops or refuses something last
   or at the other end, apart from the rest.
-- Groups: `Page`, `Section`, `Fold`, `Card`, `Rows` with `Row`, `Fact`,
-  `Empty`.
+- Use `Section` with an action or counter. A `Group` places its caption
+  outside one opaque surface for related settings. Inside it use `Rows`
+  with `Row` or `Fact`. Reserve `Card` for separate results, `Fold` for
+  details and `Empty` for a page with no entries. Keep a device's ID,
+  confirmation and retry state together when the list is refreshed.
 - Input: `Field`, `Switch`, `Segments`, `Options`. `Tabs` changes the page of a
   screen and looks like `Segments`.
 - Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`. A `Sheet`

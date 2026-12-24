@@ -351,7 +351,7 @@ async function settings(served, listen, token, f, names) {
   assert.equal(await checked("theme-system"), "true");
   await item(chinese ? "language-zh-CN" : "language-en").click();
   await text(tr("Appearance")).waitFor();
-  await item("revoke-" + device).waitFor();
+  await item("manage-devices").waitFor();
   await s.capture("general");
   // Three equal pictures beside each other, each with its name on one line.
   const themes = ["theme-light", "theme-dark", "theme-system"];
@@ -370,19 +370,21 @@ async function settings(served, listen, token, f, names) {
     if (i) assert(x > pictures[i - 1].x + width);
   }
   // Signing out looks different and is not beside what is pressed more often.
-  const [edit, out, column] = await Promise.all(
-    ["edit-connection", "sign-out", "tab-general"].map((id) =>
-      item(id).boundingBox(),
-    ),
+  const [edit, out] = await Promise.all(
+    ["edit-connection", "sign-out"].map((id) => item(id).boundingBox()),
   );
-  near(edit.x, column.x - 1);
-  assert(out.x - edit.x - edit.width > 40);
+  near(edit.x, out.x);
+  near(edit.width, out.width);
+  assert(out.y >= edit.y + edit.height && out.height >= 44);
+  assert(edit.height >= 44);
+  assert.equal(await item("revoke-" + device).count(), 0);
   const ink = (id) =>
     item(id)
       .locator("[dir=auto]")
+      .first()
       .evaluate((node) => getComputedStyle(node).color);
-  for (const id of ["sign-out", "revoke-" + device])
-    assert.notEqual(await ink(id), await ink("edit-connection"));
+  const neutral = await ink("edit-connection");
+  assert.notEqual(await ink("sign-out"), neutral);
   const ground = () =>
     page.evaluate(() => {
       const [x, y] = [innerWidth / 2, innerHeight - 2];
@@ -422,6 +424,16 @@ async function settings(served, listen, token, f, names) {
   }
   step(`${name}: appearance and language take effect at once`);
 
+  await item("manage-devices").click();
+  await item("revoke-" + device).waitFor();
+  assert.notEqual(await ink("revoke-" + device), neutral);
+  await item("refresh-devices").click();
+  await s.capture("devices");
+  await item("close").click();
+  await s.gone(item("close"));
+  assert.equal(await item("manage-devices").count(), 1);
+  await item("manage-devices").click();
+
   // The answer to the first revocation is lost after the daemon acted.
   const lost = await s.route("/v1/web/devices", async (route) => {
     if (route.request().method() === "GET") return route.continue();
@@ -454,12 +466,15 @@ async function settings(served, listen, token, f, names) {
   await item("tab-environment").click();
   await text(tr("Checks unavailable")).waitFor();
   await report();
-  report = await s.route("/v1/environment", (route) =>
-    route.fulfill({
+  let reads = 0;
+  report = await s.route("/v1/environment", (route) => {
+    reads += 1;
+    return route.fulfill({
       json: {
         ready: false,
         checks: [
           { id: "fast", level: "ok" },
+          ...(reads > 1 ? [{ id: "architect.verified", level: "ok" }] : []),
           { id: "architect.claude", level: "ok" },
           { id: "architect.codex", level: "warning", issue: "missing" },
           {
@@ -470,10 +485,23 @@ async function settings(served, listen, token, f, names) {
           },
         ],
       },
-    }),
-  );
+    });
+  });
+  // A successful read stays visible, with a warning, if the next one fails.
+  await item("refresh-checks").click();
+  await text(tr("Setup required")).waitFor();
+  await text(tr("Routing and architects")).waitFor();
+  await text(tr("Workspace")).waitFor();
+  const fail = await s.route("/v1/environment", (r) => r.abort());
+  await item("refresh-checks").click();
+  await text(tr("Refresh failed · last snapshot")).waitFor();
+  await text("Run aeolus setup and choose an executor").waitFor();
+  await fail();
   // Every reconnect reads the checks again.
+  assert.equal(reads, 1);
   await f.restart(() => {});
+  await page.getByText(/ · verified$/).waitFor({ timeout: 20000 });
+  assert(reads > 1);
   await text(tr("Setup required")).waitFor({ timeout: 20000 });
   await text("Run aeolus setup and choose an executor").waitFor();
   await page
@@ -481,6 +509,7 @@ async function settings(served, listen, token, f, names) {
       name: tr("Environment") + " · " + tr("Setup required"),
     })
     .waitFor();
+  await s.gone(text(tr("Refresh failed · last snapshot")));
   await s.capture("environment");
   step(`${name}: the checks return after a reconnect and mark their tab`);
 

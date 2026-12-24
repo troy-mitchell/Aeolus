@@ -14,6 +14,18 @@ the inputs mounted through that change. Preserve the browser password
 manager fields, the explicit remember switch and the separate address and
 port on Android. Never put a credential into a heading or a status label.
 
+## Settings
+
+Keep General, Environment (when supported) and About in one tab strip.
+Preserve unsent edits while switching tabs. Show the three appearances as
+miniatures, with both a ring and a check on the selection. Put language
+and access in separate groups. Device cards use the short ID and dates
+from the server. Keep the warning visible if a revocation is unconfirmed.
+
+Group readiness checks by role and separate blocking findings from optional
+tools. Timestamp a successful read and identify stale results on failure.
+Keep the actual daemon version, source and license texts available in About.
+
 ## Layers
 
 - Draw one stationary `Sky` in the window. The top blends blue at the left

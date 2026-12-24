@@ -1,6 +1,6 @@
 // The components of every screen. They know nothing about Aeolus state.
 export { Button, ButtonBadge, CompactButton, IconButton } from "./Button";
-export { Card, Fold, Section } from "./Card";
+export { Card, Fold, Group, Section } from "./Card";
 export { Options, Segments, Switch, Tabs } from "./Choice";
 export { Field } from "./Field";
 export { AgentMark, Icon } from "./Icon";

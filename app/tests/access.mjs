@@ -440,9 +440,12 @@ async function devices(served, token) {
   await next.item("draft").fill("Draft of this tab");
   await next.settings();
   await next.text("Remembered").waitFor();
+  await next.item("manage-devices").click();
   await next.page.getByText(/^This browser · /).waitFor();
   assert.equal(await next.page.getByTestId(/^revoke-/).count(), 0);
   await next.capture("settings");
+  await next.item("close").click();
+  await next.item("close").waitFor({ state: "detached" });
   // The other tab asks something. Its question must not cover the form.
   await peer.item("draft").fill("Later");
   await peer.settings();
@@ -499,6 +502,7 @@ async function devices(served, token) {
   // Another tab sees it a moment later.
   await next.page.waitForFunction((key) => localStorage.getItem(key), mine);
   const current = (await next.local())["aeolus.device"].split(".")[1];
+  await master.item("manage-devices").click();
   const revoke = master.item("revoke-" + current);
   await revoke.click();
   await master.item("dismiss").click();
@@ -1028,6 +1032,7 @@ async function settings(served, token) {
     await item("tab-about").click();
     for (const [id, start] of [
       ["icons", "Lucide Icons and Contributors"],
+      ["font-Instrument Sans", "SIL Open Font License"],
       ["font-Geist", "SIL Open Font License"],
       ["font-Geist Mono", "SIL Open Font License"],
     ]) {

@@ -33,6 +33,34 @@ export function Card(props: {
   );
 }
 
+/** Group a caption and related settings without a second card inside. */
+export function Group({
+  title,
+  children,
+  compact,
+}: {
+  title?: string;
+  children: ReactNode;
+  compact?: boolean;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.section}>
+      {!!title && (
+        <Text
+          kind="small"
+          tone="mid"
+          accessibilityRole="header"
+          style={styles.caption}
+        >
+          {title}
+        </Text>
+      )}
+      <View style={[styles.group, compact && styles.compact]}>{children}</View>
+    </View>
+  );
+}
+
 /** A heading with an optional count and action above its content. */
 export function Section(props: {
   title: string;
@@ -105,6 +133,18 @@ const useStyles = themed((c) => ({
   },
   soft: { backgroundColor: c.soft },
   section: { gap: 8 },
+  caption: { paddingHorizontal: 18, fontSize: 13, fontWeight: "500" },
+  group: {
+    paddingHorizontal: 18,
+    paddingVertical: 4,
+    backgroundColor: c.paper,
+    borderRadius: radius.card,
+  },
+  compact: {
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: radius.pill,
+  },
   head: {
     minHeight: 34,
     flexDirection: "row",

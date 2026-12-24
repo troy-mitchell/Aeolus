@@ -379,7 +379,7 @@ Open **Settings** at the bottom of the projects panel.
   if only the address changes. **Cancel** stops a running check. If the check
   fails, the message says why and the saved connection stays in use.
 - **Sign out** asks first.
-- **Remembered devices** lists the browsers that
+- Open **Remembered devices** under **Connection** to list the browsers that
   [stay signed in](web.md#remember-a-browser). Select **Revoke** to end the
   access of one. **Not confirmed** means that the answer was lost. Select
   **Retry**. The app holds the token itself and is not in this list.
@@ -393,8 +393,10 @@ empty.
 
 **Environment** shows the local checks of the running daemon and the command
 that repairs a problem. A dot marks the tab when something needs attention.
-Run the command on the computer. An older daemon has no such tab.
+Run the command on the computer. **Refresh** requests a new check. If it
+fails, the last results keep their timestamp and show a warning. An older
+daemon has no such tab.
 
 **About** shows the version of the daemon, not of the app. It opens the
-matching source and the license. **Third-party licenses** has that of the
-icons.
+matching source and the license. **Third-party licenses** lists the icons
+and the bundled fonts.

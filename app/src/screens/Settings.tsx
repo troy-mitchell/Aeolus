@@ -2,21 +2,23 @@ import { useEffect, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { parseAddress } from "../../../client/address.js";
 import { rule } from "../../../client/archive.js";
-import { devices } from "../../../client/devices.js";
 import {
   hasChecks,
   readiness,
   repository,
   version,
 } from "../../../client/environment.js";
-import { tr } from "../../../client/text.js";
+import { date, tr } from "../../../client/text.js";
 import { dark, light } from "../../../client/theme.js";
 import { useHardware } from "../keys";
 import { fonts, platform } from "../platform";
 import { useActions, useSession } from "../session";
 import {
   Appear,
+  AgentMark,
   Button,
+  IconButton,
+  Dot,
   Card,
   Fact,
   Icon,
@@ -25,7 +27,8 @@ import {
   radius,
   Row,
   Rows,
-  Section,
+  Brand,
+  Group,
   Segments,
   Sheet,
   Spinner,
@@ -45,7 +48,8 @@ export function Settings() {
   const styles = useStyles();
   const checks = useSession((s) => hasChecks(s.state));
   const [chosen, setTab] = useState("general");
-  const report = readiness(useReading(checks && "environment"));
+  const reading = useReading(checks && "environment");
+  const report = readiness(reading.value);
   const tabs = [
     { value: "general", label: tr("General") },
     ...(checks
@@ -53,7 +57,11 @@ export function Settings() {
           {
             value: "environment",
             label: tr("Environment"),
-            mark: report.issue ? report.title : undefined,
+            mark: report.issue
+              ? report.title
+              : reading.failed
+                ? tr("Refresh failed")
+                : undefined,
           },
         ]
       : []),
@@ -74,7 +82,9 @@ export function Settings() {
         <View style={[styles.general, tab !== "general" && styles.hidden]}>
           <General />
         </View>
-        {tab === "environment" && <Environment report={report} />}
+        {tab === "environment" && (
+          <Environment report={report} reading={reading} />
+        )}
         {tab === "about" && <About />}
       </Appear>
     </Page>
@@ -89,23 +99,36 @@ export function Settings() {
 function useReading(path: string | false) {
   const { api } = useActions();
   const online = useSession((s) => s.online);
-  const [value, setValue] = useState<any>();
+  const [snapshot, setSnapshot] = useState<{
+    value?: any;
+    at?: number;
+    failed?: boolean;
+    busy?: boolean;
+  }>({});
+  const [revision, request] = useState(0);
   useEffect(() => {
     if (!path) return;
     let current = true;
     const failed = () => {
-      if (current) setValue((old: unknown) => old ?? null);
+      if (current)
+        setSnapshot((old) => ({
+          ...old,
+          value: old.value ?? null,
+          busy: false,
+          failed: true,
+        }));
     };
-    if (online)
-      api(path).then((next) => {
-        if (current) setValue(next);
+    if (online) {
+      setSnapshot((old) => ({ ...old, busy: true }));
+      api(path).then((value) => {
+        if (current) setSnapshot({ value, at: Date.now() });
       }, failed);
-    else failed();
+    } else failed();
     return () => {
       current = false;
     };
-  }, [api, path, online]);
-  return value;
+  }, [api, path, online, revision]);
+  return { ...snapshot, online, refresh: () => request(revision + 1) };
 }
 
 function General() {
@@ -115,7 +138,7 @@ function General() {
   const { setTheme, setLanguage } = useActions();
   return (
     <>
-      <Section title={tr("Appearance")}>
+      <Group title={tr("Appearance")}>
         <View
           accessibilityRole="radiogroup"
           accessibilityLabel={tr("Appearance")}
@@ -131,9 +154,8 @@ function General() {
             />
           ))}
         </View>
-      </Section>
-      <View style={styles.line} />
-      <Section title={tr("Language")}>
+      </Group>
+      <Group title={tr("Language")} compact>
         <Segments
           id="language"
           label={tr("Language")}
@@ -145,20 +167,15 @@ function General() {
           value={language}
           onChange={setLanguage}
         />
-      </Section>
+      </Group>
       <Keyboard />
-      <View style={styles.line} />
       <Connection />
-      <Devices />
       {!!archive && (
-        <>
-          <View style={styles.line} />
-          <Section title={tr("Archive")}>
+          <Group title={tr("Archive")}>
             <Text testID="archive-rule" kind="small">
               {archive}
             </Text>
-          </Section>
-        </>
+          </Group>
       )}
     </>
   );
@@ -172,9 +189,7 @@ function Keyboard() {
   const there = useHardware();
   if (!there && single) return null;
   return (
-    <>
-      <View style={styles.line} />
-      <Section title={tr("Keyboard")}>
+      <Group title={tr("Keyboard")}>
         <Switch
           id="keys"
           label={tr("Single-key shortcuts")}
@@ -191,8 +206,7 @@ function Keyboard() {
             onPress={() => show("Shortcuts")}
           />
         </View>
-      </Section>
-    </>
+      </Group>
   );
 }
 
@@ -202,7 +216,8 @@ function Sample(props: { name: Theme; chosen: boolean; onPress: () => void }) {
   const { name, chosen } = props;
   // The longest name beside its check stays on one line. With a larger font
   // fewer pictures are beside each other.
-  const minWidth = 40 + 60 * useWindowDimensions().fontScale;
+  const { width, fontScale } = useWindowDimensions();
+  const minWidth = 20 + 54 * fontScale;
   return (
     <Press
       id={"theme-" + name}
@@ -210,20 +225,27 @@ function Sample(props: { name: Theme; chosen: boolean; onPress: () => void }) {
       aria-checked={chosen}
       {...tabStop(chosen)}
       onPress={props.onPress}
-      fill={chosen ? "tint" : "none"}
-      style={[styles.sample, { minWidth }, chosen && styles.chosen]}
+      fill="none"
+      style={[styles.sample, { minWidth }]}
     >
-      <View aria-hidden style={styles.picture}>
+      <View
+        aria-hidden
+        style={[
+          styles.picture,
+          width >= 800 && styles.widePicture,
+          chosen && styles.chosen,
+        ]}
+      >
         {name !== "dark" && <Workspace colors={light} />}
         {name !== "light" && (
           <Workspace colors={dark} half={name === "system"} />
         )}
       </View>
       <View style={styles.caption}>
-        <Text kind="label" style={styles.name}>
+        <Text kind="label" tone={chosen ? "green" : "body"} style={styles.name}>
           {{ light: tr("Light"), dark: tr("Dark"), system: tr("System") }[name]}
         </Text>
-        {chosen && <Icon name="check" size={15} />}
+        {chosen && <Icon name="circleCheck" tone="green" size={15} />}
       </View>
     </Press>
   );
@@ -232,9 +254,6 @@ function Sample(props: { name: Theme; chosen: boolean; onPress: () => void }) {
 /** The workspace in the colors of one theme, or only its right `half`. */
 function Workspace({ colors, half }: { colors: Colors; half?: boolean }) {
   const styles = useStyles();
-  const bar = (key: number | string, style: object) => (
-    <View key={key} style={[{ backgroundColor: colors.ink }, style]} />
-  );
   return (
     <View style={[StyleSheet.absoluteFill, half && styles.half]}>
       <View
@@ -242,129 +261,113 @@ function Workspace({ colors, half }: { colors: Colors; half?: boolean }) {
           StyleSheet.absoluteFill,
           styles.workspace,
           half && styles.whole,
-          { backgroundColor: colors.bg },
+          { backgroundColor: colors.skyLilac },
         ]}
       >
-        <View style={[styles.panel, { backgroundColor: colors.active }]}>
-          {[0, 1, 2, 3, 4].map((i) => bar(i, styles.stripe))}
-        </View>
-        <View style={styles.middle}>
-          {bar("mine", styles.mine)}
-          <View style={styles.reply}>
-            {bar("first", styles.text)}
-            {bar("second", styles.text)}
-          </View>
-          {bar("draft", styles.draft)}
+        <View style={[styles.glow, { backgroundColor: colors.skyBlue }]} />
+        <View style={[styles.miniTitle, { backgroundColor: colors.ink }]} />
+        <View style={[styles.miniReply, { backgroundColor: colors.glass }]} />
+        <View style={styles.miniDock}>
+          <View style={[styles.pill, { backgroundColor: colors.glass }]} />
+          <View style={[styles.dot, { backgroundColor: colors.glass }]} />
         </View>
       </View>
     </View>
   );
 }
 
-/** The browsers that stay signed in. This device holds the token itself. */
-function Devices() {
+function Environment({
+  report,
+  reading,
+}: {
+  report: ReturnType<typeof readiness>;
+  reading: ReturnType<typeof useReading>;
+}) {
   const styles = useStyles();
-  const { api, confirm } = useActions();
-  const online = useSession((s) => s.online);
-  const [model] = useState(devices);
-  const [view, setView] = useState(model.view);
-  useEffect(() => {
-    if (!online) return;
-    let current = true;
-    void api(model.path)
-      .then(model.load, model.fail)
-      .then(() => {
-        if (current) setView(model.view());
-      });
-    return () => {
-      current = false;
-    };
-  }, [api, model, online]);
-  async function revoke({ key, label, detail, action }: (typeof view.rows)[0]) {
-    if (
-      !action ||
-      !(await confirm({
-        title: action.confirm,
-        text: label + "\n" + detail,
-        action: tr("Revoke"),
-        danger: true,
-      }))
-    )
-      return;
-    const body = model.begin(key);
-    if (!body) return;
-    setView(model.view());
-    const done = await api(model.path, body).then(
-      () => true,
-      () => false,
-    );
-    model.settle(key, done);
-    setView(model.view());
-  }
-  if (!view.rows.length && !view.note) return null;
+  const { title, rows, note, issue } = report;
+  const { online, at, failed, busy, refresh } = reading;
+  const stale = failed && !!at;
   return (
     <>
-      <View style={styles.line} />
-      <Section title={view.title}>
-        {view.rows.map((device) => {
-          const { key, label, detail, note, action } = device;
-          return (
-            <View key={key} testID={"device-" + key} style={styles.device}>
-              <View style={styles.name}>
-                <Text kind="label">{label}</Text>
-                <Text kind="small">{detail}</Text>
-                {!!note && (
-                  <Text kind="small" tone={action ? "red" : undefined}>
-                    {note}
+      <Card id="readiness">
+        <View style={styles.summary}>
+          <View style={[styles.glyph, (issue || stale) && styles.attention]}>
+            {busy ? (
+              <Spinner tone="muted" />
+            ) : issue || stale ? (
+              <Icon name="alert" tone="amber" size={22} />
+            ) : (
+              <Icon name="circleCheck" tone="green" size={22} />
+            )}
+          </View>
+          <View style={styles.data}>
+            <Text kind="heading">{title}</Text>
+            {stale && (
+              <Text tone="amber" kind="small">
+                {online ? tr("Refresh failed · last snapshot") : tr("Offline")}
+              </Text>
+            )}
+            {!!at && (
+              <Text kind="small">
+                {tr("Updated")} {date(at, true)}
+              </Text>
+            )}
+          </View>
+          <IconButton
+            id="refresh-checks"
+            icon="refresh"
+            label={tr("Refresh")}
+            disabled={!online}
+            busy={busy}
+            onPress={refresh}
+          />
+        </View>
+      </Card>
+      {Array.from(new Set(rows.map((row) => row.group))).map((group) => (
+        <Group key={group} title={group}>
+          {rows
+            .filter((row) => row.group === group)
+            .map(({ key, label, text, agent, icon, ok, tone, command }, i) => (
+              <View key={key} style={[styles.check, i > 0 && styles.divide]}>
+                <View style={styles.summary}>
+                  {agent ? (
+                    <AgentMark agent={agent} />
+                  ) : (
+                    <Icon name={icon} tone="mid" />
+                  )}
+                  <Text style={styles.role}>{label}</Text>
+                  <View style={styles.result}>
+                    {ok && <Dot tone="live" />}
+                    <Text
+                      kind="small"
+                      tone={tone ? "red" : ok ? "green" : "mid"}
+                      style={styles.resultText}
+                    >
+                      {text}
+                    </Text>
+                  </View>
+                </View>
+                {!!command && (
+                  <Text kind="small" selectable style={styles.command}>
+                    {command}
                   </Text>
                 )}
               </View>
-              {action && (
-                <Button
-                  id={"revoke-" + key}
-                  kind="danger"
-                  label={action.label}
-                  busy={action.busy}
-                  onPress={() => void revoke(device)}
-                />
-              )}
-            </View>
-          );
-        })}
-        {!!view.note && <Text kind="small">{view.note}</Text>}
-      </Section>
+            ))}
+        </Group>
+      ))}
+      {!!note && (
+        <Text kind="small" selectable style={styles.note}>
+          {note}
+        </Text>
+      )}
     </>
   );
 }
 
-function Environment(props: { report: ReturnType<typeof readiness> }) {
-  const styles = useStyles();
-  const { title, rows, note } = props.report;
-  return (
-    <Card id="readiness">
-      <Text kind="heading">{title}</Text>
-      {!!note && <Text kind="small">{note}</Text>}
-      {rows.map(({ key, label, text, tone, command }) => (
-        <View key={key} style={styles.check}>
-          <View style={styles.result}>
-            <Text style={styles.role}>{label}</Text>
-            <Text kind="small" tone={tone && "red"}>
-              {text}
-            </Text>
-          </View>
-          {!!command && (
-            <Text kind="small" selectable style={styles.command}>
-              {command}
-            </Text>
-          )}
-        </View>
-      ))}
-    </Card>
-  );
-}
-
 function About() {
-  const health = useReading("health");
+  const styles = useStyles();
+  const health = useReading("health").value;
   const daemon = health ? version(health) : undefined;
   const [license, setLicense] = useState<{ title: string; path: string }>();
   const more = <Icon name="right" size={16} tone="muted" />;
@@ -384,19 +387,37 @@ function About() {
   ];
   return (
     <>
-      <Card id="about">
+      <View testID="about" style={styles.brand}>
+        <Brand size={66} />
         <Text kind="title">Aeolus</Text>
+        {!!health?.version && (
+          <Text tone="mid">
+            {tr("Version")} {health.version}
+          </Text>
+        )}
+      </View>
+      <Group>
         <View>
           {daemon?.lines.map(({ key, label, text }) => (
-            <Fact key={key} label={label!}>
-              {text}
-            </Fact>
+            <View key={key} style={styles.fact}>
+              <Icon
+                name={key === "version" ? "server" : "codebase"}
+                size={18}
+                tone="muted"
+              />
+              <View style={styles.data}>
+                <Fact label={key === "version" ? tr("Daemon") : label!}>
+                  {text}
+                </Fact>
+              </View>
+            </View>
           ))}
           {health === null && <Text tone="muted">{tr("Offline")}</Text>}
         </View>
         <Rows>
           <Row
             id="license"
+            icon="license"
             title={tr("Open source license")}
             trailing={more}
             onPress={() =>
@@ -405,22 +426,26 @@ function About() {
           />
           <Repository source={daemon?.source} />
         </Rows>
-      </Card>
-      <Card>
-        <Text kind="heading">{tr("Third-party licenses")}</Text>
+      </Group>
+      <Group title={tr("Third-party licenses")}>
         <Rows>
           {parts.map(({ id, name, use, path }) => (
             <Row
               key={id}
               id={id}
               title={name}
-              detail={use}
-              trailing={more}
+              icon={id === "icons" ? "pen" : "font"}
+              trailing={
+                <View style={styles.trailing}>
+                  <Text kind="small">{use}</Text>
+                  {more}
+                </View>
+              }
               onPress={() => setLicense({ title: name, path })}
             />
           ))}
         </Rows>
-      </Card>
+      </Group>
       {license && (
         <Sheet title={license.title} onClose={() => setLicense(undefined)}>
           <License path={license.path} />
@@ -434,6 +459,7 @@ function Repository({ source = repository }: { source?: string }) {
   return (
     <Row
       id="source"
+      icon="code"
       title={tr("Source repository")}
       trailing={<Icon name="external" size={16} tone="muted" />}
       href={source}
@@ -485,65 +511,101 @@ const useStyles = themed((c) => ({
   content: { gap: 18 },
   general: { gap: 18 },
   hidden: { display: "none" },
-  line: { height: 1, backgroundColor: c.line },
   start: { alignItems: "flex-start" },
-  samples: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  sample: {
-    flex: 1,
-    padding: 5,
-    borderWidth: 1.5,
-    borderColor: c.line,
-    borderRadius: radius.card,
-  },
-  chosen: { borderColor: c.ink, backgroundColor: c.active },
-  picture: {
-    height: 78,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: c.line,
-    borderRadius: 8,
-  },
-  workspace: { flexDirection: "row" },
-  half: { left: "50%", overflow: "hidden" },
-  whole: { left: "-100%" },
-  panel: { width: "22%", gap: 8, paddingHorizontal: 4, paddingTop: 11 },
-  stripe: { height: 4, opacity: 0.11 },
-  middle: {
-    flex: 1,
-    justifyContent: "space-between",
-    paddingHorizontal: 6,
-    paddingVertical: 9,
-  },
-  mine: {
-    width: "50%",
-    height: 9,
-    alignSelf: "flex-end",
-    borderRadius: 5,
-    opacity: 0.2,
-  },
-  reply: { gap: 6 },
-  text: { width: "78%", height: 4, opacity: 0.2 },
-  draft: { height: 14, borderRadius: 4, opacity: 0.2 },
-  caption: {
-    minHeight: 34,
+  brand: { alignItems: "center", gap: 6, paddingVertical: 6 },
+  fact: {
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingLeft: 5,
-    paddingRight: 3,
-    paddingTop: 4,
+    gap: 12,
+    borderBottomColor: c.line,
+    borderBottomWidth: 1,
   },
-  name: { flex: 1, minWidth: 0 },
-  device: { flexDirection: "row", alignItems: "center", gap: 12 },
-  check: { gap: 4, paddingTop: 9, borderTopWidth: 1, borderTopColor: c.line },
+  data: { flex: 1, minWidth: 0 },
+  trailing: { flexDirection: "row", alignItems: "center", gap: 10 },
+  samples: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    justifyContent: "space-evenly",
+    paddingTop: 11,
+    paddingBottom: 7,
+    marginHorizontal: -4,
+  },
+  sample: {
+    flex: 1,
+    alignItems: "center",
+    maxWidth: 168,
+    padding: 2,
+    borderRadius: 14,
+  },
+  picture: {
+    width: "100%",
+    height: 74,
+    overflow: "hidden",
+    borderWidth: 2,
+    borderColor: "transparent",
+    borderRadius: 14,
+  },
+  widePicture: { height: 96, borderRadius: 18 },
+  chosen: { borderColor: c.live },
+  workspace: {
+    paddingHorizontal: "10%",
+    paddingTop: 10,
+    paddingBottom: 7,
+    gap: 7,
+  },
+  glow: {
+    position: "absolute",
+    top: "-120%",
+    left: "-45%",
+    width: "158%",
+    height: "187%",
+    borderRadius: "50%",
+    opacity: 0.75,
+  },
+  half: { left: "50%", overflow: "hidden" },
+  whole: { left: "-100%" },
+  miniTitle: { width: "32%", height: 8, opacity: 0.52, borderRadius: 4 },
+  miniReply: { flex: 1, borderRadius: 7 },
+  miniDock: { flexDirection: "row", gap: 4, paddingHorizontal: 5 },
+  pill: { flex: 1, height: 8, borderRadius: 5 },
+  dot: { width: 9, height: 8, borderRadius: 4 },
+  caption: {
+    minHeight: 32,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingTop: 5,
+  },
+  name: { flexShrink: 1, textAlign: "center", fontSize: 13 },
+  summary: { flexDirection: "row", alignItems: "center", gap: 12 },
+  glyph: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: c.positive,
+  },
+  attention: { backgroundColor: c.caution },
+  check: {
+    gap: 7,
+    minHeight: 52,
+    justifyContent: "center",
+    paddingVertical: 10,
+  },
+  divide: { borderTopWidth: 1, borderTopColor: c.line },
   result: {
     flexDirection: "row",
-    alignItems: "baseline",
-    flexWrap: "wrap",
-    columnGap: 12,
+    alignItems: "center",
+    gap: 6,
+    maxWidth: "45%",
   },
-  // The result goes to its own line before a word of the role breaks.
-  role: { flexGrow: 1, flexShrink: 1 },
+  role: { flex: 1, minWidth: 0 },
+  resultText: { flexShrink: 1, textAlign: "right" },
+  note: { paddingHorizontal: 18 },
   command: { fontFamily: mono, color: c.body },
   license: { fontSize: 13, lineHeight: 20 },
 }));

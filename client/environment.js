@@ -8,6 +8,10 @@ import { tr } from "./text.js";
  * }} Readiness
  * @typedef {object} Check
  * @property {string} key
+ * @property {string} group
+ * @property {string} icon
+ * @property {string} [agent]
+ * @property {boolean} ok
  * @property {string} label
  * @property {string} text
  * @property {"error"} [tone]
@@ -62,6 +66,17 @@ export function readiness(report) {
     outdated: tr("Rebuild needed"),
     damaged: tr("Damaged"),
   };
+  /** @type {Record<string,string>} */
+  const icons = {
+    fast: "pulse",
+    architect: "wind",
+    executor: "terminal",
+    delegation: "workflow",
+    web: "globe",
+    pi: "terminalSquare",
+    state: "database",
+    git: "branch",
+  };
   return {
     title: report.ready ? tr("Local requirements met") : tr("Setup required"),
     issue: !report.ready,
@@ -69,6 +84,13 @@ export function readiness(report) {
       const [role, alias] = id.split(".");
       return {
         key: id,
+        group:
+          role === "fast" || role === "architect"
+            ? tr("Routing and architects")
+            : tr("Workspace"),
+        icon: Object.hasOwn(icons, role) ? icons[role] : "settings",
+        agent: role === "architect" ? alias : undefined,
+        ok: level === "ok" && !issue,
         label: [roles[role] ?? role, alias].filter(Boolean).join(" · "),
         text: issue ? (issues[issue] ?? issue) : tr("Ready"),
         tone: level === "required" ? "error" : undefined,

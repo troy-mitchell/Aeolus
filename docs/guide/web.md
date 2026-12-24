@@ -54,7 +54,9 @@ connection is lost, they keep the last number.
 Open **Settings → Environment** to see the running daemon's local checks
 for Fast, architects and optional executors. A check that failed names its
 repair command. The checks never start an inference or refresh a login.
-Use `aeolus doctor` on the host to check settings for the next start.
+Use **Refresh** to check again. A failed refresh keeps the previous results
+with their update time and a warning. Use `aeolus doctor` on the host to
+check settings for the next start.
 
 The browser loads Instrument Sans, Geist, Geist Mono and Lucide assets locally, including
 in the Linux package. Open **Settings → About** to read their licenses
@@ -203,7 +205,8 @@ or expired device. The language, the appearance, hidden panels and the switch
 for [single keys](#keyboard-shortcuts) stay.
 
 Open **Settings → General** to see how this browser is signed in under
-**Connection**, and its device ID and expiration under **Remembered devices**.
+**Access**. Select **Remembered devices** for the short ID, sign-in time
+and expiration. Refresh that list to see changes made in other browsers.
 **Sign out** asks first. It revokes this browser's remembered access and signs
 out other tabs using that grant. A tab signed in separately with the main token
 keeps its own session. To revoke another device, sign in with the main

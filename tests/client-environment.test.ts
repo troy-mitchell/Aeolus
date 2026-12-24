@@ -37,6 +37,16 @@ test("readiness separates what blocks work from what is only missing", () => {
       ["future · part", "restart", undefined, undefined],
     ],
   );
+  assert.deepEqual(
+    view.rows.map((row: any) => row.ok),
+    [true, false, false, false, false],
+  );
+  assert.deepEqual(
+    view.rows.slice(0, 3).map((row: any) => row.group),
+    ["Routing and architects", "Routing and architects", "Workspace"],
+  );
+  assert.equal(view.rows[1].agent, "claude");
+  assert.equal(view.rows[4].icon, "settings");
   assert.equal(view.note, "These checks do not verify sign-in or quota.");
   const ready = readiness({ ready: true, checks: [] });
   assert.deepEqual(

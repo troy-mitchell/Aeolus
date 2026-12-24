@@ -1,4 +1,10 @@
 {
+  "Routing and architects": "路由与架构师",
+  "Workspace": "工作区",
+  "Refresh failed · last snapshot": "刷新失败 · 上次快照",
+  "Check the short ID and the sign-in time before revoking access.": "撤销访问权限前，请核对设备短 ID 和登录时间。",
+  "Access": "访问权限",
+  "Daemon": "守护进程",
   "Enter access token": "输入访问令牌",
   "Connect to Aeolus": "连接到 Aeolus",
   "Enter your daemon address and access token.": "输入守护进程的地址和访问令牌。",
