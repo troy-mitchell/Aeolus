@@ -106,13 +106,22 @@ const markers = new Map([
  * The emphasis in one line of public progress. The daemon joined its lines
  * and removed its backticks, so a full parser would read the name `__init__`
  * as bold and "1." as a list. A marker beside Chinese punctuation counts
- * here, although CommonMark leaves it as text. A link shows only its label.
+ * here, although CommonMark leaves it as text. A link shows only its label,
+ * and `handlers[irq](data)` is no link.
  * The terminal draws the same cases, see tests/fixtures/emphasis.json.
  * @param {string} source
  * @returns {Node[]}
  */
 export function emphasis(source) {
-  const text = source.replace(/!?\[([^[\]]+)\]\([^()\s]*\)/gu, "$1");
+  const text = source.replace(
+    /(!?)\[([^[\]]+)\]\([^()\s]*\)/gu,
+    (link, image, label, at) =>
+      !/[\w\]]/.test(source[at - 1] ?? "")
+        ? label
+        : image
+          ? image + label
+          : link,
+  );
   // The length limit can take the closing marker away.
   const cut = text.endsWith("…");
   const found = [...text.matchAll(/\\[*~_[\]\\]|\*+|~+/gu)].map((match) => {

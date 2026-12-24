@@ -1,4 +1,4 @@
-import { validNote, type ArchitectLine, type DisplayNote } from "./progress.ts";
+import { readNote, type ArchitectLine, type DisplayNote } from "./progress.ts";
 import { commandSummary } from "./command-summary.ts";
 import {
   validSubagent,
@@ -287,12 +287,9 @@ export function parseActivity(line: string): ActivityRecord | undefined {
       : data.subagent !== undefined
   )
     return;
-  if (
-    data.kind === "architect.note"
-      ? !validNote(data.note)
-      : data.note !== undefined
-  )
-    return;
+  if (data.kind === "architect.note") {
+    if (!(data.note = readNote(data.note))) return;
+  } else if (data.note !== undefined) return;
   if (
     data.kind === "request.usage"
       ? !validSample(data.tokens)

@@ -261,9 +261,10 @@ Code run [the loopback quota probe](../PROBES.md#native-cli-compatibility).
 Use isolated live checks only with approval.
 
 Run `node --test tests/architect-progress.test.ts` after changing the text
-of public updates. It covers the name allowlist, reads generated lines
-back, accepts notes under the earlier rule and follows a Claude and a
-Codex note through the fixture worker and a restart.
+of public updates. It compares the shared tables of development text and
+credentials with what a client draws, reads generated lines back, accepts
+notes of an older worker and follows a Claude and a Codex note through the
+fixture worker, the daemon and a restart.
 
 ## Execution supervision
 

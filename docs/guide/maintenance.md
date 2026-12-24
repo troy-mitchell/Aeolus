@@ -217,12 +217,16 @@ and remove `architect.agentProgressSummaries` before a downgrade to
 v0.1.5. Its settings parser rejects that key even when the value is false.
 The database revision, work history and delivery receipts are unchanged.
 
-Progress notes can name relative paths and options. Notes from an earlier
-worker stay valid. A daemon that predates these names rejects such a note
-and records a gap for that attempt. The answer still arrives, but checks
-that need complete evidence, such as quiet reminders between tools, are
-skipped. Restart the daemon after an update so that it matches new
-workers, and drain active workers before a downgrade.
+Progress notes can contain paths, addresses, commands and masks. Notes from an
+earlier worker stay valid and get the current masks when the daemon reads
+them. A daemon of v0.1.6 or earlier rejects a note with such text and records
+a gap for that attempt. The answer still arrives and no work is repeated, but
+the history is marked as incomplete, and steps that need complete evidence,
+such as quiet reminders between tools and the automatic handoff after a quota
+limit, do not happen by themselves. Restart the daemon after an update so that
+it matches new workers, and drain active workers before a downgrade. Stored
+notes are readable by both versions. An older browser or phone client does not
+show a note with `<`, `>`, `{` or `}`.
 
 Architect activity and client labels add optional fields to runs, attempts
 and replies in schema 7. Earlier readers can omit the extra detail. A

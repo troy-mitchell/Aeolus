@@ -59,6 +59,7 @@ function captions(events: Update[]) {
 
 test("Claude falls back to tool kinds when public metadata is missing or unsafe", (t) => {
   const { client, feed, events, updates } = harness("claude");
+  const token = "ghp_" + "aB3dE5fG7h".repeat(3);
   t.after(() => client.dispose?.());
   feed({
     type: "assistant",
@@ -68,7 +69,7 @@ test("Claude falls back to tool kinds when public metadata is missing or unsafe"
           type: "tool_use",
           name: "Task",
           id: "task-call",
-          input: { subagent_type: "Planner", description: "/private/path" },
+          input: { subagent_type: "Planner", description: token },
         },
       ],
     },
@@ -93,7 +94,7 @@ test("Claude falls back to tool kinds when public metadata is missing or unsafe"
       ...signal,
       subtype: "task_progress",
       last_tool_name: name,
-      summary: "/private/file",
+      summary: "`" + token + "`",
     });
     assert.equal(updates().at(-1)?.step, step);
   }
@@ -112,7 +113,7 @@ test("Claude falls back to tool kinds when public metadata is missing or unsafe"
   assert.equal(updates().at(-1)?.status, "stopped");
   assert.equal(updates().at(-1)?.step, undefined);
   assert.deepEqual(captions(events), []);
-  assert.doesNotMatch(JSON.stringify(updates()), /private/);
+  assert.doesNotMatch(JSON.stringify(updates()), /private|ghp_/);
 });
 
 test("Claude only requests paid captions on opt-in and keeps the command lane independent", (t) => {
@@ -213,7 +214,9 @@ test("Claude separates interim remarks from final answers, private reasoning and
     tool_use_id: "other",
   });
   system("task_progress", { summary: "private session", session_id: "other" });
-  system("task_progress", { summary: "curl https://private.example" });
+  system("task_progress", {
+    summary: "Reading /var/log/dmesg with x-api-key: private",
+  });
   assistant(
     [
       text("private text"),
@@ -249,6 +252,11 @@ test("Claude separates interim remarks from final answers, private reasoning and
     { kind: "progress", text: "Checking ordering" },
     { slot: 1, kind: "title", text: "Verify ordering" },
     { slot: 1, kind: "summary", text: "Comparing timestamps" },
+    {
+      slot: 1,
+      kind: "summary",
+      text: "Reading /var/log/dmesg with x-api-key: ***",
+    },
     { slot: 1, kind: "action", text: "git diff …" },
   ]);
   assert.doesNotMatch(

@@ -684,8 +684,10 @@ the state symbol and token count before the optional role and tool count.
 The caption uses a live client summary or public progress update for
 up to two minutes. Otherwise it shows the task title with a safe operation
 when available, then a tool category such as Reading, then Running.
-Public updates can name relative files, branches, functions and options.
-`…` marks text that was withheld, such as a command or an absolute path.
+Public updates show names, paths, addresses and commands as the client wrote
+them. `***` stands for a credential and `…` for text beyond the length limit.
+Aeolus masks the known shapes of credentials only. One without such a shape,
+for example a password as a plain word in a sentence, can appear.
 [Optional Claude summaries](configuration.md) can consume extra usage.
 
 `●` means running, `✓` completed, `✗` failed, `■` stopped and `?` unconfirmed.

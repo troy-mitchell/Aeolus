@@ -76,7 +76,7 @@ test("recover partial visible work after process loss without copying tool paylo
           { type: "thinking", thinking: "private" },
           {
             type: "text",
-            text: "See https://example.org/reference token=hidden",
+            text: "See https://example.org/reference API_TOKEN=hidden",
           },
           {
             type: "tool_use",
@@ -155,7 +155,17 @@ test("recover partial visible work after process loss without copying tool paylo
     );
     assert.equal(work.filter((e) => e.kind === "gap").length, 1);
     assert.equal(work.at(-1)?.outcome, "uncertain");
-    assert(!JSON.stringify(reopened.snapshot()).includes("reference"));
+    // The public statement is shown. The records themselves stay private.
+    const shown = reopened.snapshot();
+    const { at, seq, ...latest } = shown.runs[0].activity!.latest!;
+    assert.deepEqual(latest, {
+      kind: "progress",
+      text: "See https://example.org/reference API_TOKEN=***",
+    });
+    assert.doesNotMatch(
+      JSON.stringify(shown),
+      /hidden|sensitive|nested|secret|testmarker/,
+    );
     assert.deepEqual(history(reopened, "elsewhere"), []);
     assert(ingest(reopened, run, file + ".work", "claude", 0, true) > 0);
     assert.deepEqual(history(reopened, run.subject), work);

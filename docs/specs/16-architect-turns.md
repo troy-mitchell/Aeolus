@@ -30,28 +30,33 @@ short run ID on cards. Keep executor alias, platform and model separate.
 
 ### Names in public progress
 
-Progress, plans, summaries and child titles keep the names a reader needs.
-Apply one allowlist to each inline code span and, outside code, to each
-word with an inner slash or a leading option dash:
+Progress, plans, summaries and child titles show what the author wrote:
+names, paths, addresses, options, commands and code. Only a recognized
+credential is replaced by `***`. The [shared rules](01-runtime-and-control.md#credential-masks)
+decide what that is, and the text around the mask stays. A credential of
+an unknown shape stays visible, because only known shapes are masked.
 
-| Treatment | Content |
+A line comes from a source that the client marks as public. Private
+reasoning, prompts, tool output and patches are never such a source. The
+daemon then forms the line:
+
+| Step | Rule |
 | --- | --- |
-| Shown without backticks | A single word of at most 80 characters: a relative path or branch, a file name, an identifier with optional members or `()`, an option without a value, a version or a commit ID of 7 to 12 digits |
-| Replaced by `…` | Any other span, including every span with a space. Parent segments, hosts, assignments, shell syntax, credential file names, runs of 32 or more characters and shorter runs that look like generated keys. A span directly after a secret label, such as `token`, `API key` or `密码`, unless it is a path with a slash or a call. A span that is the value of the option before it |
-| Drops the whole line | Outside code: a URL, an address, an absolute, home or parent path, a secret pattern, an option that names a secret, or an option followed by a value |
+| One line | Join the lines of the message. A message above 8192 characters is not shown |
+| Backticks | Remove the backticks of code. A code block becomes a part of the line |
+| Characters | Remove control, format and surrogate characters and terminal sequences |
+| Credentials | Mask before and after these steps, because joined text can read differently |
+| Length | 200 characters for the architect, 80 for the title of a child and 120 for its other captions. The cut leaves `…` and never a part of a mask |
+| Nothing left | Drop a line that has only punctuation and masks |
 
-Any ASCII word or quoted text after a one-dash option counts as its value.
-After a long option, only quoted text or a word with a digit, `:` or `@`
-does. Only white space, quotes, emphasis markers, `:`, `=`, a comma and one
-verb such as `is` or `是` can stand between a label and its value.
+A star in code is no emphasis. When a line has a second star, or a cut can
+take one away, the daemon writes `\*` in code and in masks. Clients draw it
+as `*`.
 
-Check the sentence again after removing the backticks, because adjacent
-names can join. Replace an option in code by `…` when the prose after it
-would then read as its value. Drop a line with nothing left but `…`. When the length
-limit falls inside a path or option, omit that name.
-Reading a published line again must return it unchanged. The daemon
-rejects a note that fails this check. This allowlist does not apply to
-command summaries, which never show arguments.
+Reading a published line again returns it unchanged. The daemon reads the
+note of an older worker as it is and applies the masks of today. It refuses
+a note with a wrong kind, slot, length or a control character, and records
+a gap.
 
 ### Emphasis in public progress
 
@@ -64,15 +69,15 @@ Clients draw `**bold**`, `*italic*`, `***both***` and `~~deleted~~`, show
 only the label of a link and remove a backslash before a marker. Everything
 else is text. In particular `_` never marks anything, because a name such
 as `__init__` has lost its backticks, and a number or dash starts no list.
+`handlers[irq](data)` is code, because a link does not follow a word.
 A marker counts beside any punctuation, unlike in CommonMark, so
 `**“重点”**部分` is bold. A marker without its counterpart stays visible,
 unless the length limit cut the line. The lists of
 conversations and subagents show the same text without styles. A client
 never makes a name or a link in it active.
 
-The daemon applies the rules above to the text with and without its
-markers. A marker must not separate an option or a label from its secret.
-This is the only reason to reject a line that an older version published.
+The masks apply to the text without its markers. A marker between a label
+and its secret changes nothing.
 `emphasis` in `client/markdown.js` and `tui/src/markdown/emphasis.rs`
 follow the same cases in `tests/fixtures/emphasis.json`.
 

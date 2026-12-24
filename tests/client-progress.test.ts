@@ -149,6 +149,24 @@ test("an update keeps its emphasis and a row gets plain text", () => {
     key: "update",
     text: "Progress · Plain __init__ text",
   });
+  // Code can have brackets. Every client draws them as text.
+  for (const [text, shown] of [
+    ["Read <linux/gpio.h>, Vec<u32> and {status: 1}"],
+    ["dmesg | grep pcie && API_TOKEN=***"],
+    ["`x`: handlers[irq](dev)"],
+    [
+      "int (\\*probe)(struct pci_dev \\*dev)",
+      "int (*probe)(struct pci_dev *dev)",
+    ],
+  ]) {
+    activity.latest.text = text;
+    assert.equal(
+      live(working, false, now)[0].text,
+      "Progress · " + (shown ?? text),
+    );
+  }
+  activity.latest.text = "two\nlines";
+  assert.deepEqual(live(working, false, now), []);
 });
 
 test("a model request has a clock until the client waits for its own retry", () => {
@@ -269,7 +287,7 @@ test("children of a previous session have a list of their own", () => {
     previousSession: true,
     title: "Check earlier changes",
   };
-  const hidden = { ...earlier, slot: 2, title: "<script>" };
+  const hidden = { ...earlier, slot: 2, title: "a\u202eb" };
   const view = (items: object[], truncated = false) =>
     subagents({ ...run, activity: { subagents: { items, truncated } } }, now);
   const { rows, total, previous, more } = view([earlier, hidden], true);

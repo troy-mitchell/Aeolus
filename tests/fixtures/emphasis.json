@@ -210,12 +210,31 @@
     "parts": [["[x y items[0] [](w)", ""]]
   },
   {
+    "source": "[one](a)[two](b) stop![three](c)",
+    "parts": [["onetwo stop!three", ""]]
+  },
+  {
+    "source": "handlers[irq](data) and ops[i][j](x) and x![y](z)",
+    "parts": [["handlers[irq](data) and ops[i][j](x) and x!y", ""]]
+  },
+  {
     "source": "2 \\* 3 and \\[x\\] and \\_y\\_",
     "parts": [["2 * 3 and [x] and _y_", ""]]
   },
   {
     "source": "\\**not bold** end",
     "parts": [["**not bold** end", ""]]
+  },
+  {
+    "source": "int (\\*probe)(struct pci_dev \\*dev), KEY=\\*\\*\\* and **x**",
+    "parts": [
+      ["int (*probe)(struct pci_dev *dev), KEY=*** and ", ""],
+      ["x", "strong"]
+    ]
+  },
+  {
+    "source": "`{status: 1}` <linux/gpio.h> && Vec<u32>",
+    "parts": [["`{status: 1}` <linux/gpio.h> && Vec<u32>", ""]]
   },
   {
     "source": "a \\ b",

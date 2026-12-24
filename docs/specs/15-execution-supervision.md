@@ -144,7 +144,7 @@ Clear the count at a gap or on attempt settlement.
 
 An architect can also publish a bounded `architect.note` with a `note`
 object. Admit only public `progress`, `plan` and `summary` text that
-passes the [name filter](16-architect-turns.md#names-in-public-progress).
+passes the [display filter](16-architect-turns.md#names-in-public-progress).
 An explicit child slot permits progress, summary, title and a canonical
 operation label. A display note cannot close a request, advance effective
 progress or withdraw a quiet-step reminder. Retain up to 40 milestones
