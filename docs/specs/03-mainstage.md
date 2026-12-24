@@ -268,5 +268,33 @@ reach the next turn. Compaction changes the input to inference while the
 original records remain in storage. An interrupted inference is surfaced
 to the user without silently resending the request.
 
+### Deleted conversations
+
+[Deletion](12-session-management.md#detach-and-delete) erases the console
+turns linked to the subject, resets the summary and records the subject ID.
+From then on the console follows these rules.
+
+- Leave erased turns out of every input. This covers history, summaries,
+  recent subjects, saved requests and earlier answers. Results of a subject
+  leave the history when its removal starts.
+- Refuse a proposal that names a recorded ID as subject, question, reply
+  target, report or `sameProjectAs`. Never fall back to a name match, a new
+  subject or another recipient.
+- End a turn that was running during the deletion as failed, whichever
+  project it is for. Its model may have read the deleted text. The message
+  stays visible to the user and out of later inputs. Check again before
+  each request, so that a delayed lookup or compaction sends nothing. A late
+  summary cannot be saved.
+- For 30 days, add up to three recent titles as `deletedConversations` to
+  the hints of a turn. Mark them as untrusted. Leave out a title that an
+  existing subject has now, and drop the titles before any candidate when
+  space is short. Never put them in the summary. No check depends on them.
+
+Releases before this rule removed the link and kept the text. A dispatch,
+an answer or a cancellation without a subject comes from such a deletion.
+Keep it and the requests it used out of model input. Leave the stored rows
+unchanged. An old direct answer about a report has no such sign and stays
+in the history.
+
 See [model settings](02-capability-hub.md) for the compression thresholds
 and [orchestration](08-orchestration.md) for project follow-ups.

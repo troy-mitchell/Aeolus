@@ -15,6 +15,7 @@ import {
 import type { Interruption } from "../contracts/supervision.ts";
 import { delegationState, delegationViews } from "./delegation.ts";
 import { migrateInbox, quietAttempt, type Notice } from "./inbox.ts";
+import { expireTitles } from "./deleted.ts";
 import { DatabaseSync } from "node:sqlite";
 import { supportedSchema } from "./schema.ts";
 import { join } from "node:path";
@@ -86,6 +87,10 @@ export type Exchange = {
   prior?: string;
   candidates?: string[];
   clarify?: "project" | "subject" | "question" | "dependency" | "cancel";
+  // Belonged to a deleted conversation, or ran during a deletion. No model
+  // may read it again. An erased turn has no text and keeps its row only
+  // for its request ID.
+  deleted?: true;
 };
 // The previous architect attempt is closed until the delegated report
 // reaches review. A follow-up must never target the executor's socket.
@@ -440,6 +445,8 @@ export class Store {
         this.db.exec(`
           CREATE TABLE IF NOT EXISTS executor_scratch(
             attempt TEXT PRIMARY KEY, run TEXT NOT NULL, owner TEXT NOT NULL, identity TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS deleted_subjects(
+            id TEXT PRIMARY KEY, at INTEGER NOT NULL, title TEXT);
           CREATE TABLE IF NOT EXISTS turn_history(
             id INTEGER PRIMARY KEY CHECK(id=1), first_start INTEGER NOT NULL);
           CREATE INDEX IF NOT EXISTS attempt_activity ON attempts(json_extract(body,'$.run'))
@@ -449,6 +456,7 @@ export class Store {
             "INSERT INTO turn_history VALUES(1,?) ON CONFLICT(id) DO NOTHING",
           )
           .run(Date.now());
+        expireTitles(this);
         return Number(
           this.db
             .prepare("SELECT first_start FROM turn_history WHERE id=1")
@@ -843,16 +851,18 @@ export class Store {
               : item.id;
         return discussions.has(target) ? { ...item, replyOptions: true } : item;
       }),
-      exchanges: this.all<Exchange>("exchanges").map(({ job, ...x }) => {
-        if (x.subject && detached.has(x.subject)) {
-          delete x.subject;
-          delete x.run;
-          delete x.inputId;
-        }
-        if (x.candidates)
-          x.candidates = x.candidates.filter((id) => owners.has(id));
-        return x;
-      }),
+      exchanges: this.all<Exchange>("exchanges")
+        .filter((x) => !x.deleted || x.text)
+        .map(({ job, deleted, ...x }) => {
+          if (x.subject && detached.has(x.subject)) {
+            delete x.subject;
+            delete x.run;
+            delete x.inputId;
+          }
+          if (x.candidates)
+            x.candidates = x.candidates.filter((id) => owners.has(id));
+          return x;
+        }),
       // Report the delegation switch only when it is effectively off.
       subjects: subjects.map((s) => ({
         ...s,

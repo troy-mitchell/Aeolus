@@ -2,7 +2,20 @@ import { consoleProfile } from "../profiles/index.ts";
 import { TopicLedger } from "../topics/ledger.ts";
 import { TopicSearch } from "../topics/search.ts";
 import { cleanFiles } from "../../core/cleanup.ts";
-import { claim, completeRemoval, prepareRemoval, release } from "./removal.ts";
+import {
+  checkDeletions,
+  deletedMeanwhile,
+  deletions,
+  expireTitles,
+  isDeleted,
+} from "../../core/deleted.ts";
+import {
+  alreadyDeleted,
+  claim,
+  completeRemoval,
+  prepareRemoval,
+  release,
+} from "./removal.ts";
 import {
   SessionOccupied,
   type Adoption,
@@ -59,6 +72,8 @@ export class MainStage {
   private readonly search = new TopicSearch();
   private readonly architects: Architects;
   private readonly models: ReturnType<typeof createModelService>;
+  // The next check for deleted titles past their time, in Unix milliseconds.
+  private expiry = 0;
   constructor(
     db: Store,
     cfg: Config,
@@ -116,6 +131,8 @@ export class MainStage {
   }
   interrupt(x: Exchange) {
     if (x.job?.type === "remove") {
+      if (isDeleted(this.db, x.job.request.target.id))
+        return this.save(x, alreadyDeleted);
       release(this.db, x.job, x.id);
       this.save(x, {
         kind: "interrupted",
@@ -263,6 +280,10 @@ export class MainStage {
           this.merge(x.id, { kind: "failed", answer: String(error) });
         });
     }
+    if (Date.now() >= this.expiry) {
+      this.expiry = Date.now() + 60 * 60 * 1000;
+      expireTitles(this.db);
+    }
     this.titles.tick(this.cfg.models?.fast);
   }
   private async adopt(job: Adoption, afterClose: boolean): Promise<Plan> {
@@ -367,6 +388,15 @@ export class MainStage {
     const router = new Router(this.db, x, this.architects.ids());
     const local = router.command();
     if (local) return local;
+    // A turn can make several requests. Check before each one, because a
+    // deletion in between must not send the earlier history again.
+    const since = deletions(this.db);
+    const models: Pick<typeof this.models, "infer"> = {
+      infer: async (...request) => {
+        checkDeletions(this.db, since);
+        return this.models.infer(...request);
+      },
+    };
     const profile = consoleProfile(this.cfg.dir);
     const history = await this.history.prepare(
       fast,
@@ -381,7 +411,7 @@ export class MainStage {
     router.checkCandidates();
     const route = (repair: boolean | string = false) =>
       infer(
-        this.models,
+        models,
         fast,
         x.text,
         x.id,
@@ -455,8 +485,12 @@ export class MainStage {
     db.tx(() => {
       const x = db.get<Exchange>("exchanges", exchangeId);
       if (x.status !== "running") return;
+      // The model may have read the deleted conversation, so its words can
+      // repeat it and the request can be meant for it.
+      if (x.deleted) plan = { kind: "failed", answer: deletedMeanwhile };
       if (x.job?.type === "remove") {
-        if (plan.kind === "managed") {
+        if (isDeleted(db, x.job.request.target.id)) plan = alreadyDeleted;
+        else if (plan.kind === "managed") {
           completeRemoval(db, x.job, x.id);
           this.ledger.forget(x.job.request.target.id);
           cleanup = true;

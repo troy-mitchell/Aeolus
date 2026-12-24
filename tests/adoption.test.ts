@@ -13,7 +13,9 @@ const { Architects } = await import("../src/modules/architects/index.ts");
 const { Router } = await import("../src/modules/mainstage/router.ts");
 const { compile, requestText } =
   await import("../src/modules/mainstage/compiler.ts");
-const { select, rotate } = await import("../src/modules/sessions/index.ts");
+const { select, rotate, finish } =
+  await import("../src/modules/sessions/index.ts");
+const { artifacts, forget } = await import("../src/core/cleanup.ts");
 const { discover, attach } =
   await import("../src/modules/sessions/external.ts");
 
@@ -1068,6 +1070,25 @@ test("an inactive selection needs a manual decision and cannot send an unrelated
   assert.equal(f.db.snapshot().subjects.length, 0);
 });
 
+test("deleting an adopted conversation also erases previews of its saved request", async (t) => {
+  const { f, target, find, reply } = conversation(t);
+  await find();
+  const text = "Please check the zebrafish layout.";
+  await reply("request", text);
+  // The client is still open, so the next preview repeats the request.
+  const early = await reply("closed", "I have closed it.");
+  assert.equal(early.kind, "confirm");
+  assert(early.answer!.includes(text));
+  delete target.activity;
+  const sent = await reply("closed", "Now it is closed.");
+  assert.equal(sent.kind, "dispatch", sent.answer);
+  assert.equal(f.db.run(sent.run!).text, text);
+  finish(f.db, f.db.run(sent.run!), "completed", "Checked");
+  f.db.tx(() => forget(f.db, sent.id, artifacts(f.db, sent.subject!)));
+  assert(!JSON.stringify(f.db.snapshot()).includes("zebrafish"));
+  assert(!JSON.stringify(f.db.all("exchanges")).includes("zebrafish"));
+});
+
 test("a decline during inference prevents opening the selected history", async (t) => {
   const { f, find, reply, lookups } = conversation(t);
   await find();
@@ -1202,7 +1223,10 @@ test("project, client profile, cancellation and adapter failures are checked aga
   const independent = attach(f.db, f.cfg, { candidate, messages });
   assert.notEqual(independent.id, s.id);
   assert.equal(independent.key, s.key);
-  assert.throws(() => attach(f.db, f.cfg, { candidate, messages }), /already belongs/);
+  assert.throws(
+    () => attach(f.db, f.cfg, { candidate, messages }),
+    /already belongs/,
+  );
   t.mock.method(access, "find", async () => {
     throw Error("not available");
   });

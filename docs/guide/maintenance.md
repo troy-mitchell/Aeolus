@@ -455,8 +455,9 @@ commit to embed the intended revision without a `-dirty` suffix.
 
 ## Session removal
 
-Deleting a subject clears its links in the shared console and invalidates
-the derived routing summary. Original console messages remain. Used
+Deleting a subject erases the console messages linked to it and resets
+the derived routing summary. The message that confirmed the deletion
+stays, and so does text that mentions the project without a link. Used
 request IDs stay reserved to reject duplicate writes. An empty
 `drafts/draft-ID.retired` marker prevents a disconnected terminal from
 recreating the deleted draft. Local deletion is logical removal, with no
@@ -468,6 +469,18 @@ daemon retries only cleanup for the recorded local IDs. An interrupted
 native request may already have succeeded. The daemon preserves the
 local subject in that case and never resends the deletion. Check the
 client and the exact session ID before requesting further action.
+
+The table `deleted_subjects` holds the ID, time and title of each deleted
+subject. The daemon refuses these IDs from then on. It clears a title after
+30 days, at the next start or within an hour. The table needs no conversion
+and leaves the database version unchanged.
+
+v0.1.6 can open the same state. It ignores the table and finds no erased
+text. A deletion made by v0.1.6 or earlier leaves the console messages in
+place and records no ID. After an upgrade those messages stay visible. The
+console model no longer receives the ones that started, answered or
+cancelled work, or the requests they used. Aeolus cannot recognize older
+direct answers about a deleted project, so the model can still see them.
 
 ## Browser and language options
 

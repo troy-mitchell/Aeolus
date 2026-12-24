@@ -186,7 +186,21 @@ identity on commit and invalidate stale proposals.
   checkout, worktree or client profile. Never replay a native delete on
   recovery.
 
-Shared console messages and existing backups have independent lifetimes.
+Deletion also covers the console's copies. In the transaction that
+removes the subject, erase the text and answer of each linked console turn,
+its transcript entries and its open reminders. Follow the links between
+turns, because a request can precede its dispatch. Keep the row, its ID and
+the request receipts. Overwrite the text instead of hiding it, so that an
+older daemon cannot show it. A turn that another subject also received
+keeps what belongs to that subject. The turn that confirmed the deletion
+stays.
+
+Record the ID, the time and the title of the deleted subject. Refuse the ID
+permanently and clear the title after 30 days. A repeated deletion changes
+nothing. See [console history](03-mainstage.md#deleted-conversations) for
+the rules on model input.
+
+Console text without a link to the subject stays, as do existing backups.
 Removing a subject cannot recall information already sent to a model.
 
 ## Verification
