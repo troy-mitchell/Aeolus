@@ -89,6 +89,8 @@ export function useCover(over: boolean, dismiss: () => void) {
   }, [dismiss]);
   useEffect(() => {
     covered = over;
+    // The way back has to close it from its first moment on.
+    if (over) return settle();
     // One surface can take the place of another within the same moment.
     const timer = setTimeout(settle);
     return () => clearTimeout(timer);

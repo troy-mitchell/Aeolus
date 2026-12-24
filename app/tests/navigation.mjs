@@ -283,6 +283,23 @@ const cases = {
     await page.goForward();
     await ui.title("Field notes");
 
+    // Who goes back the moment something appears still means just that.
+    for (let i = 0; i < 5; i++) {
+      await page.evaluate(() => {
+        const seen = new MutationObserver(() => {
+          if (!document.querySelector("[data-testid=action-rotate]")) return;
+          seen.disconnect();
+          history.back();
+        });
+        seen.observe(document.body, { childList: true, subtree: true });
+      });
+      await item("more").click();
+      await ui.gone("action-rotate");
+      await page.waitForFunction(() => !history.state?.cover);
+      assert.equal(await ui.hash(), "#project/notes");
+      await ui.title("Field notes");
+    }
+
     // A question above a sheet: one step for each of them.
     await item("more").click();
     await item("action-rotate").click();
