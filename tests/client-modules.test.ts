@@ -41,7 +41,10 @@ test("shared modules use no platform and import only each other", () => {
   };
   assert.deepEqual(compile(files), []);
   for (const use of ["document.body", "fetch('/')", "setTimeout(() => 1)"])
-    assert.equal(compile(["client/sample.js"], "export const x = " + use).length, 1);
+    assert.equal(
+      compile(["client/sample.js"], "export const x = " + use).length,
+      1,
+    );
   for (const file of files)
     for (const [, name] of readFileSync(file, "utf8").matchAll(
       /(?:\bfrom |\bimport\(|^import )"([^"]+)"/gm,
@@ -70,4 +73,47 @@ test("the browser's page repeats the shared colors", () => {
     );
   assert.match(css, /background: var\(--bg\)/);
   assert.match(css, /color-scheme: light dark;/);
+});
+
+test("the reading palette and primary controls keep text contrast in both schemes", () => {
+  function luminance(hex: string) {
+    assert.match(hex, /^#[0-9a-f]{6}$/);
+    const [r, g, b] = hex
+      .slice(1)
+      .match(/../g)!
+      .map((component) => {
+        const part = Number.parseInt(component, 16) / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  for (const colors of [theme.light, theme.dark]) {
+    const check = (fg: string, bg: string) => {
+      const a = luminance(fg) + 0.05,
+        b = luminance(bg) + 0.05;
+      assert(Math.max(a, b) / Math.min(a, b) >= 4.5, fg + " on " + bg);
+    };
+    assert.deepEqual(Object.keys(colors), Object.keys(theme.light));
+    for (const bg of [colors.paper, colors.sheet, colors.bg]) {
+      for (const fg of [
+        colors.ink,
+        colors.body,
+        colors.mid,
+        colors.muted,
+        colors.green,
+        colors.accent,
+        colors.red,
+        colors.amber,
+      ])
+        check(fg, bg);
+    }
+    for (const bg of [
+      colors.bubble,
+      colors.skyBlue,
+      colors.skyLilac,
+      colors.skyRose,
+    ])
+      check(colors.ink, bg);
+    check(colors.onPrimary, colors.primary);
+  }
 });

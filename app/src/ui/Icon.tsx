@@ -12,7 +12,8 @@ const elements = {
 } as const;
 
 // A browser would rather make it smaller than cut the text beside it.
-const fixed = { flexShrink: 0 };
+// Stay above an absolutely positioned glass layer in a browser too.
+const fixed = { flexShrink: 0, position: "relative" } as const;
 
 /** The shared models name an icon with a plain string. */
 export type IconId = IconName | (string & {});

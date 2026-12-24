@@ -141,7 +141,7 @@ const useStyles = themed((c) => ({
   bar: {
     height: 5,
     borderRadius: 3,
-    backgroundColor: c.ink,
+    backgroundColor: c.live,
     transformOrigin: "left",
   },
   low: { backgroundColor: c.amber },

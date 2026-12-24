@@ -141,6 +141,7 @@ function Tile(props: {
       id={id}
       accessibilityRole="radio"
       aria-checked={selected}
+      fill={selected ? "selected" : "none"}
       tip={label}
       accessibilityLabel={label}
       disabled={disabled}

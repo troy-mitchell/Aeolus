@@ -47,5 +47,8 @@ export function useSystemTheme(theme: Theme, dark: boolean) {
 /** The system needs no hint. Only a page names its language. */
 export function useSystemLanguage(_language: string) {}
 
-/** Fonts that come with the app. Both platforms use their own. */
-export const fonts: { name: string; path: string }[] = [];
+/** Android bundles the display face and its notice. iOS is untested. */
+export const fonts: { name: string; path: string }[] =
+  Platform.OS === "android"
+    ? [{ name: "Instrument Sans", path: "/instrument-license.txt" }]
+    : [];

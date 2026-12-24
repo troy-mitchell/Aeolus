@@ -56,7 +56,7 @@ export function Switch(props: {
         <Animated.View
           style={[
             styles.knob,
-            { transform: [{ translateX: between(at, 0, 16) }] },
+            { transform: [{ translateX: between(at, 0, 18) }] },
           ]}
         />
       </View>
@@ -291,7 +291,7 @@ export function Options<T extends string | number>(props: {
                     : [...chosen, value],
               )
             }
-            fill="tint"
+            fill={checked ? "selected" : "tint"}
             style={[
               styles.option,
               checked && styles.chosen,
@@ -328,7 +328,7 @@ function Mark({ checked, round }: { checked: boolean; round: boolean }) {
         {round ? (
           <View style={styles.dot} />
         ) : (
-          <Icon name="check" size={13} tone="bg" />
+          <Icon name="check" size={13} tone="onPrimary" />
         )}
       </Animated.View>
     </View>
@@ -350,24 +350,25 @@ const useStyles = themed((c) => ({
     borderRadius: radius.control,
   },
   track: {
-    width: 38,
-    height: 22,
+    width: 44,
+    height: 26,
     padding: 3,
-    borderRadius: 11,
-    backgroundColor: c.muted,
+    borderRadius: 13,
+    backgroundColor: c.edge,
   },
-  on: { borderRadius: 11, backgroundColor: c.green },
+  on: { borderRadius: 13, backgroundColor: c.live },
   knob: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: c.sheet,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: c.white,
+    boxShadow: "0 1px 3px " + c.shade,
   },
   segments: {
     borderWidth: 1,
-    borderColor: c.edge,
-    borderRadius: radius.control + 3,
-    backgroundColor: c.soft,
+    borderColor: "transparent",
+    borderRadius: 24,
+    backgroundColor: c.chip,
   },
   line: { flexDirection: "row" },
   segment: {
@@ -379,7 +380,7 @@ const useStyles = themed((c) => ({
     justifyContent: "center",
     paddingHorizontal: aside,
     paddingVertical: 6,
-    borderRadius: radius.control + 3,
+    borderRadius: 24,
   },
   label: { flexDirection: "row", alignItems: "center", gap: 7 },
   // What a segment draws is smaller than what a finger hits.
@@ -389,14 +390,15 @@ const useStyles = themed((c) => ({
     right: 3,
     bottom: 3,
     left: 3,
-    borderRadius: radius.control,
+    borderRadius: 22,
   },
   thumb: {
     flex: 1,
     borderWidth: 1,
-    borderColor: c.edge,
-    borderRadius: radius.control,
-    backgroundColor: c.active,
+    borderColor: c.line,
+    borderRadius: 22,
+    boxShadow: "0 1px 4px " + c.lift,
+    backgroundColor: c.segment,
   },
   issue: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.amber },
   options: { gap: 6 },
@@ -412,7 +414,7 @@ const useStyles = themed((c) => ({
     borderRadius: radius.control,
     backgroundColor: c.hover,
   },
-  chosen: { backgroundColor: c.active, borderColor: c.mid },
+  chosen: { backgroundColor: c.positive, borderColor: c.green },
   box: {
     width: 18,
     height: 18,
@@ -433,7 +435,7 @@ const useStyles = themed((c) => ({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 5,
-    backgroundColor: c.ink,
+    backgroundColor: c.primary,
   },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.bg },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.onPrimary },
 }));

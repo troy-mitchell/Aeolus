@@ -16,9 +16,40 @@ export const SubjectMark = memo(function SubjectMark({
   size?: number;
   swatch?: boolean;
 }) {
+  return (
+    <Tile
+      name={mark.icon}
+      size={size}
+      tones={gradients[mark.color]}
+      swatch={swatch}
+    />
+  );
+});
+
+/** The two-tone wind mark, on a darker tile in the light scheme. */
+export function Brand({ size = 34 }: { size?: number }) {
+  const c = useColors();
+  return (
+    <Tile name="wind" size={size} tones={[c.brandTop, c.brandBottom]} brand />
+  );
+}
+
+function Tile({
+  name,
+  size,
+  swatch,
+  tones,
+  brand,
+}: {
+  name: string;
+  size: number;
+  swatch?: boolean;
+  tones: string[];
+  brand?: boolean;
+}) {
   const id = "mark" + useId().replace(/[^a-zA-Z0-9]/g, "");
-  const [start, end] = gradients[mark.color];
-  const { white } = useColors();
+  const [start, end] = tones;
+  const { white, brandInk } = useColors();
   return (
     <View
       pointerEvents="none"
@@ -58,20 +89,24 @@ export const SubjectMark = memo(function SubjectMark({
         />
         {!swatch && (
           <G
-            transform="translate(5.8 5.8) scale(.85)"
+            transform={
+              brand
+                ? "translate(3 3) scale(1.08)"
+                : "translate(5.8 5.8) scale(.85)"
+            }
             fill="none"
-            stroke={white}
-            strokeWidth="1.9"
+            stroke={brand ? brandInk : white}
+            strokeWidth={brand ? 2.2 : 1.9}
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <Glyph name={mark.icon} />
+            <Glyph name={name} />
           </G>
         )}
       </Svg>
     </View>
   );
-});
+}
 const styles = StyleSheet.create({
   tile: { flexShrink: 0, alignItems: "center", justifyContent: "center" },
 });

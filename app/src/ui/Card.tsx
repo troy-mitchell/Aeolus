@@ -7,7 +7,7 @@ import { Badge } from "./Status";
 import { Text } from "./Text";
 import { themed, useColors, type Tone } from "./theme";
 
-/** A bordered group. A `tone` marks its left edge, `soft` tints it. */
+/** A reading surface. A `tone` marks its left edge, `soft` tints it. */
 export function Card(props: {
   id?: string;
   tone?: Tone;
@@ -98,14 +98,13 @@ export function Fold(props: {
 
 const useStyles = themed((c) => ({
   card: {
-    gap: 8,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: c.line,
+    gap: 10,
+    padding: 18,
+    backgroundColor: c.paper,
     borderRadius: radius.card,
   },
   soft: { backgroundColor: c.soft },
-  section: { gap: 10 },
+  section: { gap: 8 },
   head: {
     minHeight: 34,
     flexDirection: "row",

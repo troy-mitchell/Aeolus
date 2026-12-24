@@ -14,24 +14,46 @@ export type Side = "left" | "right";
 export const docked = { left: 800, right: 1110 };
 
 export const radius = {
-  control: 8,
-  code: 10,
-  card: 13,
-  bubble: 16,
-  sheet: 20,
+  control: 16,
+  code: 14,
+  card: 26,
+  bubble: 22,
+  sheet: 36,
+  pane: 32,
+  pill: 100,
 };
 
 export const type = {
   /** Replies and messages */
-  reading: { fontSize: 16, lineHeight: 26 },
+  reading: { fontSize: 16, lineHeight: 25, letterSpacing: -0.18 },
   /** Everything else */
-  body: { fontSize: 14.5, lineHeight: 21 },
+  body: { fontSize: 15, lineHeight: 22, letterSpacing: -0.16 },
   small: { fontSize: 12.5, lineHeight: 18 },
   /** A name of a control or a row */
-  label: { fontSize: 14.5, lineHeight: 21, fontWeight: "500" },
+  label: {
+    fontSize: 15,
+    lineHeight: 21,
+    letterSpacing: -0.22,
+    fontWeight: "500",
+  },
   /** The heading of a section or a card */
-  heading: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  heading: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.35,
+    fontWeight: "600",
+  },
   /** The heading of a screen or a sheet */
-  title: { fontSize: 17.5, lineHeight: 24, fontWeight: "600" },
-  hero: { fontSize: 24, lineHeight: 31, fontWeight: "600" },
+  title: {
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.75,
+    fontWeight: "600",
+  },
+  hero: {
+    fontSize: 32,
+    lineHeight: 39,
+    letterSpacing: -1.35,
+    fontWeight: "600",
+  },
 } as const;

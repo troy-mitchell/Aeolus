@@ -1,0 +1,78 @@
+# Browser and Android design
+
+The desktop browser, the phone browser and Android use one visual language
+and the same React Native controls. Adapt to available space, the keyboard,
+the pointer and the safe area. The [native client contract](../specs/17-native-client.md)
+defines navigation, drafts and what counts as read.
+
+## Layers
+
+- Draw one stationary `Sky` in the window. The top blends blue at the left
+  with lilac and a little rose at the right. Fade to a neutral canvas near
+  the middle. Dark mode uses blue and graphite over near black. The sky
+  never follows a scrolling row.
+- Lay reading surfaces on opaque `paper`. Keep a single plane for a wide
+  conversation. On a phone group an answer with its source and actions.
+  Use a pale blue bubble on the right for the user's words. The sender
+  and alignment must still distinguish a message without its color.
+- Use `Glass` or `Frost` for navigation, a floating composer and quick actions.
+  Leave the text sharp. Use thin glass only over the sky. A light rim and
+  soft shadow separate the controls from the canvas. Browsers can blur
+  the backdrop. Android and browsers without that effect increase the
+  surface opacity over moving text. Never blur an entire page or its rows.
+- Use solid sheets. Show a grabber on a bottom sheet and dim the view
+  behind it once. A wide dialog stays centered. Anchor a short menu to
+  its trigger when space permits. Keep a warning and its action close
+  together, away from the usual affirmative action.
+
+## Scale and color
+
+Read `client/theme.js` and `app/src/ui/sizes.ts` for the actual values in
+both schemes. Dimensions are logical points. Use the shared components
+before adding a local style.
+
+| Element | Starting point |
+| --- | --- |
+| Page title | Instrument Sans semibold, 32 with a 39 line height |
+| Dialog or panel title | Instrument Sans semibold, 22 with a 28 line height |
+| Conversation | 16 with a 25 line height, system fallback for other scripts |
+| Body and metadata | 15 and 12.5 respectively. Use tabular figures for changing numbers |
+| Reading pane, sheet, card | Corner radii of 32, 36 and 26 |
+| Bubble, field | Corner radii of 22 and 16 |
+| Phone content | 18 at the sides, 12 between groups, 18 inside a card |
+| Controls | Give a finger at least 44 by 44. Let the height grow with text |
+
+Use green for the primary action and live work, blue for navigation and
+unread content, amber for attention and red for danger. Give every state
+a name or a distinct shape. Keep a contrast ratio of at least 4.5 for
+normal text against the reading surface and for the primary action.
+
+A conversation has a title and a colored `SubjectMark`. Use the identity
+from `client/appearance.js` wherever it appears. The mark belongs to the
+conversation. `AgentMark` identifies the provider. A dot, label or clock
+describes current activity separately. Never use a file path or remote
+image as an icon.
+
+## Interaction
+
+Keep controls in the same relative positions when a message changes, a
+count increases or a connection recovers. Keep source text selectable.
+Allow long titles to yield to controls. Provide the full name to assistive
+technology. Respect a remembered reading position and avoid moving the
+composer when a status changes.
+
+Use the shared motion helpers. Fade and slide a newly opened view, show
+where a sheet came from and move the selected segment. Animate transforms
+and opacity, keep identity across live updates and skip nonessential
+motion when requested. Respect focus, Escape, Android back and browser
+history. Keep text input and its main action in reach above the keyboard.
+
+## Checks
+
+Use the [browser and app scenarios](testing.md#mobile-client) and inspect
+the rendered screens. Check both schemes, English and Simplified Chinese,
+a narrow phone with its keyboard, a resizing desktop and larger text.
+Check hover, visible keyboard focus, touch, reduced motion, offline states
+and partial data. Verify a real Android export on an emulator. The browser
+address-form export covers interaction but cannot verify system bars,
+native font loading, system back or the Android keyboard.

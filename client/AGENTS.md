@@ -54,7 +54,9 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   to interpret.
 - Build view models from plain data. `reuse` in `reuse.js` keeps the identity
   of unchanged parts between two of them, so a client redraws only the rest.
-- Change a color in `theme.js` and in `app/public/page.css` together.
+- Follow the [browser and Android design](../docs/development/client-design.md).
+  Keep both schemes in `theme.js`. Mirror the colors used before loading in
+  `app/public/page.css`. Distinguish text, primary controls and decoration.
 - Use `identity()` from `appearance.js` for a conversation. Keep manual
   choices separate from suggestions. Never derive a mark from a path,
   transcript, account or the current list order. Use only static shapes.

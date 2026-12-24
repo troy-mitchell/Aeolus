@@ -60,6 +60,18 @@ function withAndroidSplash(config) {
     async (config) => {
       const { projectRoot, platformProjectRoot } = config.modRequest;
       const res = join(platformProjectRoot, "app/src/main/res");
+      // React Native resolves a normal family below assets/fonts before
+      // falling back to the system. No asynchronous font swap on first paint.
+      const fonts = join(platformProjectRoot, "app/src/main/assets/fonts");
+      await mkdir(fonts, { recursive: true });
+      await copyFile(
+        join(projectRoot, "assets/InstrumentSans.ttf"),
+        join(fonts, "InstrumentSans.ttf"),
+      );
+      await copyFile(
+        join(projectRoot, "public/instrument-license.txt"),
+        join(fonts, "instrument-license.txt"),
+      );
       // The template's splash is the logo of Expo.
       for (const density of ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"])
         await rm(join(res, `drawable-${density}/splashscreen_logo.png`));

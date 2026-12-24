@@ -48,6 +48,7 @@ export function useSystemLanguage(language: string) {
 
 /** The fonts of the page, whose license texts the listener serves. */
 export const fonts = [
+  { name: "Instrument Sans", path: "/instrument-license.txt" },
   { name: "Geist", path: "/geist-license.txt" },
   { name: "Geist Mono", path: "/mono-license.txt" },
 ];

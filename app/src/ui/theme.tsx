@@ -6,6 +6,10 @@ export type Colors = typeof light;
 /** Colors that a text, an icon or a mark may have. */
 export type Tone =
   | "white"
+  | "violet"
+  | "live"
+  | "onPrimary"
+  | "brandInk"
   | "ink"
   | "body"
   | "mid"

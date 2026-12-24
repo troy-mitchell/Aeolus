@@ -4,6 +4,7 @@ import { controls, unfocusing } from "./platform";
 import { Press, useFeedback } from "./Press";
 import { radius, touch, type Side } from "./sizes";
 import { Spinner } from "./Status";
+import { Frost } from "./Surfaces";
 import { Text } from "./Text";
 import { themed, useColors, type Tone } from "./theme";
 
@@ -20,7 +21,7 @@ type Common = {
 
 const tones: Record<NonNullable<Common["kind"]>, Tone> = {
   default: "ink",
-  primary: "bg",
+  primary: "onPrimary",
   danger: "red",
   quiet: "mid",
 };
@@ -72,6 +73,8 @@ export function IconButton(
     mark?: Tone;
     badge?: { text: string; tone: Tone };
     small?: boolean;
+    /** A navigation control over the sky. */
+    glass?: boolean;
     /** The side panel that it opens or closes */
     panel?: { side: Side; open: boolean };
     /** A press leaves the focus in the field that has it. */
@@ -110,6 +113,7 @@ export function IconButton(
               disabled && styles.disabled,
             ]}
           >
+            {props.glass && <Frost thin />}
             {busy ? (
               <Spinner tone={tone} />
             ) : (
@@ -227,15 +231,15 @@ const useStyles = themed((c) => ({
     gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: radius.control,
+    borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: "transparent",
   },
-  label: { flexShrink: 1, textAlign: "center" },
+  label: { flexShrink: 1, textAlign: "center", fontWeight: "600" },
   wide: { alignSelf: "stretch" },
-  default: { borderColor: c.edge },
-  primary: { backgroundColor: c.ink },
-  danger: { borderColor: c.edge },
+  default: { backgroundColor: c.raised },
+  primary: { backgroundColor: c.primary },
+  danger: { backgroundColor: c.negative },
   quiet: { borderColor: "transparent" },
   disabled: { opacity: 0.45 },
   around: {
@@ -253,7 +257,7 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 11,
     borderWidth: 1,
     borderColor: "transparent",
-    borderRadius: radius.control,
+    borderRadius: radius.pill,
   },
   // The edge keeps it apart from a row below a mouse.
   tinted: { borderColor: c.line, backgroundColor: c.raised },

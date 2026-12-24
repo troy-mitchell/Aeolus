@@ -68,6 +68,12 @@ const assets = readdirSync("app/public").map((name) => "/" + name);
 assert(assets.includes("/mark.svg") && assets.includes("/geist.woff2"));
 assert(assets.includes("/mark-waiting.svg"));
 assert(assets.includes("/geist-license.txt"));
+assert(assets.includes("/instrument-license.txt"));
+assert(assets.includes("/instrument.woff2"));
+assert.equal(
+  readFileSync(out + "/instrument.woff2").toString("ascii", 0, 4),
+  "wOF2",
+);
 assert.deepEqual(names.sort(), [...assets, ...scripts, "/build.json"].sort());
 for (const name of assets)
   if (name !== "/index.html")

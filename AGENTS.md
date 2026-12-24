@@ -20,10 +20,10 @@ from its entry point to the component that owns the decision.
   Keep client protocols inside their adapters.
 - [Terminal](tui/AGENTS.md) owns interaction, rendering and drafts. The daemon
   owns durable work. Closing a view must leave its work intact.
-- [App](app/AGENTS.md) owns interaction on phones and in the browser. It uses
-  the [shared decisions](client/AGENTS.md) and the
-  [interface catalog](ui/AGENTS.md). The server owns authentication.
-- [Mobile app](app/AGENTS.md) owns native screens and device adapters.
+- [App](app/AGENTS.md) owns native screens, browser interaction and device
+  adapters. Read the [visual rules](docs/development/client-design.md)
+  before changing a screen. Put labels in the [interface catalog](ui/AGENTS.md).
+  The server owns authentication.
 - [Client](client/AGENTS.md) holds the connection, state rules, labels and
   colors that every HTTP client shares.
 - [Tests](tests/AGENTS.md) exercise contracts and regressions.

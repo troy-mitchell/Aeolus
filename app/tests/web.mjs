@@ -537,6 +537,19 @@ try {
     const address = "http://" + served.listen + "/";
     await page.goto(address);
     await item(`language-${language}`).click();
+    assert.equal(await item("sky").locator("radialGradient").count(), 3);
+    await page.evaluate(() => document.fonts.ready);
+    assert(
+      await page.evaluate(() =>
+        document.fonts.check('600 22px "Instrument Sans"'),
+      ),
+    );
+    const glass = await item("left").evaluate((node) =>
+      [...node.querySelectorAll("*")].some((el) =>
+        getComputedStyle(el).backdropFilter.includes("blur("),
+      ),
+    );
+    assert(glass, "navigation must draw its frosted layer");
     // Also a name of one letter leaves room for a finger, in every font. The
     // lines of a card are lower, because all of a line answers a press.
     const small = await page

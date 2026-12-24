@@ -9,6 +9,9 @@ import { Runs } from "./GalleryRuns";
 import { Strips } from "./GalleryUsage";
 import {
   AgentMark,
+  Brand,
+  SubjectMark,
+  Glass,
   Appear,
   Badge,
   bar,
@@ -140,6 +143,7 @@ function Head(props: { onDrawer: (side: "left" | "right") => void }) {
     <View style={[styles.head, { paddingTop: top }]}>
       <IconButton
         id="left"
+        glass
         label={tr("Projects")}
         icon="menu"
         onPress={() => props.onDrawer("left")}
@@ -149,6 +153,7 @@ function Head(props: { onDrawer: (side: "left" | "right") => void }) {
       </Text>
       <IconButton
         id="right"
+        glass
         label={tr("Activity")}
         icon="panel"
         mark="accent"
@@ -322,6 +327,11 @@ function Components() {
         action={<Badge count={3} tone="accent" />}
       >
         <Flow>
+          <Brand />
+          <SubjectMark mark={{ icon: "radio", color: "grape" }} />
+          <Glass style={styles.island}>
+            <Icon name="pulse" tone="green" />
+          </Glass>
           {["claude", "codex", "agy", "other"].map((agent) => (
             <AgentMark key={agent} agent={agent} size={22} />
           ))}
@@ -692,6 +702,7 @@ const styles = StyleSheet.create({
   },
   name: { flexDirection: "row", alignItems: "center" },
   side: { padding: 16, gap: 4 },
+  island: { paddingHorizontal: 18, paddingVertical: 10 },
   flow: {
     flexDirection: "row",
     flexWrap: "wrap",

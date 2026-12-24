@@ -21,8 +21,23 @@ import { store } from "./store";
 
 export const nativeDriver = false;
 
-// The page loads both faces. The system's fonts cover other scripts.
+// Type for headings, body, and code. The system covers other scripts.
 export const sans: TextStyle = { fontFamily: "Geist, System" };
+export const display: TextStyle = {
+  fontFamily: '"Instrument Sans", Geist, System',
+};
+export const canBlur =
+  typeof CSS !== "undefined" &&
+  (CSS.supports("backdrop-filter", "blur(1px)") ||
+    CSS.supports("-webkit-backdrop-filter", "blur(1px)"));
+export const backdrop = (
+  canBlur
+    ? {
+        backdropFilter: "saturate(155%) blur(18px)",
+        WebkitBackdropFilter: "saturate(155%) blur(18px)",
+      }
+    : {}
+) as ViewStyle;
 export const mono = '"Geist Mono", ui-monospace, Menlo, Consolas, monospace';
 
 // react-native-web passes these to the page. React Native's types omit them.

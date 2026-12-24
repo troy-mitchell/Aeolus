@@ -58,6 +58,7 @@ test(
     });
     // The names of public files, whether or not this checkout has a build.
     assert(files.includes("/lucide-license.txt"), String(files));
+    assert(files.includes("/instrument-license.txt"), String(files));
     for (const name of files)
       assert.equal((await fetch(origin + name)).status, 200, name);
     assert.equal((await fetch(origin + "/v1/environment")).status, 401);

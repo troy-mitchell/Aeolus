@@ -33,7 +33,6 @@ export function webFiles(
     });
   }
   const has = (path: string) => existsSync(join(root, path));
-  const icons = "app/public/lucide-license.txt";
   const built = has("web/index.html");
   if (built)
     for (const entry of readdirSync(join(root, "web"), {
@@ -45,8 +44,12 @@ export function webFiles(
       const name = encodeURI(path.slice("web".length));
       add(name === "/index.html" ? "/" : name, path);
     }
-  // The mobile app reads this one from the daemon, with or without a build.
-  else if (has(icons)) add("/lucide-license.txt", icons);
+  // The app can read the bundled notices even without a browser build.
+  else
+    for (const name of ["lucide", "instrument"]) {
+      const file = "/" + name + "-license.txt";
+      if (has("app/public" + file)) add(file, "app/public" + file);
+    }
   add("/license", "LICENSE", types[".txt"]);
   const page = files.get("/");
   if (page && trusted)

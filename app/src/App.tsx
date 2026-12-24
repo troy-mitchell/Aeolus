@@ -12,6 +12,7 @@ import { Shell } from "./Shell";
 import { useCover } from "./trail";
 import {
   Overlays,
+  Sky,
   themed,
   ThemeProvider,
   useBackAction,
@@ -81,6 +82,7 @@ function Window(props: { theme: Theme; children: ReactNode }) {
       style={[styles.fill, colored.window]}
     >
       <View style={styles.fill}>
+        <Sky />
         <Guard>
           <Overlays>{props.children}</Overlays>
         </Guard>

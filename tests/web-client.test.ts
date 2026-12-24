@@ -381,10 +381,11 @@ test(
     assert.equal((await get("/", { host: "other" })).status, 403);
     assert.equal((await get("/", { origin: "http://other" })).status, 403);
     await working();
-    // The mobile app shows both.
+    // The mobile app can read each notice even before a browser build.
     for (const [path, file] of [
       ["/license", "LICENSE"],
       ["/lucide-license.txt", "app/public/lucide-license.txt"],
+      ["/instrument-license.txt", "app/public/instrument-license.txt"],
     ]) {
       const text = await get(path);
       assert.equal(text.status, 200);

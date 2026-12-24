@@ -63,6 +63,9 @@ grep -q 'usesCleartextTraffic.*=true' <<<"$manifest" || fail 'Cleartext is not p
 grep -q 'allowBackup.*=false' <<<"$manifest" || fail 'Backup is not disabled'
 files=$(jar tf "$apk")
 grep -qx assets/index.android.bundle <<<"$files" || fail 'Missing JavaScript bundle'
+for font in InstrumentSans.ttf instrument-license.txt; do
+  grep -qxF "assets/fonts/$font" <<<"$files" || fail "Missing display font asset $font"
+done
 # Expo ships one, and only package.json keeps it out. Anything that creates or
 # extends a web view refers to this type, which the minifier cannot rename.
 work=$(mktemp -d)

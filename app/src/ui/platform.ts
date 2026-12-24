@@ -16,6 +16,14 @@ export const nativeDriver = true;
 
 /** The platform's own font. */
 export const sans: TextStyle = {};
+// Android finds this face in assets/fonts. iOS uses its system face.
+export const display: TextStyle =
+  Platform.OS === "android" ? { fontFamily: "InstrumentSans" } : sans;
+
+// The native surface uses a denser tint to keep moving text underneath
+// from showing through. Avoid sampling the whole window on every frame.
+export const backdrop: ViewStyle = {};
+export const canBlur = false;
 /** The platform's own monospace font. */
 // The font for iOS is untested.
 export const mono = Platform.select({ ios: "Menlo", default: "monospace" });

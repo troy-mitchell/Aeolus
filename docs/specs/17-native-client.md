@@ -3,7 +3,8 @@
 The mobile app is a client of the private HTTP and WebSocket listener. It
 draws native controls through React Native. It never embeds a web page.
 The app and the browser render one set of components. The browser runs an
-[export of the app](#browser-client).
+[export of the app](#browser-client). The [client design](../development/client-design.md)
+defines surfaces, color, typography, conversation marks and motion.
 
 The requirements below apply to Android and iOS. Only Android is tested and
 released. The iOS code is **untested**, and no workflow builds it.
@@ -395,10 +396,11 @@ panel fade out. In a browser the focus then goes to the next row.
 
 The device stores the appearance (system, light or dark) and the language.
 The language follows the daemon until the user chooses one. Text follows the
-system font size and movement the reduced motion setting. Both platforms use
-their own fonts. For another font size Android draws the app anew in the same
-process. It begins at the console then, and nothing that the former screen had
-open shows above it.
+system font size and movement the reduced motion setting. Android and the
+browser bundle Instrument Sans for display headings. Body text uses the
+system face on the phone and Geist in the browser, with system fallbacks.
+When the font size changes, Android redraws the app in the same process.
+It opens at the console and dismisses the previous screen's overlays.
 
 A browser adds a mouse and a keyboard. The shared components answer both, so
 no screen has to.
