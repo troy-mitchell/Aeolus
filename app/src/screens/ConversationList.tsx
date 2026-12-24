@@ -21,7 +21,8 @@ import {
   type ScrollViewInstance,
 } from "react-native";
 import type { Exposure } from "../../../client/reading.js";
-import { column, side, themed, useReducedMotion } from "../ui";
+import { Appear, column, side, themed, useReducedMotion } from "../ui";
+import { move } from "../ui/motion";
 import { nativeDriver } from "../ui/platform";
 import {
   complete,
@@ -65,19 +66,24 @@ type Goal = {
   tries?: number;
 };
 
+/** A row, and how far below the upper edge of the screen it is. */
+export type Spot = { key: string; offset: number };
+
 export type ListHandle = {
   /** Go to the end and stay there. */
   end(animated?: boolean): void;
   /** Hold a row in place through a change of the rows, even at the end. */
   keep(key: string, change: () => void): void;
+  /** Where the reader is. Undefined at the end. */
+  spot(): Spot | undefined;
   /** What is on screen of a message, once nothing moves by itself. */
   exposure(key: string): Exposure | undefined;
   steady(): boolean;
 };
 
 /**
- * The rows of a conversation. It opens at the end or at `shown` and follows
- * the end while the reader is there. Otherwise the visible text stays where
+ * The rows of a conversation. It opens at the end, at `shown` or where the
+ * reader left it, and follows the end while the reader is there. Otherwise the visible text stays where
  * it is, whatever is added, folded, replaced or measured around it.
  *
  * The children of the scroll view are the head, the room of the rows above,
@@ -91,6 +97,8 @@ export function ConversationList(props: {
   head: ReactNode;
   /** An entry to show. A new `seq` asks again. */
   shown?: { key: string; seq: number };
+  /** Where to open it instead of at the end, if the row is there. */
+  start?: Spot;
   /** Whether the list follows the end, whenever it changes. */
   onFollow: (follows: boolean) => void;
   /** Something on screen may have changed or moved. */
@@ -105,7 +113,7 @@ export function ConversationList(props: {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [marked, mark] = useState<{ key: string; seq: number }>();
   // Drawn, but not visible before it is in place.
-  const [ready, setReady] = useState(false);
+  const visible = useRef(new Animated.Value(0)).current;
 
   const latest = useRef(props);
   latest.current = props;
@@ -115,6 +123,7 @@ export function ConversationList(props: {
   function create() {
     const at = places();
     let rows: RowModel[] | undefined;
+    let { start } = latest.current;
     let seq: number | undefined;
     // From the last scroll event, and what has moved the content since then.
     let y = 0;
@@ -137,6 +146,8 @@ export function ConversationList(props: {
     let landing: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
     let gone = false;
+    /** The rows that fade in, from draw() until they are mounted. */
+    let fresh = new Set<string>();
     /** What is mounted, by key, and which child is held. */
     let drawn = { first: "", last: "", anchor: "" };
     let next = { range: { first: 0, end: 0 } as Range, anchor: "" };
@@ -267,10 +278,7 @@ export function ConversationList(props: {
       const to = want(goal);
       const there = Math.abs(y - to) <= 1;
       const same =
-        !!height &&
-        goal.want === to &&
-        goal.y === y &&
-        goal.before !== rows;
+        !!height && goal.want === to && goal.y === y && goal.before !== rows;
       goal.still = same ? (goal.still ?? 0) + 1 : 0;
       goal.tries = (goal.tries ?? 0) + 1;
       goal.want = to;
@@ -287,7 +295,10 @@ export function ConversationList(props: {
         follow(end() - y < NEAR);
         if (below === undefined && seq !== undefined) mark({ key, seq });
       }
-      if (!settled) setReady((settled = true));
+      if (!settled) {
+        settled = true;
+        move(visible, 1, "appear");
+      }
       check();
       latest.current.onMove();
     }
@@ -308,6 +319,13 @@ export function ConversationList(props: {
       draw(next_: RowModel[]) {
         const { shown } = latest.current;
         if (rows !== next_) {
+          // What arrives for a reader at the end, or what a press unfolds.
+          const joins = settled && (follows || goal?.before === rows);
+          fresh = new Set(
+            next_.flatMap(({ key }) =>
+              joins && at.index(key) === undefined ? key : [],
+            ),
+          );
           rows = next_;
           change(() =>
             at.set(next_.map((row) => ({ key: row.key, guess: guess(row) }))),
@@ -318,7 +336,12 @@ export function ConversationList(props: {
           held = shown.key;
           follows = false;
           go({ key: shown.key });
+        } else if (start && at.index(start.key) !== undefined) {
+          held = start.key;
+          follows = false;
+          go({ ...start });
         }
+        start = undefined;
         const range =
           rows.length > complete ? wanted() : { first: 0, end: rows.length };
         next = { range, anchor: anchor() };
@@ -343,6 +366,7 @@ export function ConversationList(props: {
         // can draw the old one once more after its views are gone.
         if (!nodes.length) return;
         const { range } = next;
+        fresh.clear();
         change(() => {
           head = nodes[0].getBoundingClientRect().height;
           for (let i = range.first; i < range.end; i++)
@@ -366,6 +390,8 @@ export function ConversationList(props: {
         level();
         check();
       },
+      /** While a row mounts: whether it is there without a movement. */
+      known: (key: string) => !fresh.has(key),
       open() {
         const off = holdAlways(list.current!, touched);
         return () => {
@@ -453,6 +479,14 @@ export function ConversationList(props: {
           );
         },
         steady: () => settled && !goal && !keeping && !shift,
+        spot() {
+          if (!settled || follows) return;
+          y = offset(list.current!) ?? y;
+          const i = at.anchor(position() - head, height);
+          const key = at.key(i);
+          if (key !== undefined)
+            return { key, offset: head + at.top(i) - position() };
+        },
         exposure(key: string) {
           const i = at.index(key);
           const have = mounted();
@@ -480,41 +514,44 @@ export function ConversationList(props: {
   }, [marked]);
 
   return (
-    <ScrollView
-      ref={list}
-      testID="entries"
-      style={[styles.list, !ready && styles.hidden]}
-      contentContainerStyle={[styles.content, { minHeight: floor }]}
-      keyboardShouldPersistTaps="handled"
-      // Selecting text moves the focus into it. That is no reason to scroll.
-      scrollsChildToFocus={false}
-      maintainVisibleContentPosition={{ minIndexForVisible: hold }}
-      scrollEventThrottle={16}
-      onScroll={live.scrolled}
-      onScrollBeginDrag={live.touched}
-      onLayout={live.resized}
-      onContentSizeChange={live.grown}
-    >
-      <View style={!rows.length && styles.alone}>{props.head}</View>
-      <View style={{ height: above }} />
-      {rows.slice(range.first, range.end).map((row, i) => {
-        const at = range.first + i;
-        const { after } = spacing(row, rows[at + 1]);
-        return (
-          <Slot
-            key={row.key}
-            row={row}
-            divided={at > 0 && spacing(rows[at - 1], row).divided}
-            after={after}
-            marked={marked?.key === row.key ? marked.seq : undefined}
-            still={still}
-            onHeight={live.measured}
-          />
-        );
-      })}
-      <View style={{ height: below }} />
-      <View style={styles.tail} />
-    </ScrollView>
+    <Animated.View style={[styles.list, { opacity: visible }]}>
+      <ScrollView
+        ref={list}
+        testID="entries"
+        style={styles.list}
+        contentContainerStyle={[styles.content, { minHeight: floor }]}
+        keyboardShouldPersistTaps="handled"
+        // Selecting text moves the focus into it. That is no reason to scroll.
+        scrollsChildToFocus={false}
+        maintainVisibleContentPosition={{ minIndexForVisible: hold }}
+        scrollEventThrottle={16}
+        onScroll={live.scrolled}
+        onScrollBeginDrag={live.touched}
+        onLayout={live.resized}
+        onContentSizeChange={live.grown}
+      >
+        <View style={!rows.length && styles.alone}>{props.head}</View>
+        <View style={{ height: above }} />
+        {rows.slice(range.first, range.end).map((row, i) => {
+          const at = range.first + i;
+          const { after } = spacing(row, rows[at + 1]);
+          return (
+            <Slot
+              key={row.key}
+              row={row}
+              divided={at > 0 && spacing(rows[at - 1], row).divided}
+              after={after}
+              marked={marked?.key === row.key ? marked.seq : undefined}
+              still={still}
+              known={live.known}
+              onHeight={live.measured}
+            />
+          );
+        })}
+        <View style={{ height: below }} />
+        <View style={styles.tail} />
+      </ScrollView>
+    </Animated.View>
   );
 }
 
@@ -524,10 +561,12 @@ const Slot = memo(function Slot(props: {
   after: number;
   marked: number | undefined;
   still: boolean;
+  known: (key: string) => boolean;
   onHeight: (key: string, height: number) => void;
 }) {
   const { row, after, marked } = props;
   const styles = useStyles();
+  const [known] = useState(() => props.known(row.key));
   return (
     <View
       style={[styles.row, { paddingBottom: after }]}
@@ -538,7 +577,9 @@ const Slot = memo(function Slot(props: {
       {marked !== undefined && (
         <Highlight key={marked} still={props.still} bottom={after} />
       )}
-      <ConversationRow row={row} divided={props.divided} />
+      <Appear still={known}>
+        <ConversationRow row={row} divided={props.divided} />
+      </Appear>
     </View>
   );
 });
@@ -572,7 +613,6 @@ function Highlight(props: { still: boolean; bottom: number }) {
 
 const useStyles = themed((c) => ({
   list: { flex: 1 },
-  hidden: { opacity: 0 },
   content: {
     flexGrow: 1,
     width: "100%",

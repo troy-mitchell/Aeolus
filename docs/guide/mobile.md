@@ -91,10 +91,15 @@ new token on your other devices.
 ## Find your way
 
 The button on the left of the header opens your projects, the one on the
-right the current work. A swipe from either side does the same. A tap beside
-the panel or a swipe back closes it. The back action closes what is open,
-then returns to the console, then leaves the app. A tablet or a
-phone on its side can show the panels permanently.
+right the current work, with a dot while something runs. A swipe from either
+side does the same. The same button, a tap beside the panel or a swipe back
+closes it. A tablet or a phone on its side can show the panels permanently.
+
+The inbox, the usage and the settings have an arrow in place of the left
+button. It leads back to where you were, and so does the back action of the
+phone. That one closes what is open first and passes the places you came
+from. On the console it leaves the app. A conversation or a page to which you
+return continues where you left it.
 
 **Settings** also holds the appearance and the language. The app follows the
 phone's light or dark mode and the daemon's language until you choose.
@@ -161,7 +166,7 @@ The panel on the left holds every conversation.
 
 | Group | What it lists |
 | --- | --- |
-| **Inbox** | Questions, marked with a question mark, and unread replies, marked with a dot. Select the heading for the whole list. |
+| **Inbox** | Questions, marked with a question mark, and unread replies, marked with a dot. Select the heading for the [whole list](#work-through-the-inbox). |
 | **Running** | Work in progress |
 | **Waiting** | Queued or blocked work. The group appears only when there is some. |
 | **Idle** | Everything else, the latest first |
@@ -171,12 +176,15 @@ A minus sign means that [delegation is off](delegation.md#turn-delegation-off-fo
 A half-filled circle means that executor jobs still have to finish.
 
 The two buttons at the top start a search and a new project. The search
-looks for the title and directory of a project and for the text of a
-message, and opens the message you select.
+begins with the projects you used last. Type to look for the title and
+directory of a project and for the text of a message. It marks what it found
+and opens the project or the message you select.
 
 **New project** asks for a directory on the computer, not on the phone, and
-for a first message. The app keeps the form until the daemon has accepted
-it, also when you close the form or the app.
+for a first message. Below the field you can select a directory that already
+has a project. If the daemon cannot use the directory, the field says why.
+The app keeps the form until the daemon has accepted it, also when you close
+the form or the app.
 
 ### Answer a question
 
@@ -184,7 +192,8 @@ Select an option or write an answer of your own. To write one after you
 have selected an option, select the option again to take it back. **Clarify**
 asks something back and **Supplement** adds information. The question then
 stays open. Some questions of Aeolus itself only offer **Approve** and
-**Decline**. **Open conversation** shows what led to the question.
+**Decline**. **Open conversation** beside the name of the agent shows what
+led to the question.
 
 The app keeps your text until the daemon has confirmed the answer.
 
@@ -193,18 +202,33 @@ The app keeps your text until the daemon has confirmed the answer.
 | **Response not confirmed** | Send the unchanged answer again. The daemon records it once. |
 | **Question changed. Open Inbox again.** | The question already has an answer or was replaced. Close it and look at the inbox. |
 
-In the inbox, **Mark read** removes a reply. **Ignore** moves a question to
-the **Ignored** section without answering it, and **Restore** brings it back.
+### Work through the inbox
+
+What needs you is at the top, then come reminders about quiet work and the
+unread replies. A row shows the project, its agent and directory, the time
+and the beginning of the text. Press a question or **Answer** to answer it.
+Any other row opens the message.
+
+| Button | What happens |
+| --- | --- |
+| **Mark read** | The reply leaves the inbox. |
+| **Mark all read** | The same for every reply of the section, one after the other. The app stops at the first one that fails. |
+| **Ignore** | The question moves to the **Ignored** section without an answer. **Restore** brings it back. |
+| **Dismiss reminder** | The reminder leaves the inbox. The work goes on. |
+
+The inbox lists running work only while there is a reminder about it. The
+panels on the left and right show all of it.
 
 ### Settings of a conversation
 
-The button with the sliders shows the directory, the architect and the
-model of the open project. **Delegation** decides whether its architect may
+Tap the name of the project in the header. It shows the directory, the
+architect and the model. **Delegation** decides whether its architect may
 hand work to executors. The switch changes after the daemon has saved it and
 is disabled while the app is offline.
 
-The button with the three dots opens **Actions**. **Rotate session** starts
-a new native session at the next idle point and asks you first.
+The button with the three dots opens **Actions**. What concerns the open
+project stands first, below its name, directory and model. **Rotate session**
+starts a new native session at the next idle point and asks you first.
 
 ## Activity and usage
 
@@ -214,9 +238,11 @@ subagents and workers below it. Press a card or a row to open its details:
 the task, times, tool calls and the result as far as they are known. The
 details follow the attempt while it runs. If another attempt replaces it,
 a note says so. Close the details and open the current card.
+**Open conversation** leads to the request that the attempt works on.
 
-**Activity history** in the menu of the header lists the latest 20 runs.
-**Earlier runs** at its end adds more. You can also cancel a run there,
+**Activity history**, the clock at the top of the panel, lists the latest 20
+runs. **Earlier runs** at its end adds more. The same list is in the menu of
+the header. At the end of a card and of its details you can cancel a run,
 review an interrupted one, or amend, redirect or cancel a
 [delegated job](web.md#inspect-a-batch). The app asks before it cancels.
 A message to a job stays on the phone until the daemon has accepted it,
@@ -237,6 +263,7 @@ Open **Settings** at the bottom of the projects panel.
 **General** holds what belongs to this device and its connection.
 
 - **Appearance** and **Language** take effect at once and stay on the phone.
+  **System** follows the light or dark mode of the phone.
 - **Connection** shows the address and whether the daemon answers. **Edit
   connection** opens the form of the first start. Enter the token again, even
   if only the address changes. **Cancel** stops a running check. If the check
@@ -259,4 +286,5 @@ that repairs a problem. A dot marks the tab when something needs attention.
 Run the command on the computer. An older daemon has no such tab.
 
 **About** shows the version of the daemon, not of the app. It opens the
-matching source, the license and the license of the icons.
+matching source and the license. **Third-party licenses** has that of the
+icons.

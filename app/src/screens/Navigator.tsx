@@ -59,10 +59,21 @@ export function Navigator() {
   return (
     <View style={styles.panel}>
       <View style={styles.brand}>
-        <Icon name="wind" size={23} />
-        <Text kind="title" style={styles.name}>
-          Aeolus
-        </Text>
+        {/* Where the header has the button that opened the panel. */}
+        <PanelButton
+          close
+          side="left"
+          id="hide-projects"
+          label={tr("Hide sidebar")}
+          icon="menu"
+          onDrawer={() => drawer(undefined)}
+        />
+        <View style={styles.name}>
+          <Icon name="wind" size={23} />
+          <Text kind="title" lines={1} style={styles.shrink}>
+            Aeolus
+          </Text>
+        </View>
         {!(fold && docked) && <SearchButton />}
         <IconButton
           id="new-project"
@@ -70,16 +81,6 @@ export function Navigator() {
           icon="new"
           onPress={() => show("NewProject")}
         />
-        {fold && (
-          <PanelButton
-            close
-            side="left"
-            id="hide-projects"
-            label={tr("Hide sidebar")}
-            icon="menu"
-            onDrawer={() => drawer(undefined)}
-          />
-        )}
       </View>
       {link(main)}
       <SectionList
@@ -185,6 +186,7 @@ const SessionRow = memo(function SessionRow(props: {
   low: boolean;
 }) {
   const { drawer, open, show, state } = useActions();
+  const styles = useStyles();
   const { key, title, label, hint, current, notice, ...row } = props.session;
   const { delegation, status, question, open: place } = row;
   function press() {
@@ -207,6 +209,11 @@ const SessionRow = memo(function SessionRow(props: {
       leading={notice && <NoticeMark mark={notice.mark} />}
       trailing={
         <>
+          {!!row.folder && (
+            <Text kind="small" lines={1} style={styles.folder}>
+              {row.folder}
+            </Text>
+          )}
           {delegation && <Undelegated finishing={delegation.finishing} />}
           {status &&
             (status.waiting ? (
@@ -256,9 +263,17 @@ const useStyles = themed((c) => ({
     minHeight: bar,
     flexDirection: "row",
     alignItems: "center",
-    paddingLeft: 10,
+    marginHorizontal: -6,
   },
-  name: { flex: 1, marginLeft: 10 },
+  name: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    paddingLeft: 6,
+  },
+  shrink: { flexShrink: 1 },
   list: { flex: 1, marginTop: 4 },
   rows: { paddingBottom: 16 },
   heading: {
@@ -275,6 +290,7 @@ const useStyles = themed((c) => ({
   active: { backgroundColor: c.active },
   empty: { paddingHorizontal: 11, paddingBottom: 6 },
   notice: { width: 16, alignItems: "center" },
+  folder: { maxWidth: "40%" },
   off: { width: 14, textAlign: "center", fontWeight: "700" },
   disc: {
     width: 12,

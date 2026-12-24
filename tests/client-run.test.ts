@@ -1,8 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inChinese } from "./client-language.ts";
-// @ts-expect-error Shared modules run directly without a compilation step.
-import { actor, card, executorFacts, head, status } from "../client/run.js";
+import {
+  actions,
+  actor,
+  card,
+  executorFacts,
+  head,
+  place,
+  status,
+  // @ts-expect-error Shared modules run directly without a compilation step.
+} from "../client/run.js";
 // @ts-expect-error Shared modules run directly without a compilation step.
 import { date } from "../client/text.js";
 
@@ -27,9 +35,9 @@ const pairs = (lines: any[]) =>
 
 test("the head names the worker and counts from the current command", () => {
   assert.deepEqual(show({}).head, {
-    agent: "claude",
+    agent: "Claude",
     status: "Running",
-    label: "claude · Running",
+    label: "Claude · Running",
     clock: { text: "1m 1s", since: run.started },
   });
   const corrected = {
@@ -47,10 +55,10 @@ test("the head names the worker and counts from the current command", () => {
   });
   assert.equal(show({ started: undefined }).head.clock, undefined);
   // A list can outlive the attempt it shows.
-  assert.deepEqual(head(undefined, "claude", now), {
-    agent: "claude",
+  assert.deepEqual(head(undefined, "Claude", now), {
+    agent: "Claude",
     status: "Unconfirmed",
-    label: "claude · Unconfirmed",
+    label: "Claude · Unconfirmed",
     clock: undefined,
   });
   assert.equal(actor(state, { ...run, architect: undefined }), "codex");
@@ -58,7 +66,7 @@ test("the head names the worker and counts from the current command", () => {
   assert.equal(actor(state, { ...run, parent: "p" }), "Executor");
   assert.equal(
     inChinese(() => show({}).head.label),
-    "claude · 运行中",
+    "Claude · 运行中",
   );
 });
 
@@ -127,8 +135,8 @@ test("a brief card names the reason it waits, or counts its workers", () => {
   };
   const wait = { attempt: "a", reason: "CI checks", deadline: now + 60_000 };
   const brief = (change: object) => {
-    const { lines, workers, facts, action, children } = show(change, true);
-    assert.deepEqual([facts, action, children], [[], undefined, undefined]);
+    const { lines, workers, facts, actions, children } = show(change, true);
+    assert.deepEqual([facts, actions, children], [[], [], undefined]);
     return [pairs(lines), workers?.total];
   };
   assert.deepEqual(brief({ parallel, externalWait: wait }), [
@@ -218,18 +226,20 @@ test("a preview belongs to the newest command of a live attempt", () => {
 });
 
 test("cancelling and resolving pin the attempt on screen", () => {
-  assert.deepEqual(show({}).action, {
-    key: "cancel",
-    label: "Cancel run",
-    danger: true,
-    confirm: "Cancel run?",
-    request: {
-      path: "runs/r/cancel",
-      body: { expectedAttempt: "a", expectedStatus: "running" },
+  assert.deepEqual(show({}).actions, [
+    {
+      key: "cancel",
+      label: "Cancel run",
+      danger: true,
+      confirm: "Cancel run?",
+      request: {
+        path: "runs/r/cancel",
+        body: { expectedAttempt: "a", expectedStatus: "running" },
+      },
     },
-  });
+  ]);
   const { attempt, ...queued } = { ...run, status: "queued" };
-  assert.deepEqual(card(state, queued, false, now).action.request.body, {
+  assert.deepEqual(card(state, queued, false, now).actions[0].request.body, {
     expectedAttempt: null,
     expectedStatus: "queued",
   });
@@ -238,9 +248,9 @@ test("cancelling and resolving pin the attempt on screen", () => {
     { parent: "p" },
     { status: "completed" },
   ])
-    assert.equal(show(change).action, undefined);
+    assert.deepEqual(show(change).actions, []);
   const lost = { status: "uncertain", parent: "p", result: "Worker lost" };
-  const { action } = show(lost);
+  const [action] = show(lost).actions;
   assert.equal(
     action.confirm,
     "Worker lost\nConfirm only after all related processes have stopped.\nConfirming marks the run failed and releases the workspace.",
@@ -250,9 +260,65 @@ test("cancelling and resolving pin the attempt on screen", () => {
     body: { confirmStopped: true, expectedAttempt: "a", expectedIssue: null },
   });
   assert.equal(
-    show({ ...lost, issue: "worker_lost" }).action.request.body.expectedIssue,
+    show({ ...lost, issue: "worker_lost" }).actions[0].request.body
+      .expectedIssue,
     "worker_lost",
   );
+});
+
+test("a card offers what stops a job after everything else", () => {
+  const parent = {
+    ...run,
+    id: "p",
+    status: "delegated",
+    group: { jobs: ["r"] },
+  };
+  const job = {
+    ...run,
+    parent: "p",
+    architect: undefined,
+    executor: "worker",
+    canDirectJob: true,
+    member: { name: "writer" },
+  };
+  const now = { ...state, runs: [parent, job] };
+  const features = { jobs: ["amend", "redirect", "cancel"] };
+  const offered = actions({ ...now, features }, job);
+  assert.deepEqual(
+    offered.map((a: any) => [a.key, !!a.danger]),
+    [
+      ["redirect", false],
+      ["cancel", true],
+    ],
+  );
+  assert.deepEqual(card({ ...now, features }, job).actions, offered);
+  assert.deepEqual(actions(now, job), []);
+});
+
+test("the place of a run is the last request of its turn", () => {
+  const entry = (id: string, run: string, role = "You", subject = "s") => ({
+    id,
+    run,
+    role,
+    subject,
+  });
+  const entries = [
+    entry("first", "r"),
+    entry("correction", "r"),
+    entry("mirror", "r", "You", "main"),
+    entry("reply", "r", "Architect"),
+    entry("later", "other"),
+  ];
+  const at = { id: "s", entry: "correction" };
+  assert.deepEqual(place({ ...state, entries }, run), at);
+  assert.deepEqual(
+    place({ ...state, entries }, { ...run, id: "job", parent: "r" }),
+    at,
+  );
+  assert.deepEqual(place({ ...state, entries: [] }, run), {
+    id: "s",
+    entry: undefined,
+  });
 });
 
 test("executor facts explain a stop and count only what was measured", () => {

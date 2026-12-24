@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useState } from "react";
 import { View } from "react-native";
 import type { Job, Workers } from "../../../client/job.js";
 import { card, type Action, type Head } from "../../../client/run.js";
@@ -39,7 +39,7 @@ export const RunCard = memo(function RunCard(props: {
       lines: lines.map(still),
     };
   });
-  const { workers, children, facts, job, preview, action } = view;
+  const { workers, children, facts, job, preview, actions } = view;
   useRepaint(children?.until);
   const head = <CardHead run={run} head={view.head} brief={brief} />;
   if (brief)
@@ -55,10 +55,10 @@ export const RunCard = memo(function RunCard(props: {
     <Card id={"run-" + run.id} tone={job && "accent"}>
       {head}
       {workers && <WorkerCounts workers={workers} />}
+      {job && <JobView job={job} />}
       <Lines lines={view.live} />
       <Subagents view={children} />
       <Lines lines={facts} />
-      {job && <JobView run={run.id} job={job} />}
       {view.lines.map((line) =>
         line.key === "wait" ? (
           <Text key={line.key}>{line.text}</Text>
@@ -72,10 +72,10 @@ export const RunCard = memo(function RunCard(props: {
           <Markdown text={preview.text} />
         </>
       )}
-      {action && (
-        <Buttons>
-          <ActionButton run={run.id} action={action} />
-        </Buttons>
+      {actions.length > 0 && (
+        <View style={styles.actions}>
+          <RunActions run={run.id} actions={actions} />
+        </View>
       )}
     </Card>
   );
@@ -118,32 +118,43 @@ function WorkerCounts({ workers }: { workers: Workers }) {
   );
 }
 
-function JobView({ run, job }: { run: string; job: Job }) {
+export function JobName(props: { name?: string; category?: string }) {
   const styles = useStyles();
+  const { name, category } = props;
+  if (!name && !category) return null;
+  return (
+    <View style={styles.job}>
+      <Text kind="label" style={styles.name}>
+        {name}
+      </Text>
+      {!!category && <Text kind="small">{category}</Text>}
+    </View>
+  );
+}
+
+function JobView({ job }: { job: Job }) {
   return (
     <>
-      <View style={styles.job}>
-        <Text kind="label" style={styles.name}>
-          {job.name}
-        </Text>
-        {!!job.category && <Text kind="small">{job.category}</Text>}
-      </View>
+      <JobName name={job.name} category={job.category} />
       <Text lines={2}>{job.goal}</Text>
       {!!job.state && <Text kind="small">{job.state}</Text>}
       <Lines lines={job.facts} />
-      {job.actions.length > 0 && (
-        <Buttons>
-          {job.actions.map((action) => (
-            <ActionButton key={action.key} run={run} action={action} />
-          ))}
-        </Buttons>
-      )}
     </>
   );
 }
 
-function Buttons({ children }: { children: ReactNode }) {
-  return <View style={useStyles().buttons}>{children}</View>;
+/** What a card or the details of an attempt offer, the danger at the far end. */
+export function RunActions(props: { run: string; actions: Action[] }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.buttons}>
+      {props.actions.map((action) => (
+        <View key={action.key} style={action.danger && styles.apart}>
+          <ActionButton run={props.run} action={action} />
+        </View>
+      ))}
+    </View>
+  );
 }
 
 function ActionButton({ run, action }: { run: string; action: Action }) {
@@ -203,5 +214,7 @@ const useStyles = themed((c) => ({
     justifyContent: "space-between",
     gap: 10,
   },
-  buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 4 },
+  actions: { flexDirection: "row", paddingTop: 4 },
+  buttons: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  apart: { marginLeft: "auto" },
 }));

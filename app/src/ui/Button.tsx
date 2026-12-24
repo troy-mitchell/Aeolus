@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Icon, type IconId } from "./Icon";
 import { controls } from "./platform";
 import { Press, useFeedback } from "./Press";
@@ -118,6 +118,72 @@ export function IconButton(
   );
 }
 
+/**
+ * A lower button beside a text or in a row of a list. It keeps the full touch
+ * target, and only the visible part inside answers a press.
+ */
+export function CompactButton(
+  props: Common & {
+    icon?: IconId;
+    busy?: boolean;
+    /** The whole of a label that was made shorter. */
+    hint?: string;
+    /** Whether it is the chosen one of several. */
+    pressed?: boolean;
+  },
+) {
+  const { kind = "default", busy = false } = props;
+  const styles = useStyles();
+  const feedback = useFeedback(
+    kind === "primary" ? "solid" : kind === "quiet" ? "none" : "tint",
+  );
+  const disabled = !!props.disabled || busy;
+  return (
+    <Press
+      id={props.id}
+      tip={props.hint}
+      accessibilityRole="button"
+      accessibilityLabel={props.hint}
+      aria-pressed={props.pressed}
+      aria-disabled={disabled}
+      aria-busy={busy}
+      disabled={disabled}
+      onPress={props.onPress}
+      style={styles.around}
+    >
+      {(state) => (
+        <View
+          style={[
+            styles.compact,
+            kind !== "quiet" && styles.tinted,
+            kind === "primary" && styles.primary,
+            props.pressed && styles.pressed,
+            feedback(state),
+            disabled && styles.disabled,
+          ]}
+        >
+          {props.icon && (
+            <Icon name={props.icon} size={15} tone={tones[kind]} />
+          )}
+          <Text
+            kind="small"
+            tone={tones[kind]}
+            style={[styles.short, busy && styles.unseen]}
+          >
+            {props.label}
+          </Text>
+          {/* In its place, so that nothing beside it moves. */}
+          {busy && (
+            <View style={styles.instead}>
+              <Spinner tone={tones[kind]} />
+            </View>
+          )}
+        </View>
+      )}
+    </Press>
+  );
+}
+
 const useStyles = themed((c) => ({
   button: {
     minWidth: touch,
@@ -139,6 +205,33 @@ const useStyles = themed((c) => ({
   danger: { borderColor: c.edge },
   quiet: { borderColor: "transparent" },
   disabled: { opacity: 0.45 },
+  around: {
+    minWidth: touch,
+    minHeight: touch,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  compact: {
+    minHeight: 34,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 11,
+    borderWidth: 1,
+    borderColor: "transparent",
+    borderRadius: radius.control,
+  },
+  // The edge keeps it apart from a row below a mouse.
+  tinted: { borderColor: c.line, backgroundColor: c.raised },
+  pressed: { borderColor: c.mid, backgroundColor: c.active },
+  short: { flexShrink: 1, fontWeight: "500" },
+  unseen: { opacity: 0 },
+  instead: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   target: {
     width: touch,
     height: touch,

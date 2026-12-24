@@ -70,6 +70,11 @@ export const usePress = (
 export const cut: TextProps = {};
 /** Let the arrow keys choose between the tabs or radio buttons in this View. */
 export const tabKeys: ViewProps = {};
+/**
+ * Let the arrow keys move through the rows in this View, and through a field
+ * above them. In the field Enter presses the first row.
+ */
+export const rowKeys: ViewProps = {};
 /** The area around a sheet or a drawer. A press there closes it. */
 export const veil: PressableProps = {};
 /**
@@ -80,6 +85,9 @@ export const veil: PressableProps = {};
 export const useSurface = (covered: boolean, _above = false): ViewProps => ({
   "aria-hidden": covered,
 });
+
+/** The focus in a row that `leaves` its list goes to the next one. */
+export const useHeir = (_leaves: boolean): ViewProps => ({});
 
 /** Tell a screen reader that a sheet or a question is a dialog. */
 export const dialog = (_title: string): ViewProps => ({});

@@ -805,7 +805,7 @@ async function deciding(test) {
   await page.evaluate(async () => {
     const at = (id) => document.querySelector(`[data-testid="${id}"]`);
     at("more").click();
-    while (!at("close")) await new Promise((done) => setTimeout(done));
+    while (!at("action-new")) await new Promise((done) => setTimeout(done));
     document.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );

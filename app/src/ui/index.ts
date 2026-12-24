@@ -1,22 +1,25 @@
 // The components of every screen. They know nothing about Aeolus state.
-export { Button, IconButton } from "./Button";
+export { Button, CompactButton, IconButton } from "./Button";
 export { Card, Fold, Section } from "./Card";
-export { Options, Segments, Switch } from "./Choice";
+export { Options, Segments, Switch, Tabs } from "./Choice";
 export { Field } from "./Field";
 export { AgentMark, Icon } from "./Icon";
 export { useBottom, useKeyboard } from "./insets";
 export { CopyButton, Emphasis, Markdown } from "./Markdown";
 export { Meter } from "./Meter";
+export { Appear, Chevron, Presence, useDrawn } from "./Appear";
+export { LiveRows } from "./LiveRows";
 export { useReducedMotion } from "./motion";
 export {
   confirm,
+  MenuPlace,
   Overlays,
   Sheet,
   toast,
   useCovered,
   withdraw,
 } from "./overlay";
-export { Empty, Page } from "./Page";
+export { Empty, Page, Resumed } from "./Page";
 export { PanelButton, Panels, usePanels } from "./Panels";
 export {
   currentRow,
@@ -41,4 +44,4 @@ export {
   type Theme,
   type Tone,
 } from "./theme";
-export { useBack, useBackAction } from "./back";
+export { useBack, useBackAction, useBackHandler } from "./back";

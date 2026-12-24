@@ -7,6 +7,8 @@ import {
   sameAttempt,
   // @ts-expect-error Shared modules run directly without a compilation step.
 } from "../client/activity.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { card } from "../client/run.js";
 
 const now = 1_790_000_000_000;
 const run = {
@@ -22,6 +24,7 @@ const run = {
 const state = (latest?: object) => ({
   subjects: [{ id: "s", title: "Checkout" }],
   runs: latest ? [latest] : [],
+  entries: [{ id: "asked", subject: "s", run: "r", role: "You" }],
 });
 const reply = (data = {}) => ({ run: "r", attempt: "a", tail: [], ...data });
 const replaced = "Activity no longer matches this attempt";
@@ -41,8 +44,8 @@ test("details describe one attempt or say that it was replaced", () => {
   };
   const view = details(state(job), job, now);
   assert.deepEqual(
-    [view.title, view.agent, view.status, view.text, view.command],
-    ["Checkout", "worker", "Running", "Check it", "r"],
+    [view.title, view.agent, view.status, view.text],
+    ["Checkout", "worker", "Running", "Check it"],
   );
   assert.deepEqual(
     view.facts.map((l: any) => [l.label, l.text]),
@@ -50,9 +53,11 @@ test("details describe one attempt or say that it was replaced", () => {
       ["Model", "sample-model"],
       ["Limits (global/project/account)", "3/2/1"],
       ["Serial", "Focused revision"],
-      [undefined, "aeolus/x · 0123456789ab"],
+      ["Isolated worktree", "aeolus/x · 0123456789ab"],
+      ["Run", "r"],
     ],
   );
+  assert.deepEqual([view.job, view.category], ["writer", "checks"]);
   assert.deepEqual(view.evidence, {
     label: "Review evidence",
     text: "Tests pass",
@@ -60,6 +65,14 @@ test("details describe one attempt or say that it was replaced", () => {
   assert.equal(view.result, "Done");
   assert.equal(details(state(run), run, now).agent, "Claude");
   assert.equal(details(state(run), run, now).notice, undefined);
+  // It offers what the card offers and leads to the conversation.
+  const open = details(state(run), run, now);
+  assert.deepEqual(open.actions, card(state(run), run, false, now).actions);
+  assert.deepEqual(
+    open.actions.map((a: any) => a.key),
+    ["cancel"],
+  );
+  assert.deepEqual(open.place, { id: "s", entry: "asked" });
 
   // The list may show an attempt that ended a moment ago.
   const corrected = {

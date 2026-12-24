@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inChinese } from "./client-language.ts";
 // @ts-expect-error Shared modules run directly without a compilation step.
-import { job, withText, workers } from "../client/job.js";
+import { job, jobActions, withText, workers } from "../client/job.js";
 
 const parent = {
   id: "p",
@@ -61,7 +61,7 @@ test("worker counts name the smaller limit and only what is there", () => {
 });
 
 test("a job offers its actions in order with a fixed address", () => {
-  const { actions } = job(state, one);
+  const actions = jobActions(state, one);
   assert.deepEqual(
     actions.map((a: any) => [a.key, a.label]),
     [
@@ -71,7 +71,7 @@ test("a job offers its actions in order with a fixed address", () => {
   );
   const [amend, cancel] = actions;
   assert.deepEqual(amend.input, {
-    title: "Amend job · writer",
+    title: "writer",
     hint: "Add instructions before this job starts.",
     limit: 2000,
   });
@@ -91,7 +91,7 @@ test("a job offers its actions in order with a fixed address", () => {
   assert.equal(cancel.danger, true);
   assert.deepEqual(cancel.request, { path: "runs/one/cancel", body: guard });
 
-  const [redirect] = job(state, two).actions;
+  const [redirect] = jobActions(state, two);
   assert.equal(redirect.input.limit, 8000);
   assert.equal(redirect.input.hint, "The architect may stop this job.");
   const { path, body } = withText(redirect, "Stop");
@@ -100,17 +100,17 @@ test("a job offers its actions in order with a fixed address", () => {
   assert.equal(body.text, "Stop");
 
   // An older daemon advertises nothing and a settled job takes nothing.
-  assert.deepEqual(job({ runs: state.runs }, one).actions, []);
+  assert.deepEqual(jobActions({ runs: state.runs }, one), []);
   const reviewed = { ...one, member: { ...one.member, review: "pending" } };
-  assert.deepEqual(job(state, reviewed).actions, []);
+  assert.deepEqual(jobActions(state, reviewed), []);
   assert.equal(
-    inChinese(() => job(state, one).actions[1].confirm),
+    inChinese(() => jobActions(state, one)[1].confirm),
     "取消子任务 · writer?",
   );
 });
 
 test("a job explains its state, dependencies and resource holders", () => {
-  const view = job(state, {
+  const view = job({
     ...one,
     member: {
       ...one.member,
@@ -147,7 +147,7 @@ test("a job explains its state, dependencies and resource holders", () => {
     new Set(view.facts.map((l: any) => l.key)).size,
     view.facts.length,
   );
-  const plain = job(state, one);
+  const plain = job(one);
   assert.deepEqual([plain.state, plain.facts], ["", []]);
-  assert.equal(job(state, parent), undefined);
+  assert.equal(job(parent), undefined);
 });

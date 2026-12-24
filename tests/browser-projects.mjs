@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { connect, settled, sheet, simulate } from "./browser-client.mjs";
+import {
+  connect,
+  navigate,
+  openDrawer,
+  settled,
+  sheet,
+  simulate,
+} from "./browser-client.mjs";
 
 const chinese = JSON.parse(readFileSync("ui/zh-CN.json", "utf8"));
 
@@ -25,8 +32,7 @@ async function open(browser, width, dark = false) {
     errors,
     /** Open a place from the sidebar, which is a drawer on a phone. */
     async go(link) {
-      if (width <= 800) await item("projects").click();
-      await item(link).click();
+      await navigate(page, link);
     },
     /** Nothing reaches beyond the window or its sheet. */
     async check(name) {
@@ -196,7 +202,7 @@ async function workers(browser, f, listen, width) {
   const draft = item("draft");
   /** The sidebar, also on a phone, where it is open for the check only. */
   const sidebar = async (look) => {
-    if (phone) await item("projects").click();
+    if (phone) await openDrawer(page);
     await look(item("project-list"));
     if (phone) await page.keyboard.press("Escape");
   };
@@ -499,7 +505,7 @@ async function workers(browser, f, listen, width) {
   // The same directory can have several sessions, including one
   // currently visible only as a notification in the navigation list.
   const choose = async (path, title = "") => {
-    if (phone) await item("projects").click();
+    if (phone) await openDrawer(page);
     await item("project-list")
       .locator(`[role=button][title*="${path}"]`)
       .filter({ hasText: title })
@@ -566,7 +572,7 @@ async function workers(browser, f, listen, width) {
   );
 
   await go("group-inbox");
-  await item("inbox-needs").waitFor();
+  await item("inbox").waitFor();
   await check("inbox");
   await go("usage-link");
   await item("architect=claude:0").waitFor();
@@ -608,12 +614,14 @@ async function workers(browser, f, listen, width) {
   assert.match(await past.innerText(), /子代理 4.*已完成.*21,007 令牌/s);
   await escape();
   await nativeQuota(true);
+  await go("main-link");
   await page.reload();
   await page.waitForSelector("html[lang=zh-CN][data-theme=dark]");
   await entries.getByRole("button", { name: "展开此轮" }).last().waitFor();
   await check("timeline-dark");
   await go("settings-link");
   await item("sign-out").click();
+  await item("confirm").click();
   await item("token").waitFor();
   assert.deepEqual(errors, []);
   await page.close();

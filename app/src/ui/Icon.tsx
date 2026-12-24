@@ -11,6 +11,9 @@ const elements = {
   polyline: Polyline,
 } as const;
 
+// A browser would rather make it smaller than cut the text beside it.
+const fixed = { flexShrink: 0 };
+
 /** The shared models name an icon with a plain string. */
 export type IconId = IconName | (string & {});
 
@@ -26,6 +29,7 @@ export const Icon = memo(function Icon(props: {
     <Svg
       width={size}
       height={size}
+      style={fixed}
       viewBox="0 0 24 24"
       fill="none"
       stroke={color}
@@ -56,6 +60,7 @@ export const AgentMark = memo(function AgentMark(props: {
     <Svg
       width={size}
       height={size}
+      style={fixed}
       viewBox={`0 0 ${mark.size} ${mark.size}`}
       fill={mark.filled ? color : "none"}
       stroke={mark.filled ? "none" : color}

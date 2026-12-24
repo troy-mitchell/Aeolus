@@ -441,8 +441,10 @@ ANDROID_SERIAL=emulator-5580 node app/tests/emulator.mjs \
 Draw the components without a device through react-native-web. The gallery
 shows each of them in every state. `app/tests/web.mjs` opens its export in
 Chromium at phone and desktop widths and in both themes, operates the
-drawers, sheets and questions, and fails on any warning or violation of the
-listener's content security policy. Look at the screenshots.
+drawers, sheets, questions and choices, and fails on any warning or violation
+of the listener's content security policy. With a clock of its own it compares
+a choice, a tab, a fold and a meter on their way, with and without reduced
+motion. Look at the screenshots.
 
 ```sh
 (cd app && EXPO_PUBLIC_AEOLUS_GALLERY=1 node_modules/.bin/expo export \
@@ -461,10 +463,11 @@ phone's form for an address, which only an export with
 | Scenario | Covers |
 | --- | --- |
 | `access.mjs` | Browser sign-in: tabs, a remembered browser, expiry, revocation, slow and refused answers, state left by the earlier page and a listener without sign-in |
-| `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, a lost revocation and the daemon's checks after a reconnect |
-| `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, clocks without a snapshot and one usage check at a time |
-| `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, read receipts, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
-| `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings and search: lost, late and refused answers, and names, touch sizes and overflow at every screenshot |
+| `settings.mjs` | Setup, connection and settings: each failure at its field, a check that is given up, a failed edit, the three appearances, a lost revocation and the daemon's checks after a reconnect |
+| `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, work that fades in and out of the panel, clocks without a snapshot and one usage check at a time |
+| `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, read receipts, what fades in and what does not, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
+| `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings, the actions and search: lost, late and refused answers, the keyboard, names, touch sizes and overflow at every screenshot, and every painted frame while a sheet changes its height or replaces another |
+| `navigation.mjs` | The header, the way back, the browser's history and addresses, the place in a text after a return, and every painted frame while a drawer closes and the next place appears. A third argument names the cases to run |
 
 ```sh
 (cd app && EXPO_PUBLIC_AEOLUS_ADDRESS=1 node_modules/.bin/expo export \
@@ -487,9 +490,10 @@ AEOLUS_TEST_TAILNET=100.64.0.1 unshare --user --map-root-user --net sh -c '
 
 The emulator scenario installs the release build and starts a fixture
 daemon. It checks rejected addresses and tokens, a message from another
-client, one recorded send, a search typed on the keyboard, a new process, an
-unreachable daemon, a daemon restart, the background and the request
-headers. It fails if the view hierarchy names a web view. Look at the
+client, one recorded send, the way back with the button in the header and with
+the system's, a search typed on the keyboard, a form with a refused field, a new
+process, an unreachable daemon, a daemon restart, the background and the
+request headers. It fails if the view hierarchy names a web view. Look at the
 screenshots. It cannot check a phone's Tailscale connection.
 
 `app/tests/conversation-emulator.mjs` takes the same arguments. It repeats

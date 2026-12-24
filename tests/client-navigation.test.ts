@@ -112,6 +112,26 @@ test("one row at most is current, and never outside the chat", () => {
   ]);
 });
 
+test("projects with the same title show their folder", () => {
+  const state = snapshot();
+  state.subjects[2].title = "Project one";
+  const folders = () =>
+    web
+      .sidebar(state, "chat", "main")[2]
+      .rows.map((r: any) => [r.key, r.folder]);
+  assert.deepEqual(folders(), [
+    ["subject-three", "three"],
+    ["subject-two", undefined],
+    ["subject-one", "one"],
+  ]);
+  // The same folder would not tell them apart.
+  state.subjects[2].cwd = "/other/one";
+  assert.deepEqual(
+    folders().map(([, folder]: any) => folder),
+    [undefined, undefined, undefined],
+  );
+});
+
 test("a notice opens its question or visits its entry", () => {
   const row = (change: object) =>
     web.sidebar(snapshot({ inbox: [notice("one", change)] }), "chat", "main")[0]
@@ -183,7 +203,17 @@ test("the header and the menu describe the open conversation", () => {
     crumb: "two",
     hint: "/work/two",
     configurable: true,
+    working: false,
   });
+  // The mark on the activity button. The console shows the work of all.
+  const busy = snapshot({ runs: [run("one")] });
+  const working = (page: string, id: string) =>
+    web.header(busy, page, id).working;
+  assert.deepEqual(
+    ["one", "two", "main"].map((id) => working("chat", id)),
+    [true, false, true],
+  );
+  assert.equal(working("inbox", "one"), false);
   for (const [page, id, title] of [
     ["chat", "main", "Console"],
     ["usage", "two", "Usage"],
@@ -194,24 +224,35 @@ test("the header and the menu describe the open conversation", () => {
       crumb: undefined,
       hint: title,
       configurable: false,
+      working: false,
     });
   const keys = (state: any, page: string, id: string) =>
-    web.menu(state, page, id).map((r: any) => r.key);
+    web.menu(state, page, id).map((g: any) => g.rows.map((r: any) => r.key));
   const general = ["new", "search", "inbox", "history", "settings"];
-  assert.deepEqual(keys(state, "chat", "main"), general);
-  assert.deepEqual(keys(state, "inbox", "two"), general);
-  const conversation = ["directory", "model", "configure", "rotate"];
+  const without = (key: string) => general.filter((k) => k !== key);
+  assert.deepEqual(keys(state, "chat", "main"), [general]);
+  assert.deepEqual(keys(state, "usage", "two"), [general]);
+  // A page does not lead to itself.
+  assert.deepEqual(keys(state, "inbox", "two"), [without("inbox")]);
+  assert.deepEqual(keys(state, "settings", "two"), [without("settings")]);
   assert.deepEqual(keys(state, "chat", "two"), [
-    ...general.slice(0, 4),
-    ...conversation,
-    "settings",
+    ["configure", "rotate", "history"],
+    without("history"),
   ]);
+  const { title, detail, hint } = web.menu(state, "chat", "two")[0];
+  assert.deepEqual(
+    [title, detail, hint],
+    ["Project two", "two · Claude", "/work/two · Claude"],
+  );
+  assert.equal(web.menu(state, "chat", "main")[0].title, undefined);
   const older = snapshot({ features: undefined });
-  assert(!keys(older, "chat", "two").includes("configure"));
+  assert.deepEqual(keys(older, "chat", "two")[0], ["rotate", "history"]);
   assert.equal(web.header(older, "chat", "two").configurable, false);
   assert.equal(web.configurable(older, "two"), false);
   assert.equal(web.configurable(state, "gone"), false);
-  const rotate = web.menu(state, "chat", "two").find((r: any) => r.request);
+  const rotate = web
+    .menu(state, "chat", "two")[0]
+    .rows.find((r: any) => r.request);
   assert.deepEqual(rotate.request, {
     path: "subjects/two/rotate",
     body: {},

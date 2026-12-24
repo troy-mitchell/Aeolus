@@ -1,4 +1,6 @@
-import { View } from "react-native";
+import { useEffect, useRef } from "react";
+import { Animated, View } from "react-native";
+import { move, stands } from "./motion";
 import { Text } from "./Text";
 import { themed } from "./theme";
 
@@ -31,17 +33,44 @@ export function Meter(props: {
       </View>
       {typeof ratio === "number" && (
         <View style={styles.track}>
-          <View
-            style={[
-              styles.bar,
-              props.low && styles.low,
-              { width: `${Math.max(0, Math.min(1, ratio)) * 100}%` },
-            ]}
-          />
+          <Bar ratio={Math.max(0, Math.min(1, ratio))} low={props.low} />
         </View>
       )}
       {!!props.note && <Text kind="small">{props.note}</Text>}
     </View>
+  );
+}
+
+/** It has its new width at once and is scaled from the last one to it. */
+function Bar({ ratio, low }: { ratio: number; low?: boolean }) {
+  const styles = useStyles();
+  const last = useRef({ ratio, from: 1, at: new Animated.Value(1) });
+  if (last.current.ratio !== ratio)
+    last.current = {
+      ratio,
+      from: last.current.ratio / (ratio || 1),
+      at: new Animated.Value(stands() ? 1 : 0),
+    };
+  const { from, at } = last.current;
+  useEffect(() => move(at, 1, "settle"), [at]);
+  return (
+    <Animated.View
+      style={[
+        styles.bar,
+        low && styles.low,
+        {
+          width: `${ratio * 100}%`,
+          transform: [
+            {
+              scaleX: at.interpolate({
+                inputRange: [0, 1],
+                outputRange: [from, 1],
+              }),
+            },
+          ],
+        },
+      ]}
+    />
   );
 }
 
@@ -56,6 +85,11 @@ const useStyles = themed((c) => ({
     borderRadius: 3,
     backgroundColor: c.active,
   },
-  bar: { height: 5, borderRadius: 3, backgroundColor: c.ink },
+  bar: {
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: c.ink,
+    transformOrigin: "left",
+  },
   low: { backgroundColor: c.amber },
 }));

@@ -81,11 +81,17 @@ Import them from `src/ui`. The comments there describe the properties.
   of a text. `Markdown` draws a reply and `CopyButton` copies one.
 - Marks: `Icon`, `AgentMark`, `Badge`, `Dot`, `Spinner`, `Elapsed`, `Meter`.
 - Actions: `Button` and `IconButton` with a `kind` (`default`, `primary`,
-  `danger`, `quiet`), `busy` and `disabled`.
+  `danger`, `quiet`), `busy` and `disabled`. `CompactButton` is lower and
+  stands in a row or beside a text. Put what stops or refuses something last
+  or at the other end, apart from the rest.
 - Groups: `Page`, `Section`, `Fold`, `Card`, `Rows` with `Row`, `Fact`,
   `Empty`.
-- Input: `Field`, `Switch`, `Segments`, `Options`.
-- Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`.
+- Input: `Field`, `Switch`, `Segments`, `Options`. `Tabs` changes the page of a
+  screen and looks like `Segments`.
+- Above the screen: `Sheet`, `confirm()`, `toast()`, `useCovered()`. A `Sheet`
+  follows the height of its content. One that is `fixed` does not, and its
+  content scrolls itself. With `menu` it opens on a wide window below the button
+  inside `MenuPlace`.
 - Layout: `themed()` creates a `useStyles` hook from the theme's colors.
   `side`, `touch`, `bar`, `column` and `radius` are the shared sizes.
   `useBottom()` is the free room below, with or without the keyboard.
@@ -96,7 +102,8 @@ Import them from `src/ui`. The comments there describe the properties.
   `style`, name what it draws at rest with `fill`, and give a control without
   a visible name a `tip`. `Text` with `lines` shows its cut text by itself.
   `useTip()` explains any other mark. `tabKeys` moves between tabs and
-  `tabStop` lets the tab key stop at the chosen one only.
+  `tabStop` lets the tab key stop at the chosen one only. `rowKeys` moves
+  through rows, also from a field above them.
 - `PanelButton` opens and closes a side panel, as a drawer or beside the
   content. `usePanels()` tells which of the two it is and whether it is shown.
 - `useShortcut(key, run)` answers Ctrl or Command with a key in a browser.
@@ -106,8 +113,27 @@ finger hits 44 points and never a fixed height, because text grows with the
 system font scale. Pass a state as `aria-checked`, `aria-selected`,
 `aria-expanded`, `aria-busy` or `aria-disabled`. react-native-web ignores
 `accessibilityState`. Mark the row of the open page with `currentRow`, as
-`Row` does with `selected`. Animate with `move` from `motion.ts`, which respects
-reduced motion. Pass a `testID` as `id`.
+`Row` does with `selected`. Pass a `testID` as `id`.
+
+Whatever appears, disappears or changes its place says so with a short
+movement, except at the first drawing of a screen. Use `Appear` for something
+new, with `again` for a place whose content changes, `Presence` for something
+that also leaves and `Chevron` for a mark that unfolds. Anything else animates
+with `move` from `motion.ts`, which respects reduced motion. Animate only the
+opacity and the transform. Both leave the layout alone and run on a phone while
+JavaScript is busy. `LiveRows` does all of this for a list whose rows come and
+go, and hands the focus of a row that leaves to the next one. `useDrawn()`
+tells a component whether it was drawn before, for `still`.
+
+Android differs from a browser where no scenario in Chromium shows it:
+
+- `focus()` can run before a change that JavaScript has already made is drawn,
+  also one frame later, and a field that is not editable yet ignores it. Give
+  a field that gets the focus back `busy`, not `editable={false}`.
+- The back action hides the keyboard and leaves the focus in the field, where
+  another `focus()` does nothing. Call `Keyboard.dismiss()` first.
+- A row that wraps, with rows inside that grow, takes the height of a line for
+  each of them. Measure the parts and choose the lines, as `Segments` does.
 
 ## Session
 
@@ -115,13 +141,20 @@ reduced motion. Pass a `testID` as `id`.
   selected data changed. Select the few fields a component shows, or a view
   model from `client/`. Never return the whole state. Rows keep their
   identity by `key` or `id`, so give a list row to a `memo` component.
-- `useActions()` returns functions that never change. `open(subject,
-  entry?)`, `go(page)`, `show(sheet, params)` and `drawer(side)` navigate.
+- A screen reads the conversation it belongs to from `usePlace()`, never from
+  the session. The session already names the next one while a screen leaves.
+- `useActions()` returns functions that never change. `open(subject, entry?)`,
+  `go(page)`, `back()`, `show(sheet, params)` and `drawer(side)` navigate. The
+  way back is in `client/trail.js`, and in a browser `src/trail.web.ts` puts it
+  into the browser's own history. Something that covers the screen or the page
+  takes over the back action only with `useBack`, which both ask first.
   `state()` reads the current state inside an event handler.
   `perform(request, label, danger)` asks the question of a request from
   `client/` and submits it. `submit(path, body)` sends a command once. Both
   explain a failure in a toast and resolve to undefined, in which case the
-  draft must stay. `api(path)` reads and rejects with a `ConnectionError`.
+  draft must stay. A third argument of `submit` takes the explanation to a
+  field instead, or nowhere for what the app sends by itself.
+  `api(path)` reads and rejects with a `ConnectionError`.
   `drafts` stores text for the connected daemon and survives the process.
 - Add a sheet to `Sheets` in `session.tsx` and to the table in `Shell.tsx`.
   It receives its parameters and `close`.
@@ -138,6 +171,10 @@ head and the room above the rows, so keep the order of the children. Android
 holds it itself, and iOS should (untested). `ConversationDevice.web.ts` does
 it in a browser. A list that knows neither the child nor its height, like
 `FlatList`, moves the text under the reader when a turn unfolds.
+
+A row fades in if it arrives while the list follows the end, or if a press
+unfolds it. The list decides that once, when the row mounts. A row that was only
+out of reach is simply there.
 
 A row may change its height at any time. Never scroll from a row. Whatever
 the list does by itself ends when the reader scrolls, with a finger through
@@ -174,7 +211,8 @@ daemon. `tests/access.mjs` signs in, restores, revokes and expires a browser
 that way. The others operate the phone's form and need the export with
 `EXPO_PUBLIC_AEOLUS_ADDRESS=1`: `tests/settings.mjs` the setup and the
 settings, `tests/activity.mjs` the activity, history and usage and
-`tests/projects.mjs` the project drawer, the inbox, questions and the search.
+`tests/projects.mjs` the project drawer, the inbox, questions and the search,
+`tests/navigation.mjs` the header, the way back and the browser's history.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
 with a release build. Check gestures, the keyboard and the system bars on a

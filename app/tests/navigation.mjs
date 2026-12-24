@@ -1,0 +1,502 @@
+// Go through the app's web export and back: the header, the drawer, the
+// browser's own history, an address and the place in a text. With motion it
+// measures every painted frame, because a phone that draws a conversation has
+// no time for a drawer that closes meanwhile.
+// Usage from the checkout root, with the daemon's dependencies installed:
+//   CHROME_BIN=/usr/bin/chromium node app/tests/navigation.mjs EXPORT SCREENSHOTS
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright-core";
+import { settled as shown } from "../../tests/browser-client.mjs";
+import { freeAddress } from "../../tests/client-fixture.ts";
+import { setup } from "../../tests/fixture.ts";
+import { database, liveReply, long } from "./conversation-data.mjs";
+import { serveExport } from "./serve.mjs";
+
+const [dir, screenshots, only] = process.argv.slice(2);
+assert(dir && screenshots, "usage: navigation.mjs EXPORT SCREENSHOTS");
+const listen = await freeAddress();
+const f = await setup({
+  web: { enabled: true, listen },
+  architect: { adapter: "claude", enabled: ["claude"] },
+});
+const data = database(f);
+long(data, "notes", 60);
+long(data, "other", 40);
+data.subject("other", "Release checks");
+data.subject("brief", "Field notes");
+const token = readFileSync(f.dir + "/state/web.token", "utf8").trim();
+const served = await serveExport(dir, listen);
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium",
+});
+const problems = [];
+const ok = (text) => console.log("ok " + text);
+
+async function client(name, { width = 390, motion = false, hash = "" } = {}) {
+  const phone = width < 800;
+  const context = await browser.newContext({
+    viewport: { width, height: phone ? 844 : 852 },
+    deviceScaleFactor: phone ? 2 : 1,
+    hasTouch: phone,
+    reducedMotion: motion ? "no-preference" : "reduce",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("console", (message) => {
+    if (["error", "warning"].includes(message.type()))
+      problems.push(`${name}: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => problems.push(`${name}: ${error.stack}`));
+  await page.addInitScript(() => {
+    if (location.protocol !== "about:")
+      localStorage.setItem("aeolus.language", "en");
+  });
+  // A page of its own below, so that leaving the app shows.
+  await page.goto("about:blank");
+  await page.goto("http://" + served.listen + "/" + hash);
+  const item = (id) => page.getByTestId(id);
+  async function connect() {
+    const [host, port] = served.listen.split(":");
+    await item("host").fill(host);
+    await item("port").fill(port);
+    await item("token").fill(token);
+    await item("connect").click();
+    await item("status").waitFor();
+  }
+  await connect();
+  const ui = {
+    page,
+    item,
+    phone,
+    connect,
+    title: (text) =>
+      page.waitForFunction(
+        (text) =>
+          document.querySelector("[data-testid=title]")?.textContent === text,
+        text,
+      ),
+    settled: async () => {
+      await item("leaving").waitFor({ state: "detached" });
+      await shown(page);
+    },
+    gone: (id) => item(id).waitFor({ state: "detached" }),
+    hash: () => page.evaluate(() => location.hash),
+    async choose(id) {
+      if (phone) await item("projects").click();
+      await item("panel-left").getByTestId(id).click();
+      await item("leaving").waitFor({ state: "detached" });
+    },
+    /** The first row on the screen and where it is. */
+    place: () =>
+      item("entries").evaluate((list) => {
+        const { top } = list.getBoundingClientRect();
+        const row = [...list.querySelectorAll("[data-testid^=entry-]")].find(
+          (row) => row.getBoundingClientRect().bottom > top + 1,
+        );
+        return {
+          row: row?.dataset.testid,
+          top: Math.round(row?.getBoundingClientRect().top - top),
+          left:
+            list.firstElementChild.lastElementChild.getBoundingClientRect()
+              .bottom - list.getBoundingClientRect().bottom,
+        };
+      }),
+    async scroll(by) {
+      await item("entries").hover();
+      await page.mouse.wheel(0, by);
+      await page.waitForTimeout(150);
+    },
+    /** The history moves in its own time, so wait until it stands still. */
+    async back(times = 1) {
+      for (let i = 0; i < times; i++) await page.goBack();
+    },
+    close: () => context.close(),
+  };
+  return ui;
+}
+
+const near = (a, b, text) => {
+  assert.equal(a.row, b.row, text);
+  assert(Math.abs(a.top - b.top) <= 1, `${text}: ${a.top} and ${b.top}`);
+};
+
+const cases = {
+  /** The place in a text belongs to the way back, not to a new visit. */
+  async returning() {
+    for (const width of [390, 1360]) {
+      const ui = await client("returning", { width });
+      const { page, item, phone } = ui;
+      await ui.choose("subject-notes");
+      await ui.settled();
+      assert.equal(Math.round((await ui.place()).left), 0);
+      await ui.scroll(-1800);
+      const before = await ui.place();
+      assert(before.left > 1000);
+
+      await ui.choose("settings-link");
+      await item("settings").waitFor();
+      if (phone) {
+        // One button leads back, at the place of the one it replaces.
+        assert.equal(await item("projects").count(), 0);
+        const back = await item("back").boundingBox();
+        assert(back.x < 12 && back.width >= 44 && back.height >= 44);
+        await item("back").click();
+      } else {
+        assert.equal(await item("back").count(), 0);
+        await ui.back();
+      }
+      await ui.title("Field notes");
+      await ui.settled();
+      near(await ui.place(), before, "from the settings");
+      assert.equal(await item("latest").count(), 1);
+
+      // Another project in between, and an answer in the meantime.
+      await ui.choose("subject-other");
+      await ui.settled();
+      data.entries({
+        id: "reply-late" + width,
+        subject: "notes",
+        role: "Architect",
+        architect: "claude",
+        run: "late" + width,
+        text: "A late answer",
+      });
+      await ui.back();
+      await ui.title("Field notes");
+      await ui.settled();
+      near(await ui.place(), before, "from another project");
+      await item("latest")
+        .and(page.getByLabel(/^New messages/))
+        .waitFor();
+
+      // Choosing a project is a new visit.
+      await ui.choose("subject-other");
+      await ui.choose("subject-notes");
+      await ui.settled();
+      assert((await ui.place()).left <= 1);
+      await page.getByText("A late answer").last().waitFor();
+
+      // A page continues where it was, too.
+      await page.setViewportSize({ width, height: 420 });
+      await ui.choose("settings-link");
+      const top = () => item("settings").evaluate((n) => n.scrollTop);
+      await item("settings").evaluate((n) => (n.scrollTop = 120));
+      await page.waitForTimeout(150);
+      if (phone) await ui.back();
+      else await ui.choose("main-link");
+      await ui.gone("settings");
+      if (phone) await page.goForward();
+      else await ui.back();
+      await item("settings").waitFor();
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-testid=settings]").scrollTop === 120,
+      );
+      if (phone) await ui.back();
+      else await ui.choose("main-link");
+      await ui.choose("settings-link");
+      assert.equal(await top(), 0);
+      await ui.close();
+      ok(width + ": going back continues where the reader was");
+    }
+  },
+
+  /** The browser's own buttons and an address work as on any page. */
+  async history() {
+    const ui = await client("history");
+    const { page, item } = ui;
+    assert.equal(await ui.hash(), "");
+    await ui.choose("subject-notes");
+    assert.equal(await ui.hash(), "#project/notes");
+    await ui.choose("settings-link");
+    assert.equal(await ui.hash(), "#settings");
+    await page.reload();
+    await item("settings").waitFor();
+    await ui.back();
+    await ui.title("Field notes");
+    await page.goForward();
+    await ui.title("Settings");
+    await ui.back();
+    await page.reload();
+    await ui.title("Field notes");
+    await ui.settled();
+    await ui.back();
+    await ui.title("Console");
+    assert.equal(await ui.hash(), "");
+    await ui.back();
+    assert.equal(page.url(), "about:blank");
+    await ui.close();
+    ok("the browser goes back, forward and reloads a place");
+
+    // An address can be older than its project.
+    for (const hash of ["#project/gone", "#nothing", "#project/%E0%A4%A"]) {
+      const old = await client("address", { hash });
+      await old.title("Console");
+      await old.close();
+    }
+    const direct = await client("address", { hash: "#project/other" });
+    await direct.title("Release checks");
+    await direct.settled();
+    // The arrow of a page works without a way that led there.
+    await direct.choose("usage-link");
+    await direct.page.reload();
+    await direct.title("Usage");
+    await direct.item("back").click();
+    await direct.title("Release checks");
+    await direct.close();
+    const page2 = await client("address", { hash: "#inbox" });
+    await page2.title("Inbox");
+    await page2.item("back").click();
+    await page2.title("Console");
+    assert.equal(await page2.hash(), "");
+    await page2.close();
+    ok("an address opens its place or the console");
+  },
+
+  /** What covers the screen closes first and leaves no step behind. */
+  async covers() {
+    const ui = await client("covers");
+    const { page, item } = ui;
+    await ui.choose("subject-notes");
+    const panel = item("panel-left");
+    await item("projects").click();
+    await panel.waitFor();
+    await ui.back();
+    await panel.waitFor({ state: "hidden" });
+    await ui.title("Field notes");
+
+    await item("conversation").click();
+    await item("delegation").waitFor();
+    await ui.back();
+    await ui.gone("delegation");
+    assert.equal(await ui.hash(), "#project/notes");
+    // Closed by hand, it is no step either.
+    for (let i = 0; i < 3; i++) {
+      await item("conversation").click();
+      await item("delegation").waitFor();
+      await page.keyboard.press("Escape");
+      await ui.gone("delegation");
+    }
+    await ui.back();
+    await ui.title("Console");
+    await page.goForward();
+    await ui.title("Field notes");
+
+    // Who goes back the moment something appears still means just that.
+    for (let i = 0; i < 5; i++) {
+      await page.evaluate(() => {
+        const seen = new MutationObserver(() => {
+          if (!document.querySelector("[data-testid=action-rotate]")) return;
+          seen.disconnect();
+          history.back();
+        });
+        seen.observe(document.body, { childList: true, subtree: true });
+      });
+      await item("more").click();
+      await ui.gone("action-rotate");
+      await page.waitForFunction(() => !history.state?.cover);
+      assert.equal(await ui.hash(), "#project/notes");
+      await ui.title("Field notes");
+    }
+
+    // A question above a sheet: one step for each of them.
+    await item("more").click();
+    await item("action-rotate").click();
+    await item("confirm").waitFor();
+    await ui.back();
+    await ui.gone("confirm");
+    await ui.title("Field notes");
+
+    // A place that opens from a sheet takes over its step.
+    await item("more").click();
+    await item("action-search").click();
+    await item("search").fill("release");
+    await item("result-subject-other").click();
+    await ui.title("Release checks");
+    await ui.back();
+    await ui.title("Field notes");
+    await ui.gone("search");
+    await ui.back();
+    await ui.title("Console");
+    ok("the way back closes a drawer, a sheet or a question first");
+
+    // Escape belongs to what covers. It never leaves a place.
+    await ui.choose("settings-link");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    await ui.title("Settings");
+
+    // Whoever signs in again finds the console, not the settings.
+    await item("sign-out").click();
+    await item("confirm").click();
+    await item("token").waitFor();
+    assert.equal(await ui.hash(), "");
+    await ui.connect();
+    await ui.title("Console");
+    await ui.close();
+    ok("escape stays and signing out forgets the place");
+  },
+
+  /** The header and the drawer keep one button at one place. */
+  async header() {
+    const ui = await client("header");
+    const { page, item } = ui;
+    const spot = async (id) => {
+      const { x, y, width, height } = await item(id).boundingBox();
+      return [x, y, width, height].map(Math.round);
+    };
+    const open = await spot("projects");
+    await item("projects").click();
+    await item("hide-projects").waitFor();
+    assert.deepEqual(await spot("hide-projects"), open);
+    await page.screenshot({ path: screenshots + "/navigation-drawer.png" });
+    await page.touchscreen.tap(open[0] + 22, open[1] + 22);
+    await item("panel-left").waitFor({ state: "hidden" });
+
+    // The name opens the settings, with room for a finger.
+    await ui.choose("subject-notes");
+    const name = await item("conversation").boundingBox();
+    assert(name.height >= 44 && name.width >= 80);
+    await page.touchscreen.tap(name.x + 20, name.y + name.height / 2);
+    await item("delegation").waitFor();
+    await page.keyboard.press("Escape");
+    await ui.gone("delegation");
+    await page.screenshot({ path: screenshots + "/navigation-header.png" });
+
+    // The activity button tells that something runs.
+    const button = item("activity");
+    assert.equal(await button.getAttribute("aria-label"), "Show activity");
+    await liveReply(f, "notes", async () => {
+      await page.getByLabel("Show activity · Running").waitFor();
+      await button.click();
+      const panel = item("panel-right");
+      await panel.waitFor();
+      await item("hide-activity").click();
+      await panel.waitFor({ state: "hidden" });
+      await ui.settled();
+      // It ends once its reply was read.
+      await page.evaluate(() => (document.hasFocus = () => true));
+    });
+    await page.getByLabel("Show activity", { exact: true }).waitFor();
+    await ui.close();
+    ok("each button of the header has one place and says what it does");
+  },
+
+  /** The drawer closes before the next conversation keeps the phone busy. */
+  async motion() {
+    const ui = await client("motion", { motion: true });
+    const { page, item } = ui;
+    /** What is painted while `change` runs, from the press on. */
+    const frames = async (change) => {
+      await page.evaluate(() => {
+        const at = (id) => document.querySelector(`[data-testid="${id}"]`);
+        const visible = (node) => {
+          let opacity = node ? 1 : 0;
+          for (let n = node; n; n = n.parentElement)
+            opacity *= Number(getComputedStyle(n).opacity);
+          return opacity;
+        };
+        window.painted = [];
+        window.sampling = true;
+        requestAnimationFrame(function sample() {
+          const panel = at("panel-left");
+          const list = at("entries") ?? at("settings");
+          window.painted.push({
+            time: performance.now(),
+            title: at("title").textContent,
+            row: list?.querySelector("[data-testid^=entry-]")?.dataset.testid,
+            settings: !!at("settings"),
+            shown: visible(list),
+            x: list?.getBoundingClientRect().x,
+            drawer: panel?.checkVisibility()
+              ? panel.getBoundingClientRect().right
+              : 0,
+          });
+          if (window.sampling) requestAnimationFrame(sample);
+        });
+      });
+      await change();
+      await page.waitForTimeout(700);
+      return page.evaluate(() => {
+        window.sampling = false;
+        return window.painted;
+      });
+    };
+    await item("projects").click();
+    await page.waitForTimeout(500);
+    const chosen = await frames(() => item("subject-notes").click());
+    const named = chosen.findIndex((p) => p.title === "Field notes");
+    const drawn = chosen.findIndex((p) => p.row?.includes("notes"));
+    assert(named >= 0 && named < drawn, "the header answers first");
+    assert(chosen[named].drawer > 100, "while the drawer is still open");
+    const steps = new Set(
+      chosen.slice(named, drawn).map((p) => Math.round(p.drawer)),
+    );
+    assert(steps.size >= 4, "the drawer moves: " + [...steps]);
+    // Its way is seen from the beginning, also with few frames a second.
+    const open = chosen[named].drawer;
+    const start = chosen.findIndex((p) => p.drawer < open - 1);
+    const early = chosen.filter(
+      (p, i) => i >= start && p.time < chosen[start].time + 30,
+    );
+    assert(early.at(-1).drawer > open * 0.6, "not at once");
+    const pale = Math.min(...chosen.slice(0, drawn).map((p) => p.shown));
+    assert(pale > 0.3 && pale < 0.9, "the last place turns pale: " + pale);
+    assert(chosen[drawn].drawer < 40, "and is gone: " + chosen[drawn].drawer);
+    // It fades in from the right and ends at its place.
+    const rising = chosen.slice(drawn);
+    const levels = new Set(rising.map((p) => p.shown.toFixed(1)));
+    assert(levels.size >= 3, "it fades in: " + [...levels]);
+    assert.equal(rising.at(-1).shown, 1);
+    assert.equal(rising.at(-1).x, 0);
+    assert(Math.max(...rising.map((p) => p.x)) > 2);
+
+    // The same for a press beside it.
+    await item("projects").click();
+    await page.waitForTimeout(500);
+    const closed = await frames(() => page.touchscreen.tap(370, 500));
+    assert(new Set(closed.map((p) => Math.round(p.drawer))).size >= 5);
+    assert.equal(closed.at(-1).drawer, 0);
+
+    // The way back comes from the other side and waits for nothing.
+    await ui.choose("settings-link");
+    await page.waitForTimeout(400);
+    const returned = await frames(() => item("back").click());
+    const again = returned.filter((p) => p.row?.includes("notes"));
+    assert(Math.min(...again.map((p) => p.x)) < -2);
+    assert(!returned.some((p) => p.title === "Field notes" && p.settings));
+    assert.equal(again.at(-1).shown, 1);
+    await ui.close();
+
+    // Beside a docked panel nothing slides, and nothing waits.
+    const wide = await client("motion", { width: 1360, motion: true });
+    await wide.choose("subject-notes");
+    await wide.settled();
+    assert.equal(await wide.item("leaving").count(), 0);
+    await wide.close();
+
+    // Reduced motion shows the next place at once.
+    const still = await client("motion");
+    await still.item("projects").click();
+    await still.item("subject-notes").click();
+    assert.equal(await still.item("leaving").count(), 0);
+    await still.close();
+    ok("the drawer closes, then the next place appears");
+  },
+};
+
+try {
+  const wanted = only?.split(",") ?? Object.keys(cases);
+  await Promise.all(
+    wanted.filter((name) => name !== "motion").map((name) => cases[name]()),
+  );
+  // Alone, because it measures time.
+  if (wanted.includes("motion")) await cases.motion();
+  assert.deepEqual(problems, []);
+  ok("no violation, warning or error");
+} finally {
+  await browser.close();
+  served.close();
+  await f.close();
+}

@@ -13,15 +13,24 @@ full list, including ignored decisions.
 
 The right **Activity** panel follows all active projects in Console or
 only the open project. Select a run, native helper or worker to inspect
-its current attempt. Open **Actions → Activity history** for older runs.
+its current attempt. Its details can also stop or redirect the work and lead
+to its conversation. The clock at the top of the panel and **Actions →
+Activity history** open older runs.
 It starts with the latest 20. **Earlier runs** shows more of them.
-Use Ctrl+K or Command+K to find a title, directory or message.
+Use Ctrl+K or Command+K to find a title, directory or message. The search
+begins with the projects you used last. The arrow keys move through the
+results and Enter in the field opens the first one.
+
+The browser's Back and Forward buttons move between the places you opened,
+and a conversation continues where you left it. Back closes an open dialog or
+drawer first. The address names the place, so you can reload or bookmark it.
 
 On a wide screen, hide either panel with the button in its upper corner to
 give the conversation more space. The browser remembers it. The same button
 in the header brings the panel back.
 On a phone, use the left and right header buttons. Swipe the panel toward
-its edge, tap outside it or press Esc to close it. A sheet, a drawer
+its edge, tap outside it or press Esc to close it. The inbox, the usage and
+the settings have an arrow back in place of the left button. A sheet, a drawer
 or a text selection pauses automatic reading. The interface respects
 reduced motion.
 
@@ -32,7 +41,7 @@ Use `aeolus doctor` on the host to check settings for the next start.
 
 The browser loads Geist, Geist Mono and Lucide assets locally, including
 in the Linux package. Open **Settings → About** to read their licenses
-separately from the Aeolus license.
+under **Third-party licenses**, separately from the Aeolus license.
 
 ## Start on loopback
 
@@ -166,8 +175,8 @@ handing a device to anyone else.
 
 Open **Settings → General** to see how this browser is signed in under
 **Connection**, and its device ID and expiration under **Remembered devices**.
-**Sign out** revokes this browser's remembered access and signs out other
-tabs using that grant. A tab signed in separately with the main token
+**Sign out** asks first. It revokes this browser's remembered access and signs
+out other tabs using that grant. A tab signed in separately with the main token
 keeps its own session. To revoke another device, sign in with the main
 token without remembering it, for example in a private window. Match its
 short ID and sign-in time, then select **Revoke**. If the answer is lost,
@@ -207,11 +216,12 @@ token again. Keep the variable out of shell profiles and service settings.
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
 - **New project** requires a directory on the daemon host and an initial
-  message. Select an architect to see its configured model. Choose a
+  message. Below the field it offers directories that already have a
+  project. Select an architect to see its configured model. Choose a
   supported reasoning level or keep the configured default. Later sends
   cannot override the model. The editor shows the running model or
   the [next configured model](configuration.md#per-architect-models) when
-  idle. The actions menu can request session rotation.
+  idle. The actions menu shows it too and can request session rotation.
   Multiple conversations can run in the same checkout. The project editor
   shows the number of other active conversations sharing that workspace.
   Coordinate edits to shared files or use separate worktrees.
@@ -243,9 +253,11 @@ token again. Keep the variable out of shell profiles and service settings.
   The interface displays snapshots and published previews. It cannot
   manufacture token-by-token output from a client that only returns a
   final answer.
-- **Inbox** separates decisions, ordinary unread replies and running
-  projects. Open a decision to review its prompt before approving or
-  answering. The arrow keys move between the offered answers. A reply
+- **Inbox** lists decisions first, then reminders about quiet work,
+  ordinary unread replies and ignored questions. Open a decision to review
+  its prompt before approving or answering. The arrow keys move between the
+  offered answers. **Mark all read** settles one reply after the other and
+  stops at the first that fails. A reply
   becomes read once you have scrolled from its heading through the end and
   paused there for 300 ms in the focused tab. Jumping past unseen text
   keeps it unread. A complete **Reply preview** above the current card
@@ -274,7 +286,7 @@ requires an explicit new answer. Signing out clears unsent tab drafts.
 
 ## Configure a conversation
 
-Open a project and select the sliders button in its header, or
+Open a project and select its name in the header, or
 **Actions → Conversation settings**. The dialog shows the title,
 directory, architect and model. The **Delegation** switch controls
 Aeolus executor jobs for this conversation only. See

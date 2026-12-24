@@ -344,7 +344,6 @@ async function desktop(open) {
   });
   const { page, state, item, box, publish, shot, still } = t;
   const press = (key) => page.keyboard.press(key);
-  const length = await page.evaluate(() => history.length);
   assert.match(
     await item("project-list").innerText(),
     /^Inbox\s+3\s[^]*\sRunning\s+2\s[^]*\sIdle\s+3\s/,
@@ -494,22 +493,22 @@ async function desktop(open) {
   await page.evaluate(() => window.resumeTimers());
   await press("Control+k");
   assert.equal(await item("search").count(), 1);
-  await item("search").fill("atlas-web");
-  const results = page.locator('[data-testid^="result-"]');
-  await results.first().waitFor();
-  assert.equal(await results.count(), state.subjects.length);
-  await shot("search");
   await press("Escape");
   await item("search").waitFor({ state: "detached" });
   assert.equal(await focused(page), "draft");
   await press("Meta+k");
+  const results = page.locator('[data-testid^="result-"]');
+  assert.equal(await results.count(), 8);
+  await item("search").fill("atlas-web");
+  await item("results").getByText("Projects", { exact: true }).waitFor();
+  assert.equal(await results.count(), state.subjects.length);
+  await shot("search");
   await item("search").fill("race in");
-  await results.first().click();
+  await page.locator('[data-testid^="result-payment-"]').click();
   const heading = (name) =>
     page.waitForFunction(
       (name) =>
-        document.querySelector("[data-testid=status]").parentElement
-          .firstElementChild.textContent === name,
+        document.querySelector("[data-testid=title]").textContent === name,
       name,
     );
   await heading("Checkout retries");
@@ -529,14 +528,23 @@ async function desktop(open) {
   assert.equal(await item("panel-right").isVisible(), false);
   await shot("usage");
 
-  // Pages replace each other. The browser's own way back leaves Aeolus.
   await item("group-inbox").click();
   await heading("Inbox");
   assert.equal(await item("group-inbox").getAttribute("aria-current"), "page");
   await shot("inbox");
   await settings(t);
-  assert.equal(await page.title(), "Aeolus");
-  assert.equal(await page.evaluate(() => history.length), length);
+  // The browser's own way back passes each place. Whatever was open above
+  // one of them leaves no step of its own.
+  assert.equal(await page.title(), "Settings · Aeolus");
+  for (const name of ["Inbox", "Usage", "Checkout retries"]) {
+    await page.goBack();
+    await heading(name);
+    assert.equal(await page.title(), name + " · Aeolus");
+  }
+  await page.goBack();
+  await page.waitForFunction(() => document.title === "Aeolus");
+  await page.goForward();
+  await heading("Checkout retries");
   assert.deepEqual(t.writes, []);
   await t.close();
 }
@@ -828,6 +836,7 @@ async function phone(open) {
     await item(name).waitFor();
     await shot("phone-page-" + name);
   }
+  await item("back").click();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 640 });
   await item("projects").click();

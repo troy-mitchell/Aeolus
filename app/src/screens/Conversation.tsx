@@ -10,12 +10,24 @@ import { View } from "react-native";
 import { receipts } from "../../../client/reading.js";
 import { tr } from "../../../client/text.js";
 import { transcript, type Message } from "../../../client/transcript.js";
+import { usePlace } from "../place";
 import { useActions, useSession, type View as Session } from "../session";
 import type { Store } from "../storage";
-import { Button, Empty, IconButton, themed, useReducedMotion } from "../ui";
+import {
+  Button,
+  Empty,
+  IconButton,
+  Presence,
+  themed,
+  useReducedMotion,
+} from "../ui";
 import { Composer } from "./Composer";
 import { useRoom } from "./ConversationDevice";
-import { ConversationList, type ListHandle } from "./ConversationList";
+import {
+  ConversationList,
+  type ListHandle,
+  type Spot,
+} from "./ConversationList";
 import { useReading } from "./ConversationReading";
 import { Fold, type RowModel } from "./ConversationRow";
 
@@ -25,12 +37,20 @@ type Memory = {
   reads: ReturnType<typeof receipts>;
   /** The last request of open() that was shown. */
   seq?: number;
+  /** Where the reader left each conversation, unless that was its end. */
+  spots: Map<string, Left & { spot: Spot }>;
+};
+/** What the reader had on display after leaving the end of the list. */
+type Left = {
+  /** The last message then. A later one is news. */
+  last?: string;
+  rows: Set<string>;
 };
 const memories = new WeakMap<Store, Memory>();
 function remember(store: Store) {
   let memory = memories.get(store);
   if (!memory) {
-    memory = { pages: new Map(), reads: receipts() };
+    memory = { pages: new Map(), reads: receipts(), spots: new Map() };
     memories.set(store, memory);
   }
   return memory;
@@ -45,8 +65,7 @@ export function Conversation() {
   const actions = useActions();
   const still = useReducedMotion();
   const { above } = useRoom();
-  const subject = useSession((s) => s.subject);
-  const entry = useSession((s) => s.entry);
+  const { subject, entry, leaving, returned } = usePlace();
   const [memory] = useState(() => remember(actions.drafts));
   const [pages] = useState(() => {
     const pages = memory.pages.get(subject) ?? transcript();
@@ -58,8 +77,12 @@ export function Conversation() {
   // Folding and paging change the rows without a snapshot.
   const [changes, changed] = useReducer((n: number) => n + 1, 0);
   const [room, setRoom] = useState(0);
+  // Going back continues where the reader was. Anything else shows the end.
+  const [before] = useState(() =>
+    returned && !entry ? memory.spots.get(subject) : undefined,
+  );
   // The last message the reader has followed, once the list leaves the end.
-  const [left, setLeft] = useState<{ last?: string }>();
+  const [left, setLeft] = useState<{ last?: string } | undefined>(before);
 
   // Page back to an entry before the rows are drawn.
   const shown = useMemo(() => {
@@ -70,7 +93,7 @@ export function Conversation() {
   }, [entry]);
 
   // The rows on display stay while the reader is not at the end.
-  const display = useRef<Set<string>>(undefined);
+  const display = useRef(before?.rows);
   const select = useCallback(
     (s: Session) => pages.view(s.state, subject, display.current),
     [pages, subject, changes, shown],
@@ -83,11 +106,28 @@ export function Conversation() {
   });
   const follow = useCallback(
     (follows: boolean) =>
-      setLeft(follows ? undefined : { last: lastMessage(latest.current) }),
+      setLeft((left) =>
+        follows ? undefined : (left ?? { last: lastMessage(latest.current) }),
+      ),
     [],
   );
+  const position = useRef(left);
+  position.current = left;
+  useLayoutEffect(() => {
+    const handle = list.current!;
+    return () => {
+      const spot = handle.spot();
+      if (spot && display.current)
+        memory.spots.set(subject, {
+          last: position.current?.last,
+          rows: display.current,
+          spot,
+        });
+      else memory.spots.delete(subject);
+    };
+  }, [memory, subject]);
 
-  const observe = useReading(reads, rows, list);
+  const observe = useReading(reads, rows, list, leaving);
   useLayoutEffect(() => {
     if (shown) reads.visit(entry?.visit ? shown.key : undefined);
   }, [shown]);
@@ -120,6 +160,7 @@ export function Conversation() {
             ref={list}
             rows={rows}
             shown={shown}
+            start={before?.spot}
             onFollow={follow}
             onMove={observe}
             head={
@@ -152,9 +193,9 @@ export function Conversation() {
               </View>
             }
           />
-          {left && (
+          <Presence shown={!!left} style={styles.jump}>
             <Latest news={news} onPress={() => list.current?.end(!still)} />
-          )}
+          </Presence>
         </View>
       </Fold.Provider>
       <Composer room={room} onSent={() => list.current?.end()} />
@@ -166,16 +207,14 @@ function Latest(props: { news: boolean; onPress: () => void }) {
   const styles = useStyles();
   const label = tr("Jump to the latest message");
   return (
-    <View pointerEvents="box-none" style={styles.jump}>
-      <View style={styles.latest}>
-        <IconButton
-          id="latest"
-          icon="down"
-          mark={props.news ? "accent" : undefined}
-          label={props.news ? tr("New messages") + ". " + label : label}
-          onPress={props.onPress}
-        />
-      </View>
+    <View style={styles.latest}>
+      <IconButton
+        id="latest"
+        icon="down"
+        mark={props.news ? "accent" : undefined}
+        label={props.news ? tr("New messages") + ". " + label : label}
+        onPress={props.onPress}
+      />
     </View>
   );
 }

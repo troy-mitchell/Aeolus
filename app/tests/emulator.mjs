@@ -11,7 +11,7 @@ import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
 
-const id = "io.github.troymitchell911.aeolus";
+const id = "io.github.troymitchell.aeolus";
 const [apk, screenshots] = process.argv.slice(2);
 assert(apk && screenshots, "usage: emulator.mjs APK SCREENSHOTS");
 assert.match(process.env.ANDROID_SERIAL ?? "", /^emulator-/);
@@ -31,7 +31,7 @@ function nodes(...options) {
       [...source.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]),
     );
     const [x1, y1, x2, y2] = (node.bounds ?? "").match(/\d+/g).map(Number);
-    return { ...node, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1 };
+    return { ...node, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, height: y2 - y1 };
   });
 }
 async function find(label, check, seconds = 30, ...options) {
@@ -221,6 +221,23 @@ try {
   await field("draft");
   step("back closes a sheet, then leaves the settings for the console");
 
+  await tap("projects");
+  await tap("settings-link");
+  // Yoga measures some rows differently from a browser and then keeps room
+  // for a second line.
+  const tab = await field("tab-about");
+  const track = await find(
+    "tabs",
+    (n) => n["content-desc"] === "Settings" && n.height >= tab.height,
+  );
+  assert(track.height < tab.height * 1.3, "the tabs have one line");
+  await tap("tab-about");
+  await field("license");
+  await tap("back");
+  await gone("license");
+  await field("draft");
+  step("the arrow in the header leads back as well");
+
   // "input text" goes around the keyboard, so press its keys instead. The
   // composer has the letters in the same places.
   const keyboard = async (shown) => {
@@ -267,6 +284,50 @@ try {
     await gone("search");
   }
   step("the search opens the keyboard and receives its keys");
+
+  // The form has almost the height of the screen before the keyboard opens.
+  await tap("more");
+  await tap("action-new");
+  const { y: low } = await field("create");
+  await tap("create");
+  await keyboard(true);
+  await find(
+    "the button above the keyboard",
+    (n) => n["resource-id"] === "create" && n.height > 0 && n.y < low,
+  );
+  capture("8-form-keyboard");
+  back();
+  await keyboard(false);
+  step("the buttons of a sheet stay above the keyboard");
+
+  // The field still has the focus, only its keyboard is gone.
+  await tap("create");
+  await keyboard(true);
+  for (const [name, value] of [
+    ["project-cwd", "/nowhere"],
+    ["project-text", "Hello"],
+  ]) {
+    back();
+    await keyboard(false);
+    await tap(name);
+    await keyboard(true);
+    shell("input", "text", value);
+  }
+  // The answer comes at any moment of the drawing. On a busy machine the
+  // keyboard stayed away in some of the attempts.
+  for (let i = 0; i < 5; i++) {
+    back();
+    await keyboard(false);
+    await tap("create");
+    await text("This directory does not exist");
+    await keyboard(true);
+  }
+  capture("8-form-refused");
+  back();
+  await keyboard(false);
+  back();
+  await gone("create");
+  step("a field with a problem opens the keyboard again");
 
   // Android starts the screen again in the same process for a new size.
   await type("draft", "Kept draft");

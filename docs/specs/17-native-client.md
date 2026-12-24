@@ -90,13 +90,43 @@ has used before. Keep them, or a user is signed out or loses a draft.
 
 ## Interaction
 
-A header holds the project drawer on the left and activity on the right.
-Dialogs are sheets, and the composer stays above the keyboard. The system back action closes the
-topmost sheet, then a drawer, then returns to the console, then leaves the
-app. A swipe from the edge opens a drawer and a swipe back closes it. A swipe
-down closes a sheet. The left panel stays open from 800 points of width and
+A header holds the project drawer on the left and activity on the right. The
+name of a project between them opens its settings. While the left panel is a
+drawer, the inbox, the usage and the settings have an arrow back in its place.
+Dialogs are sheets, and the composer stays above the keyboard. A swipe from
+the edge opens a drawer and a swipe back closes it. A swipe down closes a
+sheet. From 800 points of width a sheet is a dialog, and the actions open below
+their button. The left panel stays open from 800 points of width and
 the right one from 1110. Render untrusted Markdown as native text nodes. Open
 only `http` and `https` links, in the system browser.
+
+The way back closes the topmost question or sheet first, then a drawer, then
+leads through the places the user came from. [One module](../../client/trail.js)
+names the places and keeps the way:
+
+- The system back action of a phone and the arrow of a page follow it. Each
+  place is on it once and the console is its root. Choosing the console ends
+  the way, a link to one of its messages does not. The back action leaves the
+  app only from the console.
+- A browser uses its own history with one step for each place. Its address is
+  empty for the console, `#inbox`, `#usage`, `#settings` or `#project/` with
+  the ID. The listener never receives it. What covers the screen is one more
+  step, which disappears when it closes.
+- A page that is loaded again opens the same place, also when the daemon refused
+  its token in between. Signing out or another daemon starts at the console, and
+  so does an address whose project is gone.
+- A conversation or a page to which the user returns continues where they left
+  it. Opening a conversation in any other way shows its end or the message that
+  was asked for.
+
+A sheet on a phone stands on the lower edge. When its content needs another
+height, its upper edge moves there while the buttons below stay in place. A
+dialog keeps its upper edge instead. The search keeps one height for any
+result.
+
+The drawer or the sheet above it closes before a phone draws the next place.
+The header names that place at once. The last one takes no press and reads no
+reply meanwhile.
 
 Render a complete live reply with a [read address](07-event-delivery.md#attention)
 as a separate row above the current card. Measure from its heading through
@@ -104,6 +134,20 @@ the last line independently of the card's height. Only a displayed row
 that matches the active attempt, subject, address and full text qualifies.
 Keep it visible when a peer acknowledges it. Folded turns, truncated
 previews and old snapshots without an address cannot send a live read.
+
+The client sends a receipt by itself, so its failure shows no message. The
+reply stays unread, and another look sends the receipt again. If the user marks
+something as read that the newest snapshot no longer holds, another client was
+faster and the command counts as done.
+
+The inbox marks all replies as read with one command for each and stops at the
+first failure.
+
+A list of news says what changed. A message or a job that arrives while the
+reader follows the end fades in, and so does what a press unfolds. The first
+drawing, a row reached by scrolling and a message that arrives out of sight
+do not move. A settled row of the inbox and finished work in the activity
+panel fade out. In a browser the focus then goes to the next row.
 
 The device stores the appearance (system, light or dark) and the language.
 The language follows the daemon until the user chooses one. Text follows the
@@ -116,18 +160,23 @@ no screen has to.
 - Every control reacts to a mouse above it, except one that is disabled or
   already chosen.
 - Only keyboard focus draws a ring. Enter and the space bar press a control,
-  and the arrow keys change a tab.
+  and the arrow keys change a tab or a choice. In a row of tabs or choices the
+  tab key stops only at the chosen one.
+  The arrow keys also move through the actions and through the results of the
+  search. There Enter in the field opens the first result, and typing on a
+  result continues in the field.
 - Ctrl+K or Command+K opens the search, but not above a sheet or a question.
 - Either panel can be hidden while it stays open beside the content. The
   browser keeps the choice for its next visit. The content follows the panel,
   and the focus moves to the button that brings it back. The app has no such
   choice, and a hidden panel is still a drawer in a narrow window.
-- With a mouse the lines of the project panel are lower than a finger needs.
+- With a mouse the lines of the project panel and of the actions are lower than
+  a finger needs.
 - A resting mouse shows the name of an icon and the whole of a cut text, and
   nothing for a text that is complete.
 - Text of messages can be selected.
-- Escape closes the topmost question, sheet or drawer and nothing else. The
-  browser has its own way back. An input method keeps its own Escape.
+- Escape closes the topmost question, sheet or drawer and nothing else. An
+  input method keeps its own Escape.
 - What a sheet, a question or a drawer covers cannot take the focus. Closing it
   returns the focus to where it was, also to a button that was busy meanwhile.
   A project that moves to another group takes the focus along.
@@ -135,7 +184,9 @@ no screen has to.
 ## Builds
 
 `expo prebuild` generates the native projects. They are never committed.
-The application ID is `io.github.troymitchell911.aeolus` on both platforms.
+The application ID is `io.github.troymitchell.aeolus` on both platforms.
+It is permanent from the first published APK on. A phone takes another ID
+for another app, which gets neither the update nor the saved connection.
 The icon and the splash show the shared mark in the shared colors. The splash
 follows the system's light or dark mode and stays until the first screen.
 

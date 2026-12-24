@@ -10,20 +10,40 @@ AccessibilityInfo.addEventListener("reduceMotionChanged", reduced.set);
 export const useReducedMotion = () =>
   useSyncExternalStore(reduced.subscribe, reduced.get, reduced.get);
 
+/** The same outside of a component, at this moment. */
+export const stands = reduced.get;
+
 const enter = Easing.bezier(0.22, 1, 0.36, 1);
 const leave = Easing.bezier(0.4, 0, 0.8, 0.25);
+// Starts slowly enough to be seen where a phone shows only a few frames.
+const close = Easing.bezier(0.3, 0, 0.2, 1);
+
+/**
+ * In milliseconds: a surface that comes or goes, a drawer or a sheet that
+ * closes, something that ends where the finger left it or that changes sides,
+ * and a part that fades in place.
+ */
+const durations = {
+  enter: 340,
+  leave: 220,
+  close: 240,
+  settle: 200,
+  appear: 180,
+};
+const easings: Partial<Record<Move, (at: number) => number>> = { leave, close };
+export type Move = keyof typeof durations;
 
 /** Move at once under reduced motion. `done` runs unless a later move takes over. */
 export function move(
   value: Animated.Value,
   toValue: number,
-  kind: "enter" | "leave" | "settle",
+  kind: Move,
   done?: () => void,
 ) {
   Animated.timing(value, {
     toValue,
-    duration: reduced.get() ? 0 : { enter: 340, leave: 220, settle: 200 }[kind],
-    easing: kind === "leave" ? leave : enter,
+    duration: reduced.get() ? 0 : durations[kind],
+    easing: easings[kind] ?? enter,
     useNativeDriver: nativeDriver,
   }).start(({ finished }) => {
     if (finished) done?.();

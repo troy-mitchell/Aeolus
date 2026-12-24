@@ -32,8 +32,9 @@ export function refusal(error) {
  * @param {() => Promise<unknown>} client.update Read a snapshot that includes the command.
  * @param {{ get(key: string): any, set(key: string, value: string): any, remove(key: string): any }} client.store
  * @param {() => string} client.newId A fresh, unguessable ID.
+ * @param {(id: string) => boolean} [client.settled] Whether the newest snapshot leaves nothing to read there.
  */
-export function commands({ api, update, store, newId }) {
+export function commands({ api, update, store, newId, settled }) {
   const inFlight = new Set();
   let abandoned = false;
 
@@ -61,7 +62,16 @@ export function commands({ api, update, store, newId }) {
       if (abandoned) return {};
       const refused = refusal(e);
       if (refused !== undefined) await store.remove(key);
-      return { note: refused ?? tr("Response not confirmed") };
+      const note = refused ?? tr("Response not confirmed");
+      const id = /^inbox\/(.+)\/read$/.exec(path)?.[1];
+      if (id === undefined || !settled) return { note };
+      // The refusal is newer than the snapshot on display.
+      if (refused !== undefined) await update();
+      if (abandoned) return {};
+      if (!settled(id)) return { note };
+      // Another client was faster, which is all that was wanted.
+      await store.remove(key);
+      return { result: {} };
     }
     if (abandoned) return {};
     await store.remove(key);

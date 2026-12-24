@@ -10,20 +10,22 @@ import type { RowModel } from "./ConversationRow";
 /**
  * Mark replies as read once the rules of client/reading.js say so. Returns
  * what to call when anything on screen may have changed. Nothing counts
- * while the app is away or offline, or below a sheet or a drawer.
+ * while the app is away or offline, below a sheet or a drawer, or once
+ * another place takes over.
  */
 export function useReading(
   reads: ReturnType<typeof receipts>,
   rows: RowModel[],
   list: RefObject<ListHandle | null>,
+  leaving: boolean,
 ) {
-  const { state, perform } = useActions();
+  const { state, submit } = useActions();
   const inbox = useSession((s) => s.state.inbox);
   const online = useSession((s) => s.online);
   const drawer = useSession((s) => !!s.drawer);
   const covered = useCovered();
   const foreground = useForeground();
-  const visible = online && foreground && !covered && !drawer;
+  const visible = online && foreground && !covered && !drawer && !leaving;
 
   const latest = useRef({ rows, visible });
   latest.current = { rows, visible };
@@ -34,7 +36,9 @@ export function useReading(
   const observe = useCallback(() => {
     frame.current ??= requestAnimationFrame(measure);
     async function acknowledge(id: string) {
-      if (!(await perform(markRead(id)))) reads.failed(id);
+      const { path, body } = markRead(id);
+      // The user asked for nothing, so a failure is nothing to tell.
+      if (!(await submit(path, body, () => {}))) reads.failed(id);
     }
     function measure() {
       frame.current = undefined;
@@ -54,7 +58,7 @@ export function useReading(
       for (const id of read) void acknowledge(id);
       if (wait !== undefined) pause.current = setTimeout(observe, wait);
     }
-  }, [reads, list, state, perform]);
+  }, [reads, list, state, submit]);
 
   useEffect(() => {
     if (visible) return observe();

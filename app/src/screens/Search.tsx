@@ -1,53 +1,96 @@
-import { memo, useEffect, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
-import { search } from "../../../client/search.js";
+import { memo, useEffect, useRef, useState } from "react";
+import { ScrollView, View, type ScrollViewInstance } from "react-native";
+import { search, type Excerpt, type Result } from "../../../client/search.js";
 import { tr } from "../../../client/text.js";
 import { useActions } from "../session";
-import { Field, Icon, radius, Row, Rows, Sheet, themed, touch } from "../ui";
+import {
+  Field,
+  Icon,
+  radius,
+  Row,
+  Rows,
+  Sheet,
+  side,
+  Span,
+  Text,
+  themed,
+  touch,
+} from "../ui";
+import { rowKeys } from "../ui/platform";
 
-type Result = ReturnType<typeof search>[number];
-
-/** Projects and messages that contain a text. */
+/** Projects and messages that contain a text, or the last projects. */
 export function Search({ close }: { close: () => void }) {
   const styles = useStyles();
-  const { height } = useWindowDimensions();
   const { state } = useActions();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Result[]>([]);
+  const [{ groups, empty }, setFound] = useState(() => search(state(), ""));
+  const list = useRef<ScrollViewInstance>(null);
+  const looked = useRef(query);
   // Look through all messages once for a frame, however fast the input is,
   // and never because a snapshot arrived.
   useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      setResults(search(state(), query)),
-    );
+    if (looked.current === query) return;
+    const frame = requestAnimationFrame(() => {
+      looked.current = query;
+      setFound(search(state(), query));
+      list.current?.scrollTo({ y: 0, animated: false });
+    });
     return () => cancelAnimationFrame(frame);
   }, [query, state]);
   return (
-    <Sheet title={tr("Search")} onClose={close}>
-      <View style={styles.field}>
-        <Icon name="search" tone="muted" />
-        <View style={styles.input}>
-          <Field
-            bare
-            autoFocus
-            id="search"
-            label={tr("Search")}
-            placeholder={tr("Search messages")}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            value={query}
-            onChangeText={setQuery}
-          />
+    <Sheet fixed title={tr("Search")} onClose={close}>
+      <View {...rowKeys} style={styles.body}>
+        <View style={styles.field}>
+          <Icon name="search" tone="muted" />
+          <View style={styles.input}>
+            <Field
+              bare
+              autoFocus
+              id="search"
+              label={tr("Search")}
+              placeholder={tr("Search projects and messages")}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              value={query}
+              onChangeText={setQuery}
+            />
+          </View>
         </View>
-      </View>
-      {/* The field stays where it is while the results change. */}
-      <View style={{ minHeight: height * 0.4 }}>
-        <Rows>
-          {results.map((result) => (
-            <ResultRow key={result.key} result={result} />
+        <ScrollView
+          ref={list}
+          testID="results"
+          style={styles.list}
+          contentContainerStyle={styles.groups}
+          keyboardShouldPersistTaps="handled"
+        >
+          {groups.map(({ key, label, rows }) => (
+            <View key={key}>
+              <Text
+                kind="small"
+                accessibilityRole="header"
+                style={styles.heading}
+              >
+                {label}
+              </Text>
+              <Rows>
+                {rows.map((result) => (
+                  <ResultRow key={result.key} result={result} />
+                ))}
+              </Rows>
+            </View>
           ))}
-        </Rows>
+          {empty && (
+            <View accessibilityLiveRegion="polite" style={styles.empty}>
+              <Text kind="label" style={styles.middle}>
+                {empty.title}
+              </Text>
+              <Text kind="small" style={styles.middle}>
+                {empty.hint}
+              </Text>
+            </View>
+          )}
+        </ScrollView>
       </View>
     </Sheet>
   );
@@ -60,20 +103,34 @@ const ResultRow = memo(function ResultRow({ result }: { result: Result }) {
     <Row
       id={"result-" + key}
       icon={kind === "project" ? "project" : "chat"}
-      title={title}
-      detail={text}
-      lines={2}
+      title={<Found in={title} />}
+      detail={<Found in={text} />}
+      lines={kind === "project" ? 1 : 2}
       onPress={() => open(place.id, place.entry)}
     />
   );
 });
 
+function Found({ in: { before, match, after } }: { in: Excerpt }) {
+  const styles = useStyles();
+  return (
+    <>
+      {before}
+      {!!match && <Span style={styles.match}>{match}</Span>}
+      {after}
+    </>
+  );
+}
+
 const useStyles = themed((c) => ({
+  body: { flex: 1 },
   field: {
     minHeight: touch,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    marginHorizontal: side + 2,
+    marginBottom: 6,
     paddingLeft: 12,
     paddingRight: 6,
     borderWidth: 1,
@@ -82,4 +139,10 @@ const useStyles = themed((c) => ({
     backgroundColor: c.soft,
   },
   input: { flex: 1 },
+  list: { flex: 1 },
+  groups: { gap: 10, paddingHorizontal: side + 2, paddingBottom: 14 },
+  heading: { paddingTop: 6, paddingBottom: 4, fontWeight: "500" },
+  match: { color: c.accent, fontWeight: "600" },
+  empty: { gap: 4, paddingTop: 56, paddingHorizontal: 12 },
+  middle: { textAlign: "center" },
 }));

@@ -1,0 +1,54 @@
+import type { ReactNode } from "react";
+import { View } from "react-native";
+import { tr } from "../../../client/text.js";
+import type { Place } from "../../../client/transcript.js";
+import { useActions } from "../session";
+import { CompactButton, themed } from "../ui";
+
+/** The first line of a sheet: whose it is, and the way to its conversation. */
+export function Origin(props: {
+  /** Omit it while the conversation is on the screen anyway. */
+  open?: Place;
+  children: ReactNode;
+}) {
+  const styles = useStyles();
+  const { open } = useActions();
+  const place = props.open;
+  return (
+    <View style={styles.line}>
+      <View style={styles.text}>{props.children}</View>
+      {place && (
+        <View style={styles.link}>
+          <CompactButton
+            id="open-conversation"
+            kind="quiet"
+            icon="link"
+            label={tr("Open conversation")}
+            onPress={() => open(place.id, place.entry, place.visit)}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+const useStyles = themed(() => ({
+  // A large font moves the link below the text.
+  line: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
+  text: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 150,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  // Its text, not the edge of the button, ends with the content.
+  link: { marginVertical: -10, marginRight: -11 },
+}));

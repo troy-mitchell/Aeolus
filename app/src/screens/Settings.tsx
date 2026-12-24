@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { parseAddress } from "../../../client/address.js";
 import { devices } from "../../../client/devices.js";
 import {
@@ -13,6 +13,7 @@ import { dark, light } from "../../../client/theme.js";
 import { fonts, platform } from "../platform";
 import { useActions, useSession } from "../session";
 import {
+  Appear,
   Button,
   Card,
   Fact,
@@ -27,96 +28,53 @@ import {
   Sheet,
   Spinner,
   tabKeys,
+  Tabs,
   tabStop,
   Text,
   themed,
-  touch,
+  type Colors,
+  type Theme,
 } from "../ui";
 import { mono, settings } from "../ui/platform";
 import { Connection } from "./Connection";
 
-type Tab = "general" | "environment" | "about";
-
 export function Settings() {
   const styles = useStyles();
   const checks = useSession((s) => hasChecks(s.state));
-  const [chosen, setTab] = useState<Tab>("general");
+  const [chosen, setTab] = useState("general");
   const report = readiness(useReading(checks && "environment"));
-  const tabs = (["general", "environment", "about"] as const).filter(
-    (key) => checks || key !== "environment",
-  );
-  const labels = {
-    general: tr("General"),
-    environment: tr("Environment"),
-    about: tr("About"),
-  };
-  const tab = tabs.includes(chosen) ? chosen : "general";
+  const tabs = [
+    { value: "general", label: tr("General") },
+    ...(checks
+      ? [
+          {
+            value: "environment",
+            label: tr("Environment"),
+            mark: report.issue ? report.title : undefined,
+          },
+        ]
+      : []),
+    { value: "about", label: tr("About") },
+  ];
+  const tab = tabs.some((t) => t.value === chosen) ? chosen : "general";
   return (
     <Page id="settings" width={settings}>
-      <View
-        {...tabKeys}
-        accessibilityRole="tablist"
-        accessibilityLabel={tr("Settings")}
-        style={styles.tabs}
-      >
-        {tabs.map((key) => (
-          <Choice
-            key={key}
-            id={"tab-" + key}
-            role="tab"
-            label={labels[key]}
-            // The dot in words
-            detail={
-              key === "environment" && report.issue ? report.title : undefined
-            }
-            chosen={key === tab}
-            onPress={() => setTab(key)}
-          />
-        ))}
-      </View>
-      {/* Keeps what was typed while another tab shows. */}
-      <View style={[styles.general, tab !== "general" && styles.hidden]}>
-        <General />
-      </View>
-      {tab === "environment" && <Environment report={report} />}
-      {tab === "about" && <About />}
+      <Tabs
+        id="tab"
+        label={tr("Settings")}
+        options={tabs}
+        value={tab}
+        onChange={setTab}
+      />
+      <Appear still again={tab} style={styles.content}>
+        {/* Keeps what was typed while another tab shows. */}
+        <View style={[styles.general, tab !== "general" && styles.hidden]}>
+          <General />
+        </View>
+        {tab === "environment" && <Environment report={report} />}
+        {tab === "about" && <About />}
+      </Appear>
     </Page>
-  );
-}
-
-function Choice(props: {
-  id: string;
-  role: "tab" | "radio";
-  label: string;
-  /** Announced with the label and marked with a dot. */
-  detail?: string;
-  chosen: boolean;
-  onPress: () => void;
-}) {
-  const styles = useStyles();
-  const { role, label, detail, chosen } = props;
-  return (
-    <Press
-      id={props.id}
-      accessibilityRole={role}
-      accessibilityLabel={detail ? label + " · " + detail : label}
-      // react-native-web knows only these names of the state.
-      aria-selected={role === "tab" ? chosen : undefined}
-      aria-checked={role === "radio" ? chosen : undefined}
-      {...(role === "tab" && tabStop(chosen))}
-      onPress={props.onPress}
-      fill={chosen ? "tint" : "none"}
-      style={[styles.choice, chosen && styles.active]}
-    >
-      <Text
-        kind="label"
-        tone={chosen ? "ink" : "mid"}
-        style={!chosen && styles.plain}
-      >
-        {label}
-      </Text>
-      {!!detail && <View style={styles.issue} />}
-    </Press>
   );
 }
 
@@ -153,28 +111,23 @@ function General() {
   const { setTheme, setLanguage } = useActions();
   return (
     <>
-      <View
-        accessibilityRole="radiogroup"
-        accessibilityLabel={tr("Appearance")}
-      >
-        <Section
-          title={tr("Appearance")}
-          action={
-            <Choice
-              id="theme-system"
-              role="radio"
-              label={tr("System")}
-              chosen={theme === "system"}
-              onPress={() => setTheme("system")}
-            />
-          }
+      <Section title={tr("Appearance")}>
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={tr("Appearance")}
+          {...tabKeys}
+          style={styles.samples}
         >
-          <View style={styles.samples}>
-            <Sample name="light" />
-            <Sample name="dark" />
-          </View>
-        </Section>
-      </View>
+          {(["light", "dark", "system"] as const).map((name) => (
+            <Sample
+              key={name}
+              name={name}
+              chosen={name === theme}
+              onPress={() => setTheme(name)}
+            />
+          ))}
+        </View>
+      </Section>
       <View style={styles.line} />
       <Section title={tr("Language")}>
         <Segments
@@ -196,36 +149,58 @@ function General() {
   );
 }
 
-/** A small picture of the workspace in the colors of one theme. */
-function Sample({ name }: { name: "light" | "dark" }) {
+/** An appearance with a small picture of the workspace in it. */
+function Sample(props: { name: Theme; chosen: boolean; onPress: () => void }) {
   const styles = useStyles();
-  const chosen = useSession((s) => s.preferences.theme === name);
-  const { setTheme } = useActions();
-  const colors = { light, dark }[name];
-  const bar = (key: number | string, style: object) => (
-    <View key={key} style={[{ backgroundColor: colors.ink }, style]} />
-  );
-  const panel = (
-    <View style={[styles.panel, { backgroundColor: colors.active }]}>
-      {[0, 1, 2, 3, 4].map((i) => bar(i, styles.stripe))}
-    </View>
-  );
+  const { name, chosen } = props;
+  // The longest name beside its check stays on one line. With a larger font
+  // fewer pictures are beside each other.
+  const minWidth = 40 + 60 * useWindowDimensions().fontScale;
   return (
     <Press
       id={"theme-" + name}
       accessibilityRole="radio"
       aria-checked={chosen}
-      onPress={() => setTheme(name)}
-      style={[styles.sample, chosen && styles.chosen]}
+      {...tabStop(chosen)}
+      onPress={props.onPress}
+      fill={chosen ? "tint" : "none"}
+      style={[styles.sample, { minWidth }, chosen && styles.chosen]}
     >
+      <View aria-hidden style={styles.picture}>
+        {name !== "dark" && <Workspace colors={light} />}
+        {name !== "light" && (
+          <Workspace colors={dark} half={name === "system"} />
+        )}
+      </View>
+      <View style={styles.caption}>
+        <Text kind="label" style={styles.name}>
+          {{ light: tr("Light"), dark: tr("Dark"), system: tr("System") }[name]}
+        </Text>
+        {chosen && <Icon name="check" size={15} />}
+      </View>
+    </Press>
+  );
+}
+
+/** The workspace in the colors of one theme, or only its right `half`. */
+function Workspace({ colors, half }: { colors: Colors; half?: boolean }) {
+  const styles = useStyles();
+  const bar = (key: number | string, style: object) => (
+    <View key={key} style={[{ backgroundColor: colors.ink }, style]} />
+  );
+  return (
+    <View style={[StyleSheet.absoluteFill, half && styles.half]}>
       <View
-        aria-hidden
         style={[
-          styles.picture,
-          { backgroundColor: colors.bg, borderColor: colors.line },
+          StyleSheet.absoluteFill,
+          styles.workspace,
+          half && styles.whole,
+          { backgroundColor: colors.bg },
         ]}
       >
-        {panel}
+        <View style={[styles.panel, { backgroundColor: colors.active }]}>
+          {[0, 1, 2, 3, 4].map((i) => bar(i, styles.stripe))}
+        </View>
         <View style={styles.middle}>
           {bar("mine", styles.mine)}
           <View style={styles.reply}>
@@ -234,16 +209,8 @@ function Sample({ name }: { name: "light" | "dark" }) {
           </View>
           {bar("draft", styles.draft)}
         </View>
-        {panel}
       </View>
-      <View style={styles.caption}>
-        <Icon name={name === "light" ? "sun" : "moon"} size={15} />
-        <Text kind="label" style={[styles.plain, styles.name]}>
-          {name === "light" ? tr("Light") : tr("Dark")}
-        </Text>
-        {chosen && <Icon name="check" size={15} />}
-      </View>
-    </Press>
+    </View>
   );
 }
 
@@ -308,6 +275,7 @@ function Devices() {
               {action && (
                 <Button
                   id={"revoke-" + key}
+                  kind="danger"
                   label={action.label}
                   busy={action.busy}
                   onPress={() => void revoke(device)}
@@ -328,10 +296,11 @@ function Environment(props: { report: ReturnType<typeof readiness> }) {
   return (
     <Card id="readiness">
       <Text kind="heading">{title}</Text>
+      {!!note && <Text kind="small">{note}</Text>}
       {rows.map(({ key, label, text, tone, command }) => (
         <View key={key} style={styles.check}>
           <View style={styles.result}>
-            <Text style={styles.name}>{label}</Text>
+            <Text style={styles.role}>{label}</Text>
             <Text kind="small" tone={tone && "red"}>
               {text}
             </Text>
@@ -343,7 +312,6 @@ function Environment(props: { report: ReturnType<typeof readiness> }) {
           )}
         </View>
       ))}
-      {!!note && <Text kind="small">{note}</Text>}
     </Card>
   );
 }
@@ -353,53 +321,65 @@ function About() {
   const daemon = health ? version(health) : undefined;
   const [license, setLicense] = useState<{ title: string; path: string }>();
   const more = <Icon name="right" size={16} tone="muted" />;
+  const parts = [
+    {
+      id: "icons",
+      name: "Lucide",
+      use: tr("Icons"),
+      path: "/lucide-license.txt",
+    },
+    ...fonts.map(({ name, path }) => ({
+      id: "font-" + name,
+      name,
+      use: tr("Font"),
+      path,
+    })),
+  ];
   return (
-    <Card id="about">
-      <Text kind="title">Aeolus</Text>
-      <View>
-        {daemon?.lines.map(({ key, label, text }) => (
-          <Fact key={key} label={label!}>
-            {text}
-          </Fact>
-        ))}
-        {health === null && <Text tone="muted">{tr("Offline")}</Text>}
-      </View>
-      <Rows>
-        <Row
-          id="license"
-          title={tr("Open source license")}
-          trailing={more}
-          onPress={() =>
-            setLicense({ title: tr("Open source license"), path: "/license" })
-          }
-        />
-        <Repository source={daemon?.source} />
-        <Row
-          id="icons"
-          title={tr("Icons")}
-          detail="Lucide"
-          trailing={more}
-          onPress={() =>
-            setLicense({ title: "Lucide", path: "/lucide-license.txt" })
-          }
-        />
-        {fonts.map(({ name, path }) => (
+    <>
+      <Card id="about">
+        <Text kind="title">Aeolus</Text>
+        <View>
+          {daemon?.lines.map(({ key, label, text }) => (
+            <Fact key={key} label={label!}>
+              {text}
+            </Fact>
+          ))}
+          {health === null && <Text tone="muted">{tr("Offline")}</Text>}
+        </View>
+        <Rows>
           <Row
-            key={name}
-            id={"font-" + name}
-            title={tr("Font")}
-            detail={name}
+            id="license"
+            title={tr("Open source license")}
             trailing={more}
-            onPress={() => setLicense({ title: name, path })}
+            onPress={() =>
+              setLicense({ title: tr("Open source license"), path: "/license" })
+            }
           />
-        ))}
-      </Rows>
+          <Repository source={daemon?.source} />
+        </Rows>
+      </Card>
+      <Card>
+        <Text kind="heading">{tr("Third-party licenses")}</Text>
+        <Rows>
+          {parts.map(({ id, name, use, path }) => (
+            <Row
+              key={id}
+              id={id}
+              title={name}
+              detail={use}
+              trailing={more}
+              onPress={() => setLicense({ title: name, path })}
+            />
+          ))}
+        </Rows>
+      </Card>
       {license && (
         <Sheet title={license.title} onClose={() => setLicense(undefined)}>
           <License path={license.path} />
         </Sheet>
       )}
-    </Card>
+    </>
   );
 }
 
@@ -455,30 +435,11 @@ function License({ path }: { path: string }) {
 }
 
 const useStyles = themed((c) => ({
-  tabs: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 3,
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: c.line,
-  },
-  choice: {
-    minHeight: touch,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-    borderRadius: radius.control,
-  },
+  content: { gap: 18 },
   general: { gap: 18 },
   hidden: { display: "none" },
-  active: { backgroundColor: c.active },
-  plain: { fontWeight: "400" },
-  issue: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.amber },
   line: { height: 1, backgroundColor: c.line },
-  samples: { flexDirection: "row", gap: 14 },
+  samples: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   sample: {
     flex: 1,
     padding: 5,
@@ -486,14 +447,17 @@ const useStyles = themed((c) => ({
     borderColor: c.line,
     borderRadius: radius.card,
   },
-  chosen: { borderColor: c.mid },
+  chosen: { borderColor: c.ink, backgroundColor: c.active },
   picture: {
     height: 78,
-    flexDirection: "row",
     overflow: "hidden",
     borderWidth: 1,
+    borderColor: c.line,
     borderRadius: 8,
   },
+  workspace: { flexDirection: "row" },
+  half: { left: "50%", overflow: "hidden" },
+  whole: { left: "-100%" },
   panel: { width: "22%", gap: 8, paddingHorizontal: 4, paddingTop: 11 },
   stripe: { height: 4, opacity: 0.11 },
   middle: {
@@ -516,8 +480,9 @@ const useStyles = themed((c) => ({
     minHeight: 34,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 7,
+    gap: 4,
+    paddingLeft: 5,
+    paddingRight: 3,
     paddingTop: 4,
   },
   name: { flex: 1, minWidth: 0 },
@@ -529,6 +494,8 @@ const useStyles = themed((c) => ({
     flexWrap: "wrap",
     columnGap: 12,
   },
+  // The result goes to its own line before a word of the role breaks.
+  role: { flexGrow: 1, flexShrink: 1 },
   command: { fontFamily: mono, color: c.body },
   license: { fontSize: 13, lineHeight: 20 },
 }));

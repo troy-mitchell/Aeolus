@@ -1,4 +1,5 @@
 import { agentName, attention, folder, quietReview, title } from "./model.js";
+import { read } from "./transcript.js";
 import { date, number, tr } from "./text.js";
 
 /**
@@ -7,6 +8,8 @@ import { date, number, tr } from "./text.js";
  * @typedef {import("./snapshot.js").Notice} Notice An inbox item
  * @typedef {{ subject: string, entry: string }} Target
  *   A message to open in its conversation
+ * @typedef {{ agent?: string, text: string }} Source
+ *   The agent of a conversation, and both its name and the directory
  */
 /**
  * A question or confirmation. Without `prompt` the full text is missing, so
@@ -15,32 +18,52 @@ import { date, number, tr } from "./text.js";
  * @property {string} title
  * @property {string} [notice]
  * @property {string} [prompt]
- * @property {{ agent?: string, text: string }} [source]
+ * @property {Source} [source]
  * @property {string[]} choices
  * @property {boolean} multiple
  * @property {{ label: string, placeholder: string }} [custom] Accept free text
- * @property {{ key: string, label: string, primary?: boolean }[]} actions
+ * @property {{ key: string, label: string, primary?: boolean, apart?: boolean }[]} actions
+ *   The one `apart` gives no answer. Keep it away from those that do
  * @property {Target} [open] Its conversation
  */
 /**
  * @typedef {object} InboxRow
  * @property {string} key
+ * @property {"question" | "alert" | "unread" | "quiet"} mark
  * @property {string} title
+ * @property {Source} [source]
  * @property {string} text
- * @property {string} time
- * @property {string} [reminder]
+ * @property {string} time Without the date if it is of today
+ * @property {string} label All of this for a screen reader
  * @property {Notice} [decide] Press to answer it with `decisionForm()`
  * @property {Target} open Press to open it, unless it can be decided
- * @property {{ key: string, label: string, request?: Request }[]} actions
- *   The one without a request opens the message
+ * @property {{ key: string, label: string, primary?: boolean, request?: Request }[]} actions
+ *   The one without a request does the same as a press
  */
 /**
  * @typedef {object} InboxSection
  * @property {string} key
  * @property {string} label
- * @property {string} [empty]
  * @property {InboxRow[]} rows
+ * @property {{ label: string, requests: Request[] }} [all]
+ *   Settles every row. Send one request after the other and stop at the first
+ *   that fails
  */
+
+/**
+ * @param {State} state
+ * @param {string} id
+ * @returns {Source | undefined}
+ */
+function source(state, id) {
+  const subject = state.subjects?.find((s) => s.id === id);
+  if (!subject) return;
+  const { adapter, cwd } = subject;
+  return {
+    agent: adapter,
+    text: [agentName(adapter), folder(cwd)].filter(Boolean).join(" · "),
+  };
+}
 
 /**
  * @param {State} state
@@ -67,7 +90,7 @@ function describe(state, item) {
     item.subject === "main" ||
     /^(inspection|direction|architect-wait):/.test(item.source)
   )
-    actions.push({ key: "decline", label: tr("Decline") });
+    actions.push({ key: "decline", label: tr("Decline"), apart: true });
   if (confirmation)
     actions.push({ key: "approve", label: tr("Approve"), primary: true });
   else {
@@ -84,19 +107,16 @@ function describe(state, item) {
       entry?.text ??
       state.exchanges.find((x) => x.id === item.source)?.answer ??
       item.text,
-    source: subject && {
-      agent: subject.adapter,
-      text: [agentName(subject.adapter), folder(subject.cwd), label]
-        .filter(Boolean)
-        .join(" · "),
-    },
+    source: source(state, item.subject),
     choices: form?.choices ?? [],
     multiple: !!form?.multiple,
     custom:
       item.kind === "question" && (!form || form.custom)
         ? {
             label: tr("Answer"),
-            placeholder: tr("Or write your own answer…"),
+            placeholder: form?.choices.length
+              ? tr("Or write your own answer…")
+              : tr("Write your answer…"),
           }
         : undefined,
     actions,
@@ -186,84 +206,111 @@ export function decisionForm(state, item) {
   };
 }
 
-/**
- * @param {State} state
- * @param {Notice & { started?: number }} item
- * @param {import("./snapshot.js").Run} [run] The item itself if it is a turn
- * @returns {InboxRow}
- */
-function row(state, item, run) {
-  /** @type {{ id: string, text: string } | undefined} */
-  const quiet = quietReview(run);
-  /** @type {(id: string) => Request} */
-  const read = (id) => ({ path: "inbox/" + id + "/read", body: {} });
-  /** @type {InboxRow["actions"]} */
-  const actions = [];
-  if (run) {
-    if (quiet)
-      actions.push({
-        key: "dismiss",
-        label: tr("Dismiss reminder"),
-        request: read(quiet.id),
-      });
-  } else if (!item.needs)
-    actions.push({
-      key: "read",
-      label: tr("Mark read"),
-      request: read(item.id),
-    });
-  else if (item.questionId) {
-    actions.push({ key: "open", label: tr("Open") });
-    const key = item.muted ? "restore" : "ignore";
-    if (state.features?.inbox?.includes(key))
-      actions.push({
-        key,
-        label: item.muted ? tr("Restore") : tr("Ignore"),
-        request: {
-          path: "inbox/" + item.id + "/" + key,
-          body: { questionId: item.questionId },
-        },
-      });
-  }
-  return {
-    key: item.id,
-    title: title(state, item.subject),
-    text: item.text?.replace(/\s+/g, " ").trim() ?? "",
-    time: date(item.at || item.started, true),
-    reminder: quiet && tr("Quiet") + " · " + quiet.text,
-    // A turn may keep the ID of a question it already got an answer to.
-    decide:
-      !run && item.questionId && !item.requiresResolution ? item : undefined,
-    open: { subject: item.subject, entry: quiet?.id ?? item.id },
-    actions,
-  };
+/** The time alone for what is of today. @param {number | undefined} at @param {number} now */
+function when(at, now) {
+  const day = (/** @type {number} */ ms) => new Date(ms).toDateString();
+  return date(at, !at || day(at) !== day(now));
 }
 
 /**
- * The inbox page. Ignored questions have a section only while there are any.
+ * @param {State} state
+ * @param {Pick<Notice, "id" | "subject" | "text" | "at">} item
+ * @param {number} now
+ * @param {Pick<InboxRow, "mark" | "decide" | "actions">} kind
+ * @returns {InboxRow}
+ */
+function row(state, item, now, kind) {
+  const name = title(state, item.subject),
+    from = source(state, item.subject),
+    text = item.text?.replace(/\s+/g, " ").trim() ?? "";
+  return {
+    key: item.id,
+    title: name,
+    source: from,
+    text,
+    time: when(item.at, now),
+    label: [name, from?.text, date(item.at, true), text]
+      .filter(Boolean)
+      .join(" · "),
+    open: { subject: item.subject, entry: item.id },
+    ...kind,
+  };
+}
+
+/** @param {State} state @param {Notice} item @param {number} now */
+function notice(state, item, now) {
+  /** @type {InboxRow["actions"]} */
+  const actions = [];
+  const { id, needs, muted, questionId } = item;
+  const decide = questionId && !item.requiresResolution ? item : undefined;
+  if (!needs)
+    actions.push({ key: "read", label: tr("Mark read"), request: read(id) });
+  else if (questionId) {
+    const key = muted ? "restore" : "ignore";
+    if (state.features?.inbox?.includes(key))
+      actions.push({
+        key,
+        label: muted ? tr("Restore") : tr("Ignore"),
+        request: { path: "inbox/" + id + "/" + key, body: { questionId } },
+      });
+    if (decide && !muted)
+      actions.push({
+        key: "answer",
+        label: item.kind === "confirmation" ? tr("Review") : tr("Answer"),
+        primary: true,
+      });
+  }
+  return row(state, item, now, {
+    mark: !needs ? "unread" : questionId ? "question" : "alert",
+    decide,
+    actions,
+  });
+}
+
+/**
+ * The inbox page, without the sections that have nothing. What needs the user
+ * comes first. Running work is there only while it has a reminder.
  * @param {State} state
  * @returns {InboxSection[]}
  */
-export function inbox(state) {
+export function inbox(state, now = Date.now()) {
   const [needs, unread, running] = attention(state);
   const ignored = state.inbox.filter((i) => i.muted);
-  /** @type {(key: string, label: string, rows: InboxRow[], empty?: string) => InboxSection} */
-  const section = (key, label, rows, empty) => ({
-    key,
-    label: label + " · " + number(rows.length),
-    empty: rows.length ? undefined : empty,
-    rows,
-  });
   /** @type {(items: Notice[]) => InboxRow[]} */
-  const notices = (items) => items.map((i) => row(state, i));
-  /** @type {InboxRow[]} */
-  const turns = running.map((/** @type {any} */ r) => row(state, r, r));
+  const notices = (items) => items.map((i) => notice(state, i, now));
+  const reminders = running.flatMap((run) => {
+    const quiet = quietReview(run);
+    if (!quiet) return [];
+    return row(state, { at: run.started, ...quiet }, now, {
+      mark: "quiet",
+      actions: [
+        {
+          key: "dismiss",
+          label: tr("Dismiss reminder"),
+          request: read(quiet.id),
+        },
+      ],
+    });
+  });
+  /** @type {[string, string, InboxRow[]][]} */
   const sections = [
-    section("needs", tr("Needs you"), notices(needs), tr("No pending items")),
-    section("unread", tr("Unread"), notices(unread), tr("No unread replies")),
-    section("running", tr("Running"), turns, tr("No active work")),
+    ["needs", tr("Needs you"), notices(needs)],
+    ["quiet", tr("Quiet"), reminders],
+    ["unread", tr("Unread"), notices(unread)],
+    ["ignored", tr("Ignored"), notices(ignored)],
   ];
-  if (ignored.length)
-    sections.push(section("ignored", tr("Ignored"), notices(ignored)));
-  return sections;
+  return sections
+    .filter(([, , rows]) => rows.length)
+    .map(([key, label, rows]) => ({
+      key,
+      label: label + " · " + number(rows.length),
+      rows,
+      all:
+        key === "unread" && rows.length > 1
+          ? {
+              label: tr("Mark all read"),
+              requests: rows.map((r) => read(r.key)),
+            }
+          : undefined,
+    }));
 }

@@ -5,11 +5,12 @@ import {
   details,
   type Event,
 } from "../../../client/activity.js";
-import { title } from "../../../client/model.js";
 import { reuse } from "../../../client/reuse.js";
 import type { Run } from "../../../client/snapshot.js";
 import { useActions, useSession, type Sheets } from "../session";
 import { Emphasis, Markdown, Sheet, Text, themed, useTip } from "../ui";
+import { Origin } from "./Origin";
+import { JobName, RunActions } from "./RunCard";
 import { Lines, LineView, still, Subagents, useRepaint } from "./RunCardLines";
 
 /** One attempt with its history, followed until another one replaces it. */
@@ -23,9 +24,23 @@ export function AttemptDetail(
     const run = state().runs.find((r) => r.id === id);
     return { ...run, id, attempt } as Run;
   });
-  const name = useSession((s) => title(s.state, shown.subject));
+  // Nothing can be done about an attempt that was replaced.
+  const { title, actions } = useSession((s) => {
+    const now = details(s.state, shown);
+    return {
+      title: now.title,
+      actions: now.notice === undefined ? now.actions : [],
+    };
+  });
   return (
-    <Sheet title={name} onClose={close} steady>
+    <Sheet
+      title={title}
+      onClose={close}
+      steady
+      footer={
+        actions.length > 0 && <RunActions run={shown.id} actions={actions} />
+      }
+    >
       <Details shown={shown} />
     </Sheet>
   );
@@ -40,6 +55,7 @@ function Details({ shown }: { shown: Run }) {
       ? { ...now, live: now.live.map(still) }
       : now;
   });
+  const here = useSession((s) => s.page === "chat" && s.subject);
   useRepaint(view.notice === undefined ? view.children?.until : undefined);
   const { notice, tools, note, events } = useHistory(shown);
   if (view.notice !== undefined || notice !== undefined)
@@ -51,14 +67,13 @@ function Details({ shown }: { shown: Run }) {
   const { evidence, result } = view;
   return (
     <>
-      <Text testID="attempt" kind="heading">
-        {view.agent} · {view.status}
-      </Text>
+      <Origin open={here === view.place.id ? undefined : view.place}>
+        <Text testID="attempt" kind="heading">
+          {view.agent} · {view.status}
+        </Text>
+      </Origin>
+      <JobName name={view.job} category={view.category} />
       <Text selectable>{view.text}</Text>
-      {!!view.category && <Text kind="small">{view.category}</Text>}
-      <Text kind="small" selectable>
-        {view.command}
-      </Text>
       <Lines lines={view.live} />
       <Subagents view={view.children} />
       <Lines lines={view.facts} />

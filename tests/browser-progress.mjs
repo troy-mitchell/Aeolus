@@ -124,7 +124,7 @@ async function reminders(browser, listen, width) {
     if (request.method() === "POST") writes.push(path);
     return {};
   });
-  const { item, brief } = app;
+  const { page, item, brief } = app;
   const quiet = "Quiet · Check background work";
   await brief.getByText("Planner · Reviewing", { exact: true }).waitFor();
   await brief.getByText("Input closed", { exact: true }).waitFor();
@@ -133,14 +133,14 @@ async function reminders(browser, listen, width) {
   // The reminder is no unread reply. It addresses its own message.
   if (width <= 800) await item("projects").click();
   await item("group-inbox").click();
-  await item("inbox-unread").getByText("Unread · 0", { exact: true }).waitFor();
-  const running = item("inbox-running");
-  await running.getByText("Running · 1", { exact: true }).waitFor();
-  await running.getByText(quiet, { exact: true }).waitFor();
-  await item("dismiss-parent").click();
+  const reminder = item("inbox-quiet");
+  await reminder.getByText("Quiet · 1", { exact: true }).waitFor();
+  await reminder.getByText("Check background work", { exact: true }).waitFor();
+  assert.equal(await page.getByTestId(/^inbox-/).count(), 1);
+  await item("dismiss-w").click();
   await eventually(() => writes.length, "the reminder is dismissed");
   assert.deepEqual(writes, ["inbox/w/read"]);
-  await item("item-parent").click();
+  await item("item-w").click();
   await item("inbox").waitFor({ state: "detached" });
   assert.equal(await item("entry-ask").count(), 1);
   const full = item("entries").getByTestId("run-parent");

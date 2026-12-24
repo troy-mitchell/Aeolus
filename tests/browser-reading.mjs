@@ -158,7 +158,7 @@ export async function readingScenarios(browser, listen) {
       // A selection interrupts reading until it is released.
       await page.evaluate(() =>
         getSelection().selectAllChildren(
-          document.querySelector('[data-testid="status"]').parentElement,
+          document.querySelector('[data-testid="title"]').parentElement,
         ),
       );
       await press("End");
@@ -171,7 +171,7 @@ export async function readingScenarios(browser, listen) {
       await page.getByTestId("more").click();
       await page.getByTestId("action-search").click();
       await page.getByTestId("search").fill("step 70");
-      await page.getByTestId(/^result-/).click();
+      await page.getByTestId("result-notes-listed").click();
       await page.getByTestId("search").waitFor({ state: "detached" });
       await unread("search result");
       await navigate(page, "main-link");
@@ -185,9 +185,9 @@ export async function readingScenarios(browser, listen) {
       const [, first] = await read("listed", "opened from the unread list");
       // The lost response waits for another display and keeps its identity.
       await page.getByTestId("more").click();
-      await page.getByTestId("close").waitFor();
+      await page.getByTestId("action-new").waitFor();
       await page.keyboard.press("Escape");
-      await page.getByTestId("close").waitFor({ state: "detached" });
+      await page.getByTestId("action-new").waitFor({ state: "detached" });
       lose = false;
       const [, second] = await read("listed", "retry");
       assert.equal(second, first);

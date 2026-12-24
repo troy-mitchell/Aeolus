@@ -35,7 +35,7 @@ import {
   veil,
 } from "./platform";
 import { docked as from, type Side } from "./sizes";
-import { themed } from "./theme";
+import { themed, type Tone } from "./theme";
 
 const sides: Side[] = ["left", "right"];
 // Android's own back gesture takes the outermost 24 to 40 points.
@@ -84,6 +84,7 @@ export function PanelButton(props: {
   id: string;
   label: string;
   icon: IconId;
+  mark?: Tone;
   /** Open or close the drawer. A docked panel does it by itself. */
   onDrawer: () => void;
 }) {
@@ -93,6 +94,8 @@ export function PanelButton(props: {
   return (
     <IconButton
       {...button}
+      // The left one has its place in the panel where it is beside it.
+      icon={close && !docked && side === "right" ? "close" : props.icon}
       panel={{ side, open: close }}
       onPress={() => (docked ? fold?.(side, close) : onDrawer())}
     />
@@ -165,10 +168,19 @@ export function Panels(props: {
       at[side].setValue(0);
     });
   }, [turned]);
-  const settle = (side: Side, open: boolean) =>
-    move(at[side], open ? 1 : 0, open ? "enter" : "settle", () =>
-      setMoving(undefined),
-    );
+  // A drawer that a finger lets go of already moves.
+  const swiped = useRef(false);
+  const settle = (side: Side, open: boolean) => {
+    const kind = open ? "enter" : swiped.current ? "settle" : "close";
+    swiped.current = false;
+    move(at[side], open ? 1 : 0, kind, () => {
+      // React keeps an update that changes nothing for the next render. There
+      // it would undo the setMoving() above, and the panel would not move.
+      if (latest.current.moving) setMoving(undefined);
+    });
+  };
+  const latest = useRef({ props, panels, window, drawer, moving, settle });
+  latest.current = { props, panels, window, drawer, moving, settle };
   const last = useRef(drawer);
   useEffect(() => {
     const before = last.current;
@@ -186,8 +198,6 @@ export function Panels(props: {
     if (obsolete) props.onOpen(undefined);
   }, [obsolete]);
 
-  const latest = useRef({ props, panels, window, drawer, settle });
-  latest.current = { props, panels, window, drawer, settle };
   const pan = useMemo(() => {
     let side: Side | undefined;
     const position = (dx: number) => {
@@ -200,6 +210,7 @@ export function Panels(props: {
       const { props, drawer, settle } = latest.current;
       const speed = side === "left" ? vx : -vx;
       const open = Math.abs(speed) > 0.35 ? speed > 0 : position(dx) > 0.5;
+      swiped.current = true;
       if (open === !!drawer) {
         if (!open) setMoving(side);
         settle(side, open);

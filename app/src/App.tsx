@@ -9,11 +9,13 @@ import { useSystemLanguage, useSystemTheme } from "./platform";
 import { Guard, Setup, Starting } from "./screens/Setup";
 import { SessionProvider, useSession } from "./session";
 import { Shell } from "./Shell";
+import { useCover } from "./trail";
 import {
   Overlays,
   themed,
   ThemeProvider,
   useBackAction,
+  useBackHandler,
   useDark,
   type Theme,
 } from "./ui";
@@ -34,6 +36,7 @@ function Main() {
   useSystemLanguage(language);
   return (
     <Root theme={theme}>
+      <Covers />
       <View key={language} style={styles.fill}>
         {phase === "ready" ? (
           <Shell />
@@ -48,6 +51,13 @@ function Main() {
       </View>
     </Root>
   );
+}
+
+/** The way back closes what covers the screen first. */
+function Covers() {
+  const { waits, press } = useBackHandler();
+  useCover(waits, press);
+  return null;
 }
 
 /** Theme, safe areas, keyboard, back action and overlays around any content. */

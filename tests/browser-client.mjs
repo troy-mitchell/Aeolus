@@ -9,20 +9,38 @@ export async function connect(page, listen, token) {
 }
 
 /**
+ * Open the project drawer of a narrow page. The header of the inbox or the
+ * settings has the way back in its place.
+ */
+export async function openDrawer(page) {
+  const [drawer, back] = ["projects", "back"].map((id) => page.getByTestId(id));
+  await page.getByTestId("title").waitFor();
+  for (let i = 0; i < 9 && (await back.isVisible()); i++) {
+    await back.click();
+    await page.waitForTimeout(50);
+  }
+  if (await drawer.isVisible()) await drawer.click();
+}
+
+/**
  * Press an entry of the left panel by its test ID, such as "main-link",
  * "subject-ID" or "notice-ID". The panel is a drawer on a narrow page.
  */
 export async function navigate(page, id) {
-  const drawer = page.getByTestId("projects");
-  if (await drawer.isVisible()) await drawer.click();
+  await openDrawer(page);
   await page.getByTestId("panel-left").getByTestId(id).click();
+  // The last place stays until the drawer is out of the way.
+  await page.getByTestId("leaving").waitFor({ state: "detached" });
 }
 
 /** A conversation stays transparent until it is in place. */
 export const settled = (page) =>
   page.waitForFunction(() => {
-    const list = document.querySelector('[data-testid="entries"]');
-    return list && getComputedStyle(list).opacity === "1";
+    let node = document.querySelector('[data-testid="entries"]');
+    if (!node) return false;
+    for (; node; node = node.parentElement)
+      if (getComputedStyle(node).opacity !== "1") return false;
+    return true;
   });
 
 /** A sheet stays transparent until its height is known, then it appears. */
@@ -38,7 +56,7 @@ export const overflowing = (page) =>
     const at = (id) => document.querySelector(`[data-testid="${id}"]`);
     const parts = {
       page: document.documentElement,
-      header: at("more")?.parentElement,
+      header: at("more")?.parentElement.parentElement,
       panel: at("panel-left"),
       activity: at("panel-right"),
       entries: at("entries"),

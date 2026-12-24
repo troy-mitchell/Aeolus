@@ -12,22 +12,24 @@ import { commands } from "../../client/commands.js";
 import type { Request } from "../../client/compose.js";
 import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
-import { known } from "../../client/model.js";
+import { settled } from "../../client/reading.js";
 import { reuse } from "../../client/reuse.js";
 import type { Action } from "../../client/run.js";
 import type { Saved } from "../../client/saved.js";
 import type { State } from "../../client/snapshot.js";
 import { language, tr, translations } from "../../client/text.js";
+import { exists, home as root, same, type Place } from "../../client/trail.js";
 import chinese from "../../ui/zh-CN.json";
 import { access, type Door, type Outcome } from "./access";
 import { newRequestId, platform } from "./platform";
 import { device, scoped, type Store } from "./storage";
+import { trail } from "./trail";
 import { confirm, store, toast, type Theme } from "./ui";
 
 translations(chinese);
 
 export type Problem = keyof typeof problems;
-export type Page = "chat" | "inbox" | "usage" | "settings";
+export type Page = Place["page"];
 export type Language = "default" | "en" | "zh-CN";
 
 /** The sheets that any screen can show, with what each one needs. */
@@ -70,6 +72,10 @@ export type View = {
   subject: string;
   /** The entry open() asked for. A new `seq` asks again. */
   entry?: { id: string; visit: boolean; seq: number };
+  /** The user came back to this place. */
+  returned: boolean;
+  /** Whether the system back action leads to an earlier place. */
+  returns: boolean;
   drawer?: "left" | "right";
   sheets: OpenSheet[];
 };
@@ -85,9 +91,9 @@ const nothing: State = {
   exchanges: [],
 };
 const home = {
-  page: "chat",
-  subject: "main",
+  ...root,
   entry: undefined,
+  returned: false,
   drawer: undefined,
   sheets: [],
 } satisfies Partial<View>;
@@ -108,6 +114,12 @@ function createSession() {
       language: preference("language", ["default", "en", "zh-CN"]),
     },
     ...home,
+    returns: false,
+  });
+  const way = trail((place) => {
+    if (!exists(view.get().state, place)) return false;
+    update({ ...home, ...place, returned: true });
+    return true;
   });
   function update(change: Partial<View>) {
     const next = { ...view.get(), ...change };
@@ -119,7 +131,13 @@ function createSession() {
         : next.preferences.language;
     next.language = chosen?.startsWith("zh") ? "zh-CN" : "en";
     language(next.language);
+    next.returns = way.returns(next);
     view.set(next);
+  }
+  function enter(next: Place, change: Partial<View> = {}) {
+    const now = view.get();
+    if (!same(now, next)) way.enter(now, next, !!change.entry);
+    update({ ...home, ...next, ...change });
   }
   update({});
 
@@ -179,26 +197,43 @@ function createSession() {
             if (attempt?.client !== client) return;
             ready = true;
             attempt = undefined;
+            // Another daemon starts at the console.
+            if (live) way.clear();
             leave();
             const store = scoped(origin);
             live = {
               client,
               store,
-              commands: commands({ ...client, store, newId: newRequestId }),
+              commands: commands({
+                ...client,
+                store,
+                newId: newRequestId,
+                settled: (id) => settled(view.get().state, id),
+              }),
             };
-            update({ ...home, phase: "ready", connection: { host, port } });
+            const first = way.start();
+            update({
+              ...home,
+              ...(first && exists(state, first) && first),
+              phase: "ready",
+              connection: { host, port },
+              state,
+              online: true,
+              problem: undefined,
+            });
             end({ connected: true });
           }
           if (live?.client !== client) return;
-          const { state: shown, online, subject } = view.get();
+          const { state: shown, online, page, subject } = view.get();
           if (shown === state && online) return;
           // The open project can disappear.
-          const gone = !known(state, subject);
+          const gone = page === "chat" && !exists(state, { page, subject });
+          if (gone) way.clear();
           update({
             state,
             online: true,
             problem: undefined,
-            ...(gone && { subject: "main", entry: undefined }),
+            ...(gone && { ...root, entry: undefined }),
           });
         },
         offline(error) {
@@ -231,6 +266,8 @@ function createSession() {
     leave(change) {
       abandon();
       leave();
+      // Whoever has to sign in again returns to the same place.
+      if (!change.problem) way.clear();
       update({
         ...home,
         phase: "setup",
@@ -245,16 +282,22 @@ function createSession() {
    * Send a command once. Resolves with the daemon's receipt after the
    * snapshot includes it. Otherwise it explains the problem in a toast and
    * resolves to undefined, and the draft must stay. The daemon records the
-   * same command only once, even if the app ended before the answer.
+   * same command only once, even if the app ended before the answer. `say`
+   * takes the explanation to another place, or nowhere for what the app sends
+   * by itself.
    */
-  async function submit(path: string, body: object) {
+  async function submit(
+    path: string,
+    body: object,
+    say: (note: string) => void = toast,
+  ) {
     const target = live?.commands;
     if (!target) return;
-    if (!view.get().online) return void toast(tr("Offline. Draft kept."));
+    if (!view.get().online) return void say(tr("Offline. Draft kept."));
     let outcome = await target.submit(path, body);
     if (outcome.confirm && (await ask(outcome.confirm, tr("Send"))))
       outcome = await target.submit(path, body, true);
-    if (outcome.note) toast(outcome.note);
+    if (outcome.note) say(outcome.note);
     return outcome.result;
   }
 
@@ -296,15 +339,20 @@ function createSession() {
        * happens if the conversation is gone.
        */
       open(subject: string, entry?: string, visit = false) {
-        if (!known(view.get().state, subject)) return;
-        update({
-          ...home,
-          subject,
+        const next: Place = { page: "chat", subject };
+        if (!exists(view.get().state, next)) return;
+        enter(next, {
           entry: entry ? { id: entry, visit, seq: ++count } : undefined,
         });
       },
       /** Show a page. It closes the drawer and every sheet. */
-      go: (page: Page) => update({ page, drawer: undefined, sheets: [] }),
+      go: (page: Page) => enter({ page, subject: view.get().subject }),
+      /** Return to the place before this one, or else to the console. */
+      back() {
+        if (way.back()) return;
+        way.clear();
+        update({ ...home, returned: true });
+      },
       /** Show a sheet above the others. It closes the drawer. */
       show<Name extends keyof Sheets>(
         name: Name,

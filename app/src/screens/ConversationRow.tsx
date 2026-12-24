@@ -7,10 +7,14 @@ import type {
   Previous,
   Progress,
 } from "../../../client/transcript.js";
-import { useActions, useSession } from "../session";
+import { usePlace } from "../place";
+import { useActions } from "../session";
 import {
   AgentMark,
+  Appear,
   Button,
+  Chevron,
+  CompactButton,
   CopyButton,
   Icon,
   Markdown,
@@ -19,6 +23,7 @@ import {
   Text,
   themed,
   touch,
+  useDrawn,
 } from "../ui";
 import { folded, useNear } from "./ConversationDevice";
 import { RunCard } from "./RunCard";
@@ -63,7 +68,7 @@ export function guess(row: RowModel) {
   if (row.kind === "previous") return 42;
   if (row.kind === "progress")
     return row.compact ? 70 : 170 * (1 + row.children.length);
-  return row.folded ? 74 : 80 + row.text.length * 0.7;
+  return row.folded ? (beside(row) ? 56 : 74) : 80 + row.text.length * 0.7;
 }
 
 /** One row of transcript() as the browser draws it on a phone. */
@@ -87,10 +92,18 @@ function Written({ row, divided }: { row: Message; divided: boolean }) {
       style={divided && styles.divided}
     >
       {/* The button that was pressed stays, and with it the focus. */}
-      <Tools row={row} />
-      {row.folded ? <Folded row={row} /> : <Open row={row} near={near} />}
+      <Tools row={row} divided={divided} />
+      {/* What a press unfolds or folds. A row that only comes into reach of
+          the reader is there at once. */}
+      <Appear still again={String(row.folded)}>
+        {row.folded ? <Folded row={row} /> : <Open row={row} near={near} />}
+      </Appear>
       {!!row.reason && (
-        <Text kind="small" selectable style={row.mine && styles.right}>
+        <Text
+          kind="small"
+          selectable
+          style={row.folded ? styles.inset : row.mine && styles.right}
+        >
           {row.reason}
         </Text>
       )}
@@ -101,13 +114,28 @@ function Written({ row, divided }: { row: Message; divided: boolean }) {
           ))}
         </View>
       )}
+      {row.mine && !row.folded && (
+        <View style={styles.below}>
+          <Time row={row} near={near} />
+        </View>
+      )}
     </View>
   );
 }
 
 function Work({ row }: { row: Progress }) {
+  const drawn = useDrawn();
+  return (
+    <Appear key={String(row.compact)} still={!drawn}>
+      <Cards row={row} />
+    </Appear>
+  );
+}
+
+function Cards({ row }: { row: Progress }) {
   const styles = useStyles();
   const { open } = useActions();
+  const drawn = useDrawn();
   const { source } = row;
   return (
     <View style={styles.work}>
@@ -124,7 +152,9 @@ function Work({ row }: { row: Progress }) {
         previewAbove={row.previewAbove}
       />
       {row.children.map((run) => (
-        <RunCard key={run.id} run={run} />
+        <Appear key={run.id} still={!drawn}>
+          <RunCard run={run} />
+        </Appear>
       ))}
     </View>
   );
@@ -133,7 +163,7 @@ function Work({ row }: { row: Progress }) {
 function Act({ action }: { action: Action }) {
   const styles = useStyles();
   const { state, show, perform } = useActions();
-  const subject = useSession((s) => s.subject);
+  const { subject } = usePlace();
   const { question, input, request, label } = action;
   function press() {
     if (question) return show("Decision", { id: question.id });
@@ -148,26 +178,23 @@ function Act({ action }: { action: Action }) {
         <Button id={id} kind="primary" label={label} onPress={press} />
       </View>
     );
-  return (
-    <Press
-      id={id}
-      accessibilityRole="button"
-      onPress={press}
-      style={styles.quiet}
-    >
-      <Text kind="small">{label}</Text>
-    </Press>
-  );
+  return <CompactButton id={id} label={label} onPress={press} />;
 }
 
 /** Folds the turn and names the conversation it came from. */
-function Tools({ row }: { row: Message }) {
+function Tools({ row, divided }: { row: Message; divided: boolean }) {
   const styles = useStyles();
   const fold = useContext(Fold);
-  const { turn, folded, source, mine } = row;
+  const { turn, folded, source } = row;
   if (!turn) return null;
   return (
-    <View style={[styles.tools, mine && !folded && styles.end]}>
+    <View
+      style={[
+        styles.tools,
+        beside(row) && styles.beside,
+        beside(row) && divided && styles.lower,
+      ]}
+    >
       <Press
         id={"fold-" + row.key}
         tip={turn.label}
@@ -177,12 +204,16 @@ function Tools({ row }: { row: Message }) {
         onPress={() => fold(row)}
         style={styles.fold}
       >
-        <Icon name={folded ? "right" : "down"} size={16} tone="mid" />
+        <Chevron open={!folded} tone="mid" />
       </Press>
       {source && <Source source={source} />}
     </View>
   );
 }
+
+/** Without a name the mark needs no line of its own. */
+const beside = (row: Message) =>
+  !!row.turn && !row.source && (row.mine || row.folded);
 
 function Source({ source }: { source: NonNullable<Message["source"]> }) {
   const styles = useStyles();
@@ -213,7 +244,7 @@ function Folded({ row }: { row: Message }) {
       // Every row of the turn does the same, so their targets may overlap.
       hitSlop={12}
       onPress={() => fold(row)}
-      style={styles.folded}
+      style={[styles.folded, styles.inset, beside(row) && styles.level]}
     >
       <View style={styles.excerpt}>
         <Text
@@ -233,16 +264,20 @@ function Folded({ row }: { row: Message }) {
           </Text>
         )}
       </View>
-      {!!row.receipt && <Text kind="small">{row.receipt}</Text>}
+      {/* The name of a message that was not delivered says that already. */}
+      {!!row.receipt && row.receipt !== row.name && (
+        <Text kind="small">{row.receipt}</Text>
+      )}
     </Press>
   );
 }
 
-function Open({ row, near }: { row: Message; near?: boolean }) {
+/** For a mouse. The label of the row has it for a screen reader. */
+function Time({ row, near }: { row: Message; near?: boolean }) {
   const styles = useStyles();
-  // Its label already has the time for a screen reader. Always in the layout,
-  // so that nothing moves below the mouse.
-  const time = near !== undefined && (
+  if (near === undefined) return null;
+  // Always in the layout, so that nothing moves below the mouse.
+  return (
     <Text
       kind="small"
       lines={1}
@@ -252,10 +287,14 @@ function Open({ row, near }: { row: Message; near?: boolean }) {
       {row.time}
     </Text>
   );
+}
+
+function Open({ row, near }: { row: Message; near?: boolean }) {
+  const styles = useStyles();
   if (row.mine)
     return (
       <>
-        <View style={styles.mine}>
+        <View style={[styles.mine, beside(row) && styles.narrow]}>
           {/* Beside the bubble, where nothing else is. */}
           <CopyButton text={row.text} />
           <View style={styles.bubble}>
@@ -273,7 +312,6 @@ function Open({ row, near }: { row: Message; near?: boolean }) {
             {row.receipt}
           </Text>
         )}
-        {time && <View style={styles.below}>{time}</View>}
       </>
     );
   return (
@@ -292,7 +330,7 @@ function Open({ row, near }: { row: Message; near?: boolean }) {
         {!row.turn && row.source && <Source source={row.source} />}
         {!!row.receipt && <Text kind="small">{row.receipt}</Text>}
         <View style={styles.free} />
-        {time}
+        <Time row={row} near={near} />
         <View style={styles.copy}>
           <CopyButton text={row.text} />
         </View>
@@ -308,6 +346,8 @@ const useStyles = themed((c) => ({
   shrink: { flexShrink: 1 },
   end: { justifyContent: "flex-end" },
   right: { textAlign: "right" },
+  // Below the source of the turn, beside the mark.
+  inset: { paddingLeft: 34 },
   // The icons, not their touch targets, line up with the text.
   tools: {
     flexDirection: "row",
@@ -316,6 +356,11 @@ const useStyles = themed((c) => ({
     marginBottom: -4,
     marginLeft: -14,
   },
+  // The middle of the button is that of the first line, folded or not.
+  beside: { position: "absolute", zIndex: 1, top: 0, left: 0, marginTop: 0 },
+  lower: { top: 18 },
+  level: { paddingTop: 10 },
+  narrow: { marginLeft: 30 },
   fold: {
     width: touch,
     height: touch,
@@ -332,7 +377,7 @@ const useStyles = themed((c) => ({
     paddingHorizontal: 4,
     borderRadius: radius.control,
   },
-  folded: { gap: 2, paddingLeft: 27, borderRadius: radius.control },
+  folded: { gap: 2, borderRadius: radius.control },
   excerpt: { flexDirection: "row", alignItems: "flex-start", gap: 9 },
   author: { maxWidth: "34%", fontSize: 14, lineHeight: 23, fontWeight: "600" },
   preview: { flex: 1, fontSize: 15, lineHeight: 23 },
@@ -361,10 +406,4 @@ const useStyles = themed((c) => ({
   receipt: { marginTop: 3 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   answer: { marginTop: 9 },
-  quiet: {
-    minHeight: touch,
-    justifyContent: "center",
-    paddingHorizontal: 8,
-    borderRadius: radius.control,
-  },
 }));

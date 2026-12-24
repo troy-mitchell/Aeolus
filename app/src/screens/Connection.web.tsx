@@ -1,13 +1,13 @@
 import { View } from "react-native";
 import { tr } from "../../../client/text.js";
 import { remembered, trusted } from "../access.web";
-import { useActions, useSession } from "../session";
-import { Button, Dot, Fact, Section, Text } from "../ui";
+import { useSession } from "../session";
+import { Dot, Fact, Section, Text } from "../ui";
+import { SignOut } from "./SignOut";
 
 /** Settings → Connection. The address is the page's own. */
 function SignedIn() {
   const online = useSession((s) => s.online);
-  const { signOut } = useActions();
   return (
     <Section title={tr("Connection")}>
       <View>
@@ -27,11 +27,10 @@ function SignedIn() {
       </View>
       {!trusted && (
         <View style={{ flexDirection: "row" }}>
-          <Button
-            id="sign-out"
-            icon="logout"
-            label={tr("Sign out")}
-            onPress={signOut}
+          <SignOut
+            note={tr(
+              "This browser needs the token to sign in again. Unsent drafts are discarded.",
+            )}
           />
         </View>
       )}

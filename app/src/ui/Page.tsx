@@ -1,11 +1,21 @@
-import type { ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { ScrollView, View, type ScrollViewInstance } from "react-native";
 import { Button } from "./Button";
 import { Icon, type IconId } from "./Icon";
 import { useBottom } from "./insets";
 import { column, side } from "./sizes";
 import { Text } from "./Text";
 import { themed } from "./theme";
+
+/** Whether a page shows again after another one. It then scrolls back. */
+export const Resumed = createContext(false);
+const places = new Map<string | undefined, number>();
 
 /** The scrolling content of a screen in one centered column. */
 export function Page(props: {
@@ -16,9 +26,33 @@ export function Page(props: {
 }) {
   const styles = useStyles();
   const bottom = useBottom();
+  const { id } = props;
+  const list = useRef<ScrollViewInstance>(null);
+  const resumed = useContext(Resumed);
+  // Where to go once the content is high enough.
+  const [goal] = useState(() => {
+    const y = (resumed && places.get(id)) || 0;
+    places.delete(id);
+    return { y };
+  });
+  const height = useRef(0);
+  // The content can be shorter now, or still wait for an answer.
+  function resume(content: number) {
+    if (!goal.y) return;
+    list.current?.scrollTo({ y: goal.y, animated: false });
+    if (content >= goal.y + height.current) goal.y = 0;
+  }
   return (
     <ScrollView
-      testID={props.id}
+      ref={list}
+      testID={id}
+      scrollEventThrottle={64}
+      onScroll={({ nativeEvent }) =>
+        places.set(id, nativeEvent.contentOffset.y)
+      }
+      onScrollBeginDrag={() => (goal.y = 0)}
+      onLayout={(event) => (height.current = event.nativeEvent.layout.height)}
+      onContentSizeChange={(_, content) => resume(content)}
       style={styles.scroll}
       contentContainerStyle={[
         styles.page,

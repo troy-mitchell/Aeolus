@@ -87,7 +87,17 @@ document.addEventListener("focusout", ({ target }) => {
 });
 const unfocused = () =>
   !document.activeElement || document.activeElement === document.body;
+// Who gets the focus of a row that has left its list.
+const heirs = new WeakMap<Element, HTMLElement>();
+function heir(node: HTMLElement): HTMLElement {
+  for (let at: Element | null = node; at; at = at.parentElement) {
+    const next = heirs.get(at);
+    if (next) return heir(next);
+  }
+  return node;
+}
 function focus(node: HTMLElement) {
+  node = heir(node);
   node.focus({ preventScroll: true });
   waiting = document.activeElement === node ? undefined : node;
 }
@@ -144,6 +154,34 @@ export const tabKeys = {
   },
 } as unknown as ViewProps;
 
+// A field keeps its key events to itself, so look at them before it.
+export const rowKeys = {
+  onKeyDownCapture(event: Key<HTMLElement>) {
+    const { currentTarget, key, nativeEvent } = event;
+    const target = event.target as HTMLElement;
+    if (nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
+    const all = [
+      ...currentTarget.querySelectorAll<HTMLElement>("input, button"),
+    ];
+    const step = { ArrowUp: -1, ArrowDown: 1 }[key];
+    if (step) {
+      event.preventDefault();
+      all.at((all.indexOf(target) + step) % all.length)?.focus();
+      return;
+    }
+    const field = all.find((node) => node.tagName === "INPUT");
+    if (!field) return;
+    if (target === field) {
+      if (key !== "Enter") return;
+      event.preventDefault();
+      all[all.indexOf(field) + 1]?.click();
+    } else if (/^([^ ]|Backspace)$/u.test(key)) {
+      // The letter goes where the focus is by then.
+      field.focus();
+    }
+  },
+} as unknown as ViewProps;
+
 // Escape closes too, so the tab key can pass it by.
 export const veil: PressableProps = { tabIndex: -1 };
 
@@ -182,6 +220,35 @@ export function useSurface(covered: boolean, above = false) {
     return () => surface.removeEventListener("focusin", remember);
   }, [covered]);
   return { ref: node, inert: covered } as unknown as ViewProps;
+}
+
+// The rows of every LiveRows on the page.
+const rows = new Set<HTMLElement>();
+export function useHeir(leaves: boolean): ViewProps {
+  const node = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const row = node.current!;
+    if (!leaves) {
+      heirs.delete(row);
+      rows.add(row);
+      return () => void rows.delete(row);
+    }
+    const before = (a: Element, b: Element) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    // A row can be a list itself. Then the rows in it are what counts.
+    const others = [...rows]
+      .filter((a) => !row.contains(a))
+      .filter((a, _, all) => !all.some((b) => a !== b && a.contains(b)))
+      .sort((a, b) => (before(a, b) ? -1 : 1));
+    const next = others.find((other) => before(row, other)) ?? others.at(-1);
+    const target = next?.querySelector<HTMLElement>(focusable);
+    if (!target) return;
+    heirs.set(row, target);
+    // Its button can be busy, which took the focus from it.
+    const at = unfocused() ? waiting : document.activeElement;
+    if (at && row.contains(at)) focus(target);
+  }, [leaves]);
+  return { ref: node } as unknown as ViewProps;
 }
 
 export const dialog = (title: string): ViewProps => ({

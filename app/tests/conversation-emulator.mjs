@@ -21,7 +21,7 @@ import {
   turn,
 } from "./conversation-data.mjs";
 
-const app = "io.github.troymitchell911.aeolus";
+const app = "io.github.troymitchell.aeolus";
 const [apk, screenshots, only] = process.argv.slice(2);
 assert(apk && screenshots, "usage: conversation-emulator.mjs APK SCREENSHOTS");
 assert.match(process.env.ANDROID_SERIAL ?? "", /^emulator-/);
@@ -385,6 +385,10 @@ const cases = {
     back();
     await reads(sheet, "after a sheet");
     shell("cmd", "statusbar", "expand-notifications");
+    // They take more than a second on a busy machine.
+    await until("the notifications", () =>
+      /mCurrentFocus=.*NotificationShade/.test(shell("dumpsys", "window")),
+    );
     await wait(1000);
     const shade = fresh("shade");
     arrive(shade, 1);
@@ -549,6 +553,9 @@ const cases = {
     await still("a new message in large text", line, () =>
       add(dark, reply(dark, 5)),
     );
+    // Back to the conversation before, and only then to the console.
+    back();
+    await draft("Kept in the dark");
     back();
     await draft("Ask anything across your projects…");
     capture("large-dark-console");

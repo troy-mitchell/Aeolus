@@ -49,7 +49,7 @@ badging=$("$tools/aapt2" dump badging "$apk")
 expect() { grep -q "$1" <<<"$badging" || fail "Unexpected APK: $2"; }
 version=$(node -p 'require("../package.json").version')
 code=$(node -p 'require("./version.js").mobileVersion(require("../package.json").version).code')
-expect "^package: name='io.github.troymitchell911.aeolus' versionCode='$code' versionName='$version'" identity
+expect "^package: name='io.github.troymitchell.aeolus' versionCode='$code' versionName='$version'" identity
 expect "^native-code: 'arm64-v8a'" architecture
 ! grep -q "^application-debuggable" <<<"$badging" || fail 'Unexpected APK: debuggable'
 manifest=$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")

@@ -13,7 +13,9 @@ import { themed, useColors } from "./theme";
 /**
  * A text field with its label. `multiline` grows with the text from
  * `minLines` to `maxLines`, then scrolls. `bare` draws only the text, for a
- * caller with a border of its own. Then `label` is only announced.
+ * caller with a border of its own. Then `label` is only announced. `busy`
+ * takes no text while something is sent and can still have the focus. Android
+ * would ignore focus() until the end of `editable={false}` is drawn.
  */
 export function Field(
   props: Omit<TextInputProps, "style" | "value" | "id" | "ref"> & {
@@ -24,13 +26,14 @@ export function Field(
     hint?: string;
     error?: string;
     bare?: boolean;
+    busy?: boolean;
     minLines?: number;
     maxLines?: number;
     ref?: Ref<TextInputInstance>;
   },
 ) {
-  const { id, label, hint, error, bare, minLines, maxLines, ...rest } = props;
-  const { autoFocus, ref, ...input } = rest;
+  const { id, label, hint, error, bare, busy, ...rest } = props;
+  const { minLines, maxLines, autoFocus, ref, ...input } = rest;
   const own = useRef<TextInputInstance>(null);
   useImperativeHandle(ref, () => own.current!, []);
   const laidOut = platform.useFirstFocus(own, !!autoFocus);
@@ -47,7 +50,11 @@ export function Field(
       placeholderTextColor={colors.muted}
       selectionColor={colors.accent}
       cursorColor={colors.accent}
+      aria-busy={busy}
       {...input}
+      onChangeText={(text) => {
+        if (!busy) input.onChangeText(text);
+      }}
       onLayout={(event) => {
         laidOut?.();
         input.onLayout?.(event);
@@ -70,7 +77,7 @@ export function Field(
               styles.boxed,
               focused && styles.focused,
               !!error && styles.wrong,
-              input.editable === false && styles.disabled,
+              (busy || input.editable === false) && styles.disabled,
             ],
         // After the smallest height of a single line.
         input.multiline && [
@@ -86,7 +93,7 @@ export function Field(
   );
   if (bare) return field;
   return (
-    <View style={styles.field}>
+    <View style={[styles.field, busy && styles.busy]}>
       <Text kind="label">{label}</Text>
       {field}
       {!!error && (
@@ -117,4 +124,5 @@ const useStyles = themed((c) => ({
   focused: { borderColor: c.accent },
   wrong: { borderColor: c.red },
   disabled: { opacity: 0.6 },
+  busy: { pointerEvents: "none" },
 }));

@@ -37,6 +37,7 @@ import { date, number, tr } from "./text.js";
  * @property {string} title
  * @property {string} label
  * @property {string} [hint] The directory.
+ * @property {string} [folder] The end of it, if that tells two projects with one title apart.
  * @property {boolean} current
  * @property {Place} open
  * @property {Notice} [question] Pass it through pending() first.
@@ -77,6 +78,10 @@ import { date, number, tr } from "./text.js";
  * @property {{ label: string, rows: Step[] }} [children] Native subagents.
  * @property {string} [earlier] Subagents of a previous session, after the current ones.
  * @property {{ label: string, rows: Step[] }} [workers] Executor jobs.
+ *
+ * A row of the menu. One with a request asks its question first.
+ * @typedef {{ key: string, label: string, icon: string, request?: import("./compose.js").Request }} MenuRow
+ * @typedef {{ key: string, title?: string, detail?: string, hint?: string, rows: MenuRow[] }} MenuGroup
  */
 
 /** @param {(string | false | null | undefined)[]} parts */
@@ -104,8 +109,15 @@ export function header(state, page, id) {
     crumb: folder(subject?.cwd),
     hint: subject?.cwd || name,
     configurable: !!subject && supported(state),
+    working: page === "chat" && running(state, id).length > 0,
   };
 }
+
+/** The work of a conversation. The console shows all. @param {State} state @param {string} id */
+const running = (state, id) =>
+  workspaceGroups(state).running.filter(
+    (r) => id === "main" || r.subject === id,
+  );
 
 /** @param {State} state @param {string} page @param {string} id @returns {Link[]} */
 export function links(state, page, id) {
@@ -141,6 +153,13 @@ export function sidebar(state, page, id) {
   const selected = page === "chat" ? id : undefined;
   const off = marks(state);
   const subjects = new Map(state.subjects.map((s) => [s.id, s]));
+  /** @type {Map<string, number>} */
+  const names = new Map();
+  /** @param {string} id */
+  const where = (id) => folder(subjects.get(id)?.cwd);
+  for (const { id } of state.subjects)
+    for (const name of [title(state, id), title(state, id) + "\n" + where(id)])
+      names.set(name, (names.get(name) ?? 0) + 1);
   const elsewhere =
     selected === "main" ||
     [...running, ...waiting].some((r) => r.subject === selected);
@@ -161,6 +180,10 @@ export function sidebar(state, page, id) {
       title: name,
       label: join(unread, name, delegation),
       hint: subjects.get(id)?.cwd,
+      folder:
+        (names.get(name) ?? 0) > 1 && names.get(name + "\n" + where(id)) === 1
+          ? where(id)
+          : undefined,
       current: selected === id && (!notice || notice === chosen),
       open: notice ? { id, entry: notice.id, visit: true } : { id },
       question:
@@ -229,19 +252,37 @@ export function pending(state, { id, subject, questionId }) {
 }
 
 /**
- * The Actions menu. A row without an icon only informs.
+ * The Actions menu: what belongs to the open project, then the rest without
+ * the open page. `hint` is `detail` with the whole directory.
  * @param {State} state
  * @param {string} page
  * @param {string} id
- * @returns {{ key: string, label: string, icon?: string, request?: import("./compose.js").Request }[]}
+ * @returns {MenuGroup[]}
  */
 export function menu(state, page, id) {
   const subject =
     page === "chat" ? state.subjects.find((s) => s.id === id) : undefined;
-  const conversation = subject
-    ? [
-        { key: "directory", label: subject.cwd ?? "" },
-        { key: "model", label: join(subject.adapter, subject.model) },
+  const history = {
+    key: "history",
+    label: tr("Activity history"),
+    icon: "history",
+  };
+  const general = [
+    { key: "new", label: tr("New project"), icon: "new" },
+    { key: "search", label: tr("Search"), icon: "search" },
+    { key: "inbox", label: tr("Inbox"), icon: "inbox" },
+    ...(subject ? [] : [history]),
+    { key: "settings", label: tr("Settings"), icon: "settings" },
+  ].filter((row) => row.key !== page);
+  if (!subject) return [{ key: "general", rows: general }];
+  const { cwd, adapter, model } = subject;
+  return [
+    {
+      key: "conversation",
+      title: subject.title,
+      detail: join(folder(cwd), agentName(adapter), model),
+      hint: join(cwd, agentName(adapter), model),
+      rows: [
         ...(supported(state)
           ? [
               {
@@ -261,15 +302,10 @@ export function menu(state, page, id) {
             confirm: tr("Rotate this session at the next idle point?"),
           },
         },
-      ]
-    : [];
-  return [
-    { key: "new", label: tr("New project"), icon: "new" },
-    { key: "search", label: tr("Search"), icon: "search" },
-    { key: "inbox", label: tr("Inbox"), icon: "inbox" },
-    { key: "history", label: tr("Activity history"), icon: "history" },
-    ...conversation,
-    { key: "settings", label: tr("Settings"), icon: "settings" },
+        history,
+      ],
+    },
+    { key: "general", rows: general },
   ];
 }
 
@@ -423,7 +459,5 @@ function card(state, run, now) {
  */
 export function cards(state, page, id, now = Date.now()) {
   if (page !== "chat") return [];
-  return workspaceGroups(state)
-    .running.filter((r) => id === "main" || r.subject === id)
-    .map((run) => card(state, run, now));
+  return running(state, id).map((run) => card(state, run, now));
 }

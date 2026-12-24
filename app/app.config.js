@@ -2,7 +2,7 @@ const { light } = require("../client/theme.js");
 const { version } = require("../package.json");
 const { mobileVersion } = require("./version.js");
 
-const id = "io.github.troymitchell911.aeolus";
+const id = "io.github.troymitchell.aeolus";
 const { release, code } = mobileVersion(version);
 
 module.exports = {

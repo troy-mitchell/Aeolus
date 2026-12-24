@@ -183,6 +183,17 @@ test("a folded turn shows a short excerpt and hides what must be read first", ()
   assert.equal(reply.turn, undefined);
   assert.equal(reply.folded, true);
   assert.equal(reply.excerpt, "𝒜 b " + "字".repeat(175) + "…");
+  // Markers of a reply are no text, also without the closing one. What the
+  // user wrote stays as it is.
+  for (const entry of state.entries) entry.text = "Check **once** in __init__";
+  const [own, plain] = talk.view({ ...state }, "main").rows;
+  assert.equal(own.excerpt, "Check **once** in __init__");
+  assert.equal(plain.excerpt, "Check once in __init__");
+  state.entries[1].text = "**" + long;
+  assert.equal(
+    talk.view({ ...state }, "main").rows[1].excerpt,
+    "𝒜 b " + "字".repeat(173) + "…",
+  );
   assert.equal(reply.unread, "Unread");
   assert.match(reply.label, / · Unread$/);
   assert.deepEqual(reply.actions, []);

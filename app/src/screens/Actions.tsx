@@ -1,14 +1,16 @@
-import { menu } from "../../../client/navigation.js";
+import { View } from "react-native";
+import { menu, type MenuGroup } from "../../../client/navigation.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
-import { Row, Rows, Sheet, Text, themed } from "../ui";
+import { Row, Rows, Sheet, Text, themed, usePanels, useTip } from "../ui";
 
 /** The menu behind the header's last button. */
 export function Actions({ close }: { close: () => void }) {
   const styles = useStyles();
   const { go, perform, show } = useActions();
+  const { docked } = usePanels().left;
   const subject = useSession((s) => s.subject);
-  const rows = useSession((s) => menu(s.state, s.page, s.subject));
+  const groups = useSession((s) => menu(s.state, s.page, s.subject));
   const open: Record<string, () => void> = {
     new: () => show("NewProject"),
     search: () => show("Search"),
@@ -18,32 +20,48 @@ export function Actions({ close }: { close: () => void }) {
     settings: () => go("settings"),
   };
   return (
-    <Sheet title={tr("Actions")} onClose={close}>
-      <Rows>
-        {rows.map(({ key, label, icon, request }) =>
-          icon ? (
-            <Row
-              key={key}
-              id={"action-" + key}
-              icon={icon}
-              title={label}
-              onPress={() => {
-                close();
-                if (request) void perform(request, label);
-                else open[key]?.();
-              }}
-            />
-          ) : (
-            <Text key={key} kind="small" selectable style={styles.fact}>
-              {label}
-            </Text>
-          ),
-        )}
-      </Rows>
+    <Sheet menu title={tr("Actions")} onClose={close}>
+      {groups.map((group, i) => (
+        <View key={group.key} style={i > 0 && styles.next}>
+          {!!group.title && <Heading group={group} />}
+          <Rows>
+            {group.rows.map(({ key, label, icon, request }) => (
+              <Row
+                key={key}
+                id={"action-" + key}
+                icon={icon}
+                title={label}
+                low={docked}
+                onPress={() => {
+                  close();
+                  if (request) void perform(request, label);
+                  else open[key]?.();
+                }}
+              />
+            ))}
+          </Rows>
+        </View>
+      ))}
     </Sheet>
   );
 }
 
-const useStyles = themed(() => ({
-  fact: { paddingHorizontal: 11, paddingVertical: 5 },
+/** The project that the rows below are about. */
+function Heading({ group }: { group: MenuGroup }) {
+  const styles = useStyles();
+  return (
+    <View {...useTip(group.hint)} style={styles.heading}>
+      <Text kind="label" lines={1} accessibilityRole="header">
+        {group.title}
+      </Text>
+      <Text kind="small" lines={1} accessibilityLabel={group.hint}>
+        {group.detail}
+      </Text>
+    </View>
+  );
+}
+
+const useStyles = themed((c) => ({
+  heading: { paddingTop: 5, paddingBottom: 6 },
+  next: { paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
 }));

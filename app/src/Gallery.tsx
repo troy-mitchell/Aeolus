@@ -7,9 +7,11 @@ import chinese from "../../ui/zh-CN.json";
 import { Root } from "./App";
 import {
   AgentMark,
+  Appear,
   Badge,
   bar,
   Button,
+  CompactButton,
   Card,
   confirm,
   Dot,
@@ -21,6 +23,7 @@ import {
   Icon,
   IconButton,
   Markdown,
+  MenuPlace,
   Meter,
   Options,
   Page,
@@ -32,6 +35,7 @@ import {
   Sheet,
   Spinner,
   Switch,
+  Tabs,
   Text,
   toast,
   useReducedMotion,
@@ -187,13 +191,16 @@ function Side({ title }: { title: string }) {
 }
 
 function Components() {
-  const [sheet, setSheet] = useState<"short" | "long" | "form">();
+  const [sheet, setSheet] = useState<"short" | "long" | "form" | "menu">();
   const [text, setText] = useState("");
   const [note, setNote] = useState("A field that grows\nwith its text");
   const [on, setOn] = useState(true);
   const [one, setOne] = useState<number[]>([0]);
   const [many, setMany] = useState<number[]>([1]);
   const [size, setSize] = useState("medium");
+  const [level, setLevel] = useState("low");
+  const [tab, setTab] = useState("general");
+  const [left, setLeft] = useState(0.64);
   const close = () => setSheet(undefined);
   const nothing = () => {};
   const choices = [
@@ -241,6 +248,19 @@ function Components() {
           <Button label="Disabled" disabled onPress={nothing} />
           <Button label="Busy" busy onPress={nothing} />
           <Button label="Busy" kind="primary" busy onPress={nothing} />
+        </Flow>
+        <Flow>
+          <CompactButton label="Compact" onPress={nothing} />
+          <CompactButton label="Primary" kind="primary" onPress={nothing} />
+          <CompactButton
+            label="Quiet"
+            kind="quiet"
+            icon="link"
+            onPress={nothing}
+          />
+          <CompactButton label="Disabled" disabled onPress={nothing} />
+          <CompactButton label="Chosen" pressed onPress={nothing} />
+          <CompactButton label="Busy" busy onPress={nothing} />
         </Flow>
         <Flow>
           <IconButton label="Quiet" icon="settings" onPress={nothing} />
@@ -325,20 +345,27 @@ function Components() {
       </Card>
       <Card tone="accent" soft>
         <Text kind="label">Marked and tinted</Text>
-        <Meter
-          label="5 hours"
-          value="64% left"
-          ratio={0.64}
-          note="Reset 14:20"
-        />
+        <View testID="meter">
+          <Meter
+            label="5 hours"
+            value={left * 100 + "% left"}
+            ratio={left}
+            note="Reset 14:20"
+          />
+        </View>
         <Meter label="Week" value="12% left" ratio={0.12} low />
         <Meter label="Month" value="unavailable" />
+        <Button
+          id="spend"
+          label="Another value"
+          onPress={() => setLeft(left === 0.64 ? 0.16 : 0.64)}
+        />
       </Card>
-      <Fold title="Closed section" detail="3">
-        <Text>Content</Text>
+      <Fold id="closed" title="Closed section" detail="3">
+        <Text testID="closed-content">Content</Text>
       </Fold>
-      <Fold title="Open section" open>
-        <Text>The content mounts when it opens.</Text>
+      <Fold id="opened" title="Open section" open>
+        <Text testID="opened-content">The content mounts when it opens.</Text>
       </Fold>
       <Section title="Fields">
         <Field
@@ -380,6 +407,7 @@ function Components() {
         <Switch label="Saving" value={on} busy onChange={setOn} />
         <Switch label="Disabled" value={!on} disabled onChange={setOn} />
         <Segments
+          id="size"
           label="Size"
           options={["small", "medium", "large"].map((value) => ({
             value,
@@ -388,14 +416,51 @@ function Components() {
           value={size}
           onChange={setSize}
         />
-        <Options label="One" options={choices} value={one} onChange={setOne} />
+        <Segments
+          id="level"
+          label="Reasoning"
+          options={[
+            "Default · high",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+          ].map((value) => ({ value, label: value }))}
+          value={level}
+          onChange={setLevel}
+        />
         <Options
+          id="one"
+          label="One"
+          options={choices}
+          value={one}
+          onChange={setOne}
+        />
+        <Options
+          id="many"
           label="Several"
           multiple
           options={choices}
           value={many}
           onChange={setMany}
         />
+      </Section>
+      <Section title="Tabs">
+        <Tabs
+          id="tab"
+          label="Tabs"
+          options={[
+            { value: "general", label: "General" },
+            { value: "checks", label: "Environment", mark: "Setup required" },
+            { value: "about", label: "About" },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+        <Appear id="page" still again={tab}>
+          <Text>{tab}</Text>
+        </Appear>
       </Section>
       <Section title="Overlays">
         <Flow>
@@ -410,6 +475,9 @@ function Components() {
             onPress={() => setSheet("long")}
           />
           <Button id="form" label="Form" onPress={() => setSheet("form")} />
+          <MenuPlace>
+            <Button id="menu" label="Menu" onPress={() => setSheet("menu")} />
+          </MenuPlace>
           <Button
             id="toast"
             label="Toast"
@@ -450,6 +518,14 @@ function Components() {
               title="Search"
               onPress={() => setSheet("long")}
             />
+          </Rows>
+        </Sheet>
+      )}
+      {sheet === "menu" && (
+        <Sheet menu title="Menu" onClose={close}>
+          <Rows>
+            <Row icon="new" title="New project" onPress={close} />
+            <Row icon="search" title="Search" onPress={close} />
           </Rows>
         </Sheet>
       )}

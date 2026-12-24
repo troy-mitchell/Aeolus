@@ -1,4 +1,5 @@
 import {
+  createRef,
   memo,
   useEffect,
   useId,
@@ -8,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   AccessibilityInfo,
@@ -27,25 +29,37 @@ import { useBack } from "./back";
 import { Button, IconButton } from "./Button";
 import { useBottom } from "./insets";
 import { move } from "./motion";
-import { dialog, touched, useSurface, veil } from "./platform";
-import { column, docked, radius, side } from "./sizes";
+import { dialog, rowKeys, touched, useSurface, veil } from "./platform";
+import { bar, column, docked, radius, side, touch } from "./sizes";
 import { store } from "./store";
 import { Text } from "./Text";
 import { themed } from "./theme";
 
-type Layer = {
-  id: string;
+type Look = {
   title: string;
   onClose: () => void;
-  /** A small question in the middle instead of a sheet. */
-  question?: boolean;
   footer?: ReactNode;
   children?: ReactNode;
+  /**
+   * Hold the first visible child in place while those above it change. On
+   * the web the browser does this by itself.
+   */
   steady?: boolean;
+  /** Rows to choose from. On a wide window they open below MenuPlace. */
+  menu?: boolean;
+  /** One height whatever it shows. The content fills it and scrolls itself. */
+  fixed?: boolean;
+};
+type Layer = Look & {
+  id: string;
+  /** A small question in the middle instead of a sheet. */
+  question?: boolean;
   /** Its owner is gone. It only finishes its animation. */
   leaving?: boolean;
 };
 
+/** A menu keeps this distance from the edges of the window. */
+const margin = 8;
 const layers = store<Layer[]>([]);
 const messages = store<{ text: string; above: boolean } | undefined>(undefined);
 
@@ -76,22 +90,20 @@ const remove = (id: string) =>
  * The close button, a swipe down, a press outside and the back action call
  * `onClose`. The content scrolls and `footer` stays below it.
  */
-export function Sheet(props: {
-  title: string;
-  onClose: () => void;
-  footer?: ReactNode;
-  children?: ReactNode;
-  /**
-   * Hold the first visible child in place while those above it change. On
-   * the web the browser does this by itself.
-   */
-  steady?: boolean;
-}) {
+export function Sheet(props: Look) {
   const id = useId();
   useLayoutEffect(() => put({ id, ...props }));
   useLayoutEffect(() => () => leave(id), [id]);
   return null;
 }
+
+const place = createRef<ViewInstance>();
+/** Goes around the button that opens the `menu` of the screen. */
+export const MenuPlace = ({ children }: { children: ReactNode }) => (
+  <View ref={place} collapsable={false}>
+    {children}
+  </View>
+);
 
 let questions = 0;
 /** Ask before an action. Resolves to false for everything but the action. */
@@ -114,24 +126,39 @@ export function confirm(question: {
       question: true,
       onClose: () => answer(false),
       children: !!question.text && <Text tone="mid">{question.text}</Text>,
-      footer: (
-        <>
-          <Button
-            id="dismiss"
-            kind="quiet"
-            label={tr("Cancel")}
-            onPress={() => answer(false)}
-          />
-          <Button
-            id="confirm"
-            kind={question.danger ? "danger" : "primary"}
-            label={question.action}
-            onPress={() => answer(true)}
-          />
-        </>
-      ),
+      footer: <Answers {...question} onAnswer={answer} />,
     });
   });
+}
+
+/** On a phone both share the width, so that a thumb reaches either. */
+function Answers(props: {
+  action: string;
+  danger?: boolean;
+  onAnswer: (value: boolean) => void;
+}) {
+  const { onAnswer } = props;
+  const wide = useWide();
+  return (
+    <>
+      <View style={!wide && styles.half}>
+        <Button
+          id="dismiss"
+          kind={wide ? "quiet" : "default"}
+          label={tr("Cancel")}
+          onPress={() => onAnswer(false)}
+        />
+      </View>
+      <View style={!wide && styles.half}>
+        <Button
+          id="confirm"
+          kind={props.danger ? "danger" : "primary"}
+          label={props.action}
+          onPress={() => onAnswer(true)}
+        />
+      </View>
+    </>
+  );
 }
 
 /**
@@ -156,6 +183,7 @@ const covered = () => layers.get().some((l) => !l.leaving);
 export function Overlays({ children }: { children: ReactNode }) {
   const list = useSyncExternalStore(layers.subscribe, layers.get, layers.get);
   const hidden = list.some((l) => !l.leaving);
+  const wide = useWide();
   return (
     <View style={StyleSheet.absoluteFill}>
       <View style={styles.fill} {...useSurface(hidden)}>
@@ -166,6 +194,9 @@ export function Overlays({ children }: { children: ReactNode }) {
           key={layer.id}
           layer={layer}
           hidden={list.slice(i + 1).some((l) => !l.leaving)}
+          relieves={list
+            .slice(0, i)
+            .some((l) => !!l.leaving && !(l.menu && wide))}
         />
       ))}
       <Toast />
@@ -173,45 +204,122 @@ export function Overlays({ children }: { children: ReactNode }) {
   );
 }
 
+const useWide = () => useWindowDimensions().width >= docked.left;
+
+/** Where a menu opens: below its button and aligned with its right edge. */
+function useMenuPlace(wanted: boolean, layer: RefObject<ViewInstance | null>) {
+  const { width, height } = useWindowDimensions();
+  const [found, setFound] = useState<{ top: number; right: number }>();
+  useLayoutEffect(() => {
+    if (!wanted) return;
+    place.current?.measureInWindow((x, y, across, down) =>
+      // Android can count from below the status bar, for both the same way.
+      layer.current?.measureInWindow((left, top, whole) =>
+        setFound({
+          top: y + down - top + (bar - touch) / 2,
+          right: Math.max(margin, left + whole - x - across),
+        }),
+      ),
+    );
+  }, [wanted, width, height]);
+  return wanted ? found : undefined;
+}
+
+/**
+ * On a phone the sheet hangs from a frame that keeps the height it opened
+ * with. When its content needs another height, the sheet moves to it and
+ * covers what is not there yet. The frame ends with the window, so the
+ * keyboard moves the sheet in the same moment.
+ */
 const LayerView = memo(function LayerView(props: {
   layer: Layer;
   hidden: boolean;
+  /** One below it leaves. */
+  relieves: boolean;
 }) {
   const { layer } = props;
-  const { question, leaving } = layer;
+  const { children, fixed, footer, leaving, question } = layer;
   const themedStyles = useStyles();
   const insets = useSafeAreaInsets();
   const bottom = useBottom();
   const window = useWindowDimensions();
-  const centered = question || window.width > docked.left;
+  const wide = useWide();
+  const menu = !!layer.menu && wide && !!place.current;
+  const drawer = !wide && !question;
+  const area = useRef<ViewInstance>(null);
   const heading = useRef<ViewInstance>(null);
-  // Distance from the open position. The height is unknown until layout.
-  const y = useRef(new Animated.Value(0)).current;
-  const [height, setHeight] = useState(0);
-  const reported = useRef(0);
-  const [content, setContent] = useState(0);
-  const [room, setRoom] = useState(0);
-  const latest = useRef({ layer, height });
-  latest.current = { layer, height };
-  useBack(!leaving, () => latest.current.layer.onClose());
+  const spot = useMenuPlace(menu, area);
+  const above = window.height * (wide && !question ? 0.08 : 0.06);
+  const around = drawer
+    ? { left: insets.left, right: insets.right, bottom: 0 }
+    : { left: side, right: side, bottom: bottom + side };
+  const free = {
+    paddingTop: Math.max(insets.top + 10, above),
+    paddingLeft: around.left,
+    paddingRight: around.right,
+    paddingBottom: around.bottom,
+    ...(menu && { paddingTop: spot?.top, paddingRight: spot?.right }),
+  };
 
-  useEffect(() => {
+  const [size, setSize] = useState({ area: 0, head: 0, content: 0, foot: 0 });
+  const measure = (part: keyof typeof size, height: number) =>
+    setSize((old) => (old[part] === height ? old : { ...old, [part]: height }));
+  const foot = footer ? size.foot : 0;
+  const needed = (menu ? 0 : size.head) + size.content + foot;
+  const room =
+    size.area -
+    (free.paddingTop ?? 0) -
+    free.paddingBottom -
+    (drawer ? bottom : 2);
+  const opened = useRef(0);
+  // A part that is added later does not hide the others again.
+  const ready =
+    !!opened.current ||
+    (!!size.area &&
+      (menu ? !!spot : !!size.head) &&
+      (!footer || !!foot) &&
+      (!children || fixed || !!size.content));
+  const height = fixed ? room : Math.min(needed, room);
+  // A scrolling content keeps the gesture. Then only the heading drags.
+  const scrolls = fixed || needed > room + 1;
+  if (ready && !opened.current) opened.current = height;
+  const frame =
+    drawer && !fixed && opened.current && Math.min(opened.current, room);
+  const grown = frame ? frame - height : 0;
+
+  // Distance from the open position, and of a sheet from its first height.
+  const y = useRef(new Animated.Value(0)).current;
+  const lift = useRef(new Animated.Value(0)).current;
+  const range = Math.max(1, height + bottom);
+  const latest = useRef({ layer, range });
+  latest.current = { layer, range };
+  useBack(!leaving, () => latest.current.layer.onClose());
+  // Until then it is in its place but not visible, so that a field in it can
+  // take the focus without scrolling the page.
+  const [shown, setShown] = useState(false);
+  useLayoutEffect(() => {
     // It can be closed before it was laid out.
-    if (!height || leaving) return;
-    move(y, 0, "enter");
+    if (!ready || leaving) return;
+    y.setValue(range);
+    setShown(true);
+  }, [ready]);
+  useEffect(() => {
+    if (!shown || leaving) return;
+    move(y, 0, menu ? "appear" : "enter");
     // Moves a screen reader into the sheet.
     if (heading.current)
       AccessibilityInfo.sendAccessibilityEvent?.(heading.current, "focus");
-  }, [!height]);
+  }, [shown]);
   useEffect(() => {
     if (!leaving) return;
-    move(y, height, "leave", () => remove(layer.id));
-  }, [leaving, !height]);
+    move(y, range, menu ? "appear" : "close", () => remove(layer.id));
+  }, [leaving]);
+  useEffect(() => move(lift, grown, "settle"), [lift, grown]);
 
   const pan = useMemo(() => {
     const settle = (dy: number, vy: number) => {
-      const { layer, height } = latest.current;
-      if (dy > Math.min(110, height / 3) || (vy > 0.6 && dy > 12))
+      const { layer, range } = latest.current;
+      if (dy > Math.min(110, range / 3) || (vy > 0.6 && dy > 12))
         layer.onClose();
       // The owner may keep it open, and unmounting it takes a moment.
       setTimeout(() => {
@@ -227,120 +335,167 @@ const LayerView = memo(function LayerView(props: {
       onPanResponderTerminate: () => settle(0, 0),
     });
   }, [y]);
-  // A scrolling content keeps the gesture. Then only the heading drags.
-  const scrolls = content > room + 1;
-  const range = Math.max(1, height);
-  const shown = y.interpolate({
-    inputRange: [0, range],
-    outputRange: [1, 0],
-    extrapolate: "clamp",
-  });
+  /** From closed to open */
+  const between = (closed: number, open: number) =>
+    y.interpolate({
+      inputRange: [0, range],
+      outputRange: [open, closed],
+      extrapolate: "clamp",
+    });
+  // Two veils that fade at the same time would be darker than one. So what
+  // replaces another layer takes over its veil at once. Below a layer that was
+  // already open it fades.
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    if (leaving) return;
+    const frame = requestAnimationFrame(() => setCovered(props.hidden));
+    return () => cancelAnimationFrame(frame);
+  }, [leaving, props.hidden]);
+  const replaces = useRef(false);
+  if (props.relieves) replaces.current = true;
+  const veiled = !(leaving && props.hidden && !covered);
+  const dimmed = replaces.current && !leaving ? 1 : shown ? between(0, 1) : 0;
   return (
     <View
       style={StyleSheet.absoluteFill}
       pointerEvents={leaving ? "none" : "box-none"}
       {...useSurface(props.hidden || !!leaving, true)}
     >
-      <Animated.View
-        style={[themedStyles.veil, { opacity: height ? shown : 0 }]}
-      >
-        <Pressable
-          {...veil}
-          style={styles.fill}
-          accessibilityRole="button"
-          accessibilityLabel={tr("Close")}
-          onPress={() => layer.onClose()}
-        />
-      </Animated.View>
+      {veiled && (
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            !menu && themedStyles.veil,
+            { opacity: dimmed },
+          ]}
+        >
+          <Pressable
+            {...veil}
+            style={styles.fill}
+            accessibilityRole="button"
+            accessibilityLabel={tr("Close")}
+            onPress={() => layer.onClose()}
+          />
+        </Animated.View>
+      )}
       <View
+        ref={area}
+        collapsable={false}
         pointerEvents="box-none"
+        onLayout={(event) => measure("area", event.nativeEvent.layout.height)}
         style={[
-          styles.place,
-          centered ? styles.middle : styles.lower,
-          {
-            paddingTop: Math.max(insets.top + 10, window.height * 0.06),
-            paddingLeft: centered ? side : insets.left,
-            paddingRight: centered ? side : insets.right,
-            paddingBottom: centered ? bottom + side : 0,
-          },
+          styles.area,
+          question && styles.middle,
+          drawer && styles.lower,
+          menu && styles.corner,
+          free,
         ]}
       >
         <Animated.View
           accessibilityViewIsModal
           accessibilityRole={question ? "alert" : undefined}
           onAccessibilityEscape={layer.onClose}
+          pointerEvents={drawer ? "box-none" : "auto"}
           {...dialog(layer.title)}
-          onLayout={({ nativeEvent }) => {
-            const next = nativeEvent.layout.height;
-            // A browser can give a second report to the handler of the first
-            // one. Setting the value again would stop the sheet on its way.
-            if (!reported.current) y.setValue(next);
-            reported.current = next;
-            setHeight(next);
-          }}
-          {...(!centered && !scrolls && pan.panHandlers)}
+          {...(layer.menu && rowKeys)}
+          {...(drawer && !scrolls && pan.panHandlers)}
           style={[
-            themedStyles.sheet,
-            centered ? themedStyles.dialog : themedStyles.drawer,
+            styles.frame,
+            !drawer && [themedStyles.sheet, themedStyles.dialog],
             question && styles.question,
-            !centered && { paddingBottom: bottom },
-            { opacity: height ? (centered ? shown : 1) : 0 },
+            menu && styles.menu,
+            fixed && (drawer ? styles.whole : styles.fixed),
+            !!frame && { height: frame + bottom },
+            { opacity: !shown ? 0 : drawer ? 1 : between(0, 1) },
             {
               transform: [
-                {
-                  translateY: centered
-                    ? y.interpolate({
-                        inputRange: [0, range],
-                        outputRange: [0, 14],
-                      })
-                    : y,
-                },
+                menu
+                  ? { scale: between(0.94, 1) }
+                  : { translateY: drawer ? y : between(14, 0) },
               ],
             },
           ]}
         >
-          <View
-            ref={heading}
-            {...(!centered && scrolls && pan.panHandlers)}
-            style={[styles.head, question && styles.asked]}
-          >
-            {!centered && <View style={themedStyles.grabber} />}
-            <Text
-              kind={question ? "heading" : "title"}
-              lines={question ? undefined : 2}
-              style={styles.title}
+          <View pointerEvents="box-none" style={styles.slot}>
+            <Animated.View
+              style={[
+                drawer && [themedStyles.sheet, themedStyles.drawer],
+                fixed && styles.fill,
+                frame ? { maxHeight: room - foot } : styles.shrink,
+                { transform: [{ translateY: lift }] },
+              ]}
             >
-              {layer.title}
-            </Text>
-            {!question && (
-              <IconButton
-                id="close"
-                label={tr("Close")}
-                icon="close"
-                onPress={layer.onClose}
-              />
+              {!menu && (
+                <View
+                  ref={heading}
+                  onLayout={(event) =>
+                    measure("head", event.nativeEvent.layout.height)
+                  }
+                  {...(drawer && scrolls && pan.panHandlers)}
+                  style={[styles.head, question && styles.asked]}
+                >
+                  {drawer && <View style={themedStyles.grabber} />}
+                  <Text
+                    kind={question ? "heading" : "title"}
+                    lines={question ? undefined : 2}
+                    style={styles.title}
+                  >
+                    {layer.title}
+                  </Text>
+                  {!question && (
+                    <IconButton
+                      id="close"
+                      label={tr("Close")}
+                      icon="close"
+                      onPress={layer.onClose}
+                    />
+                  )}
+                </View>
+              )}
+              {fixed ? (
+                <View style={styles.fill}>{children}</View>
+              ) : (
+                !!children && (
+                  <ScrollView
+                    style={styles.scroll}
+                    contentContainerStyle={
+                      menu ? styles.choices : styles.content
+                    }
+                    keyboardShouldPersistTaps="handled"
+                    scrollEnabled={scrolls}
+                    maintainVisibleContentPosition={
+                      layer.steady ? { minIndexForVisible: 0 } : undefined
+                    }
+                    onContentSizeChange={(_, height) =>
+                      measure("content", height)
+                    }
+                  >
+                    {children}
+                  </ScrollView>
+                )
+              )}
+              {drawer && (
+                <View
+                  pointerEvents="none"
+                  style={[themedStyles.below, { height: window.height }]}
+                />
+              )}
+            </Animated.View>
+          </View>
+          <View
+            style={drawer && [themedStyles.sheet, { paddingBottom: bottom }]}
+          >
+            {!!footer && (
+              <View
+                onLayout={(event) =>
+                  measure("foot", event.nativeEvent.layout.height)
+                }
+                style={[styles.footer, scrolls && themedStyles.lined]}
+              >
+                {footer}
+              </View>
             )}
           </View>
-          {!!layer.children && (
-            <ScrollView
-              style={styles.scroll}
-              contentContainerStyle={styles.content}
-              keyboardShouldPersistTaps="handled"
-              scrollEnabled={scrolls}
-              maintainVisibleContentPosition={
-                layer.steady ? { minIndexForVisible: 0 } : undefined
-              }
-              onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
-              onContentSizeChange={(_, height) => setContent(height)}
-            >
-              {layer.children}
-            </ScrollView>
-          )}
-          {!!layer.footer && (
-            <View style={[styles.footer, scrolls && themedStyles.lined]}>
-              {layer.footer}
-            </View>
-          )}
         </Animated.View>
       </View>
     </View>
@@ -402,10 +557,19 @@ function Toast() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  place: { ...StyleSheet.absoluteFill, alignItems: "center" },
+  shrink: { flexShrink: 1 },
+  area: { ...StyleSheet.absoluteFill, alignItems: "center" },
   lower: { justifyContent: "flex-end" },
   middle: { justifyContent: "center" },
+  corner: { alignItems: "flex-end" },
+  frame: { width: "100%", flexShrink: 1 },
+  // One style for every sheet. Yoga keeps the basis of an earlier one, and its
+  // `flex: 1` does not shrink.
+  slot: { flexGrow: 1, flexShrink: 1 },
   question: { maxWidth: 380 },
+  menu: { maxWidth: 280, borderRadius: 14, transformOrigin: "top right" },
+  fixed: { height: 600 },
+  whole: { height: "100%" },
   head: {
     flexDirection: "row",
     alignItems: "center",
@@ -419,15 +583,19 @@ const styles = StyleSheet.create({
   title: { flex: 1 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { gap: 12, paddingHorizontal: side + 2, paddingBottom: 18 },
+  // The rows reach six points beyond it on both sides.
+  choices: { gap: 6, paddingHorizontal: 17, paddingVertical: 6 },
   footer: {
     flexDirection: "row",
     flexWrap: "wrap",
+    alignItems: "center",
     justifyContent: "flex-end",
     gap: 8,
     paddingHorizontal: side + 2,
     paddingTop: 6,
     paddingBottom: 16,
   },
+  half: { flex: 1 },
   message: {
     position: "absolute",
     left: side,
@@ -436,22 +604,27 @@ const styles = StyleSheet.create({
   },
 });
 const useStyles = themed((c) => ({
-  veil: { ...StyleSheet.absoluteFill, backgroundColor: c.veil },
-  sheet: {
-    width: "100%",
-    maxHeight: "100%",
-    backgroundColor: c.sheet,
-    boxShadow: `0 10px 46px ${c.shade}`,
-  },
+  veil: { backgroundColor: c.veil },
+  sheet: { backgroundColor: c.sheet },
   drawer: {
     borderTopLeftRadius: radius.sheet,
     borderTopRightRadius: radius.sheet,
+    boxShadow: `0 10px 46px ${c.shade}`,
   },
   dialog: {
     maxWidth: column.dialog,
     borderWidth: 1,
     borderColor: c.line,
     borderRadius: 18,
+    boxShadow: `0 10px 46px ${c.shade}`,
+  },
+  // Below the sheet while it moves to a smaller height.
+  below: {
+    position: "absolute",
+    top: "100%",
+    left: 0,
+    right: 0,
+    backgroundColor: c.sheet,
   },
   lined: { paddingTop: 12, borderTopWidth: 1, borderTopColor: c.line },
   grabber: {

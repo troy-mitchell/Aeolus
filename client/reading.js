@@ -66,6 +66,23 @@ export function readable(state, e, notice, visited = false) {
   );
 }
 
+/**
+ * Whether nothing is left to read at an address, for example because another
+ * client was faster.
+ * @param {Pick<State, "inbox" | "runs">} state
+ * @param {string} id
+ */
+export function settled(state, id) {
+  if (state.inbox.some((i) => i.id === id)) return false;
+  // Neither a reminder nor a reply of a running turn is in the inbox.
+  return !state.runs.some((run) => {
+    const preview = replyPreview(run);
+    return (
+      run.quietReview?.id === id || (preview?.readId === id && !preview.read)
+    );
+  });
+}
+
 // Track one open conversation. A row counts once it stays on screen for the
 // pause, so an animated jump covers nothing on its way. Coverage grows from
 // the heading without gaps and the view of the end must then hold still.

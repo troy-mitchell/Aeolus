@@ -13,6 +13,7 @@ import { language, tr, translations } from "../../client/text.js";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
 import { router } from "../../tests/router-fixture.ts";
+import { openDrawer } from "../../tests/browser-client.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots] = process.argv.slice(2);
@@ -187,15 +188,22 @@ async function scenario(options) {
   const shows = (key, inside = page) =>
     inside.getByText(tr(key), { exact: true }).last().waitFor();
   const back = () => page.keyboard.press("Escape");
+  // What was closed last takes its step out of the browser's history first.
+  async function reload() {
+    await page.waitForFunction(() => !history.state?.cover);
+    await page.reload();
+  }
+  const focused = () =>
+    page.evaluate(() => document.activeElement.dataset.testid);
+  const box = (id) => item(id).boundingBox();
   const heading = (title) =>
     page.waitForFunction(
       (title) =>
-        document.querySelector('[data-testid="status"]').parentElement
-          .firstElementChild.textContent === title,
+        document.querySelector('[data-testid="title"]').textContent === title,
       title,
     );
   const drawer = async () => {
-    if (phone) await item("projects").click();
+    if (phone) await openDrawer(page);
     await item("project-list").waitFor();
   };
   const row = (id) => item("subject-" + id);
@@ -220,8 +228,11 @@ async function scenario(options) {
         // A page does not show how far the target of a folded row reaches
         // beyond it.
         const row = node.closest("[data-testid=entries]");
-        // The lines of a panel beside the conversation are for a mouse.
-        const line = !phone && node.closest("[data-testid=panel-left]");
+        // The lines of a menu or a panel on a wide window are for a mouse.
+        const line =
+          !phone &&
+          (node.closest("[data-testid=panel-left]") ||
+            node.dataset.testid?.startsWith("action-"));
         if (!row && width && (width < 44 || height < (line ? 36 : 44)))
           faults.push(`${node.dataset.testid} is ${width} by ${height}`);
         if (!node.ariaLabel && !node.textContent)
@@ -265,30 +276,56 @@ async function scenario(options) {
   await item("connect").click();
   await item("status").waitFor();
 
-  // An empty daemon says so in every group.
+  // An empty daemon says so in every group and in the search.
   await drawer();
   await shows("All caught up", item("project-list"));
   await shows("No idle sessions", item("project-list"));
+  await item("search-projects").click();
+  await shows("No projects yet");
+  await back();
+  await gone("search");
 
-  // A new project. Nothing that was typed is lost before its receipt.
+  // A new project. What is missing is marked, and the first of it has the
+  // focus. Nothing that was typed is lost before its receipt.
+  await drawer();
   await item("new-project").click();
+  assert.equal(await page.getByTestId(/^directory-/).count(), 0);
   await item("create").click();
   // Room for four lines before the first one is typed.
-  assert((await item("project-text").boundingBox()).height > 100);
-  await shows("Enter a directory and a message");
+  assert((await box("project-text")).height > 100);
+  const alerts = page.getByRole("alert");
+  await shows("Enter a directory", alerts);
+  await shows("Enter a message", alerts);
+  assert.equal(await focused(), "project-cwd");
   assert.deepEqual(sent(), []);
   await item("project-cwd").fill(f.dir + "/missing");
+  assert.deepEqual(await alerts.allInnerTexts(), [tr("Enter a message")]);
+  await item("create").click();
+  assert.equal(await focused(), "project-text");
   await item("project-title").fill("Reader");
   await item("project-text").fill("select");
   await item("level-high").click();
+  const answered = late();
   await item("create").click();
-  await shows("Check your directory and connection");
+  // The form keeps what is on its way, whatever is typed meanwhile.
+  await item("create").and(page.locator("[aria-busy=true]")).waitFor();
+  await item("project-title").focus();
+  await page.keyboard.type("Other");
+  assert.equal(await item("project-title").inputValue(), "Reader");
+  answered();
+  // The daemon's answer is at the field, in words and without a toast.
+  await shows("This directory does not exist", alerts);
+  assert.equal(await alerts.count(), 1);
+  assert.equal(await page.getByText("ENOENT").count(), 0);
+  await page.waitForFunction(
+    () => document.activeElement?.dataset.testid === "project-cwd",
+  );
   assert.equal(sent().length, 1);
   assert.equal((await f.api()).subjects.length, 0);
   await capture("project-refused");
   await back();
   await gone("create");
-  await page.reload();
+  await reload();
   await item("status").waitFor();
   await item("more").click();
   await item("action-new").click();
@@ -324,8 +361,25 @@ async function scenario(options) {
   await item("more").click();
   await item("action-new").click();
   assert.equal(await item("project-cwd").inputValue(), "");
+  // One press repeats a directory. Another one than those is no mistake.
+  const known = item(`directory-${f.dir}/reader`);
+  assert.equal(await known.innerText(), "reader");
+  await item("project-cwd").fill("~/elsewhere");
+  await known.waitFor({ state: "detached" });
+  await shows("No project in this directory yet");
+  await item("project-cwd").fill("READ");
+  await known.click();
+  assert.equal(await item("project-cwd").inputValue(), f.dir + "/reader");
+  assert.equal(await known.getAttribute("aria-pressed"), "true");
+  for (const adapter of ["claude", "codex"]) {
+    const [name, model] = (await item("architect-" + adapter).innerText())
+      .trim()
+      .split("\n")
+      .filter(Boolean);
+    assert.equal(name, adapter === "claude" ? "Claude" : "Codex");
+    assert.equal(model, tr("Default model"));
+  }
   // A late receipt opens the project although the form was closed.
-  await item("project-cwd").fill(f.dir + "/reader");
   await item("project-title").fill("Second");
   await item("project-text").fill("check");
   const receive = late();
@@ -378,7 +432,7 @@ async function scenario(options) {
   await item("answer").fill("Neither of them");
   await back();
   await gone("answer");
-  await page.reload();
+  await reload();
   await drawer();
   await item("notice-" + single.id).click();
   assert.equal(await item("answer").inputValue(), "Neither of them");
@@ -417,6 +471,23 @@ async function scenario(options) {
   assert.deepEqual(sent(), []);
   assert.equal(await item("answer").inputValue(), "Too late");
   await capture("changed");
+  // A keyboard leaves little of the screen. The question stays in sight.
+  await item("answer").focus();
+  await page.setViewportSize({ width, height: 420 });
+  await page.waitForFunction((text) => {
+    const sheet = [...document.querySelectorAll("[role=dialog]")].at(-1);
+    return [...sheet.querySelectorAll("*")].some((node) => {
+      if (node.childElementCount || !text.startsWith(node.textContent))
+        return false;
+      const { x, y, height } = node.getBoundingClientRect();
+      const at = document.elementFromPoint(x + 2, y + height / 2);
+      return height > 0 && node.contains(at);
+    });
+  }, first.text);
+  const field = await item("answer").boundingBox();
+  assert(field.y + field.height < 420, "the answer is in sight");
+  await capture("keyboard");
+  await page.setViewportSize({ width, height });
   await back();
 
   // Ask back, and leave the question for its conversation.
@@ -449,6 +520,11 @@ async function scenario(options) {
   await page.getByText("This cannot be undone.").last().waitFor();
   assert.equal(await item("answer").count(), 0);
   await capture("confirmation");
+  // To refuse is apart from the answer that goes on.
+  const [refuse, approve] = await Promise.all(
+    ["decline", "approve"].map((key) => item("answer-" + key).boundingBox()),
+  );
+  assert(approve.x - refuse.x - refuse.width > 80);
   await item("answer-decline").click();
   await gone("answer-decline");
   assert.equal(sent()[0].decision, "decline");
@@ -459,7 +535,7 @@ async function scenario(options) {
     state.entries = state.entries.filter((e) => e.id !== approved.id);
     state.mainstage = false;
   });
-  await page.reload();
+  await reload();
   await drawer();
   await item("notice-" + approved.id).click();
   await shows("Full confirmation unavailable.");
@@ -486,14 +562,76 @@ async function scenario(options) {
   await gone("delegation");
   await heading(tr("Console"));
 
-  // The inbox page: read, ignore and restore.
+  // The inbox page. What needs the user is above what is only new.
+  const choose = await create("Second question", "Review with choices");
+  const { id: waiting } = await notice(choose, "question");
   await drawer();
   await item("group-inbox").click();
-  const unread = await notice(reader, "unread");
+  const sections = page.getByTestId(/^inbox-/);
+  await item("item-" + waiting).waitFor();
+  assert.deepEqual(
+    await sections.evaluateAll((all) => all.map((n) => n.dataset.testid)),
+    ["inbox-needs", "inbox-unread"],
+  );
   await capture("inbox");
-  await item("read-" + unread.id).click();
-  await gone("item-" + unread.id);
-  assert.equal(sent()[0].path, `inbox/${unread.id}/read`);
+  // A question names its answer. The row itself opens it as well.
+  await item("answer-" + waiting).click();
+  await item("choice-0").waitFor();
+  await back();
+  await gone("answer-send");
+  const rows = item("inbox-unread").getByTestId(/^item-/);
+  const listed = () =>
+    rows.evaluateAll((all) =>
+      all.map((n) => n.dataset.testid.slice("item-".length)),
+    );
+  const [one, two, ...others] = await listed();
+  assert(others.length >= 1, "enough unread replies");
+  // With the keyboard, one after the other.
+  await item("read-" + one).focus();
+  await page.keyboard.press("Enter");
+  await gone("item-" + one);
+  assert.equal(
+    await page.evaluate(() => document.activeElement.dataset.testid),
+    "item-" + two,
+  );
+  // Read elsewhere, before this page knows it. The daemon refuses.
+  const unhold = hold();
+  await f.api(`inbox/${two}/read`, {});
+  const refusal = page.waitForResponse((r) => r.url().endsWith("/read"));
+  await item("read-" + two).click();
+  const { error } = await (await refusal).json();
+  assert.match(error, /inbox/);
+  unhold();
+  await gone("item-" + two);
+  assert.equal(await page.getByText(error).count(), 0);
+  assert.deepEqual(
+    sent().map((p) => p.path),
+    [one, two].map((id) => `inbox/${id}/read`),
+  );
+
+  // All of them, until one fails.
+  for (const title of ["Third", "Fourth"])
+    await settled(await create(title, "check"));
+  await rows.nth(others.length + 1).waitFor();
+  const all = await listed();
+  answer = (route) => {
+    answer = refused("Synthetic refusal");
+    return route.continue();
+  };
+  await item("all-unread").click();
+  await page.getByText("Synthetic refusal").waitFor();
+  await gone("item-" + all[0]);
+  assert.deepEqual(await listed(), all.slice(1));
+  await item("all-unread").and(page.locator(":not([aria-busy=true])")).click();
+  await gone("inbox-unread");
+  assert.deepEqual(
+    sent().map((p) => p.path),
+    [all[0], ...all.slice(1, 2), ...all.slice(1)].map(
+      (id) => `inbox/${id}/read`,
+    ),
+  );
+
+  // Ignore and restore.
   const muted = await notice(await create("Ignored", "ask"), "question");
   await item("ignore-" + muted.id).click();
   await item("inbox-ignored")
@@ -508,6 +646,7 @@ async function scenario(options) {
       muted.questionId,
     ]),
   );
+  await f.api(`subjects/${cache}/send`, { text: "check" });
   const result = await notice(cache, "unread");
   await item("item-" + result.id).click();
   await heading("Offline cache");
@@ -583,39 +722,151 @@ async function scenario(options) {
   assert.equal(await row(busy).getAttribute("aria-current"), null);
   await capture("drawer-groups");
 
-  // The search finds projects by directory and messages by their text.
+  // The search starts with the projects used last. It finds projects by
+  // directory and messages by their text, and shows where.
   await item("search-projects").click();
-  await item("search").fill("queue-back");
-  await item("result-subject-" + busy).waitFor();
-  await item("search").fill("");
-  await gone("result-subject-" + busy);
-  await item("search").pressSequentially("neither OF");
+  await shows("Recent projects");
   const found = page.getByTestId(/^result-/);
-  await page.waitForFunction(() => {
-    const found = [...document.querySelectorAll("[data-testid^=result-]")];
-    return found.length && found.every((n) => /neither of/i.test(n.innerText));
-  });
+  assert.equal(
+    await found.first().getAttribute("data-testid"),
+    "result-subject-" + busy,
+  );
+  assert((await found.count()) <= 8);
+  const dialog = page.getByRole("dialog").last();
+  const place = await dialog.boundingBox();
+  await capture("search-recent");
+  const matches = (text) =>
+    page.waitForFunction((text) => {
+      const found = [...document.querySelectorAll("[data-testid^=result-]")];
+      const marked = (node) =>
+        [...node.querySelectorAll("span")].some(
+          (n) => n.innerText.toLowerCase() === text,
+        );
+      return found.length && found.every(marked);
+    }, text);
+  await item("search").fill("queue-back");
+  await matches("queue-back");
+  assert.deepEqual(await dialog.boundingBox(), place);
+  await item("result-subject-" + busy).waitFor();
+  await item("search").fill("no such text");
+  await page.getByText("“no such text”").waitFor();
+  await shows("Try part of a title, a directory or a message.");
+  assert.equal(await found.count(), 0);
+  assert.deepEqual(await dialog.boundingBox(), place);
+  await capture("search-none");
+  await item("search").fill("");
+  await shows("Recent projects");
+  await item("search").pressSequentially("neither OF");
+  await matches("neither of");
+  assert.deepEqual(await dialog.boundingBox(), place);
   await capture("search");
-  await found.last().click();
+  // The arrow keys go through the results, letters go back into the field.
+  const target = await found.last().getAttribute("data-testid");
+  await page.keyboard.press("ArrowDown");
+  assert.match(await focused(), /^result-/);
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focused(), "search");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focused(), target);
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("f them");
+  assert.equal(await item("search").inputValue(), "neither Of them");
+  await matches("neither of them");
+  await page.keyboard.press("Enter");
   await gone("search");
   await heading("Offline cache");
 
-  // Every entry of the menu, and one that asks first.
+  // The menu is a sheet for the thumb, or opens below its button.
   await visit(reader);
+  await item("more").click();
+  const hint = f.dir + "/reader · Claude";
+  await page.getByLabel(hint).getByText("reader · Claude").waitFor();
+  assert.equal(await page.getByTitle(hint).count(), 1);
+  const choices = page.getByTestId(/^action-/).filter({ visible: true });
+  assert.deepEqual(
+    await choices.evaluateAll((all) => all.map((n) => n.dataset.testid)),
+    [
+      "configure",
+      "rotate",
+      "history",
+      "new",
+      "search",
+      "inbox",
+      "settings",
+    ].map((key) => "action-" + key),
+  );
+  await capture("actions");
+  const menu = page.getByRole("dialog", { name: tr("Actions") });
+  assert.equal(await item("close").count(), phone ? 1 : 0);
+  if (phone) {
+    const { x, y, width: across, height: down } = await menu.boundingBox();
+    assert.deepEqual([x, across, y + down], [0, width, height]);
+  } else {
+    /** The width of the menu and how far it is from its button. */
+    const spot = () =>
+      page.evaluate(() => {
+        const [button, menu] = [
+          "[data-testid=more]",
+          "[aria-modal=true][role=dialog]:not([data-testid])",
+        ].map((s) => document.querySelector(s).getBoundingClientRect());
+        return [
+          menu.width,
+          menu.right - button.right,
+          menu.top - button.bottom,
+        ].map(Math.round);
+      });
+    const below = [280, 0, 6];
+    assert.deepEqual(await spot(), below);
+    // It follows its button and stays in a low window.
+    await page.setViewportSize({ width: 1000, height: 260 });
+    // The panel makes room for its button, which moves the other one.
+    await item("activity").waitFor();
+    for (let i = 0; i < 20 && String(await spot()) !== String(below); i++)
+      await page.waitForTimeout(50);
+    assert.deepEqual(await spot(), below);
+    const { y, height: down } = await menu.boundingBox();
+    assert(y + down <= 260);
+    await page.setViewportSize({ width, height });
+  }
+  // The keyboard moves inside. Closing gives the button its focus back.
+  await item("action-settings").focus();
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focused(), "action-inbox");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowDown");
+  assert.equal(await focused(), phone ? "close" : "action-configure");
+  await page.keyboard.press("Tab");
+  assert.match(await focused(), /^action-/);
+  await page.mouse.click(phone ? 200 : 500, 90);
+  await gone("action-new");
+  assert.equal(await focused(), "more");
+  // The browser's way back closes it too, and what it opened after that.
+  const address = await page.evaluate(() => location.hash);
+  for (const opens of [undefined, "configure"]) {
+    await item("more").click();
+    await item("action-new").waitFor();
+    if (opens) {
+      await item("action-" + opens).click();
+      await item("delegation").waitFor();
+    }
+    await page.goBack();
+    await gone("action-new");
+    await gone("delegation");
+    assert.equal(await page.evaluate(() => location.hash), address);
+  }
+
+  // Every entry of the menu, and one that asks first.
   for (const [action, opens] of [
     ["configure", "delegation"],
     ["search", "search"],
     ["new", "create"],
   ]) {
     await item("more").click();
-    if (action === "configure") await capture("actions");
     await item("action-" + action).click();
     await item(opens).waitFor();
     await back();
     await gone("close");
   }
   await item("more").click();
-  await page.getByText(f.dir + "/reader", { exact: true }).waitFor();
   await item("action-history").click();
   await gone("action-history");
   await item("close").click();
@@ -625,6 +876,10 @@ async function scenario(options) {
     await item("more").click();
     await item("action-rotate").click();
     await shows("Rotate this session at the next idle point?");
+    const [no, yes] = [await box("dismiss"), await box("confirm")];
+    assert(no.x + no.width < yes.x);
+    // A thumb reaches both.
+    if (phone) assert(Math.abs(no.width - yes.width) < 1 && no.width > 140);
     await item(confirmed ? "confirm" : "dismiss").click();
     await gone("dismiss");
     if (!confirmed) assert.deepEqual(sent(), []);
@@ -638,6 +893,14 @@ async function scenario(options) {
     await item("more").click();
     await item("action-" + action).click();
     await heading(tr(action === "inbox" ? "Inbox" : "Settings"));
+    // No way to the page that is open.
+    await gone("action-" + action);
+    await item("more").click();
+    await item("action-new").waitFor();
+    assert.equal(await item("action-" + action).count(), 0);
+    assert.equal(await item("action-history").count(), 1);
+    await back();
+    await gone("action-new");
   }
   await drawer();
   await item("usage-link").click();
@@ -667,8 +930,72 @@ async function scenario(options) {
     await restarted;
     await toggle.and(page.locator(":not([aria-disabled=true])")).waitFor();
     assert.deepEqual(sent(), []);
+    await back();
+    await gone("delegation");
   }
+  if (phone) await moving();
   assert.deepEqual(problems, []);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await context.close();
+
+  /** A sheet that changes glides, and what replaces it is no flash. */
+  async function moving() {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    // High enough that the form does not fill it.
+    await page.setViewportSize({ width, height: 1100 });
+    const record = (press, title) =>
+      page.evaluate(
+        async ([press, title]) => {
+          const at = (id) => document.querySelector(`[data-testid="${id}"]`);
+          const frames = [];
+          const until = performance.now() + 700;
+          at(press).click();
+          do {
+            await new Promise(requestAnimationFrame);
+            const sheet = [
+              ...document.querySelectorAll("[role=dialog][aria-modal=true]"),
+            ].find((n) => n.ariaLabel === title);
+            const foot = at("create") ?? at("confirm");
+            // Two veils above each other let less light through.
+            let light = 1;
+            for (const { parentElement } of document.querySelectorAll(
+              "[role=dialog][aria-modal=true]:not([data-testid])",
+            )) {
+              const veil = parentElement.previousElementSibling;
+              if (veil) light *= 1 - 0.37 * getComputedStyle(veil).opacity;
+            }
+            frames.push({
+              top: sheet
+                ?.querySelector("[role=heading], h1, h2, h3")
+                .getBoundingClientRect().top,
+              foot: foot?.getBoundingClientRect().top,
+              light,
+            });
+          } while (performance.now() < until);
+          return frames;
+        },
+        [press, title],
+      );
+    await visit(reader);
+    await item("more").click();
+    await item("action-new").waitFor();
+    await page.waitForTimeout(500);
+    const replaced = await record("action-new", tr("New project"));
+    const dark = Math.min(...replaced.map((f) => f.light));
+    assert(dark > 0.6, "both veils at once let through " + dark);
+    const marked = await record("create", tr("New project"));
+    const tops = marked.map((f) => f.top);
+    const whole = tops[0] - tops.at(-1);
+    assert(whole > 15, "the sheet grew by " + whole);
+    for (let i = 1; i < tops.length; i++) {
+      const step = tops[i - 1] - tops[i];
+      assert(step >= -1 && step < whole * 0.75, `a step of ${step}`);
+    }
+    // The button that was pressed stays under the finger.
+    assert(marked.every((f) => Math.abs(f.foot - marked[0].foot) < 1));
+    await back();
+    await gone("create");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height });
+  }
 }

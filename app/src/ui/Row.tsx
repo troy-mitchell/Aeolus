@@ -14,8 +14,9 @@ import { themed, type Tone } from "./theme";
  */
 export function Row(props: {
   id?: string;
-  title: string;
-  detail?: string;
+  /** A Span emphasizes a part of it or of the detail. */
+  title: ReactNode;
+  detail?: ReactNode;
   /** Lines of the detail, 1 by default. */
   lines?: number;
   icon?: IconId;
@@ -23,7 +24,7 @@ export function Row(props: {
   trailing?: ReactNode;
   tone?: Tone;
   selected?: boolean;
-  /** In a docked panel, where a mouse can hit a lower line. */
+  /** Where a mouse can hit a lower line, in a docked panel or a menu. */
   low?: boolean;
   disabled?: boolean;
   /** Announced instead of the title and the detail. */

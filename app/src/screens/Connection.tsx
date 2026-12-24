@@ -12,7 +12,9 @@ import { problems } from "../../../client/labels.js";
 import { tr } from "../../../client/text.js";
 import { useActions, useSession, type Problem } from "../session";
 import {
+  Appear,
   Button,
+  Card,
   Dot,
   Fact,
   Field,
@@ -24,6 +26,7 @@ import {
   touch,
   useBack,
 } from "../ui";
+import { SignOut } from "./SignOut";
 
 // The daemon refuses its own address only if it was entered differently.
 const places: Partial<Record<Problem, "host" | "port" | "token">> = {
@@ -254,22 +257,8 @@ export function Connection() {
   const styles = useStyles();
   const saved = useSession((s) => s.connection);
   const online = useSession((s) => s.online);
-  const { signOut, confirm } = useActions();
   const [editing, setEditing] = useState(false);
   useBack(editing, () => setEditing(false));
-  async function leave() {
-    if (
-      await confirm({
-        title: tr("Sign out?"),
-        text: tr(
-          "This device forgets the token. Drafts stay here for the same daemon.",
-        ),
-        action: tr("Sign out"),
-        danger: true,
-      })
-    )
-      void signOut();
-  }
   return (
     <Section title={tr("Connection")}>
       <View>
@@ -284,12 +273,17 @@ export function Connection() {
         </Fact>
       </View>
       {editing ? (
-        <View style={styles.edit}>
-          <ConnectionForm
-            kept={tr("The saved connection stays in use.")}
-            onCancel={() => setEditing(false)}
-          />
-        </View>
+        <Appear style={styles.edit}>
+          <Card>
+            <Text kind="heading" style={styles.heading}>
+              {tr("Edit connection")}
+            </Text>
+            <ConnectionForm
+              kept={tr("The saved connection stays in use.")}
+              onCancel={() => setEditing(false)}
+            />
+          </Card>
+        </Appear>
       ) : (
         <View style={styles.actions}>
           <Button
@@ -297,11 +291,10 @@ export function Connection() {
             label={tr("Edit connection")}
             onPress={() => setEditing(true)}
           />
-          <Button
-            id="sign-out"
-            icon="logout"
-            label={tr("Sign out")}
-            onPress={() => void leave()}
+          <SignOut
+            note={tr(
+              "This device forgets the token. Drafts stay here for the same daemon.",
+            )}
           />
         </View>
       )}
@@ -326,6 +319,13 @@ const useStyles = themed((c) => ({
   focused: { borderColor: c.accent },
   wrong: { borderColor: c.red },
   disabled: { opacity: 0.6 },
-  edit: { width: "100%", maxWidth: 400, paddingTop: 4 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  edit: { width: "100%", maxWidth: 430 },
+  heading: { paddingBottom: 4 },
+  // Signing out is far from what is pressed more often.
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 8,
+  },
 }));
