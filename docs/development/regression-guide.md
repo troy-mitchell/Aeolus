@@ -385,6 +385,26 @@ Verify that the receiver can find a report without reading each position.
 
 ## Browser rendering and reconnect
 
+Check the [shared design](client-design.md) on both sides of each
+layout change. The [gallery](../../app/tests/web.mjs) checks the display
+font and separate backgrounds for the window and its sliding panels.
+[Palette checks](../../tests/client-modules.test.ts) compare labels
+with each end of the sky gradient.
+
+On a narrow phone give the editor a long hint, tap Write, type the first
+word and shrink a long draft. The closed button stays round and the list
+keeps its place. Run [navigation](../../app/tests/navigation.mjs) and
+[conversation](../../app/tests/conversation.mjs). Repeat the first tap
+with the [Android keyboard](../../app/tests/emulator.mjs). Browser focus
+alone cannot check the connection to that keyboard.
+
+Open a [project preview](../../tests/browser-thread.mjs) while writing in
+the console. Close it, reopen it and expand it. Check each draft, the
+browser address and the read receipts. In [project settings](../../app/tests/projects.mjs)
+preview a mark, cancel once and retry a failed save. Verify that a late
+[title suggestion](../../tests/subject-appearance.test.ts) cannot replace
+a manual choice.
+
 Use `tests/browser.mjs` for the responsive sidebar, literal HTML in
 Markdown, table layout, a multi-choice response and a restart with an unsent
 draft. Target the creation control inside the navigation panel. The

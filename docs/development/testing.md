@@ -509,6 +509,12 @@ on both a fresh database and an existing schema 11 graph. See the
 
 ### Mobile client
 
+Follow the [client design](client-design.md) on a narrow phone and a
+wide desktop. Check the light and dark skies, title face, corner radii
+and card spacing in the gallery. Inspect a conversation with a long name,
+a live run and a draft in each layout. Include an engine without backdrop
+blur. Check that text stays readable when it moves under the controls.
+
 Run `node --test tests/client-*.test.ts` from the root. The cases drive
 `client/` with a controlled clock, socket and responses, follow a real
 daemon through a restart and compare the smoke test's stub with the

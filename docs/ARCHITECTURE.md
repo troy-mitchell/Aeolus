@@ -191,9 +191,14 @@ its independent cursor. The browser client is the web export of `app/`. A
 release contains it. In a checkout the command line
 [builds it](guide/maintenance.md#build-the-browser-client) before it starts a
 daemon with a browser listener. The daemon reads the exported files at startup,
-serves exactly those and never builds or downloads one. Both clients use the
-English keys and Simplified Chinese catalog in `ui/`. Only the presentation
-layer translates them.
+serves exactly those and never builds or downloads one.
+
+[Android](guide/mobile.md) renders the same React Native screens with
+native controls. The [shared client](../client/AGENTS.md) supplies the
+decisions, conversation marks and theme. The [screen components](../app/AGENTS.md)
+apply the [visual rules](development/client-design.md) to each window.
+The terminal, browser and app use the English keys and Simplified Chinese
+catalog in `ui/`. Only the presentation layer translates them.
 
 ## Trust boundary
 
