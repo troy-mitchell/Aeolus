@@ -89,6 +89,7 @@ for component in aeolus pi; do
     node node_modules/typescript/bin/tsc -p "$scripts" --outDir "$dst/app"
     install -m755 "$CARGO_TARGET_DIR/$target/release/aeolus-tui" "$dst/runtime/"
     install -m644 tui/src/markdown/LICENSE "$dst/notices/markdown.LICENSE"
+    install -m644 src/contracts/redact.LICENSE "$dst/notices/redact.LICENSE"
     # Start without the bundler's cache of other builds on this machine.
     mkdir "$work/tmp" "$dst/ui"
     TMPDIR=$work/tmp scripts/build-web.sh "$dst/web" "$work/bundled.json"

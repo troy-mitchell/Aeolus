@@ -37,6 +37,12 @@ their license texts into `notices/browser/` and lists them in
 `THIRD-PARTY-NOTICES`. It fails for a package without a license text. The
 source map stays out of the archive.
 
+Some source in this repository has a license of its own: the Markdown renderer
+of the terminal and the masking rules in `src/contracts/redact.ts`. Their
+license texts are next to the source. The build copies them into `notices/`
+and lists them in `THIRD-PARTY-NOTICES`, because the emitted JavaScript has no
+comments. It fails when one of them is missing.
+
 Review `scripts/distribution/inputs.tsv` when changing runtime versions.
 The Linux musl Node build comes from the Node.js unofficial-builds project.
 Confirm its checksum against the release, review the exact Alpine packages,
