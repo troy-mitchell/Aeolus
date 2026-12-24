@@ -1,9 +1,11 @@
 mod emphasis;
+mod summary;
 #[cfg(test)]
 mod tests;
 mod wrap;
 
-pub(crate) use self::emphasis::{emphasis, unmarked};
+pub(crate) use self::emphasis::{emphasis, plain, unmarked};
+pub(crate) use self::summary::{flatten, headline, summary};
 pub(crate) use self::wrap::wrap_line;
 #[cfg(test)]
 pub use self::wrap::wrap_plain;

@@ -3,7 +3,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { lexer } from "marked";
 // @ts-expect-error Shared modules run directly without a compilation step.
-import { emphasis, markdown, plainText } from "../client/markdown.js";
+import * as shared from "../client/markdown.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { card } from "../client/card.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { inbox } from "../client/decision.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { stopping } from "../client/job.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { sidebar } from "../client/navigation.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { reason } from "../client/run.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { search } from "../client/search.js";
+// @ts-expect-error Shared modules run directly without a compilation step.
+import { transcript } from "../client/transcript.js";
+
+const { emphasis, flatten, markdown, plainText, summary } = shared;
 
 type Node = string | { type: string; [key: string]: any };
 const parse = (text: string): Node[] => markdown(lexer, text);
@@ -186,4 +202,86 @@ test("one line of public progress keeps its emphasis and nothing else", () => {
       expected.map(([text]) => text).join(""),
     );
   }
+});
+
+test("a message in one line has no marks of tables, lists or headings", () => {
+  // The terminal reads the same file. `own` still has its emphasis, for what
+  // the user wrote.
+  const cases: { source: string; line: string; own?: string }[] = JSON.parse(
+    readFileSync(new URL("fixtures/summaries.json", import.meta.url), "utf8"),
+  );
+  assert(cases.length > 40);
+  for (const { source, line, own = line } of cases) {
+    assert.equal(flatten(source), own, source);
+    assert.equal(summary(source), line, source);
+  }
+  assert.equal(summary(), "");
+});
+
+test("every place with one line of a message shows it without the marks", () => {
+  const table = "## 结果\n\n| 测试 | **原因** |\n|---|---|\n| a\\|b | `ls` |";
+  const line = "结果 · 测试 · 原因 · a|b · `ls`";
+  const own = line.replace("原因", "**原因**");
+  const run = {
+    id: "r",
+    subject: "p",
+    attempt: "a",
+    status: "running",
+  };
+  const state: any = {
+    mainstage: true,
+    features: {},
+    profiles: [],
+    subjects: [{ id: "p", title: "Parser", cwd: "/work/parser" }],
+    runs: [run],
+    inbox: [{ id: "e", subject: "p", kind: "unread", text: table }],
+    inputs: [],
+    exchanges: [],
+    entries: [
+      { id: "ask", subject: "p", run: "r", role: "You", text: table },
+      { id: "e", subject: "p", run: "r", role: "Architect", text: table },
+    ],
+    timeline: [{ target: 0, entries: [0, 1] }],
+  };
+  const talk = transcript();
+  const rows = () => talk.view({ ...state }, "main").rows;
+  assert.deepEqual(
+    rows().map((row: any) => row.excerpt ?? row.text),
+    [own, line],
+  );
+  assert.equal(inbox(state)[0].rows[0].text, line);
+  const notices = sidebar(state, "chat", "main")
+    .flatMap((group: any) => group.rows)
+    .flatMap((row: any) => row.notice?.text ?? []);
+  assert.deepEqual(notices, [line]);
+  assert.equal(stopping("Parser", false, table).text, own);
+  const found = search(state, "测试").groups.at(-1).rows[0].text;
+  assert.equal(found.before + found.match + found.after, line);
+  const quiet = { id: "q", subject: "p", attempt: "a", text: table };
+  const step = card(state, { ...run, quietReview: quiet }).lines[1];
+  assert.equal(step.text, "Quiet · " + own);
+  // A failure shows only the first line that says something.
+  const failed = (result: string) =>
+    reason(state, { ...run, status: "failed", result });
+  assert.equal(failed("```\nExit code 1\n```"), "Exit code 1");
+  assert.equal(
+    failed("---\n" + table.slice(table.indexOf("|"))),
+    "测试 · **原因**",
+  );
+  assert.equal(failed("***\n"), undefined);
+  // The open message has all of it.
+  talk.toggle(rows()[0].turn.key);
+  assert.equal(rows()[1].excerpt, undefined);
+  assert.equal(state.entries[1].text, table);
+});
+
+test("hostile pipes and backslashes take no time", () => {
+  const started = performance.now();
+  for (const part of ["\\", "|", "| ", "\\|", "|-", "> ", "- ", "`"])
+    for (const end of ["", "|---|", "\n|---|---|", "…"]) {
+      const text = "|" + part.repeat(20000) + end;
+      summary(text);
+      plainText(emphasis(text.replaceAll("\n", " ")));
+    }
+  assert(performance.now() - started < 5000);
 });

@@ -226,11 +226,12 @@ settings.
   one line gives its state and duration. A failed turn is red and says why.
   A line separates turns. Direct project turns start folded: one line for
   the request and one for the result or the current state, with the number
-  of jobs. Use **Expand turn** or **Fold turn** to change one turn in this
-  tab, or press its text. The pressed row stays in place. **Actions →
-  Fold all** and **Unfold all** change every turn on the page and keep your
-  place. Select the project name beside the request to open the
-  original message. Reading a folded excerpt leaves its reply unread.
+  of jobs. A table, a list or a heading appears there as plain words. Use
+  **Expand turn** or **Fold turn** to change one turn in this tab, or press
+  its text. The pressed row stays in place. **Actions → Fold all** and
+  **Unfold all** change every turn on the page and keep your place. Select
+  the project name beside the request to open the original message. Reading a
+  folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
   the window resizes or text arrives. A new reply that is longer than the
   window shows its beginning. Scroll up to stay where you are. In a wide

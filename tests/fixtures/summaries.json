@@ -1,0 +1,203 @@
+[
+  {
+    "source": "| 测试 | 原因 |\n|---|---|\n| 会话 | 超时 |",
+    "line": "测试 · 原因 · 会话 · 超时"
+  },
+  {
+    "source": "| 测试 | 原因 |",
+    "line": "测试 · 原因"
+  },
+  {
+    "source": "结果如下：\n\n| 测试 | 原因 |\n| --- | :---: |\n| `ls \\| wc -l` | a \\| b |\n\n其余通过。",
+    "line": "结果如下： 测试 · 原因 · `ls | wc -l` · a | b · 其余通过。"
+  },
+  {
+    "source": "Two failures\n| Test | Cause |\n|:-|-:|\n| one | late |\n| two | |\n| | three |\n| | |",
+    "line": "Two failures · Test · Cause · one · late · two · three"
+  },
+  {
+    "source": "Test | Cause\n--- | ---\none | late\ntwo | early\n\nls | wc -l",
+    "line": "Test · Cause · one · late · two · early · ls | wc -l"
+  },
+  {
+    "source": "|a|b|\n|-|-|\n|1|2|",
+    "line": "a · b · 1 · 2"
+  },
+  {
+    "source": "| **Test** | *Cause* |\n|---|---|\n| **one** | [log](a.txt) |",
+    "line": "Test · Cause · one · log",
+    "own": "**Test** · *Cause* · **one** · [log](a.txt)"
+  },
+  {
+    "source": "> | A | B |\n> |---|---|\n> | 1 | 2 |",
+    "line": "A · B · 1 · 2"
+  },
+  {
+    "source": "- Checks:\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n- Done",
+    "line": "Checks: A · B · 1 · 2 · Done"
+  },
+  {
+    "source": "| A | B |\n|---|---|\n| 1 | 2 |\n\n| C |\n|---|\n| 3 |",
+    "line": "A · B · 1 · 2 · C · 3"
+  },
+  {
+    "source": "| \\\\| B |",
+    "line": "\\ · B",
+    "own": "\\\\ · B"
+  },
+  {
+    "source": "| 名称 | 说明 |\n|---|---|\n| 甲 | 很长的说",
+    "line": "名称 · 说明 · 甲 · 很长的说"
+  },
+  {
+    "source": "| 名称 | 说明 |\n|---|--",
+    "line": "名称 · 说明"
+  },
+  {
+    "source": "| 名称 | 说明 |\n|",
+    "line": "名称 · 说明"
+  },
+  {
+    "source": "| 名称 | 说明 |\n| 甲 | 乙",
+    "line": "名称 · 说明 · 甲 · 乙"
+  },
+  {
+    "source": "| 一个非常长的第一格，直到长度上限也没有结束，所以这里没有第二个竖线",
+    "line": "一个非常长的第一格，直到长度上限也没有结束，所以这里没有第二个竖线"
+  },
+  {
+    "source": "Results:\n| A first cell that never",
+    "line": "Results: A first cell that never"
+  },
+  {
+    "source": "## Results\n| A first cell that never",
+    "line": "Results · A first cell that never"
+  },
+  {
+    "source": "|---|---|\n| one | late |",
+    "line": "one · late"
+  },
+  {
+    "source": "一格 | 原因 |\n| 会话 | 超时 |\n| 路由 | 竞态 |",
+    "line": "一格 · 原因 · 会话 · 超时 · 路由 · 竞态"
+  },
+  {
+    "source": "---|---|\n| one | late |\nThen the rest",
+    "line": "one · late · Then the rest"
+  },
+  {
+    "source": "Use a | b or a || b",
+    "line": "Use a | b or a || b"
+  },
+  {
+    "source": "ls | wc -l",
+    "line": "ls | wc -l"
+  },
+  {
+    "source": "a | b\nc | d",
+    "line": "a | b c | d"
+  },
+  {
+    "source": "a | b\n---\nc | d",
+    "line": "a | b c | d"
+  },
+  {
+    "source": "||",
+    "line": "||"
+  },
+  {
+    "source": "make ||\n|| exit 1",
+    "line": "make || || exit 1"
+  },
+  {
+    "source": "|| exit 1",
+    "line": "|| exit 1"
+  },
+  {
+    "source": "cat log \\\n| wc -l",
+    "line": "cat log \\ | wc -l"
+  },
+  {
+    "source": "cat log\n| sort\n| wc -l",
+    "line": "cat log | sort | wc -l"
+  },
+  {
+    "source": "|x| is the size",
+    "line": "|x| is the size"
+  },
+  {
+    "source": "Run:\n```sh\n| a | b |\n|---|---|\n# not a title\n- not a list\n```\n| c | d |",
+    "line": "Run: | a | b | |---|---| # not a title - not a list · c · d"
+  },
+  {
+    "source": "Done.\n- **Fixed:**\n  - one,\n  - two.\n## 结果！\n- 三",
+    "line": "Done. Fixed: one, two. 结果！ 三",
+    "own": "Done. **Fixed:** one, two. 结果！ 三"
+  },
+  {
+    "source": "~~~\n```\n| a | b |\n~~~\n## End",
+    "line": "``` | a | b | · End"
+  },
+  {
+    "source": "```sh\nls | wc -l",
+    "line": "ls | wc -l"
+  },
+  {
+    "source": "# Plan\n\nFirst **read** it.\n\n---\n\n## Next\nThen write.",
+    "line": "Plan · First read it. Next · Then write.",
+    "own": "Plan · First **read** it. Next · Then write."
+  },
+  {
+    "source": "Next:\n- one\n  * two\n+ three\n\nDone",
+    "line": "Next: one · two · three · Done"
+  },
+  {
+    "source": "- one\n\n- two\n  goes on\n- three",
+    "line": "one · two goes on · three"
+  },
+  {
+    "source": "- Fixed:\n  - one\n  - two",
+    "line": "Fixed: one · two"
+  },
+  {
+    "source": "已完成：\n- 甲：\n  - 乙",
+    "line": "已完成： 甲： 乙"
+  },
+  {
+    "source": "1. one\n2. two\n   - three",
+    "line": "1. one 2. two · three"
+  },
+  {
+    "source": "> Quoted\n>> twice\n> - and a list\n\nAnswer",
+    "line": "Quoted twice · and a list · Answer"
+  },
+  {
+    "source": "Title\n=====\ntext\n***\nmore\n___",
+    "line": "Title text more"
+  },
+  {
+    "source": "- [x] done\n- [ ] open",
+    "line": "[x] done · [ ] open"
+  },
+  {
+    "source": "#123 and #tag\n-5 degrees\n*em* first\n**bold** first\n--force",
+    "line": "#123 and #tag -5 degrees em first bold first --force",
+    "own": "#123 and #tag -5 degrees *em* first **bold** first --force"
+  },
+  {
+    "source": "Check __init__ in `a*b*c`",
+    "line": "Check __init__ in `a*b*c`"
+  },
+  {
+    "source": "  one\r\n\r\n\ttwo  ",
+    "line": "one two"
+  },
+  {
+    "source": "```\n```",
+    "line": ""
+  },
+  {
+    "source": "",
+    "line": ""
+  }
+]

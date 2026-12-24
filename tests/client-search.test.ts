@@ -90,7 +90,7 @@ test("a row shows the text around the match", () => {
     search(snapshot({ entries: [{ subject: "main", text }] }), query).groups[0]
       .rows[0].text;
   assert.deepEqual(text("First\n\n- last\n", "LAST"), {
-    before: "First - ",
+    before: "First · ",
     match: "last",
     after: "",
   });

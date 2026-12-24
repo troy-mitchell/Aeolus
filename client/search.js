@@ -1,4 +1,4 @@
-import { emphasis, plainText } from "./markdown.js";
+import { summary } from "./markdown.js";
 import { title } from "./model.js";
 import { tr } from "./text.js";
 
@@ -78,15 +78,14 @@ function excerpt(text = "", wanted = "", lead = 0) {
 }
 
 /**
- * What a message says around the match, without the markers of its Markdown.
+ * What a message says around the match, without the marks of its Markdown.
  * A reply can be very long, so only that part is read.
  * @param {string} text
  * @param {string} wanted
  */
 function words(text, wanted) {
   const at = text.toLowerCase().indexOf(wanted);
-  const near = text.slice(Math.max(0, at - 200), at + wanted.length + 400);
-  return plainText(emphasis(near));
+  return summary(text.slice(Math.max(0, at - 200), at + wanted.length + 400));
 }
 
 /** The end of a long path, which is what tells directories apart. */

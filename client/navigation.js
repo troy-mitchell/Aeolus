@@ -3,6 +3,7 @@
 // "settings", and `id` counts only on the chat page.
 import { marks, supported } from "./delegation.js";
 import { deletable } from "./deletion.js";
+import { summary } from "./markdown.js";
 import {
   agentName,
   attention,
@@ -265,7 +266,7 @@ export function sidebar(state, page, id) {
           : notice.questionId
             ? "question"
             : "alert",
-        text: notice.text?.replace(/\s+/g, " ").trim() || (unread ?? ""),
+        text: summary(notice.text) || (unread ?? ""),
       },
       delegation: delegation ? { label: delegation, finishing } : undefined,
       status: run && turn(state, run),

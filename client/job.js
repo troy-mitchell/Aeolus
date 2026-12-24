@@ -1,5 +1,6 @@
 import { jobAction } from "./model.js";
 import { add } from "./progress.js";
+import { flatten } from "./markdown.js";
 import { excerpt, number, tr } from "./text.js";
 
 /**
@@ -147,7 +148,7 @@ export function stopping(name, job, text) {
       "{name}",
       () => name,
     ),
-    text: excerpt(text) || undefined,
+    text: excerpt(text, flatten) || undefined,
   };
 }
 

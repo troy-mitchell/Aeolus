@@ -190,6 +190,30 @@
     "parts": [["a | b | c", ""]]
   },
   {
+    "source": "结果： | 测试 | 原因 | |---|---| | **会话** | 超时 | | 路由 | a \\| b | 其余通过",
+    "parts": [
+      ["结果： 测试 · 原因 · ", ""],
+      ["会话", "strong"],
+      [" · 超时 · 路由 · a | b · 其余通过", ""]
+    ]
+  },
+  {
+    "source": "| Test | Cause | | :-- | --: | | one | la…",
+    "parts": [["Test · Cause · one · la…", ""]]
+  },
+  {
+    "source": "ls | wc | A | B | |---|---| | 1 | | then | C | |---| | 3 | x | y",
+    "parts": [["ls | wc · A · B · 1 · then · C · 3 · x | y", ""]]
+  },
+  {
+    "source": "| Test | Cause | and a | b | c",
+    "parts": [["| Test | Cause | and a | b | c", ""]]
+  },
+  {
+    "source": "Write |---|---| below, or ls |---|",
+    "parts": [["Write |---|---| below, or ls |---|", ""]]
+  },
+  {
     "source": "See [the guide](docs/guide/web.md) first",
     "parts": [["See the guide first", ""]]
   },

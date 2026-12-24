@@ -1,4 +1,5 @@
 import { agentName, attention, folder, quietReview, title } from "./model.js";
+import { summary } from "./markdown.js";
 import { read } from "./transcript.js";
 import { date, number, tr } from "./text.js";
 
@@ -222,7 +223,7 @@ function when(at, now) {
 function row(state, item, now, kind) {
   const name = title(state, item.subject),
     from = source(state, item.subject),
-    text = item.text?.replace(/\s+/g, " ").trim() ?? "";
+    text = summary(item.text);
   return {
     key: item.id,
     title: name,

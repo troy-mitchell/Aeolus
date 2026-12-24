@@ -2,6 +2,7 @@
 // is over or folded. Everything else about it is in the details, see
 // `activity.js`.
 import { review } from "./job.js";
+import { flatten } from "./markdown.js";
 import {
   agentName,
   backgroundCommands,
@@ -104,7 +105,9 @@ function step(state, run, now) {
     return line(reason(state, run, now), { tone: "amber" });
   const quiet = quietReview(run);
   if (quiet)
-    return line(tr("Quiet") + " · " + excerpt(quiet.text), { tone: "amber" });
+    return line(tr("Quiet") + " · " + excerpt(quiet.text, flatten), {
+      tone: "amber",
+    });
   const ending = takeover(run);
   if (ending) return line(ending);
   if (run.status === "delegated")

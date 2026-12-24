@@ -97,7 +97,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
         };
         let mut line = Line::from(vec![
             format!(" {} ", state(visible)).fg(color),
-            name.lines().next().unwrap_or("").to_owned().fg(FG),
+            markdown::headline(name).fg(FG),
         ]);
         if highlight {
             line = line.bg(SELECT)
@@ -158,7 +158,12 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
             && let Some(progress) = visible["progress"].as_str()
         {
             lines.push(Line::from(
-                format!("  {loc0}: {progress}", loc0 = tr("Last")).fg(MUTED),
+                format!(
+                    "  {loc0}: {}",
+                    markdown::flatten(progress),
+                    loc0 = tr("Last")
+                )
+                .fg(MUTED),
             ));
         }
         let detail = ["question", "result", "progress", "text"]
@@ -171,7 +176,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, active: bool) {
             let trimmed = v.trim();
             let sample: String = trimmed.chars().take(240).collect();
             let snippets = markdown::render(
-                &sample,
+                &markdown::flatten(&sample),
                 inner.width.saturating_sub(2).max(1) as usize,
                 &Theme::default(),
             );

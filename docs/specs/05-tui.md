@@ -219,6 +219,8 @@ console. Show the project status in its own request, including pending
 worker and session constraints. Do not append unrelated cards. Collapse
 direct project turns by default. In the console reader `z` inverts only
 the selected turn, retaining the choice by durable ID across refreshes.
+Read excerpts, inbox rows, goals, failures and activity samples
+[without the marks of their Markdown](17-native-client.md#interaction).
 Keep the original entry available to Enter and the question dialog.
 Display the other active session count in the project heading when present.
 

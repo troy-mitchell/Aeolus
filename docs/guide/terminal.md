@@ -76,9 +76,10 @@ using [local retrieval](../specs/13-subject-retrieval.md).
 
 In the console reader, press `z` on a message or its progress row to expand
 or fold that turn. The console lists requests in submission order. Late
-replies and activity stay with the request. A folded preview leaves the
-reply unread. Expand it to read the full text or press Enter to open the
-source. The console editor still sends through the router.
+replies and activity stay with the request. A folded preview shows a table or
+a list as plain words and leaves the reply unread. Expand it to read the full
+text or press Enter to open the source. The console editor still sends
+through the router.
 
 For example, suppose two conversations in one checkout cover a drawing
 editor and a report generator. After discussing the editor directly, ask

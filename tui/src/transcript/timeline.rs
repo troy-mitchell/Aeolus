@@ -36,7 +36,7 @@ pub(crate) fn key(data: &Value, turn: &Value) -> Option<String> {
 fn excerpt(text: &str, width: usize) -> String {
     let max = width.clamp(8, 140);
     let prefix = &text[..text.floor_char_boundary(1024)];
-    let clean = sanitize(prefix);
+    let clean = sanitize(&crate::markdown::flatten(prefix));
     let mut end = 0;
     let mut cells = 0;
     for cluster in clean.graphemes(true) {
@@ -54,7 +54,11 @@ fn excerpt(text: &str, width: usize) -> String {
 }
 
 fn compact(lines: &mut Lines, label: &str, text: &str, width: usize, color: Color) {
-    let body = excerpt(text, width.saturating_sub(label.width() + 4));
+    let mut body = excerpt(text, width.saturating_sub(label.width() + 4));
+    // What the user wrote keeps its emphasis, as in the open message.
+    if color == OK {
+        body = crate::markdown::plain(&body);
+    }
     lines.push(Line::from(vec![
         Span::styled(format!(" {label} · "), color),
         Span::styled(body, FG),

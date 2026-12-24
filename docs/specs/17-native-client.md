@@ -247,6 +247,22 @@ the number of jobs. All turns fold and unfold together from the actions. The
 first row that begins on the screen and remains keeps its place. If one turn
 fills the screen, its request moves to the top. The end stays the end.
 
+A place that shows a message on one or two lines leaves out the marks of its
+Markdown: those of headings, quotes and list items, fences, rules, and the pipes
+and dashes of a table. This applies to folded turns, cards, failures, the inbox
+and its notices, questions before a stop, search results and the terminal's
+activity. Cells, rows, headings and items are separated by ` · `, or by a space
+after punctuation. List numbers and inline code stay as written. The emphasis
+goes too, except in what a user wrote, in a failure and in a quiet reminder.
+
+A pipe marks a table only in a line that begins and ends with one, next to the
+row of dashes or in a table that has begun. The text can be cut anywhere, so the
+first and the last line need only one of their pipes. A pipe in prose or in code
+stays. The open message shows all of it, and nothing stored changes. `flatten`
+in [one module](../../client/markdown.js) and in the
+[terminal](../../tui/src/markdown/summary.rs) follow the same cases in
+[a shared file](../../tests/fixtures/summaries.json).
+
 The activity panel lists the turns at work and below them those that wait, with
 their reason. Its number counts only the turns at work.
 
