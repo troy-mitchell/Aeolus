@@ -388,7 +388,7 @@ fn editor(f: &mut Frame, app: &App, draft: &Draft, area: Rect, active: bool) {
     }
     let inner = b.inner(area);
     f.render_widget(b, area);
-    f.render_widget(&draft.text, inner);
+    f.render_widget(&*draft.text, inner);
 }
 fn tree(f: &mut Frame, app: &App, rect: Rect, active: bool) {
     let mut tree = vec![];
@@ -571,8 +571,9 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                     .into(),
                 "".into(),
                 tr("Ctrl+H/L panes or tmux   Ctrl+J draft   Ctrl+K back to reader or sidebar").into(),
-                tr("i/a or Ctrl+J insert   Enter send   Alt+Enter newline").into(),
-                tr("Esc normal mode   h/j/k/l move   w/b words   x/dd delete").into(),
+                tr("i/a/I/A/o/O or Ctrl+J insert   Enter send   Alt+Enter newline").into(),
+                tr("Esc normal mode   h/j/k/l 0 ^ $ w/b/e f/F gg/G move   d/c/y with a motion, iw or doubled").into(),
+                tr("Draft   x D C s S delete or change   u undo   Ctrl+R redo").into(),
                 tr("Enter preview   p pin   H/L switch tabs   Esc close preview").into(),
                 tr("Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses").into(),
                 tr("Console   z fold or expand this turn   Enter open the source").into(),
@@ -737,7 +738,7 @@ fn draw_frame(f: &mut Frame, app: &App) -> Option<ReaderViewport> {
     } else {
         tr("NORMAL")
     };
-    let pending = if reading { reader.pending() } else { "" };
+    let pending = app.pending_keys();
     let focus = match app.focus {
         Focus::Read => tr("Reader"),
         Focus::Input => tr("Draft"),

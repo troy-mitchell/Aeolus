@@ -387,7 +387,26 @@ returns to the same lines. Use `G` in the reader to follow the latest
 replies again. This works in the console, previews and pinned tabs.
 Press `i`, `a`, or Ctrl+J
 again to start typing. Alt+Enter inserts a newline. Enter submits the
-message. Esc leaves INSERT mode. If Ctrl+J sends the message unexpectedly,
+message. Esc leaves INSERT mode.
+
+NORMAL mode in the draft understands these vim commands:
+
+| Keys | Action |
+| --- | --- |
+| `h j k l` or arrows, `0` `^` `$`, `w b e`, `gg` `G` | Move the cursor |
+| `f` / `F` followed by a character | Find a character in the line |
+| `i` `a` `I` `A` `o` `O` | Start typing at the cursor, at a line end or on a new line |
+| `d` `c` `y` with a motion, `iw` or `aw` | Delete, change or copy, for example `d$` or `ciw` |
+| `dd` `cc` `yy` | Delete, change or copy the line |
+| `x` `D` `C` `s` `S` | Delete or change characters, the rest of the line or the line |
+| `u` / Ctrl+R | Undo or redo one command or one typing session |
+
+`I` and `A` also work from the reader. `y` copies to the clipboard. Paste
+with your terminal, since `p` pins a preview. Esc leaves the cursor after
+the last typed character, so `i` continues there. Undo also restores the
+recipient of the text and ends when the message is sent.
+
+If Ctrl+J sends the message unexpectedly,
 check that the terminal sends line feed for Ctrl+J and carriage return
 for Enter.
 

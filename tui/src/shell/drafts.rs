@@ -1,5 +1,6 @@
 //! One private file per editor. Serialize compare-and-replace across clients.
-use super::{App, CursorMove, TextArea, Value};
+use super::{App, Editor, Value};
+use ratatui_textarea::CursorMove;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -15,8 +16,8 @@ struct Document {
     retry: Option<(String, Value)>,
 }
 
-fn editor(lines: Vec<String>) -> TextArea<'static> {
-    let mut area = TextArea::new(lines);
+fn editor(lines: Vec<String>) -> Editor {
+    let mut area = Editor::new(lines);
     area.move_cursor(CursorMove::Bottom);
     area.move_cursor(CursorMove::End);
     area
@@ -97,6 +98,7 @@ impl App {
         }
         let draft = self.draft_mut();
         draft.text = editor(doc.text);
+        draft.history = Default::default();
         draft.retry = doc.retry;
         draft.recipient = doc.recipient;
         draft.saved = Some(bytes);

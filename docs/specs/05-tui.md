@@ -312,6 +312,18 @@ enter INSERT mode. Use `i` or `a` to start typing, Alt+Enter for a newline,
 Enter to submit, and Esc to return to NORMAL. A terminal must distinguish
 Ctrl+J (line feed) from Enter (carriage return).
 
+NORMAL in the draft follows vim for the [documented commands](../guide/terminal.md#read-and-reply).
+An unfinished command such as `d` appears beside the mode and owns the
+next key. An unsuitable key breaks it off without another effect. A
+global shortcut, Enter or Esc cannot act through it. Motions rest on
+characters. After Esc or a restart the cursor can rest after the last one.
+
+Keep up to 100 undo steps for each draft in memory. Each step holds the text
+with its recipient and unconfirmed send. Undo can then neither redirect
+an answer nor repeat a lost request under a new identity. A sent message
+and an explicit new recipient end the history. Undo stores the draft
+like any other edit.
+
 In a running subject with a nonblank INSERT draft and no selection, Enter
 appends at the next step. Ctrl+E holds the message for the next turn and
 Ctrl+X interrupts the current step to send a correction. For closed

@@ -1340,7 +1340,7 @@ fn main_copy_motions_and_cancellation_leave_the_draft_untouched() {
     }
     ctrl(&mut a, 'j');
     keys(&mut a, "vyy");
-    assert!(a.clipboard.is_none());
+    assert_eq!(a.clipboard.take().as_deref(), Some("unsent"));
     assert_eq!(a.editor().lines(), ["unsent"]);
 }
 
@@ -4181,7 +4181,7 @@ fn send_keys_never_edit_an_ineligible_draft() {
     press(&mut a, Char('x'));
     assert_eq!(a.editor().lines(), ["bc   "]);
     press(&mut a, Char('$'));
-    assert_eq!(a.editor().cursor(), (0, 5));
+    assert_eq!(a.editor().cursor(), (0, 4));
     a.open("main".into());
     ctrl(&mut a, 'j');
     ctrl(&mut a, 'j');
@@ -4191,6 +4191,123 @@ fn send_keys_never_edit_an_ineligible_draft() {
     assert_eq!(a.editor().cursor(), (0, 1));
     ignored(&mut a);
     assert!(a.request_mode(Some(Queue)).is_err());
+}
+
+#[test]
+fn draft_text_is_never_underlined() {
+    let mut a = app(json!({"subjects":[{"id":"s","title":"logs"}]}));
+    for subject in ["main", "s"] {
+        a.open(subject.into());
+        press(&mut a, Char('i'));
+        a.paste("letters 汉字\nsecond line");
+        for _ in 0..2 {
+            let mut t = Terminal::new(TestBackend::new(100, 40)).unwrap();
+            t.draw(|f| view::render(f, &a)).unwrap();
+            let cells = &t.backend().buffer().content;
+            assert!(cells.iter().any(|c| c.symbol() == "汉"));
+            assert!(
+                cells
+                    .iter()
+                    .all(|c| !c.modifier.contains(Modifier::UNDERLINED))
+            );
+            press(&mut a, Esc);
+        }
+    }
+}
+
+#[test]
+fn append_and_insert_reach_the_draft_from_every_reader() {
+    for (subject, pinned) in [(false, false), (true, false), (true, true)] {
+        let mut a = app(json!({"subjects":[{"id":"s","title":"logs"}],
+            "exchanges":[{"id":"m","status":"done","text":"first last"}],
+            "entries":[{"subject":"s","role":"You","text":"first last"}]}));
+        if subject {
+            a.open("s".into());
+            if pinned {
+                press(&mut a, Char('p'));
+            }
+        }
+        press(&mut a, Char('i'));
+        a.paste("  one two");
+        for (key, cursor) in [('A', (0, 9)), ('I', (0, 2))] {
+            press(&mut a, Esc);
+            keys(&mut a, "0w");
+            ctrl(&mut a, 'k');
+            screen(&a, 120);
+            // A selection owns its keys until it ends.
+            keys(&mut a, "v");
+            press(&mut a, Char(key));
+            assert!(!a.inserting() && a.selecting());
+            press(&mut a, Esc);
+            press(&mut a, Char(key));
+            assert!(a.inserting(), "{key} {subject} {pinned}");
+            assert_eq!(a.editor().cursor(), cursor);
+        }
+        assert_eq!(a.preview.is_some(), subject && !pinned);
+        assert_eq!(a.editor().lines(), ["  one two"]);
+    }
+}
+
+#[test]
+fn an_unfinished_draft_command_owns_the_next_key() {
+    let mut a = app(json!({"subjects":[{"id":"s","title":"logs"}]}));
+    a.open("s".into());
+    ctrl(&mut a, 'j');
+    a.paste("one two");
+    press(&mut a, Char('d'));
+    assert!(bottom(&a, 120).starts_with(" NORMAL d Draft"));
+    // Without a command `p` pins the preview.
+    press(&mut a, Char('p'));
+    assert!(a.preview.is_some());
+    assert!(bottom(&a, 120).starts_with(" NORMAL  Draft"));
+    for key in [Char('q'), Esc, Tab, Char('X'), Char('R'), Char(' ')] {
+        press(&mut a, Char('d'));
+        press(&mut a, key);
+        assert!(a.preview.is_some() && a.shortcuts.is_none(), "{key:?}");
+        assert_eq!(a.focus, Focus::Input, "{key:?}");
+        assert!(a.info.is_empty(), "{key:?} {}", a.info);
+    }
+    // Pasted text breaks it off as well.
+    press(&mut a, Char('d'));
+    a.paste("!");
+    press(&mut a, Char('d'));
+    assert_eq!(a.editor().lines(), ["one two!"]);
+    press(&mut a, Esc);
+    press(&mut a, Char('p'));
+    assert!(a.preview.is_none());
+}
+
+#[test]
+fn undo_updates_the_stored_draft_with_its_recipient() {
+    use std::{fs, os::unix::fs::DirBuilderExt};
+    let state = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
+    let file = state.join("drafts/draft-main.json");
+    let mut a = App {
+        online: true,
+        ..Default::default()
+    };
+    a.enable_drafts(&state);
+    a.open("main".into());
+    a.paste("first\nsecond");
+    let stored = fs::read(&file).unwrap();
+    keys(&mut a, "ddx");
+    assert_ne!(fs::read(&file).unwrap(), stored);
+    keys(&mut a, "dd");
+    assert!(!file.exists());
+    keys(&mut a, "uuu");
+    assert_eq!(fs::read(&file).unwrap(), stored);
+    // A restored draft starts without history.
+    let mut restored = App {
+        online: true,
+        ..Default::default()
+    };
+    restored.enable_drafts(&state);
+    restored.open("main".into());
+    keys(&mut restored, "u");
+    assert_eq!(restored.editor().lines(), ["first", "second"]);
+    assert_eq!(fs::read(&file).unwrap(), stored);
+    fs::remove_dir_all(state).unwrap();
 }
 
 #[test]

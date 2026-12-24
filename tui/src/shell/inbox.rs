@@ -795,7 +795,7 @@ impl App {
                     prompt.error = tr("Finish or clear the existing draft first").into();
                 } else {
                     self.overlay.clear();
-                    self.draft_mut().recipient = Some(recipient);
+                    self.draft_mut().address(recipient);
                     self.insert();
                     return;
                 }

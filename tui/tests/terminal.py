@@ -332,6 +332,9 @@ dest.write_bytes(sys.stdin.buffer.read())
             assert ui.wait(timeout=4) == 0
             return
         expect("fixture-result")
+        # A sent message must not come back into the draft.
+        send("u")
+        expect("Nothing to undo")
         send(" n")
         expect("Unread", "fixture-result")
         snap = json.loads(subprocess.check_output(
@@ -634,6 +637,12 @@ def send_modes(home, closed=False, proven=True):
             until(lambda s: draft.exists() and json.loads(draft.read_text())["text"] == ["ABC"])
             os.write(master, b"\x1b")
             expect("NORMAL")
+            # Every command updates the stored draft. One typing session
+            # is one undo step.
+            for keys, text in [(b"0x", "BC"), (b"ADE\x1b", "BCDE"), (b"0y$$x", "BCD"),
+                               (b"uu", "BC"), (b"\x12", "BCDE"), (b"uu", "ABC")]:
+                os.write(master, keys)
+                until(lambda s: draft.exists() and json.loads(draft.read_text())["text"] == [text])
             # A project-only request is already on the console. The first
             # fold expands inline without opening a project or sending text.
             os.write(master, b"\x0b")

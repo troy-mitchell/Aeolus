@@ -49,12 +49,16 @@ impl Row {
         self.len().saturating_sub(1)
     }
     fn class(&self, col: usize) -> u8 {
-        match self.at(col).chars().next() {
-            None => 0,
-            Some(c) if c.is_whitespace() => 0,
-            Some(c) if c.is_alphanumeric() || c == '_' => 1,
-            _ => 2,
-        }
+        class(self.at(col))
+    }
+}
+
+pub(crate) fn class(symbol: &str) -> u8 {
+    match symbol.chars().next() {
+        None => 0,
+        Some(c) if c.is_whitespace() => 0,
+        Some(c) if c.is_alphanumeric() || c == '_' => 1,
+        _ => 2,
     }
 }
 
