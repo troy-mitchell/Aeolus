@@ -1,5 +1,6 @@
 import { createContext, memo, useContext } from "react";
 import { View } from "react-native";
+import { stamp } from "../../../client/text.js";
 import { release } from "../../../client/compose.js";
 import type {
   Action,
@@ -27,6 +28,7 @@ import {
   themed,
   touch,
   useDrawn,
+  useTip,
 } from "../ui";
 import { folded, useNear } from "./ConversationDevice";
 import { RunCard, RunOutcome } from "./RunCard";
@@ -93,6 +95,7 @@ export function guess(row: RowModel) {
 export const ConversationRow = memo(function ConversationRow(props: {
   row: RowModel;
   divided: boolean;
+  paper: boolean;
 }) {
   const { row } = props;
   if (row.kind === "previous") return <Text kind="small">{row.text}</Text>;
@@ -105,7 +108,7 @@ export const ConversationRow = memo(function ConversationRow(props: {
       {row.kind === "folded" ? (
         <Result row={row} />
       ) : (
-        <Written row={row} divided={props.divided} />
+        <Written row={row} paper={props.paper} divided={props.divided} />
       )}
     </Appear>
   );
@@ -125,21 +128,37 @@ function News({ text }: { text: string }) {
   );
 }
 
-function Written({ row, divided }: { row: Message; divided: boolean }) {
+function Written({
+  row,
+  divided,
+  paper,
+}: {
+  row: Message;
+  divided: boolean;
+  paper: boolean;
+}) {
   const styles = useStyles();
   const { near, events } = useNear();
   return (
     <View
       testID={row.entry.id && "entry-" + row.entry.id}
       {...events}
-      style={[divided && styles.divided, row.folded && level(row, divided)]}
+      style={[
+        divided && styles.divided,
+        row.folded && level(row, divided),
+        paper && !row.mine && !row.folded && styles.reply,
+      ]}
     >
       {/* The button that was pressed stays, and with it the focus. */}
-      <Tools row={row} divided={divided} />
+      <Tools row={row} divided={divided} near={near} />
       {/* What a press unfolds or folds. A row that only comes into reach of
           the reader is there at once. */}
       <Appear still again={String(row.folded)}>
-        {row.folded ? <Folded row={row} /> : <Open row={row} near={near} />}
+        {row.folded ? (
+          <Folded row={row} />
+        ) : (
+          <Open row={row} near={near} paper={paper} />
+        )}
       </Appear>
       {!!row.reason && (
         <Text
@@ -158,17 +177,6 @@ function Written({ row, divided }: { row: Message; divided: boolean }) {
               action={action}
             />
           ))}
-        </View>
-      )}
-      {row.mine && !row.folded && (
-        <View style={styles.below}>
-          {row.plain ? (
-            <Text kind="small" lines={1}>
-              {row.receipt}
-            </Text>
-          ) : (
-            <Time row={row} near={near} />
-          )}
         </View>
       )}
     </View>
@@ -218,32 +226,57 @@ function Act({ action }: { action: Action }) {
 }
 
 /** Folds the turn and names the conversation it came from. */
-function Tools({ row, divided }: { row: Message; divided: boolean }) {
+function Tools({
+  row,
+  divided,
+  near,
+}: {
+  row: Message;
+  divided: boolean;
+  near?: boolean;
+}) {
   const styles = useStyles();
   const fold = useContext(Fold);
   const hint = useHint("fold");
   const { turn, folded, source } = row;
-  if (!turn) return null;
+  const author = row.mine && !folded;
+  if (!turn && !author) return null;
   return (
     <View
       style={[
         styles.tools,
-        beside(row) && styles.beside,
-        beside(row) && place(row, divided),
+        beside(row) && !author && styles.beside,
+        author && styles.byline,
+        author && beside(row) && styles.levelByline,
+        beside(row) && !author && place(row, divided),
       ]}
     >
-      <Press
-        id={"fold-" + row.key}
-        tip={turn.label + (hint ? ` (${hint})` : "")}
-        accessibilityRole="button"
-        accessibilityLabel={turn.label}
-        aria-expanded={!folded}
-        onPress={() => fold(row)}
-        style={styles.fold}
-      >
-        <Chevron open={!folded} tone="mid" />
-      </Press>
+      {turn && (
+        <Press
+          id={"fold-" + row.key}
+          tip={turn.label + (hint ? ` (${hint})` : "")}
+          accessibilityRole="button"
+          accessibilityLabel={turn.label}
+          aria-expanded={!folded}
+          onPress={() => fold(row)}
+          style={styles.fold}
+        >
+          <Chevron open={!folded} tone="mid" />
+        </Press>
+      )}
       {source && !folded && <Source source={source} />}
+      {author && (
+        <>
+          <View style={styles.free} />
+          <View style={[styles.copyMine, near === false && styles.away]}>
+            <CopyButton text={row.text} />
+          </View>
+          <Text kind="small" tone="mid" lines={1}>
+            {row.name}
+          </Text>
+          <Time row={row} />
+        </>
+      )}
     </View>
   );
 }
@@ -276,10 +309,12 @@ function Source(props: {
       onPress={() => peek(source.open.id, source.open.entry)}
       style={[styles.source, props.short && styles.short]}
     >
-      <Text kind="small" tone="mid" lines={1} style={styles.shrink}>
-        {source.label}
-      </Text>
-      <Icon name="link" size={12} tone="mid" />
+      <View style={styles.chip}>
+        <Text kind="small" tone="mid" lines={1} style={styles.shrink}>
+          {source.label}
+        </Text>
+        <Icon name="link" size={11} tone="mid" />
+      </View>
     </Press>
   );
 }
@@ -387,31 +422,45 @@ function Result({ row }: { row: FoldedTurn }) {
   );
 }
 
-/** For a mouse. The label of the row has it for a screen reader. */
-function Time({ row, near }: { row: Message; near?: boolean }) {
+/** The full date is also part of the spoken label. */
+function Time({ row }: { row: Message }) {
+  if (row.plain)
+    return <Text kind="small" lines={1}>{row.receipt}</Text>;
+  // Older snapshots may omit the time. Only attach a tip to a mounted label.
+  return row.time ? (
+    <Clock text={stamp(row.entry.at)} label={row.time} />
+  ) : null;
+}
+
+function Clock({ text, label }: { text: string; label: string }) {
   const styles = useStyles();
-  if (near === undefined) return null;
-  // Always in the layout, so that nothing moves below the mouse.
   return (
     <Text
+      {...useTip(label)}
       kind="small"
-      lines={1}
+      numberOfLines={1}
       aria-hidden
-      style={[styles.time, !near && styles.away]}
+      style={styles.time}
     >
-      {row.time}
+      {text}
     </Text>
   );
 }
 
-function Open({ row, near }: { row: Message; near?: boolean }) {
+function Open({
+  row,
+  near,
+  paper,
+}: {
+  row: Message;
+  near?: boolean;
+  paper: boolean;
+}) {
   const styles = useStyles();
   if (row.mine)
     return (
       <>
-        <View style={[styles.mine, beside(row) && styles.narrow]}>
-          {/* Beside the bubble, where nothing else is. */}
-          <CopyButton text={row.text} />
+        <View style={styles.mine}>
           <View style={styles.bubble}>
             <Text
               kind="reading"
@@ -449,7 +498,7 @@ function Open({ row, near }: { row: Message; near?: boolean }) {
   return (
     <>
       <View style={styles.meta}>
-        <AgentMark agent={row.actor} size={16} />
+        <AgentMark agent={row.actor} size={20} />
         <Text
           kind="label"
           lines={1}
@@ -460,14 +509,16 @@ function Open({ row, near }: { row: Message; near?: boolean }) {
           {row.name}
         </Text>
         {!row.turn && row.source && <Source source={row.source} />}
-        {!!row.receipt && <Text kind="small">{row.receipt}</Text>}
         <View style={styles.free} />
-        <Time row={row} near={near} />
-        <View style={styles.copy}>
+        <Time row={row} />
+        <View style={[styles.copy, near === false && styles.away]}>
           <CopyButton text={row.text} />
         </View>
       </View>
-      <Markdown text={row.text} />
+      <View style={!paper && styles.indent}>
+        {!!row.receipt && <Text kind="small">{row.receipt}</Text>}
+        <Markdown text={row.text} />
+      </View>
     </>
   );
 }
@@ -476,7 +527,7 @@ const useStyles = themed((c) => ({
   divided: {
     paddingTop: divider - 1,
     borderTopWidth: 1,
-    borderTopColor: c.edge,
+    borderTopColor: c.line,
   },
   work: { gap: 8 },
   news: {
@@ -488,7 +539,29 @@ const useStyles = themed((c) => ({
   },
   rule: { flex: 1, minWidth: 12, height: 1, backgroundColor: c.accent + "66" },
   strong: { flexShrink: 1, fontWeight: "600", textAlign: "center" },
-  shrink: { flexShrink: 1 },
+  reply: {
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 18,
+    backgroundColor: c.paper,
+    borderRadius: radius.card,
+  },
+  indent: { paddingLeft: 28 },
+  byline: { gap: 6, marginBottom: 0 },
+  levelByline: { marginTop: 0 },
+  copyMine: { marginRight: -8 },
+  chip: {
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    flexShrink: 1,
+    backgroundColor: c.chip,
+    borderRadius: radius.control,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  shrink: { flexShrink: 1, minWidth: 0 },
   end: { justifyContent: "flex-end" },
   right: { textAlign: "right" },
   // Below the source of the turn, beside the mark.
@@ -514,6 +587,7 @@ const useStyles = themed((c) => ({
     borderRadius: touch / 2,
   },
   source: {
+    minWidth: 0,
     minHeight: touch,
     flexShrink: 1,
     flexDirection: "row",
@@ -536,25 +610,23 @@ const useStyles = themed((c) => ({
   excerpt: { flex: 1, minWidth: 0, fontSize: 15, lineHeight: 23 },
   told: { paddingLeft: gutter, paddingTop: 2 },
   meta: { flexDirection: "row", alignItems: "center", gap: 7 },
-  name: { flexShrink: 1, fontWeight: "600" },
+  name: { flexShrink: 0, maxWidth: "43%", fontWeight: "600" },
   free: { flex: 1 },
-  time: { flexShrink: 0 },
+  time: { flexShrink: 0, fontVariant: ["tabular-nums"] },
   away: { opacity: 0 },
-  // In the room between two rows.
-  below: { position: "absolute", top: "100%", right: 0 },
   copy: { marginRight: -14 },
   mine: {
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "flex-end",
-    marginLeft: -14,
   },
   bubble: {
     flexShrink: 1,
     maxWidth: "90%",
-    paddingHorizontal: 13,
-    paddingVertical: 9,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     borderRadius: radius.bubble,
+    borderBottomRightRadius: 6,
     backgroundColor: c.bubble,
   },
   receipt: { marginTop: 3 },

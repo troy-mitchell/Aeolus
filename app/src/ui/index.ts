@@ -19,6 +19,7 @@ export {
   Overlays,
   Sheet,
   toast,
+  commandNotice,
   useCovered,
   useFloating,
   withdraw,

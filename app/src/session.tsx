@@ -37,7 +37,7 @@ import { access, type Door, type Outcome } from "./access";
 import { newRequestId, platform } from "./platform";
 import { device, scoped, type Drafts } from "./storage";
 import { trail } from "./trail";
-import { confirm, store, toast, type Theme } from "./ui";
+import { commandNotice, confirm, store, toast, type Theme } from "./ui";
 
 translations(chinese);
 
@@ -383,7 +383,9 @@ function createSession() {
     let outcome = await target.submit(path, body);
     if (outcome.confirm && (await ask(outcome.confirm, tr("Send"))))
       outcome = await target.submit(path, body, true);
-    if (outcome.note) say(outcome.note);
+    if (say === toast && (outcome.note || outcome.result))
+      commandNotice(path, outcome.note);
+    else if (outcome.note) say(outcome.note);
     return outcome.result;
   }
   /**

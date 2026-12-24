@@ -190,6 +190,7 @@ export function Composer(props: {
         <Send shortcut={hint("stop")} busy={ending} ready={false} stop={now.stop.label} onPress={() => now.stop && void end(now.stop)} />
       )}
       <View
+        testID="message-composer"
         style={[
           styles.composer,
           compact ? styles.launcher : styles.expanded,

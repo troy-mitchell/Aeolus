@@ -717,8 +717,7 @@ const cases = {
     assert(x - (await ui.list.boundingBox()).x < 24, "left " + x);
     ok("the mark of a turn does not move");
 
-    // A turn of the console itself has no source. Its mark is beside the
-    // first line, not above it.
+    // The first line is the byline on an open message, the preview when folded.
     data.exchange("own", "Which checks are open?", "None of them.");
     data.entries({
       id: "reply-own",
@@ -731,7 +730,10 @@ const cases = {
     await own.waitFor();
     const beside = async (label) => {
       await rest();
-      const words = page.getByText("Which checks are open?", { exact: true });
+      const words =
+        (await own.getAttribute("aria-expanded")) === "true"
+          ? item("entry-ask-own").getByText("You", { exact: true })
+          : page.getByText("Which checks are open?", { exact: true });
       const [mark, line, row] = await Promise.all([
         own.boundingBox(),
         words.boundingBox(),
@@ -756,7 +758,7 @@ const cases = {
       "the turn folds",
     );
     assert.equal(await beside("the folded mark"), open);
-    ok("the mark of a turn without a source needs no line");
+    ok("the turn control stays beside the byline or preview");
     // Its result leads nowhere, so it unfolds the turn and is what stays.
     await still("entry-reply-own", "a press on the text", () =>
       item("entry-reply-own").getByText("None of them.").click(),

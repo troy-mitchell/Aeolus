@@ -21,8 +21,10 @@ import {
   type ScrollViewInstance,
 } from "react-native";
 import { lasting, type Spot } from "../../../client/position.js";
+import { divider as dayLabel } from "../../../client/text.js";
+import { docked } from "../ui/sizes";
 import type { Exposure } from "../../../client/reading.js";
-import { Appear, column, side, themed, useReducedMotion } from "../ui";
+import { Appear, column, side, themed, useReducedMotion, Text } from "../ui";
 import { move } from "../ui/motion";
 import { nativeDriver } from "../ui/platform";
 import {
@@ -121,6 +123,7 @@ export type ListHandle = {
  */
 export function ConversationList(props: {
   rows: RowModel[];
+  previousAt?: number;
   /** Above the rows. */
   head: ReactNode;
   /** An entry to show. A new `seq` asks again. */
@@ -840,6 +843,8 @@ export function ConversationList(props: {
             <Slot
               key={row.key}
               row={row}
+              paper={window.width < docked.left}
+              day={dayAt(rows, at, props.previousAt)}
               divided={at > 0 && spacing(rows[at - 1], row).divided}
               after={after}
               marked={marked?.key === row.key ? marked.seq : undefined}
@@ -856,7 +861,21 @@ export function ConversationList(props: {
   );
 }
 
+/** An activity card between two messages does not start another day. */
+function dayAt(rows: RowModel[], at: number, previousAt?: number) {
+  const here = rows[at];
+  if (here.kind !== "message" || !here.entry.at) return "";
+  for (let i = at - 1; i >= 0; i--) {
+    const earlier = rows[i];
+    if (earlier.kind === "message" && earlier.entry.at)
+      return dayLabel(here.entry.at, earlier.entry.at);
+  }
+  return dayLabel(here.entry.at, previousAt);
+}
+
 const Slot = memo(function Slot(props: {
+  paper: boolean;
+  day: string;
   row: RowModel;
   divided: boolean;
   after: number;
@@ -880,7 +899,20 @@ const Slot = memo(function Slot(props: {
         <Highlight key={marked} still={props.still} bottom={after} />
       )}
       <Appear still={known}>
-        <ConversationRow row={row} divided={props.divided} />
+        {!!props.day && (
+          <View style={styles.day}>
+            <View style={styles.hair} />
+            <Text kind="small" tone="mid">
+              {props.day}
+            </Text>
+            <View style={styles.hair} />
+          </View>
+        )}
+        <ConversationRow
+          row={row}
+          paper={props.paper}
+          divided={props.divided && !props.day}
+        />
       </Appear>
     </View>
   );
@@ -915,6 +947,14 @@ function Highlight(props: { still: boolean; bottom: number }) {
 
 const useStyles = themed((c) => ({
   list: { flex: 1 },
+  day: {
+    minHeight: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 10,
+  },
+  hair: { height: 1, backgroundColor: c.line, flex: 1 },
   content: {
     flexGrow: 1,
     width: "100%",
@@ -927,8 +967,10 @@ const useStyles = themed((c) => ({
   tail: { height: TAIL },
   highlight: {
     marginHorizontal: -8,
-    borderRadius: 8,
+    borderRadius: 10,
     backgroundColor: c.active,
+    borderLeftWidth: 3,
+    borderLeftColor: c.accent,
   },
   bar: { borderLeftWidth: 2, borderLeftColor: c.accent },
 }));

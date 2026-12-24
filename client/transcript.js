@@ -558,7 +558,19 @@ export function transcript() {
             ...shown.slice(line),
           );
       }
+      // Anchor the first day to the actual history, even while the
+      // preceding messages are outside the page. Otherwise a date appears
+      // and disappears above the same entry as the user pages backwards.
+      let previousAt;
+      for (let i = all.length - limit - 1; i >= 0; i--) {
+        const earlier = all[i];
+        if (earlier.at && !earlier.progress && !earlier.previous && !earlier.work) {
+          previousAt = earlier.at;
+          break;
+        }
+      }
       return {
+        previousAt,
         // Offer earlier messages.
         more: all.length > limit,
         rows: [...rows, ...untimed(state, id)].flatMap((item) =>

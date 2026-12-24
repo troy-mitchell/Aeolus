@@ -71,7 +71,7 @@ export function Conversation() {
       pages.view(s.state, subject, display.current, reader, s.sent[subject]),
     [pages, subject, changes, shown, reader],
   );
-  const { rows, news, last, more, empty } = useSession(select);
+  const { rows, news, last, more, empty, previousAt } = useSession(select);
   useLayoutEffect(() => {
     display.current = left ? new Set(rows.map((row) => row.key)) : undefined;
   });
@@ -178,6 +178,7 @@ export function Conversation() {
           <ConversationList
             ref={list}
             rows={rows}
+            previousAt={previousAt}
             shown={shown}
             start={opened.start}
             instant={!!handed}

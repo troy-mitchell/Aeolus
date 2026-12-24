@@ -95,7 +95,7 @@ let latest = drawing();
 const Above = createContext(latest);
 /** What a toast offers beside its text, for example "Undo". */
 type Offer = { label: string; run: () => void };
-type Message = { text: string; offer?: Offer };
+type Message = { text: string; path?: string; offer?: Offer };
 const messages = store<Message | undefined>(undefined);
 /** Where the content of the floating sheet begins. */
 type Corner = { top: number; left: number };
@@ -233,6 +233,13 @@ function clear(layers: Layers): { above: boolean; under?: Corner } {
     .filter((l) => !l.leaving)
     .at(-1);
   return { above: !!front, under: front?.float && corner };
+}
+
+/** Retire a failed send's notice as soon as its retry lands. A concurrent
+ * reply, a toast about a different action or a copy confirmation stays. */
+export function commandNotice(path: string, note?: string) {
+  if (note) messages.set({ text: note, path });
+  else if (messages.get()?.path === path) messages.set(undefined);
 }
 
 /** Take back every question and message, for example after signing out. */

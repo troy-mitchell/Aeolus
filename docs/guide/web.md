@@ -246,9 +246,10 @@ settings.
   a folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
   the window resizes or text arrives. A new reply that is longer than the
-  window shows its beginning. Scroll up to stay where you are. In a wide
-  window, rest the mouse on a message to see its time. On a preview it shows
-  the full text.
+  window shows its beginning. Scroll up to stay where you are. The
+  round button returns to the latest message. A divider marks each day.
+  Messages show their local time where available. On a desktop, hover
+  or focus a message to show Copy. Hover a preview for the full text.
   Existing console
   management operations, such as renaming or archiving a conversation,
   still follow the daemon's confirmation rules.

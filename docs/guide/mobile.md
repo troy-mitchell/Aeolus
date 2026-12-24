@@ -168,7 +168,9 @@ A reply that you open from
 the inbox counts right away. A failure counts only that way, or when you
 select **Mark read**.
 
-Touch and hold a text to select a part of it. The button beside a message
+Your messages appear on the right. Replies stay in a card with the
+author, project link and any actions. Times use the phone's local clock.
+A new day has a divider. Touch and hold text to select a part of it. The button beside a message
 or in a code block copies all of it. Links open in your browser.
 
 ### Send a message

@@ -135,7 +135,7 @@ export const useRoom = (_floating?: boolean) => ({ above: 16, below: 10 });
 /** The composer's border while something in it has the focus. */
 export const useFrame = (): ViewStyle | undefined => undefined;
 /**
- * Whether a mouse or the focus is on a row, which then shows its time.
+ * Whether a mouse or the focus is on a row, which then shows its copy action.
  * Undefined where nothing can rest on it. Spread `events` on the row.
  */
 export const useNear = (): { near?: boolean; events: ViewProps } => near;
