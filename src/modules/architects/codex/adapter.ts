@@ -1,4 +1,5 @@
 import { observations } from "../observations.ts";
+import { parallelReminder } from "../../delegation/guidance.ts";
 import { stdio } from "../../delegation/bridge.ts";
 import { codexLaunch, threadConfig } from "./profile.ts";
 import { codexQuota } from "./quota.ts";
@@ -162,6 +163,11 @@ export const codex: ArchitectAdapter = {
       };
     }
     const args = ["app-server", "--listen", "stdio://"];
+    // A resumed thread can retain collaboration tools after the feature
+    // flag is cleared. Disable agents themselves on restricted launches.
+    if (spec.nativeSubagents === false) args.push("-c", "agents.enabled=false");
+    else if (spec.nativeSubagents)
+      args.push("-c", "features.multi_agent_v2=true");
     const config = threadConfig(spec);
     const instructions = rules(
       spec.instructions,
@@ -336,7 +342,13 @@ export const codex: ArchitectAdapter = {
             // A resumed thread keeps its original developer message. An
             // explicit update is a separate, acknowledged context item.
             const shared = workspaceNotice(spec.tool?.workspace?.others);
-            if (spec.resume && (spec.refreshWork || shared)) {
+            const reminder = [
+              parallelReminder(spec.nativeSubagents),
+              shared.trim(),
+            ]
+              .filter(Boolean)
+              .join("\n");
+            if (spec.resume && (spec.refreshWork || reminder)) {
               const preface = spec.work?.instructions
                 ? "Replace previous Aeolus work preferences and protocol with the following."
                 : "Clear previous Aeolus work preferences. Keep the following protocol.";
@@ -353,7 +365,7 @@ export const codex: ArchitectAdapter = {
                           type: "input_text",
                           text: spec.refreshWork
                             ? preface + "\n" + instructions
-                            : shared.trim(),
+                            : reminder,
                         },
                       ],
                     },

@@ -56,16 +56,38 @@ export function launchGuidance(
   delegation: boolean,
   s: Pick<Subject, "delegation">,
   reviewing?: string,
-): { instructions?: string; delegation: boolean; offer: Offer } {
+  turn?: Pick<Run, "discussion" | "reviewPlan">,
+): {
+  instructions?: string;
+  delegation: boolean;
+  offer: Offer;
+  nativeSubagents?: boolean;
+} {
+  const limited = (instructions: string, offer?: Offer) => ({
+    instructions,
+    delegation: false,
+    offer,
+    nativeSubagents: false,
+  });
+  if (turn?.discussion)
+    return limited(
+      "Explain or acknowledge only. Keep the question open. Do not start work, assignments or native subagents.",
+    );
   if (!delegationOff(s))
-    return { instructions: policy, delegation, offer: policy ? "policy" : undefined };
-  if (policy && reviewing)
-    return {
-      instructions: offReviewNotice,
-      delegation: false,
-      offer: "decision",
-    };
-  return { instructions: offNotice, delegation: false, offer: undefined };
+    return policy
+      ? { instructions: policy, delegation, offer: "policy", nativeSubagents: false }
+      : { instructions: policy, delegation, offer: undefined };
+  if (policy && reviewing) return limited(offReviewNotice, "decision");
+  if (turn?.reviewPlan === "take_over")
+    return limited(
+      "Review the redirected job yourself. Do not assign it or start native subagents.",
+    );
+  return {
+    instructions: offNotice,
+    delegation: false,
+    offer: undefined,
+    nativeSubagents: true,
+  };
 }
 
 // A decision on the returned batch job is still recorded while off. Any

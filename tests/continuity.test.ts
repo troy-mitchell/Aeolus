@@ -48,6 +48,44 @@ function fixture(t: TestContext) {
   db.put("runs", r);
   return { db, r, s };
 }
+test("a path change preserves prior work without reviving native helpers", (t) => {
+  const { db, r, s } = fixture(t);
+  const interrupted: Run = {
+    ...r,
+    architect: s.adapter,
+    continuation: true,
+    exhaustedAt: Date.now(),
+  };
+  for (const nativeReview of [undefined, "pending"] as const) {
+    const turn = { ...interrupted, nativeReview };
+    const native = prepare(db, s, turn, id(), 8000, "Resume via SendMessage.");
+    assert.match(native.prompt, /Resume via SendMessage/);
+    const switched = prepare(db, s, turn, id(), 8000, null);
+    assert.match(
+      switched.prompt,
+      /Do not duplicate completed or still-running/,
+    );
+    assert.match(switched.prompt, /without reactivating/);
+    assert.doesNotMatch(switched.prompt, /SendMessage|Prefer resuming/);
+    const handoff = prepare(
+      db,
+      s,
+      { ...turn, architect: "codex" },
+      id(),
+      8000,
+      null,
+    );
+    assert.match(handoff.prompt, /previous client's native subagents/);
+    assert.doesNotMatch(handoff.prompt, /SendMessage|Prefer resuming/);
+  }
+  const fresh = { ...r, continuation: true, freshReview: "pending" as const };
+  const on = prepare(db, s, fresh, id(), 8000);
+  const off = prepare(db, { ...s, delegation: "off" }, fresh, id(), 8000);
+  assert.match(on.prompt, /delegate_batch/);
+  assert.doesNotMatch(off.prompt, /delegate_batch/);
+  assert.match(off.prompt, /assignment did not start/);
+});
+
 test("each returning architect receives its own exact range including an unseen executor report", (t) => {
   const { db, r, s } = fixture(t);
   function work(n: number, owner = s.generation) {

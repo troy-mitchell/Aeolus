@@ -5,7 +5,8 @@ const fs = require("node:fs");
 const log = (event) => console.log(JSON.stringify(event));
 const record = (event) =>
   fs.appendFileSync("frames", JSON.stringify(event) + "\n");
-let threadId = crypto.randomUUID(),
+let resumed = false,
+  threadId = crypto.randomUUID(),
   turnId,
   blocked;
 const queued = [];
@@ -77,10 +78,25 @@ function codex({ method, id, params }) {
   if (method === "initialize") return reply({});
   if (method === "initialized") return;
   if (method === "thread/start" || method === "thread/resume") {
+    resumed = method === "thread/resume";
     threadId = params.threadId ?? threadId;
     return reply({ thread: { id: threadId } });
   }
   assert.equal(params.threadId, threadId);
+  if (method === "thread/inject_items") {
+    assert(resumed && !turnId);
+    assert.equal(id, "preferences");
+    assert.equal(params.items.length, 1);
+    const [item] = params.items;
+    assert.equal(item.type, "message");
+    assert.equal(item.role, "developer");
+    assert.equal(item.content.length, 1);
+    assert.equal(item.content[0].type, "input_text");
+    assert(item.content[0].text.trim());
+    record({ preferences: threadId });
+    resumed = false;
+    return reply({});
+  }
   if (method === "turn/interrupt") {
     assert(blocked);
     assert.equal(params.turnId, turnId);

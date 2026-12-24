@@ -153,6 +153,42 @@ test("Claude separates a home project from personal rules and hooks across resum
   assert.throws(() => architect({ ...spec, work }), /Unsupported personal/);
 });
 
+test("Claude refreshes the current execution path after compaction without replaying a message", (t) => {
+  const { spec, cwd } = fixture(t);
+  for (const nativeSubagents of [true, false]) {
+    const cli = architect({ ...spec, nativeSubagents, resume: true });
+    const args = cli.args;
+    const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+    const hook = settings.hooks.SessionStart[0];
+    assert.equal(hook.matcher, "compact");
+    assert.equal(args.includes("--disallowedTools"), !nativeSubagents);
+    assert(!args.join(" ").includes("Common work preferences"));
+    const result = spawnSync("/bin/sh", ["-c", hook.hooks[0].command], {
+      cwd,
+      encoding: "utf8",
+      input: JSON.stringify({
+        hook_event_name: "SessionStart",
+        source: "compact",
+      }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const context = JSON.parse(result.stdout).hookSpecificOutput;
+    assert.equal(context.hookEventName, "SessionStart");
+    assert.match(context.additionalContext, /never reopens earlier work/);
+    assert.match(
+      context.additionalContext,
+      nativeSubagents
+        ? /user requests native subagents/
+        : /Do not start or revive/,
+    );
+    assert.doesNotMatch(
+      context.additionalContext,
+      /Common work preferences|Request/,
+    );
+    cli.dispose?.();
+  }
+});
+
 test("the Claude hook checks nested rules on first write, after a change and after compaction", (t) => {
   const { spec, cwd, root, base } = fixture(t);
   const invoke = architect(spec);

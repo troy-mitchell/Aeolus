@@ -56,7 +56,11 @@ export const claude: ArchitectAdapter = {
     inspection: "claude",
   },
   open(spec) {
-    const { settings, dispose } = projectSettings(spec.work, spec.state);
+    const { settings, dispose } = projectSettings(
+      spec.work,
+      spec.state,
+      spec.nativeSubagents,
+    );
     const args = [
       "-p",
       "--verbose",
@@ -79,6 +83,9 @@ export const claude: ArchitectAdapter = {
       "--append-system-prompt-file",
       "/proc/self/fd/3",
     ];
+    // Workflow can fan out even when the Agent tool has been removed.
+    if (spec.nativeSubagents === false)
+      args.push("--disallowedTools", "Agent", "Task", "SendMessage", "Workflow");
     if (spec.work?.skills) args.push("--plugin-dir", dirname(spec.work.skills));
     if (spec.tool || spec.work?.mcp) args.push("--mcp-config");
     if (spec.tool)

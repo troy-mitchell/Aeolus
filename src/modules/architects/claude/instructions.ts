@@ -1,5 +1,6 @@
 import { nodeCommand } from "../../../core/runtime.ts";
 // This file also runs as a short-lived Claude Code hook. Avoid loading the daemon.
+import { parallelReminder } from "../../delegation/guidance.ts";
 import { revisions } from "../../profiles/revisions.ts";
 import {
   appendFileSync,
@@ -102,7 +103,11 @@ function exclusions(root: string) {
 function quote(value: string) {
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
-export function projectSettings(work?: WorkProfile, state?: string) {
+export function projectSettings(
+  work?: WorkProfile,
+  state?: string,
+  nativeSubagents?: boolean,
+) {
   const log = work && state ? state + ".rules" : undefined;
   const check = log &&
     work && {
@@ -128,7 +133,21 @@ export function projectSettings(work?: WorkProfile, state?: string) {
       claudeMdExcludes: work && exclusions(work.root),
       hooks: check
         ? {
-            SessionStart: [{ matcher: "compact", hooks: [check] }],
+            SessionStart: [
+              {
+                matcher: "compact",
+                hooks: [
+                  nativeSubagents === undefined
+                    ? check
+                    : {
+                        ...check,
+                        command:
+                          check.command +
+                          (nativeSubagents ? " native" : " restricted"),
+                      },
+                ],
+              },
+            ],
             PostToolUse: [{ matcher: "^Read$", hooks: [check] }],
             PreToolUse: [
               { matcher: "^(Write|Edit|NotebookEdit)$", hooks: [check] },
@@ -154,6 +173,16 @@ function guard(
 ) {
   if (event.hook_event_name === "SessionStart") {
     if (existsSync(log)) unlinkSync(log);
+    const mode = process.argv[5];
+    if (mode === "native" || mode === "restricted")
+      console.log(
+        JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: "SessionStart",
+            additionalContext: parallelReminder(mode === "native"),
+          },
+        }),
+      );
     return;
   }
   const file = event.tool_input?.file_path ?? event.tool_input?.notebook_path;

@@ -193,11 +193,11 @@ The switch controls Aeolus executor jobs. It overrides
 the design, integration, review and final checks. For independent tasks
 the switch itself requests parallel work with the client's native
 subagents. You do not need to repeat that request in chat. The architect
-starts independent tasks together when supported, reviews each result
-as it arrives and starts newly unblocked work. It leaves the model and
-reasoning effort at the client's defaults. Simple work
-and clients without that tool continue directly. Project rules and explicit
-user restrictions still apply.
+is asked to start independent tasks together, even when each is quick,
+review each result as it arrives and start newly unblocked work. It leaves
+the model and reasoning effort at the client's defaults. It can handle a
+single indivisible task directly or work alone when the tool is unavailable.
+Project rules and explicit user restrictions still apply.
 
 Native subagents use the client's own permissions and quota. They do not
 create Aeolus jobs, reserve worker slots or receive separate Aeolus
@@ -206,6 +206,23 @@ Conflicting writes stay serial unless the architect can isolate them.
 The model judges independence. Aeolus does not infer task counts from
 message text or guarantee a particular number of concurrent agents.
 Tell the architect explicitly if you also want it to work alone.
+
+The current setting applies on the next launch or resume, including after
+a restart or an architect handoff. An active process keeps its original
+native tools. Aeolus still checks new executor requests against the latest
+switch. Switching paths does not cancel or restart existing helpers.
+A new request does not reopen an earlier proposal with missing results.
+The architect needs a continuation from you or Aeolus to take it over.
+
+- Claude Code removes native launch, workflow and messaging tools when
+  assignments are active. The compact hook restates the current path.
+- Codex CLI disables agents when assignments are active and requests its
+  collaboration tools when you turn assignments off. This requires a client
+  supporting the corresponding options. A resumed thread receives the
+  current guidance before the next message.
+- Antigravity receives the current instructions on each ACP session start
+  or resume. The adapter cannot enforce native tool removal there. Child
+  event reporting remains available regardless of the switch.
 
 With Claude Code, a reply while native background work continues can
 be an interim update. You can add context to the same turn. An interrupt
@@ -221,7 +238,8 @@ prevent automatic review.
 
 After a quota interruption the architect checks which work finished,
 including commands that may still run remotely. In the original native
-session it can ask an unfinished subagent to continue. Claude Code uses
+session it can ask an unfinished subagent to continue if the current
+setting permits native work. Claude Code uses
 `SendMessage` with the original agent ID when available. A new client
 or a different architect receives the work evidence Aeolus recorded.
 It may have to inspect partial results or finish a missing step itself.

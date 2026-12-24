@@ -32,7 +32,7 @@ import { interruptReview, nativeReview, reviewReady } from "../modules/recovery/
 import { workProfile } from "../modules/profiles/index.ts";
 import { executors } from "../modules/executors/index.ts";
 import { requirements } from "../modules/environment/index.ts";
-import { noAssignments } from "../modules/delegation/setting.ts";
+import { launchGuidance, noAssignments } from "../modules/delegation/setting.ts";
 import type { Handoffs } from "../modules/handoff/index.ts";
 import type { Quotas, Quota } from "../modules/quota/index.ts";
 import type { ExecutorRouting } from "../modules/executor-routing/index.ts";
@@ -133,16 +133,7 @@ interface Collaboration {
   answered?(db: Store, run: Run, cfg: Config, revision: string): void;
   available?(cfg: Config): boolean;
   configure?(db: Store, s: Subject, body: Record<string, unknown>): boolean;
-  launchGuidance?(
-    policy: string | undefined,
-    delegation: boolean,
-    s: Subject,
-    reviewing?: string,
-  ): {
-    instructions?: string;
-    delegation: boolean;
-    offer: "policy" | "decision" | undefined;
-  };
+  launchGuidance?: typeof launchGuidance;
   // How a proposal is withheld by the conversation's delegation switch.
   withheld?(
     s: Subject,
@@ -1018,11 +1009,12 @@ export class Dispatcher {
     );
     const gated = r.parent
       ? undefined
-      : this.collaboration?.launchGuidance?.(
+      : (this.collaboration?.launchGuidance ?? launchGuidance)(
           policy,
           !!this.collaboration,
           s,
           r.group?.reviewing,
+          r,
         );
     let instructions = gated ? gated.instructions : policy;
     let delegation = gated ? gated.delegation : !!this.collaboration;
@@ -1095,7 +1087,7 @@ export class Dispatcher {
         r,
         a.id,
         budget,
-        client.quotaContinuation,
+        gated?.nativeSubagents === false ? null : client.quotaContinuation,
       );
       a.packet = prepared.packet;
       a.request = prepared.source;
@@ -1214,6 +1206,7 @@ export class Dispatcher {
           ? true
           : undefined,
       delegation,
+      nativeSubagents: gated?.nativeSubagents,
       agentProgressSummaries:
         !r.parent && this.cfg.architect.agentProgressSummaries
           ? true

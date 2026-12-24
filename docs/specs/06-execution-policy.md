@@ -2,8 +2,9 @@
 
 The architect can work directly. Optional assignments tell it when to hand
 work to an executor or logical model. The adapter appends these instructions to the
-native prompt. The architect retains its native tool permissions even when
-delegation is required.
+native prompt. The architect keeps project access. The
+[conversation switch](#conversation-switch) controls which helpers the
+client should use.
 
 ## Configure assignments
 
@@ -73,10 +74,12 @@ they arrive. Keep the shared guidance out of the native compatibility key.
 The off notice replaces earlier delegation rules in the native session,
 including required delegation. It applies only to Aeolus executors. For
 ordinary work the setting requests concurrent native subagents as soon as
-independent outcomes are ready. No further chat request is required.
+independent outcomes are ready, even if each is quick. No further chat
+request is required. A single indivisible outcome can proceed directly.
 Use the client's own limits and completion notifications. Reassess after
-each return, interruption and handoff. Preserve explicit restrictions. Leave model and effort overrides unset. The
-architect retains the design, integration, review and verification. Keep
+each return, interruption and handoff. Preserve explicit restrictions.
+Leave model and effort overrides unset. The architect retains the
+design, integration, review and verification. Keep
 batch decisions and prerequisite checks restricted to their current job.
 A serial or interrupted review adds the
 direction to review the result directly, with no new assignment or
@@ -84,6 +87,14 @@ revision. This direction replaces the reassignment direction. A takeover or
 stalled review keeps its own direction. A proposal from an attempt that
 started before the switch, or a batch proposal with new jobs, starts no
 job. A batch decision with `jobs: []` is still applied.
+
+The dispatcher derives the helper choice for each launch, after computing
+the native binding key. It never stores a second user preference. A discussion
+of an open question receives no assignment tools or native launch request.
+A takeover or decision-only review cannot start native helpers. After a
+quota wait or an unfinished native review, reconcile prior results even
+when the current path forbids reviving the old helpers. Never duplicate
+unconfirmed work.
 
 An attempt launched before the switch keeps its tool process. While the
 subject is off, the daemon keeps an advisory marker beside that attempt's
