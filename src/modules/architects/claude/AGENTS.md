@@ -18,7 +18,7 @@ This adapter runs project work with bypassPermissions.
 - Preserve child receipts during a parent API failure. Mark a report triggered solely by a task notification with an empty command list so it cannot answer pending input.
 - Deduplicate usage and preserve the meaning of partial rate-limit events.
 - Check both directory and session IDs in local history. Treat project slugs as non-unique. List open clients and refuse a selected session while another client holds it. Terminal hints never authorize a resume.
-- Restrict confirmed deletion to the verified transcript. Never use project purge or worktree removal.
+- Restrict deletion to the verified transcript. Never use project purge or worktree removal.
 - Keep quota reads independent of project turns, personal startup hooks and MCP resources. Exercise the control path before starting the project probe.
 
 ## Verification

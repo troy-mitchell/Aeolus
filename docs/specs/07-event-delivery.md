@@ -293,25 +293,29 @@ managed worktrees.
 | `subjectId`, `title`, `cwd` | The conversation |
 | `blocked` | `active`, `uncertain`, `rotating` or `busy`. Missing when a deletion is possible. |
 | `waiting` | Messages, questions and quota waits that will be discarded |
+| `sessions` | Native sessions of all generations: `created` by Aeolus, `adopted` from outside, and `unsupported` when the client offers no deletion. `client` is the current client. `clients` repeats the three counts for each client. |
 | `worktrees` | `path` and `branch` of each managed worktree that stays, because it has unmerged commits or local files |
 | `stamp` | Identifies everything above and the state of the conversation |
 
 Post `{"requestId":"...","stamp":"..."}` to `/v1/subjects/:id/delete` to
-confirm. The body may contain only these fields. The receipt has `subjectId`
+confirm. Add `"adopted":true` to delete the adopted native sessions too. They
+stay without it. The body may contain only these fields. The receipt has `subjectId`
 and the `throughSeq` of the `subject.deleted` event. That event carries the
 subject ID.
 
 - A changed conversation gets HTTP 409 and nothing is deleted. Read the
-  preview again. New messages, results, a new name, another session or new
-  work in a worktree change the stamp.
+  preview again. New messages, results, a new name, another native session or
+  new work in a worktree change the stamp.
 - A blocked conversation gets HTTP 409 with the reason. The daemon never
   stops work for a deletion.
 - The console, an unknown and a [detached](12-session-management.md#detach-and-delete)
   conversation are refused.
 - A conversation that is already deleted returns the same success, whatever
-  the stamp. This covers a retry, a lost response and a second client.
+  the stamp. This covers a retry, a lost response and a second client. A later
+  `adopted` has no effect.
 
-The rows are gone when the receipt arrives. Files and worktrees follow. See
+The rows are gone when the receipt arrives. Files, worktrees and native
+sessions follow. A console notice names what could not be removed. See
 [detach and delete](12-session-management.md#detach-and-delete).
 
 ## Batch job controls

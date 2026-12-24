@@ -8,6 +8,7 @@ Console compaction has a separate lifecycle.
 - Keep adoption scoped to a user-confirmed native identity. Recheck activity at confirmation. Distinguish growth on exit from a changed file before releasing saved work. Preserve the first resume across restart and reject silent substitution.
 - Keep the confirmed work preference revision on its native binding. Clear the revision on replacement and preserve it across handoff.
 - Keep detached bindings reserved for their owner. Recheck active work and native identity before applying a confirmed change.
+- `removal.ts` deletes the native sessions of a deleted conversation from exact recorded IDs. Journal `sent` before the one request and only look afterwards. Never request a session that another conversation has used. Keep a session that could remain reserved in `owners` and `available`. Put fixed reasons into the notice, never a client's error or text.
 - Allow an independent native session in an active directory. Reject an
   ID already observed by a live attempt even before binding confirmation.
 - Preserve native identity independently of model settings. Resolve the configured model on each launch, including parked and legacy sessions. Retain the in-flight selection for post-failure checks across restart.
@@ -32,7 +33,7 @@ Console compaction has a separate lifecycle.
 
 ## Verification
 
-Run `node --test tests/core.test.ts tests/daemon.test.ts tests/handoff.test.ts tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/delegation-recovery.test.ts`.
+Run `node --test tests/core.test.ts tests/daemon.test.ts tests/handoff.test.ts tests/work.test.ts tests/bindings.test.ts tests/continuity.test.ts tests/delegation-recovery.test.ts tests/adoption.test.ts tests/deletion-native.test.ts`.
 Exercise rotation during live input, restart, large evidence and repeated
 rotation. Verify the original constraints survive.
 

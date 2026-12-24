@@ -471,6 +471,35 @@ test("Codex discovery is exact, metadata-only and verifies turns of the selected
   assert.equal(codexVisible([]), undefined);
   assert.equal(codexVisible(undefined), undefined);
 });
+test("a session that a lookup leaves out is not taken for a deleted one", async () => {
+  const work = join(root, "unread");
+  const dir = join(profile, "projects", work.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(dir);
+  stub("claude", 'console.log("[]")');
+  const [empty, linked, missing] = Array.from({ length: 3 }, () =>
+    crypto.randomUUID(),
+  );
+  writeFileSync(join(dir, empty + ".jsonl"), "");
+  symlinkSync(join(root, "nowhere"), join(dir, linked + ".jsonl"));
+  const archive = join(store, "archived_sessions");
+  const day = join(store, "sessions", "2026", "01", "02");
+  mkdirSync(archive);
+  mkdirSync(day, { recursive: true });
+  const [archived, dated] = [crypto.randomUUID(), crypto.randomUUID()];
+  writeFileSync(join(archive, `rollout-${archived}.jsonl`), "");
+  writeFileSync(join(day, `rollout-2026-01-02-${dated}.jsonl`), "");
+  for (const id of [empty, linked, missing])
+    assert.deepEqual(await claude.find({ ...scope, cwd: work }, id), []);
+  const claudeHas = (id: string) => claude.removal!.exists(work, id);
+  const codexHas = (id: string) => codex.removal!.exists(work, id);
+  assert.deepEqual([empty, linked].map(claudeHas), [true, true]);
+  assert.deepEqual([missing, "../" + empty].map(claudeHas), [false, false]);
+  assert.equal(claude.removal!.exists(work + "-other", empty), false);
+  assert.deepEqual([archived, dated].map(codexHas), [true, true]);
+  assert.deepEqual([missing, "rollout"].map(codexHas), [false, false]);
+  rmSync(archive, { recursive: true });
+  assert.equal(codexHas(archived), false);
+});
 test("Claude rejects a path changing between enumeration, open and the final read", async (t) => {
   const work = join(root, "race-project");
   const dir = join(profile, "projects", work.replace(/[^a-zA-Z0-9]/g, "-"));

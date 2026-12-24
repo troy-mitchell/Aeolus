@@ -211,6 +211,8 @@ export class Dispatcher {
     this.worktrees = new Worktrees(db);
     this.scratch = new Scratch(db);
     this.deletions = new Deletions(db, {
+      cfg,
+      catalog,
       worktrees: this.worktrees,
       scratch: this.scratch,
       release: (r) => {

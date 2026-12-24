@@ -9,9 +9,17 @@ import {
   forget,
   journaled,
   operating,
+  writers,
 } from "../core/cleanup.ts";
+import type { Config } from "../core/config.ts";
 import type { NativeInput, Run, Store, Subject } from "../core/db.ts";
 import { isDeleted } from "../core/deleted.ts";
+import type { Architects } from "../modules/architects/index.ts";
+import {
+  count,
+  recorded,
+  SessionRemovals,
+} from "../modules/sessions/removal.ts";
 import type { Scratch } from "./scratch.ts";
 import type { Worktrees } from "./worktrees.ts";
 
@@ -24,6 +32,8 @@ const refusals: Record<Blocked, string> = {
 };
 
 type Owner = {
+  cfg: Config;
+  catalog: Architects;
   worktrees: Worktrees;
   scratch: Scratch;
   // Drop what the dispatcher holds in memory for a run that never starts.
@@ -32,10 +42,12 @@ type Owner = {
 export class Deletions {
   private readonly db: Store;
   private readonly owner: Owner;
+  private readonly native: SessionRemovals;
   private next = 0;
   constructor(db: Store, owner: Owner) {
     this.db = db;
     this.owner = owner;
+    this.native = new SessionRemovals(db, owner.cfg, owner.catalog);
     cleanFiles(db);
   }
 
@@ -50,24 +62,32 @@ export class Deletions {
   // Inspect the checkouts before the write transaction. No event can come
   // between this call and the returned step, which runs inside it.
   prepare(id: string, body: Record<string, unknown>) {
-    const { requestId: _, stamp, ...rest } = body;
+    const { requestId: _, stamp, adopted, ...rest } = body;
     if (Object.keys(rest).length)
       throw Error("Unexpected field in deletion command");
     if (typeof stamp !== "string" || !/^[a-f0-9]{64}$/.test(stamp))
       throw Error("Review the deletion first.");
+    if (adopted !== undefined && typeof adopted !== "boolean")
+      throw Error("Choose whether to delete adopted sessions.");
     // Another client or a retry was faster. The result is the same.
     const done = () => ({ subjectId: id, throughSeq: this.db.seq() });
     if (isDeleted(this.db, id)) return done;
     const worktrees = this.owner.worktrees.leftovers(this.target(id).id);
     return () => {
       const s = this.target(id);
-      const { preview, runs } = this.describe(s, worktrees);
+      const { preview, runs, sessions } = this.describe(s, worktrees);
       if (preview.blocked) throw Error(refusals[preview.blocked]);
       if (preview.stamp !== stamp)
         throw Error(
           "The conversation changed. Nothing was deleted. Review it again.",
         );
       forget(this.db, s.id, artifacts(this.db, s.id));
+      this.native.plan(
+        s,
+        sessions.filter(
+          ({ kind }) => kind === "created" || (kind === "adopted" && adopted),
+        ),
+      );
       for (const r of runs) this.owner.release(r);
       this.next = 0;
       return done();
@@ -111,6 +131,7 @@ export class Deletions {
         "SELECT max(rowid) AS n FROM entries WHERE json_extract(body,'$.subject')=?",
       )
       .get(s.id)!.n;
+    const sessions = recorded(this.db, this.owner.catalog, s);
     const stamp = createHash("sha256")
       .update(
         JSON.stringify([
@@ -120,6 +141,7 @@ export class Deletions {
           held.map((i) => i.id),
           last,
           worktrees,
+          sessions,
         ]),
       )
       .digest("hex");
@@ -129,26 +151,39 @@ export class Deletions {
       cwd: s.cwd,
       blocked,
       waiting: waiting + held.length,
+      sessions: count(sessions, s.adapter),
       worktrees,
       stamp,
     };
-    return { preview, runs };
+    return { preview, runs, sessions };
   }
 
   tick(now = Date.now()) {
     if (now < this.next) return;
     this.next = now + 500;
     this.sweep();
+    // A client that still exits can use its session, so that comes last.
+    const { subjects: busy } = writers(this.db);
+    for (const { subject } of [
+      ...this.unswept(),
+      ...journaled(this.db, "worktree"),
+    ])
+      busy.add(subject);
+    this.native.tick((subject) => !busy.has(subject));
+  }
+  shutdown() {
+    return this.native.shutdown();
   }
 
+  private unswept() {
+    return journaled<{ failed?: true }>(this.db, "files").filter(
+      ({ body }) => !body.failed,
+    );
+  }
   // A worker can write again until it exits. A failure waits for a restart.
   private sweep() {
-    const open = () =>
-      journaled<{ failed?: true }>(this.db, "files").filter(
-        ({ body }) => !body.failed,
-      );
-    const rows = open();
+    const rows = this.unswept();
     for (const { id } of rows) cleanFiles(this.db, id);
-    if (rows.length && !open().length) this.owner.scratch.settled();
+    if (rows.length && !this.unswept().length) this.owner.scratch.settled();
   }
 }

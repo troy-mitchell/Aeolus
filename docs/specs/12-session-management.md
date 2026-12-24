@@ -91,7 +91,8 @@ An exact match to a visible subject's current resumable binding links
 the console to that subject. Check the adapter, native ID, profile,
 directory and workspace. A directory alone cannot identify a session.
 Keep detached, retiring, parked and rotated bindings reserved. Never
-offer a bound session for adoption.
+offer a bound session for adoption. The same holds for a session whose
+[deletion](#native-sessions) is pending or failed.
 
 If several sessions match, present one menu that distinguishes managed
 conversations from external candidates. Recheck the selected binding
@@ -182,9 +183,10 @@ stale proposals.
 
 - **Detach** hides a subject from management. Retain local history,
   bindings and drafts so the user can explicitly restore it.
-- **Delete** removes the subject's local records, links and drafts. Keep
-  the original native session by default. A separate, explicit native
-  scope must name the affected session and require confirmation. Fail
+- **Delete** removes the subject's local records, links and drafts. In the
+  console, keep the original native session by default. A separate, explicit
+  native scope must name the affected session and require confirmation. A
+  direct deletion covers [native sessions](#native-sessions) as well. Fail
   closed for unsupported targets or ambiguous effects. Never delete a
   client profile, a project directory or its Git history. Never replay a
   native delete on recovery.
@@ -207,7 +209,8 @@ A direct deletion discards waiting work with the subject: queued messages,
 open questions and quota waits. It refuses a running, delegated or uncertain
 run, also of a child, a pending rotation and a deletion by the console that
 has started. The console refuses any open work, because its confirmation
-does not list it. Both use the same transaction and leave the same state.
+does not list it. Both use the same transaction and leave the same local
+state.
 
 The same transaction records the files that are left, by exact ID, in a
 journal. The dispatcher finishes them, with or without the console module,
@@ -226,6 +229,37 @@ and starts again after a restart until nothing is left:
 
 Refuse a deletion while Git creates or removes a managed worktree. Usage
 and quota records stay. They hold run IDs and no text.
+
+### Native sessions
+
+A direct deletion also deletes the native sessions that Aeolus started for
+the subject, in every generation and client. The preview counts them. An
+adopted session belonged to the user before, so it stays unless the request
+says otherwise. Discovery can offer it again. A client without the
+[removal capability](04-module-system.md#local-session-discovery) keeps its
+sessions.
+
+- Collect the IDs from the bindings, runs and attempts of the subject. A
+  client can report an ID that never became a binding. Leave out a
+  placeholder that no client knows and a session that another subject has
+  used.
+- Record each session in the journal, in the transaction that deletes the
+  subject. Start after its files, workers and worktrees are finished. Ask for
+  one session at a time.
+- Compare the profile, the directory and the workspace with the record. Look
+  up the exact ID and refuse an open session.
+- Write `sent` to the journal before the request. Send one request for each
+  session. After an error or a restart only look whether the session is gone.
+  A daemon that stops waits for the answer to a request it has sent, for at
+  most 20 seconds.
+- Local deletion stands if a native one fails. One console notice names the
+  client, the title, each session ID and the reason. It has no text from the
+  session or the client. Keep the ID reserved, so that discovery and adoption
+  refuse the session.
+
+The console deletes only the current native session, before the local
+records, and only with its own confirmation. A failure there keeps the
+subject.
 
 Console text without a link to the subject stays, as do existing backups.
 Removing a subject cannot recall information already sent to a model.

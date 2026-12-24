@@ -21,6 +21,7 @@ import type { Binding, Run, Subject } from "../src/core/db.ts";
 import type { Config } from "../src/core/config.ts";
 import type { DeletionPreview } from "../src/contracts/deletion.ts";
 import type { Inference, ModelRequest } from "../src/contracts/model.ts";
+import type { NativeSession, SessionScope } from "../src/contracts/session.ts";
 import { call, consoleFixture, project } from "./console-fixture.ts";
 const { home } = await import("../src/core/config.ts");
 const { finish } = await import("../src/modules/sessions/index.ts");
@@ -103,7 +104,62 @@ export function deletionFixture(
         : call("manage_subject", { exchangeId, operation: "delete" })),
     options,
   );
-  const profile = new Architects().get("claude").sessions!.profile();
+  const catalog = new Architects();
+  const profile = catalog.get("claude").sessions!.profile();
+  // Native sessions without a client process. A test replaces a step or
+  // counts the requests in `finds` and `removals`.
+  const native = {
+    stored: new Map<string, { adapter: string; cwd: string }>(),
+    finds: [] as string[],
+    removals: [] as string[],
+    unreadable: new Set<string>(),
+    look: undefined as
+      ((id: string, signal: AbortSignal) => unknown) | undefined,
+    remove: undefined as ((id: string) => unknown) | undefined,
+    add(s: { adapter: string; session: string }, cwd: string) {
+      native.stored.set(s.session, { adapter: s.adapter, cwd });
+    },
+  };
+  for (const adapter of ["claude", "codex"]) {
+    const access = catalog.get(adapter).sessions!;
+    const listed = (cwd: string, id?: string) =>
+      [...native.stored]
+        .filter(
+          ([key, x]) =>
+            x.adapter === adapter && x.cwd === cwd && (!id || key === id),
+        )
+        .map(([key]) => ({
+          id: key,
+          title: secret,
+          updatedAt: 42,
+          revision: "revision " + key,
+          messages: [{ role: "user" as const, text: secret }],
+        }));
+    t.mock.method(
+      access,
+      "find",
+      async (scope: SessionScope, id?: string): Promise<NativeSession[]> => {
+        native.finds.push(id ?? "list");
+        const found = listed(scope.cwd, id);
+        const changed = await native.look?.(id ?? "list", scope.signal);
+        return (changed as NativeSession[] | undefined) ?? found;
+      },
+    );
+    t.mock.method(
+      access.removal!,
+      "remove",
+      async (scope: SessionScope, id: string, revision: string) => {
+        native.removals.push(id);
+        assert.equal(revision, "revision " + id);
+        assert.equal(listed(scope.cwd, id).length, 1);
+        await native.remove?.(id);
+        native.stored.delete(id);
+      },
+    );
+    t.mock.method(access.removal!, "exists", (_: string, id: string) =>
+      native.unreadable.has(id),
+    );
+  }
 
   function newProject(name: string) {
     const cwd = join(dirname(project), name);
@@ -252,12 +308,14 @@ export function deletionFixture(
       status: "delivered",
     });
     f.db.once(`append ${title}`, "hash", () => ({ inputId: input }));
+    const parked = use();
     f.db.put("sessions", {
       id: `binding:${s.id}:codex`,
       subject: s.id,
       adapter: "codex",
-      session: use(),
+      session: parked,
       generation: use(),
+      profile: catalog.get("codex").sessions!.profile(),
       resume: true,
       turns: 1,
       seed: word,
@@ -274,6 +332,10 @@ export function deletionFixture(
       turns: 3,
       reason: `${word} rotated`,
     } as Binding & { id: string; subject: string });
+    const sessions = [s.session, archived, parked];
+    native.add(s, cwd);
+    native.add({ adapter: "claude", session: archived }, cwd);
+    native.add({ adapter: "codex", session: parked }, cwd);
     // The console turn that sent the request and mirrors its result.
     const turn = f.stage.accept(`${title}: ${word} please`).exchangeId;
     const x = f.db.get<{ id: string }>("exchanges", turn);
@@ -351,6 +413,7 @@ export function deletionFixture(
       clean,
       unmerged,
       request,
+      sessions,
     };
   }
   type Seeded = Awaited<ReturnType<typeof seed>>;
@@ -380,20 +443,25 @@ export function deletionFixture(
       ([name, text]) => mentions(name + "\n" + text, c).length,
     );
 
-  // Run the background work of the daemon without starting any run.
-  async function settle(
-    done = () =>
-      f.db.db.prepare("SELECT 1 FROM deletion_journal").get() === undefined,
-  ) {
-    let now = Date.now();
+  // Run the background work of the daemon without starting any run. The ID
+  // of a native session that could remain stays reserved.
+  const unfinished = () =>
+    f.db.db
+      .prepare(
+        "SELECT * FROM deletion_journal WHERE kind<>'session' OR body<>'{}'",
+      )
+      .all();
+  let time = Date.now();
+  const clock = () => (time += 1000);
+  async function settle(done = () => !unfinished().length) {
     for (let n = 0; n < 400; n++) {
       const { deletions, scratch, worktrees } = f.dispatcher;
+      const now = clock();
       deletions.tick(now);
       scratch.tick(now);
       await scratch.drain();
       worktrees.tick(now);
       if (done()) return;
-      now += 1000;
       await delay(10);
     }
     throw Error("Unfinished deletion");
@@ -436,6 +504,8 @@ export function deletionFixture(
   }
   return {
     f,
+    catalog,
+    native,
     profile,
     newProject,
     create,
@@ -443,7 +513,9 @@ export function deletionFixture(
     seed,
     recorded,
     stored,
+    clock,
     settle,
+    unfinished,
     notices,
     message,
     confirm,

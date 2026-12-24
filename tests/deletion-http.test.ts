@@ -1,7 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -187,6 +194,8 @@ test("the interface refuses malformed requests", async (t) => {
     [path, { requestId, stamp: [stamp] }, 409, shape],
     [path, { requestId, stamp, text: "Delete" }, 409],
     [path, { requestId, stamp, force: true }, 409],
+    [path, { requestId, stamp, adopted: "yes" }, 409, /adopted sessions/],
+    [path, { requestId, stamp, adopted: null }, 409, /adopted sessions/],
     [path + "?now", { requestId, stamp }, 404],
     [`subjects/${c.s.id}/deletion`, { requestId, stamp }, 404],
     [`subjects/${c.s.id}/deletion?full`, undefined, 404],
@@ -212,7 +221,7 @@ test("nothing happens after a deletion that cancelled waiting work", async (t) =
   // The daemon's own loop finishes the rest.
   const open = () =>
     f.db.db.prepare("SELECT count(*) AS n FROM deletion_journal").get()!.n;
-  assert.equal(open(), 4);
+  assert.equal(open(), 7);
   for (let n = 0; n < 400 && open(); n++) {
     f.dispatcher.tick();
     await delay(20);
@@ -358,9 +367,57 @@ test("a browser needs its token and origin, and its update lists the deletion", 
   assert(!JSON.stringify(full).includes(secret));
 });
 
-test("a daemon without the console deletes a real conversation and starts a new one empty", async (t) => {
-  const f = await setup({});
+type Daemon = Awaited<ReturnType<typeof setup>>;
+// The client keeps one transcript for each session of the project.
+function native(f: Daemon, sessionId: string) {
+  const slug = f.cwd.replace(/[^a-zA-Z0-9]/g, "-");
+  const dir = join(f.dir, ".claude", "projects", slug);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, sessionId + ".jsonl");
+  const message = { role: "user", content: secret };
+  const line = { type: "user", sessionId, cwd: f.cwd, message };
+  writeFileSync(path, JSON.stringify(line));
+  return path;
+}
+
+test("a daemon that stops first finishes a native deletion it has started", async (t) => {
+  const f = await setup({}, { ...process.env, CLAUDE_CONFIG_DIR: undefined });
   t.after(f.close);
+  const { subjectId } = await f.follow("remember the " + secret);
+  await f.until((s) => s.runs[0]?.status === "completed");
+  const transcript = native(f, calls(f.cwd)[0].session_id);
+  // The client is asked once to look and once more before it deletes.
+  const hold = join(f.dir, "hold-lookup");
+  writeFileSync(hold, "2");
+  const { stamp } = await f.api(`subjects/${subjectId}/deletion`);
+  await f.api(`subjects/${subjectId}/delete`, { stamp });
+  const lookups = () => {
+    const file = join(f.dir, "lookups");
+    return existsSync(file) ? readFileSync(file, "utf8").split("\n").length : 0;
+  };
+  for (let n = 0; lookups() < 3; n++) {
+    assert(n < 400, "No request");
+    await delay(20);
+  }
+  const stopped = f.stop("SIGTERM");
+  for (let n = 0; await f.api().catch(() => false); n++) {
+    assert(n < 400, "Still running");
+    await delay(20);
+  }
+  assert(existsSync(transcript));
+  rmSync(hold);
+  await stopped;
+  assert(!existsSync(transcript));
+  await f.restart();
+  const state = await f.until((s) => !s.subjects.length);
+  assert.deepEqual(state.inbox, []);
+  assert.equal(lookups(), 3);
+});
+
+test("a daemon without the console deletes a real conversation and starts a new one empty", async (t) => {
+  const f = await setup({}, { ...process.env, CLAUDE_CONFIG_DIR: undefined });
+  t.after(f.close);
+  const hold = join(f.dir, "hold-lookup");
   const file = join(f.dir, "config", "config.json");
   const settings = readFileSync(file, "utf8");
   const modules = { mainstage: { enabled: false } };
@@ -373,20 +430,30 @@ test("a daemon without the console deletes a real conversation and starts a new 
     writeFileSync(file, JSON.stringify({ ...JSON.parse(settings), modules })),
   );
   assert.equal((await f.api()).mainstage, false);
-  const { stamp, waiting } = await f.api(`subjects/${subjectId}/deletion`);
+  const transcript = native(f, turn.session_id);
+  const foreign = native(f, uuid());
+  writeFileSync(hold, "1");
+  const shown = await f.api(`subjects/${subjectId}/deletion`);
+  const { stamp, waiting, sessions } = shown;
   assert.equal(waiting, 0);
+  assert.equal(sessions.created, 1);
   const requestId = uuid();
   const command = () =>
     f.api(`subjects/${subjectId}/delete`, { requestId, stamp });
   const receipt = await command();
   assert.equal(receipt.subjectId, subjectId);
-  // The daemon stops before the first client reads the answer.
-  await f.restart();
+  // The daemon is killed before the first client reads the answer, at the
+  // latest while it looks for the native session.
+  await f.restart(() => rmSync(hold));
   assert.deepEqual(await command(), receipt);
   const state = await f.until(
     (s) =>
-      !s.subjects.length && !readdirSync(join(f.dir, "state/workers")).length,
+      !s.subjects.length &&
+      !readdirSync(join(f.dir, "state/workers")).length &&
+      !existsSync(transcript),
   );
+  assert(existsSync(foreign));
+  assert.deepEqual(state.inbox, []);
   assert.deepEqual(
     state.deleted.map((x: { id: string }) => x.id),
     [subjectId],

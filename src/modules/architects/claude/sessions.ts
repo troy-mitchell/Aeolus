@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { constants, realpathSync, unlinkSync } from "node:fs";
+import { constants, lstatSync, realpathSync, unlinkSync } from "node:fs";
 import { open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -143,6 +143,11 @@ export const sessions: SessionAccess = {
         throw Error("Claude transcript changed");
       unlinkSync(path);
     },
+    exists: (cwd, id) =>
+      nativeId.test(id) &&
+      !!lstatSync(join(directory(cwd), id + ".jsonl"), {
+        throwIfNoEntry: false,
+      }),
   },
   async find(scope, session) {
     scope.signal.throwIfAborted();

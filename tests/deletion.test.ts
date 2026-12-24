@@ -75,6 +75,16 @@ for (const from of ["console", "client", "client without the console"])
           cwd: c.s.cwd,
           // A question, a queued message, a quota wait and a held message.
           waiting: 4,
+          sessions: {
+            client: "claude",
+            created: 3,
+            adopted: 0,
+            unsupported: 0,
+            clients: [
+              { client: "claude", created: 2, adopted: 0, unsupported: 0 },
+              { client: "codex", created: 1, adopted: 0, unsupported: 0 },
+            ],
+          },
           worktrees: [{ path: c.unmerged.path, branch: c.unmerged.branch }],
         });
         const { status, body } = await d.remove(c.s, { stamp });
@@ -84,6 +94,15 @@ for (const from of ["console", "client", "client without the console"])
         allowed.push("events", "receipts");
       }
       await d.settle();
+      // The console asks for native sessions separately and keeps them here.
+      const removed = from === "console" ? [] : c.sessions;
+      assert.deepEqual(d.native.removals.sort(), [...removed].sort());
+      assert.deepEqual(
+        [...d.native.stored.keys()].sort(),
+        [...other.sessions, ...c.sessions]
+          .filter((id) => !removed.includes(id))
+          .sort(),
+      );
       const left = d
         .recorded(c)
         .filter((row) => !own.some((id) => row.includes(id)))
@@ -503,7 +522,8 @@ test(
     const d = deletionFixture(t);
     const other = await d.seed("Parser", safe);
     const c = await d.seed("Compiler", secret);
-    erase(d, c);
+    const { stamp } = await d.preview(c.s);
+    assert.equal((await d.remove(c.s, { stamp })).status, 202);
     const dir = mkdtempSync("/tmp/aeolus-deletion-old-");
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     execFileSync("sh", [
@@ -561,13 +581,17 @@ test(
       ),
     );
     assert.equal(out.left, 0);
-    assert.equal(out.before.length, 4);
+    assert.equal(out.before.length, 7);
     assert.deepEqual(out.after, out.before);
     assert.equal(
       out.version,
       d.f.db.db.prepare("PRAGMA user_version").get()!.user_version,
     );
-    assert.deepEqual(out.kinds.sort(), ["scratch", "worktree", "worktree"]);
+    assert.deepEqual(out.kinds.sort(), [
+      "scratch",
+      ...["session", "session", "session"],
+      ...["worktree", "worktree"],
+    ]);
     assert.equal(out.shown.subjects[0].title, "renamed");
     for (const [name] of d.stored(c))
       if (!name.startsWith("scratch/") && !name.endsWith(".retired"))

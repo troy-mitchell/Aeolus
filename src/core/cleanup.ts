@@ -54,7 +54,8 @@ export function journal(
   db.db
     .prepare(
       `INSERT INTO deletion_journal VALUES(?,?,?,?)
-      ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body`,
+      ON CONFLICT(kind,id)
+      DO UPDATE SET subject=excluded.subject,body=excluded.body`,
     )
     .run(kind, id, subject, JSON.stringify(body));
 }

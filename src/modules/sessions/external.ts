@@ -11,6 +11,7 @@ import {
   overlaps,
   type Config,
 } from "../../core/config.ts";
+import { journaled } from "../../core/cleanup.ts";
 import type { Binding, Store, Subject } from "../../core/db.ts";
 import type { Architects } from "../architects/index.ts";
 import { advance } from "./bindings.ts";
@@ -21,6 +22,8 @@ export type Attachment = { candidate: Candidate; messages: VisibleMessage[] };
 
 function owners(db: Store) {
   const result = new Map<string, Subject | null>();
+  // So does a deleted conversation whose native session could remain.
+  for (const { id } of journaled(db, "session")) result.set(id, null);
   // Parked bindings and rotated generations reserve their IDs but are
   // never the target of a lookup for the current conversation.
   for (const s of db.all<Binding>("sessions"))
@@ -61,7 +64,10 @@ export function verifyManaged(
     throw Error("Managed conversation changed. Search again.");
 }
 function available(db: Store, c: Candidate) {
-  if (owners(db).has(c.adapter + "/" + c.id))
+  const key = c.adapter + "/" + c.id;
+  if (journaled(db, "session").some(({ id }) => id === key))
+    throw Error("This session belongs to a deleted conversation");
+  if (owners(db).has(key))
     throw Error("This session already belongs to a subject");
   const current = workspace(c.cwd);
   if (current.cwd !== c.cwd || current.key !== c.key)
@@ -97,6 +103,7 @@ export async function discover(
     );
   if (!clients.length)
     throw Error("No enabled architect supports this lookup.");
+  const before = owners(db);
   const results = await Promise.allSettled(
     clients.map(async (client) => {
       const access = client.sessions!;
@@ -126,6 +133,8 @@ export async function discover(
       const key = c.adapter + "/" + c.id;
       const owner = bindings.get(key);
       bindings.set(key, null);
+      // A conversation that was deleted during the lookup had this one.
+      if (owner === undefined && before.has(key)) return [];
       if (owner === undefined) return [c];
       if (!owner || !matches(owner, c)) return [];
       return [{ ...c, managedSubject: owner.id, title: owner.title }];

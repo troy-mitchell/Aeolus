@@ -488,6 +488,8 @@ commit to embed the intended revision without a `-dirty` suffix.
 | Linked console messages and the console's summary | Console text that mentions the project without a link |
 | Drafts, temporary files and executor sessions | Worktrees with unmerged commits or local files |
 | Managed worktrees without work of their own, with their temporary branch | Usage and quota records, which contain IDs and no text |
+| Native sessions that Aeolus started, when a client deletes the conversation directly | Native sessions that you opened yourself and connected, unless you choose otherwise. All Antigravity sessions. All of them after a deletion in the console, unless you include the current one. |
+| | Attachments and subagent files that Claude Code keeps beside a transcript |
 | | Backups, and the contents of freed database pages until SQLite reuses them |
 
 A client that supports direct deletion also discards queued messages, open
@@ -514,18 +516,28 @@ The private logs of executor sessions are below
 `executors/pi/ALIAS/sessions`. A console message names each worktree that
 stays. You can also find it with `git worktree list` in the project.
 
+A direct deletion asks each client once to delete its session, after the
+local records are gone. If that fails, a console message names the client,
+the session ID and the reason. The session is open elsewhere, the client is
+disabled or uses another profile, the project directory changed, or no answer
+arrived. Aeolus does not try again and does not offer the session for
+adoption. Close it and delete it in its own client.
+
 The table `deleted_subjects` holds the ID, time and title of each deleted
 subject. The daemon refuses these IDs from then on. It clears a title after
 30 days, at the next start or within an hour. The table needs no conversion
 and leaves the database version unchanged.
 
 The table `deletion_journal` lists work that a deletion still has to
-finish: files, scratch directories and worktrees. It is empty most of the
-time and needs no conversion either.
+finish: files, scratch directories, worktrees and native sessions. A native
+session that could remain keeps a row with its ID, so that Aeolus does not
+offer it. Otherwise the table is empty most of the time. It needs no
+conversion either.
 
 v0.1.6 can open the same state. It ignores both tables and finds no erased
-text. It removes the files it knows. The current version removes the rest
-when it starts again.
+text. It removes the files it knows. It can offer a native session whose
+deletion is pending. If you connect it there, the current version leaves it
+alone. The current version removes the rest when it starts again.
 
 A deletion made by v0.1.6 or earlier leaves the console messages in place and
 records no ID. After an upgrade those messages stay visible. The console

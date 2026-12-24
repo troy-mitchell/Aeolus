@@ -37,7 +37,12 @@ if(process.argv.includes("--system-prompt-file")){
  process.exit(0)
 }
 if(process.argv[2]==="agents"){
- fs.appendFileSync(process.env.HOME+"/lookups",JSON.stringify(process.argv.slice(2))+"\n")
+ const lookups=process.env.HOME+"/lookups"
+ fs.appendFileSync(lookups,JSON.stringify(process.argv.slice(2))+"\n")
+ // A test can hold the answer from the given lookup on.
+ const hold=process.env.HOME+"/hold-lookup"
+ const held=()=>{try{return fs.readFileSync(lookups,"utf8").split("\n").length>+fs.readFileSync(hold,"utf8")}catch{return false}}
+ while(held())Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20)
  log([])
  process.exit(0)
 }
@@ -380,6 +385,7 @@ export async function setup(
     },
     api,
     until,
+    stop,
     restart,
     close: async () => {
       await stop("SIGTERM");

@@ -195,7 +195,7 @@ with a live provider.
 
 ## Managed conversations
 
-Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal,deletion,deletion-http}.test.ts`
+Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal,deletion,deletion-http,deletion-native}.test.ts`
 in a shell with brace expansion. Check terminal question delivery, pending
 items, title changes, detach, restoration and deletion in the PTY suite.
 The tmux suite checks discovery in a real pane with a scripted client,
@@ -207,7 +207,9 @@ and file. Add each new kind there. The deletion suite then searches the
 database and the state directory for what is left and compares a second
 conversation byte for byte, for a deletion from the console and from a
 client. The HTTP suite covers retries, stale previews, refusals, the browser
-route and the `deleted` list. The v0.1.6 case needs the release tag. The
+route and the `deleted` list. The native suite uses scripted clients. It
+counts the requests for each session and stops the daemon before, during and
+after one. No case starts an installed client. The v0.1.6 case needs the release tag. The
 process cases need Linux.
 
 Exercise a replacement during dispatch and a failed enqueue. Verify that

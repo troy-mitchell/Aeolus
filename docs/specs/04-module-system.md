@@ -265,7 +265,10 @@ Native removal is a separate, optional capability. The adapter describes
 the exact effect for confirmation and receives one ID and revision. It
 must check the selected session again before acting. Claude Code removes
 the verified transcript directly. Project purge and worktree removal
-have wider effects. Codex uses `thread/delete` with the verified ID.
+have wider effects. Codex uses `thread/delete` with the verified ID. A
+lookup leaves out a session that it cannot read safely. `exists` tells that
+apart from a missing one. It checks for a local record of the ID and starts
+no client.
 
 ## Shared response protocol
 

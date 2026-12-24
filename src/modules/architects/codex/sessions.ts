@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type {
@@ -83,6 +84,18 @@ export const sessions: SessionAccess = {
       if (typeof result !== "object" || Array.isArray(result))
         throw Error("Unconfirmed thread deletion");
     },
+    // The list omits archived threads and those of another account.
+    exists: (_, id) =>
+      nativeId.test(id) &&
+      ["sessions", "archived_sessions"].some((name) => {
+        const root = join(profile(), name);
+        return (
+          existsSync(root) &&
+          readdirSync(root, { recursive: true }).some((path) =>
+            String(path).includes(id),
+          )
+        );
+      }),
   },
   async find(scope, session) {
     if (session !== undefined && !nativeId.test(session)) return [];
