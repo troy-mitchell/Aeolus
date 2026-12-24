@@ -497,6 +497,8 @@
   "New messages": "有新消息",
   "Expand turn": "展开此轮",
   "Fold turn": "折叠此轮",
+  "Fold all": "全部折叠",
+  "Unfold all": "全部展开",
   "Show all": "显示全部",
   "Show less": "收起",
   "Request": "任务要求",

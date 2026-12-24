@@ -236,6 +236,11 @@ test("the header and the menu describe the open conversation", () => {
   const without = (key: string) => general.filter((k) => k !== key);
   assert.deepEqual(keys(state, "chat", "main"), [general]);
   assert.deepEqual(keys(state, "usage", "two"), [general]);
+  // Only the console has turns to fold, and an older daemon sends none.
+  const turns = snapshot({ timeline: [{ entries: [] }] });
+  assert.deepEqual(keys(turns, "chat", "main"), [["fold", "unfold"], general]);
+  assert.deepEqual(keys(turns, "usage", "main"), [general]);
+  assert.equal(keys(turns, "chat", "two")[0].includes("fold"), false);
   // A page does not lead to itself.
   assert.deepEqual(keys(state, "inbox", "two"), [without("inbox")]);
   assert.deepEqual(keys(state, "settings", "two"), [without("settings")]);

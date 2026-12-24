@@ -181,6 +181,10 @@ A row fades in if it arrives while the list follows the end, or if a press
 unfolds it. The list decides that once, when the row mounts. A row that was only
 out of reach is simply there.
 
+`keep(key, change)` holds a pressed row while its turn folds.
+`regroup(change)` holds the reader while rows disappear: the first row that
+begins on the screen and remains, else the request of the turn that fills it.
+
 A row may change its height at any time. Never scroll from a row. Whatever
 the list does by itself ends when the reader scrolls, with a finger through
 `onScrollBeginDrag` and in a browser with the wheel, the scroll bar or a key.

@@ -272,7 +272,7 @@ test("paging never splits a turn or drops a row the reader still sees", () => {
     target: t * 10,
     entries: Array.from({ length: 10 }, (_, i) => t * 10 + i),
   }));
-  for (const { target } of state.timeline) talk.toggle("entry:e" + target);
+  talk.foldAll(state, "main", false);
   const page = talk.view(state, "main").rows;
   assert.equal(page.length, 40);
   assert.equal(page[0].turn.key, "entry:e60");
@@ -562,6 +562,33 @@ test("a folded turn still asks its question", () => {
     actions.map((a: any) => a.key),
     ["answer"],
   );
+});
+
+test("all turns fold and unfold at once, whatever each one was", () => {
+  const state = passed("completed");
+  // A turn from the terminal starts folded, one from the console does not.
+  state.entries.push(
+    { id: "ask", subject: "p", run: "old", role: "You", text: "ask" },
+    { id: "reply", subject: "p", run: "old", role: "Architect", text: "done" },
+  );
+  state.timeline.push({ target: 2, entries: [2, 3] });
+  const talk = web.transcript();
+  const folded = () =>
+    talk
+      .view(state, "main")
+      .rows.filter((r: any) => r.kind === "message" && r.turn)
+      .map((r: any) => r.folded);
+  assert.deepEqual(folded(), [false, true]);
+  for (const all of [true, true, false, false, true]) {
+    talk.foldAll(state, "main", all);
+    assert.deepEqual(folded(), [all, all]);
+  }
+  // One of them can be opened again.
+  talk.toggle("exchange:x");
+  assert.deepEqual(folded(), [false, true]);
+  // A project has no turns to fold.
+  talk.foldAll(state, "p", true);
+  assert.deepEqual(folded(), [false, true]);
 });
 
 test("a full live reply has one measurable row only in an open turn", () => {

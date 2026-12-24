@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useReducer,
@@ -79,6 +80,7 @@ export function Conversation() {
   const { reads } = memory;
   const list = useRef<ListHandle>(null);
   // Folding and paging change the rows without a snapshot.
+  const all = useSession((s) => s.fold);
   const [changes, changed] = useReducer((n: number) => n + 1, 0);
   const [room, setRoom] = useState(0);
   // Going back continues where the reader was. Anything else shows the end.
@@ -151,6 +153,15 @@ export function Conversation() {
       }),
     [pages],
   );
+  const asked = useRef(all?.seq);
+  useEffect(() => {
+    if (!all || all.seq === asked.current) return;
+    asked.current = all.seq;
+    list.current!.regroup(() => {
+      pages.foldAll(actions.state(), subject, all.folded);
+      changed();
+    });
+  }, [all]);
 
   const news = !!left && lastMessage(rows) !== left.last;
   return (

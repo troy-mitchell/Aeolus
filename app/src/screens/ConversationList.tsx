@@ -36,6 +36,7 @@ import {
   ConversationRow,
   guess,
   spacing,
+  starts,
   type RowModel,
 } from "./ConversationRow";
 
@@ -58,6 +59,8 @@ type Goal = {
   offset?: number;
   /** The rows before a change. The goal is not reached while they are drawn. */
   before?: RowModel[];
+  /** Which row to hold instead, once the rows after the change are known. */
+  choose?: (stays: (key: string) => boolean) => Spot | undefined;
   /** The scroll view moves there by itself. */
   animated?: boolean;
   want?: number;
@@ -74,6 +77,11 @@ export type ListHandle = {
   end(animated?: boolean): void;
   /** Hold a row in place through a change of the rows, even at the end. */
   keep(key: string, change: () => void): void;
+  /**
+   * Hold the reader's place through a change after which rows can be missing.
+   * The end stays the end.
+   */
+  regroup(change: () => void): void;
   /** Where the reader is. Undefined at the end. */
   spot(): Spot | undefined;
   /** What is on screen of a message, once nothing moves by itself. */
@@ -319,6 +327,12 @@ export function ConversationList(props: {
       draw(next_: RowModel[]) {
         const { shown } = latest.current;
         if (rows !== next_) {
+          if (goal?.choose && goal.before === rows) {
+            const keys = new Set(next_.map((row) => row.key));
+            goal = { ...goal, ...goal.choose((key) => keys.has(key)) };
+            goal.choose = undefined;
+            held = goal.key;
+          }
           // What arrives for a reader at the end, or what a press unfolds.
           const joins = settled && (follows || goal?.before === rows);
           fresh = new Set(
@@ -475,6 +489,45 @@ export function ConversationList(props: {
               // React may take some frames. Until then the list still ends
               // near the row, which looks as if the reader followed the end.
               go({ key, offset: below, before });
+            }),
+          );
+        },
+        regroup(change: () => void) {
+          if (follows || goal || !rows?.length) return change();
+          const now = offset(list.current!) ?? y;
+          const top = now - head;
+          const spots = rows.map(({ key }, i) => ({
+            key,
+            offset: head + at.top(i) - now,
+          }));
+          const first = at.anchor(top, height);
+          const seen = spots.filter(
+            (spot) => spot.offset >= 0 && spot.offset < height,
+          );
+          const turn = spots
+            .slice(0, first + 1)
+            .findLast((_, i) => starts(rows![i]));
+          keeping = true;
+          held = spots[first].key;
+          redraw();
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              keeping = false;
+              if (gone) return;
+              const before = rows;
+              change();
+              go({
+                ...spots[first],
+                before,
+                // A row that begins on the screen and stays does not move at
+                // all. If one turn fills the screen, its request stands for
+                // what is gone.
+                choose: (stays) =>
+                  seen.find((spot) => stays(spot.key)) ??
+                  (turn && stays(turn.key)
+                    ? { key: turn.key, offset: 0 }
+                    : undefined),
+              });
             }),
           );
         },

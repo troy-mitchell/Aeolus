@@ -72,6 +72,8 @@ export type View = {
   subject: string;
   /** The entry open() asked for. A new `seq` asks again. */
   entry?: { id: string; visit: boolean; seq: number };
+  /** Fold or unfold every turn. A new `seq` asks again. */
+  fold?: { folded: boolean; seq: number };
   /** The user came back to this place. */
   returned: boolean;
   /** Whether the system back action leads to an earlier place. */
@@ -93,6 +95,7 @@ const nothing: State = {
 const home = {
   ...root,
   entry: undefined,
+  fold: undefined,
   returned: false,
   drawer: undefined,
   sheets: [],
@@ -345,6 +348,8 @@ function createSession() {
           entry: entry ? { id: entry, visit, seq: ++count } : undefined,
         });
       },
+      /** Fold every turn of the console, or unfold them. */
+      fold: (folded: boolean) => update({ fold: { folded, seq: ++count } }),
       /** Show a page. It closes the drawer and every sheet. */
       go: (page: Page) => enter({ page, subject: view.get().subject }),
       /** Return to the place before this one, or else to the console. */

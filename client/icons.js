@@ -133,6 +133,14 @@ const shapes = {
   back: [["path", { d: "m15 18-6-6 6-6" }]],
   right: [["path", { d: "m9 18 6-6-6-6" }]],
   down: [["path", { d: "m6 9 6 6 6-6" }]],
+  fold: [
+    ["path", { d: "m7 20 5-5 5 5" }],
+    ["path", { d: "m7 4 5 5 5-5" }],
+  ],
+  unfold: [
+    ["path", { d: "m7 15 5 5 5-5" }],
+    ["path", { d: "m7 9 5-5 5 5" }],
+  ],
   link: [
     ["path", { d: "M7 7h10v10" }],
     ["path", { d: "M7 17 17 7" }],

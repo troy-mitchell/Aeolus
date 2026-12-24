@@ -382,6 +382,17 @@ export function transcript() {
   return {
     // Fold or unfold a turn. Keep the pressed row in place meanwhile.
     toggle,
+    /**
+     * Fold or unfold every turn. Later ones start as usual.
+     * @param {State} state @param {string} id @param {boolean} folded
+     */
+    foldAll(state, id, folded) {
+      const turns = new Map(
+        messages(state, id, toggles).map((e) => [e.turn, e.folded]),
+      );
+      for (const [turn, now] of turns)
+        if (turn && !!now !== folded) toggle(turn);
+    },
     earlier() {
       limit += PAGE;
     },

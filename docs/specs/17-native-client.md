@@ -149,7 +149,9 @@ run, never from the text. Every other answer of the console stays, and so does
 a note that the inbox lists. A project is named once in a turn, at the request.
 
 A folded turn is one line for its request and one for its result or state, with
-the number of jobs.
+the number of jobs. All turns fold and unfold together from the actions. The
+first row that begins on the screen and remains keeps its place. If one turn
+fills the screen, its request moves to the top. The end stays the end.
 
 A question before something stops names it. Its buttons are **Back** and the
 action itself.

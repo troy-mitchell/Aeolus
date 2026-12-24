@@ -282,7 +282,20 @@ export function menu(state, page, id) {
     ...(subject ? [] : [history]),
     { key: "settings", label: tr("Settings"), icon: "settings" },
   ].filter((row) => row.key !== page);
-  if (!subject) return [{ key: "general", rows: general }];
+  /** @type {MenuGroup[]} */
+  const turns =
+    page === "chat" && id === "main" && state.timeline?.length
+      ? [
+          {
+            key: "turns",
+            rows: [
+              { key: "fold", label: tr("Fold all"), icon: "fold" },
+              { key: "unfold", label: tr("Unfold all"), icon: "unfold" },
+            ],
+          },
+        ]
+      : [];
+  if (!subject) return [...turns, { key: "general", rows: general }];
   const { cwd, adapter, model } = subject;
   return [
     {

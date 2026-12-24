@@ -125,8 +125,9 @@ loads more.
 
 On the console, the turns of your projects are folded to two lines: the
 request, and the result or the current state. Tap either of them or the arrow
-to unfold or fold the turn. The name beside the request opens the same
-message in its project.
+to unfold or fold the turn. **Fold all** and **Unfold all** in **Actions**
+change every turn and keep your place. The name beside the request opens the
+same message in its project.
 
 A running turn is a card with one line each for its state, its latest update
 and what it does now or waits for. Its subagents or jobs follow, one line

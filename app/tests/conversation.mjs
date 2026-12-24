@@ -534,6 +534,78 @@ const cases = {
     await ui.close();
   },
 
+  /** Folding or unfolding every turn leaves the reader where they are. */
+  async foldingAll() {
+    const ui = await client("folding-all");
+    const { item, place, wheel, still, pinned, rest } = ui;
+    // The first and the last turn of the page.
+    const [first, last] = [988, 999].map((i) => "fold-ask-notes" + i);
+    // The font of code arrives with the first code block and changes its height.
+    await ui.open("notes");
+    await ui.open("main");
+    await item(last).waitFor();
+    const all = async (action) => {
+      await item("more").click();
+      await item("action-" + action).click();
+      await item("action-" + action).waitFor({ state: "detached" });
+    };
+    const open = (id) => item(id).getAttribute("aria-expanded");
+    const height = async () => {
+      await rest(300);
+      return ui.list.evaluate((n) => n.scrollHeight);
+    };
+    // A turn of the console itself starts unfolded.
+    await all("fold");
+    const folded = await height();
+    await pinned("unfolding all at the end", () => all("unfold"));
+    assert.equal(await open(last), "true");
+    const unfolded = await height();
+    assert(unfolded > folded + 3000, `${folded} -> ${unfolded}`);
+    await pinned("folding all at the end", () => all("fold"));
+    assert.equal(await open(last), "false");
+    assert.equal(await height(), folded);
+    ok("the end stays at the end while all turns unfold and fold");
+
+    // In the middle the first request on the screen keeps its place.
+    await wheel(-300);
+    const request = await ui.list.evaluate((list) => {
+      const { top } = list.getBoundingClientRect();
+      return [...list.querySelectorAll('[data-testid^="fold-"]')].find(
+        (n) => n.getBoundingClientRect().top >= top,
+      ).dataset.testid;
+    });
+    assert.notEqual(request, first);
+    await still(request, "unfolding all", () => all("unfold"));
+    assert.equal(await open(request), "true");
+    await ui.shot("unfolded");
+    await still(request, "folding all", () => all("fold"));
+    assert.equal(await open(request), "false");
+    await ui.shot("folded");
+    ok("the request on the screen stays while all turns unfold and fold");
+
+    // Deep in a reply only its request remains, which is then at the top.
+    await all("unfold");
+    await rest();
+    const { height: screen } = await place();
+    const reply = item("entry-reply-notes989");
+    await reply.evaluate((row) => {
+      const list = row.closest('[data-testid="entries"]');
+      const edge = list.getBoundingClientRect().top;
+      list.scrollTop += row.getBoundingClientRect().top - edge + 60;
+    });
+    await rest(300);
+    const { height: tall } = await reply.boundingBox();
+    assert(tall > screen + 60, `${tall} fills ${screen}`);
+    await all("fold");
+    await rest(300);
+    const top = await ui.top("entry-ask-notes989");
+    assert(Math.abs(top) <= 1, "the request is at " + top);
+    // Turns that were not in sight are folded as well.
+    assert.equal(await open(first), "false");
+    ok("a reader deep in a reply ends at its request");
+    await ui.close();
+  },
+
   /** A running turn has one height while it works, whatever it reports. */
   async working() {
     const started = Date.now() - 90000;

@@ -47,7 +47,7 @@ export const Fold = createContext<(row: Message | FoldedTurn) => void>(
 );
 
 /** Whether a turn begins with the row, which stays when it is folded. */
-const starts = (row: RowModel | undefined) =>
+export const starts = (row: RowModel | undefined) =>
   row?.kind === "message" && !!row.turn;
 
 /** The room below a row, and whether a line separates it from the next one. */
