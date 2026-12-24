@@ -12,6 +12,7 @@ import { commands, type Outcome as Result } from "../../client/commands.js";
 import type { Request } from "../../client/compose.js";
 import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
+import { liveTurns } from "../../client/live.js";
 import { settled } from "../../client/reading.js";
 import { reuse } from "../../client/reuse.js";
 import type { Action, Question } from "../../client/run.js";
@@ -163,6 +164,13 @@ function createSession() {
     commands: ReturnType<typeof commands>;
   };
   let live: Live | undefined;
+  // Beside the view, so that nothing but a block of the console is drawn when
+  // one changes. It is never stored.
+  const turns = liveTurns({
+    read: () => api("live"),
+    timers: globalThis,
+    now: Date.now,
+  });
   // A connection that has not shown a snapshot yet. While it is `saving` the
   // stored connection may already be the new one.
   let attempt:
@@ -174,6 +182,7 @@ function createSession() {
     live?.commands.abandon();
     live?.client.close();
     live = undefined;
+    turns.keep(nothing);
   }
   function abandon() {
     attempt?.client.close();
@@ -238,6 +247,7 @@ function createSession() {
           }
           if (live?.client !== client) return;
           live.store.follow(state);
+          turns.keep(state);
           way.prune((place) => exists(state, place));
           const { state: shown, online, page, subject } = view.get();
           if (shown === state && online) return;
@@ -337,6 +347,8 @@ function createSession() {
       api,
       submit,
       settle,
+      /** What the console does with each message. See client/live.js. */
+      turns,
       /**
        * Submit a request of a shared model after asking its question, if it
        * has one. `action` names what happens and `danger` marks it.

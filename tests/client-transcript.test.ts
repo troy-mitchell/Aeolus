@@ -117,10 +117,125 @@ test("a receipt tells how far a message got", () => {
       }),
       "main",
     )[0].receipt;
-  assert.equal(stage("queued"), "Console · Received");
-  assert.equal(stage("running"), "Console · Processing…");
+  // An open turn has a block for it. See client-live.test.ts.
+  assert.equal(stage("queued"), undefined);
+  assert.equal(stage("running"), undefined);
   assert.equal(stage("done"), undefined);
   assert.equal(stage("done", "failed"), "Failed");
+});
+
+test("the card of a turn stands where the console was at work", () => {
+  const at = 1_790_000_000_000;
+  const exchange = (id: string, status = "running") => ({
+    id,
+    text: id,
+    status,
+    ...(status === "done" && { kind: "dispatch" }),
+  });
+  const you = (id: string, i: number) => ({
+    id: "you-" + id,
+    subject: "main",
+    run: id,
+    role: "You",
+    text: id,
+    at: at + i,
+  });
+  const ids = ["x", "y", "z"];
+  const view = (change: object) =>
+    web.transcript().view(
+      {
+        mainstage: true,
+        profiles: [],
+        subjects: [{ id: "p", title: "Parser", cwd: "/work/atlas/" }],
+        runs: [],
+        inbox: [],
+        inputs: [],
+        entries: ids.map(you),
+        exchanges: [
+          exchange("x"),
+          exchange("y", "queued"),
+          exchange("z", "queued"),
+        ],
+        timeline: ids.map((_, i) => ({ exchange: i, entries: [] })),
+        ...change,
+      },
+      "main",
+    ).rows as any[];
+  // Each message has its own block, which knows when the message was sent.
+  const before = view({});
+  assert.deepEqual(
+    before.map((row) => [row.kind, row.id, row.status, row.at]),
+    ids.flatMap((id, i) => [
+      ["message", undefined, undefined, undefined],
+      ["work", id, i ? "queued" : "running", at + i],
+    ]),
+  );
+  assert.ok(before.every((row) => row.receipt === undefined));
+  // The place of a source is kept until it is known.
+  assert.ok(before.every((row) => row.kind === "work" || row.unplaced));
+
+  const note = {
+    id: "note",
+    subject: "main",
+    run: "x",
+    role: "Console",
+    text: "Dispatched",
+    at: at + 9,
+  };
+  const run = {
+    id: "r",
+    subject: "p",
+    status: "running",
+    startedAt: at + 9,
+    jobs: [],
+  };
+  const after = view({
+    entries: [...ids.map(you), note],
+    runs: [run],
+    exchanges: [
+      { ...exchange("x", "done"), run: "r", subject: "p" },
+      exchange("y"),
+      exchange("z", "queued"),
+    ],
+    timeline: [
+      { exchange: 0, run: 0, entries: [3] },
+      { exchange: 1, entries: [] },
+      { exchange: 2, entries: [] },
+    ],
+  });
+  assert.deepEqual(
+    after.map((row) => row.kind),
+    ["message", "progress", "message", "work", "message", "work"],
+  );
+  assert.equal(after[1].stands, before[1].key);
+  assert.equal(after[0].key, before[0].key);
+  assert.equal(after[0].unplaced, undefined);
+  assert.equal(after[0].source.label.includes("Parser"), true);
+  assert.equal(after[3].key, before[3].key);
+  assert.equal(JSON.stringify(after).includes("Dispatched"), false);
+
+  // An answer is one row in that place.
+  const answered = view({
+    entries: [...ids.map(you), { ...note, text: "Yes." }],
+    exchanges: [
+      { ...exchange("x", "done"), kind: "answer", answer: "Yes." },
+      exchange("y"),
+      exchange("z", "queued"),
+    ],
+    timeline: [
+      { exchange: 0, entries: [3] },
+      { exchange: 1, entries: [] },
+      { exchange: 2, entries: [] },
+    ],
+  });
+  assert.deepEqual(
+    answered.slice(0, 3).map((row) => [row.kind, row.text]),
+    [
+      ["message", "x"],
+      ["message", "Yes."],
+      ["message", "y"],
+    ],
+  );
 });
 
 test("a notice offers its question or its receipt, and nothing once it is muted", () => {
@@ -371,6 +486,19 @@ test("every other answer of the console stays", () => {
     Object.assign(state.exchanges[0], change);
     assert.equal(kinds(rows(state, "main"))[1][1], "note");
   }
+  // After an adoption only the note says what was sent: a saved request or a
+  // part of the message. Nothing else about the text decides.
+  for (const text of ["An earlier request", "Fix", "First\nFix it"])
+    for (const previewsRequest of [undefined, true]) {
+      const state = passed("running");
+      state.runs[0].text = text;
+      Object.assign(state.exchanges[0], { previewsRequest });
+      assert.deepEqual(
+        kinds(rows(state, "main")).map(([, key]) => key),
+        ["asked", ...(previewsRequest ? ["note"] : []), "progress:r"],
+        text,
+      );
+    }
   // One that the inbox lists can still be read.
   const inbox = [{ id: "note", subject: "main", kind: "unread" }];
   const listed = passed("running", { inbox });

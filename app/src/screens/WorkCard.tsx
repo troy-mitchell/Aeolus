@@ -1,0 +1,62 @@
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
+import { AppState } from "react-native";
+import { offersLive, work } from "../../../client/live.js";
+import type { Working } from "../../../client/transcript.js";
+import { useActions, useSession } from "../session";
+import type { ListHandle } from "./ConversationList";
+import type { RowModel } from "./ConversationRow";
+import { WorkView } from "./RunCardView";
+
+/**
+ * What the console is doing with a message. Its turn changes twice a second
+ * and is no part of the session's view, so only this row is drawn again.
+ */
+export const WorkCard = memo(function WorkCard({ row }: { row: Working }) {
+  const { turns } = useActions();
+  const read = () => turns.get(row.id);
+  const turn = useSyncExternalStore(turns.subscribe, read, read);
+  return <WorkView id={row.id} work={work(row, turn)} />;
+});
+
+// A browser window beside another one is in sight without the focus.
+const appears = (change: () => void) => {
+  const events = AppState.addEventListener("change", change);
+  return () => events.remove();
+};
+const apparent = () => AppState.currentState !== "background";
+
+/**
+ * Ask the daemon what it does while a WorkCard is on the screen, and never
+ * otherwise. Returns what to call when anything on the screen may have moved.
+ */
+export function useWatching(
+  rows: RowModel[],
+  list: RefObject<ListHandle | null>,
+  leaving: boolean,
+) {
+  const { turns } = useActions();
+  const reachable = useSession((s) => s.online && offersLive(s.state));
+  const foreground = useSyncExternalStore(appears, apparent, apparent);
+  const active = reachable && foreground && !leaving;
+  const latest = useRef({ rows, active });
+  latest.current = { rows, active };
+  const look = useCallback(() => {
+    const { rows, active } = latest.current;
+    turns.watch(
+      active &&
+        rows.some(
+          (row) => row.kind === "work" && list.current?.exposure(row.key),
+        ),
+    );
+  }, [turns, list]);
+  useEffect(look, [look, rows, active]);
+  useEffect(() => () => turns.watch(false), [turns]);
+  return look;
+}

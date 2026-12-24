@@ -41,7 +41,10 @@ async function address() {
 async function consoleProgress(browser) {
   const listen = await address();
   const gate = Promise.withResolvers();
-  const fast = await router(() => gate.promise);
+  const fast = await router(async (text, think) => {
+    think("Compare both reports first. ");
+    await gate.promise;
+  });
   let service;
   const clients = [];
   try {
@@ -61,24 +64,29 @@ async function consoleProgress(browser) {
           localStorage.setItem("aeolus.theme", "dark");
         });
       await connect(page, listen, token);
-      const label = width === 390 ? "主台 · 处理中…" : "Console · Processing…";
       const entries = page.getByTestId("entries");
       clients.push({
         page,
         entries,
-        processing: entries.getByText(label, { exact: true }),
+        step: width === 390 ? "思考中" : "Thinking",
+        block: entries.locator('[data-testid^="work-"]'),
       });
     }
     // No send action in either tab can force a local refresh.
     await service.api("mainstage/send", { text: "Local reply shared" });
-    for (const { processing } of clients) await processing.waitFor();
+    for (const { block, step } of clients) {
+      await block.getByText(step, { exact: true }).waitFor();
+      await block.getByText("Compare both reports first.").waitFor();
+    }
     assert.equal((await service.api()).runs.length, 0);
     gate.resolve();
-    for (const { page, entries, processing } of clients) {
+    for (const { page, entries, block } of clients) {
       await entries
         .getByText("Console response shared", { exact: true })
         .waitFor();
-      await processing.waitFor({ state: "detached" });
+      await block.waitFor({ state: "detached" });
+      // The thinking was never part of the answer, nor is it kept.
+      assert.equal(await entries.getByText("Compare both").count(), 0);
       await page.close();
     }
   } finally {

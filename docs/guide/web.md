@@ -197,9 +197,9 @@ token again. Keep the variable out of shell profiles and service settings.
 
 ## Work with conversations
 
-- **Console** sends requests to the configured fast model. **Console · Received**
-  confirms receipt. **Console · Processing…** stays with the request until
-  the console responds. Project progress appears after dispatch. The console
+- **Console** sends requests to the configured fast model. A block below the
+  request [shows what the console does](#watch-the-console-work) until it
+  responds. The card of the project takes its place after dispatch. The console
   also shows direct project messages in submission order. Each request keeps its
   replies and progress, even when a newer request finishes first.
   A [card](#follow-a-turn) shows the work of a turn until it is over. Then
@@ -289,6 +289,35 @@ After a lost connection, review the latest state before sending again.
 Reconnecting fetches state without replaying writes. Keep an uncertain
 draft unchanged to reuse its request identity. A different question
 requires an explicit new answer. Signing out clears unsent tab drafts.
+
+## Watch the console work
+
+Each message to the console has a block of three lines until the console has
+answered it. The first line names the current step and counts the time since
+you sent the message. The two lines below show the end of what the console
+model is thinking. The text only passes by. You need not read it.
+
+| Step | Meaning |
+| --- | --- |
+| **Received** | The daemon has saved your message. While it waits for its turn, the sign stands still. |
+| **Tidying history** | The console sums up earlier messages or looks for the topic. |
+| **Thinking** | The console model works on your request. |
+| **Reading** | The console loads a skill or a report. |
+| **Dispatching** | The console checks its plan and passes your request on. |
+| **Working** | The daemon does not say more, for example because it is older than the client. |
+
+What you see depends on the client of the [console model](configuration.md#configure-the-main-console):
+
+| Console model | While it thinks |
+| --- | --- |
+| Endpoint with an OpenAI-compatible API | The thinking, if the endpoint sends it |
+| Codex | Summaries of the thinking, if the model writes them |
+| Claude Code | Usually only a count, such as **about 1,200 tokens of thinking** |
+
+Without either, the lines stay empty and the step and the time go on. The
+thinking is kept nowhere. It leaves the screen with the answer, and the daemon
+does not store it. Only the console's own model appears here. A project shows
+its [public progress](#follow-a-turn) instead.
 
 ## See what is left
 

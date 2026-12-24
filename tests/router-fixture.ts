@@ -2,7 +2,13 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import assert from "node:assert/strict";
-export async function router(beforeReply?: (text: string) => Promise<void>) {
+/**
+ * @param beforeReply Awaited before the answer to a console turn. It can stream
+ *   reasoning meanwhile.
+ */
+export async function router(
+  beforeReply?: (text: string, think: (words: string) => void) => Promise<void>,
+) {
   const requests: any[] = [];
   const server = createServer(async (req, res) => {
     let raw = "";
@@ -13,7 +19,25 @@ export async function router(beforeReply?: (text: string) => Promise<void>) {
       data.messages[0].content,
     )?.[1];
     const text = data.messages.at(-1).content[0].text;
-    if (exchangeId && beforeReply) await beforeReply(text);
+    const send = (delta: object, finish_reason: string | null = null) => {
+      if (!res.headersSent)
+        res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        "data: " +
+          JSON.stringify({
+            id: "m",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: data.model,
+            choices: [{ index: 0, delta, finish_reason }],
+          }) +
+          "\n\n",
+      );
+    };
+    if (exchangeId && beforeReply)
+      await beforeReply(text, (reasoning_content) =>
+        send({ role: "assistant", reasoning_content }),
+      );
     const cwd = text.split('"')[1] ?? text.split(" ").at(-1);
     // Script only the provider response. The daemon still validates the tool
     // arguments and owns all state changes, including the selected client ID.
@@ -114,29 +138,14 @@ export async function router(beforeReply?: (text: string) => Promise<void>) {
         arguments: JSON.stringify(args),
       },
     };
-    res.writeHead(200, { "content-type": "text/event-stream" });
     const direct = exchangeId && text.startsWith("Local reply ");
     const answer = direct
       ? { content: "Console response " + text.slice("Local reply ".length) }
       : exchangeId
         ? { tool_calls: [tool] }
         : { content: "Inspect project" };
-    for (const [delta, finish_reason] of [
-      [{ role: "assistant", ...answer }, null],
-      [{}, exchangeId && !direct ? "tool_calls" : "stop"],
-    ]) {
-      res.write(
-        "data: " +
-          JSON.stringify({
-            id: "m",
-            object: "chat.completion.chunk",
-            created: 1,
-            model: data.model,
-            choices: [{ index: 0, delta, finish_reason }],
-          }) +
-          "\n\n",
-      );
-    }
+    send({ role: "assistant", ...answer });
+    send({}, exchangeId && !direct ? "tool_calls" : "stop");
     res.end("data: [DONE]\n\n");
   });
   server.listen(0, "127.0.0.1");
@@ -155,9 +164,18 @@ export async function router(beforeReply?: (text: string) => Promise<void>) {
   };
 }
 if (import.meta.main) {
-  const hold = process.argv[2];
-  const service = await router(async (text) => {
-    if (hold && text === hold) await once(process.stdin, "data");
+  // Hold the answer to one request until a line arrives. With words, the
+  // model streams them as reasoning meanwhile, each time with the next number.
+  const [hold, words] = process.argv.slice(2);
+  const service = await router(async (text, think) => {
+    if (!hold || text !== hold) return;
+    const line = once(process.stdin, "data");
+    for (let i = 1; words; i++) {
+      think(words.replace("#", String(i)));
+      const next = new Promise((done) => setTimeout(done, 100));
+      if (await Promise.race([line, next])) return;
+    }
+    await line;
   });
   console.log(JSON.stringify(service.models));
 }

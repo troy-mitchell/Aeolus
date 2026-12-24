@@ -209,21 +209,39 @@ async function client(name, options = {}) {
         `${label}: the text moved: ${tops.map(Math.round)}`,
       );
     },
-    /** Neither edge of these elements moves in any painted frame. */
+    /**
+     * Neither edge of these elements moves in any painted frame. In place of
+     * an ID, a list names elements of which one replaces another.
+     */
     async fixed(ids, label, change, time = 300) {
       const samples = await frames(
-        ids.map((id) => `[data-testid="${id}"]`),
+        ids.map((id) =>
+          [id]
+            .flat()
+            .map((id) => `[data-testid="${id}"]`)
+            .join(),
+        ),
         change,
         time,
       );
       for (const [i, id] of ids.entries())
         for (const edge of ["top", "bottom"]) {
-          const places = samples.map((sample) => sample[i]?.[edge]);
+          // frames() leaves out an element that was replaced before it could
+          // report. opacity() finds a frame without one.
+          const places = samples.flatMap((sample) =>
+            sample[i] || typeof id === "string" ? [sample[i]?.[edge]] : [],
+          );
           assert(
             places.every((y) => Math.abs(y - places[0]) < 0.1),
             `${label}: the ${edge} of ${id} moved: ${places}`,
           );
         }
+    },
+    /** Where the upper edge of an element is painted, one after the other. */
+    async path(id, change, time = 700) {
+      const samples = await frames([`[data-testid="${id}"]`], change, time);
+      const tops = samples.flatMap(([box]) => (box ? Math.round(box.top) : []));
+      return tops.filter((top, i) => top !== tops[i - 1]);
     },
     /** The end of the list stays visible in every painted frame. */
     async pinned(label, change, time = 700) {
@@ -324,6 +342,156 @@ const until = async (check, label) => {
 
 const recent = Array.from({ length: 14 }, (_, i) => 986 + i);
 long(data, "notes", 1000, [5, ...recent]);
+
+// A console turn that goes as the test says. See consoleTurn.
+const thoughts =
+  "The request names the import and the export. Both keep the order of " +
+  "the source, so the check belongs to the shared reader. First compare " +
+  "the reports of the last two runs, then decide which project owns the " +
+  "failing case and whether its worker is still busy with it. ";
+const block = '[data-testid="work-order"]';
+const place = ["work-order", "run-busy"];
+const around = ["entry-order", place, "entry-next"];
+/** A client whose console is asked twice and answers as the test says. */
+async function scripted(name, options) {
+  const { offers = true, ...rest } = options;
+  const ui = await client(name, rest);
+  const it = {
+    ...ui,
+    asked: Date.now() - 4000,
+    /** The state of the exchange, and its run. */
+    order: undefined,
+    run: undefined,
+    more: [],
+    turns: [],
+    seq: 1,
+    deleted: [],
+    /** How GET /v1/live is answered. */
+    delay: 0,
+    fails: false,
+    reads: [],
+    snapshots: 0,
+    most: 0,
+  };
+  let open = 0;
+  await ui.rewrite((state) => {
+    it.snapshots++;
+    if (!offers) delete state.features.live;
+    state.deleted.push(...it.deleted);
+    if (it.usage) state.quotaEnabled = true;
+    state.subjects.push({ id: "orders", title: "Order queue", cwd: "/o" });
+    const ask = (id, text, change) => {
+      state.entries.push({
+        id,
+        subject: "main",
+        run: id,
+        role: "You",
+        text,
+        at: it.asked,
+      });
+      state.timeline.push({
+        exchange: state.exchanges.push({ id, text, ...change }) - 1,
+        entries: [],
+        ...(change.run && {
+          run: state.runs.findIndex((run) => run.id === change.run),
+        }),
+      });
+    };
+    if (it.run) state.runs.push(it.run);
+    if (it.order) ask("order", "Check the order queue", it.order);
+    for (const [id, change] of it.more)
+      ask(id, "Which checks are open?", change);
+  });
+  await ui.page.route("**/v1/live", async (route) => {
+    it.reads.push(Date.now());
+    it.most = Math.max(it.most, ++open);
+    const { turns, fails, delay } = it;
+    await new Promise((done) => setTimeout(done, delay));
+    open--;
+    await (
+      fails
+        ? route.fulfill({ status: 503, body: "{}" })
+        : route.fulfill({ json: { turns } })
+    ).catch(() => {});
+  });
+  it.block = ui.item("work-order");
+  it.thinking = it.block.getByTestId("thinking");
+  it.publish = () => data.subject("signal", fresh("Signal"));
+  it.report = (phase, change) => {
+    it.turns = [
+      {
+        id: "order",
+        phase,
+        since: it.asked + 500,
+        at: Date.now(),
+        seq: ++it.seq,
+        ...change,
+      },
+    ];
+  };
+  it.says = (text) =>
+    it.block.getByText(text, { exact: true }).first().waitFor();
+  it.begin = async () => {
+    it.order = { status: "running" };
+    it.publish();
+    await it.block.waitFor();
+    await ui.settled();
+    await ui.rest(300);
+  };
+  return it;
+}
+/** How far the ring in a block is turned. */
+const angle = (block) =>
+  block.evaluate((block) => {
+    const ring = [...block.querySelectorAll("*")].find((n) => {
+      const { borderTopColor, borderBottomColor } = getComputedStyle(n);
+      return borderTopColor !== borderBottomColor;
+    });
+    return getComputedStyle(ring).transform;
+  });
+const next = ["next", { status: "done", kind: "status", answer: "One." }];
+const dispatched = (ui) => {
+  ui.run = {
+    id: "busy",
+    subject: "orders",
+    architect: "claude",
+    attempt: "one",
+    status: "running",
+    started: Date.now(),
+    text: "Check the order queue",
+  };
+  ui.order = {
+    status: "done",
+    kind: "dispatch",
+    subject: "orders",
+    run: "busy",
+    answer: "Dispatched · Order queue · Press Enter to view",
+  };
+  ui.publish();
+  return ui.item("run-busy").waitFor();
+};
+/** Grow the thinking as the daemon publishes it. */
+async function think(ui, from, to, step = 40, pause = 350) {
+  for (let end = from; end <= to; end += step) {
+    ui.report("thinking", {
+      text: (thoughts + thoughts).slice(0, end).slice(-400).trimStart(),
+    });
+    await ui.rest(pause);
+  }
+}
+/** The same element or its successor in every painted frame. */
+async function never(ui, change, time) {
+  const seen = await ui.opacity(
+    place.map((id) => `[data-testid="${id}"]`).join(),
+    change,
+    time,
+  );
+  assert(seen.length > 10);
+  assert(
+    seen.every((v) => v === 1),
+    "Not in every frame: " + seen,
+  );
+}
 
 const cases = {
   async scrolling() {
@@ -763,6 +931,399 @@ const cases = {
       await ui.close();
     }
     ok("a running card keeps its height while updates and tools change");
+  },
+
+  /** What stands below a message until the console has answered it. */
+  async consoleTurn() {
+    for (const width of [390, 1440]) {
+      const ui = await scripted("turn-" + width, { width, motion: true });
+      const { page, item, fixed } = ui;
+      ui.more = [next];
+      ui.publish();
+      await item("entry-next").waitFor();
+      await ui.rest();
+      assert.equal(ui.reads.length, 0, "asked without a block");
+
+      await ui.begin();
+      await ui.says("Working");
+      const box = await ui.block.boundingBox();
+      const dispatch = [
+        ["received", "Received"],
+        ["history", "Tidying history"],
+        ["thinking", "Thinking"],
+      ];
+      await fixed(
+        around,
+        width + " the first steps",
+        async () => {
+          for (const [phase, word] of dispatch) {
+            ui.report(phase);
+            await ui.says(word);
+          }
+        },
+        200,
+      );
+      // Nothing outside of the block changes while the words roll, and the
+      // snapshot is not read again.
+      await page.evaluate((block) => {
+        const list = document.querySelector('[data-testid="entries"]');
+        window.outside = [];
+        window.told = 0;
+        new MutationObserver((changes) => {
+          for (const { target } of changes) {
+            const node = target.nodeType === 1 ? target : target.parentElement;
+            if (!node.closest(block)) window.outside.push(node.outerHTML);
+            if (node.closest("[aria-live]")) window.told++;
+          }
+        }).observe(list, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
+      }, block);
+      const { snapshots } = ui;
+      await fixed(
+        around,
+        width + " the thinking",
+        async () => {
+          await think(ui, 20, 260);
+          assert.equal(ui.snapshots, snapshots, "a snapshot was read");
+          await ui.says("Thinking");
+          ui.report("thinking", { tokens: 1234 });
+          await ui.says(/^about 1,200 tokens/);
+          ui.report("reading", { text: "Read the last report." });
+          await ui.says("Reading");
+          ui.report("pondering", { text: "Read the last report." });
+          await ui.says("Working");
+          ui.report("dispatching", { text: "Read the last report." });
+          await ui.says("Dispatching");
+        },
+        200,
+      );
+      const outside = await page.evaluate(() => [window.outside, window.told]);
+      assert.deepEqual(outside, [[], 0]);
+      ok(width + " nothing moves or is drawn again while the console thinks");
+
+      // The card stands in the same place from one frame to the next.
+      await fixed(around, width + " the card", () =>
+        never(ui, () => dispatched(ui), 400),
+      );
+      const card = await item("run-busy").boundingBox();
+      for (const side of ["x", "y", "width", "height"])
+        assert(Math.abs(card[side] - box[side]) < 0.1, side);
+      assert.equal(await page.getByText(/^Dispatched/).count(), 0);
+      assert.equal(await ui.block.count(), 0);
+      const reads = ui.reads.length;
+      await ui.rest(1200);
+      assert.equal(ui.reads.length, reads, "asked after the last block");
+      assert.equal(ui.most, 1);
+      ok(width + " the card of the turn takes the place of the block");
+      await ui.close();
+    }
+
+    {
+      const ui = await scripted("turn-end", { motion: true });
+      const { page, list, item } = ui;
+      const inside = async () => {
+        const box = await ui.block.boundingBox();
+        const { y, height } = await list.boundingBox();
+        assert(box.y >= y && box.y + box.height <= y + height + 0.5);
+      };
+      // The last row of the conversation, which follows it.
+      await ui.pinned("a new block", ui.begin);
+      await inside();
+      ui.report("thinking", { text: thoughts.slice(0, 30) });
+      await ui.says(thoughts.slice(0, 30));
+      const text = (end) => thoughts.slice(0, end);
+      const words = ui.thinking.getByText(/^The request/);
+      const rolled = () =>
+        ui.thinking.evaluate((room) => {
+          const edge = room.getBoundingClientRect();
+          const all = [...room.querySelectorAll("*")].map((n) =>
+            n.getBoundingClientRect(),
+          );
+          // The edges of the text itself, which is the tallest.
+          const { top, bottom } = all.sort((a, b) => b.height - a.height)[0];
+          return [edge.top - top, bottom - edge.bottom, edge.height];
+        });
+      assert.deepEqual((await rolled()).slice(0, 2), [0, 0]);
+      // From three lines on, the first ones leave at the top.
+      // Watch every painted frame from before the report. A busy machine can
+      // answer a question about the text only after the movement.
+      const watched = ui.thinking.evaluate(async (room) => {
+        const seen = [];
+        for (let still = 0; still < 20;) {
+          await new Promise(requestAnimationFrame);
+          const edge = room.getBoundingClientRect().top;
+          const tops = [...room.querySelectorAll("*")]
+            .map((n) => n.getBoundingClientRect())
+            .sort((a, b) => b.height - a.height);
+          const above = edge - tops[0].top;
+          still = above > 0 && above === seen.at(-1) ? still + 1 : 0;
+          seen.push(above);
+        }
+        return seen;
+      });
+      ui.report("thinking", { text: text(190) });
+      await until(async () => (await words.textContent()) === text(190), "4");
+      const seen = await watched;
+      const [above, below, height] = await rolled();
+      assert(above >= height / 2 - 0.5, "rolled by " + above);
+      assert(Math.abs(below) < 0.5, "the newest line is not at the bottom");
+      assert(
+        seen.some((v) => v > 0.5 && v < above - 0.5),
+        "it jumps: " + seen,
+      );
+      await inside();
+      await ui.shot("rolled");
+      // It is text and nothing else.
+      ui.report("thinking", {
+        text: "**bold** [link](https://example.com) <b>x</b>\u001b[31m red",
+      });
+      await ui.says("**bold** [link](https://example.com) <b>x</b> red");
+      assert.equal(await ui.thinking.locator("a, b, strong").count(), 0);
+      ok("the last two lines stay in sight and older ones roll away");
+
+      // A screen reader hears one sentence and none of the rest.
+      const heard = await list.ariaSnapshot();
+      assert.equal(heard.split("Console is working").length, 2, heard);
+      for (const silent of ["Thinking", "bold", "Working"])
+        assert(!heard.includes(silent), silent + " in " + heard);
+      assert.equal(
+        await ui.block.locator("[aria-live]").getAttribute("aria-live"),
+        "polite",
+      );
+      ok("a screen reader hears once that the console is at work");
+
+      // Two more messages wait behind this one.
+      ui.more = [
+        ["second", { status: "queued" }],
+        ["third", { status: "queued" }],
+      ];
+      ui.publish();
+      const waiting = item("work-second");
+      await waiting.getByText("Received", { exact: true }).waitFor();
+      await item("work-third").getByText("Received").waitFor();
+      assert.equal(await angle(waiting), "none");
+      const first = await angle(ui.block);
+      await ui.rest(100);
+      assert.notEqual(await angle(ui.block), first);
+      await ui.shot("waiting");
+      ok("a message that waits has a block that stands still");
+      ui.more = [];
+      ui.publish();
+      await waiting.waitFor({ state: "detached" });
+
+      // One change of the height for whatever else comes of it.
+      for (const [name, change, text] of [
+        [
+          "an answer",
+          { status: "done", kind: "status", answer: "Two are open." },
+          "Two are open.",
+        ],
+        [
+          "a failure",
+          { status: "done", kind: "failed", answer: "No model answered." },
+          "No model answered.",
+        ],
+        [
+          "a cancellation",
+          { status: "done", kind: "interrupted", answer: "Stopped here." },
+          "Stopped here.",
+        ],
+      ]) {
+        await ui.begin();
+        const places = await ui.path("entry-order", async () => {
+          ui.order = change;
+          ui.publish();
+          await page.getByText(text, { exact: true }).waitFor();
+        });
+        assert(places.length <= 2, `${name}: ${places}`);
+        assert((await ui.place()).left <= 1);
+        assert.equal(await ui.block.count(), 0);
+      }
+      ok("an answer, a failure and a cancellation replace it in one step");
+
+      // A reader further up keeps the place.
+      await ui.begin();
+      ui.report("thinking", { text: text(60) });
+      await ui.wheel(-120);
+      const middle = await ui.middle();
+      await ui.still(middle, "a reader further up", async () => {
+        await think(ui, 60, 180, 40, 200);
+        await dispatched(ui);
+      });
+      ok("a reader further up is not moved");
+      await ui.close();
+    }
+
+    for (const width of [390, 1440])
+      for (const [theme, language] of [
+        ["light", "en"],
+        ["dark", "zh-CN"],
+      ]) {
+        const name = `turn-${width}-${theme}`;
+        const ui = await scripted(name, { width, theme, language });
+        const say = (en, zh) => ui.says(language === "en" ? en : zh);
+        ui.more = [next];
+        await ui.begin();
+        ui.report("received");
+        await say("Received", "已收到");
+        await ui.shot("received");
+        ui.report("thinking", { text: thoughts });
+        await say("Thinking", "思考中");
+        await ui.shot("text");
+        ui.report("thinking", { tokens: 1234 });
+        await say(/^about 1,200 tokens/, /^已思考约 1,200 个令牌/);
+        await ui.shot("tokens");
+        ui.report("dispatching", { text: thoughts });
+        await say("Dispatching", "派发中");
+        await ui.shot("dispatching");
+        await dispatched(ui);
+        await ui.shot("card");
+        await ui.close();
+      }
+    ok("both widths, themes and languages of a console turn");
+  },
+
+  /** When a client asks what the console does. */
+  async consoleReads() {
+    const ui = await scripted("turn-requests", {});
+    const { page, wheel, item } = ui;
+    const quiet = async (label, time = 1300) => {
+      // A request that is under way may still arrive.
+      await ui.rest(100);
+      const { length } = ui.reads;
+      await ui.rest(time);
+      assert.equal(ui.reads.length, length, "asked " + label);
+    };
+    const busy = (label) => {
+      const { length } = ui.reads;
+      return until(() => ui.reads.length > length + 1, "asked " + label);
+    };
+    await ui.begin();
+    ui.report("thinking", { text: "Look." });
+    await busy("with a block");
+    // The first snapshot of a new page has a turn that runs already. The page
+    // also reads the usage in its header. An answer to that never comes and
+    // delays nothing, and the block does not ask for it.
+    ui.usage = true;
+    let usage = 0;
+    await page.route("**/v1/quota*", () => void usage++);
+    await page.reload();
+    await ui.says("Look.");
+    await busy("while the usage is read");
+    assert.equal(usage, 1);
+    const visibility = (state) =>
+      page.evaluate((state) => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => state,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    await visibility("hidden");
+    await quiet("in the background");
+    await visibility("visible");
+    await busy("in the foreground");
+    await wheel(-2500);
+    await quiet("with the block out of sight");
+    await item("latest").click();
+    await busy("with the block in sight again");
+    await ui.action("open", "notes");
+    await quiet("from another conversation");
+    await ui.action("open", "main");
+    await ui.block.waitFor();
+    await busy("back on the console");
+    /** The time between the next requests. */
+    const pauses = async (count) => {
+      const from = ui.reads.length;
+      await until(() => ui.reads.length > from + count, count + " requests");
+      const reads = ui.reads.slice(from);
+      return reads.slice(1, count + 1).map((at, i) => at - reads[i]);
+    };
+    // About twice a second.
+    let gaps = await pauses(4);
+    assert(
+      gaps.every((gap) => gap > 450),
+      "" + gaps,
+    );
+    // A slow answer delays the next request.
+    ui.delay = 600;
+    await busy("with slow answers");
+    gaps = await pauses(2);
+    assert(
+      gaps.every((gap) => gap > 1050),
+      "" + gaps,
+    );
+    assert.equal(ui.most, 1);
+    ui.delay = 0;
+    ok("one request at a time, and only for a block in sight");
+
+    // Failures are asked again more slowly and shown nowhere.
+    ui.expected.push("503");
+    ui.fails = true;
+    const [once, twice] = await pauses(2);
+    assert(once > 950 && twice > 1900, `${once}, ${twice}`);
+    await ui.says("Look.");
+    assert.equal(await page.getByRole("alert").count(), 0);
+    ui.fails = false;
+    await busy("after failures");
+
+    // An answer to an older question comes late.
+    ui.report("dispatching", { text: "Look." });
+    await ui.says("Dispatching");
+    ui.turns[0] = { ...ui.turns[0], phase: "history", seq: 1 };
+    await busy("for a late record");
+    await ui.says("Dispatching");
+    assert.deepEqual(
+      await page.evaluate(() =>
+        Object.values({ ...localStorage, ...sessionStorage }).filter((v) =>
+          v.includes("Look."),
+        ),
+      ),
+      [],
+    );
+    ok("failures and late records change nothing");
+
+    // Another client deletes the conversation that the thinking quotes. The
+    // daemon leaves the turn out, and an answer under way is from before.
+    ui.report("thinking", { text: "Quoted." });
+    await ui.says("Quoted.");
+    ui.delay = 1500;
+    const asked = ui.reads.length;
+    await until(() => ui.reads.length > asked, "a slow request");
+    await ui.rest(50);
+    ui.turns = [];
+    ui.deleted.push({ id: "gone", at: Date.now() });
+    ui.publish();
+    await ui.says("Working");
+    ui.delay = 0;
+    await busy("after a deletion");
+    await ui.says("Working");
+    assert.equal(await ui.block.getByText("Quoted.").count(), 0);
+    ui.report("thinking", { text: "Look." });
+    await ui.says("Look.");
+    ok("a deletion ends what the console thinks");
+
+    // Under reduced motion the time and the words go on.
+    const clock = ui.block.getByText(/^\d+s$/);
+    const [first, time] = [await angle(ui.block), await clock.textContent()];
+    await ui.rest(1200);
+    assert.equal(await angle(ui.block), first);
+    assert.notEqual(await clock.textContent(), time);
+    ok("reduced motion keeps the sign still and the time going");
+    await ui.close();
+
+    const old = await scripted("turn-old", { offers: false });
+    await old.begin();
+    await old.says("Working");
+    assert.match(await old.block.innerText(), /\d+s/);
+    await old.rest(1200);
+    assert.equal(old.reads.length, 0);
+    ok("an older daemon is not asked, and its turn still shows the time");
+    await old.close();
   },
 
   /** What news and a press do, and what only comes into sight does not. */
