@@ -19,14 +19,18 @@ const step = (): Step => history.state ?? { depth: 0 };
 let show: ((place: Place) => boolean) | undefined;
 /** The depth of the place on the screen. */
 let at = step().depth;
+/** Whether the page was on the step of something that covers it. */
+let above = !!step().cover;
 let covered = false;
 let close = () => {};
-// history.back() ends with an event. Until then the step is not known.
+// The page takes back a step that it added. history.back() ends with an event,
+// and until then the step is not known.
 let returning = false;
 let later: (() => void) | undefined;
 
 function write(how: "pushState" | "replaceState", to: Place, depth: number) {
   at = depth;
+  above = false;
   const { pathname, search } = location;
   history[how]({ depth }, "", pathname + search + address(to));
 }
@@ -47,20 +51,33 @@ function soon(change: () => void) {
 }
 function settle() {
   if (returning || covered === !!step().cover) return;
-  if (covered) return history.pushState({ ...step(), cover: true }, "");
+  if (covered) {
+    above = true;
+    return history.pushState({ ...step(), cover: true }, "");
+  }
   returning = true;
   history.back();
 }
 window.addEventListener("popstate", () => {
   const { depth, cover } = step();
-  if (returning) {
-    returning = false;
-    later?.();
+  // The user can press back while the page takes back its own step. Another
+  // place than the one below that step is where such a press led.
+  const own = returning;
+  const elsewhere = depth !== at || !history.state;
+  const left = above && !cover;
+  returning = false;
+  above = !!cover;
+  if (elsewhere) at = depth;
+  if (own && later) {
+    later();
     later = undefined;
-  } else if (depth !== at || !history.state) {
-    at = depth;
-    if (show) show(read());
+  } else if (elsewhere) show?.(read());
+  else if (own) {
+    // Nothing on the screen changes.
   } else if (covered && !cover) close();
+  // Something was closed, and the press came before the page took back its
+  // step. So the user means the place before this one.
+  else if (left) history.back();
   // The step of something that was closed before leads nowhere, and what was
   // closed now may have covered something else.
   setTimeout(settle);

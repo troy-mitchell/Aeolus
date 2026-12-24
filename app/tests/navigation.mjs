@@ -127,9 +127,26 @@ async function client(
       await page.mouse.wheel(0, by);
       await page.waitForTimeout(150);
     },
-    /** The history moves in its own time, so wait until it stands still. */
+    /**
+     * Press the button of the browser and wait until the history has moved.
+     * The button counts from a step that is under way. page.goBack() names an
+     * entry that it looked up before. If the page takes back the step of a
+     * sheet in the same moment, both lead to that entry, and the page cannot
+     * know of the press.
+     */
     async back(times = 1) {
-      for (let i = 0; i < times; i++) await page.goBack();
+      for (let i = 0; i < times; i++)
+        await page
+          .evaluate(
+            () =>
+              new Promise((done) => {
+                addEventListener("popstate", () => setTimeout(done), {
+                  once: true,
+                });
+                history.back();
+              }),
+          )
+          .catch(() => page.waitForURL("about:blank"));
     },
     close: () => context.close(),
   };
@@ -309,6 +326,90 @@ const cases = {
       await usage.close();
     }
     ok("the former address of the usage opens it above the console");
+  },
+
+  /**
+   * The page takes back the step of a sheet that a button closed. The user can
+   * press back before that, while it is under way or twice at once. No press
+   * is lost, and none leads too far.
+   */
+  async presses() {
+    const ui = await client("presses");
+    const { page, item } = ui;
+    const close = '[data-testid="close"]';
+    /** Close the sheet and press back within one task of the page. */
+    const together = (how) =>
+      page.evaluate(
+        ([how, close]) => {
+          const { back } = history;
+          const { setTimeout: soon } = window;
+          const press = back.bind(history);
+          if (how === "before")
+            // The page waits a moment before it takes the step back.
+            window.setTimeout = (run, time, ...rest) =>
+              soon(run, time || 200, ...rest);
+          else
+            history.back = () => {
+              history.back = back;
+              if (how === "joined") return history.go(-2);
+              press();
+              press();
+            };
+          document.querySelector(close).click();
+          if (how === "before") {
+            press();
+            soon(() => (window.setTimeout = soon), 100);
+          }
+        },
+        [how, close],
+      );
+    for (const how of ["before", "during", "joined"]) {
+      await ui.choose("subject-notes");
+      await ui.choose("subject-other");
+      await item("conversation").click();
+      await item("delegation").waitFor();
+      await page.waitForFunction(() => history.state.cover);
+      await together(how);
+      await ui.gone("delegation");
+      await ui.title("Field notes");
+      await page.waitForTimeout(300);
+      assert.equal(await ui.hash(), "#project/notes", how);
+      await ui.back();
+      await ui.title("Console");
+      assert.equal(await ui.hash(), "", how);
+    }
+    // The first press closes the sheet and the second leaves its place.
+    await ui.choose("subject-notes");
+    await item("conversation").click();
+    await item("delegation").waitFor();
+    await page.waitForFunction(() => history.state.cover);
+    await page.evaluate(() => {
+      history.back();
+      history.back();
+    });
+    await ui.title("Console");
+    await ui.gone("delegation");
+    assert.equal(await ui.hash(), "");
+    // Another sheet opens before the page has taken the step back.
+    await ui.choose("subject-notes");
+    await item("conversation").click();
+    await item("delegation").waitFor();
+    await page.waitForFunction(() => history.state.cover);
+    await page.evaluate((close) => {
+      document.querySelector(close).click();
+      document.querySelector('[data-testid="conversation"]').click();
+    }, close);
+    await page.waitForTimeout(300);
+    assert(await item("delegation").isVisible());
+    await ui.back();
+    await ui.gone("delegation");
+    await ui.title("Field notes");
+    await ui.back();
+    await ui.title("Console");
+    await ui.back();
+    assert.equal(page.url(), "about:blank");
+    await ui.close();
+    ok("a press on back is not lost while a sheet closes");
   },
 
   /** What covers the screen closes first and leaves no step behind. */
