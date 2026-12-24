@@ -1,4 +1,9 @@
 {
+  "Enter access token": "输入访问令牌",
+  "Connect to Aeolus": "连接到 Aeolus",
+  "Enter your daemon address and access token.": "输入守护进程的地址和访问令牌。",
+  "Use the access token from your daemon.": "使用守护进程提供的访问令牌。",
+  "A single console for your projects.": "在一个主台管理所有项目。",
   "Today": "今天",
   "Yesterday": "昨天",
   "Close composer": "收起输入框",

@@ -2,7 +2,6 @@ import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   StyleSheet,
   TextInput,
-  useWindowDimensions,
   View,
   type TextInputInstance,
 } from "react-native";
@@ -11,7 +10,9 @@ import { tr } from "../../../client/text.js";
 import { here } from "../access.web";
 import { trusted } from "../browser";
 import { useActions, useSession } from "../session";
-import { Button, Field, Icon, Options, Page, Spinner, Text } from "../ui";
+import { Button, Switch, Spinner, Text } from "../ui";
+import { TokenField } from "./TokenField";
+import { Welcome, TokenHint } from "./Welcome";
 
 /** The sign-in. The page came from its daemon and asks for no address. */
 function SignIn() {
@@ -35,7 +36,10 @@ function SignIn() {
     void connect({ ...here, token: token.trim() }, remember);
   }
   return (
-    <Frame>
+    <Welcome
+      host={here.host}
+      description={tr("Use the access token from your daemon.")}
+    >
       {!progress && problem && <Alert text={tr(problems[problem])} />}
       {/* A password manager looks for a form with a name and a password. The
           page submits by itself and the listener forbids a form to do it. */}
@@ -46,34 +50,25 @@ function SignIn() {
           editable={false}
           style={styles.name}
         />
-        <Field
-          id="token"
-          ref={input}
-          label={tr("Access token")}
-          secureTextEntry
-          autoCapitalize="none"
-          autoComplete="current-password"
-          spellCheck={false}
+        <TokenField
+          browser
+          input={input}
           editable={!progress}
           value={token}
           onChangeText={setToken}
-          // The focus stays here for another try.
-          blurOnSubmit={false}
-          onSubmitEditing={submit}
+          onSubmit={submit}
         />
-        <Options
-          id="remember"
-          label={tr("This browser")}
-          multiple
-          options={[
-            { value: "device", label: tr("Remember this device for 30 days") },
-          ]}
-          value={remember ? ["device"] : []}
+        <Switch
+          id="remember-device"
+          leading
+          label={tr("Remember this device for 30 days")}
+          value={remember}
           disabled={!!progress}
-          onChange={(value) => setRemember(value.length > 0)}
+          onChange={setRemember}
         />
         <Button
           id="connect"
+          large
           kind="primary"
           wide
           label={progress ? tr("Connecting…") : tr("Connect")}
@@ -81,10 +76,8 @@ function SignIn() {
           onPress={submit}
         />
       </View>
-      <Text kind="small">
-        {tr("Read web.token in the daemon state directory.")}
-      </Text>
-    </Frame>
+      <TokenHint />
+    </Welcome>
   );
 }
 
@@ -94,7 +87,7 @@ function Restoring() {
   const { resume, edit } = useActions();
   if (!problem) return <Progress />;
   return (
-    <Frame>
+    <Welcome>
       <Alert text={tr(problems[problem])} />
       <Button
         id="retry"
@@ -111,7 +104,7 @@ function Restoring() {
           onPress={edit}
         />
       )}
-    </Frame>
+    </Welcome>
   );
 }
 
@@ -119,7 +112,7 @@ function Progress() {
   const progress = useSession((s) => s.progress);
   if (!progress) return null;
   return (
-    <Frame>
+    <Welcome>
       <View accessibilityLiveRegion="polite" style={styles.progress}>
         <Spinner size={16} tone="accent" />
         <Text testID="progress" tone="mid">
@@ -128,7 +121,7 @@ function Progress() {
             : tr("Connecting…")}
         </Text>
       </View>
-    </Frame>
+    </Welcome>
   );
 }
 
@@ -141,7 +134,7 @@ class Boundary extends Component<{ children: ReactNode }> {
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <Frame>
+      <Welcome>
         <Alert text={tr("Could not load the workspace. Reload this page.")} />
         <Button
           id="reload"
@@ -150,7 +143,7 @@ class Boundary extends Component<{ children: ReactNode }> {
           label={tr("Reload")}
           onPress={() => location.reload()}
         />
-      </Frame>
+      </Welcome>
     );
   }
 }
@@ -161,33 +154,9 @@ const Alert = ({ text }: { text: string }) => (
   </Text>
 );
 
-/** Every step of the sign-in has its heading in the same place. */
-function Frame({ children }: { children: ReactNode }) {
-  const { height } = useWindowDimensions();
-  const paddingTop = Math.min(220, Math.max(22, height * 0.21));
-  return (
-    <Page id="setup">
-      <View style={[styles.frame, { paddingTop }]}>
-        <View style={styles.brand}>
-          <Icon name="wind" size={32} />
-          <Text kind="hero">Aeolus</Text>
-        </View>
-        {children}
-      </View>
-    </Page>
-  );
-}
-
 const styles = StyleSheet.create({
-  frame: { width: "100%", maxWidth: 340, alignSelf: "center", gap: 13 },
-  form: { gap: 13 },
+  form: { gap: 14 },
   name: { display: "none" },
-  brand: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginBottom: 14,
-  },
   progress: { flexDirection: "row", alignItems: "center", gap: 10 },
 });
 

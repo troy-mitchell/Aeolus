@@ -1,10 +1,17 @@
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import {
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import {
   TextInput,
   View,
   type TextInputInstance,
   type TextInputProps,
 } from "react-native";
+import { Icon, type IconId } from "./Icon";
 import * as platform from "./platform";
 import { radius, touch, type } from "./sizes";
 import { Text } from "./Text";
@@ -26,6 +33,10 @@ export function Field(
     hint?: string;
     error?: string;
     bare?: boolean;
+    /** A leading glyph and optional trailing action on a single line. */
+    large?: boolean;
+    icon?: IconId;
+    action?: ReactNode;
     /** A compact message field opens in place on focus. */
     launcher?: boolean;
     busy?: boolean;
@@ -34,7 +45,19 @@ export function Field(
     ref?: Ref<TextInputInstance>;
   },
 ) {
-  const { id, label, hint, error, bare, launcher, busy, ...rest } = props;
+  const {
+    id,
+    label,
+    hint,
+    error,
+    bare,
+    launcher,
+    busy,
+    large,
+    icon,
+    action,
+    ...rest
+  } = props;
   const { minLines, maxLines, autoFocus, ref, ...input } = rest;
   const own = useRef<TextInputInstance>(null);
   useImperativeHandle(ref, () => own.current!, []);
@@ -44,6 +67,12 @@ export function Field(
   const [focused, setFocused] = useState(false);
   const line = type.reading.lineHeight - 3;
   const around = bare ? 6 : 22;
+  const inset = !bare && !input.multiline && !!(icon || action);
+  const outline = [
+    focused && styles.focused,
+    !!error && styles.wrong,
+    (busy || input.editable === false) && styles.disabled,
+  ];
   const field = (
     <TextInput
       ref={own}
@@ -75,12 +104,9 @@ export function Field(
         platform.field,
         bare
           ? styles.bare
-          : [
-              styles.boxed,
-              focused && styles.focused,
-              !!error && styles.wrong,
-              (busy || input.editable === false) && styles.disabled,
-            ],
+          : inset
+            ? styles.inner
+            : [styles.boxed, large && styles.large, outline],
         // After the smallest height of a single line.
         launcher && styles.launcher,
         input.multiline &&
@@ -99,7 +125,19 @@ export function Field(
   return (
     <View style={[styles.field, busy && styles.busy]}>
       <Text kind="label">{label}</Text>
-      {field}
+      {inset ? (
+        <View style={[styles.boxed, styles.group, outline]}>
+          {!!icon && (
+            <View pointerEvents="none">
+              <Icon name={icon} size={17} tone="muted" />
+            </View>
+          )}
+          {field}
+          {action}
+        </View>
+      ) : (
+        field
+      )}
       {!!error && (
         <Text kind="small" tone="red" accessibilityRole="alert">
           {error}
@@ -124,6 +162,17 @@ const useStyles = themed((c) => ({
     borderRadius: radius.control,
     backgroundColor: c.raised,
   },
+  large: { minHeight: 52, borderColor: "transparent" },
+  group: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    paddingRight: 5,
+    paddingVertical: 0,
+    borderColor: "transparent",
+  },
+  inner: { flex: 1, alignSelf: "stretch", paddingVertical: 10 },
   bare: { paddingHorizontal: 4, paddingVertical: 3 },
   launcher: { minHeight: 66, padding: 0 },
   focused: { borderColor: c.accent },

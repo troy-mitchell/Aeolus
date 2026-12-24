@@ -5,6 +5,15 @@ and the same React Native controls. Adapt to available space, the keyboard,
 the pointer and the safe area. The [native client contract](../specs/17-native-client.md)
 defines navigation, drafts and what counts as read.
 
+## First connection
+
+Place the wind mark over two slanted tiles inside a pair of orbits. Put
+this illustration beside a single form on a desktop and above it on a
+phone. Scale it down or drop it when the keyboard needs the space. Keep
+the inputs mounted through that change. Preserve the browser password
+manager fields, the explicit remember switch and the separate address and
+port on Android. Never put a credential into a heading or a status label.
+
 ## Layers
 
 - Draw one stationary `Sky` in the window. The top blends blue at the left

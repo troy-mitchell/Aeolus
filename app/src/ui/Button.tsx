@@ -28,7 +28,12 @@ const tones: Record<NonNullable<Common["kind"]>, Tone> = {
 
 /** `busy` shows a spinner and ignores presses. `wide` fills the row. */
 export function Button(
-  props: Common & { icon?: IconId; busy?: boolean; wide?: boolean },
+  props: Common & {
+    icon?: IconId;
+    busy?: boolean;
+    wide?: boolean;
+    large?: boolean;
+  },
 ) {
   const { kind = "default", busy = false } = props;
   const styles = useStyles();
@@ -46,6 +51,7 @@ export function Button(
         styles.button,
         styles[kind],
         props.wide && styles.wide,
+        props.large && styles.large,
         disabled && styles.disabled,
       ]}
     >
@@ -245,6 +251,7 @@ const useStyles = themed((c) => ({
     borderColor: "transparent",
   },
   label: { flexShrink: 1, textAlign: "center", fontWeight: "600" },
+  large: { minHeight: 52, boxShadow: "0 4px 12px " + c.lift },
   wide: { alignSelf: "stretch" },
   default: { backgroundColor: c.raised },
   primary: { backgroundColor: c.primary },

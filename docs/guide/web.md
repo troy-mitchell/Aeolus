@@ -99,7 +99,8 @@ cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"
 ```
 
 Open <http://127.0.0.1:8769/> on that machine. Enter the token in the
-login form. Keep it out of URLs, terminal recordings, screenshots and logs.
+**Connect to Aeolus** form. The eye button reveals what you typed.
+Remembering the device is off by default. Keep the token out of URLs, terminal recordings, screenshots and logs.
 A token holder can read conversations and submit work with the daemon user's
 permissions. Treat this as private single-user access.
 

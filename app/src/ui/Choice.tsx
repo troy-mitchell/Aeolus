@@ -19,6 +19,7 @@ import { themed } from "./theme";
 export function Switch(props: {
   id?: string;
   label: string;
+  leading?: boolean;
   /** The state in words, or what the setting does. */
   detail?: string;
   value: boolean;
@@ -42,7 +43,7 @@ export function Switch(props: {
       aria-busy={busy}
       disabled={disabled}
       onPress={() => props.onChange(!value)}
-      style={styles.switch}
+      style={[styles.switch, props.leading && styles.leading]}
     >
       <View style={styles.text}>
         <Text kind="label">{props.label}</Text>
@@ -349,6 +350,7 @@ const useStyles = themed((c) => ({
     paddingVertical: 6,
     borderRadius: radius.control,
   },
+  leading: { flexDirection: "row-reverse" },
   track: {
     width: 44,
     height: 26,

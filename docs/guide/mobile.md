@@ -65,6 +65,9 @@ as the daemon uses it.
 | **Port** | The port of the listener. The default is 8769. Port 80 does not work. |
 | **Access token** | The contents of `web.token` |
 
+On a narrow screen the port can move below the address. The eye button
+reveals the token for checking. Hide it before sharing your screen.
+
 Select **Connect**. The app saves the connection after the daemon has
 accepted the token. It keeps the token in the Android Keystore and opens the
 console directly the next time.

@@ -158,6 +158,18 @@ async function signIn(served, token) {
     ],
   );
   assert.equal(await page.locator("input").count(), 2);
+  await item("token").fill("example");
+  await item("show-token").click();
+  assert.equal(await item("token").evaluate((input) => input.type), "text");
+  await item("show-token").click();
+  assert.equal(await item("token").getAttribute("type"), "password");
+  await item("token").fill("");
+  const remember = item("remember-device");
+  assert.equal(await remember.getAttribute("role"), "switch");
+  for (const checked of ["true", "false"]) {
+    await remember.press("Space");
+    assert.equal(await remember.getAttribute("aria-checked"), checked);
+  }
   await item("connect").click();
   await text("Enter the access token.").waitFor();
   assert.deepEqual(s.requests, []);
