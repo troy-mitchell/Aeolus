@@ -28,10 +28,12 @@ export interface SessionAccess {
   profile(): string;
   removal?: {
     description: string;
-    remove(scope: SessionScope, id: string, revision: string): Promise<void>;
-    // A lookup leaves out a session that it cannot read safely. Look for
-    // any local record of this ID, without starting the client.
-    exists(cwd: string, id: string): boolean;
+    // Without a revision, remove what `remains` calls data.
+    remove(scope: SessionScope, id: string, revision?: string): Promise<void>;
+    // A lookup leaves out a session that it cannot read safely. Look for a
+    // local record of this ID, without starting the client. `data` means that
+    // the session is gone and only files that belong to it are left.
+    remains(cwd: string, id: string): "session" | "data" | undefined;
   };
   // List occupied sessions too. For an explicit ID recheck activity
   // and refuse an open client before loading any conversation evidence.

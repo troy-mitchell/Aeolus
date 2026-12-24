@@ -489,7 +489,7 @@ commit to embed the intended revision without a `-dirty` suffix.
 | Drafts, temporary files and executor sessions | Worktrees with unmerged commits or local files |
 | Managed worktrees without work of their own, with their temporary branch | Usage and quota records, which contain IDs and no text |
 | Native sessions that Aeolus started, when a client deletes the conversation directly | Native sessions that you opened yourself and connected, unless you choose otherwise. All Antigravity sessions. All of them after a deletion in the console, unless you include the current one. |
-| | Attachments and subagent files that Claude Code keeps beside a transcript |
+| Files that Claude Code keeps for such a session: transcripts, also of subagents, tool results, file snapshots, tasks, uploads, mods, environment and debug log | Data that Claude Code does not keep by session: prompt history, pasted text, plans, usage reports and remote control logs. Its temporary files outside the profile directory. |
 | | Backups, and the contents of freed database pages until SQLite reuses them |
 
 A client that supports direct deletion also discards queued messages, open
@@ -521,7 +521,9 @@ local records are gone. If that fails, a console message names the client,
 the session ID and the reason. The session is open elsewhere, the client is
 disabled or uses another profile, the project directory changed, or no answer
 arrived. Aeolus does not try again and does not offer the session for
-adoption. Close it and delete it in its own client.
+adoption. Close it and delete it in its own client. For Claude Code, search
+`~/.claude` for the session ID. A link among its files also stops a deletion,
+before anything is removed.
 
 The table `deleted_subjects` holds the ID, time and title of each deleted
 subject. The daemon refuses these IDs from then on. It clears a title after

@@ -229,9 +229,9 @@ Delete Parser investigation and its current native session too.
 2. Close other clients and review the second prompt. Verify the project,
    client and exact native ID before confirming permanent removal.
 
-Claude Code removal covers one local JSONL transcript. Codex removal
-requests deletion of one thread. Older generations, other clients,
-attachments and backups have separate lifetimes.
+Claude Code removal covers the transcript and the other files that the
+client keeps for this session. Codex removal requests deletion of one
+thread. Older generations, other clients and backups have separate lifetimes.
 If verification fails, local history stays available. Check the native
 client after an interrupted deletion.
 See [recovery](maintenance.md#session-removal) for details.

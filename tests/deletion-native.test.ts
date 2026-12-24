@@ -353,6 +353,25 @@ test("a lost answer is checked once and a failure is reported once", async (t) =
   assert.equal(d.reviews().length, 1);
 });
 
+test("files of a session without a transcript go too", async (t) => {
+  const d = fixture(t);
+  const { native } = d;
+  const { s, ids } = d.rotated("Compiler", 3);
+  const [clean, stuck, gone] = ids;
+  for (const id of ids) native.stored.delete(id);
+  native.data.add(clean).add(stuck);
+  native.remove = (id) => {
+    if (id === stuck) throw Error("Failed");
+  };
+  await d.confirm(s);
+  await d.settle();
+  assert.deepEqual(native.removals.toSorted(), [clean, stuck].toSorted());
+  const [text, ...more] = d.reviews();
+  assert.equal(more.length, 0);
+  assert(text.includes(`claude · ${stuck} · The client did not confirm`));
+  assert(!text.includes(clean) && !text.includes(gone));
+});
+
 test("a changed client or project keeps the session", async (t) => {
   const d = fixture(t);
   const { native, f } = d;

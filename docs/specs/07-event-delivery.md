@@ -308,8 +308,8 @@ subject ID.
   new work in a worktree change the stamp.
 - A blocked conversation gets HTTP 409 with the reason. The daemon never
   stops work for a deletion.
-- The console, an unknown and a [detached](12-session-management.md#detach-and-delete)
-  conversation are refused.
+- The console and an unknown conversation are refused. A
+  [detached](12-session-management.md#detach-and-delete) one can be deleted.
 - A conversation that is already deleted returns the same success, whatever
   the stamp. This covers a retry, a lost response and a second client. A later
   `adopted` has no effect.

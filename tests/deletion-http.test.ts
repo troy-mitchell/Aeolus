@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   deletionFixture,
@@ -154,10 +154,8 @@ test("work, a rotation and a running operation refuse without a change", async (
     assert.deepEqual([d.rows(), [...stateFiles()]], before);
     undo();
   }
-  f.db.put("subjects", { ...s, detached: true });
   const before = d.rows();
   for (const [id, message] of [
-    [s.id, /Restore it first/],
     ["main", /console cannot be deleted/],
     [uuid(), /Unknown conversation/],
   ] as const) {
@@ -171,6 +169,26 @@ test("work, a rotation and a running operation refuse without a change", async (
     }
   }
   assert.deepEqual(d.rows(), before);
+});
+
+test("a detached conversation is deleted without a restore", async (t) => {
+  const d = deletionFixture(t);
+  const { f } = d;
+  const c = await d.seed("Compiler", secret, true);
+  const open = await d.preview(c.s);
+  f.db.put("subjects", { ...f.db.subject(c.s.id), detached: true });
+  const { stamp, ...shown } = await d.preview(c.s);
+  assert.deepEqual({ ...shown, stamp: open.stamp }, open);
+  const { status, body } = await d.remove(c.s, { stamp });
+  assert.equal(status, 202, body.error);
+  await d.settle();
+  assert.deepEqual(d.native.removals.toSorted(), c.sessions.toSorted());
+  assert(!JSON.stringify(d.rows()).includes(secret));
+  assert.equal(d.stored(c).length, 1);
+  assert.deepEqual(
+    f.db.snapshot().deleted.map((x) => x.id),
+    [c.s.id],
+  );
 });
 
 test("the interface refuses malformed requests", async (t) => {
@@ -377,6 +395,10 @@ function native(f: Daemon, sessionId: string) {
   const message = { role: "user", content: secret };
   const line = { type: "user", sessionId, cwd: f.cwd, message };
   writeFileSync(path, JSON.stringify(line));
+  // The client also keeps files under the session ID elsewhere.
+  const files = join(f.dir, ".claude", "file-history", sessionId);
+  mkdirSync(files, { recursive: true });
+  writeFileSync(join(files, "copy"), secret);
   return path;
 }
 
@@ -453,6 +475,9 @@ test("a daemon without the console deletes a real conversation and starts a new 
       !existsSync(transcript),
   );
   assert(existsSync(foreign));
+  assert.deepEqual(readdirSync(join(f.dir, ".claude", "file-history")), [
+    basename(foreign, ".jsonl"),
+  ]);
   assert.deepEqual(state.inbox, []);
   assert.deepEqual(
     state.deleted.map((x: { id: string }) => x.id),

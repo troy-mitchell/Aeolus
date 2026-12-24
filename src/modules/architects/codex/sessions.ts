@@ -85,7 +85,7 @@ export const sessions: SessionAccess = {
         throw Error("Unconfirmed thread deletion");
     },
     // The list omits archived threads and those of another account.
-    exists: (_, id) =>
+    remains: (_, id) =>
       nativeId.test(id) &&
       ["sessions", "archived_sessions"].some((name) => {
         const root = join(profile(), name);
@@ -95,7 +95,9 @@ export const sessions: SessionAccess = {
             String(path).includes(id),
           )
         );
-      }),
+      })
+        ? "session"
+        : undefined,
   },
   async find(scope, session) {
     if (session !== undefined && !nativeId.test(session)) return [];

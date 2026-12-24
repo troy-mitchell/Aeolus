@@ -263,12 +263,25 @@ and [confirmation requirements](12-session-management.md#discover-and-adopt).
 
 Native removal is a separate, optional capability. The adapter describes
 the exact effect for confirmation and receives one ID and revision. It
-must check the selected session again before acting. Claude Code removes
-the verified transcript directly. Project purge and worktree removal
-have wider effects. Codex uses `thread/delete` with the verified ID. A
-lookup leaves out a session that it cannot read safely. `exists` tells that
-apart from a missing one. It checks for a local record of the ID and starts
-no client.
+must check the selected session again before acting. Codex uses
+`thread/delete` with the verified ID.
+
+Claude Code has no command for a single session. Its project purge has a
+wider effect, and removing a session from its list keeps the transcript. The
+adapter therefore removes the files of the session itself, in the order of
+the client's own SDK: the transcript first, then the rest. It covers the
+places that the [client documents](https://code.claude.com/docs/en/claude-directory#application-data)
+for one session: the directory beside the transcript, transcripts that the
+client set aside, and the entry with the exact ID in `dev-mods`, `debug`,
+`file-history`, `image-cache`, `session-env`, `tasks` and `uploads`. Check
+all of them before the first change. Refuse a link, a second name of a file,
+another owner and a path outside the profile.
+
+A lookup leaves out a session that it cannot read safely. `remains` tells
+that apart from a missing one. It checks for local records of the ID and
+starts no client. `session` means that the session is still there. `data`
+means that only files that belong to it are left, and that a removal without
+a revision can delete them.
 
 ## Shared response protocol
 

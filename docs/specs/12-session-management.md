@@ -208,7 +208,8 @@ the rules on model input.
 A direct deletion discards waiting work with the subject: queued messages,
 open questions and quota waits. It refuses a running, delegated or uncertain
 run, also of a child, a pending rotation and a deletion by the console that
-has started. The console refuses any open work, because its confirmation
+has started. It accepts a detached subject, while the console asks for a
+restore first. The console refuses any open work, because its confirmation
 does not list it. Both use the same transaction and leave the same local
 state.
 

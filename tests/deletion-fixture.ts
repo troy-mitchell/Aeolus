@@ -113,6 +113,8 @@ export function deletionFixture(
     finds: [] as string[],
     removals: [] as string[],
     unreadable: new Set<string>(),
+    // Sessions without a transcript that left other files.
+    data: new Set<string>(),
     look: undefined as
       ((id: string, signal: AbortSignal) => unknown) | undefined,
     remove: undefined as ((id: string) => unknown) | undefined,
@@ -148,16 +150,22 @@ export function deletionFixture(
     t.mock.method(
       access.removal!,
       "remove",
-      async (scope: SessionScope, id: string, revision: string) => {
+      async (scope: SessionScope, id: string, revision?: string) => {
         native.removals.push(id);
-        assert.equal(revision, "revision " + id);
-        assert.equal(listed(scope.cwd, id).length, 1);
+        const data = native.data.has(id);
+        assert.equal(revision, data ? undefined : "revision " + id);
+        assert.equal(listed(scope.cwd, id).length, data ? 0 : 1);
         await native.remove?.(id);
         native.stored.delete(id);
+        native.data.delete(id);
       },
     );
-    t.mock.method(access.removal!, "exists", (_: string, id: string) =>
-      native.unreadable.has(id),
+    t.mock.method(access.removal!, "remains", (_: string, id: string) =>
+      native.unreadable.has(id)
+        ? "session"
+        : native.data.has(id)
+          ? "data"
+          : undefined,
     );
   }
 

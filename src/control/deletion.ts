@@ -98,9 +98,7 @@ export class Deletions {
     if (id === "main") throw Error("The console cannot be deleted.");
     if (!this.db.db.prepare("SELECT 1 FROM subjects WHERE id=?").get(id))
       throw Error("Unknown conversation.");
-    const s = this.db.subject(id);
-    if (s.detached) throw Error("Conversation detached. Restore it first.");
-    return s;
+    return this.db.subject(id);
   }
 
   private describe(s: Subject, worktrees: DeletionPreview["worktrees"]) {

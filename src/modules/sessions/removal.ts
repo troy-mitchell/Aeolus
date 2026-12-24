@@ -1,6 +1,9 @@
 // Delete the native sessions of a deleted conversation. A client gets one
 // request for each recorded session. After that, Aeolus only looks.
-import { SessionOccupied } from "../../contracts/session.ts";
+import {
+  SessionOccupied,
+  type NativeSession,
+} from "../../contracts/session.ts";
 import { journal, journaled, report, settle } from "../../core/cleanup.ts";
 import { workspace, type Config } from "../../core/config.ts";
 import type { Binding, Store, Subject } from "../../core/db.ts";
@@ -242,22 +245,24 @@ export class SessionRemovals {
     const look = async () => {
       const [item] = await access.find(scope, job.session);
       signal.throwIfAborted();
-      if (!item && removal.exists(job.cwd, job.session))
-        throw Error("Unreadable session");
-      return item;
+      if (item) return { item };
+      const left = removal.remains(job.cwd, job.session);
+      if (left === "session") throw Error("Unreadable session");
+      return left && {};
     };
-    let item;
+    let found: { item?: NativeSession } | undefined;
     try {
-      item = await look();
+      found = await look();
     } catch (error) {
       signal.throwIfAborted();
       if (sent) return "unconfirmed";
       return error instanceof SessionOccupied ? "open" : "unchecked";
     }
-    if (!item) return;
+    if (!found) return;
     if (sent) return "unconfirmed";
-    if (item.activity) return "open";
-    if (item.id !== job.session || !item.revision || !usable())
+    const { item } = found;
+    if (item?.activity) return "open";
+    if ((item && (item.id !== job.session || !item.revision)) || !usable())
       return "unchecked";
     sending();
     try {
@@ -265,7 +270,7 @@ export class SessionRemovals {
       await removal.remove(
         { ...scope, signal: limit },
         job.session,
-        item.revision,
+        item?.revision,
       );
       return;
     } catch {
