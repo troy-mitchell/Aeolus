@@ -95,11 +95,11 @@ right the current work, with a dot while something runs. A swipe from either
 side does the same. The same button, a tap beside the panel or a swipe back
 closes it. A tablet or a phone on its side can show the panels permanently.
 
-The inbox, the usage and the settings have an arrow in place of the left
-button. It leads back to where you were, and so does the back action of the
-phone. That one closes what is open first and passes the places you came
-from. On the console it leaves the app. A conversation or a page to which you
-return continues where you left it.
+The inbox and the settings have an arrow in place of the left button. It
+leads back to where you were, and so does the back action of the phone. That
+one closes what is open first and passes the places you came from. On the
+console it leaves the app. A conversation or a page to which you return
+continues where you left it.
 
 **Settings** also holds the appearance and the language. The app follows the
 phone's light or dark mode and the daemon's language until you choose.
@@ -274,10 +274,12 @@ A message to a job stays on the phone until the daemon has accepted it,
 even if you close the sheet. If a job has changed in the meantime, the
 daemon refuses the message. Open the action again and send it once more.
 
-**Usage** in the panel on the left shows what the architects and the
-executor accounts have left. **Refresh all** or the time on a card reads it
-again. An open page checks by itself, at most every half minute and only
-while the app is in front. If a check fails, the last numbers stay.
+**Usage** in the panel on the left shows
+[what is left](web.md#see-what-is-left), with one row for each architect and
+executor account. Press a row for all its periods and budgets. The time in it
+reads this one again, and **Refresh all** reads everything. The app checks by
+itself while the usage is open and the app is in front. If such a check
+fails, the last numbers stay.
 [Inspect architect quota](cli.md#inspect-architect-quota) explains the
 numbers. The entry is missing if the daemon reads no usage.
 

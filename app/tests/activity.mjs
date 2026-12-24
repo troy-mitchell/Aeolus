@@ -49,9 +49,13 @@ const browser = await chromium.launch({
 });
 const problems = [];
 
-/** A signed-in app in a page of its own. */
+/**
+ * A signed-in app in a page of its own. `usage` answers each request for
+ * usage, and with `clock` the scenario can move the time.
+ */
 async function open(name, options = {}) {
   const { width = 390, dark = false, motion = false, change } = options;
+  const { usage = () => ({ json: quota(Date.now()) }), clock } = options;
   const page = await browser.newPage({
     viewport: { width, height: 844 },
     colorScheme: dark ? "dark" : "light",
@@ -60,6 +64,7 @@ async function open(name, options = {}) {
     reducedMotion: motion ? "no-preference" : "reduce",
   });
   page.setDefaultTimeout(8000);
+  if (clock) await page.clock.install();
   // Requests that this scenario breaks. Chromium reports each of them.
   const broken = new Set();
   page.on("console", (message) => {
@@ -132,12 +137,24 @@ async function open(name, options = {}) {
       });
   });
   Object.assign(app, { writes, snapshots: 0, unreachable: false });
+  // No request for usage reaches the daemon.
+  await page.route("**/v1/quota*", async (route) => {
+    const path = route.request().url().split("/v1/")[1];
+    await route.fulfill(await usage(page, path));
+  });
   // The daemon's stream and snapshots pass through here.
-  let stream;
+  let stream, sequence;
+  let streaming = false;
   await page.routeWebSocket("**/events", (ws) => {
     if (app.unreachable) return ws.close();
     stream = ws;
-    ws.connectToServer();
+    streaming = false;
+    const daemon = ws.connectToServer();
+    // The app says who it is as soon as the stream is open.
+    ws.onMessage((message) => {
+      streaming = true;
+      daemon.send(message);
+    });
   });
   await page.route("**/v1/snapshot*", async (route) => {
     // Without an answer, as from a host that is gone.
@@ -148,10 +165,43 @@ async function open(name, options = {}) {
     url.search = "";
     const data = await (await route.fetch({ url: url.href })).json();
     change(data.state);
+    sequence = data.state.throughSeq;
     await route.fulfill({ json: data });
   });
   // Another sequence than the last one, so the app reads a snapshot.
   app.publish = () => stream.send("-1");
+  // A hidden tab keeps its stream.
+  app.visible = (visible) =>
+    page.evaluate(
+      (state) => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => state,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      },
+      visible ? "visible" : "hidden",
+    );
+  /**
+   * Move a `clock` on. It runs a timer once at most in one step. The daemon's
+   * stream is not on this clock and would seem dead after half a minute, so
+   * the last sequence says again that the daemon is there. The clock stands
+   * still between the steps: a tick of its own that ends after a step would
+   * set it back to where it was before.
+   */
+  app.pass = async (seconds) => {
+    const { unreachable } = app;
+    if (!unreachable) await eventually(() => streaming, "an open stream");
+    const time = () => page.evaluate(() => Date.now());
+    const start = await time();
+    const end = start + seconds * 1000;
+    await page.clock.pauseAt(start + Math.min(5, seconds) * 1000);
+    for (let left; (left = end - (await time())) > 0;) {
+      await page.clock.fastForward(Math.min(10_000, left));
+      if (!unreachable) stream.send(String(sequence));
+    }
+    await page.clock.resume();
+  };
   app.disconnect = () => stream.close();
   const reads = new Set();
   page.on("request", (request) => {
@@ -814,6 +864,7 @@ function quota(now) {
         checkedAt: now,
         budgets: [budget(20, 2.6, { emergencyRemaining: 5 })],
       },
+      { id: "Neon", checkedAt: now, budgets: [budget(50, 41)] },
     ],
     executorPlatforms: [
       {
@@ -832,46 +883,126 @@ async function openUsage(app) {
   await app.item("usage").waitFor();
 }
 
-/** Usage is asked for on opening, then every half minute, or by a press. */
+/** The sample as of the time in the page, which `clock` can move. */
+const sample = async (page) => ({
+  json: quota(await page.evaluate(() => Date.now())),
+});
+
+/** When usage is asked for without a press. */
+async function polls() {
+  const asked = [];
+  const app = await open("polls", {
+    clock: true,
+    change: (state) => join(state, []),
+    usage: (page, path) => (asked.push(path), sample(page)),
+  });
+  const { page, item } = app;
+  /** Which requests the next while brings. */
+  const during = async (seconds) => {
+    await app.pass(seconds);
+    await page.waitForTimeout(100);
+    return asked.splice(0);
+  };
+  const check = "quota?poll=1";
+
+  assert.deepEqual(await during(300), []);
+  await openUsage(app);
+  await item("source-codex").getByText("52%").waitFor();
+  assert.deepEqual(await during(20), [check]);
+  assert.deepEqual(await during(15), [check]);
+  await app.visible(false);
+  assert.deepEqual(await during(300), []);
+  await app.visible(true);
+  assert.deepEqual(await during(5), [check]);
+
+  await app.sever();
+  await item("usage-age").getByText("Offline").waitFor();
+  await item("refresh-all").click();
+  await app.text("Offline. Try again after reconnecting.").waitFor();
+  assert.deepEqual(await during(300), []);
+  await page.close();
+  step("usage is only asked for while somebody can see it");
+}
+
+/** One row for each source, which unfolds what is known about it. */
 async function usage() {
-  const app = await open("usage", { change: (state) => join(state, []) });
-  // Counts the pause between two checks without waiting for it.
-  await app.page.clock.install();
   const asked = [];
   let release;
   const hold = () => new Promise((resolve) => (release = resolve));
   let answer = hold;
-  await app.page.route("**/v1/quota*", async (route) => {
-    asked.push(route.request().url().split("/v1/")[1]);
-    await route.fulfill(await answer());
+  const app = await open("usage", {
+    clock: true,
+    change: (state) => join(state, []),
+    usage: (page, path) => (asked.push(path), answer(page)),
   });
   const refresh = (target) => app.item("refresh-" + target);
   const card = (id) => app.item(id);
-  const now = async () => quota(await app.page.evaluate(() => Date.now()));
 
   await openUsage(app);
+  assert(await refresh("all").isDisabled());
+  await app.item("source-claude").getByText("no current data").waitFor();
+  await app.item("source-claude").click();
   await refresh("architect=claude").getByText("Refreshing").waitFor();
   await card("architect=claude:0").getByText("no current data").waitFor();
-  assert(await refresh("all").isDisabled());
-  // The request outlives the page.
-  await app.item("back").click();
-  await app.item("usage").waitFor({ state: "detached" });
+  // The request outlives the sheet.
+  await app.closeSheet();
   await openUsage(app);
-  await refresh("architect=claude").getByText("Refreshing").waitFor();
-  release({ json: await now() });
+  assert(await refresh("all").isDisabled());
+  release(await sample(app.page));
+  await refresh("all").and(app.page.locator(":enabled")).waitFor();
+  assert.deepEqual(asked, ["quota?poll=1"]);
+  step("usage asks once, even if its sheet closes before the answer");
+
+  // All of it fits a phone: a line for each role and a row for each source.
+  const rows = app.page.locator("[data-testid^=source-]");
+  assert.deepEqual(
+    await rows.evaluateAll((all) =>
+      all.map((n) => n.dataset.testid.slice("source-".length)),
+    ),
+    ["claude", "codex", "agy", "Copilot", "GLM", "Neon"],
+  );
+  for (const [id, ...texts] of [
+    ["role-architects", "Architects 23% left", "2 of 3 can start"],
+    ["role-executors", "Executors 72% left", "2 of 3 can start"],
+    ["source-claude", "Claude", "0%", /^5h · resets in 2h \d+m$/],
+    ["source-codex", "Codex", "52%", /^5h · resets in 2h \d+m$/],
+    ["source-agy", "AGY · Claude / GPT", "18%", /^5h · resets in 2h \d+m$/],
+    ["source-Copilot", "62%", "Daily budget"],
+    ["source-GLM", "–", "Refresh failed"],
+    ["source-Neon", "82%", "Daily budget"],
+    ["platforms", "neon · sample-model", "Out of quota"],
+  ])
+    for (const text of texts)
+      await card(id).getByText(text, { exact: true }).waitFor();
+  assert.match(
+    await app.item("source-claude").getAttribute("aria-label"),
+    /^Claude · 0% left · 5h · Reset .*\d:\d\d/,
+  );
+  // A platform that works needs no line.
+  assert.equal(await card("platforms").getByText("glm").count(), 0);
+  for (const row of await rows.all())
+    assert.equal((await row.boundingBox()).height, 48);
+  const top = (await app.item("close").boundingBox()).y;
+  assert(844 - top <= 600, "the sheet is " + (844 - top) + " high");
+  assert.equal(await app.page.getByTestId(/^\w+=\w+(:\d)?$/).count(), 0);
+  await app.capture("rows");
+  for (const row of await rows.all()) {
+    assert.equal(await row.getAttribute("aria-expanded"), "false");
+    await row.click();
+    assert.equal(await row.getAttribute("aria-expanded"), "true");
+  }
   for (const [id, ...texts] of [
     ["architect=claude:0", "exhausted", "0% left", "7d (cached)", "69% left"],
     ["architect=claude:0", "Usage credits", "available"],
     ["architect=codex:0", "52.4% left", "63% left"],
+    ["architect=agy:0", "AGY · Gemini", "86% left"],
     ["architect=agy:1", "AGY · Claude / GPT", "18% left", "26% left"],
     ["account=Copilot", "Subscription", "62% left", "6.2 / 10 USD", "3.8"],
     ["account=Copilot", "Unlimited", "12.5 USD"],
     ["account=GLM", "Refresh failed", "13% left", "Emergency up to"],
-    ["platforms", "neon", "sample-model", "quota"],
   ])
     for (const text of texts)
       await card(id).getByText(text, { exact: true }).waitFor();
-  assert.deepEqual(asked, ["quota?poll=1"]);
   // Amounts without a limit are lines of one list.
   const lines = await Promise.all(
     ["used", "held", "Requests", "Balance"].map(async (label) => {
@@ -883,67 +1014,35 @@ async function usage() {
     lines.map((y) => y - lines[0]),
     [0, 30, 60, 90],
   );
-  step("usage asks once, even if its page closes before the answer");
+  step("a row unfolds every number of its source");
 
   // One request blocks the others. A failure keeps the numbers.
+  asked.length = 0;
   answer = hold;
   await refresh("architect=codex").click();
   await refresh("architect=codex").getByText("Refreshing").waitFor();
   for (const target of ["all", "architect=claude", "account=GLM"])
-    assert(await refresh(target).isDisabled(), target);
+    assert(await refresh(target).first().isDisabled(), target);
   assert.equal(await app.text("Refreshing").count(), 1);
   app.broken("quota?architect=codex");
+  const failures = await app.text("Refresh failed").count();
   release({ status: 503, json: { error: "unavailable" } });
-  await app.text("Refresh failed").nth(1).waitFor();
+  await app.text("Refresh failed").nth(failures).waitFor();
   await card("architect=codex:0").getByText("52.4% left").waitFor();
-  answer = async () => ({ json: await now() });
-  for (const target of ["all", "account=GLM", "platforms=1"]) {
+  answer = sample;
+  for (const target of ["all", "account=GLM"]) {
+    const count = asked.length;
     await refresh(target).click();
-    await eventually(() => asked.length > 2, "a request");
+    await eventually(() => asked.length > count, "a request");
     await refresh(target).and(app.page.locator(":enabled")).waitFor();
   }
-  assert.deepEqual(asked.splice(0), [
-    "quota?poll=1",
+  assert.deepEqual(asked, [
     "quota?architect=codex",
     "quota",
     "quota?account=GLM",
-    "quota?platforms=1",
   ]);
-  step("a press reads its own target, one at a time");
-
-  const { clock } = app.page;
-  await clock.fastForward(25000);
-  assert.deepEqual(asked, []);
-  await clock.fastForward(7000);
-  await eventually(() => asked.length, "a check");
-  await refresh("all").and(app.page.locator(":enabled")).waitFor();
-  assert.deepEqual(asked.splice(0), ["quota?poll=1"]);
-  const visibility = (state) =>
-    app.page.evaluate((state) => {
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        get: () => state,
-      });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, state);
-  await visibility("hidden");
-  await clock.fastForward(60000);
-  await clock.fastForward(60000);
-  assert.deepEqual(asked, []);
-  await visibility("visible");
-  await clock.fastForward(1000);
-  await eventually(() => asked.length, "a check on return");
-  await refresh("all").and(app.page.locator(":enabled")).waitFor();
-  assert.deepEqual(asked.splice(0), ["quota?poll=1"]);
-
-  await app.sever();
-  await app.item("status").getByText("Offline").waitFor();
-  await refresh("all").click();
-  await app.text("Offline. Try again after reconnecting.").waitFor();
-  await clock.fastForward(60000);
-  assert.deepEqual(asked, []);
   await app.page.close();
-  step("usage checks twice a minute at most, never hidden or offline");
+  step("a press reads its own target, one at a time");
 }
 
 /**
@@ -1021,9 +1120,6 @@ async function looks(name, options) {
   });
   const { t } = app;
   const phone = !options.width;
-  await app.page.route("**/v1/quota*", (route) =>
-    route.fulfill({ json: quota(Date.now()) }),
-  );
   await app.page.route("**/v1/runs/*/activity", (route) =>
     route.fulfill({
       json: {
@@ -1073,14 +1169,17 @@ async function looks(name, options) {
   await app.capture("message");
   for (let i = 0; i < 3; i++) await app.closeSheet();
   await openUsage(app);
-  await app.text("52.4% " + t("left")).waitFor();
+  await app.item("source-codex").getByText("52%").waitFor();
   await app.capture("usage");
   const [a, b] = await Promise.all(
-    ["claude", "codex"].map((id) =>
-      app.item(`architect=${id}:0`).boundingBox(),
+    ["architects", "executors"].map((id) =>
+      app.item("role-" + id).boundingBox(),
     ),
   );
   assert.equal(a.y === b.y, !phone, "columns");
+  await app.item("source-Copilot").click();
+  await app.text("6.2 / 10 USD").waitFor();
+  await app.capture("usage-open");
   await app.page.close();
   step(name + " shows every screen");
 }
@@ -1094,6 +1193,7 @@ try {
   await batch(subjects[0]);
   await synthetic();
   await movement();
+  await polls();
   await usage();
   await looks("dark", { dark: true });
   await looks("desktop", { width: 1360 });

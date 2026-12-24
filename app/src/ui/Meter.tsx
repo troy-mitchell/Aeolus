@@ -1,5 +1,11 @@
 import { useEffect, useRef } from "react";
-import { Animated, View } from "react-native";
+import {
+  Animated,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { move, stands } from "./motion";
 import { Text } from "./Text";
 import { themed } from "./theme";
@@ -33,7 +39,10 @@ export function Meter(props: {
       </View>
       {typeof ratio === "number" && (
         <View style={styles.track}>
-          <Bar ratio={Math.max(0, Math.min(1, ratio))} low={props.low} />
+          <Bar
+            ratio={Math.max(0, Math.min(1, ratio))}
+            style={[styles.bar, props.low && styles.low]}
+          />
         </View>
       )}
       {!!props.note && <Text kind="small">{props.note}</Text>}
@@ -41,9 +50,54 @@ export function Meter(props: {
   );
 }
 
-/** It has its new width at once and is scaled from the last one to it. */
-function Bar({ ratio, low }: { ratio: number; low?: boolean }) {
+/** A share of one of several limits. */
+export type Share = {
+  key: string;
+  /** What is left, from 0 to 1. Nothing is known without it. */
+  ratio?: number;
+  low?: boolean;
+  /** The number is an old one. */
+  dim?: boolean;
+};
+/**
+ * Shares beside each other, a segment for each of them. One without anything
+ * left is an empty red frame, and an unknown one a dashed line around nothing.
+ * Say the numbers in words nearby.
+ */
+export function Shares({ shares }: { shares: Share[] }) {
   const styles = useStyles();
+  const segments = shares.length ? shares : [{ key: "none" } as Share];
+  return (
+    <View style={[styles.segments, segments.length > 6 && styles.dense]}>
+      {segments.map(({ key, ratio, low, dim }) => (
+        <View key={key} style={[styles.segment, dim && styles.dim]}>
+          {/* A frame of its own, because a border would make it wider. */}
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              styles.frame,
+              ratio === undefined
+                ? styles.open
+                : ratio <= 0
+                  ? styles.empty
+                  : styles.rest,
+            ]}
+          />
+          {!!ratio && (
+            <Bar
+              ratio={Math.min(1, ratio)}
+              style={[styles.share, low && styles.low]}
+            />
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** It has its new width at once and is scaled from the last one to it. */
+function Bar(props: { ratio: number; style: StyleProp<ViewStyle> }) {
+  const { ratio } = props;
   const last = useRef({ ratio, from: 1, at: new Animated.Value(1) });
   if (last.current.ratio !== ratio)
     last.current = {
@@ -56,8 +110,7 @@ function Bar({ ratio, low }: { ratio: number; low?: boolean }) {
   return (
     <Animated.View
       style={[
-        styles.bar,
-        low && styles.low,
+        props.style,
         {
           width: `${ratio * 100}%`,
           transform: [
@@ -92,4 +145,24 @@ const useStyles = themed((c) => ({
     transformOrigin: "left",
   },
   low: { backgroundColor: c.amber },
+  segments: { flexDirection: "row", gap: 2 },
+  dense: { gap: 1 },
+  segment: { flex: 1, height: 6, overflow: "hidden", borderRadius: 2 },
+  frame: { borderRadius: 2 },
+  rest: { backgroundColor: c.edge },
+  empty: {
+    borderWidth: 1,
+    borderColor: c.red,
+    backgroundColor: c.red + "1a",
+  },
+  open: { borderWidth: 1, borderStyle: "dashed", borderColor: c.muted },
+  dim: { opacity: 0.45 },
+  // Little is left, not nothing.
+  share: {
+    height: "100%",
+    minWidth: 2,
+    borderRadius: 2,
+    backgroundColor: c.muted,
+    transformOrigin: "left",
+  },
 }));

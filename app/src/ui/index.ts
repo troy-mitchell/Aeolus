@@ -6,7 +6,7 @@ export { Field } from "./Field";
 export { AgentMark, Icon } from "./Icon";
 export { useBottom, useKeyboard } from "./insets";
 export { CopyButton, Emphasis, Markdown } from "./Markdown";
-export { Meter } from "./Meter";
+export { Meter, Shares } from "./Meter";
 export { Appear, Chevron, Presence, useDrawn } from "./Appear";
 export { LiveRows } from "./LiveRows";
 export { useReducedMotion } from "./motion";

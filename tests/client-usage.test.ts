@@ -28,10 +28,10 @@ const now = 1_790_000_000_000;
 const seconds = now / 1000;
 const state = { profiles: [{ adapter: "claude" }] };
 const first = (quota: object) =>
-  usage(state, { claude: quota }, "", now)[0].cards[0];
+  usage(state, { claude: quota }, "", now).cards[0];
 const account = (item: object) =>
-  usage(state, { executorAccounts: [{ id: "one", items: [item] }] }, "", now)[1]
-    .cards[0].meters[0];
+  usage(state, { executorAccounts: [{ id: "one", items: [item] }] }, "", now)
+    .cards[1].meters[0];
 
 test("windows show what is left and never round to an endpoint", () => {
   const used = [99.998, 0.001, 99.6, 0.4, 80, 79.9, undefined];
@@ -100,7 +100,7 @@ test("model families have cards of their own beside credit refusals", () => {
     groups: [{ name: "Large" }, { name: "Small" }],
     name: "ignored",
   };
-  const [{ cards }] = usage(state, { claude: value }, "", now);
+  const { cards } = usage(state, { claude: value }, "", now);
   assert.deepEqual(
     cards.map((c: any) => [c.title, c.agent, c.refresh.target]),
     [
@@ -121,8 +121,11 @@ test("model families have cards of their own beside credit refusals", () => {
     ],
   );
   // Before the first answer there is a card without data.
-  assert.equal(usage(state, {}, "", now)[0].cards[0].title, "Claude");
-  assert.equal(usage(state, {}, "", now).length, 1);
+  const { cards: waiting } = usage(state, undefined, "", now);
+  assert.deepEqual(
+    waiting.map((c: any) => c.title),
+    ["Claude"],
+  );
 });
 
 test("account items show an amount, a share or no limit", () => {
@@ -179,7 +182,7 @@ test("account items show an amount, a share or no limit", () => {
   );
 });
 
-test("platforms list running jobs and only the models with a problem", () => {
+test("only platforms and models with a problem are listed", () => {
   const running = {
     parent: "p",
     status: "running",
@@ -197,41 +200,81 @@ test("platforms list running jobs and only the models with a problem", () => {
         phase: "healthy",
         models: [{ id: "good", phase: "healthy" }, { id: "bad" }],
       },
-      { id: "two", phase: "healthy", blocked: "credential" },
+      { id: "two", phase: "healthy", blocked: "quota" },
+      { id: "three", phase: "recovering" },
     ],
   };
   const platforms = (value: object) =>
-    usage(value, quota, "", now)[1].cards[0].lines.map((l: any) => [
+    usage(value, quota, "", now).platforms.map((l: any) => [
       l.label,
       l.text,
       l.detail,
     ]);
+  runs.push({ ...running, executorTarget: { platform: "two" } });
   assert.deepEqual(platforms({ ...state, runs }), [
-    ["one", "healthy", "Running 1"],
-    ["bad", "unknown", undefined],
-    ["two", "credential", undefined],
+    ["one · bad", "Not available", undefined],
+    ["two", "Out of quota", "Running 1"],
+    ["three", "Recovering", undefined],
   ]);
-  assert.equal(platforms(state)[0][2], undefined);
+  assert.equal(platforms(state)[1][2], undefined);
+  quota.executorPlatforms.splice(1);
+  quota.executorPlatforms[0].models!.pop();
+  assert.deepEqual(platforms(state), []);
+});
+
+test("a blocked platform says why in words", () => {
+  const reasons = [
+    [{ phase: "healthy", blocked: "quota" }, "Out of quota", "额度不足"],
+    [{ phase: "healthy", blocked: "throttled" }, "Rate limited", "限流中"],
+    [
+      { phase: "healthy", blocked: "authentication" },
+      "Sign-in failed",
+      "登录失败",
+    ],
+    [{ phase: "unhealthy" }, "Paused after failures", "多次失败，已暂停"],
+    [{ phase: "recovering" }, "Recovering", "恢复中"],
+    // What ends the pause says more than the failures before it.
+    [{ phase: "unhealthy", blocked: "quota" }, "Out of quota", "额度不足"],
+    // From a later daemon, or without anything to go by.
+    [{ phase: "healthy", blocked: "sample" }, "Not available", "暂不可用"],
+    [{ phase: "sample" }, "Not available", "暂不可用"],
+    [{}, "Not available", "暂不可用"],
+  ] as const;
+  const quota = {
+    executorPlatforms: reasons.map(([health], i) => ({
+      id: "platform" + i,
+      ...health,
+    })),
+  };
+  const texts = () =>
+    usage(state, quota, "", now).platforms.map((p: any) => p.text);
+  assert.deepEqual(
+    texts(),
+    reasons.map(([, english]) => english),
+  );
+  inChinese(() =>
+    assert.deepEqual(
+      texts(),
+      reasons.map(([, , chinese]) => chinese),
+    ),
+  );
 });
 
 test("one read blocks every refresh and marks what it covers", () => {
   const quota = {
     claude: { checkedAt: now },
     executorAccounts: [{ id: "one", billing: "Plan", failed: true }],
-    executorPlatforms: [{ id: "one" }],
   };
-  const buttons = (pending?: string) =>
-    usage(state, quota, pending, now).flatMap((s: any) => [
-      ...(s.refresh ? [s.refresh] : []),
-      ...s.cards.map((c: any) => c.refresh),
-    ]);
+  const buttons = (pending?: string) => {
+    const { refresh, cards } = usage(state, quota, pending, now);
+    return [refresh, ...cards.map((c: any) => c.refresh)];
+  };
   assert.deepEqual(
     buttons().map((b: any) => [b.target, b.label, b.disabled]),
     [
       ["all", "Refresh all", false],
       ["architect=claude", "Updated " + date(now), false],
       ["account=one", "Refresh", false],
-      ["platforms=1", "Refresh", false],
     ],
   );
   const busy = (pending: string) => {
@@ -239,11 +282,11 @@ test("one read blocks every refresh and marks what it covers", () => {
     assert(list.every((b: any) => b.disabled));
     return list.filter((b: any) => b.busy).map((b: any) => b.target);
   };
-  assert.equal(busy("all").length, 4);
+  assert.equal(busy("all").length, 3);
   // The automatic check reads architects only.
   assert.deepEqual(busy("poll=1"), ["architect=claude"]);
   assert.deepEqual(busy("account=one"), ["account=one"]);
-  assert.deepEqual(usage(state, quota, "", now)[1].cards[0].notes, [
+  assert.deepEqual(usage(state, quota, "", now).cards[1].notes, [
     "Plan",
     "Refresh failed",
   ]);
@@ -258,26 +301,6 @@ test("one read blocks every refresh and marks what it covers", () => {
   ]);
 });
 
-test("usage is read once at a time and checked every half minute", () => {
-  const reader = quotaReader();
-  assert.deepEqual(reader.view(), { quota: {}, pending: "" });
-  assert(reader.due(now), "nothing was read yet");
-  assert.equal(reader.begin("poll=1", now), "quota?poll=1");
-  assert.equal(reader.view().pending, "poll=1");
-  assert.equal(reader.begin("all", now), undefined);
-  assert(!reader.due(now + 60_000), "a slow answer is not asked for again");
-  const answer = { claude: { checkedAt: now } };
-  reader.settle(answer);
-  assert.deepEqual(reader.view(), { quota: answer, pending: "" });
-  // The pause counts from the request, whoever asked for it.
-  assert(!reader.due(now + 30_000));
-  assert(reader.due(now + 30_001));
-  assert.equal(reader.begin("all", now + 5000), "quota");
-  reader.settle();
-  assert.deepEqual(reader.view(), { quota: answer, pending: "" });
-  assert(!reader.due(now + 35_000));
-  assert(reader.due(now + 35_001));
-});
 const second = 1000;
 const minute = 60 * second;
 /** A quota answer. `used` lists the windows as [minutes, percent, reset]. */
@@ -753,4 +776,172 @@ test("the strip and each row say in words what they draw", () => {
   });
   const { label } = model.described({ ...codex, state: "stale" }, now);
   assert(label.endsWith(" · Updated " + date(now, true)), label);
+});
+
+/** A reader with a clock and a daemon that this test moves. */
+function reading() {
+  let time = now;
+  let timer: { at: number; run: () => void } | undefined;
+  const asked: string[] = [];
+  const answers: { resolve(quota: object): void; reject(): void }[] = [];
+  const reader = quotaReader({
+    now: () => time,
+    changed() {},
+    after(ms: number, run: () => void) {
+      assert(!timer, "one timer at a time");
+      const own = (timer = { at: time + ms, run });
+      return () => {
+        if (timer === own) timer = undefined;
+      };
+    },
+    read(path: string) {
+      asked.push(path + " " + (time - now) / second);
+      const { promise, resolve, reject } = Promise.withResolvers<object>();
+      answers.push({ resolve, reject: () => reject(Error("failed")) });
+      return promise;
+    },
+  });
+  const settle = () => new Promise(setImmediate);
+  return {
+    reader,
+    asked: () => asked.splice(0),
+    waits: () => !!timer,
+    async answer(quota?: object) {
+      const next = answers.shift()!;
+      if (quota) next.resolve(quota);
+      else next.reject();
+      await settle();
+    },
+    /** Let the clock run. The daemon answers or fails at once. */
+    async pass(ms: number, fails = false) {
+      for (const end = time + ms; ;) {
+        while (answers.length)
+          await this.answer(fails ? undefined : { claude: { at: time } });
+        if (!timer || timer.at > end) return void (time = end);
+        time = timer.at;
+        const { run } = timer;
+        timer = undefined;
+        run();
+        await settle();
+      }
+    },
+  };
+}
+const strip = { strip: true, online: true, visible: true };
+
+test("the header checks every two minutes and the sheet every half", async () => {
+  const t = reading();
+  assert.deepEqual(t.reader.view(), { pending: "", now });
+  await t.pass(10 * minute);
+  assert.deepEqual(t.asked(), [], "nobody looks");
+  t.reader.watch(strip);
+  assert.equal(t.reader.view().pending, "poll=1");
+  await t.pass(5 * minute);
+  assert.deepEqual(t.asked(), [
+    "quota?poll=1 600",
+    "quota?poll=1 720",
+    "quota?poll=1 840",
+  ]);
+  // Opening the sheet asks at once if the last check is older than its pause.
+  t.reader.watch({ sheet: true });
+  await t.pass(minute);
+  assert.deepEqual(t.asked(), [
+    "quota?poll=1 900",
+    "quota?poll=1 930",
+    "quota?poll=1 960",
+  ]);
+  // Closing it returns to the longer pause, counted from the last request.
+  t.reader.watch({ sheet: false });
+  await t.pass(119 * second);
+  assert.deepEqual(t.asked(), []);
+  await t.pass(second);
+  assert.deepEqual(t.asked(), ["quota?poll=1 1080"]);
+  t.reader.watch({ strip: false });
+  assert.equal(t.waits(), false, "no timer without a view");
+  await t.pass(10 * minute);
+  assert.deepEqual(t.asked(), []);
+});
+
+test("a hidden or disconnected client asks for no usage", async () => {
+  for (const key of ["visible", "online"]) {
+    const t = reading();
+    t.reader.watch(strip);
+    await t.pass(30 * second);
+    t.reader.watch({ [key]: false });
+    await t.pass(10 * minute);
+    assert.deepEqual(t.asked(), ["quota?poll=1 0"], key);
+    // Back again with an old answer it asks at once, and only once.
+    t.reader.watch({ [key]: true });
+    t.reader.watch({ [key]: true });
+    await t.pass(second);
+    assert.deepEqual(t.asked(), ["quota?poll=1 630"], key);
+    // A short absence changes nothing.
+    t.reader.watch({ [key]: false });
+    await t.pass(20 * second);
+    t.reader.watch({ [key]: true });
+    await t.pass(98 * second);
+    assert.deepEqual(t.asked(), [], key);
+    await t.pass(second);
+    assert.deepEqual(t.asked(), ["quota?poll=1 750"], key);
+  }
+});
+
+test("a return after a failure does not wait for the pause", async () => {
+  const t = reading();
+  t.reader.watch(strip);
+  await t.pass(119 * second);
+  await t.pass(second, true);
+  assert.deepEqual(t.asked(), ["quota?poll=1 0", "quota?poll=1 120"]);
+  t.reader.watch({ visible: false });
+  await t.pass(10 * second);
+  // The last request is 10 seconds old, but the last answer is 130.
+  t.reader.watch({ visible: true });
+  assert.deepEqual(t.asked(), ["quota?poll=1 130"]);
+});
+
+test("one request runs at a time and a failure keeps the numbers", async () => {
+  const t = reading();
+  t.reader.watch({ ...strip, sheet: true });
+  assert.equal(t.reader.ask("all"), undefined);
+  await t.pass(0);
+  const first = t.reader.view().quota;
+  assert(first.claude);
+  t.asked();
+  await t.pass(second);
+  const pressed = t.reader.ask("account=one");
+  assert.equal(t.reader.view().pending, "account=one");
+  // A slow answer is not asked for again, not even on a return.
+  const { asked } = t;
+  for (const visible of [false, true]) t.reader.watch({ visible });
+  assert.equal(t.reader.ask("poll=1"), undefined);
+  assert.deepEqual(asked(), ["quota?account=one 1"]);
+  await t.answer();
+  assert.equal(await pressed, false);
+  assert.equal(t.reader.view().pending, "");
+  assert.equal(t.reader.view().quota, first);
+  // Its age is that of the last answer, not of the last request.
+  assert.equal(t.reader.view().answered, now);
+  await t.pass(30 * second);
+  assert.deepEqual(asked(), ["quota?poll=1 31"]);
+  assert.equal(t.reader.view().answered, now + 31 * second);
+  const all = t.reader.ask("all");
+  await t.answer({ codex: {} });
+  assert.equal(await all, true);
+  assert.deepEqual(t.reader.view().quota, { codex: {} });
+});
+
+test("an open view counts down to a reset without a request", async () => {
+  const t = reading();
+  t.reader.watch({ ...strip, online: false });
+  const before = t.reader.view();
+  await t.pass(3 * minute);
+  assert.equal(t.reader.view().now, now + 3 * minute);
+  assert.notEqual(t.reader.view(), before);
+  assert.deepEqual(t.asked(), []);
+  // A view that opens again does not show the time of the last one.
+  t.reader.watch({ strip: false });
+  await t.pass(5 * minute);
+  assert.equal(t.reader.view().now, now + 3 * minute);
+  t.reader.watch({ strip: true });
+  assert.equal(t.reader.view().now, now + 8 * minute);
 });

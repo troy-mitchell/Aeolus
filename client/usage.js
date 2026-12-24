@@ -63,14 +63,6 @@ import { date, number, tr } from "./text.js";
  * @property {(Line & { detail?: string })[]} lines
  */
 /**
- * @typedef {object} UsageSection
- * @property {string} key
- * @property {string} [label]
- * @property {Refresh} [refresh]
- * @property {UsageCard[]} cards
- */
-
-/**
  * What is left of one architect or executor account.
  * @typedef {object} Source
  * @property {string} id
@@ -112,34 +104,105 @@ export function quotaPath(target) {
   return "quota" + (target === "all" ? "" : "?" + target);
 }
 
+/** The pause between two checks while only the header shows usage. */
+const strip = 120_000;
+/** The same while the sheet is open. */
+const sheet = 30_000;
+/** An open view counts the time to a reset down by itself. */
+const minute = 60_000;
+
 /**
- * Usage as one connection reads it, one request at a time. An open usage page
- * checks on its own when it opens and again whenever a check is `due`, but
- * only while the client is connected and visible. Send the path from `begin`
- * and settle it with the answer, or with nothing if the request failed.
+ * What the views of one connection show and when it is asked for again.
+ * @typedef {object} Reading
+ * @property {Quota} [quota] Missing until the first answer
+ * @property {string} pending The target being read
+ * @property {number} now When this was last looked at
+ * @property {number} [answered] When the last answer came
  */
-export function quotaReader() {
-  /** @type {{ quota: Quota, pending: string }} */
-  let view = { quota: {}, pending: "" };
-  let asked = 0;
+/**
+ * Usage as one connection reads it, one request at a time and with one timer
+ * for the header and the sheet. It asks by itself only while one of them is
+ * open, the client is visible and connected. The pause counts from the last
+ * request, whoever asked for it.
+ * @param {object} device
+ * @param {(path: string) => Promise<Quota>} device.read
+ * @param {() => void} device.changed The view is another object now
+ * @param {(ms: number, run: () => void) => () => void} device.after Run later.
+ *   Returns how to prevent it.
+ * @param {() => number} [device.now]
+ */
+export function quotaReader({ read, changed, after, now = Date.now }) {
+  /** @type {Reading} */
+  let view = { pending: "", now: now() };
+  let place = { strip: false, sheet: false, online: false, visible: false };
+  let asked = -Infinity;
+  let cancel = () => {};
+  const open = () => place.visible && (place.strip || place.sheet);
+
+  /** @param {Partial<Reading>} change */
+  function show(change) {
+    view = { ...view, ...change, now: now() };
+    changed();
+  }
+  function plan() {
+    cancel();
+    cancel = () => {};
+    if (!open()) return;
+    const due =
+      place.online && !view.pending
+        ? asked + (place.sheet ? sheet : strip) - now()
+        : Infinity;
+    if (due <= 0) return void ask("poll=1");
+    cancel = after(Math.min(due, minute), () => {
+      show({});
+      plan();
+    });
+  }
+  /**
+   * @param {string} target See `quotaPath()`
+   * @returns {Promise<boolean> | undefined} Whether an answer came. Nothing
+   *   while another request runs. A failure keeps the last answer.
+   */
+  function ask(target) {
+    if (view.pending) return;
+    asked = now();
+    show({ pending: target });
+    plan();
+    return read(quotaPath(target)).then(
+      (quota) => {
+        show({ quota, pending: "", answered: now() });
+        plan();
+        return true;
+      },
+      () => {
+        show({ pending: "" });
+        plan();
+        return false;
+      },
+    );
+  }
   return {
-    /** What `usage()` needs. It is another object after each change. */
     view: () => view,
+    ask,
     /**
-     * @param {string} target See `quotaPath()`
-     * @returns {string | undefined} Nothing while another request runs
+     * Say what changed: whether the strip or the sheet is open, and whether
+     * the client is connected and in the foreground.
+     * @param {Partial<typeof place>} change
      */
-    begin(target, now = Date.now()) {
-      if (view.pending) return;
-      view = { ...view, pending: target };
-      asked = now;
-      return quotaPath(target);
+    watch(change) {
+      const rested = !open() || !place.online;
+      const before = place;
+      place = { ...place, ...change };
+      const keys = /** @type {(keyof typeof place)[]} */ (Object.keys(place));
+      if (keys.every((key) => before[key] === place[key])) return;
+      if (open() && now() - view.now >= minute) show({});
+      // Whoever comes back sees no numbers from before the pause for long,
+      // also if the last request failed.
+      const missed = now() - (view.answered ?? -Infinity) > strip;
+      if (rested && open() && place.online && missed)
+        void (ask("poll=1") ?? plan());
+      else plan();
     },
-    /** @param {Quota} [quota] A failed request keeps the last answer. */
-    settle(quota) {
-      view = { quota: quota ?? view.quota, pending: "" };
-    },
-    due: (now = Date.now()) => !view.pending && now - asked > 30000,
   };
 }
 
@@ -259,13 +322,36 @@ function budget(item, key) {
 }
 
 /**
- * The usage page.
- * @param {import("./snapshot.js").State} state
- * @param {Quota} quota Empty until the first answer
- * @param {string} [pending] The target being read
- * @returns {UsageSection[]}
+ * Why a platform or one of its models gets no work, in words. A later daemon
+ * can have reasons that are not known here.
+ * @param {Health} health
  */
-export function usage(state, quota, pending = "", now = Date.now()) {
+function trouble({ blocked, phase }) {
+  switch (blocked || phase) {
+    case "quota":
+      return tr("Out of quota");
+    case "throttled":
+      return tr("Rate limited");
+    case "authentication":
+      return tr("Sign-in failed");
+    case "unhealthy":
+      return tr("Paused after failures");
+    case "recovering":
+      return tr("Recovering");
+    default:
+      return tr("Not available");
+  }
+}
+
+/**
+ * Every number of a source in one card or several, and what keeps an executor
+ * platform from working. `refresh` reads everything.
+ * @param {import("./snapshot.js").State} state
+ * @param {Quota} [quota] Missing until the first answer
+ * @param {string} [pending] The target being read
+ * @returns {{ refresh: Refresh, cards: UsageCard[], platforms: (Line & { detail?: string })[] }}
+ */
+export function usage(state, quota = {}, pending = "", now = Date.now()) {
   /** @type {(target: string, checkedAt?: number) => Refresh} */
   const refresh = (target, checkedAt) => {
     const busy =
@@ -316,78 +402,55 @@ export function usage(state, quota, pending = "", now = Date.now()) {
       };
     });
   });
-  /** @type {UsageSection[]} */
-  const sections = [
-    {
-      key: "architects",
-      label: tr("Architects"),
-      refresh: refresh("all"),
-      cards: architects,
-    },
-  ];
-  if (quota.executorAccounts?.length)
-    sections.push({
-      key: "accounts",
-      label: tr("Executor accounts"),
-      cards: quota.executorAccounts.map((q) => ({
-        key: "account=" + q.id,
-        title: q.id,
-        refresh: refresh("account=" + q.id, q.checkedAt),
-        notes: [q.billing, q.failed && tr("Refresh failed")].flatMap(
-          (text) => text || [],
-        ),
-        meters: [
-          ...(q.budgets ?? []).map((b, i) => budget(b, "budget:" + i)),
-          ...(q.items ?? []).map((b, i) => budget(b, "item:" + i)),
-        ],
-        lines: [],
+  const accounts = (quota.executorAccounts ?? []).map((q) => ({
+    key: "account=" + q.id,
+    title: q.id,
+    refresh: refresh("account=" + q.id, q.checkedAt),
+    notes: [q.billing, q.failed && tr("Refresh failed")].flatMap(
+      (text) => text || [],
+    ),
+    meters: [
+      ...(q.budgets ?? []).map((b, i) => budget(b, "budget:" + i)),
+      ...(q.items ?? []).map((b, i) => budget(b, "item:" + i)),
+    ],
+    lines: [],
+  }));
+  /** @param {Health} h */
+  const troubled = (h) => !!h.blocked || h.phase !== "healthy";
+  const platforms = (quota.executorPlatforms ?? []).flatMap((p) => {
+    const running = (state.runs ?? []).filter(
+      (r) =>
+        r.parent &&
+        r.status === "running" &&
+        r.executorTarget?.platform === p.id,
+    ).length;
+    return [
+      ...(troubled(p)
+        ? [
+            {
+              key: p.id,
+              label: p.id,
+              text: trouble(p),
+              detail: running
+                ? tr("Running") + " " + number(running)
+                : undefined,
+            },
+          ]
+        : []),
+      ...(p.models ?? []).filter(troubled).map((m) => ({
+        key: p.id + ":" + m.id,
+        label: p.id + " · " + m.id,
+        text: trouble(m),
       })),
-    });
-  if (quota.executorPlatforms?.length)
-    sections.push({
-      key: "platforms",
-      cards: [
-        {
-          key: "platforms",
-          title: tr("Executor platforms"),
-          refresh: refresh("platforms=1"),
-          notes: [],
-          meters: [],
-          lines: quota.executorPlatforms.flatMap((p) => {
-            const running = (state.runs ?? []).filter(
-              (r) =>
-                r.parent &&
-                r.status === "running" &&
-                r.executorTarget?.platform === p.id,
-            ).length;
-            /** @param {Health} h */
-            const health = (h) => tr(h.blocked || h.phase || "unknown");
-            return [
-              {
-                key: p.id,
-                label: p.id,
-                text: health(p),
-                detail: running
-                  ? tr("Running") + " " + number(running)
-                  : undefined,
-              },
-              ...(p.models ?? [])
-                .filter((m) => m.blocked || m.phase !== "healthy")
-                .map((m) => ({
-                  key: p.id + ":" + m.id,
-                  label: m.id,
-                  text: health(m),
-                })),
-            ];
-          }),
-        },
-      ],
-    });
-  return sections;
+    ];
+  });
+  return {
+    refresh: refresh("all"),
+    cards: [...architects, ...accounts],
+    platforms,
+  };
 }
 
-/** The unit of the times to a reset. */
-const minute = 60_000;
 /** An answer that is older than this may no longer be true. */
 const old = 5 * minute;
 

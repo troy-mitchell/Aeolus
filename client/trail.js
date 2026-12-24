@@ -3,8 +3,9 @@ import { known } from "./model.js";
 
 /**
  * A page, or a conversation on the page "chat". `subject` is "main" for the
- * console and stays the last conversation on any other page.
- * @typedef {{ page: "chat" | "inbox" | "usage" | "settings", subject: string }} Place
+ * console and stays the last conversation on any other page. `usage` asks for
+ * the usage above it, which only an old address does.
+ * @typedef {{ page: "chat" | "inbox" | "settings", subject: string, usage?: boolean }} Place
  */
 
 /** Where everyone starts. */
@@ -19,9 +20,7 @@ export const same = (a, b) =>
 
 /** Whether a place exists. @param {import("./snapshot.js").State} state @param {Place} place */
 export const exists = (state, { page, subject }) =>
-  page === "chat"
-    ? known(state, subject)
-    : page !== "usage" || !!state.quotaEnabled;
+  page !== "chat" || known(state, subject);
 
 /** The end of an address, which is empty for the console. @param {Place} place */
 export function address({ page, subject }) {
@@ -31,12 +30,14 @@ export function address({ page, subject }) {
 
 /**
  * The place that the end of an address names. Anything else is the console.
+ * The usage was a page with an address of its own before it became a sheet.
  * @param {string} hash
  * @returns {Place}
  */
 export function place(hash) {
+  if (hash === "#usage") return { ...home, usage: true };
   const [, page, id] = /^#(\w+)(?:\/([\w%.~-]+))?$/.exec(hash) ?? [];
-  if (!id && (page === "inbox" || page === "usage" || page === "settings"))
+  if (!id && (page === "inbox" || page === "settings"))
     return { page, subject: home.subject };
   if (page === "project" && id)
     try {

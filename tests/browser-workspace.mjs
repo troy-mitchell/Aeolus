@@ -520,13 +520,32 @@ async function desktop(open) {
   await item("search").waitFor({ state: "detached" });
   assert.equal(await focused(page), "search-projects");
 
+  // The usage opens above the conversation. A row unfolds its numbers.
   await item("usage-link").click();
-  await item("usage").getByText("0% left", { exact: true }).first().waitFor();
+  const sources = item("usage").getByTestId(/^source-/);
+  await sources.first().getByText("0%", { exact: true }).waitFor();
+  assert.equal(await sources.count(), 5);
   const quotas = item("usage").getByTestId(/^\w+=\w+(:\d)?$/);
-  assert.equal(await quotas.count(), 6);
-  assert.match(await quotas.first().innerText(), /7d \(cached\)[^]*69% left/);
-  assert.equal(await item("panel-right").isVisible(), false);
+  assert.equal(await quotas.count(), 0);
   await shot("usage");
+  // Two columns, as wide as other pages and no wider.
+  const columns = [];
+  for (const role of ["architects", "executors"])
+    columns.push(await item("role-" + role).boundingBox());
+  assert.equal(columns[0].y, columns[1].y);
+  assert(columns[1].x > columns[0].x + columns[0].width);
+  assert(columns.every(({ width }) => width > 300 && width < 400));
+  for (const row of await sources.all()) await row.click();
+  assert.equal(await quotas.count(), 6);
+  assert.match(await quotas.first().innerText(), /0% left/);
+  assert.match(await quotas.first().innerText(), /7d \(cached\)[^]*69% left/);
+  await shot("usage-open");
+  await heading("Checkout retries");
+  assert.equal(await page.title(), "Checkout retries · Aeolus");
+  assert.equal(await item("panel-right").isVisible(), true);
+  await press("Escape");
+  await item("usage").waitFor({ state: "detached" });
+  assert.equal(await focused(page), "usage-link");
 
   await item("group-inbox").click();
   await heading("Inbox");
@@ -536,7 +555,7 @@ async function desktop(open) {
   // The browser's own way back passes each place. Whatever was open above
   // one of them leaves no step of its own.
   assert.equal(await page.title(), "Settings · Aeolus");
-  for (const name of ["Inbox", "Usage", "Checkout retries"]) {
+  for (const name of ["Inbox", "Checkout retries"]) {
     await page.goBack();
     await heading(name);
     assert.equal(await page.title(), name + " · Aeolus");
@@ -660,8 +679,19 @@ async function widths(open) {
     if (right) near((await box("panel-right")).width, right);
     near((await box("entries")).width, width - left - (right ?? 0));
   }
+  // A sheet that is open stays while the window changes.
   await item("usage-link").click();
-  await page.setViewportSize({ width: 1360, height: 800 });
+  for (const width of [801, 390, 1360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await still();
+    const boxes = [];
+    for (const role of ["architects", "executors"])
+      boxes.push(await item("role-" + role).boundingBox());
+    assert.equal(boxes[0].y === boxes[1].y, width > 390, width + " columns");
+    await shot("usage-" + width);
+  }
+  await page.keyboard.press("Escape");
+  await item("usage").waitFor({ state: "detached" });
   await item("group-inbox").click();
   await still();
   assert.equal((await box("inbox-needs")).width, 790);
@@ -826,8 +856,13 @@ async function phone(open) {
   await press("Escape");
   await item("project-cwd").waitFor({ state: "detached" });
   assert.equal(await focused(page), "projects");
+  await navigate(page, "usage-link");
+  await hidden("left");
+  await item("usage").waitFor();
+  await shot("phone-usage");
+  await press("Escape");
+  await item("usage").waitFor({ state: "detached" });
   for (const [link, name] of [
-    ["usage-link", "usage"],
     ["group-inbox", "inbox"],
     ["settings-link", "settings"],
   ]) {

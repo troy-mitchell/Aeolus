@@ -59,7 +59,6 @@ import { useWindowTitle } from "./trail";
 
 const pages: Record<Exclude<Page, "chat">, ComponentType> = {
   inbox: Inbox,
-  usage: Usage,
   settings: Settings,
 };
 const sheets: {
@@ -74,6 +73,7 @@ const sheets: {
   AttemptDetail,
   History,
   JobMessage,
+  Usage,
 };
 
 /** Header, side panels, the current page and the open sheets. */

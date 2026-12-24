@@ -24,10 +24,13 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   come from `run.js`, public updates and subagents from `progress.js`, jobs
   from `job.js` and the details with their history from `activity.js`. A card
   has two lines whatever there is to say, because their height must not
-  change. Leave a fact that needs no decision to the details. `usage.js`,
-  `decision.js`, `project.js`, `environment.js`, `devices.js` and `deletion.js`
-  serve one page or dialog each. Keep the lists of `deletion.js` in step with
+  change. Leave a fact that needs no decision to the details. `decision.js`,
+  `project.js`, `environment.js`, `devices.js` and `deletion.js` serve one page
+  or dialog each. Keep the lists of `deletion.js` in step with
   `tui/src/view/delete.rs`.
+- `usage.js` reduces every limit to one share for each architect and account
+  and to an average for each role. It also decides when to ask again, with the
+  timer of the caller.
 - Describe the state you read in `snapshot.js` and import its types. Keep one
   description for every module.
 - Draw icons from `icons.js` and replies from the tree of `markdown.js`. Pass

@@ -11,7 +11,6 @@ test("an address names the place it was made from", () => {
   for (const at of [
     home,
     page("inbox"),
-    page("usage"),
     page("settings"),
     project("7b1c-22"),
     project("a/b#c d%"),
@@ -20,6 +19,13 @@ test("an address names the place it was made from", () => {
   assert.equal(address(home), "");
   // A page keeps the last conversation, but its address does not name it.
   assert.equal(address({ page: "inbox", subject: "one" }), "#inbox");
+});
+
+test("the old address of the usage opens it above the console", () => {
+  assert.deepEqual(place("#usage"), { ...home, usage: true });
+  // It is no place, so nothing leads back to it.
+  assert.equal(address(place("#usage")), "");
+  assert(same(place("#usage"), home));
 });
 
 test("an unknown address is the console", () => {
@@ -32,6 +38,7 @@ test("an unknown address is the console", () => {
     "#project/",
     "#project/%E0%A4%A",
     "#inbox/more",
+    "#usage/more",
     "#settings?x",
     "# inbox",
   ])
@@ -39,18 +46,17 @@ test("an unknown address is the console", () => {
 });
 
 test("a place exists as long as its project or its page does", () => {
-  const state = { subjects: [{ id: "one" }], quotaEnabled: false };
+  const state = { subjects: [{ id: "one" }] };
   assert.equal(exists(state, home), true);
   assert.equal(exists(state, project("one")), true);
   assert.equal(exists(state, project("two")), false);
   assert.equal(exists(state, page("inbox")), true);
-  assert.equal(exists(state, page("usage")), false);
-  assert.equal(exists({ ...state, quotaEnabled: true }, page("usage")), true);
+  assert.equal(exists(state, page("settings")), true);
 });
 
 test("the last conversation makes no other page of a page", () => {
   assert(same(page("inbox"), { page: "inbox", subject: "one" }));
-  assert(!same(page("inbox"), page("usage")));
+  assert(!same(page("inbox"), page("settings")));
   assert(!same(project("one"), project("two")));
 });
 
