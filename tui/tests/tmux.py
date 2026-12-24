@@ -1,5 +1,6 @@
 """Real pane navigation and session discovery. Build the debug binary first."""
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import shlex
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -605,7 +607,7 @@ def test_daemon_routes():
         screen("NORMAL  Draft", "●")
 
         # a. The hint row follows focus.
-        tree = bottom("Enter open", "c settings · n new here · q close", keys=["Space", "e"])
+        tree = bottom("Enter open", "c settings · n new here · d delete · q close", keys=["Space", "e"])
         show("a: Subjects panel hint row", tree)
         # The generated title may arrive here.
         reader = select("Enter", "Enter details", last=True, absent=("c settings",))
@@ -762,6 +764,150 @@ def test_daemon_routes():
         tree = screen("−  ", keys=["Escape"], absent=("◒● ", "Preview", "Delegation off"))
         show("e: Subjects panel after the review", tree)
 
+def test_deletion():
+    """Delete conversations with the built terminal and the real daemon. The
+    client's files are synthetic and lie in the disposable home."""
+    client = f"#!{sys.executable}\nprint('[]')\n"  # No session is open.
+    with daemon_pane("aeolus-delete-", "claude", client, {"architect": {"adapter": "claude"}}) as d:
+        api, until, screen, project = d["api"], d["until"], d["screen"], d["project"]
+        history = d["home"] / ".claude/projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(project))
+        history.mkdir(parents=True)
+        profile = hashlib.sha256(str(d["home"] / ".claude").encode()).hexdigest()
+
+        def seed(*statements):
+            db = sqlite3.connect(d["home"] / "state/state.sqlite", timeout=5)
+            try:
+                with db:
+                    for sql, *values in statements:
+                        db.execute(sql, [v if isinstance(v, (str, int)) else json.dumps(v)
+                                         for v in values])
+            finally:
+                db.close()
+
+        def session():
+            ident = str(uuid.uuid4())
+            path = history / (ident + ".jsonl")
+            path.write_text(json.dumps(dict(type="user", sessionId=ident, cwd=str(project),
+                                            message=dict(role="user", content="Synthetic"))) + "\n")
+            path.chmod(0o600)
+            return ident, path
+
+        def conversation(name, external=False):
+            """One created session, and an earlier one from outside Aeolus."""
+            own, file = session()
+            bind = dict(adapter="claude", profile=profile, resume=True,
+                        generation=name + "-own", session=own)
+            seed(("INSERT INTO subjects VALUES(?,?)", name.lower(),
+                  dict(bind, id=name.lower(), title=name, cwd=str(project), key=str(project), turns=1)))
+            if not external:
+                return file, None
+            other, imported = session()
+            seed(("INSERT INTO sessions VALUES(?,?)", other,
+                  dict(bind, subject=name.lower(), generation=name + "-in", session=other)),
+                 ("INSERT INTO work VALUES(?,0,'adoption:0',?)", name.lower(), dict(owner=name + "-in")))
+            return file, imported
+
+        def note(subject, text):
+            seed(("INSERT INTO entries VALUES(?)",
+                  dict(id=str(uuid.uuid4()), subject=subject, role="Architect", text=text, at=1)))
+
+        def names():
+            return {s["title"] for s in api()["subjects"]}
+
+        def press(keys):
+            d["run"]("send-keys", "-t", d["pane"], "-l", keys)
+
+        parser, parser_in = conversation("Parser", external=True)
+        notes, notes_in = conversation("Notes", external=True)
+        kept, _ = conversation("Kept")
+        conversation("Broken")
+        seed(("INSERT INTO runs VALUES(?,?)", "lost-run",
+              dict(id="lost-run", subject="broken", status="uncertain", issue="worker_lost",
+                   attempt="lost", text="Synthetic", cwd=str(project))))
+        # Any event makes the terminal read the snapshot with the new rows.
+        api("subjects/kept/configure", delegation="off")
+        screen("Broken", "Parser", "Notes", "Kept", keys=["Space", "e"])
+
+        def choose(title):
+            """Open the dialog of one row after another, from the top."""
+            press("k" * 8 + "d")
+            for _ in range(8):
+                shown = screen("Delete conversation", "Will stay")
+                rows = shown.splitlines()
+                head = next(i for i, row in enumerate(rows) if "Delete conversation" in row)
+                edge = rows[head].index("╭ Delete conversation")
+                if rows[head + 1][edge:].startswith(f"│ {title} "):
+                    return shown
+                screen("d delete", keys=["Escape"], absent=("Delete conversation",))
+                press("jd")
+            raise AssertionError(("no row", title, shown))
+
+        # a. Nothing but Y confirms, however often another key comes.
+        shown = choose("Parser")
+        for text in ("Y delete", "Native sessions · Claude 1", "Sessions opened outside Aeolus · Claude 1",
+                     "Project directory and Git history", "a [ ]", "This cannot be undone."):
+            assert text in shown, shown
+        show("deletion: preview at 120 columns", shown)
+        press("ddddd")
+        press("yyy")
+        for key in ("Enter", "Enter", "Space", "x"):
+            d["run"]("send-keys", "-t", d["pane"], key)
+        time.sleep(0.5)
+        screen("Delete conversation", "Y delete")
+        assert names() == {"Parser", "Notes", "Kept", "Broken"}
+        for key in ("N", "Escape", "q"):
+            screen("d delete", keys=[key], last=True)
+            screen("Y delete", keys=["d"])
+
+        # b. A change after the preview deletes nothing and shows the new state.
+        # A held Y never confirms what the user has not seen.
+        note("parser", "One more reply")
+        press("YYYYYYYY")
+        shown = screen("The conversation changed. Nothing was deleted. Review it again.", "Y delete")
+        show("deletion: after a change", shown)
+        press("YYYY")
+        time.sleep(0.3)
+        assert "Parser" in names()
+        time.sleep(1.1)
+        screen("Deleted · Parser", keys=["Y"], absent=("Delete conversation",))
+        until(lambda s: all(x["title"] != "Parser" for x in s["subjects"]), "Parser deleted")
+        assert [x["id"] for x in api()["deleted"]] == ["parser"]
+        wait = time.monotonic() + 10
+        while parser.exists() and time.monotonic() < wait:
+            time.sleep(0.05)
+        assert not parser.exists() and parser_in.exists(), api()["entries"]
+        # The next row moved up. It needs a selection of its own.
+        press("ddd")
+        screen("Subject changed. Select the item again.", absent=("Delete conversation",))
+        assert names() == {"Notes", "Kept", "Broken"}
+
+        # c. The outcome of the last work is unknown.
+        shown = choose("Broken")
+        assert "The outcome of the last work is unknown." in shown and "r check again" in shown, shown
+        assert "Y delete" not in shown, shown
+        show("deletion: blocked", shown)
+        press("Y")
+        time.sleep(0.3)
+        screen("r check again", keys=[])
+        assert "Broken" in names()
+        screen("d delete", keys=["Escape"], last=True)
+
+        # d. The other session goes only after its own key, also in 80 columns.
+        d["run"]("resize-window", "-t", d["pane"], "-x", "80", "-y", "24")
+        shown = choose("Notes")
+        assert "a [ ]" in shown, shown
+        show("deletion: preview at 80 columns", shown)
+        shown = screen("a [x]", keys=["a"])
+        show("deletion: with the other sessions", shown)
+        screen("Deleted · Notes", keys=["Y"], absent=("Delete conversation",))
+        wait = time.monotonic() + 10
+        while (notes.exists() or notes_in.exists()) and time.monotonic() < wait:
+            time.sleep(0.05)
+        assert not notes.exists() and not notes_in.exists()
+        assert kept.exists() and parser_in.exists()
+        assert names() == {"Kept", "Broken"}
+
+
 def test_stop_hints():
     # A disposable socket serves one running subject and records writes.
     # The bottom row must follow focus, and x must arm before it stops.
@@ -891,6 +1037,7 @@ if __name__ == "__main__":
     test_stop_hints()
     test_settings_hints()
     test_caret()
+    test_deletion()
     test_daemon_routes()
     test_handoff()
     test_attention()

@@ -29,6 +29,9 @@ Own key transitions, focus, tab identity and per-editor draft storage.
   explicit request with a stable retry identity and never show it before
   the snapshot reports it. Keep explicit creation in create.rs. Only its
   `projects/create` recipient may carry a directory.
+- Keep deletion in delete.rs. Only `Y` on a preview that was on the screen to
+  its end confirms, and a held key never confirms a second preview. Remove a
+  row only when the snapshot does. Afterwards `d` needs a new selection.
 - Keep stopping in control.rs. Bind a two-press `x` stop to subject, run ID, status and attempt. Send the observed status and attempt on every stop. Disarm on any other key, focus or overlay change and on a snapshot that changes the run or attempt. Never stop a run that needs review.
 - Keep Space j and Space x tied to the selected batch child. Verify parent, revision and attempt before submitting. Never reinterpret an older job draft as a project follow-up.
 - Never send a restored answer to a different question. Preserve unsent text on transport failure.

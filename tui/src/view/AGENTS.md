@@ -8,6 +8,8 @@ state from the selected conversation, current layout and daemon snapshot.
   snapshot in settings.rs. Never show an unconfirmed value. Show a
   directory in the editor title only for the explicit new-conversation
   recipient.
+- Draw a deletion in delete.rs from the daemon's preview. Name what stays as
+  clearly as what goes.
 - Draw the block cursor of the focused draft in NORMAL. In INSERT report the
   caret and let terminal.rs show the terminal's own bar cursor there. Report
   none while anything covers the draft.

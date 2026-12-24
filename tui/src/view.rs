@@ -1,5 +1,6 @@
 use crate::i18n::tr;
 mod activity;
+mod delete;
 mod hints;
 mod inbox;
 mod quota;
@@ -600,6 +601,8 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
             return inbox::draw(f, app, middle);
         } else if app.overlay == crate::shell::SETTINGS {
             return settings::draw(f, app, middle);
+        } else if app.overlay == crate::shell::DELETION {
+            return delete::draw(f, app, middle);
         } else {
             lines.extend([
                 format!(
@@ -632,13 +635,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 }
                 .into(),
                 tr("Space e Subjects   Space f Activity   Space n Inbox").into(),
-                match (app.supports_configure(), app.offers_create()) {
-                    (true, true) => tr("Subjects   c conversation settings   n new conversation in the same directory"),
-                    (true, false) => tr("Subjects   c conversation settings"),
-                    (false, true) => tr("Subjects   n new conversation in the same directory"),
-                    (false, false) => "",
-                }
-                .into(),
+                subject_keys(app).into(),
                 tr("Inbox   Ctrl+J/K switch groups   j/k select   Enter open").into(),
                 if app.supports_disposition() {
                     tr("Inbox   i ignore one   g ignored   i restore   R read subject   A read all")
@@ -698,6 +695,25 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
             .wrap(Wrap { trim: false }),
         r,
     );
+}
+/// What the daemon offers for the selected conversation in Subjects.
+fn subject_keys(app: &App) -> String {
+    let keys: Vec<_> = [
+        (app.supports_configure(), tr("c conversation settings")),
+        (
+            app.offers_create(),
+            tr("n new conversation in the same directory"),
+        ),
+        (app.supports_delete(), tr("d delete conversation")),
+    ]
+    .into_iter()
+    .filter_map(|(offered, key)| offered.then_some(key))
+    .collect();
+    if keys.is_empty() {
+        String::new()
+    } else {
+        format!("{}   {}", tr("Subjects"), keys.join("   "))
+    }
 }
 pub fn render(f: &mut Frame, app: &App) {
     render_frame(f, app);

@@ -1,5 +1,5 @@
 use crate::{
-    shell::{App, Focus},
+    shell::{App, Focus, Step},
     view,
 };
 use ratatui::{
@@ -7,11 +7,12 @@ use ratatui::{
     backend::TestBackend,
     crossterm::event::{
         KeyCode::{self, *},
-        KeyEvent, KeyModifiers,
+        KeyEvent, KeyEventKind, KeyModifiers,
     },
     prelude::{Buffer, Color, Line, Modifier},
 };
 use serde_json::{Value, json};
+use std::time::Duration;
 
 fn app(data: Value) -> App {
     let mut app = App {
@@ -7643,6 +7644,502 @@ fn settings_wait_for_the_receipt_cursor_and_reconcile_later_writes() {
         assert_eq!(s.error.is_some(), !off);
         assert_eq!(rows(&a, 120).contains("Delegation changed again"), !off);
     }
+}
+
+/// Three idle conversations. The list shows the last one first.
+fn removable() -> Value {
+    json!({
+      "throughSeq":10,
+      "features":{"subjects":["configure","delete"],"inbox":["ignore","restore"]},
+      "mainstage":true,
+      "subjects":[
+        {"id":"last","title":"Last","cwd":"/work/last"},
+        {"id":"next","title":"Next","cwd":"/work/next"},
+        {"id":"parser","title":"Parser","cwd":"/work/parser"}],
+      "runs":[]
+    })
+}
+
+fn deletion_preview() -> Value {
+    json!({
+      "subjectId":"parser","title":"Parser","cwd":"/work/parser","waiting":3,
+      "sessions":{"client":"claude","created":3,"adopted":1,"unsupported":1,"clients":[
+        {"client":"claude","created":2,"adopted":1,"unsupported":0},
+        {"client":"codex","created":1,"adopted":0,"unsupported":0},
+        {"client":"agy","created":0,"adopted":0,"unsupported":1}]},
+      "worktrees":[{"path":"/state/trees/one","branch":"aeolus/one"}],
+      "stamp":"a".repeat(64)
+    })
+}
+
+type Answer = Result<Value, crate::daemon::Failure>;
+fn refused(message: &str) -> Answer {
+    Err(crate::daemon::Failure::Rejected(message.into()))
+}
+fn lost() -> Answer {
+    Err(crate::daemon::Failure::Transport("No response".into()))
+}
+
+/// The one call that waits for the main loop, answered as given.
+fn answer(a: &mut App, result: Answer) -> (String, Option<Value>) {
+    let (number, path, body) = a.take_deletion().expect("a waiting call");
+    assert!(a.take_deletion().is_none(), "one call at a time");
+    a.receive_deletion(number, result);
+    (path, body)
+}
+
+/// Open the dialog of a conversation, show its preview and draw it.
+fn review(a: &mut App, id: &str, preview: Value) {
+    tree_focus(a);
+    select_subject(a, id);
+    press(a, Char('d'));
+    assert_eq!(a.overlay, "Delete conversation");
+    let (path, body) = answer(a, Ok(preview));
+    assert_eq!((path, body), (format!("subjects/{id}/deletion"), None));
+    rows(a, 120);
+}
+
+/// Let the time pass in which a Y counts as a repeated one.
+fn rest(a: &mut App) {
+    if let Some(d) = a.deletion.dialog.as_mut() {
+        d.yes = d.yes.and_then(|t| t.checked_sub(Duration::from_secs(1)));
+    }
+}
+
+fn without(a: &App, id: &str, seq: u64) -> Value {
+    let mut next = a.data.clone();
+    next["throughSeq"] = json!(seq);
+    next["subjects"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s["id"] != id);
+    next
+}
+
+/// The dialog's text between its borders, one row each.
+fn dialog(a: &App, width: u16) -> Vec<String> {
+    let rows = columns(a, width, width);
+    let mut rows = rows
+        .iter()
+        .skip_while(|r| !r.contains("╭ Delete conversation"));
+    let head = rows.next().expect("the dialog");
+    let edge = head.split_once("╭ Delete conversation").unwrap().0;
+    let left = edge.chars().count() + 1;
+    rows.map(|r| r.chars().skip(left).collect::<String>())
+        .take_while(|r| !r.contains('╯'))
+        .map(|r| r.split('│').next().unwrap().trim_end().to_owned())
+        .collect()
+}
+
+#[test]
+fn deletion_shows_what_goes_and_what_stays() {
+    let mut a = app(removable());
+    tree_focus(&mut a);
+    select_subject(&mut a, "parser");
+    assert!(bottom(&a, 160).contains("d delete"));
+    press(&mut a, Char('d'));
+    let loading = rows(&a, 120);
+    assert!(loading.contains("/work/parser") && loading.contains("Loading…"));
+    assert!(!loading.contains("Y delete"), "{loading}");
+    answer(&mut a, Ok(deletion_preview()));
+    assert_eq!(
+        dialog(&a, 120),
+        [
+            " Parser",
+            " /work/parser",
+            "",
+            " Will be deleted",
+            " · Messages, runs and results",
+            " · Waiting messages and questions · 3",
+            " · Native sessions · Claude 2 · Codex 1",
+            "",
+            " Will stay",
+            " · Project directory and Git history",
+            " · Sessions opened outside Aeolus · Claude 1",
+            " · Sessions that their client cannot delete · AGY 1",
+            " · Worktrees with local work",
+            "     /state/trees/one · aeolus/one",
+            "",
+            " a [ ] Also delete sessions opened outside Aeolus",
+            " This cannot be undone."
+        ]
+    );
+    assert!(rows(&a, 120).contains(" Y delete · Esc cancel "));
+    press(&mut a, Char('a'));
+    let shown = dialog(&a, 120);
+    let at = |text: &str| {
+        shown
+            .iter()
+            .position(|r| r.contains(text))
+            .unwrap_or_else(|| panic!("{text}: {shown:#?}"))
+    };
+    assert!(at("Sessions opened outside Aeolus · Claude 1") < at("Will stay"));
+    assert!(at("a [x] Also delete") > at("Will stay"));
+    press(&mut a, Char('a'));
+    assert!(!a.deletion.dialog.as_ref().unwrap().adopted);
+    press(&mut a, Esc);
+
+    // Nothing to offer, nothing to mention.
+    let mut plain = deletion_preview();
+    plain["waiting"] = json!(0);
+    plain["worktrees"] = json!([]);
+    plain["sessions"] =
+        json!({"client":"claude","created":0,"adopted":0,"unsupported":0,"clients":[]});
+    review(&mut a, "parser", plain);
+    press(&mut a, Char('a'));
+    assert!(!a.deletion.dialog.as_ref().unwrap().adopted);
+    assert_eq!(
+        dialog(&a, 80)[3..],
+        [
+            " Will be deleted",
+            " · Messages, runs and results",
+            "",
+            " Will stay",
+            " · Project directory and Git history",
+            "",
+            " This cannot be undone."
+        ]
+    );
+}
+
+#[test]
+fn deletion_needs_a_capital_y_and_every_other_key_sends_nothing() {
+    let mut a = app(removable());
+    review(&mut a, "parser", deletion_preview());
+    for key in [
+        Char('d'),
+        Char('d'),
+        Enter,
+        Char('y'),
+        Char(' '),
+        Char('x'),
+        Tab,
+        Char('n'),
+    ] {
+        press(&mut a, key);
+        assert_eq!(a.overlay, "Delete conversation", "{key:?}");
+    }
+    for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+        a.key(KeyEvent::new_with_kind(
+            Char('Y'),
+            KeyModifiers::SHIFT,
+            kind,
+        ));
+    }
+    a.key(KeyEvent::new(Char('Y'), KeyModifiers::ALT));
+    ctrl(&mut a, 'Y');
+    ctrl(&mut a, 'x');
+    a.paste("Y");
+    assert!(a.take_deletion().is_none());
+    assert_eq!(a.deletion.dialog.as_ref().unwrap().step, Step::Ready);
+    for key in [Char('N'), Esc, Char('q')] {
+        press(&mut a, key);
+        assert!(a.overlay.is_empty() && a.deletion.dialog.is_none());
+        assert_eq!(a.focus, Focus::Tree);
+        review(&mut a, "parser", deletion_preview());
+    }
+    a.key(KeyEvent::new(Char('Y'), KeyModifiers::SHIFT));
+    let (_, path, body) = a.take_deletion().unwrap();
+    let body = body.unwrap();
+    assert_eq!(path, "subjects/parser/delete");
+    assert!(uuid::Uuid::parse_str(body["requestId"].as_str().unwrap()).is_ok());
+    assert_eq!(
+        body,
+        json!({"requestId":body["requestId"],"stamp":"a".repeat(64),"adopted":false})
+    );
+    // Once is enough, however long the key stays down.
+    rest(&mut a);
+    press(&mut a, Char('Y'));
+    assert!(a.take_deletion().is_none());
+    let sending = rows(&a, 120);
+    assert!(sending.contains("Deleting…") && !sending.contains("Y delete"));
+}
+
+#[test]
+fn deletion_removes_the_row_with_its_views_and_guards_the_neighbour() {
+    let mut a = app(removable());
+    a.open("parser".into());
+    press(&mut a, Char('p'));
+    a.open("next".into());
+    press(&mut a, Char('p'));
+    a.open("last".into());
+    press(&mut a, Esc);
+    press(&mut a, Char('H'));
+    assert_eq!(a.current(), "parser");
+    press(&mut a, Char('i'));
+    a.paste("unsent");
+    press(&mut a, Esc);
+    review(&mut a, "parser", deletion_preview());
+    press(&mut a, Char('a'));
+    press(&mut a, Char('Y'));
+    let (_, body) = answer(&mut a, Ok(json!({"subjectId":"parser","throughSeq":12})));
+    assert_eq!(body.unwrap()["adopted"], true);
+    // The receipt can come first. A snapshot from before it has the row.
+    let mut old = a.data.clone();
+    old["throughSeq"] = json!(11);
+    a.update_snapshot(old);
+    assert_eq!(a.overlay, "Delete conversation");
+    assert!(rows(&a, 120).contains("Deleting…"));
+    press(&mut a, Char('Y'));
+    assert!(a.take_deletion().is_none());
+    let next = without(&a, "parser", 12);
+    a.update_snapshot(next);
+    assert!(a.overlay.is_empty() && a.deletion.dialog.is_none());
+    assert_eq!(a.info, "Deleted · Parser");
+    assert_eq!(a.current(), "main");
+    assert_eq!(a.focus, Focus::Tree, "the user stays in the list");
+    assert!(a.tabs.iter().all(|d| d.id != "parser"));
+    assert_eq!(a.tabs.len(), 2);
+    assert!(a.parked.contains_key("last") && !a.parked.contains_key("parser"));
+    assert!(!rows(&a, 120).contains("Parser │"));
+    // A second d never opens the row that moved up, however often it comes.
+    for _ in 0..3 {
+        press(&mut a, Char('d'));
+        assert_eq!(a.info, "Subject changed. Select the item again.");
+        assert!(a.overlay.is_empty() && a.take_deletion().is_none());
+    }
+    press(&mut a, Char('k'));
+    press(&mut a, Char('d'));
+    assert_eq!(a.overlay, "Delete conversation");
+}
+
+#[test]
+fn deletion_explains_what_blocks_it_and_sends_nothing() {
+    for (blocked, text) in [
+        (
+            "active",
+            "Work is in progress. Close this and press x twice",
+        ),
+        ("uncertain", "Open the conversation and press Space r."),
+        ("rotating", "A session rotation is pending."),
+        (
+            "busy",
+            "A worktree operation or another deletion is in progress.",
+        ),
+        (
+            "later",
+            "A worktree operation or another deletion is in progress.",
+        ),
+    ] {
+        let mut a = app(removable());
+        let mut preview = deletion_preview();
+        preview["blocked"] = json!(blocked);
+        review(&mut a, "parser", preview);
+        let shown = rows(&a, 160);
+        let flat: Vec<_> = dialog(&a, 160)
+            .iter()
+            .map(|r| r.trim().to_owned())
+            .collect();
+        assert!(flat.join(" ").contains(text), "{shown}");
+        assert!(shown.contains("r check again · Esc close"), "{shown}");
+        assert!(
+            !shown.contains("Y delete") && !shown.contains("[ ]"),
+            "{shown}"
+        );
+        press(&mut a, Char('Y'));
+        press(&mut a, Char('a'));
+        assert!(a.take_deletion().is_none());
+        // The work can end while the dialog is open.
+        press(&mut a, Char('r'));
+        answer(&mut a, Ok(deletion_preview()));
+        assert!(rows(&a, 160).contains("Y delete"));
+    }
+}
+
+#[test]
+fn deletion_reloads_a_stale_preview_and_never_answers_it_with_the_same_y() {
+    // The key repeats before the new state arrives, or only after it.
+    for early in [true, false] {
+        let mut a = app(removable());
+        review(&mut a, "parser", deletion_preview());
+        press(&mut a, Char('a'));
+        press(&mut a, Char('Y'));
+        let stale = "Error: The conversation changed. Nothing was deleted. Review it again.";
+        let (_, first) = answer(&mut a, refused(stale));
+        // Nothing goes out but the read of the new state.
+        if early {
+            press(&mut a, Char('Y'));
+        }
+        let mut next = deletion_preview();
+        next["stamp"] = json!("b".repeat(64));
+        next["waiting"] = json!(4);
+        let (path, body) = answer(&mut a, Ok(next));
+        assert_eq!((path.as_str(), body), ("subjects/parser/deletion", None));
+        let shown = rows(&a, 120);
+        assert!(shown.contains("The conversation changed. Nothing was deleted."));
+        assert!(!shown.contains("Error:") && shown.contains("questions · 4"));
+        assert!(shown.contains("[ ]"), "every choice starts again");
+        // A held key is still answering the preview before.
+        for _ in 0..5 {
+            press(&mut a, Char('Y'));
+            assert!(a.take_deletion().is_none());
+        }
+        rest(&mut a);
+        press(&mut a, Char('Y'));
+        let (_, _, second) = a.take_deletion().unwrap();
+        let (first, second) = (first.unwrap(), second.unwrap());
+        assert_eq!(second["stamp"], "b".repeat(64));
+        assert_eq!(second["adopted"], false);
+        assert_ne!(first["requestId"], second["requestId"]);
+    }
+}
+
+#[test]
+fn deletion_repeats_a_lost_request_under_its_own_identity() {
+    let mut a = app(removable());
+    review(&mut a, "parser", deletion_preview());
+    press(&mut a, Char('Y'));
+    let (_, first) = answer(&mut a, lost());
+    let shown = rows(&a, 120);
+    assert!(shown.contains("Not confirmed. Press Y to send the same request again."));
+    // It survives the dialog.
+    press(&mut a, Esc);
+    review(&mut a, "parser", deletion_preview());
+    press(&mut a, Char('Y'));
+    let (_, second) = answer(&mut a, lost());
+    assert_eq!(first, second);
+    // Another choice is another request.
+    rest(&mut a);
+    press(&mut a, Char('a'));
+    press(&mut a, Char('Y'));
+    let (_, third) = answer(&mut a, lost());
+    assert_ne!(first.unwrap()["requestId"], third.unwrap()["requestId"]);
+    // The daemon was done, which the snapshot shows without a receipt.
+    let next = without(&a, "parser", 12);
+    a.update_snapshot(next);
+    assert_eq!(a.info, "Deleted · Parser");
+    assert!(a.overlay.is_empty());
+}
+
+#[test]
+fn deletion_goes_on_behind_a_closed_dialog_and_ignores_late_answers() {
+    let mut a = app(removable());
+    review(&mut a, "parser", deletion_preview());
+    press(&mut a, Char('Y'));
+    let (number, _, _) = a.take_deletion().unwrap();
+    press(&mut a, Esc);
+    assert!(a.overlay.is_empty());
+    // One deletion at a time.
+    press(&mut a, Char('d'));
+    assert_eq!(a.info, "Deleting…");
+    assert!(a.take_deletion().is_none());
+    a.receive_deletion(number, refused("Error: Work in another place"));
+    assert_eq!(a.info, "Work in another place");
+    assert!(a.take_deletion().is_none(), "no dialog, no new preview");
+
+    // A slow preview of one conversation is no answer about another.
+    press(&mut a, Char('d'));
+    let (slow, _, _) = a.take_deletion().unwrap();
+    press(&mut a, Esc);
+    select_subject(&mut a, "next");
+    press(&mut a, Char('d'));
+    a.receive_deletion(slow, Ok(deletion_preview()));
+    assert!(matches!(
+        a.deletion.dialog.as_ref().unwrap().step,
+        Step::Loading(_)
+    ));
+    let mut other = deletion_preview();
+    other["title"] = json!("Next");
+    answer(&mut a, Ok(other));
+    // Another client was faster.
+    let next = without(&a, "next", 12);
+    a.update_snapshot(next);
+    assert!(a.overlay.is_empty() && a.deletion.dialog.is_none());
+    assert_eq!(a.info, "Conversation removed from the subject list");
+}
+
+#[test]
+fn deletion_is_refused_offline_for_the_console_and_by_an_older_daemon() {
+    let mut data = removable();
+    data["inbox"] = json!([{"id":"q","subject":"main","kind":"question"}]);
+    let mut a = app(data);
+    tree_focus(&mut a);
+    select_subject(&mut a, "main");
+    assert!(!bottom(&a, 160).contains("d delete"));
+    press(&mut a, Char('d'));
+    assert_eq!(a.info, "The console cannot be deleted.");
+    select_subject(&mut a, "parser");
+    a.online = false;
+    press(&mut a, Char('d'));
+    assert_eq!(a.info, "Offline. Nothing was deleted.");
+    assert!(a.overlay.is_empty() && a.take_deletion().is_none());
+    a.online = true;
+    review(&mut a, "parser", deletion_preview());
+    a.online = false;
+    press(&mut a, Char('Y'));
+    assert!(rows(&a, 120).contains("Offline. Nothing was deleted."));
+    assert!(a.take_deletion().is_none());
+    a.online = true;
+    press(&mut a, Esc);
+    // A failed read is no preview. Only r and closing remain.
+    press(&mut a, Char('d'));
+    answer(
+        &mut a,
+        refused("Error: This conversation is already deleted."),
+    );
+    let shown = rows(&a, 120);
+    assert!(
+        shown.contains(" This conversation is already deleted."),
+        "{shown}"
+    );
+    assert!(shown.contains("r check again") && !shown.contains("Will be deleted"));
+    press(&mut a, Char('Y'));
+    assert!(a.take_deletion().is_none());
+    press(&mut a, Char('r'));
+    answer(&mut a, Ok(json!({"ok":true})));
+    assert!(rows(&a, 120).contains("Could not read what would be deleted."));
+    press(&mut a, Esc);
+
+    a.overlay = "Help".into();
+    assert!(rows(&a, 160).contains("d delete conversation"));
+    a.data["features"]["subjects"] = json!(["configure"]);
+    assert!(!rows(&a, 160).contains("d delete conversation"));
+    a.overlay.clear();
+    assert!(!bottom(&a, 160).contains("d delete"));
+    press(&mut a, Char('d'));
+    assert_eq!(a.info, "Update the daemon to delete conversations.");
+    assert!(a.overlay.is_empty() && a.take_deletion().is_none());
+}
+
+#[test]
+fn deletion_needs_the_end_of_a_long_preview_on_the_screen() {
+    let mut a = app(removable());
+    let mut preview = deletion_preview();
+    let tree = |i: usize| json!({"path":format!("/state/trees/{i}-{}", "x".repeat(60)),"branch":format!("aeolus/{i}")});
+    preview["worktrees"] = (0..20).map(tree).collect();
+    tree_focus(&mut a);
+    select_subject(&mut a, "parser");
+    press(&mut a, Char('d'));
+    answer(&mut a, Ok(preview));
+    press(&mut a, Char('Y'));
+    assert!(a.take_deletion().is_none());
+    let shown = rows(&a, 80);
+    assert!(
+        shown.contains("Review the full prompt first · PgDn"),
+        "{shown}"
+    );
+    assert!(shown.contains(" PgUp/PgDn ") && !shown.contains("This cannot be undone."));
+    rest(&mut a);
+    press(&mut a, Char('Y'));
+    assert!(a.take_deletion().is_none(), "one screen is not the end");
+    for _ in 0..4 {
+        press(&mut a, PageDown);
+        rows(&a, 80);
+    }
+    assert!(rows(&a, 80).contains("This cannot be undone."));
+    press(&mut a, Char('Y'));
+    assert!(a.take_deletion().is_some());
+    // Everything stays inside a narrow frame, in either language.
+    crate::i18n::select(Some("zh-CN"));
+    for width in [40, 48, 80] {
+        let shown = rows(&a, width);
+        assert!(shown.replace(' ', "").contains("删除会话"), "{shown}");
+        assert!(
+            shown.replace(' ', "").contains("正在删除…·Esc关闭"),
+            "{shown}"
+        );
+    }
+    crate::i18n::select(None);
 }
 
 #[test]

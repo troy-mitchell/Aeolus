@@ -193,6 +193,34 @@ changed binding invalidates the old confirmation.
 
 ## Delete a conversation
 
+Select the conversation in the Subjects panel (`Space e`) and press `d`.
+Nothing is deleted yet. A dialog shows what goes and what stays:
+
+| Deleted | Kept |
+| --- | --- |
+| Messages, runs and results | The project directory and its Git history |
+| Waiting messages and questions. They end without an answer. | Sessions opened outside Aeolus, unless you include them with `a` |
+| The native sessions that Aeolus started | Sessions of a client that offers no deletion |
+| | Worktrees with unmerged commits or local files, with path and branch |
+
+Press a capital `Y` to delete, or `N`, `q` or Esc to go back. Other keys do
+nothing, so a second `d` or Enter confirms nothing. Scroll a long list to its
+end with `PageDown` first. A deletion cannot be undone.
+
+- If work is in progress, the dialog says how to end it. Press `r` to check
+  again.
+- If the conversation changed in the meantime, nothing is deleted. The dialog
+  shows the new state and asks again.
+- If the answer is lost, press `Y` again. Aeolus deletes the conversation
+  only once.
+- If a native session cannot be deleted, a console message names it. See
+  [recovery](maintenance.md#session-removal).
+
+Afterwards select another row with `j` or `k` before the next `d`. The key
+needs a daemon that supports it. After an update, restart the daemon.
+
+### Ask in the console
+
 Ask in the console and check the confirmation in `Space n`. Press
 `Y` to approve, `N` to decline or Esc to leave the decision pending.
 An ordinary chat reply cannot approve deletion.
@@ -250,6 +278,7 @@ See [recovery](maintenance.md#session-removal) for details.
 | `Space b d` | Close the current pinned tab. Its work continues. |
 | `c` in Subjects (daemon offers it) | [Configure the selected conversation](#configure-a-conversation). |
 | `n` in Subjects (daemon offers it) | [Start another conversation in the same directory](#start-another-conversation-in-the-same-directory). |
+| `d` in Subjects (daemon offers it) | [Delete the selected conversation](#delete-a-conversation) after a confirmation with `Y`. |
 
 Return to NORMAL mode before using shortcuts. Pin or dismiss the preview
 before opening a sidebar. Ctrl+H and Ctrl+L move between visible panes.

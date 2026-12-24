@@ -131,6 +131,7 @@ fn main() -> std::io::Result<()> {
             }
         });
         let (change_tx, change_rx) = mpsc::channel();
+        let (deletion_tx, deletion_rx) = mpsc::channel();
         // Pane checks can block on the tmux server. Keep at most one in
         // flight and never apply a positive result to a newer draw.
         let tmux = std::env::var_os("TMUX").is_some();
@@ -197,6 +198,17 @@ fn main() -> std::io::Result<()> {
                 let sender = change_tx.clone();
                 std::thread::spawn(move || {
                     let _ = sender.send(daemon::call(&path, Some(body)));
+                });
+            }
+            // The daemon inspects worktrees with Git before it answers.
+            while let Ok((number, result)) = deletion_rx.try_recv() {
+                app.receive_deletion(number, result);
+                background = true;
+            }
+            if let Some((number, path, body)) = app.take_deletion() {
+                let sender = deletion_tx.clone();
+                std::thread::spawn(move || {
+                    let _ = sender.send((number, daemon::request(&path, body)));
                 });
             }
             while app.poll_quota(std::time::Instant::now()) {

@@ -200,7 +200,9 @@ in a shell with brace expansion. Check terminal question delivery, pending
 items, title changes, detach, restoration and deletion in the PTY suite.
 The tmux suite checks discovery in a real pane with a scripted client,
 manual confirmation and delivery of a saved request after reported
-closure. Verify that a second project does not redirect the request.
+closure. Verify that a second project does not redirect the request. It also
+deletes conversations with the built terminal and the real daemon. The files
+of the native sessions are synthetic and lie in its disposable home.
 
 `tests/deletion-fixture.ts` creates a conversation with every kind of row
 and file. Add each new kind there. The deletion suite then searches the

@@ -12,6 +12,18 @@ fn connect() -> std::io::Result<UnixStream> {
     s.set_write_timeout(Some(Duration::from_secs(4)))?;
     Ok(s)
 }
+fn read_timeout(path: &str) -> Option<Duration> {
+    if path.starts_with("quota") {
+        Some(quota_timeout(path))
+    } else if path.starts_with("subjects/")
+        && (path.ends_with("/deletion") || path.ends_with("/delete"))
+    {
+        // Git inspects each worktree of the conversation, two seconds at most.
+        Some(Duration::from_secs(30))
+    } else {
+        None
+    }
+}
 fn quota_timeout(path: &str) -> Duration {
     // Polls and architect lookups must outlive the daemon's 16-second bound.
     // Full and account refreshes may include a one-minute user script.
@@ -42,9 +54,8 @@ pub fn request(path: &str, body: Option<Value>) -> Result<Value, Failure> {
 }
 fn exchange(path: &str, body: Option<Value>) -> Result<Value, String> {
     let mut s = connect().map_err(|e| e.to_string())?;
-    if path.starts_with("quota") {
-        s.set_read_timeout(Some(quota_timeout(path)))
-            .map_err(|e| e.to_string())?;
+    if let Some(limit) = read_timeout(path) {
+        s.set_read_timeout(Some(limit)).map_err(|e| e.to_string())?;
     }
     let method = if body.is_some() { "POST" } else { "GET" };
     let raw = body.map(|v| v.to_string()).unwrap_or_default();
@@ -95,5 +106,15 @@ fn quota_transport_outlives_the_native_and_account_deadlines() {
     }
     for path in ["quota", "quota?account=team"] {
         assert!(quota_timeout(path) > Duration::from_secs(60));
+    }
+}
+
+#[test]
+fn a_deletion_waits_for_git_and_other_calls_keep_the_short_limit() {
+    for path in ["subjects/one/deletion", "subjects/one/delete"] {
+        assert!(read_timeout(path) > Some(Duration::from_secs(20)));
+    }
+    for path in ["subjects/delete/send", "snapshot", "runs/deletion"] {
+        assert_eq!(read_timeout(path), None);
     }
 }
