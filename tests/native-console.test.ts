@@ -239,6 +239,93 @@ test("invalid native JSON, invented actions and proposals in summaries fail clos
     /Unexpected/,
   );
 });
+// A Codex server that thinks before it answers.
+const thinkingCodex = codex.replace(
+  ' notify("item/started",{item:{type:"userMessage"}});',
+  String.raw`
+ assert.equal(p.summary,text==="summary"?undefined:"auto");
+ const think=(kind,fields,delta)=>notify("item/reasoning/"+kind,{itemId:"a",...fields,delta});
+ notify("item/started",{item:{type:"reasoning"}});
+ notify("item/reasoning/summaryPartAdded",{itemId:"a",summaryIndex:0});
+ think("summaryTextDelta",{summaryIndex:0},"First ");
+ think("textDelta",{contentIndex:0},"the reasoning itself");
+ think("summaryTextDelta",{summaryIndex:0,turnId:"other"},"foreign");
+ think("summaryTextDelta",{summaryIndex:0,threadId:"other"},"foreign");
+ think("summaryTextDelta",{summaryIndex:0},5);
+ think("summaryTextDelta",{summaryIndex:0},"part");
+ think("summaryTextDelta",{summaryIndex:1},"second part");
+ think("summaryTextDelta",{itemId:"b",summaryIndex:1},"another item");
+ notify("item/completed",{item:{type:"reasoning"}});
+ Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,300);`,
+);
+test(
+  "Codex reports its reasoning summary before the answer and nothing else changes",
+  { skip },
+  async () => {
+    profiles();
+    command("codex", check + thinkingCodex);
+    const service = createModelService();
+    const input = {
+      kind: "turn" as const,
+      system: "Answer",
+      text: "Check",
+      history: "",
+      tools: [],
+    };
+    const seen: { text?: string; at: number }[] = [];
+    const output = await service.infer(settings("codex"), {
+      ...input,
+      onThinking: ({ text }) => seen.push({ text, at: performance.now() }),
+    });
+    assert(performance.now() - seen.at(-1)!.at > 200);
+    assert.deepEqual(output, { text: "Check" });
+    assert.equal(
+      seen.map(({ text }) => text).join(""),
+      "First part\n\nsecond part\n\nanother item",
+    );
+    assert.equal(service.totals.input, 5);
+    assert.equal(service.totals.output, 2);
+    // Without a reader, as for a summary, the client is not asked for one.
+    assert.deepEqual(
+      await infer(service, settings("codex"), "summary"),
+      { name: "direct", text: "summary" },
+    );
+    // A failing reader does not fail the request.
+    assert.deepEqual(
+      await service.infer(settings("codex"), {
+        ...input,
+        onThinking: () => {
+          throw Error("Reader failed");
+        },
+      }),
+      { text: "Check" },
+    );
+  },
+);
+test(
+  "progress does not use up the limit of a response and has one of its own",
+  { skip },
+  async () => {
+    profiles();
+    const service = createModelService();
+    const flood = (method: string, megabytes: number) =>
+      command(
+        "codex",
+        check +
+          codex.replace(
+            ' notify("item/started"',
+            ` for(let i=0;i<${megabytes}*16;i++)notify("${method}",{itemId:"a",summaryIndex:0,delta:"x".repeat(65536)});$&`,
+          ),
+      );
+    const ask = () => infer(service, settings("codex"), "test", "turn");
+    flood("item/reasoning/summaryTextDelta", 6);
+    assert.deepEqual(await ask(), { name: "direct", text: "test" });
+    flood("item/other", 6);
+    await assert.rejects(ask(), /too large/);
+    flood("item/reasoning/summaryTextDelta", 33);
+    await assert.rejects(ask(), /too large/);
+  },
+);
 test(
   "native adapters reject login, model, isolation and tool failures without fallback",
   { skip },

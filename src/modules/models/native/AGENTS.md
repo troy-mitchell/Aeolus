@@ -12,6 +12,10 @@ console role separate from the project architect adapters.
   reported model and reject actions or an unexpected client response.
 - Keep system prompts off command lines. Reserve input file descriptors before allocating sandbox masks.
 - Pass the current request separately from untrusted history. Decode only the expected result.
+- Report thinking of a console turn through `thinkingParts`. Ask for it only
+  when `onThinking` is set. Treat it as untrusted and never as an answer.
+- Mark lines that only report progress, so that a long stream does not use
+  up the limit of a response. Keep both limits.
 - Terminate children on timeout or cancellation. Keep persistent context in Aeolus.
 
 ## Verification

@@ -1,5 +1,6 @@
 import type { ModelProvider, ModelResult, NativeSettings } from "../../../contracts/model.ts";
-import { run } from "./sandbox.ts";
+import { thinkingParts } from "../thinking.ts";
+import { progress, run } from "./sandbox.ts";
 import { decode, parse, prompt, schema } from "./protocol.ts";
 const flags = [
   "features.goals=false",
@@ -26,6 +27,8 @@ const flags = [
 ].flatMap((k) => ["-c", k]);
 const frame = (id: number, method: string, params: object) =>
   JSON.stringify({ id, method, params }) + "\n";
+// A server sends summaries, the reasoning itself or both. Both tell the same.
+const reasoning = /^item\/reasoning\/(?:summaryTextDelta|textDelta)$/;
 export const codex: ModelProvider<NativeSettings> = {
   async infer(settings, request) {
     let model = settings.model;
@@ -35,7 +38,9 @@ export const codex: ModelProvider<NativeSettings> = {
       thread = "",
       turn = "",
       message: string | undefined,
-      usage: ModelResult["usage"];
+      usage: ModelResult["usage"],
+      source: string | undefined;
+    const think = thinkingParts(request);
     const fail = () =>
       Error(
         "Invalid Codex routing response. Check CLI version, model and subscription.",
@@ -112,6 +117,8 @@ export const codex: ModelProvider<NativeSettings> = {
                     threadId: thread,
                     environments: [],
                     outputSchema: schema,
+                    // The client asks for no summary on its own.
+                    ...(think && { summary: "auto" }),
                     input: [{ type: "text", text: input }],
                   }),
                 );
@@ -126,6 +133,11 @@ export const codex: ModelProvider<NativeSettings> = {
             return;
           }
           if (!thread || p?.threadId !== thread) return;
+          if (reasoning.test(method)) {
+            if (turn && p.turnId === turn && (source ??= method) === method)
+              think?.(`${p.itemId} ${p.summaryIndex ?? p.contentIndex}`, p.delta);
+            return progress;
+          }
           if (method === "turn/completed") {
             if (
               !model ||

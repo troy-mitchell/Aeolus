@@ -163,6 +163,9 @@ by side and every way a turn ends. It searches the database, the files and
 the next requests for the shown thinking. The second one streams every known
 credential character by character, also with invisible characters in it and
 where the kept text is cut. Repeat it after a change to the credential masks.
+`tests/stage-daemon.test.ts` holds an answer back behind its thinking and
+follows the turn over the socket and the browser listener.
+`tests/native-console.test.ts` covers the reports of the native clients.
 
 ## Console skills
 

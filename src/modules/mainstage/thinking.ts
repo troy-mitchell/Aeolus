@@ -22,6 +22,9 @@ const hidden = new RegExp(unseen, "gu");
 const payload =
   /(?:\u001b[\]PX^_]|[\u0090\u0098\u009d-\u009f])[^\u0007\u001b\u009c\n]*(?:\u0007|\u001b\\|\u009c)?/g;
 
+// Models mark a heading or a word this way. The shown text is plain.
+const bold = /(?<![*\w])\*\*(?=\S)([^*\n]+)(?<=\S)\*\*(?![*\w])/g;
+
 // The characters that the rules of `redact` see, with their places in the
 // source. Markdown emphasis does not count either.
 const marks = new RegExp(
@@ -225,7 +228,10 @@ export class ThinkingText {
       ? (openKey(text)?.index ?? text.length)
       : settled(text);
     // Emphasis before a held character waits with it.
-    const until = (place: number) => (place ? at[place - 1] + 1 : 0);
+    const until = (place: number) =>
+      complete && place === text.length
+        ? this.window.length
+        : place && at[place - 1] + 1;
     let source = this.window.slice(0, until(end));
     if (this.first !== "whole") {
       let line = text.indexOf("\n");
@@ -243,7 +249,8 @@ export class ThinkingText {
     }
     const masked = redact(source);
     let plain = visible(masked.replace(payload, "").replace(hidden, ""));
-    // Without the hidden parts, a text can read differently.
+    plain = plain.replace(bold, "$1");
+    // Without these parts, a text can read differently.
     if (plain !== masked) plain = redact(plain);
     plain = plain
       .replace(/\r\n?/g, "\n")

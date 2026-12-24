@@ -110,11 +110,22 @@ export function sandbox(client: Client, inputs = 0) {
   };
 }
 
+// Marks a line that only tells how far the client is.
+export const progress = Symbol("progress");
 export type Conversation<T> = {
   start: string;
   files?: string[];
-  receive: (line: string, send: (data: string) => void) => T | undefined;
+  receive: (
+    line: string,
+    send: (data: string) => void,
+  ) => T | typeof progress | undefined;
 };
+
+const megabyte = 1024 * 1024;
+// One line, or all lines without progress. A client writes an envelope around
+// each word of its thinking, so progress has a wider limit of its own.
+const responseLimit = 4 * megabyte;
+const streamLimit = 32 * megabyte;
 
 // Run exactly one bounded conversation. No stderr, model text or auth
 // diagnostics are ever used as user-facing errors.
@@ -168,26 +179,34 @@ export async function run<T>(
   if (client === "claude") child.stdin!.end(conversation.start);
   else send(conversation.start);
   try {
-    let bytes = 0,
+    // All output, and the lines that count as the response.
+    let total = 0,
+      kept = 0,
       buffer = "";
     child.stdout!.setEncoding("utf8");
     for await (const chunk of child.stdout!) {
-      bytes += Buffer.byteLength(chunk);
-      if (bytes > 4 * 1024 * 1024) throw Error("Native response too large");
+      total += Buffer.byteLength(chunk);
       buffer += chunk;
-      if (client === "claude") continue;
-      const parts = buffer.split("\n");
+      const parts = client === "claude" ? [buffer] : buffer.split("\n");
       buffer = parts.pop()!;
       for (const part of parts) {
         const value = conversation.receive(part, send);
+        if (value === progress) continue;
+        kept += Buffer.byteLength(part) + 1;
+        if (kept > responseLimit) throw Error("Native response too large");
         if (value !== undefined) return value;
       }
+      if (
+        total > streamLimit ||
+        kept + Buffer.byteLength(buffer) > responseLimit
+      )
+        throw Error("Native response too large");
     }
     const code = await closed;
     signal.throwIfAborted();
     if (client === "claude" && code === 0) {
       const value = conversation.receive(buffer, send);
-      if (value !== undefined) return value;
+      if (value !== undefined && value !== progress) return value;
     }
     throw Error(
       "Native console failed. Check bubblewrap, CLI version and subscription login.",

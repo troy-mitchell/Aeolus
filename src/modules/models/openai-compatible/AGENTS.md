@@ -6,6 +6,8 @@ Keep each inference context local to its request.
 - Use normalized model, API, context and output settings. Reject a missing configured key.
 - Pass history as untrusted content. Keep it separate from system instructions.
 - Expose only the supplied tools. Collect a proposal without executing a project action.
+- Report the reasoning that Pi parses through `onThinking`. Never ask an
+  endpoint for reasoning that its configuration did not request.
 - Stop after the proposal. Avoid automatic retries or a second inference to narrate dispatch.
 - Propagate aborts and provider failures. Keep Pi Coding Agent profiles out of this path.
 

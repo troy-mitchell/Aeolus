@@ -128,6 +128,11 @@ changes the result, the usage, the deadline or cancellation. The model
 service drops a report after the request ended and catches a failing
 reader. Summaries, titles and inspections have no callback.
 
+| Provider | Source of the thinking |
+| --- | --- |
+| `openai-compatible` | Reasoning text that the endpoint streams and Pi parses. The request does not ask for it. |
+| `codex` | Reasoning summaries. The client asks for none on its own, so a console turn sets `summary: "auto"` on `turn/start`. A server that sends the reasoning itself is accepted too. The first kind that arrives counts. |
+
 Only the mainstage can resolve a [console skill request](03-mainstage.md#console-instructions-and-skills).
 This can add one fast call per exchange. Each provider invocation still
 returns a single result and has no access to the skill directory.
@@ -173,6 +178,7 @@ the owned process group, including startup helpers.
 - Codex starts an [App Server](https://developers.openai.com/codex/app-server/)
   per call. Require ChatGPT login, a matching catalog entry, an
   ephemeral read-only thread and no inherited instruction sources.
+  Request a reasoning summary for a console turn only.
   Disable environment access, shell, code execution host, agents,
   hooks, search and plugins. Reject action events, model changes and
   mismatched turns. Use a structured final answer.
@@ -185,6 +191,10 @@ the owned process group, including startup helpers.
   and parse a strict JSON envelope.
   Review [vendor restrictions](https://code.claude.com/docs/en/legal-and-compliance)
   before using a subscription in an integration.
+
+A response of a native client can hold 4 MiB. Lines that only report
+progress, such as a piece of a summary, do not count there. All output
+together can hold 32 MiB.
 
 The native envelope contains a name and string value. A direct result
 carries text. A proposed action carries a JSON argument object encoded

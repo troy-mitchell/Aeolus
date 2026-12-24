@@ -25,6 +25,7 @@ const plain = (text: string) =>
     .replace(/\r\n?/g, "\n")
     .replace(/[^\S\n]+/g, " ")
     .replace(/ ?\n\s*/g, "\n")
+    .replace(/(?<![*\w])\*\*(?=\S)([^*\n]+)(?<=\S)\*\*(?![*\w])/g, "$1")
     .trim();
 
 // Everything that is shown has to stand in the masked complete text, in the
@@ -135,6 +136,12 @@ test("terminal sequences and invisible characters are left out", () => {
     "\u001b]8;;https://a.example\u001b\\link\u001b]8;;\u001b\\\r\nnext line\ud83d 😀";
   for (const char of full.split("")) text.add(char);
   assert.equal(text.read(true), "Red text, a link\nnext line 😀");
+  const heading = new ThinkingText();
+  heading.add("**Checking the project**\n\nIt has `**kwargs` and 2 ** 3 **");
+  assert.equal(
+    heading.read(true),
+    "Checking the project\nIt has `**kwargs` and 2 ** 3 **",
+  );
 });
 
 // The window drops old text while the end of the shown text can still be near
