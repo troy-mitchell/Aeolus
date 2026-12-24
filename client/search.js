@@ -1,5 +1,6 @@
 import { archived } from "./archive.js";
 import { summary } from "./markdown.js";
+import { identity } from "./appearance.js";
 import { title } from "./model.js";
 import { tr } from "./text.js";
 
@@ -10,6 +11,8 @@ import { tr } from "./text.js";
  * @typedef {object} Result
  * @property {string} key
  * @property {"project" | "message" | "archived"} kind An archived one opens its facts.
+ * @property {import("./appearance.js").Identity} [mark]
+ * @property {number} [at]
  * @property {Excerpt} title
  * @property {Excerpt} text
  * @property {import("./transcript.js").Place} open
@@ -102,9 +105,10 @@ const tail = (path = "", limit = 38) =>
  * why there is nothing to show.
  * @param {import("./snapshot.js").State} state
  * @param {string} query
+ * @param {"all"|"projects"|"messages"} [scope] An empty query always returns recent projects.
  * @returns {{ groups: Group[], empty?: { title: string, hint: string } }}
  */
-export function search(state, query) {
+export function search(state, query, scope = "all") {
   const text = query.trim();
   const wanted = text.toLowerCase();
   /** @param {string} [value] */
@@ -113,6 +117,7 @@ export function search(state, query) {
   const project = (s, kind = "project") => ({
     key: (kind === "project" ? "subject-" : "archived-") + s.id,
     kind,
+    ...(kind === "project" && { mark: identity(s) }),
     title: excerpt(s.title, text, 12),
     text: excerpt(matches(s.cwd) && wanted ? s.cwd : tail(s.cwd), text, 20),
     open: { id: s.id },
@@ -130,18 +135,28 @@ export function search(state, query) {
     return { groups, empty: { title: tr("No projects yet"), hint } };
   }
 
-  const named = latest(state.subjects, 30, (s) => matches(s.title));
-  const located = latest(
-    state.subjects,
-    30 - named.length,
-    (s) => !matches(s.title) && matches(s.cwd),
-  );
-  const old = latest(
+  const named =
+    scope === "messages"
+      ? []
+      : latest(state.subjects, 30, (s) => matches(s.title));
+  const located =
+    scope === "messages"
+      ? []
+      : latest(
+          state.subjects,
+          30 - named.length,
+          (s) => !matches(s.title) && matches(s.cwd),
+        );
+  const messages =
+    scope === "projects"
+      ? []
+      : latest(state.entries, 60, (e) => matches(e.text));
+  const subjects = new Map(state.subjects.map((s) => [s.id, s]));
+  const old = scope === "messages" ? [] : latest(
     archived(state),
     30,
     (s) => matches(s.title) || matches(s.cwd),
   );
-  const messages = latest(state.entries, 60, (e) => matches(e.text));
   const groups = [
     ...group(
       "projects",
@@ -151,13 +166,18 @@ export function search(state, query) {
     ...group(
       "messages",
       tr("Messages"),
-      messages.map((e, i) => ({
-        key: e.subject + "-" + (e.id ?? i),
-        kind: "message",
-        title: excerpt(title(state, e.subject)),
-        text: excerpt(words(e.text, wanted), text, 20),
-        open: { id: e.subject, entry: e.id },
-      })),
+      messages.map((e, i) => {
+        const subject = subjects.get(e.subject);
+        return {
+          key: e.subject + "-" + (e.id ?? i),
+          kind: "message",
+          mark: subject ? identity(subject) : undefined,
+          at: e.at ?? undefined,
+          title: excerpt(title(state, e.subject)),
+          text: excerpt(words(e.text, wanted), text, 20),
+          open: { id: e.subject, entry: e.id },
+        };
+      }),
     ),
     ...group(
       "archived",

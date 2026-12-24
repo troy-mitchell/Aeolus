@@ -512,8 +512,20 @@ async function desktop(open) {
   await item("search").fill("atlas-web");
   await item("results").getByText("Projects", { exact: true }).waitFor();
   assert.equal(await results.count(), state.subjects.length);
+  await item("scope-messages").click();
+  await item("results")
+    .getByText("Projects", { exact: true })
+    .waitFor({ state: "detached" });
+  await item("scope-projects").click();
+  await item("results").getByText("Projects", { exact: true }).waitFor();
+  assert.equal(await results.count(), state.subjects.length);
   await shot("search");
+  await item("clear-search").click();
+  await item("results").getByText("Recent projects").waitFor();
+  assert.equal(await focused(page), "search");
+  assert.equal(await item("search").inputValue(), "");
   await item("search").fill("race in");
+  assert.equal(await item("scope-all").getAttribute("aria-checked"), "true");
   await page.locator('[data-testid^="result-payment-"]').click();
   await enter(page, "Checkout retries");
   const heading = (name) =>

@@ -428,8 +428,9 @@ no screen has to.
   and the arrow keys change a tab or a choice. In a row of tabs or choices the
   tab key stops only at the chosen one.
   The arrow keys also move through the actions and through the results of the
-  search. There Enter in the field opens the first result, and typing on a
-  result continues in the field.
+  search. Enter in the field opens the first match. Typing on a
+  result continues in the field. Keep the scope selector and clear button
+  in the tab order and out of that arrow-key loop.
 - Either panel can be hidden while it stays open beside the content. The
   browser keeps the choice for its next visit. The content follows the panel,
   and the focus moves to the button that brings it back. The app has no such

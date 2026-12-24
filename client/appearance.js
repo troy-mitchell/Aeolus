@@ -3,7 +3,7 @@
 import { tr } from "./text.js";
 
 /**
- * @typedef {import("./snapshot.js").Subject} Subject
+ * @typedef {Pick<import("./snapshot.js").Subject, "id" | "titleIcon" | "appearance">} Subject
  * @typedef {import("./snapshot.js").State} State
  * @typedef {keyof typeof icons} Mark
  * @typedef {keyof typeof colors} Tint

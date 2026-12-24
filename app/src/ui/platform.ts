@@ -92,6 +92,7 @@ export const rowKeys: ViewProps = {};
  * button.
  */
 export const unfocusing: PressableProps = {};
+export const resultKeys: ViewProps = {};
 /** The area around a sheet or a drawer. A press there closes it. */
 export const veil: PressableProps = {};
 /**

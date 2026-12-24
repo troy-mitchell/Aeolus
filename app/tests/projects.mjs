@@ -820,6 +820,13 @@ async function scenario(options) {
   await matches("queue-back");
   assert.deepEqual(await dialog.boundingBox(), place);
   await item("result-subject-" + busy).waitFor();
+  await item("scope-messages").click();
+  await gone("result-subject-" + busy);
+  await item("scope-projects").click();
+  await item("result-subject-" + busy).waitFor();
+  await item("clear-search").click();
+  await shows("Recent projects");
+  assert.equal(await focused(), "search");
   await item("search").fill("no such text");
   await page.getByText("“no such text”").waitFor();
   await shows("Try part of a title, a directory or a message.");

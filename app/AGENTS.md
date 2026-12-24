@@ -133,7 +133,8 @@ Import them from `src/ui`. The comments there describe the properties.
   a visible name a `tip`. `Text` with `lines` shows its cut text by itself.
   `useTip()` explains any other mark. `tabKeys` moves between tabs and
   `tabStop` lets the tab key stop at the chosen one only. `rowKeys` moves
-  through rows, also from a field above them.
+  through menu rows. `resultKeys` keeps search filters and the clear
+  action out of the path from the field to the first result.
 - Use `SidePage` for a full page beside the conversation. Keep its return
   target outside the scrolling content on a phone. Keep the workspace
   Activity panel available on desktop, even when the page changes.

@@ -242,11 +242,11 @@ These shortcuts keep the project in its group while a notice is pending.
 A minus sign means that [delegation is off](delegation.md#turn-delegation-off-for-one-conversation).
 A half-filled circle means that executor jobs still have to finish.
 
-The two buttons at the top start a search and a new project. The search
-begins with the projects you used last. Type to look for the title and
-directory of a project and for the text of a message. It marks what it found
-and opens the project or the message you select. Archived conversations come
-last. Only their title and directory are searched.
+Use **New** in the bottom bar to start a project. **Search** begins with
+your recent projects. Type to search titles, directories and messages.
+Choose **Projects** or **Messages** to narrow the results. The highlight
+marks the match. Clear the field to return to recent projects. Archived
+conversations come last. Only their title and directory are searched.
 
 **New project** asks for a directory on the computer, not on the phone, and
 for a first message. Below the field you can select a directory that already
