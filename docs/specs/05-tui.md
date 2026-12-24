@@ -241,7 +241,8 @@ or a review. Explicit inbox opening can acknowledge a longer ordinary item
 once the reader locates it. Opening a source link still requires coverage.
 Exclude folded excerpts. A mirrored result retains its original address.
 Apply the same coverage rules to a complete live reply with a daemon
-read address, even when the inbox is empty. Render it once above the
+read address, even when the inbox is empty. A posted reply is an ordinary
+entry of the conversation. Render any other live reply once above the
 current card in the expanded console turn and project reader. Ignore
 stale attempts, truncated previews and already acknowledged addresses.
 

@@ -1,6 +1,6 @@
 // Decide when a reply counts as read. A client measures which part of each
 // pending message is on screen and supplies its own monotonic clock.
-import { replyPreview } from "./model.js";
+import { postedReply, replyPreview } from "./model.js";
 
 export const PAUSE = 300;
 // Fractional layout can leave part of a pixel uncovered at an edge.
@@ -77,8 +77,11 @@ export function settled(state, id) {
   // Neither a reminder nor a reply of a running turn is in the inbox.
   return !state.runs.some((run) => {
     const preview = replyPreview(run);
+    const posted = postedReply(run);
     return (
-      run.quietReview?.id === id || (preview?.readId === id && !preview.read)
+      run.quietReview?.id === id ||
+      (preview?.readId === id && !preview.read) ||
+      (posted?.id === id && !posted.read)
     );
   });
 }
@@ -170,6 +173,22 @@ export function receipts() {
       // A snapshot can overtake the painted rows. A stale preview must
       // never count as a new reply, a folded excerpt or a decision.
       for (const run of state.runs ?? []) {
+        // A background return has an entry but no notice. It can still turn
+        // out to be the final report, which then counts as read.
+        const posted = postedReply(run);
+        const own = posted && !posted.read ? entry(posted.id) : undefined;
+        if (
+          posted &&
+          own &&
+          !own.folded &&
+          !own.pendingAnswer &&
+          own.id === posted.id &&
+          own.run === run.id &&
+          own.subject === run.subject &&
+          typeof own.text === "string" &&
+          !state.inbox.some((i) => i.id === posted.id)
+        )
+          ids.push(posted.id);
         const p = replyPreview(run);
         if (!p?.readId || p.read || p.truncated !== false) continue;
         const e = entry(p.readId);

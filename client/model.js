@@ -329,7 +329,26 @@ export function replyPreview(run) {
   if (latest?.id && latest.text && segments(run).at(-1)?.id === latest.id)
     return latest;
   const reply = run.interimReply;
-  if (reply?.attempt === run.attempt && reply.text) return reply;
+  if (reply?.attempt === run.attempt && reply.text)
+    return /** @type {import("./snapshot.js").ReplyPreview} */ (reply);
+}
+/**
+ * The address of a running turn's latest reply once the reply has its own
+ * entry. Its text then comes with the entry only.
+ * @param {Run} run
+ */
+export function postedReply(run) {
+  const reply = run.interimReply;
+  if (
+    run.status === "running" &&
+    !run.parent &&
+    !run.cancel &&
+    run.attempt &&
+    reply?.attempt === run.attempt &&
+    reply.text === undefined &&
+    reply.readId
+  )
+    return { id: reply.readId, read: !!reply.read };
 }
 
 /** @param {Run} run @returns {{ id: string, started?: number, ended?: number }} */

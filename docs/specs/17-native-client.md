@@ -128,8 +128,10 @@ The drawer or the sheet above it closes before a phone draws the next place.
 The header names that place at once. The last one takes no press and reads no
 reply meanwhile.
 
-Render a complete live reply with a [read address](07-event-delivery.md#attention)
-as a separate row above the current card. Measure from its heading through
+A live reply is an ordinary row once the daemon has posted it. Its entry then
+carries the [read address](07-event-delivery.md#attention) and counts even
+without a notice. Render a complete live reply that is still a preview as
+a separate row above the current card. Measure from its heading through
 the last line independently of the card's height. Only a displayed row
 that matches the active attempt, subject, address and full text qualifies.
 Keep it visible when a peer acknowledges it. Folded turns, truncated

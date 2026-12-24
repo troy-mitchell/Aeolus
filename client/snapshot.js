@@ -98,7 +98,7 @@
  * @property {number} [quotaWaitMs]
  * @property {{ attempt?: string, reason: string, deadline: number }} [externalWait]
  * @property {{ attempt?: string, quietThreshold?: number, excessMs?: number, checkAt?: number, reason?: string }} [supervision]
- * @property {ReplyPreview & { attempt: string }} [interimReply]
+ * @property {Partial<ReplyPreview> & { attempt: string }} [interimReply]
  * @property {Timeline} [interruptTimeline]
  * @property {{ cause: string, unknownEffects?: boolean, recovery?: { action: string, change?: string } }} [interruption]
  * @property {{ id: string, subject: string, attempt: string, text: string, at?: number }} [quietReview]
