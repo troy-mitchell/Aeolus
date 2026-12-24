@@ -71,6 +71,12 @@
 ::selection {
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
+/* WebKit can size a growing textarea to its wrapped hint, even when
+   the hint is transparent and the field itself has a maximum height. */
+textarea::placeholder {
+  max-height: inherit;
+  overflow: hidden;
+}
 html,
 body {
   height: 100%;

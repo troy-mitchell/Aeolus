@@ -156,8 +156,9 @@ Import them from `src/ui`. The comments there describe the properties.
   three tabs and their positions in both panels and the folded composer.
   Keep one live `Field`, its hint and text metrics through focus changes.
   Hide the hint with its color so Android can still focus Write and keep
-  the first input connection. A panel or a title change must not redirect
-  a draft or mark a covered reply as read.
+  the first input connection. Keep the hint within the same height limit
+  on the web, including when it wraps in WebKit. A panel or title change
+  must not redirect a draft or mark a covered reply as read.
 
 Take colors from `themed` or `useColors`, never a literal. Give anything a
 finger hits 44 points and never a fixed height, because text grows with the

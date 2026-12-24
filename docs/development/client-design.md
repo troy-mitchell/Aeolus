@@ -154,6 +154,10 @@ keep Activity alongside Inbox and Settings. Only an open project narrows
 Activity to that conversation. Always leave a visible connection indicator
 when the user hides the panel.
 
+Keep Write round regardless of the length of the current title. A hint
+uses the same height limit as the field. Verify this both before and
+after focus. Long drafts should scroll within the editor.
+
 Lead Inbox with separate counts for decisions and unread replies. Keep
 quiet reminders and ignored entries in their own lists. Give the entire
 row a target and leave its explicit actions independently reachable.

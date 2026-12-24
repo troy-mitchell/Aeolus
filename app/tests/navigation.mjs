@@ -632,6 +632,7 @@ const cases = {
       };
       const draft = item("draft");
       const pencil = await bounds("draft");
+      assert.equal(pencil.height, pencil.width, "Write stays round");
       const tab = await bounds("activity");
       assert(pencil.x > tab.x + tab.width && pencil.y <= tab.y);
       await bounds("projects");
@@ -644,6 +645,17 @@ const cases = {
       assert(await editor.evaluate((el) => document.activeElement === el));
       assert.deepEqual(await editor.evaluate(metrics), beforeFocus);
       assert((await bounds("projects")).y < 60);
+      // A long project name can wrap inside the hint. Some engines let
+      // that text grow past the editor's limit even when it is invisible.
+      const capped = await editor.evaluate((el) => {
+        const hint = el.placeholder;
+        el.placeholder = "A long project name ".repeat(40);
+        const fits =
+          el.clientHeight <= parseFloat(getComputedStyle(el).maxHeight);
+        el.placeholder = hint;
+        return fits;
+      });
+      assert(capped, "the hint cannot take the room for the conversation");
       await draft.fill("draft in Console");
       await item("composer-actions").tap();
       await item("dock-chat").waitFor();
