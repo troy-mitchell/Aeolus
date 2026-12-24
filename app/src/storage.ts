@@ -24,6 +24,8 @@ export type Store = {
   set(key: string, value: string): void;
   remove(key: string): void;
 };
+/** A store that can also list its keys. */
+export type Area = Store & { keys(): string[] };
 
 /** Preferences of this device. They stay after signing out. */
 export const device: Store = {
@@ -33,8 +35,12 @@ export const device: Store = {
 };
 
 /** Drafts and unconfirmed sends of one daemon, also after a restart of the app. */
-export const scoped = (origin: string): Store => ({
+export const scoped = (origin: string): Area => ({
   get: (key) => device.get(origin + " " + key),
   set: (key, value) => device.set(origin + " " + key, value),
   remove: (key) => device.remove(origin + " " + key),
+  keys: () =>
+    Storage.getAllKeysSync()
+      .filter((key) => key.startsWith(origin + " "))
+      .map((key) => key.slice(origin.length + 1)),
 });

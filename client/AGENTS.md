@@ -25,8 +25,9 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   from `job.js` and the details with their history from `activity.js`. A card
   has two lines whatever there is to say, because their height must not
   change. Leave a fact that needs no decision to the details. `usage.js`,
-  `decision.js`, `project.js`, `environment.js` and `devices.js` serve one
-  page or dialog each.
+  `decision.js`, `project.js`, `environment.js`, `devices.js` and `deletion.js`
+  serve one page or dialog each. Keep the lists of `deletion.js` in step with
+  `tui/src/view/delete.rs`.
 - Describe the state you read in `snapshot.js` and import its types. Keep one
   description for every module.
 - Draw icons from `icons.js` and replies from the tree of `markdown.js`. Pass
@@ -42,6 +43,10 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   names each place and the way back. Submit
   every request through `commands.js`, which repeats an unconfirmed one
   under its own ID.
+- `stored.js` wraps the device's storage and drops what belongs to a deleted
+  conversation. Name the subject in the key of anything new that a client
+  keeps for a conversation. A key that names only a run or an inbox item
+  needs its row in the snapshot at the first write.
 - Keep live reply eligibility and read coverage shared. A posted reply is
   read through its own entry, with or without a notice. Measure a complete
   preview with a read address as its own row. Folded excerpts, truncated

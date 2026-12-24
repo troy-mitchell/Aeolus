@@ -2,6 +2,7 @@
 // Actions menu and the activity cards. `page` is "chat", "inbox", "usage"
 // or "settings", and `id` counts only on the chat page.
 import { marks, supported } from "./delegation.js";
+import { deletable } from "./deletion.js";
 import {
   agentName,
   backgroundCommands,
@@ -82,8 +83,9 @@ import { date, number, tr } from "./text.js";
  * @property {string} [earlier] Subagents of a previous session, after the current ones.
  * @property {{ label: string, rows: Step[] }} [workers] Executor jobs.
  *
- * A row of the menu. One with a request asks its question first.
- * @typedef {{ key: string, label: string, icon: string, request?: import("./compose.js").Request }} MenuRow
+ * A row of the menu. One with a request asks its question first. `danger`
+ * marks what destroys something.
+ * @typedef {{ key: string, label: string, icon: string, danger?: boolean, request?: import("./compose.js").Request }} MenuRow
  * @typedef {{ key: string, title?: string, detail?: string, hint?: string, rows: MenuRow[] }} MenuGroup
  */
 
@@ -263,7 +265,8 @@ export function pending(state, { id, subject, questionId }) {
 
 /**
  * The Actions menu: what belongs to the open project, then the rest without
- * the open page. `hint` is `detail` with the whole directory.
+ * the open page. Deleting the project stands apart at the end. `hint` is
+ * `detail` with the whole directory.
  * @param {State} state
  * @param {string} page
  * @param {string} id
@@ -329,6 +332,21 @@ export function menu(state, page, id) {
       ],
     },
     { key: "general", rows: general },
+    ...(deletable(state, id)
+      ? [
+          {
+            key: "danger",
+            rows: [
+              {
+                key: "delete",
+                label: tr("Delete conversation"),
+                icon: "trash",
+                danger: true,
+              },
+            ],
+          },
+        ]
+      : []),
   ];
 }
 

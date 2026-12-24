@@ -96,4 +96,9 @@ test("a phone goes back to what still exists, then to the console", () => {
   way.enter(home, one, false);
   way.clear();
   assert.equal(way.returns(home), false);
+  // A deleted conversation must not cost a press on the way out.
+  way.enter(two, home, true);
+  assert.equal(way.returns(home), true);
+  way.prune((place: any) => !gone.has(place.subject));
+  assert.equal(way.returns(home), false);
 });

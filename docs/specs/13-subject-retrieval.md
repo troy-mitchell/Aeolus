@@ -60,7 +60,9 @@ unit length when updating the table or its decoder.
 - Exclude console copies, tools, drafts, hidden reasoning, delegated jobs
   and private decision payloads. Do not scan external profiles. Renaming
   changes the searchable label. Detaching hides the subject, restoration
-  makes its existing history available again and deletion retires its data.
+  makes its existing history available again and
+  [deletion](12-session-management.md#detach-and-delete) erases it, whichever
+  client asked for it.
 - Search hints are untrusted and specific to one request. Keep them out of
   the shared summary, worker instructions and durable console transcript.
   Limit disclosure to useful labels and bounded topic terms. Keep full

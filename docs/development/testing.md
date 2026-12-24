@@ -202,7 +202,10 @@ The tmux suite checks discovery in a real pane with a scripted client,
 manual confirmation and delivery of a saved request after reported
 closure. Verify that a second project does not redirect the request. It also
 deletes conversations with the built terminal and the real daemon. The files
-of the native sessions are synthetic and lie in its disposable home.
+of the native sessions are synthetic and lie in its disposable home. The
+[app scenario](#mobile-client) `deletion.mjs` does the same in a browser with
+the scripted client. `client-deletion` and `client-stored` check the decisions
+and the stored texts without a page.
 
 `tests/deletion-fixture.ts` creates a conversation with every kind of row
 and file. Add each new kind there. The deletion suite then searches the
@@ -509,6 +512,7 @@ phone's form for an address, which only an export with
 | `activity.mjs` | Activity, run details, history and usage: late and lost answers, changes to a delegated job, work that fades in and out of the panel, clocks without a snapshot and one usage check at a time |
 | `conversation.mjs` | Conversations and the composer: a line of text through every painted frame while messages arrive, grow, fold and page in, both edges of a running card while its updates, tools, subagents and jobs change, the reader's place while all turns fold, read receipts, what fades in and what does not, touch targets for short send labels, sends, lost answers and drafts. A third argument names the cases to run |
 | `projects.mjs` | The project drawer, a new project, the inbox, questions, conversation settings, the actions and search: lost, late and refused answers, the keyboard, names, touch sizes and overflow at every screenshot, and every painted frame while a sheet changes its height or replaces another |
+| `deletion.mjs` | Deleting a conversation from the actions and the settings on two devices: both lists, the checkbox, blocked, changed, offline and lost, one request ID across a new process, the return to the console, what each device stores afterwards and an older daemon. A third argument names the views to run |
 | `navigation.mjs` | The header, the way back, the browser's history and addresses, the place in a text after a return, and every painted frame while a drawer closes and the next place appears. A third argument names the cases to run |
 
 ```sh

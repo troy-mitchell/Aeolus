@@ -69,6 +69,7 @@ export const passed = (past, now, next, link) =>
  * @property {() => boolean} back Show the place before the present one. False without one.
  * @property {(now: Place) => boolean} returns Whether the system back action has to call back() instead of leaving.
  * @property {() => void} clear Forget the way. The console is shown now.
+ * @property {(exists: (place: Place) => boolean) => void} prune Forget the places that are gone.
  */
 
 /**
@@ -98,5 +99,8 @@ export function trail(show) {
     // From anywhere else the console comes before the end of the app.
     returns: (now) => !!past.length || !same(now, home),
     clear,
+    prune(exists) {
+      past = past.filter(exists);
+    },
   };
 }

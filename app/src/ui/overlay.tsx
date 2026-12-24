@@ -131,10 +131,15 @@ export function confirm(question: {
   });
 }
 
-/** On a phone both share the width, so that a thumb reaches either. */
-function Answers(props: {
+/**
+ * The footer of a question: back or go on. On a phone both share the width,
+ * so that a thumb reaches either.
+ */
+export function Answers(props: {
   action: string;
   danger?: boolean;
+  disabled?: boolean;
+  busy?: boolean;
   onAnswer: (value: boolean) => void;
 }) {
   const { onAnswer } = props;
@@ -154,6 +159,8 @@ function Answers(props: {
           id="confirm"
           kind={props.danger ? "danger" : "primary"}
           label={props.action}
+          disabled={props.disabled}
+          busy={props.busy}
           onPress={() => onAnswer(true)}
         />
       </View>

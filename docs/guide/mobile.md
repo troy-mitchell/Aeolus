@@ -239,6 +239,20 @@ The button with the three dots opens **Actions**. What concerns the open
 project stands first, below its name, directory and model. **Rotate session**
 starts a new native session at the next idle point and asks you first.
 
+### Delete a conversation
+
+Open the project and select **Delete conversation** at the end of **Actions**
+or of its settings. The app lists what will be deleted and what stays before
+anything happens. The project directory and its Git history always stay. The
+[browser guide](web.md#delete-a-conversation) explains the list and each
+message.
+
+**Delete conversation** below the list confirms it, **Back** changes nothing.
+If the answer is lost, select **Delete conversation** again, also after a
+restart of the app. The conversation is deleted only once. Your phone then
+discards its drafts, answers and unconfirmed messages for it, also if you
+deleted the conversation on another device.
+
 ## Activity and usage
 
 The panel on the right shows the current work of all projects, or of the

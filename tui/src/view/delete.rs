@@ -1,5 +1,5 @@
 //! The confirmation of a deletion: the conversation, what goes with it and
-//! what stays.
+//! what stays. `client/deletion.js` lists the same facts in the same order.
 use super::{App, clear_overlay, hints, panel};
 use crate::i18n::tr;
 use crate::markdown::wrap_plain_limited;

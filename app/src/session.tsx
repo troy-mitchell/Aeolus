@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { parseAddress } from "../../client/address.js";
-import { commands } from "../../client/commands.js";
+import { commands, type Outcome as Result } from "../../client/commands.js";
 import type { Request } from "../../client/compose.js";
 import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
@@ -17,6 +17,7 @@ import { reuse } from "../../client/reuse.js";
 import type { Action, Question } from "../../client/run.js";
 import type { Saved } from "../../client/saved.js";
 import type { State } from "../../client/snapshot.js";
+import { stored } from "../../client/stored.js";
 import { language, tr, translations } from "../../client/text.js";
 import { exists, home as root, same, type Place } from "../../client/trail.js";
 import chinese from "../../ui/zh-CN.json";
@@ -38,6 +39,7 @@ export type Sheets = {
   /** `id` of an inbox item */
   Decision: { id: string };
   ConversationSettings: { subject: string };
+  DeleteConversation: { subject: string };
   NewProject: {};
   Search: {};
   /** `run` and the attempt it showed when it was opened */
@@ -147,7 +149,7 @@ function createSession() {
   type Client = ReturnType<typeof connection>;
   type Live = {
     client: Client;
-    store: Store;
+    store: Store & { follow(state: State): void };
     commands: ReturnType<typeof commands>;
   };
   let live: Live | undefined;
@@ -203,7 +205,7 @@ function createSession() {
             // Another daemon starts at the console.
             if (live) way.clear();
             leave();
-            const store = scoped(origin);
+            const store = stored(scoped(origin));
             live = {
               client,
               store,
@@ -227,6 +229,8 @@ function createSession() {
             end({ connected: true });
           }
           if (live?.client !== client) return;
+          live.store.follow(state);
+          way.prune((place) => exists(state, place));
           const { state: shown, online, page, subject } = view.get();
           if (shown === state && online) return;
           // The open project can disappear.
@@ -303,6 +307,12 @@ function createSession() {
     if (outcome.note) say(outcome.note);
     return outcome.result;
   }
+  /**
+   * Submit a command that replaces an unconfirmed one of the same path. It
+   * says nothing, so the caller has to show what became of it.
+   */
+  const settle = async (path: string, body: object): Promise<Result> =>
+    (await live?.commands.submit(path, body, true)) ?? {};
 
   return {
     view,
@@ -318,6 +328,7 @@ function createSession() {
       /** Read or write below /v1/. Rejects with a ConnectionError. */
       api,
       submit,
+      settle,
       /**
        * Submit a request of a shared model after asking its question, if it
        * has one. `action` names what happens and `danger` marks it.

@@ -18,6 +18,7 @@ import { AttemptDetail } from "./screens/AttemptDetail";
 import { Conversation } from "./screens/Conversation";
 import { ConversationSettings } from "./screens/ConversationSettings";
 import { Decision } from "./screens/Decision";
+import { DeleteConversation } from "./screens/DeleteConversation";
 import { History } from "./screens/History";
 import { Inbox } from "./screens/Inbox";
 import { JobMessage } from "./screens/JobMessage";
@@ -66,6 +67,7 @@ const sheets: {
 } = {
   Actions,
   Decision,
+  DeleteConversation,
   ConversationSettings,
   NewProject,
   Search,

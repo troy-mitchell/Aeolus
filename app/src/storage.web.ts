@@ -1,5 +1,5 @@
 import { decodeSaved, encodeSaved, type Saved } from "../../client/saved.js";
-import type { Store } from "./storage";
+import type { Area } from "./storage";
 
 // A saved address, only for the app's own setup in a browser. The sign-in of
 // a page keeps its credentials in access.web.ts.
@@ -14,10 +14,14 @@ export async function forget() {
   sessionStorage.removeItem(key);
 }
 
-const over = (area: Storage, prefix: string): Store => ({
+const over = (area: Storage, prefix: string): Area => ({
   get: (key) => area.getItem(prefix + key),
   set: (key, value) => area.setItem(prefix + key, value),
   remove: (key) => area.removeItem(prefix + key),
+  keys: () =>
+    Object.keys(area)
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length)),
 });
 export const device = over(localStorage, "");
 // Drafts last as long as the tab. A page belongs to one daemon and keeps the

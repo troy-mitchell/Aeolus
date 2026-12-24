@@ -839,5 +839,10 @@
   "Offline. Nothing was deleted.": "离线，未删除任何内容。",
   "Could not read what would be deleted.": "无法读取将删除的内容。",
   "Not confirmed. Press Y to send the same request again.": "未确认。按 Y 重发同一请求。",
-  "Deletion not confirmed. Check the conversation again.": "删除未确认，请重新检查该会话。"
+  "Deletion not confirmed. Check the conversation again.": "删除未确认，请重新检查该会话。",
+  "Check again": "重新检查",
+  "Work is in progress. Stop it before you delete this conversation.": "任务正在进行。请先停止任务，再删除此会话。",
+  "The outcome of the last work is unknown. Resolve it before you delete this conversation.": "上次任务的结果未知。请先处理，再删除此会话。",
+  "Not confirmed. Delete again to repeat the same request.": "未确认。再次点击删除会重发同一请求。",
+  "Offline. The deletion is not confirmed. Try again after reconnecting.": "已离线，删除未确认，请重连后再试。"
 }
