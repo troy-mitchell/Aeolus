@@ -20,7 +20,7 @@ import {
   currentAction,
   period,
 } from "./progress.js";
-import { status } from "./run.js";
+import { mark, reason, status } from "./run.js";
 import { date, number, tr } from "./text.js";
 
 /**
@@ -43,7 +43,8 @@ import { date, number, tr } from "./text.js";
  * @property {Notice} [question] Pass it through pending() first.
  * @property {{ mark: "question" | "alert" | "unread", text: string }} [notice]
  * @property {{ label: string, finishing: boolean }} [delegation] Set while it is off.
- * @property {{ label: string, waiting: boolean }} [status]
+ * @property {{ label: string, waiting: boolean, reason?: string }} [status]
+ *   The reason stands in the row of a turn that waits.
  *
  * @typedef {object} Group
  * @property {"inbox" | "running" | "waiting" | "idle"} key The inbox heading opens its page.
@@ -197,11 +198,7 @@ export function sidebar(state, page, id) {
         text: notice.text?.replace(/\s+/g, " ").trim() || (unread ?? ""),
       },
       delegation: delegation ? { label: delegation, finishing } : undefined,
-      status: run && {
-        label: status(run),
-        waiting:
-          !["running", "delegated"].includes(run.status) || !!clientRetry(run),
-      },
+      status: run && turn(state, run),
     };
   }
   /** @param {Group["key"]} key @param {string} label @param {Session[]} rows @param {string} [empty] @returns {Group} */
@@ -232,6 +229,17 @@ export function sidebar(state, page, id) {
       tr("No idle sessions"),
     ),
   ];
+}
+
+/** @param {State} state @param {Run} run @returns {Session["status"]} */
+function turn(state, run) {
+  const label = status(run);
+  const waiting = mark(run) !== "running";
+  return {
+    label,
+    waiting,
+    reason: waiting ? (reason(state, run) ?? label) : undefined,
+  };
 }
 
 /**

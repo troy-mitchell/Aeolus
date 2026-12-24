@@ -96,7 +96,9 @@
  * @property {{ state: string, branch: string, base: string }} [isolation]
  * @property {number} [nativeQuotaRetryAt]
  * @property {number} [nativeQuotaWindowMinutes]
- * @property {{ since?: number, checkAt?: number, selector?: string }} [quotaWait]
+ * @property {{ since?: number, checkAt?: number, selector?: string, availability?: string }} [quotaWait]
+ *   `selector` is "pending" while an executor is chosen. `availability` is
+ *   "setup" or "unknown" while no architect can be asked.
  * @property {number} [quotaWaitMs]
  * @property {{ attempt?: string, reason: string, deadline: number }} [externalWait]
  * @property {{ attempt?: string, quietThreshold?: number, excessMs?: number, checkAt?: number, reason?: string }} [supervision]

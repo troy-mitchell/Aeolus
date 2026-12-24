@@ -62,10 +62,13 @@ test("the drawer groups conversations and hides an empty waiting group", () => {
   assert.deepEqual(groups[1].rows[0].status, {
     label: "Running",
     waiting: false,
+    reason: undefined,
   });
   assert.deepEqual(groups[2].rows[0].status, {
     label: "Waiting for quota",
     waiting: true,
+    // Stands in the row, not only in its label.
+    reason: "Waiting for quota",
   });
   const quiet = web.sidebar(snapshot({ subjects: [] }), "inbox", "main");
   assert.deepEqual(
@@ -85,6 +88,7 @@ test("the drawer groups conversations and hides an empty waiting group", () => {
     "main",
   );
   assert.equal(running.rows[0].status.waiting, true);
+  assert.match(running.rows[0].status.reason, /^Client retry at /);
 });
 
 test("one row at most is current, and never outside the chat", () => {

@@ -132,11 +132,12 @@ test("only the live attempt of an architect waits for a client", () => {
 });
 
 test("a wait names its reason once, beside a short word for the state", () => {
-  const wait = (change: object) => {
+  const wait = (change: object, others: object[] = []) => {
     const waiting = { ...run, attempt: undefined, ...change };
+    const all = { ...state, runs: [waiting, ...others] };
     const { mark, word, label } = head(waiting, "Claude", now);
     assert.equal(label, "Claude · " + status(waiting, now));
-    return [mark, word, reason(state, waiting, now)];
+    return [mark, word, reason(all, waiting, now)];
   };
   const queued = { status: "queued" };
   const quota = { status: "waiting_quota" };
@@ -154,6 +155,7 @@ test("a wait names its reason once, beside a short word for the state", () => {
     ],
     [{ ...queued, slotWait: "account" }, "Queued", "Waiting for account slot"],
     [{ ...queued, slotWait: "capacity" }, "Queued", "Waiting for worker slot"],
+    [{ ...queued, reviewing: true }, "Queued", "Review queued"],
     ...[
       ["dependencies", "Waiting for prerequisites"],
       ["resources", "Waiting for shared resource"],
@@ -172,10 +174,35 @@ test("a wait names its reason once, beside a short word for the state", () => {
       "Waiting",
       "Waiting for quota · Next quota check " + date(now + 60_000, true),
     ],
+    [
+      { ...quota, parent: "p", quotaWait: { selector: "pending" } },
+      "Waiting",
+      "Selecting executor",
+    ],
+    [{ ...quota, parent: "p" }, "Waiting", "Waiting for executor"],
+    [
+      { ...quota, quotaWait: { availability: "setup" } },
+      "Waiting",
+      "Check architect sign-in and configuration",
+    ],
+    [
+      { ...quota, quotaWait: { availability: "unknown" } },
+      "Waiting",
+      "Waiting for architect availability",
+    ],
     [{ status: "waiting" }, "Waiting", "Waiting for reply"],
   ];
   for (const [change, word, reason] of cases)
     assert.deepEqual(wait(change), ["waiting", word, reason]);
+  // The conversations in the way, each once and only those that are known.
+  const other = (id: string) => ({ id, subject: "s", status: "running" });
+  assert.deepEqual(
+    wait({ ...queued, blockedBy: ["a", "b", "gone"] }, [
+      other("a"),
+      other("b"),
+    ]),
+    ["waiting", "Queued", "Waiting for workspace · Checkout"],
+  );
   assert.deepEqual(wait({ ...queued, blockedBy: ["gone"] }), [
     "waiting",
     "Queued",

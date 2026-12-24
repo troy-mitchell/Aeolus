@@ -333,6 +333,11 @@ model and tool time, counts, limits and the next check. The history of the
 attempt comes last, with the newest event first. The buttons to stop,
 redirect or amend are at the lower edge.
 
+The sidebar gives the reason of a waiting project below its name. A wait for
+a workspace names the conversation that uses it. A wait for quota, a worker
+or a workspace ends by itself. **Waiting for reply** and **Check architect
+sign-in and configuration** need you.
+
 ## Inspect a batch
 
 Expand a console turn or open the project to see the jobs of a batch as lines

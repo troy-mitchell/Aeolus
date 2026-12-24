@@ -4,6 +4,7 @@ import {
   command,
   inputClosed,
   replyPreview,
+  title,
   waitingForClientExit,
 } from "./model.js";
 import { jobActions, waits, workers } from "./job.js";
@@ -54,8 +55,18 @@ export function status(run, now = Date.now()) {
     const wait = waits(run.member?.blocked) ?? waits(run.slotWait);
     if (wait) return wait;
   }
-  if (run.status === "queued" && run.blockedBy?.length)
-    return waits("workspace") ?? "";
+  if (run.status === "queued") {
+    if (run.blockedBy?.length) return waits("workspace") ?? "";
+    if (run.reviewing ?? run.review) return tr("Review queued");
+  }
+  if (run.status === "waiting_quota") {
+    if (run.quotaWait?.selector === "pending") return tr("Selecting executor");
+    if (run.parent) return tr("Waiting for executor");
+    if (run.quotaWait?.availability === "setup")
+      return tr("Check architect sign-in and configuration");
+    if (run.quotaWait?.availability === "unknown")
+      return tr("Waiting for architect availability");
+  }
   if (
     run.status === "running" &&
     run.externalWait?.attempt === run.attempt &&
@@ -174,9 +185,22 @@ export function reason(state, run, now = Date.now()) {
   const label = status(run, now);
   if (label === word(run, now)) return;
   const check = date(run.quotaWait?.checkAt, true);
-  return [label, check && tr("Next quota check") + " " + check]
+  return [
+    label,
+    ...(label === waits("workspace") ? blockers(state, run) : []),
+    check && tr("Next quota check") + " " + check,
+  ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** The conversations that a run waits for. @param {State} state @param {Run} run */
+function blockers(state, run) {
+  const names = (run.blockedBy ?? []).flatMap((id) => {
+    const other = state.runs.find((r) => r.id === id);
+    return other ? title(state, other.subject) : [];
+  });
+  return [...new Set(names)];
 }
 
 /**

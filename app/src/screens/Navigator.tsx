@@ -200,8 +200,8 @@ const SessionRow = memo(function SessionRow(props: {
     <Row
       id={key}
       title={title}
-      detail={notice?.text}
-      label={[label, status?.label, notice?.text, hint]
+      detail={notice?.text ?? status?.reason}
+      label={[label, status?.reason ?? status?.label, notice?.text, hint]
         .filter(Boolean)
         .join(" · ")}
       selected={current}
@@ -217,7 +217,7 @@ const SessionRow = memo(function SessionRow(props: {
           {delegation && <Undelegated finishing={delegation.finishing} />}
           {status &&
             (status.waiting ? (
-              <Icon name="clock" size={15} tone="muted" />
+              <Icon name="clock" size={15} tone="amber" />
             ) : (
               <Spinner />
             ))}
