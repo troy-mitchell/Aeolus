@@ -351,7 +351,9 @@ open the current card. **Open conversation** leads to the request that the
 attempt works on.
 
 **Activity history**, the clock at the top of the panel, lists the latest 20
-runs. **Earlier runs** at its end adds more. The same list is in the menu of
+runs grouped by local date. **Earlier runs** at its end adds more.
+Use **Search activity** to find a project, task or agent in all known runs
+of the current view, including runs outside the first page. The same list is in the menu of
 the header. Press a run to open its details. At their lower edge you can stop
 a task, review an interrupted one, or amend, redirect or stop a
 [delegated job](web.md#inspect-a-batch). The app names what it is about to

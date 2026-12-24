@@ -120,6 +120,11 @@ Keep the search field, clear button and filters above the results. Use
 the same mark for a conversation and its matches. Leave room for the
 keyboard. Keep the height stable as the results change.
 
+In Activity history, keep the project mark, title and local time on one
+line. Divide the list by local date and separate undated runs. Keep search
+in the header. Filter in the current conversation or across the workspace
+according to where history opened. Keep a way to open each attempt.
+
 ## Interaction
 
 Keep controls in the same relative positions when a message changes, a

@@ -29,7 +29,7 @@ import {
   period,
 } from "./progress.js";
 import { mark, reason, status } from "./run.js";
-import { date, number, tr } from "./text.js";
+import { date, divider, number, stamp, tr } from "./text.js";
 
 /**
  * @typedef {import("./snapshot.js").State} State
@@ -495,17 +495,53 @@ export function menu(state, page, id) {
  * @param {string} page
  * @param {string} id
  * @param {number} [limit] Leave out all but the latest.
+ * @param {string} [query] Search every known run before cutting a page.
+ * @param {number} [now]
  */
-export function history(state, page, id, limit) {
-  return state.runs
-    .filter((r) => page !== "chat" || id === "main" || r.subject === id)
-    .reverse()
-    .slice(0, limit)
-    .map((run) => ({
+export function history(
+  state,
+  page,
+  id,
+  limit = Infinity,
+  query = "",
+  now = Date.now(),
+) {
+  const wanted = query.trim().toLowerCase();
+  const here = page === "chat" && id !== "main";
+  const subjects = new Map(state.subjects.map((s) => [s.id, s]));
+  const rows = [];
+  let previous;
+  for (let i = state.runs.length - 1; i >= 0 && rows.length < limit; i--) {
+    const run = state.runs[i];
+    if (here && run.subject !== id) continue;
+    const subject = subjects.get(run.subject);
+    const name = join(subject?.title ?? title(state, run.subject), run.member?.name);
+    if (
+      wanted &&
+      ![name, agentName(run.architect), run.executor, run.text].some((s) =>
+        s?.toLowerCase().includes(wanted),
+      )
+    )
+      continue;
+    const at = run.started ?? run.ended;
+    const time = stamp(at);
+    /** @type {string} */
+    const day = time
+      ? divider(at, previous, now)
+      : !rows.length || previous
+        ? tr("Date unknown")
+        : "";
+    rows.push({
       key: run.id,
-      title: join(title(state, run.subject), run.member?.name),
+      title: name,
+      mark: subject && identity(subject),
+      time,
+      day,
       run,
-    }));
+    });
+    previous = time ? at : undefined;
+  }
+  return rows;
 }
 
 /**

@@ -786,11 +786,26 @@ async function synthetic() {
   step("an unavailable history is read again after a reconnect");
 
   // Twenty at a time. A new run pushes none of them out.
-  const past = (i) => ({ ...runs[0], id: "past" + i });
+  const past = (i) => ({
+    ...runs[0],
+    id: "past" + i,
+    text: "Archive run " + i,
+  });
   runs = Array.from({ length: 45 }, (_, i) => past(i));
   app.publish();
   await app.history();
   const shown = app.item(/^run-/);
+  await app.item("run-past44").waitFor();
+  assert.equal(await shown.count(), 20);
+  await app.item("history-search").click();
+  const query = app.item("history-query");
+  await query.fill("archivE run 0");
+  await app.item("run-past0").waitFor();
+  assert.equal(await shown.count(), 1);
+  assert.equal(await app.item("earlier").count(), 0);
+  await query.fill("not among these tasks");
+  await app.text("No matching runs").waitFor();
+  await app.item("history-search").click();
   await app.item("run-past44").waitFor();
   assert.equal(await shown.count(), 20);
   runs.push(past(45));

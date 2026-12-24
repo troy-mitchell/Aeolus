@@ -477,6 +477,42 @@ test("history holds the open conversation or everything, the latest first", () =
   );
 });
 
+test("history filters before paging and groups the matches by local date", () => {
+  const at = new Date(2026, 3, 2, 8, 5).getTime();
+  const prior = new Date(2026, 3, 1, 17, 0).getTime();
+  const state = snapshot({
+    runs: [
+      run("one", { id: "yesterday", text: "Check calendar", ended: prior }),
+      run("missing", { id: "old", started: NaN }),
+      run("main", { id: "undated" }),
+      run("two", { id: "early", started: at, executor: "atlas" }),
+      run("one", { id: "late", started: at + 60000, architect: "claude" }),
+    ],
+  });
+  const find = (q: string, limit = 20, id = "main") =>
+    web.history(state, "chat", id, limit, q, at);
+  const rows = find("");
+  assert.deepEqual(
+    rows.map((r: any) => [r.day, r.time]),
+    [
+      ["Today", "08:06"],
+      ["", "08:05"],
+      ["Date unknown", ""],
+      ["", ""],
+      ["Yesterday", "17:00"],
+    ],
+  );
+  assert.deepEqual(rows[0].mark, rows[4].mark);
+  assert.equal(rows[3].mark, undefined);
+  assert.equal(find(" CalENdar ", 1)[0].key, "yesterday");
+  assert.equal(find("PROJECT TWO")[0].day, "Today");
+  assert.equal(find("atlas")[0].key, "early");
+  assert.equal(find("Claude")[0].key, "late");
+  assert.equal(find("project one").length, 2);
+  assert.deepEqual(find("calendar", 20, "two"), []);
+  assert.deepEqual(find("no match"), []);
+});
+
 test("a card names its client, its clock and what the attempt does", () => {
   const now = 1000000;
   const card = (change: object, page = "chat", id = "one") =>

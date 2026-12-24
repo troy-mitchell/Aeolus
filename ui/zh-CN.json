@@ -1,4 +1,9 @@
 {
+  "Date unknown": "日期未知",
+  "Search activity": "搜索活动",
+  "Project, task or agent": "项目、任务或代理",
+  "No matching runs": "没有匹配的运行记录",
+  "Close search": "关闭搜索",
   "What are we working on?": "这次做点什么？",
   "Start a project or send a message to Console.": "新建项目，或直接给主台发消息。",
   "Connection interrupted": "连接已中断",

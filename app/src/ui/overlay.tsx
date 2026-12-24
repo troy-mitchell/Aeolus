@@ -48,6 +48,8 @@ import { themed } from "./theme";
 
 type Look = {
   title: string;
+  /** A search field can replace the visible title. Keep the dialog label. */
+  heading?: ReactNode;
   onClose: () => void;
   footer?: ReactNode;
   children?: ReactNode;
@@ -634,7 +636,7 @@ const LayerView = memo(function LayerView(props: {
                   )}
                   {float ? (
                     <View style={styles.title}>{float.heading}</View>
-                  ) : (
+                  ) : layer.heading ?? (
                   <Text
                     kind="title"
                     lines={question ? undefined : 2}

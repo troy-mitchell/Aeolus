@@ -309,6 +309,8 @@ settings.
   [timing breakdown](terminal.md#diagnose-a-delay).
   Open a card inside its project for the assignment, result and bounded tool
   history.
+  **Activity history** groups runs by local date. **Search activity** filters
+  all runs in that view by project, task or agent before paging the results.
   The interface displays snapshots and published previews. It cannot
   manufacture token-by-token output from a client that only returns a
   final answer.
