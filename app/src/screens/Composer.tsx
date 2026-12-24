@@ -9,6 +9,7 @@ import {
 import {
   Animated,
   Pressable,
+  Keyboard,
   StyleSheet,
   View,
   type TextInputInstance,
@@ -31,6 +32,10 @@ import {
   column,
   CompactButton,
   Field,
+  Frost,
+  IconButton,
+  usePanels,
+  useKeyboard,
   Icon,
   Presence,
   Press,
@@ -53,6 +58,7 @@ import {
   useRoom,
 } from "./ConversationDevice";
 import { useWritingKeys } from "./ConversationKeys";
+import { PhoneDock, useWriting } from "./PhoneDock";
 import { pinned } from "./ConversationRow";
 import type { Cursor } from "./ConversationVisits";
 
@@ -148,59 +154,113 @@ export function Composer(props: {
   );
 
   const { question } = now;
+  const { phone } = usePanels();
+  const keyboard = useKeyboard();
+  const [editing, setEditing] = useState(!!text);
+  const compact = phone && !floating && !editing && !sending;
+  const [wasUp, setWasUp] = useState(false);
+  // The Android back action hides the keyboard and can leave an empty
+  // field focused. Return to the navigation controls in that case too.
+  useEffect(() => {
+    if (keyboard && focused) setWasUp(true);
+    if (!keyboard && wasUp) {
+      setWasUp(false);
+      if (phone && !text && !sending) close();
+    }
+  }, [keyboard, focused, phone, wasUp]);
+  useWriting(phone && !floating && !compact);
+  function close() {
+    Keyboard.dismiss();
+    field.current?.blur();
+    focus(false);
+    setEditing(false);
+  }
+  const extra =
+    subject !== "main" || !!question || !!now.modes.length || !!now.note;
   return (
     <View
       style={[
-        styles.composer,
+        styles.place,
+        phone && styles.narrow,
         { marginBottom: Math.max(below, bottom) },
-        focused && frame,
       ]}
     >
-      <Field
-        ref={field}
-        bare
-        multiline
-        id="draft"
-        label={tr("Message")}
-        placeholder={now.placeholder}
-        minLines={1}
-        // A third of the screen, also above a keyboard.
-        maxLines={Math.max(2, Math.min(9, Math.floor(props.room / 3 / LINE)))}
-        value={text}
-        onChangeText={draft.change}
-        onFocus={() => focus(true)}
-        onBlur={() => focus(false)}
-        onSelectionChange={({ nativeEvent: { selection } }) => {
-          cursor.current = { ...cursor.current, selection };
-        }}
-        {...keys}
-      />
-      <View style={styles.line}>
-        {/* The frame looks like one field, so a press here writes too. */}
-        <Pressable
-          accessible={false}
-          focusable={false}
-          {...unfocusing}
-          onPress={() => field.current?.focus()}
-          style={styles.recipient}
-        >
-          <Text kind="small" lines={1}>
-            {now.recipient}
-          </Text>
-        </Pressable>
-        {/* With an answer it goes at once. On its way out it would take the
-            room of the modes, which come with the turn. */}
-        <Presence key={String(!!sending)} shown={!!question}>
-          <CompactButton
-            id="compose-answer"
-            label={tr("Answer")}
-            onPress={() => question && show("Decision", { id: question.id })}
-          />
-        </Presence>
-        <Presence shown={!!now.modes.length}>
-          <Modes modes={now.modes} hint={hint} onPress={send} />
-        </Presence>
-        {!!now.note && <Text kind="small">{now.note}</Text>}
+      {compact && <PhoneDock tab="chat" />}
+      {compact && now.stop && !text && (
+        <Send shortcut={hint("stop")} busy={ending} ready={false} stop={now.stop.label} onPress={() => now.stop && void end(now.stop)} />
+      )}
+      <View
+        style={[
+          styles.composer,
+          compact ? styles.launcher : styles.expanded,
+          !compact && focused && frame,
+        ]}
+      >
+        <Frost round={compact ? radius.pill : 32} />
+        <View style={styles.input}>
+          {!compact && !floating && (
+            <IconButton
+              id="composer-actions"
+              icon={phone ? "down" : "add"}
+              label={phone ? tr("Close composer") : tr("Quick actions")}
+              kind="default"
+              onPress={() => (phone ? close() : show("Actions"))}
+            />
+          )}
+          <View style={styles.grow}>
+            {compact && (
+              <View pointerEvents="none" style={styles.pencil}>
+                <Icon name="new" size={22} />
+                <Text
+                  kind="small"
+                  tone="ink"
+                  lines={1}
+                  style={styles.write}
+                  maxFontSizeMultiplier={1.5}
+                >
+                  {text ? tr("Draft") : tr("Write")}
+                </Text>
+              </View>
+            )}
+            <Field
+              ref={field}
+              bare
+              multiline
+              id="draft"
+              launcher={compact}
+              label={
+                compact
+                  ? text
+                    ? tr("Continue draft")
+                    : tr("Write a message")
+                  : tr("Message")
+              }
+              placeholder={compact ? "" : now.placeholder}
+              minLines={1}
+              // A third of the screen, also above a keyboard.
+              maxLines={Math.max(
+                2,
+                Math.min(9, Math.floor(props.room / 3 / LINE)),
+              )}
+              // A parked draft remains private and belongs to its original
+              // address. Focus expands this same native field in one gesture.
+              value={compact ? "" : text}
+              onChangeText={(value) => {
+                setEditing(true);
+                draft.change(value);
+              }}
+              onFocus={() => {
+                setEditing(true);
+                focus(true);
+              }}
+              onBlur={() => focus(false)}
+              onSelectionChange={({ nativeEvent: { selection } }) => {
+                cursor.current = { ...cursor.current, selection };
+              }}
+              {...keys}
+            />
+          </View>
+          {!compact && (
         <Send
           busy={ending}
           ready={now.enabled && !!text.trim()}
@@ -211,6 +271,37 @@ export function Composer(props: {
             else void end(now.stop);
           }}
         />
+          )}
+        </View>
+        {!compact && extra && (
+          <View style={styles.line}>
+            <Pressable
+              accessible={false}
+              focusable={false}
+              {...unfocusing}
+              onPress={() => field.current?.focus()}
+              style={styles.recipient}
+              testID="compose-recipient"
+            >
+              <Text kind="small" lines={1}>
+                {now.recipient}
+              </Text>
+            </Pressable>
+            <Presence key={String(!!sending)} shown={!!question}>
+              <CompactButton
+                id="compose-answer"
+                label={tr("Answer")}
+                onPress={() =>
+                  question && show("Decision", { id: question.id })
+                }
+              />
+            </Presence>
+            <Presence shown={!!now.modes.length}>
+              <Modes modes={now.modes} hint={hint} onPress={send} />
+            </Presence>
+            {!!now.note && <Text kind="small">{now.note}</Text>}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -287,13 +378,13 @@ function Send(props: {
         >
           <View style={[styles.send, feedback(state)]}>
             <Presence shown={!busy && !stop} style={styles.sign}>
-              <Icon name="send" size={19} tone="bg" />
+              <Icon name="up" size={23} tone="onPrimary" />
             </Presence>
             <Presence shown={!busy && !!stop} style={styles.sign}>
               <Icon name="stop" size={15} tone="bg" />
             </Presence>
             <Presence shown={busy} style={styles.sign}>
-              <Spinner tone="bg" />
+              <Spinner tone="onPrimary" />
             </Presence>
           </View>
         </Animated.View>
@@ -303,25 +394,50 @@ function Send(props: {
 }
 
 const useStyles = themed((c) => ({
-  composer: {
-    width: "95%",
+  place: {
+    width: "92%",
     maxWidth: column.reading + 24,
     alignSelf: "center",
-    marginTop: 6,
-    paddingHorizontal: 10,
-    paddingTop: 9,
-    paddingBottom: 3,
-    borderWidth: 1,
-    borderColor: c.edge,
-    borderRadius: radius.bubble,
-    backgroundColor: c.sheet,
+    marginTop: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
   },
+  narrow: { width: "100%", paddingHorizontal: 18 },
+  expanded: { flex: 1 },
+  composer: {
+    minWidth: 0,
+    minHeight: 66,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "transparent",
+    borderRadius: 32,
+  },
+  input: { flexDirection: "row", alignItems: "center", gap: 6, flex: 1 },
+  launcher: {
+    width: 66,
+    minHeight: 66,
+    flexShrink: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 33,
+  },
+  grow: { flex: 1, minWidth: 0 },
+  pencil: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+  },
+  write: { fontSize: 12, lineHeight: 16, fontWeight: "500" },
   line: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "flex-end",
     columnGap: 6,
+    paddingHorizontal: 8,
+    paddingTop: 4,
   },
   // As far from the border as the text of the field.
   recipient: {
@@ -340,12 +456,7 @@ const useStyles = themed((c) => ({
     justifyContent: "center",
     borderRadius: touch / 2,
   },
-  send: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: c.ink,
-  },
+  send: { width: 42, height: 42, borderRadius: 21, backgroundColor: c.primary },
   sign: {
     ...StyleSheet.absoluteFill,
     alignItems: "center",

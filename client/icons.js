@@ -10,6 +10,40 @@
 
 /** @satisfies {Record<string, Shape[]>} */
 const shapes = {
+  mail: [
+    ["path", { d: "m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" }],
+    ["rect", { x: "2", y: "4", width: "20", height: "16", rx: "2" }],
+  ],
+  archive: [
+    ["rect", { width: "20", height: "5", x: "2", y: "3", rx: "1" }],
+    ["path", { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" }],
+    ["path", { d: "M10 12h4" }],
+  ],
+  forward: [
+    ["path", { d: "M5 12h14" }],
+    ["path", { d: "m12 5 7 7-7 7" }],
+  ],
+  branch: [
+    ["path", { d: "M15 6a9 9 0 0 0-9 9V3" }],
+    ["circle", { cx: "18", cy: "6", r: "3" }],
+    ["circle", { cx: "6", cy: "18", r: "3" }],
+  ],
+  workflow: [
+    ["rect", { width: "8", height: "8", x: "3", y: "3", rx: "2" }],
+    ["path", { d: "M7 11v4a2 2 0 0 0 2 2h4" }],
+    ["rect", { width: "8", height: "8", x: "13", y: "13", rx: "2" }],
+  ],
+  up: [
+    ["path", { d: "m5 12 7-7 7 7" }],
+    ["path", { d: "M12 19V5" }],
+  ],
+  keyboardDown: [["path", { d: "m6 9 6 6 6-6" }]],
+  terminalSquare: [
+    ["path", { d: "m7 11 2-2-2-2" }],
+    ["path", { d: "M11 13h4" }],
+    ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2", ry: "2" }],
+  ],
+
   mountain: [
     [
       "path",
@@ -341,11 +375,6 @@ const shapes = {
     ["path", { d: "m16 17 5-5-5-5" }],
     ["path", { d: "M21 12H9" }],
     ["path", { d: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" }],
-  ],
-  archive: [
-    ["rect", { width: "20", height: "5", x: "2", y: "3", rx: "1", ry: "1" }],
-    ["path", { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" }],
-    ["path", { d: "M10 12h4" }],
   ],
   trash: [
     ["path", { d: "M10 11v6" }],

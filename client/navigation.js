@@ -19,6 +19,7 @@ import {
   waitingForClientExit,
   waitingRuns,
   workspaceGroups,
+  workspaceLabel,
 } from "./model.js";
 import {
   childCaption,
@@ -49,6 +50,8 @@ import { date, number, tr } from "./text.js";
  * @property {string} [folder] The end of it, if that tells two projects with one title apart.
  * @property {boolean} current
  * @property {Place} open
+ * @property {Session} [shortcut] First pending notice on a conversation.
+ * @property {string} [directory] Short folder for a second line.
  * @property {Notice} [question] Pass it through pending() first.
  * @property {{ mark: "question" | "alert" | "unread", text: string }} [notice]
  * @property {{ label: string, finishing: boolean }} [delegation] Set while it is off.
@@ -61,6 +64,7 @@ import { date, number, tr } from "./text.js";
  *   The inbox heading opens its page. The archive is folded at first.
  * @property {string} label
  * @property {string} count
+ * @property {{ key: "needs"|"unread", label: string, count: string }[]} [counts]
  * @property {Session[]} rows
  * @property {string} [empty]
  *
@@ -76,6 +80,7 @@ import { date, number, tr } from "./text.js";
  * @property {Run} run
  *
  * @typedef {object} Card
+ * @property {import("./appearance.js").Identity} [mark]
  * @property {string} key
  * @property {Run} run
  * @property {boolean} waiting It does not work. The text says why.
@@ -189,6 +194,7 @@ export function header(state, page, id) {
   return {
     title: name,
     crumb: folder(subject?.cwd),
+    peers: workspaceLabel(subject?.workspacePeers),
     hint: subject?.cwd || name,
     configurable: !!subject && supported(state),
     working: page === "chat" && running(state, id).length > 0,
@@ -240,6 +246,7 @@ export function links(state, page, id) {
  */
 export function sidebar(state, page, id, now = Date.now()) {
   const { inbox, running, waiting, idle } = workspaceGroups(state);
+  const counts = outstanding(state);
   const selected = page === "chat" ? id : undefined;
   const off = marks(state);
   const subjects = new Map(state.subjects.map((s) => [s.id, s]));
@@ -250,13 +257,15 @@ export function sidebar(state, page, id, now = Date.now()) {
   for (const { id } of state.subjects)
     for (const name of [title(state, id), title(state, id) + "\n" + where(id)])
       names.set(name, (names.get(name) ?? 0) + 1);
-  const elsewhere =
-    selected === "main" ||
-    [...running, ...waiting].some((r) => r.subject === selected);
-  const chosen = elsewhere
-    ? undefined
-    : inbox.find((i) => i.subject === selected);
-
+  // An inbox item keeps its own target, independent of the session's
+  // position. A question precedes an unread reply for the same session.
+  /** @type {Map<string, Session>} */
+  const shortcuts = new Map();
+  const notices = inbox.map((notice) => {
+    const item = session(notice.subject, { notice });
+    if (!shortcuts.has(notice.subject)) shortcuts.set(notice.subject, item);
+    return item;
+  });
   /** @param {string} id @param {{ run?: Run, notice?: Notice }} [of] @returns {Session} */
   function session(id, { run, notice } = {}) {
     const name = title(state, id),
@@ -276,7 +285,9 @@ export function sidebar(state, page, id, now = Date.now()) {
         (names.get(name) ?? 0) > 1 && names.get(name + "\n" + where(id)) === 1
           ? where(id)
           : undefined,
-      current: selected === id && (!notice || notice === chosen),
+      current: selected === id && !notice,
+      shortcut: !notice ? shortcuts.get(id) : undefined,
+      directory: where(id) !== name ? where(id) : undefined,
       open: notice ? { id, entry: notice.id, visit: true } : { id },
       question:
         notice?.questionId && !notice.requiresResolution ? notice : undefined,
@@ -313,13 +324,12 @@ export function sidebar(state, page, id, now = Date.now()) {
   }));
   return [
     {
-      ...group(
-        "inbox",
-        tr("Inbox"),
-        inbox.map((notice) => session(notice.subject, { notice })),
-        tr("All caught up"),
-      ),
-      count: number(outstanding(state).total),
+      ...group("inbox", tr("Inbox"), notices, tr("All caught up")),
+      count: number(counts.total),
+      counts: [
+        { key: "needs", label: tr("Needs you"), count: number(counts.needs) },
+        { key: "unread", label: tr("Unread"), count: number(counts.unread) },
+      ],
     },
     group("running", tr("Running"), sessions(running), tr("No active work")),
     ...(waiting.length
@@ -344,6 +354,34 @@ function turn(state, run) {
     waiting,
     reason: waiting ? (reason(state, run) ?? label) : undefined,
   };
+}
+
+/**
+ * A compact sidebar keeps a direct path to each notice. Console decisions,
+ * removed projects and further notices with no shortcut stay in the inbox.
+ * Expanding a count additionally shows the targets beside project names.
+ * @param {Group[]} groups
+ * @param {"needs"|"unread"} [expanded]
+ */
+export function withInbox(groups, expanded) {
+  const linked = new Set(
+    groups.flatMap((g) =>
+      g.rows.flatMap((s) => (s.shortcut ? [s.shortcut.key] : [])),
+    ),
+  );
+  return groups.map((group) => ({
+    ...group,
+    data:
+      group.key !== "inbox"
+        ? group.rows
+        : group.rows.flatMap((item) => {
+            if (!linked.has(item.key)) return [item];
+            return (item.notice?.mark === "unread" ? "unread" : "needs") ===
+              expanded
+              ? [{ ...item, key: "peek-" + item.key }]
+              : [];
+          }),
+  }));
 }
 
 /**
@@ -577,6 +615,7 @@ function card(state, run, waiting, now) {
   return {
     key: run.id,
     run,
+    mark: subject && identity(subject),
     actor,
     title: name,
     label: name + " · " + status(run),

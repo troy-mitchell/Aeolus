@@ -282,7 +282,13 @@ async function scenario(options) {
 
   // An empty daemon says so in every group and in the search.
   await drawer();
-  await shows("All caught up", item("project-list"));
+  for (const kind of ["needs", "unread"]) {
+    const group = item("summary-" + kind);
+    assert.match(await group.innerText(), /0$/);
+    await group.click();
+    await shows("All caught up", item("project-list"));
+    await group.click();
+  }
   await shows("No idle sessions", item("project-list"));
   await item("search-projects").click();
   await shows("No projects yet");
@@ -733,9 +739,10 @@ async function scenario(options) {
   await capture("appearance");
   await item("appearance-save").click();
   await gone("appearance-save");
-  assert.deepEqual(sent().map((p) => p.appearance), [
-    { icon: "radio", color: "grape" },
-  ]);
+  assert.deepEqual(
+    sent().map((p) => p.appearance),
+    [{ icon: "radio", color: "grape" }],
+  );
   await back();
   await item("conversation").click();
   await item("appearance").click();
@@ -744,7 +751,10 @@ async function scenario(options) {
   await item("icon-auto").click();
   await item("appearance-save").click();
   await gone("appearance-save");
-  assert.deepEqual(sent().map((p) => p.appearance), [{ icon: null }]);
+  assert.deepEqual(
+    sent().map((p) => p.appearance),
+    [{ icon: null }],
+  );
   await back();
   await gone("delegation");
 
@@ -863,7 +873,7 @@ async function scenario(options) {
           menu.top - button.bottom,
         ].map(Math.round);
       });
-    const below = [280, 0, 6];
+    const below = [300, 0, 6];
     assert.deepEqual(await spot(), below);
     // It follows its button and stays in a low window.
     await page.setViewportSize({ width: 1000, height: 260 });

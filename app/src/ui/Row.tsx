@@ -26,6 +26,8 @@ export function Row(props: {
   selected?: boolean;
   /** Where a mouse can hit a lower line, in a docked panel or a menu. */
   low?: boolean;
+  /** Keep compact project names on one line and expose the complete tip. */
+  oneLine?: boolean;
   disabled?: boolean;
   /** Announced instead of the title and the detail. */
   label?: string;
@@ -42,7 +44,7 @@ export function Row(props: {
         <Text
           kind="label"
           tone={tone}
-          lines={detail === undefined ? 2 : 1}
+          lines={detail === undefined && !props.oneLine ? 2 : 1}
           style={!selected && styles.plain}
         >
           {props.title}
@@ -73,7 +75,7 @@ export function Row(props: {
       disabled={props.disabled}
       onPress={props.onPress}
       {...(props.href && link(props.href))}
-      fill={selected ? "tint" : "none"}
+      fill={selected ? "selected" : "none"}
       style={[
         styles.row,
         props.low && styles.low,
@@ -121,10 +123,10 @@ const useStyles = themed((c) => ({
     paddingVertical: 7,
     borderRadius: radius.control,
   },
-  low: { minHeight: line },
+  low: { minHeight: Math.max(44, line), paddingVertical: 6 },
   text: { flex: 1, minWidth: 0 },
   plain: { fontWeight: "400" },
-  active: { backgroundColor: c.active },
+  active: { backgroundColor: c.selected, boxShadow: "0 3px 10px " + c.lift },
   disabled: { opacity: 0.45 },
   fact: {
     minHeight: 30,

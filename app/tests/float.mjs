@@ -379,7 +379,9 @@ const cases = {
       assert.equal(await page.evaluate(() => location.hash), "#project/notes");
       const wide = width >= 800;
       assert.equal(await item("back").count(), wide ? 0 : 1);
-      assert.equal(await item("projects").count(), 0);
+      // A phone keeps Projects in its dock and Back above the project.
+      assert.equal(await item("projects").count(), width < 600 ? 1 : 0);
+      assert.equal(await item("dock-chat").count(), width < 600 ? 1 : 0);
       await ui.search("release", "other");
       await ui.title("Release checks");
       assert.equal(await ui.float.count(), 0);

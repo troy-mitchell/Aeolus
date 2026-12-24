@@ -2748,42 +2748,21 @@ const cases = {
     const b = await project("Parser limits");
     forget();
 
+    await draft.focus();
     assert.equal(
       await draft.getAttribute("placeholder"),
       "Ask anything across your projects…",
     );
     assert(await send.isDisabled(), "nothing to send");
-    // The recipient begins where the text above it does.
-    const [field, recipient] = await Promise.all([
-      draft.evaluate((node) => {
-        const { paddingLeft, borderLeftWidth } = getComputedStyle(node);
-        return (
-          node.getBoundingClientRect().x +
-          parseFloat(paddingLeft) +
-          parseFloat(borderLeftWidth)
-        );
-      }),
-      send
-        .locator("..")
-        .evaluate((line) => line.firstElementChild.getBoundingClientRect().x),
-    ]);
-    assert(Math.abs(field - recipient) <= 1, `${recipient}, not ${field}`);
-    // The room beside the button belongs to the field, to its upper edge.
-    const writes = () =>
-      draft.evaluate((node) => node === document.activeElement);
-    const blank = async () => {
-      const { x, y } = await send.boundingBox();
-      await page.mouse.click(x - 40, y + 4);
-    };
-    await draft.blur();
-    await blank();
-    assert(await writes(), "The press did not begin to write");
-    await page.keyboard.type("For it");
-    await draft.press("Home");
-    await blank();
-    await page.keyboard.type("Not ");
-    assert.equal(await value(), "Not For it");
-    assert.deepEqual(sent(), []);
+    // The field expands between two distinct, reachable controls.
+    const field = await draft.boundingBox();
+    const leading = await item("composer-actions").boundingBox();
+    const arrow = await send.boundingBox();
+    assert(
+      leading.x + leading.width <= field.x && field.x + field.width <= arrow.x,
+    );
+    assert(leading.width >= 44 && arrow.width >= 44 && field.width > 145);
+    assert.equal(await item("title").innerText(), "Console");
     await draft.fill("For the console");
     await ui.open(a);
     assert.equal(await value(), "");
@@ -2811,6 +2790,7 @@ const cases = {
 
     // Grow to a limit. The text above follows the end or stays.
     await ui.open("notes");
+    await draft.focus();
     const { height } = await draft.boundingBox();
     await draft.press("Enter");
     await draft.press("Enter");
@@ -2977,6 +2957,7 @@ const cases = {
     await page.reload();
     await ui.settled();
     await ui.open(b);
+    await draft.focus();
     assert.equal(
       await draft.getAttribute("placeholder"),
       "This client no longer accepts input · End turn and send · Queue",
@@ -3089,6 +3070,13 @@ const cases = {
       await ui.rest(200);
       assert.equal(await question.count(), 0);
       await ui.open(id);
+      // Returning to a running conversation keeps Stop in reach even
+      // beside a collapsed editor. A second Stop would be ambiguous.
+      await stop.waitFor();
+      assert.equal(await stop.count(), 1);
+      const bounds = await stop.boundingBox();
+      assert(bounds.x >= 0 && bounds.x + bounds.width <= width);
+      assert(Math.min(bounds.width, bounds.height) >= 44);
       await stop.click();
       await question.waitFor();
       await answer("confirm");
@@ -3098,6 +3086,12 @@ const cases = {
       assert.equal(body.expectedAttempt, run.attempt);
       assert.equal(body.expectedStatus, "running");
       await f.until((s) => !s.runs.some((r) => r.status === "running"));
+      await stop.waitFor({state: "detached"});
+      if(width < 600) {
+        await item("dock-chat").waitFor();
+        assert.equal(await send.count(), 0);
+        await draft.tap();
+      }
       await send.waitFor();
       assert(await send.isDisabled());
       assert.equal(sent("/cancel").length, 1);

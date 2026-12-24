@@ -347,7 +347,7 @@ async function desktop(open) {
   const press = (key) => page.keyboard.press(key);
   assert.match(
     await item("project-list").innerText(),
-    /^Inbox\s+3\s[^]*\sRunning\s+2\s[^]*\sIdle\s+3\s/,
+    /^Inbox\s+Needs you\s+1\s+Unread\s+2\s+Running\s+2\s[^]*\sIdle\s+6\s/,
   );
   const cards = page.locator('[data-testid^="work-"]');
   const steps = page.locator('[data-testid^="step-"]');
@@ -367,17 +367,26 @@ async function desktop(open) {
   await shot("desktop-light");
   const background = () =>
     page.evaluate(() => {
-      let node = document.querySelector("[data-testid=status]");
-      const color = () => getComputedStyle(node).backgroundColor;
-      while (/, 0\)$/.test(color())) node = node.parentElement;
-      return color();
+      return getComputedStyle(document.querySelector("[data-testid=sky]"))
+        .backgroundColor;
     });
-  assert.equal(await background(), "rgb(255, 255, 255)");
+  assert.equal(await background(), "rgb(242, 242, 246)");
+  const needs = item("summary-needs"),
+    unread = item("summary-unread");
+  await needs.click();
+  await item("peek-notice-offline-prompt").waitFor();
+  await unread.click();
+  assert.equal(await needs.getAttribute("aria-expanded"), "false");
+  assert.equal(await unread.getAttribute("aria-expanded"), "true");
+  await item("peek-notice-webhook").waitFor();
+  await unread.click();
+  assert.equal(await item("peek-notice-webhook").count(), 0);
+  assert.equal(await item("notice-webhook").count(), 1);
 
-  // A mouse needs less height than a finger, so more projects fit.
   const height = async (id) => (await item(id).boundingBox()).height;
-  for (const id of ["main-link", "group-inbox", "subject-kit", "usage-link"])
-    assert.equal(await height(id), 36, id);
+  for (const id of ["main-link", "summary-needs", "subject-kit", "usage-link"])
+    assert((await height(id)) >= 44 && (await height(id)) <= 48, id);
+  assert.equal(await height("group-inbox"), 36);
 
   // A row that cannot show everything tells it to a resting mouse.
   const row = item("notice-offline-prompt");
@@ -407,19 +416,19 @@ async function desktop(open) {
   assert.equal(await item("activity").getAttribute("aria-expanded"), "false");
   assert.deepEqual(await middle(), {
     x: left.width,
-    width: 1280 - left.width,
+    width: 1280 - left.width - 16,
   });
   await item("hide-projects").focus();
   await press("Enter");
   await item("panel-left").waitFor({ state: "hidden" });
   await still();
   assert.equal(await focused(page), "projects");
-  assert.deepEqual(await middle(), { x: 0, width: 1280 });
+  assert.deepEqual(await middle(), { x: 16, width: 1248 });
   await shot("desktop-focus");
   // This browser remembers it, and the draft, which belongs to the tab.
   await page.reload();
   await settled(page);
-  assert.deepEqual(await middle(), { x: 0, width: 1280 });
+  assert.deepEqual(await middle(), { x: 16, width: 1248 });
   assert.equal(await item("draft").inputValue(), "keep this draft");
   await item("projects").focus();
   await press("Enter");
@@ -589,15 +598,15 @@ async function sliding({ page, still }) {
       return seen;
     }, id);
   const between = (seen, i, width) =>
-    seen.filter((at) => at[i] > 1 && at[i] < width - 1).length;
+    seen.filter((at) => at[i] > (i === 1 ? 17 : 1) && at[i] < width - 1).length;
   const width = 1280 * 0.187;
   for (const [id, sign] of [
     ["hide-projects", -1],
     ["projects", 1],
   ]) {
     const seen = await record(id);
-    const end = sign > 0 ? width : 0;
     for (const i of [0, 1]) {
+      const end = sign > 0 ? width : i === 1 ? 16 : 0;
       assert(between(seen, i, width) > 4, id + " " + JSON.stringify(seen));
       assert(
         seen.every((at, n) => !n || (at[i] - seen[n - 1][i]) * sign >= -0.5),
@@ -679,7 +688,7 @@ async function widths(open) {
     assert.equal(await item("projects").count(), 0);
     assert.equal(await item("panel-right").isVisible(), !!right);
     if (right) near((await box("panel-right")).width, right);
-    near((await box("entries")).width, width - left - (right ?? 0));
+    near((await box("entries")).width, width - left - (right ?? 16));
   }
   // A sheet that is open stays while the window changes.
   await item("usage-link").click();
@@ -827,7 +836,7 @@ async function phone(open) {
   assert.equal(await inert(), false);
   assert.equal(await focused(page), "activity");
   await item("projects").click();
-  assert.equal((await item("subject-kit").boundingBox()).height, 44);
+  assert((await item("subject-kit").boundingBox()).height >= 50);
   await item("theme").click();
   await shot("phone-inbox");
   // The keyboard stays in the drawer.
@@ -840,7 +849,7 @@ async function phone(open) {
       }),
     );
   }
-  await page.mouse.click(380, 500);
+  await item("left-projects").click();
   await hidden("left");
   await item("projects").click();
   await press("Control+k");
@@ -878,7 +887,7 @@ async function phone(open) {
   await page.setViewportSize({ width: 320, height: 640 });
   await item("projects").click();
   const { x, width } = await t.box("panel-left");
-  assert.deepEqual([x, width], [0, 272]);
+  assert.deepEqual([x, width], [0, 320]);
   await still();
   await shot("phone-narrow");
   assert.deepEqual(writes, []);

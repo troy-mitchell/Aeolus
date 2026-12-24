@@ -22,6 +22,7 @@ import { tr } from "../../../client/text.js";
 import { useBack } from "./back";
 import { IconButton } from "./Button";
 import type { IconId } from "./Icon";
+import { Sky } from "./Surfaces";
 import { useBottom } from "./insets";
 import { move, useReducedMotion } from "./motion";
 import {
@@ -49,9 +50,11 @@ export function usePanels() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const hidden = useSyncExternalStore(folded.subscribe, folded.get, folded.get);
+  const phone = width < 600;
   const narrow = width < from.left;
   const wide = width >= from.right;
   return {
+    phone,
     left: {
       docked: !narrow,
       shown: !narrow && !hidden.left,
@@ -59,7 +62,9 @@ export function usePanels() {
       width:
         insets.left +
         (narrow
-          ? Math.min(304, width * 0.85)
+          ? phone
+            ? width - insets.left
+            : Math.min(304, width * 0.85)
           : Math.min(286, Math.max(234, width * 0.187))),
     },
     right: {
@@ -69,7 +74,9 @@ export function usePanels() {
         insets.right +
         (wide
           ? Math.min(322, Math.max(252, width * 0.204))
-          : Math.min(348, width * 0.91)),
+          : phone
+            ? width - insets.right
+            : Math.min(348, width * 0.91)),
     },
   };
 }
@@ -95,6 +102,7 @@ export function PanelButton(props: {
   if (docked && (close ? !fold : shown)) return null;
   return (
     <IconButton
+      glass={!docked || !close}
       {...button}
       // The left one has its place in the panel where it is beside it.
       icon={close && !docked && side === "right" ? "close" : props.icon}
@@ -253,9 +261,17 @@ export function Panels(props: {
           styles.fill,
           moving && panels[moving].docked && !still && slide,
           {
-            marginLeft: panels.left.shown ? panels.left.width : 0,
+            marginLeft: panels.left.shown
+              ? panels.left.width
+              : panels.left.docked
+                ? 16
+                : 0,
             marginRight:
-              panels.right.shown && props.right ? panels.right.width : 0,
+              panels.right.shown && props.right
+                ? panels.right.width
+                : panels.left.docked && props.right
+                  ? 16
+                  : 0,
           },
         ]}
       >
@@ -306,6 +322,7 @@ export function Panels(props: {
                 },
               ]}
             >
+              {!docked && <Sky />}
               <PanelContent
                 side={side}
                 name={props.names[side]}
@@ -333,6 +350,7 @@ function PanelContent(props: {
 }) {
   const insets = useSafeAreaInsets();
   const bottom = useBottom();
+  const { phone } = usePanels();
   return (
     <View
       {...useSurface(props.covered, props.open)}
@@ -340,9 +358,9 @@ function PanelContent(props: {
       style={{
         flex: 1,
         paddingTop: insets.top,
-        paddingBottom: Math.max(8, bottom),
-        paddingLeft: props.side === "left" ? insets.left : 0,
-        paddingRight: props.side === "right" ? insets.right : 0,
+        paddingBottom: Math.max(phone ? 12 : 8, bottom),
+        paddingLeft: phone || props.side === "left" ? insets.left : 0,
+        paddingRight: phone || props.side === "right" ? insets.right : 0,
       }}
     >
       {props.children}
@@ -357,10 +375,8 @@ const useStyles = themed((c) => ({
     position: "absolute",
     top: 0,
     bottom: 0,
-    borderColor: c.line,
-    backgroundColor: c.panel,
   },
-  left: { left: 0, borderRightWidth: 1 },
-  right: { right: 0, borderLeftWidth: 1 },
-  raised: { boxShadow: `0 10px 46px ${c.shade}` },
+  left: { left: 0 },
+  right: { right: 0 },
+  raised: { backgroundColor: c.panel, boxShadow: `0 10px 46px ${c.shade}` },
 }));

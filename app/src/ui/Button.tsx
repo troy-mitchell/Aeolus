@@ -126,12 +126,25 @@ export function IconButton(
             )}
           </View>
           {props.badge && (
+            <ButtonBadge id={props.id} {...props.badge} />
+          )}
+        </>
+      )}
+    </Press>
+  );
+}
+
+/** The button announces the count in its label. */
+export function ButtonBadge(props: {id?: string; text: string; tone: Tone}) {
+  const styles = useStyles();
+  const colors = useColors();
+  return (
             <View
               testID={props.id && props.id + "-badge"}
               aria-hidden
               style={[
                 styles.badge,
-                { backgroundColor: colors[props.badge.tone] },
+                { backgroundColor: colors[props.tone] },
               ]}
             >
               <Text
@@ -140,13 +153,9 @@ export function IconButton(
                 maxFontSizeMultiplier={1.4}
                 style={styles.count}
               >
-                {props.badge.text}
+                {props.text}
               </Text>
             </View>
-          )}
-        </>
-      )}
-    </Press>
   );
 }
 

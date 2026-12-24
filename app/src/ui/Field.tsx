@@ -26,13 +26,15 @@ export function Field(
     hint?: string;
     error?: string;
     bare?: boolean;
+    /** A compact message field opens in place on focus. */
+    launcher?: boolean;
     busy?: boolean;
     minLines?: number;
     maxLines?: number;
     ref?: Ref<TextInputInstance>;
   },
 ) {
-  const { id, label, hint, error, bare, busy, ...rest } = props;
+  const { id, label, hint, error, bare, launcher, busy, ...rest } = props;
   const { minLines, maxLines, autoFocus, ref, ...input } = rest;
   const own = useRef<TextInputInstance>(null);
   useImperativeHandle(ref, () => own.current!, []);
@@ -47,7 +49,7 @@ export function Field(
       ref={own}
       testID={id}
       accessibilityLabel={label}
-      placeholderTextColor={colors.muted}
+      placeholderTextColor={launcher ? colors.ink : colors.muted}
       selectionColor={colors.accent}
       cursorColor={colors.accent}
       aria-busy={busy}
@@ -80,14 +82,16 @@ export function Field(
               (busy || input.editable === false) && styles.disabled,
             ],
         // After the smallest height of a single line.
-        input.multiline && [
-          platform.growing,
-          styles.multiline,
-          {
-            minHeight: (minLines ?? 3) * line + around,
-            maxHeight: (maxLines ?? 8) * line + around,
-          },
-        ],
+        launcher && styles.launcher,
+        input.multiline &&
+          !launcher && [
+            platform.growing,
+            styles.multiline,
+            {
+              minHeight: (minLines ?? 3) * line + around,
+              maxHeight: (maxLines ?? 8) * line + around,
+            },
+          ],
       ]}
     />
   );
@@ -121,6 +125,7 @@ const useStyles = themed((c) => ({
     backgroundColor: c.raised,
   },
   bare: { paddingHorizontal: 4, paddingVertical: 3 },
+  launcher: { minHeight: 66, padding: 0 },
   focused: { borderColor: c.accent },
   wrong: { borderColor: c.red },
   disabled: { opacity: 0.6 },

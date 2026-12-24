@@ -99,7 +99,7 @@ test("one row at most is current, and never outside the chat", () => {
   const at = (page: string, id: string) =>
     current(web.sidebar(state, page, id));
   assert.deepEqual(at("chat", "one"), ["subject-one"]);
-  assert.deepEqual(at("chat", "two"), ["notice-note-two"]);
+  assert.deepEqual(at("chat", "two"), ["subject-two"]);
   assert.deepEqual(at("chat", "three"), ["subject-three"]);
   assert.deepEqual(at("chat", "main"), []);
   assert.deepEqual(at("inbox", "one"), []);
@@ -119,6 +119,66 @@ test("one row at most is current, and never outside the chat", () => {
   );
 });
 
+test("a project keeps its place and a separate shortcut as its inbox changes", () => {
+  const request = notice("one", { needs: true, questionId: "Q", id: "first" });
+  const state = snapshot({
+    inbox: [
+      notice("one"),
+      request,
+      notice("two"),
+      notice("gone", { muted: true }),
+    ],
+    runs: [run("one", { status: "waiting" })],
+  });
+  const [inbox, , waiting, idle] = web.sidebar(state, "chat", "one");
+  assert.deepEqual(
+    inbox.counts.map((c: any) => [c.key, c.count]),
+    [
+      ["needs", "1"],
+      ["unread", "2"],
+    ],
+  );
+  assert.deepEqual(waiting.rows[0].open, { id: "one" });
+  assert.equal(waiting.rows[0].shortcut.question, request);
+  assert.deepEqual(
+    idle.rows.map((r: any) => [r.open.id, r.shortcut?.key]),
+    [
+      ["three", undefined],
+      ["two", "notice-note-two"],
+    ],
+  );
+  state.inbox = [notice("one")];
+  const [newInbox, , same] = web.sidebar(state, "chat", "one");
+  assert.equal(same.rows[0].key, waiting.rows[0].key);
+  assert.equal(same.rows[0].shortcut.key, "notice-note-one");
+  assert.equal(newInbox.counts[0].count, "0");
+});
+
+test("console decisions, further replies and removed projects have a direct inbox target", () => {
+  const state = snapshot({
+    inbox: [
+      notice("one"),
+      notice("gone"),
+      notice("main", { needs: true }),
+      notice("one", { id: "second" }),
+    ],
+  });
+  const groups = web.sidebar(state, "chat", "main");
+  const ids = (expanded?: string) =>
+    web.withInbox(groups, expanded)[0].data.map((row: any) => row.key);
+  assert.deepEqual(ids(), [
+    "notice-note-main",
+    "notice-note-gone",
+    "notice-second",
+  ]);
+  assert.deepEqual(ids("unread"), [
+    "notice-note-main",
+    "peek-notice-note-one",
+    "notice-note-gone",
+    "notice-second",
+  ]);
+  assert.deepEqual(ids("needs"), ids());
+});
 test("projects with the same title show their folder", () => {
   const state = snapshot();
   state.subjects[2].title = "Project one";
@@ -290,11 +350,17 @@ test("the header and the menu describe the open conversation", () => {
   assert.deepEqual(web.header(state, "chat", "two"), {
     title: "Project two",
     crumb: "two",
+    peers: undefined,
     hint: "/work/two",
     configurable: true,
     working: false,
     turn: undefined,
   });
+  state.subjects[1].workspacePeers = 2;
+  assert.equal(
+    web.header(state, "chat", "two").peers,
+    "Other active sessions 2",
+  );
   // The mark on the activity button. The console shows the work of all.
   const busy = snapshot({ runs: [run("one")] });
   const working = (page: string, id: string) =>
@@ -319,6 +385,7 @@ test("the header and the menu describe the open conversation", () => {
     assert.deepEqual(web.header(state, page, id), {
       title,
       crumb: undefined,
+      peers: undefined,
       hint: title,
       configurable: false,
       working: false,

@@ -7,6 +7,7 @@ import {
   releasable,
   sendBody,
   title,
+  workspaceLabel,
 } from "./model.js";
 import { stop } from "./run.js";
 import { tr } from "./text.js";
@@ -200,7 +201,7 @@ export function compose(state, id, online) {
           agentName(subject.adapter),
           subject.model,
           effort,
-          peers > 0 && tr("Other active sessions") + " " + peers,
+          workspaceLabel(peers),
         ]
           .filter(Boolean)
           .join(" · ")

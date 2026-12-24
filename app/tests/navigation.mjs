@@ -188,10 +188,10 @@ const cases = {
       await ui.choose("settings-link");
       await item("settings").waitFor();
       if (phone) {
-        // One button leads back, at the place of the one it replaces.
+        // Secondary pages have a single, reachable back control.
         assert.equal(await item("projects").count(), 0);
         const back = await item("back").boundingBox();
-        assert(back.x < 12 && back.width >= 44 && back.height >= 44);
+        assert(back.x <= 18 && back.width >= 44 && back.height >= 44);
         await item("back").click();
       } else {
         assert.equal(await item("back").count(), 0);
@@ -556,7 +556,7 @@ const cases = {
     ok("escape stays and signing out forgets the place");
   },
 
-  /** The header and the drawer keep one button at one place. */
+  /** Keep the dock in reach on all three views and the header in reach when writing. */
   async header() {
     const ui = await client("header");
     const { page, item } = ui;
@@ -567,15 +567,23 @@ const cases = {
     const open = await spot("projects");
     await item("projects").click();
     await item("hide-projects").waitFor();
-    assert.deepEqual(await spot("hide-projects"), open);
+    assert(open[1] > 720);
+    assert.deepEqual(await spot("left-projects"), open);
+    const close = await spot("hide-projects");
+    assert(
+      close[0] > 300 && close[1] < 50 && Math.min(...close.slice(2)) >= 44,
+    );
+    assert((await spot("settings-link"))[1] + 44 < open[1]);
     await page.screenshot({ path: screenshots + "/navigation-drawer.png" });
     await page.touchscreen.tap(open[0] + 22, open[1] + 22);
     await item("panel-left").waitFor({ state: "hidden" });
 
     // Inside a project the way back has its place.
     await ui.choose("subject-notes");
-    assert.equal(await item("projects").count(), 0);
-    assert.deepEqual(await spot("back"), open);
+    assert.deepEqual(await spot("projects"), open);
+    const back = await spot("back");
+    assert(back[0] < 24 && back[1] < 60 && Math.min(...back.slice(2)) >= 44);
+    assert.equal(await item("projects-badge").count(), 0);
 
     // The name opens the settings, with room for a finger.
     const name = await item("conversation").boundingBox();
@@ -602,7 +610,67 @@ const cases = {
     });
     await page.getByLabel("Show activity", { exact: true }).waitFor();
     await ui.close();
-    ok("each button of the header has one place and says what it does");
+    ok("the dock keeps its place and each button says what it does");
+  },
+  async typing() {
+    for (const width of [320, 390, 595]) {
+      const ui = await client("typing", { width });
+      const { page, item } = ui;
+      const bounds = async (id) => {
+        const box = await item(id).boundingBox();
+        assert(box, id);
+        assert(
+          box.width >= 44 &&
+            box.height >= 44 &&
+            box.x >= 0 &&
+            box.x + box.width <= width &&
+            box.y + box.height <= 844,
+          id,
+        );
+        return box;
+      };
+      const draft = item("draft");
+      const pencil = await bounds("draft");
+      const tab = await bounds("activity");
+      assert(pencil.x > tab.x + tab.width && pencil.y <= tab.y);
+      await bounds("projects");
+      await bounds("to-console");
+      await draft.tap();
+      await item("composer-actions").waitFor();
+      assert(await draft.evaluate((el) => document.activeElement === el));
+      assert((await bounds("projects")).y < 60);
+      await draft.fill("draft in Console");
+      await item("composer-actions").tap();
+      await item("dock-chat").waitFor();
+      assert.equal(await draft.inputValue(), "");
+      assert.equal(await draft.getAttribute("aria-label"), "Continue draft");
+      await ui.choose("subject-notes");
+      await ui.title("Field notes");
+      await draft.tap();
+      assert.equal(await draft.inputValue(), "");
+      await draft.fill("private notes");
+      await item("composer-actions").tap();
+      await item("back").tap();
+      await ui.title("Console");
+      await draft.tap();
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-testid=draft]")?.value ===
+          "draft in Console",
+      );
+      await ui.choose("subject-notes");
+      await ui.title("Field notes");
+      await draft.tap();
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-testid=draft]")?.value ===
+          "private notes",
+      );
+      await ui.close();
+    }
+    ok(
+      "narrow docks fit, one tap focuses the field and minimizing never moves drafts",
+    );
   },
 
   /** The drawer closes before the next conversation keeps the phone busy. */
@@ -700,7 +768,7 @@ const cases = {
     // The same for a press beside it.
     await ui.drawer();
     await page.waitForTimeout(500);
-    const closed = await frames(() => page.touchscreen.tap(370, 500));
+    const closed = await frames(() => item("left-projects").tap());
     const slid = new Set(closed.map((p) => Math.round(p.drawer)));
     assert(slid.size >= places(closed, 5), "the drawer closes: " + [...slid]);
     assert.equal(closed.at(-1).drawer, 0);
@@ -758,7 +826,7 @@ const cases = {
           return [x, y, width, height];
         };
         const [button, badge] = ["", "-badge"].map(
-          (part) => at("projects" + part) ?? at("back" + part),
+          (part) => at("back" + part) ?? at("projects" + part),
         );
         return {
           label: button.ariaLabel,

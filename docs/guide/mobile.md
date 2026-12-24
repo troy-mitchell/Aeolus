@@ -90,11 +90,14 @@ new token on your other devices.
 
 ## Find your way
 
-The button on the left of the header opens your projects, the one on the
-right the current work, with a dot while something runs. A swipe from either
-side does the same. The same button, a tap beside the panel or a swipe back
-closes it. A tablet or a phone on its side can show the panels permanently.
-The left button also shows how many decisions and unread replies wait for you.
+The bottom bar opens **Projects**, **Console** and **Activity**. The dot on
+Activity means work is running. Tap the selected panel tab again or swipe
+back to close it. The round button beside the bar offers **New** in
+Projects and **History** in Activity. In a conversation it opens the
+composer. While writing, both panels are available from the header.
+A swipe from either edge opens that panel too. A tablet or a phone on its
+side can show the panels permanently.
+The Projects or Back button also shows how many decisions and unread replies wait for you.
 The number is amber while a decision is among them and gray for replies alone.
 
 A project that you select on the console opens above it. A strip of the console
@@ -170,6 +173,9 @@ or in a code block copies all of it. Links open in your browser.
 
 ### Send a message
 
+Tap **Write** and type. The down arrow folds the composer. **Draft**
+brings the text back without sending it.
+
 Each conversation keeps its own draft on the phone, even if the app ends or
 you sign out. Enter starts a new line. The button beside the text sends it, and
 so does Ctrl+Enter or Cmd+Enter of a hardware keyboard. The
@@ -219,13 +225,15 @@ The panel on the left holds every conversation.
 
 | Group | What it lists |
 | --- | --- |
-| **Inbox** | Questions, marked with a question mark, and unread replies, marked with a dot. Select the heading for the [whole list](#work-through-the-inbox). |
+| **Inbox** | Tap **Needs you** or **Unread** to expand that group. Select the heading for the [whole list](#work-through-the-inbox). |
 | **Running** | Work in progress |
 | **Waiting** | Queued or blocked work. The group appears only when there is some. |
 | **Idle** | Everything else, the latest first |
 | **Archived** | [Archived conversations](#archive-a-conversation). Press the heading to show or hide them. The group appears only when there are some. |
 
-Select a question to answer it, and any other row to open its conversation.
+Select a project by name to open its conversation. Select the question
+mark beside it to answer a question, or the blue dot to go to a reply.
+These shortcuts keep the project in its group while a notice is pending.
 A minus sign means that [delegation is off](delegation.md#turn-delegation-off-for-one-conversation).
 A half-filled circle means that executor jobs still have to finish.
 

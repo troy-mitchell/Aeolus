@@ -391,7 +391,7 @@ async function settings(served, listen, token, f, names) {
         if (color !== "rgba(0, 0, 0, 0)") return color;
       }
     });
-  const [night, day] = ["rgb(19, 19, 20)", "rgb(255, 255, 255)"];
+  const [night, day] = ["rgb(3, 3, 5)", "rgb(242, 242, 246)"];
   const chosen = async (id, color) => {
     assert.deepEqual(
       await Promise.all(themes.map(checked)),

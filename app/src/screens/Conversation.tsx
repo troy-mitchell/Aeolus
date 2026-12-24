@@ -16,11 +16,13 @@ import { useActions, useSession, type View as Session } from "../session";
 import {
   Badge,
   Button,
+  radius,
   Empty,
   IconButton,
   Presence,
   themed,
   useReducedMotion,
+  usePanels,
 } from "../ui";
 import { Composer } from "./Composer";
 import { useRoom } from "./ConversationDevice";
@@ -42,6 +44,7 @@ export function Conversation() {
   const { memory, shared, own, handed } = useVisit(subject);
   const { pages, reads, draft } = shared;
   const cursor = useRef<Cursor>(handed?.cursor ?? { focused: false });
+  const { left: projects } = usePanels();
   const list = useRef<ListHandle>(null);
   // Folding and paging change the rows without a snapshot.
   const all = useSession((s) => s.fold);
@@ -167,7 +170,7 @@ export function Conversation() {
   return (
     <View
       {...keys}
-      style={styles.screen}
+      style={[styles.screen, projects.docked && styles.pane]}
       onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
     >
       <Fold.Provider value={fold}>
@@ -261,6 +264,13 @@ function Latest(props: {
 
 const useStyles = themed((c) => ({
   screen: { flex: 1 },
+  pane: {
+    backgroundColor: c.paper,
+    borderRadius: radius.pane,
+    overflow: "hidden",
+    marginBottom: 18,
+    boxShadow: "0 3px 10px " + c.lift,
+  },
   reader: { flex: 1 },
   alone: { flexGrow: 1 },
   earlier: { alignItems: "center", paddingBottom: 14 },

@@ -6,6 +6,8 @@ import { tr } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
 import {
   AgentMark,
+  SubjectMark,
+  usePanels,
   Badge,
   bar,
   Dot,
@@ -25,6 +27,7 @@ import {
   useTip,
 } from "../ui";
 import { useTurn } from "./RunCard";
+import { PhoneDock } from "./PhoneDock";
 import { useRepaint } from "./RunCardLines";
 import { RunMark } from "./RunMark";
 
@@ -32,6 +35,7 @@ import { RunMark } from "./RunMark";
 export function Activity() {
   const styles = useStyles();
   const { show, drawer } = useActions();
+  const { phone, right } = usePanels();
   const work = useSession((s) => cards(s.state, s.page, s.subject).map(lean));
   const place = useSession((s) => s.page + s.subject);
   const open = useTurn(useSession((s) => s.subject));
@@ -41,17 +45,21 @@ export function Activity() {
   useRepaint(expiry.length ? Math.min(...expiry) : undefined);
   return (
     <View style={styles.panel}>
-      <View style={styles.head}>
-        <Icon name="pulse" tone="mid" />
-        <Text kind="heading">{tr("Activity")}</Text>
+      <View style={[styles.head, right.docked && styles.tall]}>
+        <Text kind={phone ? "hero" : "title"} lines={1} style={styles.shrink}>
+          {tr("Activity")}
+        </Text>
         <Badge count={working} />
         <View style={styles.fill} />
-        <IconButton
-          id="activity-history"
-          label={tr("Activity history")}
-          icon="history"
-          onPress={() => show("History")}
-        />
+        {!phone && (
+          <IconButton
+            glass
+            id="activity-history"
+            label={tr("Activity history")}
+            icon="history"
+            onPress={() => show("History")}
+          />
+        )}
         <PanelButton
           close
           side="right"
@@ -78,6 +86,20 @@ export function Activity() {
           )}
         </LiveRows>
       </ScrollView>
+      {phone && (
+        <View style={styles.phone}>
+          <PhoneDock
+            tab="right"
+            action={{
+              id: "activity-history",
+              label: tr("History"),
+              hint: tr("Activity history"),
+              icon: "history",
+              onPress: () => show("History"),
+            }}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -129,18 +151,31 @@ const WorkCard = memo(function WorkCard(props: {
         onPress={() => onOpen(card.open)}
         style={styles.line}
       >
-        <AgentMark agent={card.actor} size={17} />
+        {card.mark ? (
+          <SubjectMark mark={card.mark} size={34} />
+        ) : (
+          <AgentMark agent={card.actor} size={21} />
+        )}
         <View style={styles.fill}>
           <Text kind="label" lines={1} style={styles.title}>
             {card.title}
           </Text>
-          <Text kind="small" lines={1}>
-            {card.caption}
-          </Text>
+          <View style={styles.meta}>
+            <Text kind="small" lines={1} style={styles.shrink}>
+              {card.caption}
+            </Text>
+            {(since ?? elapsed) !== undefined && (
+              <>
+                <Text kind="small">·</Text>
+                <View style={styles.clock}>
+                  <Elapsed since={since} elapsed={elapsed} />
+                </View>
+              </>
+            )}
+          </View>
         </View>
-        {waiting && <RunMark mark="waiting" />}
-        {(since ?? elapsed) !== undefined && (
-          <Elapsed since={since} elapsed={elapsed} />
+        {waiting ? <RunMark mark="waiting" /> : (
+        <Dot tone={since !== undefined ? "live" : "muted"} />
         )}
       </Press>
       <Text tone={waiting ? "amber" : "mid"} lines={4}>
@@ -206,29 +241,40 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
 const useStyles = themed((c) => ({
   panel: { flex: 1 },
   fill: { flex: 1, minWidth: 0 },
+  clock: { flexShrink: 0 },
+  meta: { flexDirection: "row", alignItems: "center", gap: 4 },
+  shrink: { flexShrink: 1 },
+  phone: { paddingHorizontal: 18 },
+  tall: { minHeight: 86 },
   head: {
-    minHeight: bar,
+    minHeight: bar + 10,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 4,
     paddingLeft: 19,
     paddingRight: 8,
   },
-  list: { flexGrow: 1, paddingHorizontal: 19, paddingBottom: 16 },
-  card: { gap: 10, paddingTop: 8, paddingBottom: 20 },
-  next: { paddingTop: 16, borderTopWidth: 1, borderTopColor: c.line },
+  list: { flexGrow: 1, paddingHorizontal: 16, paddingBottom: 16 },
+  card: {
+    gap: 12,
+    padding: 17,
+    paddingTop: 10,
+    backgroundColor: c.paper,
+    borderRadius: radius.card,
+  },
+  next: { marginTop: 12 },
   line: {
     minHeight: touch,
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: 8,
     marginHorizontal: -8,
     padding: 8,
     paddingBottom: 4,
     borderRadius: radius.control,
   },
-  title: { fontWeight: "600" },
-  steps: { gap: 2, paddingTop: 4 },
+  title: { fontSize: 16, letterSpacing: -0.4, fontWeight: "600" },
+  steps: { gap: 4, paddingTop: 11, borderTopWidth: 1, borderColor: c.line },
   step: {
     minHeight: touch,
     flexDirection: "row",
@@ -241,8 +287,10 @@ const useStyles = themed((c) => ({
   },
   // Beside the first line of text.
   mark: {
-    width: 12,
-    height: 21,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: c.skyTint,
     alignItems: "center",
     justifyContent: "center",
   },

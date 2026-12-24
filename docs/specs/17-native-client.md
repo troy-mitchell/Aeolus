@@ -116,8 +116,21 @@ has used before. Keep them, or a user is signed out or loses a draft.
 
 ## Interaction
 
-A header holds the project drawer on the left and activity on the right. The
-name of a project between them opens its settings. While the left panel is a
+Below 600 points, the floating dock switches between Projects, Console and
+Activity. Panels cover the screen. A contextual control opens New, the
+composer or History. The same native text field expands on focus, retaining
+the keyboard gesture. When expanded the header carries the panels' buttons.
+Closing the composer preserves its draft and sends nothing. On wider
+screens the composer stays open. The project name opens its settings.
+While the left panel is a drawer, Inbox, Usage and Settings have a back arrow.
+
+The project panel shows separate counts for decisions and unread replies.
+Opening a group lists the notices inline. Each project keeps its place
+under Running, Waiting or Idle, with a separate target for the first notice.
+A question takes precedence over an unread reply. Both the inline entry
+and the shortcut verify the question identity again at the time of a press.
+
+The name of a project opens its settings. While the left panel is a
 drawer, a project, the inbox and the settings have an arrow back in its place.
 Dialogs are sheets, and the composer stays above the keyboard. A press beside
 its buttons begins to write, like a press on the field. A swipe from
@@ -417,8 +430,8 @@ no screen has to.
   browser keeps the choice for its next visit. The content follows the panel,
   and the focus moves to the button that brings it back. The app has no such
   choice, and a hidden panel is still a drawer in a narrow window.
-- With a mouse the lines of the project panel and of the actions are lower than
-  a finger needs.
+- Project rows keep a 44-point hit area with a mouse too. Compact menu
+  controls may use a lower line with a fine pointer.
 - A resting mouse shows the name of an icon and the whole of a cut text, and
   nothing for a text that is complete.
 - Text of messages can be selected.

@@ -4,12 +4,12 @@ The desktop and phone views share the terminal's daemon. Closing a browser
 leaves work running. Open **Projects** on a phone to find a conversation,
 or pick one from the sidebar on a desktop.
 
-The sidebar lists **Inbox** notices directly above **Running** and
-**Idle** conversations. A question opens its choices. An unread reply
-opens the original message. A project can have an unread reply while
-another turn runs. **Waiting** keeps queued or blocked work reachable
-when there is no decision to answer. Select the Inbox heading for the
-full list, including ignored decisions.
+The sidebar counts **Needs you** and **Unread** separately. Select either
+count to expand its notices in place or **Inbox** for the full list,
+including ignored decisions. Beside a project, select the question mark to
+answer a question or the blue dot to visit an unread reply. A project keeps
+its place in **Running**, **Waiting** or **Idle** while it has notices.
+A new reply and work in progress can belong to the same conversation.
 
 From the console a project
 [opens above it](#look-at-a-project-from-the-console). Inside a project the
@@ -30,13 +30,17 @@ a conversation [continues where you left it](#continue-reading). Back closes an
 open dialog, project or drawer first. The address names the place, so you can
 reload or bookmark it.
 
-On a wide screen, hide either panel with the button in its upper corner to give
-the conversation more space. The browser remembers it. The same button in the
-header brings the panel back. On a phone, use the left and right header
-buttons. Swipe the panel toward its edge, tap outside it or press Esc to close
-it. A project, the inbox and the settings have an arrow back in place of the
-left button. Swipe from the left edge there to open the panel. A sheet, a
-drawer or a text selection pauses automatic reading. The interface respects
+On a wide screen, hide either panel with the button in its upper corner to
+give the conversation more space. The browser remembers it. The same button
+in the header brings the panel back.
+On a phone, switch between **Projects**, **Console** and **Activity** at
+the bottom. The round control beside them starts a project, writes a
+message or opens the history. Tap **Write** to type. The down arrow folds
+the composer without sending. Tap **Draft** to pick up where you left off.
+While writing, the panel buttons move to the header. Tap the selected
+panel tab again, swipe back or press Esc to close it. A project, Inbox and
+Settings have a back arrow. A sheet, a panel covering the conversation
+or a text selection pauses automatic reading. The interface respects
 reduced motion.
 
 While the left panel is closed, its button shows how much waits for you: the
@@ -52,7 +56,7 @@ for Fast, architects and optional executors. A check that failed names its
 repair command. The checks never start an inference or refresh a login.
 Use `aeolus doctor` on the host to check settings for the next start.
 
-The browser loads Geist, Geist Mono and Lucide assets locally, including
+The browser loads Instrument Sans, Geist, Geist Mono and Lucide assets locally, including
 in the Linux package. Open **Settings → About** to read their licenses
 under **Third-party licenses**, separately from the Aeolus license.
 

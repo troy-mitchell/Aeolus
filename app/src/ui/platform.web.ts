@@ -316,6 +316,9 @@ export const tabStop = (chosen: boolean): ViewProps => ({
   tabIndex: chosen ? 0 : -1,
 });
 export const settings = 686;
+export const searchKeys = /Mac|iPhone|iPad/.test(navigator.platform)
+  ? "⌘ K"
+  : "Ctrl K";
 export const line = matchMedia("(pointer: fine)").matches ? 36 : touch;
 
 const stored = area(() => localStorage);
