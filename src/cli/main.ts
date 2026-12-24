@@ -1,61 +1,10 @@
-import { nodeCommand, entry, packaged, sourceRoot } from "../core/runtime.ts";
+import { packaged, sourceRoot } from "../core/runtime.ts";
 import { call } from "./client.ts";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { existsSync } from "node:fs";
-import { setTimeout as wait } from "node:timers/promises";
-import { socket, identity, config } from "../core/config.ts";
+import { socket } from "../core/config.ts";
 const [cmd = "tui", target, ...rest] = process.argv.slice(2);
-async function start() {
-  try {
-    await call("health");
-    return;
-  } catch {}
-  const p = spawn(nodeCommand, [entry(import.meta.url, "../daemon.ts")], {
-    detached: true,
-    stdio: "ignore",
-  });
-  p.unref();
-  for (let i = 0; i < 60; i++) {
-    await wait(100);
-    try {
-      await call("health");
-      return;
-    } catch {}
-  }
-  throw Error(
-    "Startup failed. Run aeolus daemon in the foreground for details",
-  );
-}
-async function restart() {
-  // Reject invalid settings before interrupting a healthy daemon.
-  const { Architects } = await import("../modules/architects/index.ts");
-  new Architects().enabled(config());
-  let stopped;
-  try {
-    stopped = await call("daemon/stop", {});
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT" && code !== "ECONNREFUSED") throw error;
-    return start();
-  }
-  if (stopped.stopping !== true)
-    throw Error("Daemon did not acknowledge shutdown");
-  // Older daemons acknowledge shutdown without a process identity.
-  const running = () =>
-    stopped.birth
-      ? identity(stopped.pid) === stopped.birth
-      : existsSync(socket);
-  const deadline = Date.now() + 6000;
-  while (running()) {
-    if (Date.now() >= deadline)
-      throw Error("Timed out waiting for daemon shutdown");
-    await wait(50);
-  }
-  return start();
-}
-
 async function main() {
   if (
     (cmd === "--help" || cmd === "-h" || cmd === "help") &&
@@ -109,13 +58,13 @@ Installation
     return;
   }
   if (cmd === "daemon") {
-    if (target === "restart" && !rest.length) return restart();
+    const daemon = await import("./daemon.ts");
+    if (target === "restart" && !rest.length) return daemon.restart();
     if (target === "stop") return call("daemon/stop", {});
-    if (target === "start") return start();
+    if (target === "start") return daemon.start();
     if (target === "status") return call("health");
     if (target) throw Error("usage: aeolus daemon [start|stop|restart|status]");
-    await import("../daemon.ts");
-    return;
+    return daemon.foreground();
   }
   if (cmd === "tui") {
     const dir = fileURLToPath(new URL("../../tui/", import.meta.url));
@@ -140,6 +89,7 @@ Installation
         if (!(await firstRun())) return;
       }
     }
+    const { start } = await import("./daemon.ts");
     await start();
     // Let Cargo validate the selected profile against source and lockfile.
     // Resolve its configuration in the checkout, never a launch project.

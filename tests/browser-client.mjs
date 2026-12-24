@@ -25,6 +25,13 @@ export const settled = (page) =>
     return list && getComputedStyle(list).opacity === "1";
   });
 
+/** A sheet stays transparent until its height is known, then it appears. */
+export const opened = (page) =>
+  page.waitForFunction(() => {
+    const sheet = [...document.querySelectorAll("[role=dialog]")].at(-1);
+    return sheet && getComputedStyle(sheet).opacity === "1";
+  });
+
 /** The parts of a page whose content is wider than they are. */
 export const overflowing = (page) =>
   page.evaluate(() => {

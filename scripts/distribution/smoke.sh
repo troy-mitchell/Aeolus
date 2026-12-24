@@ -10,12 +10,16 @@ cleanup() {
 }
 trap cleanup EXIT
 (cd "$out" && sha256sum -c SHA256SUMS)
-if [[ $(head -c64 "$out/release.txt") =~ ^[0-9]+\.[0-9]+\.[0-9]+\  ]]; then
+# The archive carries the installer for updates and offline computers.
+installer=$work/install.sh
+tar -xOzf "$out/aeolus-linux-x86_64.tar.gz" runtime/install.sh > "$installer"
+cmp install.sh "$installer"
+if grep -Eq '^# version [0-9]+\.[0-9]+\.[0-9]+$' "$out/SHA256SUMS"; then
   # A real offline install with a blank home and no system Pi or daemon.
   (
     export HOME="$work/user home" PATH=/usr/bin:/bin
     export AEOLUS_HOME="$HOME/state" AEOLUS_CONFIG="$HOME/config.json"
-    sh "$out/install.sh" --from "$out"
+    sh "$installer" --from "$out"
     app=$HOME/.local/bin/aeolus
     "$app" -V
     test ! -e "$HOME/.local/lib/aeolus/pi"

@@ -155,7 +155,10 @@ react-native-web. The browser suite operates that build against a real
 listener with a mouse, a keyboard and wide windows. A `.web.ts` or `.web.tsx`
 file holds what only a browser needs, so a screen has one source.
 
-The daemon never builds. Without `web/` the listener explains how to create it
-and still serves the app. `web/build.json` names the sources of a build, and
-the environment checks report an outdated one. See
+The daemon never builds. The command line does so
+[before a start](../guide/web.md#build-the-client-in-a-checkout). Without `web/`
+the listener explains how to create it and still serves the app.
+`web/build.json` names the sources and the files of a build. The daemon
+compares both with the bytes it loaded, and the environment checks report an
+outdated or damaged client. See
 [building the browser client](../guide/maintenance.md#build-the-browser-client).

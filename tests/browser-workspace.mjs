@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   connect,
   navigate,
+  opened,
   overflowing,
   settled,
   sheet,
@@ -439,9 +440,25 @@ async function desktop(open) {
   assert.equal(await page.locator("[aria-modal=true]").count(), 0);
   await sliding(t);
 
-  // The details follow the attempt that was pressed and no other.
+  // The details follow the attempt that was pressed and no other. A busy page
+  // reports both heights of their sheet late, the second one to the handler
+  // that waited for the first.
+  await page.evaluate(() => {
+    const { setTimeout } = window;
+    const held = [];
+    window.setTimeout = (run, ms, ...rest) =>
+      ms ? setTimeout(run, ms, ...rest) : (held.push(run), 0);
+    window.report = async () => {
+      window.setTimeout = setTimeout;
+      for (const run of held) {
+        run();
+        for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      }
+    };
+  });
   await steps.first().click();
   await sheet(page).getByText("Checking concurrent submissions").waitFor();
+  await frames(page);
   Object.assign(state.runs.at(-1), {
     attempt: "other",
     activity: { current: { at: Date.now(), label: "Reviewing the follow-up" } },
@@ -450,6 +467,8 @@ async function desktop(open) {
   await sheet(page)
     .getByText("Activity no longer matches this attempt")
     .waitFor();
+  await page.evaluate(() => window.report());
+  await opened(page);
   assert.equal(await sheet(page).getByText("Replaying a timeout").count(), 0);
   await press("Escape");
   await item("close").waitFor({ state: "detached" });
@@ -593,7 +612,7 @@ async function settings({ page, item, shot }) {
     await source.evaluate((n) => [n.nodeName, n.href, n.target, n.rel]),
     [
       "A",
-      "https://github.com/TroyMitchell911/Aeolus",
+      "https://github.com/troy-mitchell/Aeolus",
       "_blank",
       "noopener noreferrer",
     ],

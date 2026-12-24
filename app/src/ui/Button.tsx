@@ -120,6 +120,7 @@ export function IconButton(
 
 const useStyles = themed((c) => ({
   button: {
+    minWidth: touch,
     minHeight: touch,
     flexDirection: "row",
     alignItems: "center",

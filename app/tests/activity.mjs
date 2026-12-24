@@ -136,6 +136,8 @@ async function open(name, { width = 390, dark = false, change } = {}) {
     ws.connectToServer();
   });
   await page.route("**/v1/snapshot*", async (route) => {
+    // Without an answer, as from a host that is gone.
+    if (app.unreachable) return;
     app.snapshots++;
     if (!change) return route.continue();
     const url = new URL(route.request().url());
@@ -147,6 +149,18 @@ async function open(name, { width = 390, dark = false, change } = {}) {
   // Another sequence than the last one, so the app reads a snapshot.
   app.publish = () => stream.send("-1");
   app.disconnect = () => stream.close();
+  const reads = new Set();
+  page.on("request", (request) => {
+    if (request.url().includes("/v1/snapshot")) reads.add(request);
+  });
+  for (const end of ["requestfinished", "requestfailed"])
+    page.on(end, (request) => reads.delete(request));
+  /** Any later answer would connect the app again. */
+  app.sever = async () => {
+    await eventually(() => !reads.size, "the last snapshot");
+    app.unreachable = true;
+    stream.close();
+  };
   await page.goto("http://" + served.listen);
   await app.item("status").getByText(t("Connected")).waitFor();
   return app;
@@ -855,8 +869,7 @@ async function usage() {
   await refresh("all").and(app.page.locator(":enabled")).waitFor();
   assert.deepEqual(asked.splice(0), ["quota?poll=1"]);
 
-  app.unreachable = true;
-  app.disconnect();
+  await app.sever();
   await app.item("status").getByText("Offline").waitFor();
   await refresh("all").click();
   await app.text("Offline. Try again after reconnecting.").waitFor();
@@ -913,7 +926,8 @@ async function looks(name, options) {
   await app.page.getByLabel(new RegExp(t("Failed") + "$")).waitFor();
   // The role of a subagent needs a wide row. It is always announced.
   await app.page.getByLabel(new RegExp("#2 .*" + t("Explore"))).waitFor();
-  assert.equal(await app.text(t("Explore")).count(), phone ? 0 : 1);
+  if (phone) assert.equal(await app.text(t("Explore")).count(), 0);
+  else await app.text(t("Explore")).waitFor();
   await app.capture("attempt");
   await app.closeSheet();
   await app.history();

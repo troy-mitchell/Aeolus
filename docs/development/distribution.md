@@ -62,21 +62,63 @@ The [release workflow](git-workflow.md#publish-a-stable-release) calls the
 same read-only build on the tag. Only that caller asks for an artifact.
 It passes the upload ID and the SHA-256 of `SHA256SUMS` to the publish
 job. The job has no checkout. It checks the fixed file list, hashes, tag,
-commit, installer descriptor and signed notes before uploading any files.
-It never executes the incoming installer. The tag signs the annotation
+commit, release description and signed notes before uploading any files.
+It never executes an incoming file. The tag signs the annotation
 and identifies the source commit. The checksums cover the release files
 and are not a separate maintainer signature.
+
+A release has exactly these four files:
 
 | File | Purpose |
 | --- | --- |
 | `aeolus-linux-x86_64.tar.gz` | CLI, daemon, TUI, browser and runtime |
 | `aeolus-pi-linux-x86_64.tar.gz` | Optional private Pi and runtime |
-| `install.sh` | Bootstrap pinned to this version and both archive hashes |
-| `release.txt` | Version, commit, both hashes, Pi version and two space estimates in KiB |
-| `SHA256SUMS` | Checksums for the other four files |
+| `aeolus-android.apk` | [Android app](mobile-release.md#what-a-release-does). The installer never downloads it |
+| `SHA256SUMS` | Description of the release and the checksums of the other three files |
 
-The release also carries the [mobile files](mobile-release.md#what-a-release-does)
-with their own `SHA256SUMS-mobile`. The installer does not read them.
+The comments at the start of `SHA256SUMS` describe the release. `sha256sum`
+skips them.
+
+```text
+# aeolus-release 1
+# version X.Y.Z
+# commit <40 hexadecimal digits>
+# pi X.Y.Z
+# size aeolus-linux-x86_64.tar.gz <KiB>
+# size aeolus-pi-linux-x86_64.tar.gz <KiB>
+<sha256>  aeolus-linux-x86_64.tar.gz
+<sha256>  aeolus-pi-linux-x86_64.tar.gz
+<sha256>  aeolus-android.apk
+```
+
+The first line names the format. The version, the commit and the Pi version
+appear once, and so does each file. A size is the free space that an archive
+and its contents need. The build writes the file for its two archives. The
+publish job compares it with the tag, the commit and the archives and adds
+the APK as its last step.
+
+[The installer](../../install.sh) refuses a missing, repeated or malformed
+record and a file name with a path. It ignores unknown keys and additional
+archives, so a later release can add both, for example for another
+architecture. Change the number in the first line only when an installer that
+does not know the new format must stop. Installed versions use the installer
+in their own archive, so they need the [installation command](../../README.md#install-on-linux-x86_64)
+once after such a change.
+
+The installer is no release file. The README runs the one on main, and each
+archive contains the one of its commit. Before a merge that changes it, run
+`node --test tests/installer.test.ts` in a checkout with tags. v0.1.6 has
+`release.txt` and its own `install.sh` instead of the comments. The installer
+still reads that format, and the published files of v0.1.6 stay unchanged.
+Each installed version keeps the description in `.aeolus-release` as one
+line with the seven fields of `release.txt`, which lets v0.1.6 and later
+versions switch to each other.
+
+The README, the installer, the client and the notices in the archives carry
+the address of the repository. Change all of them when it moves. A redirect
+from a former name ends as soon as somebody else registers that name, who
+could then serve the installer. `tests/release.test.ts` refuses a second
+address. Only the fixture of v0.1.6 keeps the one that release asks for.
 
 See [maintenance](../guide/maintenance.md) for offline installation,
 upgrades and rollback. No additional Aeolus source bundle is built.

@@ -1,6 +1,7 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   StyleSheet,
+  TextInput,
   useWindowDimensions,
   View,
   type TextInputInstance,
@@ -35,40 +36,50 @@ function SignIn() {
   return (
     <Frame>
       {!progress && problem && <Alert text={tr(problems[problem])} />}
-      <Field
-        id="token"
-        ref={input}
-        label={tr("Access token")}
-        secureTextEntry
-        autoCapitalize="none"
-        autoComplete="current-password"
-        spellCheck={false}
-        editable={!progress}
-        value={token}
-        onChangeText={setToken}
-        // The focus stays here for another try.
-        blurOnSubmit={false}
-        onSubmitEditing={submit}
-      />
-      <Options
-        id="remember"
-        label={tr("This browser")}
-        multiple
-        options={[
-          { value: "device", label: tr("Remember this device for 30 days") },
-        ]}
-        value={remember ? ["device"] : []}
-        disabled={!!progress}
-        onChange={(value) => setRemember(value.length > 0)}
-      />
-      <Button
-        id="connect"
-        kind="primary"
-        wide
-        label={progress ? tr("Connecting…") : tr("Connect")}
-        busy={!!progress}
-        onPress={submit}
-      />
+      {/* A password manager looks for a form with a name and a password. The
+          page submits by itself and the listener forbids a form to do it. */}
+      <View role="form" aria-label={tr("Access token")} style={styles.form}>
+        <TextInput
+          value="aeolus"
+          autoComplete="username"
+          editable={false}
+          style={styles.name}
+        />
+        <Field
+          id="token"
+          ref={input}
+          label={tr("Access token")}
+          secureTextEntry
+          autoCapitalize="none"
+          autoComplete="current-password"
+          spellCheck={false}
+          editable={!progress}
+          value={token}
+          onChangeText={setToken}
+          // The focus stays here for another try.
+          blurOnSubmit={false}
+          onSubmitEditing={submit}
+        />
+        <Options
+          id="remember"
+          label={tr("This browser")}
+          multiple
+          options={[
+            { value: "device", label: tr("Remember this device for 30 days") },
+          ]}
+          value={remember ? ["device"] : []}
+          disabled={!!progress}
+          onChange={(value) => setRemember(value.length > 0)}
+        />
+        <Button
+          id="connect"
+          kind="primary"
+          wide
+          label={progress ? tr("Connecting…") : tr("Connect")}
+          busy={!!progress}
+          onPress={submit}
+        />
+      </View>
       <Text kind="small">
         {tr("Read web.token in the daemon state directory.")}
       </Text>
@@ -168,6 +179,8 @@ function Frame({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   frame: { width: "100%", maxWidth: 340, alignSelf: "center", gap: 13 },
+  form: { gap: 13 },
+  name: { display: "none" },
   brand: {
     flexDirection: "row",
     alignItems: "center",

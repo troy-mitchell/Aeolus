@@ -211,7 +211,9 @@ const useStyles = themed((c) => ({
   },
   segments: { flexDirection: "row", flexWrap: "wrap", gap: 3 },
   segment: {
+    minWidth: touch,
     minHeight: touch,
+    alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 13,
     paddingVertical: 6,

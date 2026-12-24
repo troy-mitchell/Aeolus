@@ -21,7 +21,8 @@ commit IDs and record the major version next to each pin.
 - Reuse the CI suites, the Linux archive checks and the Android build for
   stable tags.
   Transfer the tested assets by artifact ID and validate the checksums
-  and descriptor before publishing. Only the final release job may
+  and the description in them before publishing exactly two archives, the
+  APK and one checksum file. Only the final release job may
   request `contents: write`. Keep repository code, checkouts and package
   installation out of that job. Treat signed release notes as data.
 

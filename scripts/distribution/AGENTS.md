@@ -1,12 +1,18 @@
 # Linux distributions
 
-Own the release layout, locked build inputs, launcher and installer. Keep
-source startup independent. The CLI owns the behavior of both entry points.
+Own the release layout, locked build inputs, launcher and
+[installer](../../install.sh). Keep source startup independent. The CLI owns
+the behavior of both entry points.
 
 - Build outside the checkout. Keep the installed tree relocatable and
   independent of the caller's PATH, loader, compiler and project.
 - Keep settings, login, sessions and credentials out of the archive.
   Never replace another installation or silently change the active daemon.
+- Keep one installer at the repository root. The README runs it from main, so
+  it must read the format of every published release that has archives. The
+  archive carries the same file for `aeolus update`.
+- Read a release description as data. Refuse it at the first doubt, before
+  any archive is downloaded.
 - Build the browser client from the commit and record the licenses of the
   packages inside it. They have no other copy in the archive.
 - Check artifacts in a clean Linux environment, including child processes.

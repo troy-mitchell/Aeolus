@@ -39,6 +39,18 @@ export const link = (href: string) =>
 
 export const touched = (event: GestureResponderEvent) =>
   !(event.nativeEvent as unknown as Event).type.startsWith("mouse");
+// Chrome can hold the last move of a swipe back until the next one is on its
+// way. There it would count as a jump from the place where the first one ended.
+let began = 0;
+const early = { capture: true, passive: true };
+window.addEventListener("touchstart", (e) => (began = e.timeStamp), early);
+window.addEventListener(
+  "touchmove",
+  (event) => {
+    if (event.timeStamp < began) event.stopImmediatePropagation();
+  },
+  early,
+);
 
 export function useTip(text?: string) {
   const node = useRef<HTMLElement>(null);

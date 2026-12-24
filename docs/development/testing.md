@@ -26,8 +26,13 @@ for executable selection, pinned job compatibility, overlays and probes.
 `node --test tests/environment.test.ts tests/native-console.test.ts` checks
 that diagnosis runs no clients or inference, omits private values, and
 uses the same local prerequisites as the native Fast sandbox.
-Run `node --test tests/installation.test.ts` for upgrades, refusal of
-unsafe archives, concurrent switches, incompatible state and rollback.
+Run `node --test tests/installation.test.ts` for version switches,
+incompatible state and rollback. `node --test tests/installer.test.ts` runs
+[the installer](../../install.sh) and the installed commands against
+synthetic releases and a stand-in for `curl`: both release formats, doubtful
+checksum files, unsafe archives, interrupted and simultaneous installations
+and the way from v0.1.6 to this version and back. That last case builds the
+old client from its tag and is skipped in a checkout without tags.
 `node --test tests/setup-plan.test.ts` checks setup previews, required
 roles, credential handling, policy generation, file conflicts and rollback.
 `node --test tests/setup-interactive.test.ts` drives the first start and
@@ -37,8 +42,11 @@ to check the same requirements on new work across entry points and
 preserve existing work. Run `node --test tests/pi-auth.test.ts` for the
 private login wrapper and non-refreshing status check. Use
 `node --test tests/web-command.test.ts tests/web.test.ts` for saved and
-active settings and the browser API. Confirm that the browser suite checks
-readiness and the terminal tests keep drafts when setup is incomplete.
+active settings, the client that the listener really serves and the browser
+API. `node --test tests/daemon-start.test.ts` checks when a start or a restart
+builds the client, and that a failure leaves the running daemon alone.
+Confirm that the browser suite checks readiness and the terminal tests keep
+drafts when setup is incomplete.
 
 1. Choose the smallest failing case from the [regression guide](regression-guide.md).
    For example, run `node --test --test-name-pattern='concurrent turns' tests/stage-daemon.test.ts`.
@@ -275,10 +283,12 @@ Runtime checks types, the Cordis lifecycle and Node
 coverage. Runtime checks out history and tags so the conversation
 delegation test can exercise the actual `v0.1.5` writer. It checks the
 switch, withheld continuation, withdrawal evidence and refusal to open
-batch databases. A local checkout without that tag reports a skip.
+batch databases. The installer test builds the client of `v0.1.6` the same
+way. A local checkout without these tags reports a skip.
 Terminal runs Rust formatting, Clippy and tests, builds the debug
 binary and drives it through a PTY and tmux. App installs the mobile app's
-own lockfile and checks its types and build scripts without Gradle.
+own lockfile and checks its types without Gradle. It also runs ShellCheck on
+the [installer](../../install.sh) and every build script.
 It [builds the browser client](#web-client) and checks the output. It then
 exports the app and the component gallery for the web and runs their
 [browser scenarios](#mobile-client). All suites install the daemon's
@@ -315,10 +325,11 @@ Run `node --test tests/release.test.ts` with Git, Bash and jq. The Runtime
 suite includes these cases. They execute the workflow commands with
 temporary repositories and a local GitHub CLI stub. Check the stable tag
 filter, version fields, main ancestry, signature results, unchanged tag
-identity and preservation of Markdown headings. Test the five Linux
-file names and the APK's, the digests passed between jobs, mismatched versions
-and commits, incorrect installer pins, missing files, symlinks and extra
-files. Check that a missing signing secret stops the first job, that only
+identity and preservation of Markdown headings. Test that exactly the two
+archives, the APK and `SHA256SUMS` are published, the digests passed between
+jobs, a description that differs from the tag or the archives, missing files,
+symlinks and extra files. Check that every public address names one repository,
+that a missing signing secret stops the first job, that only
 the Android release step names one and that its keystore is private and gone
 after a failed build. Actionlint covers the calls between workflows.
 Run the [Linux distribution checks](distribution.md) on an x86_64 host
@@ -329,9 +340,19 @@ an annotated stable tag and an act push event with `created: true`.
 Run act against `.github/workflows/release.yml` using the same runner
 settings and an image with a stub `gh` on its PATH. Keep real tokens and
 signing keys out of the rehearsal. Confirm that a failed check prevents
-publication. Use a synthetic key for the four signing secrets. Only GitHub
-can exercise the actual signature verification service and the release job's
-scoped permissions.
+publication. Use a synthetic key for the four signing secrets. The release
+must consist of the two archives, the APK and `SHA256SUMS`, and the installer
+must accept that file.
+
+Two parts need help on a local runner. The smoke test starts a container of
+its own, so mount the Docker socket and set `TMPDIR` to a directory that has
+the same path in the runner and on the host. If the artifact service of act
+rejects the pinned upload action, replace both artifact actions with local
+copies through `--local-repository`. They only have to move the files under
+an ID.
+
+Only GitHub can exercise the actual signature verification service and the
+release job's scoped permissions.
 
 ## Evidence to record
 
@@ -343,6 +364,8 @@ scoped permissions.
   as percentage totals. Rust, external clients and scheduling require their
   own evidence.
 - For race tests control event order and check intermediate and final state.
+  Wait for the state that the assertion reads. The receipt of an input comes
+  before its run settles, and a generated title can change a selected row.
   For restart tests reopen persisted state and check the next observable
   action. For model tests distinguish parsing a fixture from understanding
   natural language. Report live usage only when measured.
@@ -506,6 +529,7 @@ result says nothing about iOS. See the [release guide](mobile-release.md#ios).
 | --- | --- |
 | `client/` | `node --test tests/client-*.test.ts tests/browser-*.test.ts`, the [browser suite](#web-client) and the App suite |
 | `app/public/`, the app's configuration or `scripts/build-web.sh` | `node app/tests/build.mjs` and the [distribution job](distribution.md) |
+| When and how a checkout builds the browser client | `node --test tests/web-build.test.ts tests/web-client.test.ts` |
 | `app/` types, scripts or lockfile | The App suite in [CI](#continuous-integration) |
 | A screen of the app | Its browser scenario above |
 | Conversation or composer in the app | Also `node --test tests/client-places.test.ts` and `app/tests/conversation-emulator.mjs` |
@@ -520,6 +544,22 @@ It runs a daemon from a copy of the sources without a build, with one and with
 an outdated one. It checks the instructions, content types, cache headers, the
 content security policy, paths outside the build and the reported state. The
 other Node tests pass in a checkout with or without `web/`.
+
+`tests/web-build.test.ts` runs `scripts/build-web.sh` and the helper of the
+command line in a temporary checkout with a stub for pnpm and Expo. It needs
+Bash, `flock` and no network, and never touches `web/` in this checkout. It
+counts the builds for each kind of change and for several starts at once. It
+kills or stops a build in each phase, also between the two renames, changes
+the sources meanwhile and breaks the export. The earlier client must stay the
+same byte for byte. Without `setpriv` it reports that it could not check the
+tools of a killed script.
+
+`tests/daemon-start.test.ts` and `tests/web-command.test.ts` start the command
+line from the copy in `tests/web-checkout.ts`. Its build script is a stub that
+a test can hold or let fail, so neither suite downloads anything. They compare
+bytes over HTTP before and after a restart, look for a second daemon in
+`/proc` and put other services at the address. The wait for a build that
+outlasts the health check takes real time.
 
 Check the build itself with pnpm, the daemon's dependencies and an empty
 directory. The script builds into it and checks that the output is complete,
@@ -575,7 +615,9 @@ with a sibling still running. With
 the locked development dependencies and Chrome or Chromium installed, run
 `pnpm build:web`, then `CHROME_BIN="$(command -v google-chrome)" node tests/browser.mjs`.
 Name scenarios such as `reading activity` after it to run only those.
-CI uses the runner browser. The script starts a disposable daemon, exercises
+CI uses the runner's stable Chrome. A headless build of Chromium has no gesture
+that goes back and reports less about a page, so repeat a failure and the final
+run of both browser suites with stable Chrome. The script starts a disposable daemon, exercises
 the desktop and phone layouts against a fixture architect, answers a
 multi-select question, checks Markdown isolation, restarts with a draft,
 compares the license to the source file and switches language and theme.

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -15,6 +17,8 @@ import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { promisify } from "node:util";
 import { entry, nodeCommand, packaged } from "../src/core/runtime.ts";
+import { outputDigest } from "../src/core/web-client.ts";
+import { freeAddress } from "./client-fixture.ts";
 
 const exec = promisify(execFile);
 test(
@@ -115,6 +119,43 @@ test("emitted CLI starts the matching daemon and terminal without Git or Cargo",
     join(root, ".config/aeolus/config.json"),
     JSON.stringify({ web: { enabled: true } }),
   );
+  // It has no sources either, so it serves what it contains and builds nothing.
+  const listen = await freeAddress();
+  copyFileSync("LICENSE", join(root, "LICENSE"));
+  writeFileSync(
+    join(root, ".config/aeolus/config.json"),
+    JSON.stringify({ web: { enabled: true, listen } }),
+  );
+  const client = async () =>
+    JSON.parse((await cli("web", "status", "--json")).stdout).client;
+  assert.equal((await cli("daemon", "start")).stderr, "");
+  const { state, reason, action } = await client();
+  assert.deepEqual([state, action], ["missing", undefined]);
+  assert.match(reason, /Reinstall Aeolus/);
+  const install = (code: string) => {
+    mkdirSync(join(root, "web"), { recursive: true });
+    writeFileSync(
+      join(root, "web/index.html"),
+      '<script src="/a.js"></script>',
+    );
+    writeFileSync(join(root, "web/a.js"), code);
+    const inputs = createHash("sha256").update(code).digest("hex");
+    const outputs = outputDigest(join(root, "web"));
+    writeFileSync(
+      join(root, "web/build.json"),
+      JSON.stringify({ inputs, outputs }),
+    );
+  };
+  install("first");
+  assert.equal((await cli("daemon", "restart")).stderr, "");
+  assert.equal((await client()).state, "current");
+  // An update replaces the files below the running daemon.
+  install("second");
+  assert.equal((await client()).state, "restart");
+  await cli("daemon", "restart");
+  assert.equal((await client()).state, "current");
+  await cli("daemon", "stop");
+
   const { stdout } = await cli("doctor", "--json").catch((e) => e);
   const ids = JSON.parse(stdout).checks.map((c: { id: string }) => c.id);
   assert(ids.includes("web") && !ids.includes("web.client"), String(ids));

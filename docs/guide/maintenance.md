@@ -24,21 +24,32 @@ revision. The daemon reports unknown Git fields as `null`.
 The per-user installer puts the executable in `~/.local/bin`. Pass
 `--prefix /absolute/path` to use a different prefix. It uses an owned,
 non-shared bin directory. Leave space for both the incoming and current
-packages. The bootstrap requires a POSIX shell, curl, GNU tar, gzip and
-the usual Linux utilities including sha256sum. No compiler is involved.
+packages. The [installer](../../install.sh) requires a POSIX shell, curl,
+GNU tar, gzip and the usual Linux utilities including sha256sum. No compiler
+is involved. It reads the version, the commit and the hashes from the
+`SHA256SUMS` of the latest stable release, or of the one you name with
+`--version X.Y.Z`, and takes the archives from the same version.
+Checksums detect corrupt or mismatched downloads. Trust in the installer
+and in `SHA256SUMS` depends on the source used to obtain them.
 
-For an offline install, transfer `install.sh`, `release.txt`,
-`aeolus-linux-x86_64.tar.gz` and the optional `aeolus-pi-linux-x86_64.tar.gz`
-from the same trusted release. Also download `SHA256SUMS`. Check that
-it lists the four [expected files](../development/distribution.md#stable-release-assets).
-With all files present, run `sha256sum -c SHA256SUMS` in that directory.
-If intentionally omitting Pi, use `sha256sum -c --ignore-missing SHA256SUMS`
-and verify that the other three files each report `OK`.
-Run `sh install.sh --from /absolute/directory`, adding `--with-pi`
-if needed. The installer verifies the archive hashes before extraction.
-For a particular release use its own installer or `--version X.Y.Z`.
-Checksums detect corrupt or mismatched downloads. Trust in the bootstrap
-and descriptor depends on the source used to obtain them.
+### Install without a network
+
+1. Download `SHA256SUMS`, `aeolus-linux-x86_64.tar.gz` and the optional
+   `aeolus-pi-linux-x86_64.tar.gz` of one [release](../development/distribution.md#stable-release-assets)
+   into an empty directory and take it to the other computer.
+2. Run `sha256sum -c --ignore-missing SHA256SUMS` there. Each archive must
+   report `OK`.
+3. Take the installer out of the archive and run it. Add `--with-pi` for Pi.
+
+```sh
+tar -xOzf aeolus-linux-x86_64.tar.gz runtime/install.sh > install.sh
+sh install.sh --from "$PWD"
+```
+
+For v0.1.6 also download its `release.txt`. An installed version later takes
+a directory of the same kind with `aeolus update --from /absolute/directory`.
+
+### Update an installed build
 
 Check `aeolus status` and finish outstanding work before an update.
 Stop the daemon with `aeolus daemon stop`. Use `aeolus update` for the
@@ -50,7 +61,9 @@ or incompatible database blocks a switch. Answer or cancel outstanding
 requests before stopping the daemon.
 If an abrupt interruption leaves a `.switch` lock in `lib/aeolus`,
 check for another installer and inspect `current` and `previous` before
-removing an abandoned empty lock directory. No command restarts the
+removing an abandoned empty lock directory. A killed installer can also
+leave a `.install.` directory there. Remove it when no installer runs.
+No command restarts the
 daemon automatically. Start it and check `aeolus daemon status`.
 
 Use `aeolus install pi` for the matching private Pi, or `aeolus update pi`
@@ -66,6 +79,22 @@ managed launcher and the active and previous builds after checking
 their file list and contents for local changes. It preserves configuration, state, private Pi,
 older archives and all other clients.
 
+### Update from v0.1.6
+
+The updater inside v0.1.6 looks for a file that later releases do not have.
+`aeolus update` therefore ends with "Download failed. No version was
+switched." and changes nothing. Finish outstanding work, stop the daemon and
+run the [installation command](../../README.md#install-on-linux-x86_64)
+again, with `--with-pi` if you use the private Pi and with the `--prefix` of
+your installation if you chose one. It keeps settings, conversations and
+executor bindings, and v0.1.6 stays available for `aeolus rollback`. From
+then on `aeolus update` works. `aeolus install pi` in v0.1.6 still adds the
+Pi of that version.
+
+v0.1.6 downloads under the former name of the GitHub account. That works only
+while GitHub redirects the name, so prefer the installation command, which
+uses the current one.
+
 ## Update a source checkout
 
 The daemon upgrades supported databases automatically when it opens
@@ -79,35 +108,58 @@ conversations. No separate migration command is needed.
    the directory containing `config.json`. Keep the backup private.
    Include any custom locations selected by `AEOLUS_HOME` and `AEOLUS_CONFIG`.
 3. Update the source, then run the following commands. The launcher checks
-   the release build with Cargo on startup. Prebuild to avoid waiting.
+   the release build with Cargo on startup. Prebuild to avoid waiting. With
+   Web access enabled, the start also builds a changed browser client.
 
 ```sh
 pnpm install --frozen-lockfile
 cargo build --release --locked --manifest-path tui/Cargo.toml
-pnpm build:web
 ./bin/aeolus daemon start
 ./bin/aeolus daemon status
 ./bin/aeolus
 ```
 
+Without a backup, `./bin/aeolus daemon restart` replaces the stop and the
+start. Detached workers continue. It prepares everything first and
+[keeps the running daemon](web.md#build-the-client-in-a-checkout) if that fails.
+
 ### Build the browser client
 
-A release contains the browser client. In a source checkout run
-`pnpm build:web` after each update, then restart the daemon when it is idle.
-The command installs the locked dependencies in `app/` and writes the client
-to `web/`, which Git ignores. The first build downloads them and takes the
-longest. A failed build keeps the previous client.
+A release contains the browser client. A source checkout builds it into
+`web/`, which Git ignores. With the web listener enabled, the command line
+runs the build before it starts a daemon and only when it is needed:
+
+- `web/` is missing, or one of its files is missing or changed.
+- The sources of the client or its lockfile in `app/` changed. Other changes
+  to the checkout need no build.
+
+`pnpm build:web` always builds. Use it to prepare an update, and restart the
+daemon when it is idle. Both ways need pnpm and `flock` from util-linux. They
+install the locked dependencies in `app/`, ignore local `.env` files and Expo
+switches, and check the result before they use it. The first build downloads
+the dependencies and takes the longest. There is no time limit. Stop it with
+Ctrl+C.
+
+A failed or stopped build keeps the previous client. The error starts with the
+reason and ends with the last output of the tool. Several starts at once build
+once, and the others wait. If the sources keep changing during three builds,
+the command stops and asks you to try again.
 
 The daemon never builds anything itself. It reads `web/` once when it starts.
 
 | Situation | What you see |
 | --- | --- |
 | No client was built | The browser shows the command to run. The terminal, the mobile app and the API work. |
-| The sources changed after the build | The daemon serves the older client. **Settings → Environment** and the daemon's error output ask for a rebuild. |
+| The sources changed after the build | The daemon serves the older client. **Settings → Environment** and `./bin/aeolus web status` say so. |
 | The client was built after the daemon started | The daemon serves what it read before. Restart it when it is idle. |
+| "holds files that no build created" | `web/` contains something else, such as the sources of an older version. Move it, then build again. |
 
 `./bin/aeolus doctor` checks the client that the next start would serve. The
 build does not touch settings, state or what a browser has stored.
+
+`web/build.json` identifies the sources and the files of the build. An older
+version reads only the first of the two and can use the same client. A client
+from before the second counts as outdated and is built once more.
 
 Before you check out a version from before this command, delete `web/`. Those
 versions keep their client's sources there.

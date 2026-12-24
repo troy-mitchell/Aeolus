@@ -45,6 +45,13 @@ html,
 body {
   height: 100%;
 }
+/* A swipe moves the side panels. Without this some browsers also go back to
+   the page before this one. */
+@media (any-pointer: coarse) {
+  html {
+    overscroll-behavior-x: none;
+  }
+}
 body {
   margin: 0;
   overflow: hidden;

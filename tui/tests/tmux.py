@@ -520,13 +520,13 @@ def daemon_pane(prefix, client, script, config):
                        "-x", "120", "-y", "30", "exec " + shlex.quote(str(BIN)))
             screen = pane_screen(run, pane)
 
-            def select(key, *labels, last=False):
+            def select(key, *labels, last=False, absent=()):
                 # A notice that changes under the selection asks for a new
                 # selection first. j keeps the last row selected and clears
                 # that state; a snapshot can still land between j and the key.
                 for _ in range(3):
                     try:
-                        return screen(*labels, keys=["j", key], last=last)
+                        return screen(*labels, keys=["j", key], last=last, absent=absent)
                     except AssertionError as e:
                         if "Subject changed" not in str(e):
                             raise
@@ -604,7 +604,8 @@ def test_daemon_routes():
         # a. The hint row follows focus.
         tree = bottom("Enter open", "c settings · n new here · q close", keys=["Space", "e"])
         show("a: Subjects panel hint row", tree)
-        reader = bottom("Enter details", keys=["Enter"], absent=("c settings",))
+        # The generated title may arrive here.
+        reader = select("Enter", "Enter details", last=True, absent=("c settings",))
         show("a: conversation view hint row", reader)
         insert = bottom("Esc normal · Alt+Enter newline", keys=["C-j", "i"])
         show("a: INSERT hint row", insert)
@@ -681,8 +682,10 @@ def test_daemon_routes():
         type_text("review now")
         screen("review now")
         d["run"]("send-keys", "-t", d["pane"], "C-x")
-        end = until(lambda s: any(i.get("mode") == "interrupt" and i["status"] == "completed"
-                                  for i in s["inputs"]), "interrupt-and-send delivered")
+        until(lambda s: any(i.get("mode") == "interrupt" and i["status"] == "completed"
+                            for i in s["inputs"]), "interrupt-and-send delivered")
+        # The receipt of the input comes first. The run settles after its worker has ended.
+        end = settled(subject, "completed")
         held = [r for r in end["runs"] if r["subject"] == subject and r["text"] == "hold send"]
         assert held and all(r["status"] == "completed" for r in held), held
         frames = [json.loads(line) for line in (project / "frames").read_text().splitlines()]

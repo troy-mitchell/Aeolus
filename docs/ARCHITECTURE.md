@@ -158,7 +158,7 @@ a run can wait for quota without holding a workspace.
 | Area | Responsibility | Reference |
 | --- | --- | --- |
 | `src/bootstrap` | Dependency checks, service startup, and cleanup | [Module system](specs/04-module-system.md) |
-| `scripts/distribution`, `src/cli/installation.ts`, `src/core/runtime.ts` | Archive layout, version switching and entry points | [Linux distribution](development/distribution.md) |
+| `install.sh`, `scripts/distribution`, `src/cli/installation.ts`, `src/core/runtime.ts` | Archive layout, version switching and entry points | [Linux distribution](development/distribution.md) |
 | `src/cli/setup`, `src/modules/environment` | First launch, validated settings and local availability checks | [Setup](guide/setup.md) |
 | `src/modules/sessions`, `src/modules/recovery` | Native bindings, work records, delivery cursors and recovery | [Task continuity](specs/11-task-continuity.md) |
 | `src/modules/quota`, `src/modules/handoff` | Usage observations and verified transfers | [Quota handoff](specs/06-execution-policy.md#quota-handoff) |
@@ -188,8 +188,9 @@ the terminal. The dispatcher owns validation, idempotent effects and
 attempt identity. The browser transport projects visible state and tracks
 revision hashes for incremental updates. The Unix event stream retains
 its independent cursor. The browser client is the web export of `app/`. A
-release contains it, and [`pnpm build:web`](guide/maintenance.md#build-the-browser-client)
-creates it in a checkout. The daemon reads the exported files at startup,
+release contains it. In a checkout the command line
+[builds it](guide/maintenance.md#build-the-browser-client) before it starts a
+daemon with a browser listener. The daemon reads the exported files at startup,
 serves exactly those and never builds or downloads one. Both clients use the
 English keys and Simplified Chinese catalog in `ui/`. Only the presentation
 layer translates them.

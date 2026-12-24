@@ -9,6 +9,7 @@ import fs, {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -22,7 +23,10 @@ import { WebSocket } from "ws";
 import {
   clientIssue,
   configuration,
+  filesDigest,
   inputDigest,
+  outputDigest,
+  recordBuild,
 } from "../src/core/web-client.ts";
 import { webFiles } from "../src/server/web-files.ts";
 import { freeAddress } from "./client-fixture.ts";
@@ -70,8 +74,9 @@ const sources = {
   ...Object.fromEntries(configuration.map((name) => ["app/" + name, name])),
 };
 function record(root: string) {
-  const inputs = inputDigest(root);
-  write(root, { "web/build.json": JSON.stringify({ inputs }) });
+  const inputs = inputDigest(root),
+    outputs = outputDigest(join(root, "web"));
+  write(root, { "web/build.json": JSON.stringify({ inputs, outputs }) });
 }
 
 test("the digest names contents, not their order, times or place", (t) => {
@@ -152,10 +157,87 @@ test("a checkout knows a missing and an outdated client", (t) => {
     write(root, { "web/build.json": broken });
     assert.equal(clientIssue(root), "outdated", broken);
   }
+  // A build from before the second digest could have lost a file.
+  const inputs = inputDigest(root);
+  write(root, { "web/build.json": JSON.stringify({ inputs }) });
+  assert.equal(clientIssue(root), "outdated");
   // A copy without the sources cannot confirm its build.
   record(root);
   rmSync(join(root, "app"), { recursive: true });
   assert.equal(clientIssue(root), "outdated");
+});
+
+test("a checkout notices each change to the files of its client", (t) => {
+  const root = directory(t),
+    web = join(root, "web");
+  write(root, sources);
+  const changes: Record<string, () => void> = {
+    "a changed page": () => write(web, { "index.html": html + " " }),
+    "a shorter script": () => write(web, { [script.slice(1)]: "" }),
+    "a missing script": () => rmSync(join(web, script)),
+    "a renamed file": () =>
+      renameSync(join(web, "mark.svg"), join(web, "mark2.svg")),
+    "a link in place of a file": () => {
+      rmSync(join(web, "page.css"));
+      symlinkSync(join(root, "app/index.ts"), join(web, "page.css"));
+    },
+    "an added file": () => write(web, { "assets/new.png": "" }),
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    rmSync(web, { recursive: true, force: true });
+    write(web, build);
+    record(root);
+    // Neither the time of a file nor an empty directory reaches a browser.
+    utimesSync(join(web, "index.html"), 1, 1);
+    mkdirSync(join(web, "empty"));
+    assert.equal(clientIssue(root), undefined);
+    change();
+    assert.equal(clientIssue(root), "damaged", name);
+    // Building again also covers this, so the sources come first.
+    write(root, { "client/model.js": name });
+    assert.equal(clientIssue(root), "outdated");
+  }
+});
+
+test("only a complete export of unchanged sources gets a record", (t) => {
+  const root = directory(t),
+    web = join(root, "export");
+  write(root, { ...sources, "app/public/fonts/a b.woff2": "font" });
+  const inputs = inputDigest(root);
+  assert.equal(recordBuild(root, web, inputs), "incomplete: index.html");
+  write(web, { "index.html": "<html>", [script.slice(1)]: code });
+  assert.equal(recordBuild(root, web, inputs), "incomplete: a script");
+  write(web, { "index.html": html });
+  assert.equal(recordBuild(root, web, inputs), "incomplete: fonts/a b.woff2");
+  write(web, { "fonts/a b.woff2": "fon" });
+  assert.equal(recordBuild(root, web, inputs), "incomplete: fonts/a b.woff2");
+  write(web, { "fonts/a b.woff2": "font", [script.slice(1)]: "" });
+  assert.equal(
+    recordBuild(root, web, inputs),
+    "incomplete: " + script.slice(1),
+  );
+  write(web, { [script.slice(1)]: code });
+  assert.equal(recordBuild(root, web, "0".repeat(64)), "changed");
+  assert(!readdirSync(web).includes("build.json"));
+
+  assert.equal(recordBuild(root, web, inputs), undefined);
+  const outputs = outputDigest(web);
+  assert.deepEqual(JSON.parse(readFileSync(join(web, "build.json"), "utf8")), {
+    inputs,
+    outputs,
+  });
+  // The daemon can compare what it holds, in any order, without the disk.
+  const loaded = new Map(
+    ["index.html", "build.json", script.slice(1), "fonts/a b.woff2"].map(
+      (name) => [name, readFileSync(join(web, name))],
+    ),
+  );
+  assert.equal(filesDigest(loaded), outputs);
+  loaded.set("index.html", Buffer.from(html + " "));
+  assert.notEqual(filesDigest(loaded), outputs);
+  // A checkout of another version can take a source away meanwhile.
+  rmSync(join(root, "app/index.ts"));
+  assert.equal(recordBuild(root, web, inputs), "changed");
 });
 
 test("the static map has exactly the files of the build", (t) => {
@@ -279,7 +361,7 @@ test(
       id: "web.client",
       level: "warning",
       issue,
-      action: "Run pnpm build:web, then restart the daemon",
+      action: "aeolus daemon restart",
     });
 
     // Without a build.
@@ -290,7 +372,7 @@ test(
       assert.equal(page.headers["content-type"], "text/html; charset=utf-8");
       const text = page.body.toString();
       assert.match(text, /<html lang="zh-CN">[^]*网页客户端尚未构建/);
-      assert.match(text, /<pre>pnpm build:web<\/pre>/);
+      assert.match(text, /<pre>\.\/bin\/aeolus daemon restart<\/pre>/);
       // The policy allows nothing inline, and there is no other file.
       assert.doesNotMatch(text, /<script|<style|<link|style=|src=/);
       assert(!text.includes(root));
@@ -309,7 +391,7 @@ test(
       assert.deepEqual(text.body, readFileSync(file));
     }
     assert.deepEqual(await check(), item("missing"));
-    assert.match(log, /not built\. Run pnpm build:web/);
+    assert.match(log, /is not built\. Run aeolus daemon restart/);
 
     // With one.
     log = "";
@@ -363,7 +445,7 @@ test(
     await f.restart(() => write(root, { "client/model.js": "changed" }));
     assert.equal((await get("/")).status, 200);
     assert.deepEqual(await check(), item("outdated"));
-    assert.match(log, /does not match its sources\. Run pnpm build:web/);
+    assert.match(log, /does not match its sources\. Run aeolus daemon restart/);
     record(root);
     assert.deepEqual(await check(), item("outdated"));
 

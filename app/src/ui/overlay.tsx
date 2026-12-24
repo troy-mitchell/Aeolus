@@ -188,6 +188,7 @@ const LayerView = memo(function LayerView(props: {
   // Distance from the open position. The height is unknown until layout.
   const y = useRef(new Animated.Value(0)).current;
   const [height, setHeight] = useState(0);
+  const reported = useRef(0);
   const [content, setContent] = useState(0);
   const [room, setRoom] = useState(0);
   const latest = useRef({ layer, height });
@@ -271,7 +272,10 @@ const LayerView = memo(function LayerView(props: {
           {...dialog(layer.title)}
           onLayout={({ nativeEvent }) => {
             const next = nativeEvent.layout.height;
-            if (!height) y.setValue(next);
+            // A browser can give a second report to the handler of the first
+            // one. Setting the value again would stop the sheet on its way.
+            if (!reported.current) y.setValue(next);
+            reported.current = next;
             setHeight(next);
           }}
           {...(!centered && !scrolls && pan.panHandlers)}

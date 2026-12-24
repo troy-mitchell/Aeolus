@@ -14,7 +14,7 @@ import { tr } from "./text.js";
  * @property {string} [command] What to run on the daemon's host
  */
 
-export const repository = "https://github.com/TroyMitchell911/Aeolus";
+export const repository = "https://github.com/troy-mitchell/Aeolus";
 
 /** @param {{ features?: Record<string, string[] | undefined> } | null} [state] */
 export function hasChecks(state) {
@@ -60,6 +60,7 @@ export function readiness(report) {
     unused: tr("Not assigned"),
     unavailable: tr("Unavailable"),
     outdated: tr("Rebuild needed"),
+    damaged: tr("Damaged"),
   };
   return {
     title: report.ready ? tr("Local requirements met") : tr("Setup required"),

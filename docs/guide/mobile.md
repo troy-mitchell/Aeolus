@@ -33,12 +33,12 @@ cat "${AEOLUS_HOME:-$HOME/.local/state/aeolus}/web.token"
 
 You need Android 7.0 or later on an arm64 device. Stable releases that
 include the app attach `aeolus-android.apk` to the
-[latest release](https://github.com/TroyMitchell911/Aeolus/releases/latest).
+[latest release](https://github.com/troy-mitchell/Aeolus/releases/latest).
 There is no store version.
 
 1. Download the APK on the phone. To check it on a computer first, download
-   `SHA256SUMS-mobile` to the same directory and run
-   `sha256sum --check --ignore-missing SHA256SUMS-mobile`.
+   `SHA256SUMS` to the same directory and run
+   `sha256sum --check --ignore-missing SHA256SUMS`.
 2. Open the file. Android asks once whether the browser or file manager may
    [install unknown apps](https://developer.android.com/distribute/marketing-tools/alternative-distribution#unknown-sources).
    Allow it for that source and withdraw the permission afterwards.

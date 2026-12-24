@@ -299,8 +299,10 @@ const cases = {
       const name = fresh("follow");
       add(id, name, reply(name, 3));
       await page.getByText(`Reply ${name} ends here.`).waitFor();
-      await ui.rest(200);
-      assert((await place()).left <= 1, "follows from " + offset);
+      await until(
+        async () => (await place()).left <= 1,
+        "follows from " + offset,
+      );
       await pinned("a reply that grows", async () => {
         data.text("reply-" + name, reply(name, 9));
         await ui.rest(400);
@@ -382,12 +384,28 @@ const cases = {
     assert.equal(await button.getAttribute("aria-expanded"), "false");
     assert.equal(await button.getAttribute("aria-label"), "Expand turn");
     await ui.shot("folded");
-    // At the end, where the list would otherwise follow the new text.
-    for (const expanded of ["true", "false"]) {
-      await still(key(999), "a fold at the end", () => button.click());
-      assert.equal(await button.getAttribute("aria-expanded"), expanded);
-      await ui.shot("end-" + expanded);
+    // At the end, where the list would otherwise follow the new text. React
+    // draws on a message to itself, which takes some frames on a busy page.
+    for (const late of [0, 120]) {
+      await page.evaluate((late) => {
+        const { prototype } = MessagePort;
+        const post = (window.post ??= prototype.postMessage);
+        prototype.postMessage = late
+          ? function (...message) {
+              setTimeout(() => post.apply(this, message), late);
+            }
+          : post;
+      }, late);
+      for (const expanded of ["true", "false"]) {
+        const label = `a fold at the end, drawn after ${late} ms`;
+        await still(key(999), label, () => button.click());
+        assert.equal(await button.getAttribute("aria-expanded"), expanded);
+        await ui.shot("end-" + expanded);
+      }
     }
+    await page.evaluate(() => {
+      MessagePort.prototype.postMessage = window.post;
+    });
     await item("latest").waitFor({ state: "detached" });
     await wheel(-1500);
     const middle = await ui.list.evaluate((list) => {

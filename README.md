@@ -57,21 +57,30 @@ with `Space u`, including separate Gemini and Claude/GPT pools for `agy`.
 
 ## Install on Linux x86_64
 
-Use this command once the [latest stable release](https://github.com/TroyMitchell911/Aeolus/releases/latest)
-includes `install.sh`. For an older release, [build from source](docs/guide/getting-started.md#build-from-source).
+This installs the [latest stable release](https://github.com/troy-mitchell/Aeolus/releases/latest)
+for your user:
 
 ```sh
-curl -fsSL https://github.com/TroyMitchell911/Aeolus/releases/latest/download/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/troy-mitchell/Aeolus/main/install.sh | sh
 ```
 
 To include a private Pi executor, use this command instead. It leaves
 any Pi already on your PATH and its personal profile alone.
 
 ```sh
-curl -fsSL https://github.com/TroyMitchell911/Aeolus/releases/latest/download/install.sh | sh -s -- --with-pi
+curl -fsSL https://raw.githubusercontent.com/troy-mitchell/Aeolus/main/install.sh | sh -s -- --with-pi
 ```
 
-The installer uses `~/.local/bin`. Add it to your PATH if needed. The
+To choose a release, starting with v0.1.6, name its version:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/troy-mitchell/Aeolus/main/install.sh | sh -s -- --version 0.1.6
+```
+
+[The installer](install.sh) checks every archive before it switches the
+active version. Later versions update with `aeolus update`. From v0.1.6, run
+the command above once instead, because [its updater](docs/guide/maintenance.md#update-from-v016)
+cannot read newer releases. The installer uses `~/.local/bin`. Add it to your PATH if needed. The
 package includes the daemon, TUI, Web UI and private runtime. Aeolus
 needs no system Node.js, glibc, Rust or pnpm. See [installation
 requirements and offline verification](docs/guide/maintenance.md#manage-an-installed-build)

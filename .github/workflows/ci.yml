@@ -56,7 +56,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y shellcheck
           fi
-          shellcheck scripts/*.sh ../scripts/build-web.sh
+          shellcheck scripts/*.sh ../install.sh ../scripts/*.sh ../scripts/distribution/*.sh
 
       - name: Build the browser client
         if: matrix.suite == 'App'
