@@ -386,6 +386,8 @@ async function scripted(name, options) {
     order: undefined,
     run: undefined,
     more: [],
+    /** Leave out every turn that is not of this test. */
+    alone: false,
     turns: [],
     seq: 1,
     deleted: [],
@@ -401,6 +403,7 @@ async function scripted(name, options) {
     it.snapshots++;
     if (!offers) delete state.features.live;
     state.deleted.push(...it.deleted);
+    if (it.alone) state.timeline.length = 0;
     if (it.usage) state.quotaEnabled = true;
     state.subjects.push({ id: "orders", title: "Order queue", cwd: "/o" });
     const ask = (id, text, change) => {
@@ -727,6 +730,129 @@ const cases = {
     assert.equal(await beside("the folded mark"), open);
     ok("the mark of a turn without a source needs no line");
     await ui.close();
+  },
+
+  /**
+   * A press decides where the list is, also if the scroll view reports the new
+   * size of its content long after that or after something else has come. Each
+   * time the end is so close below the screen that the list may follow it.
+   */
+  async holding() {
+    for (const width of [390, 1440]) {
+      const ui = await scripted("holding-" + width, { width });
+      const { page, item, list, place, rest } = ui;
+      const answer = (id) => [id, { ...next[1], answer: "Two are open." }];
+      ui.alone = true;
+      ui.more = [answer("first")];
+      await ui.begin();
+      const row = "fold-first";
+      // From here on a report can wait until the test asks for it.
+      await list.evaluate((list) => {
+        const content = list.firstElementChild;
+        let report = content.__reactLayoutHandler;
+        const waiting = [];
+        window.late = false;
+        window.report = () => {
+          const events = waiting.splice(0);
+          for (const event of events) report(event);
+          // Android repeats a report with another rounding.
+          const { layout } = events.at(-1).nativeEvent;
+          const again = { ...layout, height: layout.height + 0.4 };
+          report({ nativeEvent: { layout: again } });
+        };
+        Object.defineProperty(content, "__reactLayoutHandler", {
+          get: () => (event) =>
+            window.late ? waiting.push(event) : report(event),
+          set: (next) => (report = next),
+        });
+      });
+      const late = (on) => page.evaluate((on) => (window.late = on), on);
+      const reported = () => page.evaluate(() => window.report());
+      const open = async (expanded) => {
+        const now = await item(row).getAttribute("aria-expanded");
+        if (now === String(expanded)) return;
+        await item(row).click();
+        await rest(350);
+      };
+      /**
+       * Start at the beginning, with a window that ends about 30 points above
+       * the end after a press on the turn.
+       */
+      let { height } = page.viewportSize();
+      const begin = async (expanded) => {
+        await late(false);
+        await open(!expanded);
+        const { left, top } = await place();
+        height += Math.round(left + top) - 30;
+        await page.setViewportSize({ width, height });
+        await open(expanded);
+        await ui.wheel(-800);
+        await rest(200);
+        assert.equal((await place()).top, 0);
+      };
+      const held = (label, change) =>
+        ui.still(
+          row,
+          `${width} ${label}`,
+          async () => {
+            await item(row).click();
+            await rest(300);
+            await change?.();
+          },
+          300,
+        );
+      const near = async (label) => {
+        const { left } = await place();
+        assert(left > 5 && left < 55, `${label} leaves ${left}`);
+      };
+
+      for (const [name, expanded] of [
+        ["unfolding", false],
+        ["folding", true],
+      ]) {
+        await begin(expanded);
+        await held(name);
+        await near(name);
+        await begin(expanded);
+        await late(true);
+        await held(name + ", reported late", reported);
+        await near(name);
+        // Nothing is left to wait for, and the list follows what comes next.
+        await item("latest").waitFor({ state: "detached" });
+      }
+      ok(width + ": the report of its size moves no pressed row");
+
+      await begin(false);
+      await late(true);
+      await held("a message before the report", async () => {
+        ui.more.push(answer("second"));
+        ui.publish();
+        await item("entry-second").waitFor({ state: "attached" });
+        await rest(300);
+        await reported();
+      });
+      assert((await place()).left > 60);
+      ui.more.pop();
+      ui.publish();
+      await item("entry-second").waitFor({ state: "detached" });
+      await begin(false);
+      await late(true);
+      await held("a card in place of the block", async () => {
+        await dispatched(ui);
+        await reported();
+      });
+      await near("the card");
+      ok(width + ": nor does what comes before the report");
+
+      await late(false);
+      await item("latest").waitFor({ state: "detached" });
+      ui.more.push(answer("third"));
+      ui.publish();
+      await item("entry-third").waitFor({ state: "attached" });
+      await until(async () => (await place()).left <= 1, "the end");
+      await ui.close();
+      ok(width + ": what comes after it is followed");
+    }
   },
 
   /** Folding or unfolding every turn leaves the reader where they are. */

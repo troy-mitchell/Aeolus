@@ -194,8 +194,14 @@ export function ConversationList(props: {
       at.index(row.stands) !== undefined;
     const size = () => head + at.total + TAIL;
     const end = () => Math.max(0, size() - height);
-    /** Whether to follow the end from here. */
-    const close = (y: number) => end() - y < (brought ? 1 : NEAR);
+    /**
+     * Whether the scroll view has not reported its content yet. It does so on
+     * its own, also long after a change or after the next one.
+     */
+    const due = () => Math.abs(content - Math.max(size(), height)) > BLANK;
+    /** Whether to follow the end from here. The report would lead there. */
+    const close = (y: number) =>
+      end() - y < (brought || (held !== undefined && due()) ? 1 : NEAR);
     /** The upper edge of the screen in the content. */
     function position() {
       if (goal?.key !== undefined) return want(goal);
@@ -540,7 +546,8 @@ export function ConversationList(props: {
         latest.current.onMove();
       },
       grown(_: number, height: number) {
-        if (height === content) return;
+        // The same height can arrive with another rounding.
+        if (Math.abs(height - content) < 1) return;
         content = height;
         if (goal || keeping) return;
         if (follows) hurry();

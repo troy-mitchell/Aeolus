@@ -369,6 +369,21 @@ const cases = {
     row = folds().find((n) => n.top > list.top + (list.bottom - list.top) / 4);
     await pressed("unfolding in the middle", row);
     await pressed("folding in the middle", row);
+    // So close to the end that the list may follow what comes next.
+    const brief = fresh("brief");
+    data.entries(...turn("reads", brief, "Check it", "Done."));
+    const ended = Date.now();
+    data.run({ id: brief, subject: "reads", started: ended - 9000, ended });
+    await toEnd();
+    const folded = await byId("fold-ask-" + brief);
+    await pressed("unfolding a short turn", folded);
+    await toEnd();
+    const opened = await byId(folded.id);
+    await drag((folded.top - opened.top) / density + 30);
+    row = await byId(folded.id);
+    const left = (row.top - folded.top) / density;
+    assert(left > 5 && left < 55, "the end is " + left + " further down");
+    await pressed("folding close to the end", row);
     ok("the pressed row stays while its turn unfolds and folds");
   },
 

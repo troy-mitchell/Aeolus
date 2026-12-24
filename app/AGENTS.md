@@ -201,7 +201,10 @@ A row fades in if it arrives while the list follows the end, or if a press
 unfolds it. The list decides that once, when the row mounts. A row that was only
 out of reach is simply there.
 
-`keep(key, change)` holds a pressed row while its turn folds.
+`keep(key, change)` holds a pressed row while its turn folds. The scroll view
+reports the size of its content on its own, sometimes long after the change.
+Such a report never moves a held row. It only lets the list follow what comes
+next if the end is near.
 `regroup(change)` holds the reader while rows disappear: the first row that
 begins on the screen and remains, else the request of the turn that fills it.
 
