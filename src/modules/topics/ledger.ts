@@ -23,8 +23,6 @@ export class TopicLedger {
 
   constructor(db: Store) {
     this.db = db;
-    db.db.exec(`CREATE INDEX IF NOT EXISTS topic_subject
-      ON entries(json_extract(body,'$.subject'))`);
     this.entries = db.db.prepare(`SELECT e.rowid AS position, e.body,
       json_extract(r.body,'$.parent') AS parent
       FROM entries e LEFT JOIN runs r ON r.id=json_extract(e.body,'$.run')

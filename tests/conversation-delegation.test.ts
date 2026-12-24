@@ -336,7 +336,12 @@ test("configure validates, stores the switch once and replays a request ID", asy
   await f.until(settled(runId));
   const count = () => events(f.dir, "subject.configured", subjectId);
   let s = await f.api();
-  assert.deepEqual(s.features.subjects, ["configure", "delete"]);
+  assert.deepEqual(s.features.subjects, [
+    "configure",
+    "delete",
+    "archive",
+    "restore",
+  ]);
   assert(!("delegation" in subjectOf(s, subjectId)));
   assert.equal(s.delegationAvailable, true);
 
@@ -1184,7 +1189,12 @@ test("availability follows the loadable policy and a disabled module refuses the
   await g.until(settled(runId));
   const s = await g.api();
   assert.equal(s.delegationAvailable, false);
-  assert.deepEqual(s.features.subjects, ["configure", "delete"]);
+  assert.deepEqual(s.features.subjects, [
+    "configure",
+    "delete",
+    "archive",
+    "restore",
+  ]);
   await assert.rejects(
     configure(g, subjectId, "off"),
     /Delegation module disabled or unavailable/,

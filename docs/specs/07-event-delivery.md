@@ -42,8 +42,8 @@ carries `delegation: "off"` only
 while its [switch](#conversation-settings) is off. The `architects` array lists enabled adapter IDs. Snapshot
 runs omit the assignment policy. `deleted` lists the newest 200 deleted
 conversations as `{id, at}`, oldest first, in local and browser snapshots.
-Clients drop their drafts for these IDs. A detached subject is not in the
-list. Treat all responses as private because they can include project text.
+Clients drop their drafts for these IDs. An archived subject is not in the
+list. Its own list is [`archived`](#archive-and-restore). Treat all responses as private because they can include project text.
 
 The optional `timeline` orders console and direct project requests by
 submission time. Each turn contains indices into this same snapshot. An
@@ -248,6 +248,7 @@ ID. The table lists additional body fields.
 | `/v1/subjects/:id/send` | `text`, optionally `mode` with `expectedRun` and `expectedAttempt`. Only `endAndSend` can omit `text`. |
 | `/v1/subjects/:id/rotate` | None |
 | `/v1/subjects/:id/configure` | `delegation` set to `off` or `inherit`. See [conversation settings](#conversation-settings). |
+| `/v1/subjects/:id/archive`, `/v1/subjects/:id/restore` | Optional `stamp`. See [archive and restore](#archive-and-restore). |
 | `/v1/subjects/:id/delete` | `stamp` from the preview. See [delete a conversation](#delete-a-conversation). |
 | `/v1/runs/:id/answer` | `questionId` and either `text` or `choices` (zero-based indices) |
 | `/v1/runs/:id/cancel` | `expectedAttempt` (null before launch) and `expectedStatus` from the displayed run |
@@ -362,14 +363,41 @@ subject ID.
 - A blocked conversation gets HTTP 409 with the reason. The daemon never
   stops work for a deletion.
 - The console and an unknown conversation are refused. A
-  [detached](12-session-management.md#detach-and-delete) one can be deleted.
+  hidden or [archived](12-session-management.md#archive) one can be deleted
+  without a restore.
 - A conversation that is already deleted returns the same success, whatever
   the stamp. This covers a retry, a lost response and a second client. A later
   `adopted` has no effect.
 
 The rows are gone when the receipt arrives. Files, worktrees and native
 sessions follow. A console notice names what could not be removed. See
-[detach and delete](12-session-management.md#detach-and-delete).
+[archive and delete](12-session-management.md#archive-and-delete).
+
+## Archive and restore
+
+When `features.subjects` includes `archive` and `restore`, local and browser
+snapshots list all hidden conversations in `archived`, oldest first:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `title`, `cwd` | The conversation. It is missing in `subjects`, and its runs, entries and inbox items are missing too. |
+| `at` | When it was hidden, in Unix milliseconds |
+| `reason` | `age` for the daily limit, `user` for a request. Missing for a conversation that was hidden before the archive existed. |
+| `lastActivity` | Its last message or run, its creation or its last restore. `0` when nothing recorded a time. |
+| `unread` | The number of unread results. Missing when there are none. |
+
+Post `{"requestId":"..."}` to `/v1/subjects/:id/archive` or
+`/v1/subjects/:id/restore`. No other field is allowed except `stamp` from a
+[deletion preview](#delete-a-conversation). With it, a conversation that
+changed since is refused. The receipt has `subjectId` and the `throughSeq`
+of `subject.archived` or `subject.restored`.
+
+- HTTP 409 with a sentence for the user refuses an archive while the
+  conversation has [work or a decision](12-session-management.md#archive).
+- A conversation that already is in the requested state returns success and
+  stays unchanged. This covers a retry, a lost response and a second client.
+- The console, an unknown and a deleted conversation are refused.
+- Every other command to an archived conversation is refused until a restore.
 
 ## Batch job controls
 

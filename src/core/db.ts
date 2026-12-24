@@ -14,7 +14,12 @@ import {
 } from "../modules/supervision/schedule.ts";
 import type { Interruption } from "../contracts/supervision.ts";
 import { delegationState, delegationViews } from "./delegation.ts";
-import { migrateInbox, quietAttempt, type Notice } from "./inbox.ts";
+import { hidden, migrateInbox, quietAttempt, type Notice } from "./inbox.ts";
+import {
+  archivedSubjects,
+  type Archived,
+  type RestingSubjects,
+} from "./archive.ts";
 import { expireTitles, recentDeletions } from "./deleted.ts";
 import { DatabaseSync } from "node:sqlite";
 import { supportedSchema } from "./schema.ts";
@@ -28,6 +33,8 @@ export type Subject = {
   titleRevision?: string;
   effortPreference?: { adapter: string; level: string };
   detached?: boolean;
+  // Only valid while `detached`. Owned by core/archive.ts.
+  archived?: Archived;
   removing?: string;
   cwd: string;
   key: string;
@@ -417,6 +424,7 @@ export const earlierRoles: ReadonlyMap<string, string> = new Map([
 export class Store {
   db = new DatabaseSync(join(home, "state.sqlite"));
   private readonly turnHistoryStart: number;
+  private readonly resting: RestingSubjects = new Map();
   constructor() {
     try {
       this.db.exec("PRAGMA busy_timeout=3000");
@@ -482,6 +490,9 @@ export class Store {
           CREATE TABLE IF NOT EXISTS deletion_journal(
             kind TEXT NOT NULL, id TEXT NOT NULL, subject TEXT NOT NULL,
             body TEXT NOT NULL, PRIMARY KEY(kind,id));
+          CREATE TABLE IF NOT EXISTS archive_check(
+            id INTEGER PRIMARY KEY CHECK(id=1), at INTEGER NOT NULL,
+            hold INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 0);
           CREATE TABLE IF NOT EXISTS turn_history(
             id INTEGER PRIMARY KEY CHECK(id=1), first_start INTEGER NOT NULL);
           CREATE INDEX IF NOT EXISTS attempt_activity ON attempts(json_extract(body,'$.run'))
@@ -492,6 +503,7 @@ export class Store {
         // notice of a running turn. The duplicate ID would block the settlement.
         this.db.exec(`
           CREATE INDEX IF NOT EXISTS entry_id ON entries(json_extract(body,'$.id'));
+          CREATE INDEX IF NOT EXISTS topic_subject ON entries(json_extract(body,'$.subject'));
           CREATE TRIGGER IF NOT EXISTS reply_notice BEFORE INSERT ON inbox
             WHEN NEW.id LIKE 'preview-%' BEGIN DELETE FROM inbox WHERE id=NEW.id; END;`);
         this.db
@@ -626,7 +638,7 @@ export class Store {
   managed(key: string) {
     const s = this.subject(key);
     if (s.removing) throw Error("Conversation deletion is in progress.");
-    if (s.detached) throw Error("Conversation detached. Restore it first.");
+    if (s.detached) throw hidden(s);
     return s;
   }
   run(key: string) {
@@ -756,6 +768,14 @@ export class Store {
   pendingNotices(includeMuted = false) {
     return this.attention(includeMuted).notices;
   }
+  // What clients list as the archive.
+  archived(subjects = this.all<Subject>("subjects")) {
+    return archivedSubjects(
+      this,
+      subjects.filter((s) => s.detached),
+      this.resting,
+    );
+  }
   snapshot(
     canDirect?: (child: Run) => boolean,
     slotWait?: ReadonlyMap<string, "account" | "capacity">,
@@ -874,11 +894,12 @@ export class Store {
         inbox: ["ignore", "restore"],
         send: ["queue", "interrupt"],
         jobs: ["amend", "redirect", "cancel"],
-        subjects: ["configure", "delete"],
+        subjects: ["configure", "delete", "archive", "restore"],
         environment: ["checks", "requiresConsole"],
         live: ["turns"],
       },
       deleted: recentDeletions(this),
+      archived: this.archived(allSubjects),
       inbox: notices.map(({ action, ...item }) => {
         const report = reports.get(item.source);
         if (

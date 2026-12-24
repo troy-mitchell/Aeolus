@@ -361,7 +361,7 @@ mentioned and a few relevant terms of matching subjects. This
 includes direct project conversations and the visible excerpts of
 conversations you explicitly adopted. Treat those terms as potentially
 sensitive. Retrieval does not send full transcripts or inspect other
-client sessions. Detach a subject to exclude it from future searches.
+client sessions. Archived conversations are excluded from future searches.
 Clearing or compacting the console history does not remove subject data.
 See [subject retrieval](../specs/13-subject-retrieval.md)
 and [deletion scope](terminal.md#delete-a-conversation).
@@ -451,6 +451,32 @@ The status is `waiting_quota`. You can use `./bin/aeolus quota` to refresh
 eligible clients, including busy clients with independent queries, or `./bin/aeolus cancel "$RUN_ID"` to stop waiting. If the
 [workspace check](../specs/09-workspaces.md#resuming-after-a-quota-wait)
 fails, review the project and answer the new question before work continues.
+
+## Archive old conversations
+
+Aeolus archives a conversation after 30 days without a message or a run. It
+leaves the conversation list and keeps its history, drafts and native
+session. Nothing is deleted. Change the number of days or turn it off with
+`0`:
+
+```json
+{
+  "archive": { "afterDays": 90 }
+}
+```
+
+Use a whole number. Restart the daemon to apply it. Opening or renaming a
+conversation does not count as activity, restoring it does. A conversation
+with work, an open question or a worktree with unmerged or uncommitted
+changes stays in the list, however old it is.
+
+Nothing is archived in the first seven days after an update to this version,
+after you turn it on again, or after the daemon was off for more than seven
+days. The console then writes one line, such as "3 conversations archived
+after 30 days without activity".
+
+Versions without the archive reject the `archive` setting. Remove it before
+a [downgrade](maintenance.md#archived-conversations).
 
 ## Interface language
 

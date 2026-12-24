@@ -90,7 +90,7 @@ Keep unbound candidates outside the subject catalog.
 An exact match to a visible subject's current resumable binding links
 the console to that subject. Check the adapter, native ID, profile,
 directory and workspace. A directory alone cannot identify a session.
-Keep detached, retiring, parked and rotated bindings reserved. Never
+Keep hidden, retiring, parked and rotated bindings reserved. Never
 offer a bound session for adoption. The same holds for a session whose
 [deletion](#native-sessions) is pending or failed.
 
@@ -174,17 +174,19 @@ Handle explicit rename and regeneration requests through the console.
 A manual name wins over a late automatic result. A rename changes the
 Aeolus display label only. Keep native IDs, history and draft addresses.
 
-## Detach and delete
+## Archive and delete
 
-Initiate both operations in console language, or delete a selected subject
-through the [local API](07-event-delivery.md#delete-a-conversation). In the
+Initiate both operations in console language, or
+[archive](07-event-delivery.md#archive-and-restore) and
+[delete](07-event-delivery.md#delete-a-conversation) a selected subject
+through the local API. In the
 console ask for a target when several subjects match. Show the target,
 project and exact consequences before confirmation. Refuse mutations of
 active or uncertain work, recheck the identity on commit and invalidate
 stale proposals.
 
-- **Detach** hides a subject from management. Retain local history,
-  bindings and drafts so the user can explicitly restore it.
+- **Archive** hides a subject until the user restores it. Retain local
+  history, bindings and drafts. See [archive](#archive).
 - **Delete** removes the subject's local records, links and drafts. In the
   console, keep the original native session by default. A separate, explicit
   native scope must name the affected session and require confirmation. A
@@ -210,7 +212,7 @@ the rules on model input.
 A direct deletion discards waiting work with the subject: queued messages,
 open questions and quota waits. It refuses a running, delegated or uncertain
 run, also of a child, a pending rotation and a deletion by the console that
-has started. It accepts a detached subject, while the console asks for a
+has started. It accepts an archived subject, while the console asks for a
 restore first. The console refuses any open work, because its confirmation
 does not list it. Both use the same transaction and leave the same local
 state.
@@ -232,6 +234,43 @@ and starts again after a restart until nothing is left:
 
 Refuse a deletion while Git creates or removes a managed worktree. Usage
 and quota records stay. They hold run IDs and no text.
+
+### Archive
+
+The archive is a mark in Aeolus. No client starts, and native sessions,
+worktrees and files stay as they are. `archived` on the subject holds the
+time and the reason, `age` or `user`. It only counts together with
+`detached`, which hides the subject from lists, inbox, routing and commands
+and which older versions know. A subject that has `detached` alone was hidden
+before the archive existed. List it as well, without a reason.
+
+The dispatcher archives a subject after `archive.afterDays` days without
+activity, 30 by default. A message, the start, end or answer of a run, the
+creation, an adoption and a restore count as activity. Opening, reading,
+renaming and settings do not.
+
+Never archive a subject with any of these, and name the reason when a user
+asks for it:
+
+- A run that is queued, running, waiting, delegated, uncertain or waiting for
+  quota, or a held message.
+- An open question or confirmation, or a reminder that needs a decision.
+- A pending rotation, a deletion, or a worktree operation in progress.
+- A managed worktree with unmerged commits or local files.
+
+Unread results do not count. The timer also spares a subject that an open
+decision of the console names. A user who archives it withdraws that
+decision.
+
+Archive nothing in the first seven days after the first check, after more than
+seven days without a check and after a clock that ran backwards. The same
+holds after switching the timer on again. An update, a long
+absence or a wrong clock therefore never hides everything at once. When
+a check has archived something, add one line with the number to the console.
+Create no inbox item.
+
+If an older version restores a subject and leaves the mark, the current version
+removes the mark at its next start and counts this as a restore.
 
 ### Native sessions
 

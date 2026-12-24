@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SessionDecision } from "../contracts/session.ts";
 import type { Form } from "../contracts/question.ts";
-import type { Exchange, ReplyPreview, Run, Store } from "./db.ts";
+import type { Exchange, ReplyPreview, Run, Store, Subject } from "./db.ts";
 import { id } from "./config.ts";
 
 // Private data for one addressed decision. Never accept it from a client.
@@ -105,31 +105,46 @@ export function withdraw(db: Store, source: string) {
   return String(row.id);
 }
 
-// Retire console decisions that address a conversation being hidden.
-export function invalidate(db: Store, subject: string) {
-  for (const item of db.all<Notice>("inbox")) {
-    const a = item.action;
+// Open console decisions that address a conversation.
+export function decisions(db: Store, subject: string) {
+  const exchange = db.db.prepare("SELECT body FROM exchanges WHERE id=?");
+  return db.all<Notice>("inbox").filter(({ action: a, source }) => {
     if (
       (a?.type === "confirmChange" && a.target.id === subject) ||
-      (a?.type === "selectSubject" && a.options.some((t) => t.id === subject))
+      (a?.type === "selectSubject" &&
+        a.options.some((t) => t.id === subject)) ||
+      (a?.type === "selectSession" &&
+        a.options.some((o) => o.managedSubject === subject))
     )
-      withdraw(db, item.source);
-  }
-  for (const x of db.all<Exchange>("exchanges"))
-    if (x.clarify && (x.subject === subject || x.candidates?.includes(subject)))
-      withdraw(db, x.id);
+      return true;
+    const row = exchange.get(source);
+    const x: Exchange | undefined = row && JSON.parse(String(row.body));
+    return (
+      !!x?.clarify &&
+      (x.subject === subject || !!x.candidates?.includes(subject))
+    );
+  });
 }
+
+// Retire them when the conversation is hidden or returns.
+export function invalidate(db: Store, subject: string) {
+  for (const item of decisions(db, subject)) withdraw(db, item.source);
+}
+
+export const hidden = (s: Pick<Subject, "archived">) =>
+  Error(
+    s.archived
+      ? "This conversation is archived. Restore it first."
+      : "Conversation detached. Restore it first.",
+  );
 
 function attached(db: Store, key: string) {
   const item = db.get<Notice>("inbox", key);
-  if (
-    db.db
-      .prepare(
-        "SELECT 1 FROM subjects WHERE id=? AND json_extract(body,'$.detached')=1",
-      )
-      .get(item.subject)
-  )
-    throw Error("Conversation detached. Restore it first.");
+  const row = db.db
+    .prepare("SELECT body FROM subjects WHERE id=?")
+    .get(item.subject);
+  const owner: Subject | undefined = row && JSON.parse(String(row.body));
+  if (owner?.detached) throw hidden(owner);
   if (item.id !== key) throw Error("Inbox item changed");
   return item;
 }

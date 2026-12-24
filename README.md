@@ -161,6 +161,8 @@ the system and links to the component specifications. See the
 - [x] [Name conversations](docs/guide/terminal.md#name-a-conversation) from their contents or a manual label.
 - [x] Delete a conversation with its native sessions in the [terminal](docs/guide/terminal.md#delete-a-conversation), the [browser](docs/guide/web.md#delete-a-conversation) and the [app](docs/guide/mobile.md#delete-a-conversation), or [ask the console](docs/guide/terminal.md#ask-in-the-console).
 - [x] [Detach and restore](docs/guide/terminal.md#detach-and-restore) a subject without losing its history.
+- [x] [Archive](docs/guide/configuration.md#archive-old-conversations) conversations automatically after 30 days without activity.
+- [ ] Browse the archive, archive and restore in the terminal, the browser and the app.
 - [x] [Resume a local session](docs/guide/terminal.md#adopt-a-local-session) with a saved or updated request when the original client closes.
 - [x] [Turn delegation off](docs/guide/delegation.md#turn-delegation-off-for-one-conversation) for one conversation, also while its jobs are running.
 - [x] Offer the conversation's delegation switch [in the browser](docs/guide/web.md#configure-a-conversation).

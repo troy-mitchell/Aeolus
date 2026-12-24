@@ -69,7 +69,7 @@ test("detaching hides a subject across restart and a confirmed restore preserves
   assert.equal(f.db.run(runId).result, "Hidden report");
   assert.throws(
     () => f.dispatcher.action("/v1/inbox/" + key + "/read", {}),
-    /detached/,
+    /archived/,
   );
   for (const op of ["send", "rotate"])
     assert.throws(
@@ -77,7 +77,7 @@ test("detaching hides a subject across restart and a confirmed restore preserves
         f.dispatcher.action("/v1/subjects/" + s.id + "/" + op, {
           text: "message",
         }),
-      /detached/,
+      /archived/,
     );
   assert.equal((await f.ask("List")).answer, "No matching subjects");
   assert(!(await f.ask("Inbox")).answer!.includes("Hidden report"));

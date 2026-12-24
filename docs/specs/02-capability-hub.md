@@ -65,8 +65,9 @@ Antigravity accepts stdio entries only.
 | `timeoutMs` | Omitted | Optional hard limit per attempt in milliseconds. Omitted means no elapsed limit; see [execution supervision](15-execution-supervision.md#clocks) |
 | `rotateAfterTurns` | Ignored | Legacy positive integer accepted for compatibility |
 | `contextWindow` | 64000 | Window for outgoing architect input checks in tokens |
+| `archive.afterDays` | 30 | Whole days without activity before a conversation is [archived](12-session-management.md#archive). `0` turns it off. |
 
-Use positive integers for the three lifecycle settings. Unknown top-level
+Use positive integers for `timeoutMs`, `rotateAfterTurns` and `contextWindow`. Unknown top-level
 fields are rejected. The architect context window and the console model
 window are independent.
 

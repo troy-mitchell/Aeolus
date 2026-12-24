@@ -547,6 +547,24 @@ model no longer receives the ones that started, answered or
 cancelled work, or the requests they used. Aeolus cannot recognize older
 direct answers about a deleted project, so the model can still see them.
 
+## Archived conversations
+
+The archive needs no conversion and leaves the database version unchanged.
+Each archived conversation has a mark, and the table `archive_check` holds the
+time of the last check. Set `archive.afterDays` to `0` to stop further
+archiving. This restores nothing.
+
+v0.1.6 can open the same state. Before you start it, remove the `archive`
+section from `config.json`, because it rejects unknown settings. It hides
+archived conversations completely and has no list of them. Ask its console to
+restore one by title. The current version treats that as a restore, so it does
+not archive the conversation again at once. v0.1.6 archives nothing by
+itself.
+
+If the clock of your computer was wrong, Aeolus waits seven days before it
+archives anything. To see when it last looked, read `at` and `hold` in
+`archive_check`. Both are Unix milliseconds.
+
 ## Browser and language options
 
 The new client requires no SQLite migration. With no new settings, the

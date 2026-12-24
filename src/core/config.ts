@@ -32,6 +32,8 @@ export type Config = {
   };
   timeoutMs?: number;
   contextWindow?: number;
+  // Zero keeps every conversation in the list.
+  archive?: { afterDays: number };
   models?: ReturnType<typeof loadModels>;
   executors: Record<string, Executor>;
   dir: string;
@@ -90,6 +92,7 @@ export function parseConfig(raw: any, dir: string): Config {
           "timeoutMs",
           "rotateAfterTurns",
           "contextWindow",
+          "archive",
         ].includes(k),
     )
   )
@@ -220,6 +223,19 @@ export function parseConfig(raw: any, dir: string): Config {
   for (const n of [timeoutMs, rotateAfterTurns, contextWindow])
     if (n !== undefined && (!Number.isSafeInteger(n) || n < 1))
       throw Error("Configuration values must be positive integers");
+  const { archive } = raw;
+  if (
+    archive !== undefined &&
+    (!archive ||
+      typeof archive !== "object" ||
+      Array.isArray(archive) ||
+      Object.keys(archive).some((k) => k !== "afterDays") ||
+      !Number.isSafeInteger(archive.afterDays) ||
+      archive.afterDays < 0)
+  )
+    throw Error(
+      "Invalid archive configuration. Set archive.afterDays to a whole number of days, or to 0 to turn it off.",
+    );
   return {
     dir,
     ui: raw.ui,
@@ -232,6 +248,7 @@ export function parseConfig(raw: any, dir: string): Config {
     executors,
     timeoutMs,
     contextWindow,
+    archive,
     models: raw.models === undefined ? undefined : loadModels(dir, raw.models),
   };
 }

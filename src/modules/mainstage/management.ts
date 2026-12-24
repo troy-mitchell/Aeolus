@@ -11,7 +11,8 @@ import type {
   Operation,
   Confirmation,
 } from "../../contracts/session.ts";
-import { invalidate, type Notice } from "../../core/inbox.ts";
+import { archive, restore } from "../../core/archive.ts";
+import type { Notice } from "../../core/inbox.ts";
 import { deletedTarget, isDeleted } from "../../core/deleted.ts";
 import type { Plan } from "./router.ts";
 import { answerText } from "../../contracts/question.ts";
@@ -284,16 +285,12 @@ export function changeVisibility(db: Store, action: Confirmation): Plan {
   const s = currentTarget(db, action.target);
   if (stamp(db, s, action.operation) !== action.stamp)
     throw Error("Conversation changed. Review it again.");
-  const restore = action.operation === "restore";
-  invalidate(db, s.id);
-  s.detached = restore ? undefined : true;
-  if (s.naming === "running" || s.naming === "ready") s.naming = "failed";
-  s.titleRevision = id();
-  db.put("subjects", s);
-  db.event(restore ? "subject.restored" : "subject.detached", s.id);
+  const returning = action.operation === "restore";
+  if (returning) restore(db, s);
+  else archive(db, s, "user");
   return {
     kind: "managed",
-    subject: restore ? s.id : undefined,
-    answer: (restore ? "Restored" : "Detached") + " · " + s.title,
+    subject: returning ? s.id : undefined,
+    answer: (returning ? "Restored" : "Detached") + " · " + s.title,
   };
 }

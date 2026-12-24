@@ -219,7 +219,7 @@ with a live provider.
 
 ## Managed conversations
 
-Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal,deletion,deletion-http,deletion-native}.test.ts`
+Run `node --test tests/{inbox,console-questions,stage-daemon,interaction,session-clients,adoption,titles,visibility,removal,deletion,deletion-http,deletion-native,archive}.test.ts`
 in a shell with brace expansion. Check terminal question delivery, pending
 items, title changes, detach, restoration and deletion in the PTY suite.
 The tmux suite checks discovery in a real pane with a scripted client,
@@ -240,6 +240,12 @@ route and the `deleted` list. The native suite uses scripted clients. It
 counts the requests for each session and stops the daemon before, during and
 after one. No case starts an installed client. The v0.1.6 case needs the release tag. The
 process cases need Linux.
+
+`archive` drives the timer with a clock of its own: the first week, 50 old
+conversations, jumps in both directions, a long gap, a restart in the middle
+and each reason to keep a conversation. It checks the commands, both snapshots
+and a daemon without the console, and opens the state with v0.1.6, which needs
+the release tag.
 
 Exercise a replacement during dispatch and a failed enqueue. Verify that
 the original reminder and its dependent previews retire only with the
