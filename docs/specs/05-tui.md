@@ -330,6 +330,13 @@ an answer nor repeat a lost request under a new identity. A sent message
 and an explicit new recipient end the history. Undo stores the draft
 like any other edit.
 
+Show the mode twice. A filled label at the bottom left has one color for
+NORMAL, INSERT and selections. The client draws a block cursor in NORMAL.
+In INSERT it shows the terminal's own cursor as a steady bar at the
+insertion point, which also places input method windows. Hide that cursor
+under overlays and outside the draft. Restore the user's cursor shape on
+exit, on errors and after a panic.
+
 In a running subject with a nonblank INSERT draft and no selection, Enter
 appends at the next step. Ctrl+E holds the message for the next turn and
 Ctrl+X interrupts the current step to send a correction. For closed

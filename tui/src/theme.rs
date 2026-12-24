@@ -7,6 +7,9 @@ pub const CURSOR: Color = Color::Rgb(0xa1, 0xb0, 0xc6);
 pub const OK: Color = Color::Rgb(0x9e, 0xce, 0x6a);
 pub const WARN: Color = Color::Rgb(0xe0, 0xaf, 0x68);
 pub const DANGER: Color = Color::Rgb(0xf7, 0x76, 0x8e);
+pub const VISUAL: Color = Color::Rgb(0xbb, 0x9a, 0xf7);
+/// Text on a filled block, such as a cursor or the mode badge.
+pub const DARK: Color = Color::Rgb(0x1a, 0x1b, 0x26);
 
 /// A missing or malformed preference from another daemon keeps the default.
 pub(crate) fn message_marker(value: Option<&str>) -> Color {

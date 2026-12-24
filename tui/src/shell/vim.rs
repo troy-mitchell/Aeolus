@@ -12,14 +12,16 @@ use unicode_segmentation::UnicodeSegmentation;
 type Pos = (usize, usize);
 type Address = Option<(String, Value)>;
 
-/// The text component without the underline it draws below the whole
-/// cursor line.
+/// The text component without its own cursor and without the underline it
+/// draws below the whole cursor line. The view knows the mode and focus and
+/// draws the cursor.
 pub struct Editor(TextArea<'static>);
 
 impl Editor {
     pub(super) fn new(lines: Vec<String>) -> Self {
         let mut area = TextArea::new(lines);
         area.set_cursor_line_style(Style::default());
+        area.set_cursor_style(Style::default());
         Self(area)
     }
     fn at(&self) -> Pos {

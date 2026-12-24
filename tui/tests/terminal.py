@@ -22,7 +22,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 NODE = shutil.which("node")
-ANSI = re.compile(rb"\x1b\[[0-9;?]*[a-zA-Z]")
+ANSI = re.compile(rb"\x1b\[[0-9;?]* ?[a-zA-Z]")
 BIN = ROOT / "tui/target/debug/aeolus-tui"
 
 # One receipt and result from a local CLI stub. No network or user config.
@@ -99,6 +99,74 @@ def output_disconnect(home):
         for fd in (keys, stdin, display, stdout):
             if fd is not None:
                 os.close(fd)
+
+
+def caret(home, term, leave):
+    """INSERT shows the terminal's own cursor as a bar. Every other mode hides
+    it, and leaving returns it in the shape the user had."""
+    env = dict(HOME=str(home), PATH=str(home), TERM=term)
+    master, slave = pty.openpty()
+    termios.tcsetwinsize(slave, (24, 80))
+    ui = subprocess.Popen([BIN], env=env, stdin=slave, stdout=slave, stderr=slave)
+    output = b""
+
+    def read(timeout):
+        nonlocal output
+        ready = select.select([master], [], [], timeout)[0]
+        if ready:
+            output += os.read(master, 65536)
+        return bool(ready)
+
+    def visible():
+        # The last switch wins, as in a terminal.
+        return re.findall(rb"\x1b\[\?25([hl])", output)[-1:] == [b"h"]
+
+    def shapes():
+        return re.findall(rb"\x1b\[(\d) q", output)
+
+    def press(keys, ready):
+        nonlocal output
+        output = b""
+        os.write(master, keys)
+        deadline = time.monotonic() + 5
+        while not ready():
+            assert time.monotonic() < deadline, (keys, output[-600:])
+            read(0.1)
+        # Take the rest of the frame before judging its last switch.
+        while read(0.2):
+            pass
+
+    try:
+        press(b"", lambda: b"Offline" in ANSI.sub(b"", output))
+        assert not visible() and b"\x1b[?25l" in output and not shapes(), output
+        press(b"i", lambda: b"\x1b[?25h" in output)
+        # The draft is the third row from the bottom, next to the left border.
+        assert re.search(rb"\x1b\[6 q\x1b\[22;2H\x1b\[\?25h", output), output
+        assert visible() and shapes() == [b"6"], output
+        press("a\u754c".encode(), lambda: b"\x1b[22;5H\x1b[?25h" in output)
+        assert visible() and not shapes(), output
+        press(b"\x1b[D", lambda: b"\x1b[?25h" in output)
+        # Only the caret moved, so no cell is painted again.
+        assert output.replace(b"\x1b[?2026h", b"").replace(b"\x1b[?2026l", b"") \
+            == b"\x1b[22;3H\x1b[?25h", output
+        press(b"\x1b", lambda: b"\x1b[?25l" in output)
+        assert not visible() and not shapes(), output
+        if leave == b"\x03":
+            press(b"i", lambda: b"\x1b[?25h" in output)
+            assert visible() and shapes() == [b"6"], output
+        output = b""
+        os.write(master, leave)
+        assert ui.wait(timeout=4) == 0
+        while read(0.2):
+            pass
+        assert b"\x1b[?1049l" in output, output
+        assert visible() and shapes() == [b"0"], output
+    finally:
+        if ui.poll() is None:
+            ui.kill()
+            ui.wait(timeout=4)
+        os.close(master)
+        os.close(slave)
 
 
 class AccountSite(BaseHTTPRequestHandler):
@@ -1033,6 +1101,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="aeolus-pty-", dir="/tmp") as temp:
         disconnected(Path(temp))
         output_disconnect(Path(temp))
+        # vt100 takes the path without synchronized updates.
+        for term in ("xterm-256color", "vt100"):
+            for leave in (b"\x03", b"q"):  # From INSERT and from NORMAL.
+                caret(Path(temp), term, leave)
         delegation_cards(Path(temp))
         delegation_cards(Path(temp), quiet=True)
         smoke(Path(temp))

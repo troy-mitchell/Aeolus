@@ -392,6 +392,11 @@ Press `i`, `a`, or Ctrl+J
 again to start typing. Alt+Enter inserts a newline. Enter submits the
 message. Esc leaves INSERT mode.
 
+The badge at the bottom left shows the mode: blue for NORMAL, green for
+INSERT and purple for a selection. The cursor is a block in NORMAL and a
+thin bar in INSERT. A terminal without cursor shapes keeps its own shape
+in INSERT.
+
 NORMAL mode in the draft understands these vim commands:
 
 | Keys | Action |

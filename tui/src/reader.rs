@@ -1,6 +1,6 @@
 //! Transcript navigation. Positions count graphemes, never terminal cells.
 //! Only blocks and the column kept by vertical motions are measured in cells.
-use crate::theme::{ACCENT, CURSOR, OK};
+use crate::theme::{ACCENT, CURSOR, DARK, OK};
 use crate::transcript::{Message, Starts};
 use ratatui::crossterm::event::KeyCode::{self, *};
 use ratatui::prelude::*;
@@ -975,7 +975,7 @@ impl Reader {
                     }
                     let mut style = base;
                     if Some((i, col)) == cursor {
-                        style = style.bg(CURSOR).fg(Color::Rgb(0x1a, 0x1b, 0x26));
+                        style = style.bg(CURSOR).fg(DARK);
                     } else if column.contains(&col)
                         || selection.is_some_and(|(a, b)| a <= (i, col) && (i, col) <= b)
                     {
