@@ -127,8 +127,9 @@ tells a component whether it was drawn before, for `still`.
 
 Android differs from a browser where no scenario in Chromium shows it:
 
-- `focus()` runs before the changes of the same frame are drawn, so a field
-  that was not editable ignores it. Ask one `requestAnimationFrame` later.
+- `focus()` can run before a change that JavaScript has already made is drawn,
+  also one frame later, and a field that is not editable yet ignores it. Give
+  a field that gets the focus back `busy`, not `editable={false}`.
 - The back action hides the keyboard and leaves the focus in the field, where
   another `focus()` does nothing. Call `Keyboard.dismiss()` first.
 - A row that wraps, with rows inside that grow, takes the height of a line for

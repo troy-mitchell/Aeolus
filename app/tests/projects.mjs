@@ -305,7 +305,14 @@ async function scenario(options) {
   await item("project-title").fill("Reader");
   await item("project-text").fill("select");
   await item("level-high").click();
+  const answered = late();
   await item("create").click();
+  // The form keeps what is on its way, whatever is typed meanwhile.
+  await item("create").and(page.locator("[aria-busy=true]")).waitFor();
+  await item("project-title").focus();
+  await page.keyboard.type("Other");
+  assert.equal(await item("project-title").inputValue(), "Reader");
+  answered();
   // The daemon's answer is at the field, in words and without a toast.
   await shows("This directory does not exist", alerts);
   assert.equal(await alerts.count(), 1);

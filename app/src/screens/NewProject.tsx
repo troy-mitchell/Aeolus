@@ -44,12 +44,8 @@ export function NewProject({ close }: { close: () => void }) {
     cwd: useRef<TextInputInstance>(null),
     text: useRef<TextInputInstance>(null),
   };
-  // The field takes no focus while the daemon answers, and Android runs this
-  // command before it draws the change.
   useEffect(() => {
-    if (!refused?.cwd) return;
-    const frame = requestAnimationFrame(() => fields.cwd.current?.focus());
-    return () => cancelAnimationFrame(frame);
+    if (refused?.cwd) fields.cwd.current?.focus();
   }, [refused]);
   const values = projectValues(form, typed);
   const made = createProject(values);
@@ -77,7 +73,7 @@ export function NewProject({ close }: { close: () => void }) {
       (pressed && key !== "title" && made.missing?.[key]) ||
       (key === "cwd" && refused?.cwd) ||
       undefined,
-    editable: !sending,
+    busy: sending,
     onChangeText: (value: string) => change({ [key]: value }),
   });
   async function create() {

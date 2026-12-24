@@ -313,12 +313,15 @@ try {
     await keyboard(true);
     shell("input", "text", value);
   }
-  back();
-  await keyboard(false);
-  // It takes no focus until the daemon has answered.
-  await tap("create");
-  await text("This directory does not exist");
-  await keyboard(true);
+  // The answer comes at any moment of the drawing. On a busy machine the
+  // keyboard stayed away in some of the attempts.
+  for (let i = 0; i < 5; i++) {
+    back();
+    await keyboard(false);
+    await tap("create");
+    await text("This directory does not exist");
+    await keyboard(true);
+  }
   capture("8-form-refused");
   back();
   await keyboard(false);

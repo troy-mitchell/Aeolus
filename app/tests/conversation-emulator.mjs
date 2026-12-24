@@ -385,6 +385,10 @@ const cases = {
     back();
     await reads(sheet, "after a sheet");
     shell("cmd", "statusbar", "expand-notifications");
+    // They take more than a second on a busy machine.
+    await until("the notifications", () =>
+      /mCurrentFocus=.*NotificationShade/.test(shell("dumpsys", "window")),
+    );
     await wait(1000);
     const shade = fresh("shade");
     arrive(shade, 1);
