@@ -87,6 +87,9 @@ export type Exchange = {
   prior?: string;
   candidates?: string[];
   clarify?: "project" | "subject" | "question" | "dependency" | "cancel";
+  // The answer previews the request that was sent. After an adoption the
+  // message can be another one, so a client keeps the answer in sight.
+  previewsRequest?: true;
   // Belonged to a deleted conversation, or ran during a deletion. No model
   // may read it again. An erased turn has no text and keeps its row only
   // for its request ID.

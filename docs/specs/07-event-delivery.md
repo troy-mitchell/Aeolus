@@ -65,6 +65,13 @@ use the existing optional exchange `inputId` to reference the project answer.
 Older writers may omit that link. An unlinked answer stays beside its question
 and never matches by text. No schema change or backfill is needed.
 
+An exchange has `previewsRequest: true` when the console's note previews the
+request that was sent. That is the case after an
+[adoption](12-session-management.md), whose message can differ from the
+request. The daemon sets it in the transaction of the dispatch. It is absent
+from all other exchanges, from those of earlier versions and with an older
+daemon. An older client ignores it, and an older daemon keeps it in the record.
+
 Visible history imported with a subject can begin with an architect reply.
 Group its consecutive messages within that subject before the first managed
 run. It has no progress card or routing exchange. For older entries missing

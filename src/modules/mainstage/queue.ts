@@ -729,8 +729,10 @@ export class MainStage {
                     : "Dispatched · " +
                       db.subject(plan.subject!).title +
                       " · Press Enter to view";
-        if (plan.attachment)
+        if (plan.attachment) {
           plan.answer += "\n\nRequest · " + excerpt(body.text!, 160);
+          x.previewsRequest = true;
+        }
       }
       this.save(x, plan);
     });

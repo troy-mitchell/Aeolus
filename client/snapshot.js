@@ -50,6 +50,8 @@
  * @property {string} [run] The turn it was passed to.
  * @property {string} [inputId]
  * @property {string} [answer]
+ * @property {boolean} [previewsRequest] The answer previews the request that
+ *   was sent, which can be another one than `text`.
  *
  * @typedef {object} Profile
  * @property {string} adapter
