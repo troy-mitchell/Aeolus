@@ -1772,6 +1772,184 @@ const cases = {
     ok("the first turn of a page stays where it was with more above it");
   },
 
+  /** What joins the end is read from its beginning. */
+  async arriving() {
+    const id = "arrivals";
+    long(data, id, 30);
+    data.subject(id, "Arrivals");
+    for (const width of [390, 1360]) {
+      const ui = await client("arriving-" + width, { width });
+      const { item, place, wheel, rest, page } = ui;
+      const row = (name) => "entry-reply-" + name;
+      const label = () => item("latest").getAttribute("aria-label");
+      /** The heading is at the upper edge in every frame that shows it. */
+      const begins = async (name, change) => {
+        const samples = await ui.frames(
+          ['[data-testid="entries"]', `[data-testid="${row(name)}"]`],
+          change,
+          700,
+        );
+        const tops = samples.flatMap(([list, text]) =>
+          text ? text.top - list.top : [],
+        );
+        assert(tops.length > 5, "the reply is on the screen");
+        assert(
+          tops.every((y) => y >= 0 && y < 1),
+          `${width} ${name}: ${tops.map(Math.round)}`,
+        );
+      };
+      await ui.open(id);
+      assert((await place()).left <= 1);
+      const short = fresh("short");
+      await ui.pinned("a short reply", () => add(id, short, reply(short, 1)));
+      assert.equal(await item("latest").count(), 0);
+      const tall = fresh("tall");
+      await begins(tall, () => add(id, tall, reply(tall, 14)));
+      // It is seen, so nothing is new, and the end is further down.
+      assert.equal(await label(), "Jump to the latest message");
+      assert.equal(await item("news-count").count(), 0);
+      const later = fresh("later");
+      await ui.still(row(tall), "a reply below the one that is read", () =>
+        add(id, later, reply(later, 14)),
+      );
+      assert.equal(await item("news-count").innerText(), "1");
+      ok(width + ": a long reply shows its beginning, a short one its end");
+
+      await wheel(-300);
+      const text = await ui.middle();
+      const other = fresh("other");
+      await ui.still(text, "a long reply below", () =>
+        add(id, other, reply(other, 14)),
+      );
+      assert.equal(await item("news-count").innerText(), "2");
+      ok(width + ": nothing moves a reader who has scrolled away");
+
+      // Several at once, and one after another while nobody looks.
+      const toEnd = async () => {
+        while (await item("latest").count()) {
+          await item("latest").click();
+          await rest(900);
+        }
+        assert((await place()).left <= 1);
+      };
+      await toEnd();
+      const [one, two] = [fresh("one"), fresh("two")];
+      await begins(one, () =>
+        data.entries(
+          turn(id, one, "", reply(one, 1))[1],
+          turn(id, two, "", reply(two, 14))[1],
+        ),
+      );
+      await toEnd();
+      await page.evaluate(() => {
+        document.hasFocus = () => false;
+        window.dispatchEvent(new Event("blur"));
+      });
+      const missed = Array.from({ length: 6 }, () => fresh("missed"));
+      for (const name of missed) {
+        add(id, name, reply(name, 2));
+        await ui.knows("reply-" + name);
+        await rest(200);
+      }
+      const held = await ui.top(row(missed[0]));
+      assert(Math.abs(held) <= 1, `${width} held at ${held}`);
+      assert.equal(await item("news-count").innerText(), "6");
+      await page.evaluate(() => {
+        delete document.hasFocus;
+        window.dispatchEvent(new Event("focus"));
+      });
+      await rest(300);
+      const left = Number(await item("news-count").innerText());
+      assert(left > 0 && left < 6, left + " are below the screen");
+      await toEnd();
+      ok(width + ": the first of several messages stays on the screen");
+
+      // The text of a running turn grows at the end. Only the finished reply
+      // goes to its beginning.
+      const live = fresh("live");
+      let blocks = 1;
+      let settled = false;
+      await ui.rewrite((state) => {
+        const run = {
+          id: live,
+          subject: id,
+          architect: "claude",
+          attempt: "one",
+          status: settled ? "completed" : "running",
+          started: Date.now() - 60000,
+          text: "Check it",
+        };
+        const at = Date.now();
+        const said = { id: "reply-" + live, text: reply(live, blocks), at };
+        if (settled)
+          state.entries.push({
+            ...said,
+            subject: id,
+            run: live,
+            role: "Architect",
+            architect: "claude",
+          });
+        else
+          run.interimReply = {
+            ...said,
+            id: undefined,
+            attempt: "one",
+            readId: said.id,
+            read: true,
+            truncated: false,
+          };
+        state.runs.push(run);
+      });
+      const publish = () => data.subject("signal", fresh("Signal"));
+      publish();
+      await item(row(live)).waitFor();
+      await rest(300);
+      await ui.pinned("a reply that is being written", async () => {
+        for (blocks = 2; blocks < 14; blocks += 3) {
+          publish();
+          await page
+            .getByText(`Reply ${live} ends here.`)
+            .waitFor({ state: "attached" });
+          await rest(350);
+        }
+      });
+      const { height } = await item(row(live)).boundingBox();
+      assert(height > (await place()).height, "longer than the screen");
+      settled = true;
+      publish();
+      await until(async () => Math.abs(await ui.top(row(live))) <= 1, live);
+      await rest();
+      assert(Math.abs(await ui.top(row(live))) <= 1);
+      await ui.close();
+      ok(width + ": a running turn follows its text, then shows its beginning");
+    }
+
+    // The console adds a late reply to its own turn, above newer ones.
+    const ui = await client("arriving-console");
+    const answers = { slow: 0, quick: 12, next: 3 };
+    // Later than every turn before, so all of them are new.
+    const start = Date.now();
+    await ui.rewrite((state) => {
+      // The slow one is the last to answer.
+      for (const [i, [id, blocks]] of Object.entries(answers).entries())
+        asked(state, id, blocks, start + i, start + (i || 9000));
+    });
+    data.subject("signal", fresh("Signal"));
+    await ui.item("entry-reply-next").waitFor();
+    await ui.rest();
+    // The list shows the beginning of the long one. Go on to the end.
+    await ui.item("latest").click();
+    await until(async () => (await ui.place()).left <= 1, "the end");
+    await ui.rest(600);
+    await ui.pinned("a late reply further up", async () => {
+      answers.slow = 12;
+      data.subject("signal", fresh("Signal"));
+      await ui.knows("reply-slow");
+    });
+    await ui.close();
+    ok("a late reply above the screen moves nothing");
+  },
+
   async liveReading() {
     const id = fresh("preview");
     data.subject(id, "Live replies");

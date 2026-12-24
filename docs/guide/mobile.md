@@ -128,10 +128,11 @@ in between. The first visit begins at the first unread reply, or at the end if
 there is none. If you had read to the end and messages have arrived since, the
 first of them is at the top, below the line **New since your last visit**.
 
-At the end the conversation follows new text. Scroll up to read earlier text. It
-stays in place while the work continues below. The number on the round button
-counts the new messages there. Tap it once for the first of them and again for
-the end. **Earlier messages** at the top loads more.
+At the end the conversation follows new text. A new reply that is longer than
+the screen shows its beginning. Scroll up to read earlier text. It stays in
+place while the work continues below. The number on the round button counts the
+new messages there. Tap it once for the first of them and again for the end.
+**Earlier messages** at the top loads more.
 
 On the console, the turns of your projects are folded to two lines: the
 request, and the result or the current state. Tap either of them or the arrow

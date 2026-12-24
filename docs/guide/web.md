@@ -213,9 +213,10 @@ token again. Keep the variable out of shell profiles and service settings.
   place. Select the project name beside the request to open the
   original message. Reading a folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
-  the window resizes or text arrives. Scroll up to stay where you are. In a
-  wide window, rest the mouse on a message to see its time. On a preview it
-  shows the full text.
+  the window resizes or text arrives. A new reply that is longer than the
+  window shows its beginning. Scroll up to stay where you are. In a wide
+  window, rest the mouse on a message to see its time. On a preview it shows
+  the full text.
   Existing console
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.

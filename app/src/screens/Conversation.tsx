@@ -178,6 +178,7 @@ export function Conversation() {
             rows={rows}
             shown={shown}
             start={opened.start}
+            unseen={news}
             onFollow={follow}
             onMove={move}
             head={

@@ -109,8 +109,10 @@ export type ListHandle = {
 
 /**
  * The rows of a conversation. It opens at `shown`, at `start` or at the end,
- * and follows the end while the reader is there. Otherwise the visible text
- * stays where it is, whatever is added, folded, replaced or measured around it.
+ * and follows the end while the reader is there. Only a new message whose
+ * beginning would leave the screen that way ends this. Otherwise the visible
+ * text stays where it is, whatever is added, folded, replaced or measured
+ * around it.
  *
  * The children of the scroll view are the head, the room of the rows above,
  * the mounted rows, the room of the rows below and the tail. The scroll view
@@ -125,6 +127,8 @@ export function ConversationList(props: {
   shown?: { key: string; seq: number };
   /** Where to open it instead of at the end, if the row is there. */
   start?: Place;
+  /** The rows of new messages that the reader has not seen. */
+  unseen: { row: string }[];
   /** Whether the list follows the end, whenever it changes. */
   onFollow: (follows: boolean) => void;
   /** Something on screen may have changed or moved. */
@@ -165,6 +169,8 @@ export function ConversationList(props: {
     let follows = true;
     let told = true;
     let held: string | undefined;
+    /** The list went from the end to a new message, and nobody moved since. */
+    let brought = false;
     let goal: Goal | undefined = {};
     // keep() has told the scroll view which row to hold and waits for it.
     let keeping = false;
@@ -177,6 +183,9 @@ export function ConversationList(props: {
     /** What is mounted, by key, and which child is held. */
     let drawn = { first: "", last: "", anchor: "" };
     let next = { range: { first: 0, end: 0 } as Range, anchor: "" };
+    /** The new messages of the last drawing, and those that joined the end. */
+    let unseen = latest.current.unseen;
+    let joined: string[] = [];
 
     /** The card of a turn takes the place of what the console did for it. */
     const stands = (row: RowModel) =>
@@ -185,6 +194,8 @@ export function ConversationList(props: {
       at.index(row.stands) !== undefined;
     const size = () => head + at.total + TAIL;
     const end = () => Math.max(0, size() - height);
+    /** Whether to follow the end from here. */
+    const close = (y: number) => end() - y < (brought ? 1 : NEAR);
     /** The upper edge of the screen in the content. */
     function position() {
       if (goal?.key !== undefined) return want(goal);
@@ -285,7 +296,10 @@ export function ConversationList(props: {
       else if (anchor() !== drawn.anchor) redraw();
     }
     function follow(value: boolean) {
-      if (value) held = undefined;
+      if (value) {
+        held = undefined;
+        brought = false;
+      } else joined = [];
       if (follows === value) return;
       follows = value;
       tell();
@@ -303,6 +317,18 @@ export function ConversationList(props: {
       clearTimeout(landing);
       goal = next;
       frame ??= requestAnimationFrame(chase);
+    }
+    /**
+     * The first message that joined the end and does not fit on the screen
+     * with what follows it.
+     */
+    function tall() {
+      if (!settled || keeping || goal?.animated || goal?.key !== undefined)
+        return;
+      return joined.find((key) => {
+        const i = at.index(key);
+        return i !== undefined && head + at.top(i) < end() - 1;
+      });
     }
     /** To the end, without a frame in between. */
     function hurry() {
@@ -333,7 +359,7 @@ export function ConversationList(props: {
       moved(0);
       if (key !== undefined) {
         held = key;
-        follow(end() - y < NEAR);
+        follow(close(y));
         if (below === undefined && seq !== undefined) mark({ key, seq });
       }
       if (!settled) {
@@ -350,7 +376,8 @@ export function ConversationList(props: {
       const moving = !!goal?.animated;
       clearTimeout(landing);
       goal = undefined;
-      follow(end() - y < NEAR);
+      brought = false;
+      follow(close(y));
       return moving;
     }
 
@@ -359,6 +386,7 @@ export function ConversationList(props: {
       /** While rendering: which rows to mount and which one to hold. */
       draw(next_: RowModel[]) {
         const { shown } = latest.current;
+        const edge = at.key(at.at(position() - head));
         if (rows !== next_) {
           if (goal?.choose && goal.before === rows) {
             const keys = new Set(next_.map((row) => row.key));
@@ -380,9 +408,29 @@ export function ConversationList(props: {
             at.set(next_.map((row) => ({ key: row.key, guess: guess(row) }))),
           );
         }
+        if (unseen !== latest.current.unseen) {
+          const old = new Set(unseen.map(({ row }) => row));
+          unseen = latest.current.unseen;
+          const now = new Set(unseen.map(({ row }) => row));
+          // The console adds a late reply further up, which moves nothing. A
+          // preview that is finished can fill the screen already.
+          const above = edge === undefined ? -1 : (at.index(edge) ?? -1);
+          const joins = (key: string) => {
+            const i = at.index(key)!;
+            const row = rows![i];
+            return i >= above && row.kind === "message" && !row.folded;
+          };
+          joined = [
+            ...joined.filter((key) => now.has(key)),
+            ...[...now].filter(
+              (key) => settled && follows && !old.has(key) && joins(key),
+            ),
+          ];
+        }
         if (shown && shown.seq !== seq) {
           seq = shown.seq;
           held = shown.key;
+          brought = false;
           follows = false;
           go({ key: shown.key });
         } else if (start && at.index(start.key) !== undefined) {
@@ -436,6 +484,15 @@ export function ConversationList(props: {
           y = now;
           moved(0);
         }
+        const key = follows ? tall() : undefined;
+        if (key !== undefined) {
+          held = key;
+          follow(false);
+          brought = true;
+          goal = { key, offset: 0 };
+          // Before the end is painted.
+          chase();
+        }
         level();
         check();
       },
@@ -460,8 +517,11 @@ export function ConversationList(props: {
         y = to;
         const by = y + shift - before;
         if (!goal && !keeping) {
-          if (Math.abs(by) > 1) held = undefined;
-          if (end() - to < NEAR) follow(true);
+          if (Math.abs(by) > 1) {
+            held = undefined;
+            brought = false;
+          }
+          if (close(to)) follow(true);
           // Only the reader leaves the end. A keyboard does not.
           else if (by < -1) follow(false);
         }
@@ -485,7 +545,7 @@ export function ConversationList(props: {
         if (goal || keeping) return;
         if (follows) hurry();
         // Something short was added or unfolded. Follow what comes next.
-        else if (settled && end() - (y + shift) < NEAR) follow(true);
+        else if (settled && close(y + shift)) follow(true);
       },
       measured(key: string, height: number) {
         if (at.index(key) === undefined) return;
@@ -499,6 +559,7 @@ export function ConversationList(props: {
           const next = { key, offset: 0 };
           const near = Math.abs(want(next) - y) < 3 * height;
           held = key;
+          brought = false;
           follow(false);
           if (!animated || !near) return go(next);
           go({ ...next, animated: true });
@@ -508,6 +569,7 @@ export function ConversationList(props: {
         },
         end(animated = false) {
           held = undefined;
+          joined = [];
           const near = end() - y < 3 * height;
           follow(true);
           if (!animated || !near) return go({});
@@ -523,6 +585,7 @@ export function ConversationList(props: {
           goal = undefined;
           keeping = true;
           held = key;
+          brought = false;
           follow(false);
           redraw();
           // The scroll view must know the row before the content changes.

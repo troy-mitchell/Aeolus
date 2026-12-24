@@ -158,6 +158,11 @@ continues there after a visit elsewhere, a reload or a new process.
   loses it. Ignore whatever is damaged or foreign. Nothing of it goes to the
   daemon.
 
+A list at its end follows it. A finished message that would lose its beginning
+that way goes to the upper edge instead, once, and the list stays there. The
+growing text of a running turn is followed until it is finished. A reader who
+has left the end is never moved.
+
 A sheet on a phone stands on the lower edge. When its content needs another
 height, its upper edge moves there while the buttons below stay in place. A
 dialog keeps its upper edge instead. The search keeps one height for any

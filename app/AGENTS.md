@@ -206,6 +206,10 @@ two turns, which the first row of a page does not have. A position is written
 once the list rests, on leaving and when the tab or the app is hidden, never
 for each scroll event.
 
+The list leaves the end by itself for one reason: a new message whose beginning
+would leave the screen. It then goes to the upper edge once. Decide that from
+the rows that joined, in `draw()` and `commit()`, before the frame is painted.
+
 A row may change its height at any time. Never scroll from a row. Whatever
 the list does by itself ends when the reader scrolls, with a finger through
 `onScrollBeginDrag` and in a browser with the wheel, the scroll bar or a key.

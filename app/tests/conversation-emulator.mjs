@@ -242,6 +242,8 @@ const cases = {
     const last = fresh("follow");
     add(last, reply(last, 3));
     await byText(`Reply ${last} ends here.`);
+    // It is no new message any more once it was seen.
+    await wait(1200);
     data.text("reply-" + last, reply(last, 9));
     await wait(1200);
     await byText(`Reply ${last} ends here.`);
@@ -411,8 +413,11 @@ const cases = {
     const tall = fresh("tall");
     posts.length = 0;
     arrive(tall, 14);
+    await begins(tall);
+    await unread("the beginning of a long reply");
+    await tap("latest");
     await byText(`Reply ${tall} ends here.`);
-    await unread("the end of a long reply alone");
+    await unread("its end alone");
     // Its name belongs to it, so go on until the request above is there.
     while (!seen((n) => n.text.startsWith("Request " + tall))) await drag(300);
     await drag(60);
