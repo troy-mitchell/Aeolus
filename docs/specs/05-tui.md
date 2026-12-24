@@ -86,6 +86,30 @@ latest 12 visible tool events and up to 40 public milestones by sequence
 within that attempt. The Activity pane limits both lists to six each.
 Do not infer a review from a child completing or a tool returning.
 
+## Running console turns
+
+Below each unanswered message to the console stand three rows: the step with
+the time since the message, and the last two rows of the console model's
+thinking as the pane wraps it. A count of tokens takes the first of the two if
+there is no text. Take the steps, the order of the records and the text from
+[the shared rules](17-native-client.md#running-console-turns). Fit each row, so
+that the block has the same height at any width. The card of the turn it begins
+stands in the same rows and is never lower while the turn is unfolded. A folded
+turn keeps one row with the step.
+
+The sign moves about eight times a second and only while a row of a block can
+be seen. Draw only the rows of the block again, and keep the layout of the
+transcript and the reader's place. Do nothing on a timer for it otherwise, for
+example behind the inbox, in another tab, during a selection or in tmux copy
+mode. Read `/v1/live` under the same condition. A message that waits for its
+turn has a still sign.
+
+Leave the console's note that it passed a request on out of a turn that shows
+the work, under the [rule of the app](17-native-client.md#interaction). After
+an [adoption](12-session-management.md) the exchange has `previewsRequest` and
+the note stays, because it previews the request that was sent. Without the
+mark, as on older exchanges and with an older daemon, leave the note out too.
+
 ## Project history
 
 Group each subject's entries by run and link children by parent ID.

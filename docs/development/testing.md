@@ -167,13 +167,17 @@ where the kept text is cut. Repeat it after a change to the credential masks.
 follows the turn over the socket and the browser listener.
 `tests/native-console.test.ts` covers the reports of the native clients.
 
-`node --test tests/client-live.test.ts` covers what a client shows of a turn,
-the order of the records and the requests with a controlled clock. In
+`node --test tests/client-live.test.ts` and the Rust tests `live` and `work`
+read the same cases for what a client shows. They also cover the order of the
+records and the requests with a controlled clock. In
 `app/tests/conversation.mjs` the case `consoleTurn` measures the block, what
 stands around it and the card in every painted frame. `consoleReads` counts
 the requests and checks what a new page, a failure and a deletion leave of a
 turn.
 `tests/browser.mjs console` follows a real daemon in two browsers.
+`test_console_turn` in `tui/tests/tmux.py` does it in the terminal. It compares
+the processor time with and without a block. `test_attention` checks that a
+reply beside a moving block still counts as read.
 
 ## Console skills
 

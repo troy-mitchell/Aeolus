@@ -362,7 +362,7 @@ dest.write_bytes(sys.stdin.buffer.read())
             # A real focus event can arrive while the terminal still draws
             # new messages. Check the durable ID before returning focus.
             send("\x1b[OiLocal reply covered\r")
-            expect("Processing")
+            expect("Thinking")
             router.stdin.write(b"release\n")
             router.stdin.flush()
             expect("Console response covered")

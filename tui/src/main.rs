@@ -121,6 +121,7 @@ fn main() -> std::io::Result<()> {
         app.open("main".into());
         let (quota_tx, quota_rx) = mpsc::channel();
         let (activity_tx, activity_rx) = mpsc::channel();
+        let (live_tx, live_rx) = mpsc::channel();
         let (read_tx, read_rx) = mpsc::channel::<(String, serde_json::Value)>();
         let (failed_tx, failed_rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -240,9 +241,24 @@ fn main() -> std::io::Result<()> {
                     background |= app.feed || app.draft().details_open();
                 }
             }
+            // Read what the console is doing only while it can be seen. The
+            // answer is drawn with the next step of the sign.
+            let now = std::time::Instant::now();
+            for result in live_rx.try_iter() {
+                app.receive_live(result, now);
+            }
+            if !pane_mode && app.poll_live(now) {
+                let sender = live_tx.clone();
+                std::thread::spawn(move || {
+                    let _ = sender.send(daemon::call("live", None));
+                });
+            }
             // Keep consuming replies during a selection. Only local input
             // (including resize) needs a draw until the selection ends.
             redraw |= background && !app.selecting() && !pane_mode;
+            // The sign moves with each turn of this loop. It covers no reply,
+            // so a pane check of the frame before remains valid.
+            let moving = app.working() && !pane_mode;
             if let Some(direction) = app.pane_move.take()
                 && let Err(e) = select_pane(direction)
             {
@@ -253,12 +269,12 @@ fn main() -> std::io::Result<()> {
             {
                 app.info = format!("Clipboard write failed · {e}");
             }
-            if redraw {
+            if redraw || moving {
                 terminal.draw(|f| {
                     app.narrow = f.area().width < 100;
                     view::render_frame(f, &app)
                 })?;
-                frame = frame.wrapping_add(1);
+                frame = frame.wrapping_add(redraw.into());
                 if !app.has_reads() {
                     app.observe_frame(std::time::Instant::now(), false);
                 }
@@ -284,7 +300,7 @@ fn main() -> std::io::Result<()> {
             let interval = Duration::from_millis(if reads { 120 } else { 500 });
             if tmux
                 && !checking
-                && (reads || pane_mode || background)
+                && (reads || pane_mode || background || moving)
                 && checked.is_none_or(|t| now.duration_since(t) >= interval)
             {
                 checking = check_tx.send(frame).is_ok();

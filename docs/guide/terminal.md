@@ -22,14 +22,19 @@ a subject and starts work with the configured architect. You can include
 a review link alongside the directory. The architect receives the link
 with the request.
 
-**Console · Received** means the daemon has saved your message.
-**Console · Processing…** means the console is working on it. The console
-can answer directly while the project **Running** count stays at zero.
+**Console · Received** means the daemon has saved your message. Until the
+console answers, three lines below the message show its
+[current step](web.md#watch-the-console-work), the time since you sent it and
+the end of what the console model is thinking. Some models give only a count
+of tokens. The thinking is kept nowhere and leaves the screen with the answer.
+The console can answer directly while the project **Running** count stays at
+zero.
 
-After dispatch, press Ctrl+K and Enter to open the selected message's
-project. Select an earlier dispatch, direct message or mirrored reply to
-revisit that turn. **Dispatched** confirms routing. Read the status below
-the request to tell whether work is queued, running or waiting.
+After dispatch, the progress of the project takes the place of these lines.
+Press Ctrl+K and Enter to open the selected message's project. Select an
+earlier dispatch, direct message or mirrored reply to revisit that turn. Read
+the status below the request to tell whether work is queued, running or
+waiting.
 
 ```text
 Review "~/projects/example app" and explain how it loads settings.

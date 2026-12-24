@@ -148,6 +148,7 @@ pub struct App {
     pub(crate) quota_page: std::cell::Cell<usize>,
     pub(crate) quota_limit: std::cell::Cell<usize>,
     pub(crate) quota_scroll: std::cell::Cell<usize>,
+    pub(crate) live: crate::live::Live,
     pub(crate) activity: HashMap<String, Value>,
     pub(crate) activity_error: HashMap<String, String>,
     pub(crate) activity_pending: std::collections::HashSet<String>,
@@ -267,6 +268,7 @@ impl App {
             draft.reader.get_mut().readdress(&self.data, &next);
             draft.observe_message(&next);
         }
+        self.live.keep(&next);
         self.data = next;
         let tree = self.tree();
         self.selected = self.selected.min(tree.len().saturating_sub(1));

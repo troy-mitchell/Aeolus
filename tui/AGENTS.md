@@ -18,6 +18,11 @@ child modules. Check [Markdown](src/markdown/AGENTS.md) for layout changes.
 - Group project history by run and parent ID within a single subject. Preserve message addresses for selection, copy and inbox navigation. Use only typed daemon evidence for historical labels.
 - Use the daemon's timeline when available. Keep console folds local to the
   client and exclude excerpts from read receipts. Link to original entries.
+- Keep what the console is doing in live.rs, beside the snapshot. Its rules are
+  those of `client/live.js`, with common cases in
+  `tests/fixtures/console-work.json`. transcript/work.rs draws the block. Move
+  and poll only while `App::working()` finds a row of it on the screen. A draw
+  that only moves the sign must not void a pending pane check.
 - Treat snapshot `features` as the daemon's offer. Hide an action an older
   daemon does not advertise instead of guessing its route.
 

@@ -8,7 +8,7 @@ mod settings;
 use crate::{
     shell::{App, Draft, Focus, SendMode, ShortcutMenu, items},
     theme::*,
-    transcript::transcript,
+    transcript::{transcript, work},
 };
 use ratatui::{
     buffer::CellWidth,
@@ -155,6 +155,8 @@ pub(crate) struct TranscriptFrame {
     key: LayoutKey,
     lines: Vec<Line<'static>>,
     starts: crate::transcript::Starts,
+    /// What the console is working on. These lines change between layouts.
+    blocks: Vec<work::Block>,
 }
 fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> (Rect, usize) {
     let id = draft.id.as_str();
@@ -216,10 +218,11 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
         || reader.layout != Some(key)
         || cached.as_ref().is_none_or(|c| c.id != id || c.key != key)
     {
-        let (mut lines, starts) = if id == "main" {
+        let (mut lines, starts, blocks) = if id == "main" {
             crate::transcript::stage(app, width)
         } else {
-            transcript(app, id, expanded, width)
+            let (lines, starts) = transcript(app, id, expanded, width);
+            (lines, starts, vec![])
         };
         // A separator belongs between messages, never below the last visible row.
         if lines.last().is_some_and(|line| line.spans.is_empty()) {
@@ -239,12 +242,22 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
             key,
             lines,
             starts,
+            blocks,
         });
     }
     if inner.is_empty() {
         return (inner, 0);
     }
-    let lines = &cached.as_ref().unwrap().lines;
+    let frame = cached.as_mut().unwrap();
+    if !selecting {
+        for block in &frame.blocks {
+            for (i, line) in block.lines(&app.live, width).into_iter().enumerate() {
+                reader.replace(block.line + i, &line);
+                frame.lines[block.line + i] = line;
+            }
+        }
+    }
+    let lines = &frame.lines;
     let unobscured = !selecting
         && app.online
         && !app.blurred
@@ -286,6 +299,18 @@ fn reader(f: &mut Frame, app: &App, draft: &Draft, rect: Rect, active: bool) -> 
         active,
         message_marker(app.data["messageMarkerColor"].as_str()),
     );
+    for line in frame
+        .blocks
+        .iter()
+        .flat_map(|b| b.line..b.line + work::ROWS)
+    {
+        let row = lines[line].to_string();
+        let indent = row.len() - row.trim_start().len();
+        if let Some(y) = reader.painted(line, inner.height) {
+            let at = Position::new(inner.x + indent as u16, inner.y + y);
+            app.live.mark(at, f.buffer_mut());
+        }
+    }
     if unobscured && std::ptr::eq(draft, app.draft()) {
         for entry in reader.displayed_entries(inner) {
             app.visible_reply(entry, inner.width);
@@ -843,6 +868,7 @@ fn draw_frame(f: &mut Frame, app: &App) -> Drawn {
         f.render_widget(Line::from(hint.fg(MUTED)).right_aligned(), right);
     }
     menus(f, app, middle);
+    app.live.settle(f.buffer_mut());
     let uncovered = app.overlay.is_empty()
         && app.shortcuts.is_none()
         && app.prompt.is_none()
