@@ -106,6 +106,11 @@ conversation. `AgentMark` identifies the provider. A dot, label or clock
 describes current activity separately. Never use a file path or remote
 image as an icon.
 
+Preview a new mark beside the conversation title in a separate sheet.
+Keep the saved mark in the workspace until confirmation. Use labeled groups
+for the symbol and color. Give each group its own automatic choice and
+keyboard stop. Keep Save in reach even when the grid scrolls.
+
 ## Run details
 
 Put the project mark, title and agent beside a way back to the source.

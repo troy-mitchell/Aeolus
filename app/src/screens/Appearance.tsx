@@ -4,6 +4,7 @@ import {
   appearanceRequest,
   choices,
   editable,
+  identity,
   type Changes,
 } from "../../../client/appearance.js";
 import { tr } from "../../../client/text.js";
@@ -11,16 +12,17 @@ import { useActions, useSession } from "../session";
 import {
   Appear,
   Button,
-  Chevron,
   Icon,
   Press,
+  Sheet,
   SubjectMark,
   Text,
   themed,
   touch,
 } from "../ui";
+import { tabKeys, tabStop } from "../ui/platform";
 
-/** Edit the icon and color independently. Only a confirmed save clears a draft. */
+/** Preview two independent choices. Keep a failed save open for a retry. */
 export function Appearance({ subject }: { subject: string }) {
   const styles = useStyles();
   const { state, submit } = useActions();
@@ -32,41 +34,68 @@ export function Appearance({ subject }: { subject: string }) {
   if (!available) return null;
   const { preview, icons, colors } = choices(available, edit);
   const dirty = !!appearanceRequest(available, edit);
+  function close() {
+    setEdit({});
+    setOpen(false);
+  }
   async function save() {
     const current = editable(state(), subject);
     const request = current && appearanceRequest(current, edit);
     if (!request || busy) return;
     setBusy(true);
     try {
-      if (await submit(request.path, request.body)) {
-        setEdit({});
-        setOpen(false);
-      }
+      if (await submit(request.path, request.body)) close();
     } finally {
       setBusy(false);
     }
   }
   return (
-    <View style={styles.block}>
+    <>
       <Press
         id="appearance"
         accessibilityRole="button"
-        aria-expanded={open}
-        onPress={() => setOpen(!open)}
+        disabled={busy}
+        onPress={() => setOpen(true)}
         style={styles.row}
       >
-        <Appear still from={2} again={preview.icon + preview.color}>
-          <SubjectMark mark={preview} />
-        </Appear>
-        <Text kind="label" style={styles.name}>
+        <SubjectMark mark={identity(available)} />
+        <Text kind="label" style={styles.fill}>
           {tr("Conversation icon")}
         </Text>
-        <Chevron open={open} />
+        <Icon name="right" tone="muted" size={16} />
       </Press>
       {open && (
-        <Appear style={styles.content}>
+        <Sheet
+          title={tr("Conversation icon")}
+          onClose={close}
+          footer={
+            <View style={styles.fill}>
+              <Button
+                id="appearance-save"
+                label={tr("Save appearance")}
+                kind="primary"
+                busy={busy}
+                disabled={!dirty || !online}
+                onPress={() => void save()}
+              />
+            </View>
+          }
+        >
+          <View style={styles.row}>
+            <Appear still from={2} again={preview.icon + preview.color}>
+              <SubjectMark mark={preview} size={44} />
+            </Appear>
+            <Text kind="heading" lines={2} style={styles.fill}>
+              {available.title || tr("Subject")}
+            </Text>
+          </View>
           <Text kind="small">{tr("Icon")}</Text>
-          <View style={styles.grid}>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={tr("Icon")}
+            {...tabKeys}
+            style={styles.grid}
+          >
             {icons.map(({ key, selected, label }) => (
               <Tile
                 key={key ?? "auto"}
@@ -85,7 +114,12 @@ export function Appearance({ subject }: { subject: string }) {
             ))}
           </View>
           <Text kind="small">{tr("Color")}</Text>
-          <View style={styles.grid}>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={tr("Color")}
+            {...tabKeys}
+            style={styles.grid}
+          >
             {colors.map(({ key, selected, label }) => (
               <Tile
                 key={key ?? "auto"}
@@ -112,17 +146,9 @@ export function Appearance({ subject }: { subject: string }) {
               "Automatic uses the suggested icon when available. Changes apply to this conversation on all devices.",
             )}
           </Text>
-          <Button
-            id="appearance-save"
-            label={tr("Save appearance")}
-            kind="primary"
-            busy={busy}
-            disabled={!dirty || !online}
-            onPress={() => void save()}
-          />
-        </Appear>
+        </Sheet>
       )}
-    </View>
+    </>
   );
 }
 
@@ -146,6 +172,7 @@ function Tile(props: {
       accessibilityLabel={label}
       disabled={disabled}
       aria-disabled={disabled}
+      {...tabStop(selected && !disabled)}
       onPress={props.choose}
       style={[styles.tile, selected && styles.selected]}
     >
@@ -160,15 +187,13 @@ function Tile(props: {
 }
 
 const useStyles = themed((c) => ({
-  block: { gap: 10 },
   row: {
     minHeight: touch,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
   },
-  name: { flex: 1 },
-  content: { gap: 10 },
+  fill: { flex: 1 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
   tile: {
     minWidth: touch,

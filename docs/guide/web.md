@@ -568,8 +568,9 @@ Aeolus executor jobs for this conversation only. See
 [what turning it off does](delegation.md#turn-delegation-off-for-one-conversation).
 Space or Enter toggles the focused switch.
 
-**Conversation icon** lets you choose a symbol and color from the built-in
-set. Select **Save appearance** to share the result with the app. Separate
+**Conversation icon** previews a symbol and color beside the title.
+Escape discards the preview. Select **Save appearance** to share the result
+with the app. Separate
 conversations in the same directory can have different icons. **Automatic**
 uses the title suggestion when available and otherwise uses a stable
 default. Renaming the conversation leaves manual choices intact.

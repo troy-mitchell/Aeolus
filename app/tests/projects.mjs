@@ -770,12 +770,46 @@ async function scenario(options) {
   // A manual appearance is scoped to this conversation, across devices.
   await item("conversation").click();
   await item("appearance").click();
+  await item("icon-auto").press("ArrowRight");
+  assert.equal(
+    await item("icon-mountain").getAttribute("aria-checked"),
+    "true",
+  );
+  await page.keyboard.press("Tab");
+  assert(
+    await item("color-auto").evaluate(
+      (node) => document.activeElement === node,
+    ),
+  );
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await item("color-amber").getAttribute("aria-checked"), "true");
+  await back();
+  await gone("appearance-save");
+  await delegates(true, "On");
+  assert.deepEqual(sent(), []);
+  await item("appearance").click();
+  assert.equal(await item("icon-auto").getAttribute("aria-checked"), "true");
   await item("icon-radio").click();
   await item("color-grape").click();
   // The drawing must paint above the tile, including in a browser.
   assert.equal(await item("icon-radio").locator("svg:has(rect)").count(), 1);
   assert(await item("icon-radio").locator("svg > rect + g path").count());
   await capture("appearance");
+  await page.setViewportSize({ width, height: 420 });
+  await item("color-grape").scrollIntoViewIfNeeded();
+  await item("icon-auto").scrollIntoViewIfNeeded();
+  const save = await item("appearance-save").boundingBox();
+  assert(save.y > 0 && save.y + save.height <= 420, "save stays in reach");
+  await page.setViewportSize({ width, height });
+  answer = refused("Appearance refused");
+  await item("appearance-save").click();
+  await page.getByText("Appearance refused").waitFor();
+  assert.equal(await item("icon-radio").getAttribute("aria-checked"), "true");
+  assert.equal(await item("color-grape").getAttribute("aria-checked"), "true");
+  assert.deepEqual(
+    sent().map((p) => p.appearance),
+    [{ icon: "radio", color: "grape" }],
+  );
   await item("appearance-save").click();
   await gone("appearance-save");
   assert.deepEqual(
