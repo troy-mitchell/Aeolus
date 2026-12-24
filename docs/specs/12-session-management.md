@@ -21,14 +21,15 @@ expose only pending items in the snapshot.
 | Review | A failure, prolonged quiet or an ambiguous outcome | An informational failure is read, progress resumes checks, the job settles or uncertain delivery is reconciled |
 
 Keep one item per reply even when it appears in two transcripts. Preserve
-multiple replies in one subject, including a reply followed by a new run.
+the replies of several runs in one subject. Within a run, a newer reply
+replaces the item of an older one.
 Progress, tool events, dispatch receipts and delegated child reports belong
 in activity. On upgrade preserve outstanding decisions without flooding the
 inbox with old successes.
 
 An architect can return many updates between commands. Keep background
-updates in history without individual notices. An intermediate answer to
-a user command and the final report each remain eligible. Reading the
+updates in history without individual notices. An answer to a user command
+is eligible when it arrives, and the final report replaces it. Reading the
 complete public reply while the client is still running also counts if
 the same reply settles unchanged. A correction, another answer with the
 same words or a request for approval remains independent.

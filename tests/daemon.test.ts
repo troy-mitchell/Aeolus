@@ -35,10 +35,10 @@ test("native input keeps one run across restart and defers rotation until idle",
       s.subjects[0].session !== before.subjects[0].session,
   );
   assert.equal(done.runs.length, 1);
-  assert.deepEqual(done.inbox.map((i: any) => i.text).sort(), [
-    "ok another",
-    "ok slow",
-  ]);
+  assert.deepEqual(
+    done.inbox.map((i: any) => i.text),
+    ["ok slow"],
+  );
   assert.deepEqual(
     done.entries.find((e: any) => e.text === "ok another").commandIds,
     [b.inputId],

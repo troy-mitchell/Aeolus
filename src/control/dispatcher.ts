@@ -12,7 +12,8 @@ import type { Notice } from "../core/inbox.ts";
 import {
   disposition,
   markRead,
-  publish,
+  notifyReply,
+  previewKey,
   settledPreview,
   withdraw,
 } from "../core/inbox.ts";
@@ -67,6 +68,7 @@ import {
   syncTimeline,
 } from "./inputs.ts";
 import { record, ingest, delivery } from "../modules/sessions/work.ts";
+import { postReply } from "../modules/sessions/replies.ts";
 import type * as Sessions from "../modules/sessions/index.ts";
 import type * as Recovery from "../modules/recovery/index.ts";
 import { activityView, track } from "../modules/supervision/activity.ts";
@@ -1757,7 +1759,18 @@ export class Dispatcher {
         r.previewReads = undefined;
         this.db.put("runs", r);
       }
-      for (const [index, reply] of (out.replies ?? []).entries()) {
+      const replies = out.replies ?? [];
+      // An explicitly ended turn carries its last report here instead of
+      // completing via finish(), even if it answered no command.
+      const report =
+        ended && replies.at(-1)?.text === out.result ? replies.length - 1 : -1;
+      // Replies posted while the turn ran keep their entries. finish() replaces
+      // the notice of an earlier reply unless the run ends without a report.
+      const newest = Math.max(
+        report,
+        replies.findLastIndex((reply) => reply.commandIds.length),
+      );
+      for (const [index, reply] of replies.entries()) {
         // Several independent task reviews can share an empty command list.
         record(this.db, r, {
           source: a.id + ":reply:" + (reply.commandIds.join(",") || "background:" + index),
@@ -1767,44 +1780,27 @@ export class Dispatcher {
           owner: a.generation,
           outcome: "reported",
         });
-        const preview = settledPreview(previews, a.id, index, reply.text);
-        const key = this.db.entry(
-          s.id,
-          { role: "Architect", architect: s.adapter },
-          reply.text,
-          r.id,
-          reply.commandIds[0],
-          reply.commandIds,
-          undefined,
-          preview?.id,
-        );
-        // Background updates stay in history. An explicitly ended turn
-        // carries its last report here instead of completing via finish().
-        const terminalReport =
-          ended && reply === out.replies?.at(-1) && reply.text === out.result;
-        if (
-          !r.parent &&
-          !preview?.read &&
-          (reply.commandIds.length || terminalReport)
-        )
-          publish(this.db, {
+        // Background returns stay in the project conversation.
+        const addressed = !!reply.commandIds.length;
+        const key = previewKey(a.id, index, reply.text);
+        const { at } = reply;
+        postReply(
+          this.db,
+          r,
+          {
             id: key,
-            source: key,
-            subject: s.id,
-            kind: "unread",
             text: reply.text,
-          });
-        if (r.notify)
-          this.db.entry(
-            "main",
-            { role: s.title, architect: s.adapter },
-            reply.text,
-            r.id,
-            undefined,
-            reply.commandIds,
-            null,
-            key,
-          );
+            commandIds:
+              addressed || index !== report ? reply.commandIds : undefined,
+            at:
+              Number.isSafeInteger(at) && at! >= a.started && at! <= a.finished
+                ? at
+                : undefined,
+          },
+          !!r.notify && (addressed || index === report),
+        );
+        if (!r.parent && index === newest && !previews?.[key])
+          notifyReply(this.db, r, key, reply.text);
       }
       if (a.generation && confirmed)
         this.sessions.advance(this.db, s, a.packet?.through);
@@ -1982,7 +1978,10 @@ export class Dispatcher {
             ? "Delegation cancelled"
             : out.question
               ? "Cancelled"
-              : out.result || "Cancelled",
+              : // The partial text already has an entry among the replies.
+                replies.some((reply) => reply.text === out.result)
+                ? "Cancelled"
+                : out.result || "Cancelled",
         );
       if (ended)
         return this.sessions.finish(

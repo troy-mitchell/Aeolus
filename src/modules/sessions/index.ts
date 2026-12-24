@@ -2,6 +2,7 @@ import { endQuotaWait } from "../../core/wait-time.ts";
 import { settleQueue } from "../../control/inputs.ts";
 import { notifyRun } from "../../core/inbox.ts";
 import { record } from "./work.ts";
+import { postReply } from "./replies.ts";
 import { replace, select, advance } from "./bindings.ts";
 export { replace, select, advance };
 import { adopt } from "./migrate.ts";
@@ -158,28 +159,34 @@ export function finish(
     !r.parent && !source && (status === "completed" || status === "waiting")
       ? (r.architect ?? db.subject(r.subject).adapter)
       : undefined;
-  const key = db.entry(
-    r.subject,
-    { role, kind, architect },
-    message,
-    r.id,
-    undefined,
-    commandIds,
-    undefined,
-    preview?.id,
-  );
-  notifyRun(db, r, key, message, preview?.read);
-  if (r.notify)
-    db.entry(
-      "main",
-      { role: db.subject(r.subject).title, kind, architect },
+  const routing = { status, summary };
+  if (preview) {
+    // The report may already be in the conversation. Add only its result.
+    const report = { id: preview.id, text: message, commandIds };
+    postReply(db, r, report, !!r.notify, routing);
+    notifyRun(db, r, preview.id, message, preview.read);
+  } else {
+    const key = db.entry(
+      r.subject,
+      { role, kind, architect },
       message,
       r.id,
       undefined,
       commandIds,
-      { status, summary },
-      key,
     );
+    notifyRun(db, r, key, message);
+    if (r.notify)
+      db.entry(
+        "main",
+        { role: db.subject(r.subject).title, kind, architect },
+        message,
+        r.id,
+        undefined,
+        commandIds,
+        routing,
+        key,
+      );
+  }
   db.event("run." + status, r.id);
   settleQueue(db, r);
 }

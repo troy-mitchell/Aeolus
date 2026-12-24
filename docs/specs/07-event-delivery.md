@@ -100,13 +100,18 @@ work require their own resolution. A snapshot, stream read or list query
 never acknowledges a message. Schema 5 imports current waiting and
 uncertain runs and each subject's latest failure where applicable.
 
-During settlement, retain intermediate replies in the conversation and
-work history. Only replies addressed to a user command get their own
-unread notice. Background returns with an empty command list do not.
-The final report still has its own notice, even when the last background
-return supplied it. When the user explicitly ends a closed turn to send
-another message, its confirmed last report retains the same treatment.
-Do not reinterpret notices from earlier versions.
+A run has at most one ordinary unread notice. Its `source` is the run ID,
+so the newest reply replaces an older one. While the turn is still open, a
+[posted reply](16-architect-turns.md#native-background-commands) to a user
+command can publish this notice. A background return with an empty command
+list does not. The final report takes the notice over at settlement, even
+when the last background return supplied it. When the user explicitly
+ends a closed turn to send another message, its confirmed last report
+retains the same treatment. A run without a report of its own, such as a
+cancelled one, leaves the notice of its last unread reply in place. A
+question, confirmation, review or failure of the run is never replaced by a
+live reply and keeps its own resolution. Reading the notice of a posted reply
+also counts at settlement. Do not reinterpret notices from earlier versions.
 
 A quiet architect step creates a readable `review` with source
 `architect-step:<attempt>` and a distinct entry ID. It carries no
@@ -381,20 +386,31 @@ optional count describes [native commands](16-architect-turns.md#native-backgrou
 with a confirmed launch and no matching end. It is independent of the
 foreground tool count and the ability to accept input.
 
-Optional `interimReply` contains the attempt, display ID, time in Unix
-milliseconds, at most 32,768 UTF-16 code units of public reply text and
-a truncation flag. Only render it on the matching active attempt.
-Old workers may omit it. Old readers can ignore it.
+Optional `interimReply` describes the latest public reply of the matching
+active attempt: the attempt, a display ID, its arrival in Unix milliseconds
+and a truncation flag. Once the reply is an entry of the conversation, the
+snapshot omits its text, so no client shows it twice. The remaining fields
+still tell that the turn continues after a reply. A reply that cannot be
+posted keeps at most 32,768 UTF-16 code units of `text`. Render that text
+as a preview. Old workers may omit the field. Old readers can ignore it.
+
+Entries keep the order in which the daemon stored them. The snapshot moves
+an architect reply that was stored late to its arrival time within its run.
+The stored `at` never changes.
 
 A complete `interimReply` or `interruptTimeline.preview` may carry an
 opaque `readId`. After displaying the full reply under the ordinary coverage
 rules, send `POST /v1/inbox/{readId}/read`. Acknowledgement adds `read: true`
-to the visible preview and emits `run.preview_read` for the run. A later
-preview can replace it before the receipt arrives. An exact match on
+to the live reply and emits `run.preview_read` for the run. A later
+reply can replace it before the receipt arrives. A posted reply uses the
+same ID for its entry, its console mirror and its notice. A background
+return has no notice, so its `readId` lets a client report it as read in
+case it turns out to be the final report. An exact match on
 attempt, reply position and full text keeps the ID at settlement, so a
 late read can acknowledge the same transcript entry. A different reply
-gets its own ID. No preview creates an inbox item or resolves a decision.
-Skip truncated previews and previews without a read address.
+gets its own ID. No preview creates an inbox item, and no live reply
+resolves a decision. Skip truncated previews and previews without a read
+address.
 
 ## Discussion before a decision
 

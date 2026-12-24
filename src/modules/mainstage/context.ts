@@ -18,6 +18,7 @@ type Row = { seq: number; line: string; event: boolean; done: boolean };
 
 // Consult only the selected subject's last visible reply as it stood
 // before the user sent this turn. Path verification uses the first page locally.
+// A reply missed while its turn ran is stored after later ones, so go by time.
 export function precedingReply(
   db: Store,
   subject: string,
@@ -39,7 +40,7 @@ export function precedingReply(
         AND e.rowid < (SELECT rowid FROM entries WHERE json_extract(body,'$.subject')='main'
           AND json_extract(body,'$.run')=? AND json_extract(body,'$.role')='You'
           ORDER BY rowid DESC LIMIT 1)
-      ORDER BY e.rowid DESC LIMIT 1 OFFSET ?`,
+      ORDER BY json_extract(e.body,'$.at') DESC, e.rowid DESC LIMIT 1 OFFSET ?`,
     )
     .get(
       1 + ((page ?? 1) - 1) * size,

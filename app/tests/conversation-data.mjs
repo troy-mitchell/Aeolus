@@ -4,7 +4,10 @@ import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 
-/** Drive a real worker through a complete public result and a delayed exit. */
+/**
+ * Drive a real worker through a complete public result and a delayed exit.
+ * The reply has its entry and its notice while the turn is still running.
+ */
 export async function liveReply(f, subject, inspect) {
   const { runId } = await f.api("subjects/" + subject + "/send", {
     text: "fixture-live-reply",
@@ -15,7 +18,12 @@ export async function liveReply(f, subject, inspect) {
     const live = await f.until((s) => run(s)?.interimReply?.readId);
     address = run(live).interimReply.readId;
     assert.equal(run(live).status, "running");
-    assert(!live.inbox.some((i) => i.id === address));
+    assert.equal(run(live).interimReply.text, undefined);
+    assert.equal(live.entries.filter((e) => e.id === address).length, 1);
+    assert.deepEqual(
+      live.inbox.filter((i) => i.source === runId).map((i) => i.id),
+      [address],
+    );
     await inspect(address);
     await f.until((s) => run(s)?.interimReply?.read);
   } finally {

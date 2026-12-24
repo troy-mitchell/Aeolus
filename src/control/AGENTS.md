@@ -25,7 +25,7 @@ processes. inputs.ts owns attempt delivery and ordered future turns.
 - Keep live input open across interim replies while the adapter confirms active native background work. A task return cannot consume a user command. Drain input separately from process settlement.
 - Use native receipt order and the staged reply's command IDs to distinguish earlier corrections from competing assignments. Cover both orders in `tests/live-replies.test.ts`.
 - Keep activity and continuity evidence separate. Coalesce activity writes during a turn and drain the final records before settlement.
-- Keep interrupted command timing and reply previews scoped to the attempt. A preview cannot settle a run, release the workspace or advance the queue.
+- Keep interrupted command timing, live replies and previews scoped to the attempt. A preview or a posted reply cannot settle a run, record work, release the workspace or advance the queue.
 - Publish worker evidence before relying on daemon observation. Coordinate changes with recovery and sessions.
 - Compute the native session key from the captured policy before applying the conversation's delegation switch. Gate guidance and tools only through the delegation module.
 - Withdraw never-launched jobs in the configure transaction through the queued-run release path, and write switch markers only from committed state.

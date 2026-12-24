@@ -13,16 +13,10 @@ export type ConsoleTurn = {
 type Source = {
   entries: Entry[];
   exchanges: Pick<Exchange, "id" | "run" | "kind" | "subject" | "inputId">[];
-  runs: Pick<
+  runs: (Pick<
     Run,
-    | "id"
-    | "parent"
-    | "subject"
-    | "attempt"
-    | "interruptTimeline"
-    | "started"
-    | "interimReply"
-  >[];
+    "id" | "parent" | "subject" | "attempt" | "interruptTimeline" | "started"
+  > & { interimReply?: { at: number } })[];
   inputs: Pick<
     NativeInput,
     "id" | "run" | "subject" | "status" | "at" | "attempt" | "mode"
@@ -262,6 +256,10 @@ export function timeline({ entries, exchanges, runs, inputs }: Source) {
         active.set(e.run, turn);
       continue;
     }
+    // A background return answers no command and stays in its project. A
+    // report has no command list, and earlier daemons mirrored every return.
+    if (e.architect && e.commandIds?.length === 0 && mirror === undefined)
+      continue;
     const reply = e.commandIds?.findLast((id) => owner(id));
     const turn =
       (e.answerTo && owner(e.answerTo)) ||

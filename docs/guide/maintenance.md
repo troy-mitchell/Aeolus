@@ -383,6 +383,20 @@ A v0.1.5 writer preserves them on an unrelated run update. A downgrade
 during an active turn can restore the old notification behavior when
 that turn settles. Existing inbox items retain their original IDs.
 
+Replies now enter the conversation while a turn is still running. The
+schema stays at 7. The daemon adds an index and a trigger to the database,
+and earlier versions work with both. Turns that have finished need no
+conversion. For a turn that is running during the change:
+
+| Versions | What you see |
+| --- | --- |
+| Earlier worker, new daemon | As before, at most the latest reply appears early, as a **Reply preview**. All replies enter the conversation when the turn ends, with that time. There is one unread notice. |
+| New worker, earlier daemon after a downgrade | Replies that were already posted stay. A development version also shows the latest one as a preview. When the turn ends, the earlier daemon adds every reply again, mirrors background updates into the console and creates one unread notice for each answer. Version 0.1.6 does the same for background updates and forgets which replies you had read. The turn itself ends normally. |
+| Earlier client, new daemon | Each reply appears once, as part of the conversation. The earlier terminal shows **Running** instead of **Background work**. It cannot report a background update as read before the turn ends. |
+| New client, earlier daemon | The latest reply is a **Reply preview**, as before. |
+
+To avoid the duplicates, let running turns finish before a downgrade.
+
 The optional `previousSession` marker on native child rows needs no
 database upgrade. A v0.1.5 writer preserves it across unrelated edits.
 Older snapshots and already running workers can lack the marker.

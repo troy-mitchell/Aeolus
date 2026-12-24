@@ -97,14 +97,30 @@ subagent groups have returned. A correction during a background
 review must match its control response. Never retire a completed
 command or infer that a process stopped from that acknowledgement.
 
-While waiting, show the latest confirmed, nonempty public reply as a
-provisional preview. Never derive it from tool output, a finding or
-private reasoning. Clear it on cancellation, replacement or settlement.
-Only settlement can post a report, publish an unread or advance work.
-A complete preview may accept a [read receipt](07-event-delivery.md#attention).
-Keep its position among the attempt's replies. A matching receipt
-suppresses only that reply's ordinary notice at settlement.
-A closed channel from an earlier worker remains closed.
+While waiting, post each confirmed, nonempty public reply to the project
+conversation as soon as it arrives. Never derive it from tool output, a
+finding or private reasoning. The worker names the commands it answers. The
+entry carries the arrival time and an ID made from the attempt, the reply's
+position and its text. It stays when another reply, a correction, a
+restart, a cancellation or a failure follows. Mirror an answer to a user
+command into the console as well. A background return, whose command list
+is empty, stays in the project conversation and work history.
+
+A posted reply and [one replaceable notice](07-event-delivery.md#attention)
+are all that may appear before settlement. Only settlement can record
+work, publish the final result, change a receipt, answer a question,
+advance the queue or release the workspace. It adds the replies that the
+daemon missed, in the order of their arrival, and skips every reply whose
+ID already has an entry. A final report that is already posted gains its
+status and summary and reaches console inference once. Ignore a late file
+of an ended or replaced attempt.
+
+Keep a reply as a provisional preview if it is truncated, if the worker
+does not name its commands, or if it belongs to a [discussion before a
+decision](07-event-delivery.md#discussion-before-a-decision), because
+settlement repeats that one together with the question. Clear a preview on
+cancellation, replacement or settlement. A closed channel from an earlier
+worker remains closed.
 
 ### Native subagent evidence
 

@@ -191,8 +191,9 @@ export type Run = {
   // runs next once the worker confirms the exit. Older writers ignore it.
   closedEndAttempt?: string;
   endForInput?: { attempt: string; input: string };
-  // Provisional text only. Replies enter history at settlement.
-  interimReply?: ReplyPreview & { attempt: string };
+  // The latest public reply of the open attempt. `posted` means that its
+  // entry with the ID `readId` exists. Any other text is provisional.
+  interimReply?: ReplyPreview & { attempt: string; posted?: true };
   // Private until settlement. Only addresses actually offered can be read.
   previewReads?: Record<string, boolean>;
   interruptAttempt?: string;
@@ -369,6 +370,34 @@ function orderedAnswers(entries: Entry[]) {
     return moved.has(e) ? [] : [e];
   });
 }
+// The daemon can learn of a reply after it stored later messages of the same
+// run: between two ticks, while it was down or only at settlement. Show the
+// reply where it arrived. Stored rows keep their order, because the ledger
+// and the console follow it with a cursor.
+function orderedReplies(entries: Entry[]) {
+  const rows: Entry[] = [];
+  const latest = new Map<string, number>();
+  for (const e of entries) {
+    const last = (e.run && latest.get(e.run)) || 0;
+    if (e.run) latest.set(e.run, Math.max(last, e.at));
+    let to = rows.length;
+    if (e.architect && e.at < last)
+      for (let i = to; i--;) {
+        if (rows[i].run !== e.run) continue;
+        if (rows[i].at <= e.at) break;
+        to = i;
+      }
+    rows.splice(to, 0, e);
+  }
+  return rows;
+}
+// The entry already shows a posted reply, so a client must not draw it as a
+// preview too. The rest still tells that the turn continues after a reply.
+function shownInterim(reply: Run["interimReply"]) {
+  if (!reply?.posted) return reply;
+  const { text, posted, ...address } = reply;
+  return address;
+}
 // Normalize stored role labels on read without changing the original transcript.
 export const earlierRoles: ReadonlyMap<string, string> = new Map([
   ["你", "You"],
@@ -451,6 +480,14 @@ export class Store {
             id INTEGER PRIMARY KEY CHECK(id=1), first_start INTEGER NOT NULL);
           CREATE INDEX IF NOT EXISTS attempt_activity ON attempts(json_extract(body,'$.run'))
             WHERE json_type(body,'$.activity')='object';`);
+        // Settlement looks up every reply of a turn by its ID. A daemon from
+        // before live replies can derive the same ID, but gives each notice a
+        // source of its own. After a downgrade the trigger lets it replace the
+        // notice of a running turn. The duplicate ID would block the settlement.
+        this.db.exec(`
+          CREATE INDEX IF NOT EXISTS entry_id ON entries(json_extract(body,'$.id'));
+          CREATE TRIGGER IF NOT EXISTS reply_notice BEFORE INSERT ON inbox
+            WHEN NEW.id LIKE 'preview-%' BEGIN DELETE FROM inbox WHERE id=NEW.id; END;`);
         this.db
           .prepare(
             "INSERT INTO turn_history VALUES(1,?) ON CONFLICT(id) DO NOTHING",
@@ -923,6 +960,7 @@ export class Store {
               : undefined;
           const run = {
             ...fields,
+            interimReply: shownInterim(fields.interimReply),
             quietReview:
               warning && warning.subject === fields.subject
                 ? {
@@ -1102,7 +1140,9 @@ export class Store {
           };
         },
       ),
-      entries: orderedAnswers(this.all<Entry>("entries").concat(pending))
+      entries: orderedReplies(
+        orderedAnswers(this.all<Entry>("entries").concat(pending)),
+      )
         .filter((e) =>
           e.subject === "main"
             ? !e.run || !hidden.has(e.run)

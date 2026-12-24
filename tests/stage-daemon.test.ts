@@ -22,6 +22,7 @@ process.env.AEOLUS_CONFIG = join(root, "config", "config.json");
 mkdirSync(project);
 after(() => rmSync(root, { recursive: true, force: true }));
 const { finish } = await import("../src/modules/sessions/index.ts");
+const { postReply } = await import("../src/modules/sessions/replies.ts");
 const { Store } = await import("../src/core/db.ts");
 const { loadModels } = await import("../src/core/models.ts");
 const { MainStage } = await import("../src/modules/mainstage/queue.ts");
@@ -1701,6 +1702,104 @@ test("compaction receives the same filtered events as routing after a restart", 
   assert(!/legacy-private|hidden-partial|hidden-report/.test(calls));
   assert(calls.includes("routing conclusion"));
   assert(f.requests.some((r) => !r.tools?.length));
+});
+
+test("a report that was already on screen reaches console inference exactly once", async (t) => {
+  let hold = false;
+  const entered = Promise.withResolvers<void>();
+  const settled = Promise.withResolvers<void>();
+  const f = await fixture(
+    t,
+    async (text, key) => {
+      if (text.startsWith("New task")) return create(key);
+      if (hold && text === "running turn") {
+        entered.resolve();
+        await settled.promise;
+      }
+      return "ok";
+    },
+    {
+      contextWindow: 8000,
+      maxTokens: 500,
+      compression: { thresholdRatio: 0.35, retainRatio: 0.08 },
+    },
+  );
+  const x = await f.ask("New task in " + project);
+  const run = f.db.run(x.run!);
+  const post = (n: number, commandIds: string[]) => {
+    const reply = { id: "reply-" + n, text: "public-reply-" + n, commandIds };
+    f.db.tx(() => postReply(f.db, run, reply, !!commandIds.length));
+    return reply;
+  };
+  run.notify = true;
+  run.status = "running";
+  f.db.put("runs", run);
+  const calls = (word: string) =>
+    f.requests.filter((r) => JSON.stringify(r).includes(word)).length;
+  post(0, ["one"]);
+  const report = post(1, ["two"]);
+  // Later results of other work move the cursor past the posted reply.
+  const others = () => {
+    for (let i = 0; i < 40; i++)
+      f.db.entry("main", "background", "other " + "z".repeat(300), run.id);
+  };
+  others();
+  await f.ask("compress");
+  const { eventThrough } = f.stage.history.current();
+  const row = () =>
+    f.db.db
+      .prepare(
+        "SELECT rowid AS position, body FROM entries WHERE json_extract(body,'$.subject')='main' AND json_extract(body,'$.id')=?",
+      )
+      .all(report.id)
+      .map((r) => ({
+        position: Number(r.position),
+        ...JSON.parse(String(r.body)),
+      }));
+  const [before] = row();
+  assert(eventThrough > before.position);
+  assert.equal(before.routing, null);
+  assert.equal(calls("public-reply"), 0);
+  // The run settles while a console turn waits for its model.
+  hold = true;
+  const turn = f.send("running turn");
+  f.stage.tick();
+  await entered.promise;
+  f.db.tx(() =>
+    finish(
+      f.db,
+      run,
+      "completed",
+      report.text,
+      report.commandIds,
+      "final-conclusion",
+      undefined,
+      { id: report.id, read: false },
+    ),
+  );
+  settled.resolve();
+  await f.done(turn);
+  const rows = row();
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].routing, {
+    status: "completed",
+    summary: "final-conclusion",
+  });
+  assert.equal(rows[0].at, before.at);
+  assert.equal(calls("final-conclusion"), 0);
+  await f.ask("What came of it?");
+  const last = JSON.stringify(f.requests.at(-1));
+  assert.equal(last.split("final-conclusion").length, 2);
+  // Compaction takes the result over once. It never returns as an event.
+  others();
+  await f.ask("compress again");
+  const { eventThrough: after } = f.stage.history.current();
+  assert(after >= rows[0].position);
+  const seen = calls("final-conclusion");
+  f.restart();
+  await f.ask("Anything new?");
+  assert.equal(calls("final-conclusion"), seen);
+  assert.equal(calls("public-reply"), 0);
 });
 
 test("the endpoint receives one catalog then one selected skill and the unchanged message", async (t) => {
