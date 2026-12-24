@@ -1,5 +1,7 @@
-// What a client keeps for a conversation: drafts, answers and unconfirmed
-// requests. All of it ends when the conversation is deleted, on every device.
+// What a client keeps for a conversation: drafts, answers, unconfirmed
+// requests and the reading position. All of it ends when the conversation is
+// deleted, on every device.
+import { placesKey, without } from "./position.js";
 
 /**
  * @typedef {import("./snapshot.js").State} State
@@ -72,7 +74,8 @@ export function stored(store) {
     set(key, value) {
       if (deleted.size && gone(key)) return;
       record(key);
-      store.set(key, value);
+      // One value holds the positions of all conversations.
+      store.set(key, key === placesKey ? without(value, deleted) : value);
     },
     remove,
     /** @param {Pick<State, "subjects" | "inbox" | "runs" | "deleted">} state */
@@ -89,6 +92,9 @@ export function stored(store) {
         if (gone(key)) remove(key);
         // Text of an earlier version has no record yet.
         else if (!followed) record(key);
+      const places = store.get(placesKey) ?? "";
+      const kept = without(places, deleted);
+      if (kept !== places) store.set(placesKey, kept);
       followed = true;
     },
   };
