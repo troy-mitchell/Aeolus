@@ -215,8 +215,12 @@ for (const cancel of [false, true])
       );
       t.after(close);
       const { runId } = await follow("native-wait");
+      // The retry time and the child arrive in separate worker files. A
+      // snapshot between the two imports has only one of them.
       const waiting = await until(
-        (s) => s.runs[0]?.nativeQuotaRetryAt > Date.now(),
+        (s) =>
+          s.runs[0]?.nativeQuotaRetryAt > Date.now() &&
+          s.runs[0].activity?.subagents?.items.length > 0,
       );
       const run = waiting.runs[0];
       assert.equal(run.status, "running");
