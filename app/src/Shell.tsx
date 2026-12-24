@@ -87,12 +87,10 @@ const sheets: {
 /** Header, side panels, the current page, what floats and the open sheets. */
 export function Shell() {
   const {
-    phone,
     left: { docked },
   } = usePanels();
   const [writing, setWriting] = useState(false);
   const place = useShown(!docked);
-  const chat = useSession((s) => s.page === "chat");
   const drawer = useSession((s) => s.drawer);
   const open = useSession((s) => s.sheets);
   const actions = useActions();
@@ -109,7 +107,7 @@ export function Shell() {
     <Panels
       left={<Navigator />}
       right={
-        (chat || phone) && (
+        (
           <Still still={still}>
             <Activity />
           </Still>
@@ -302,6 +300,7 @@ function Header({ writing }: { writing: boolean }) {
     return match ? identity(match) : undefined;
   });
   const phone = panels.phone;
+  const secondary = page !== "chat";
   const dock = phone && page === "chat" && !writing;
   const large = panels.left.docked;
   return (
@@ -317,7 +316,7 @@ function Header({ writing }: { writing: boolean }) {
     >
       {/* All else is a step from the console. Beside the list of projects
           nothing has gone away. */}
-      {away && !panels.left.docked ? (
+      {away && !panels.left.docked && !(secondary && phone) ? (
         <IconButton
           id="back"
           glass
@@ -327,7 +326,7 @@ function Header({ writing }: { writing: boolean }) {
           onPress={actions.back}
         />
       ) : (
-        !dock && <PanelButton
+        !dock && !(secondary && phone) && <PanelButton
           side="left"
           id="projects"
           label={projects.label}
@@ -346,6 +345,15 @@ function Header({ writing }: { writing: boolean }) {
       {fold && panels.left.docked && !panels.left.shown && (
         <SearchButton compact />
       )}
+      {page === "inbox" && !panels.right.shown && (
+        <IconButton
+          glass
+          id="inbox-history"
+          label={tr("Activity history")}
+          icon="history"
+          onPress={() => actions.show("History")}
+        />
+      )}
       <MenuPlace>
         <IconButton
           glass
@@ -355,7 +363,16 @@ function Header({ writing }: { writing: boolean }) {
           onPress={() => actions.show("Actions")}
         />
       </MenuPlace>
-      {page === "chat" && !dock && (
+      {secondary && large && (
+        <IconButton
+          glass
+          id="close-page"
+          icon="close"
+          label={tr("Back")}
+          onPress={actions.back}
+        />
+      )}
+      {!dock && (!secondary || panels.right.docked) && (
         <PanelButton
           side="right"
           id="activity"

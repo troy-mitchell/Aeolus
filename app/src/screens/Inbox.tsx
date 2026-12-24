@@ -1,3 +1,4 @@
+import { SidePage } from "./SidePage";
 import { memo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -5,17 +6,17 @@ import {
   type InboxRow,
   type InboxSection,
 } from "../../../client/decision.js";
-import { tr } from "../../../client/text.js";
+import { identity } from "../../../client/appearance.js";
+import { tr, number } from "../../../client/text.js";
 import { useActions, useSession } from "../session";
 import {
   AgentMark,
-  Card,
+  SubjectMark,
   CompactButton,
   Dot,
   Empty,
   Icon,
   LiveRows,
-  Page,
   Press,
   radius,
   Text,
@@ -27,14 +28,47 @@ import {
 export function Inbox() {
   const sections = useSession((s) => inbox(s.state));
   return (
-    <Page id="inbox">
+    <SidePage id="inbox">
+      {!!sections.length && <Summary sections={sections} />}
       <LiveRows
         rows={sections}
         empty={<Empty icon="inbox" title={tr("All caught up")} />}
       >
         {(section) => <Notices section={section} />}
       </LiveRows>
-    </Page>
+    </SidePage>
+  );
+}
+
+function Summary({ sections }: { sections: InboxSection[] }) {
+  const styles = useStyles();
+  const count = (key: string) =>
+    number(sections.find((section) => section.key === key)?.rows.length ?? 0);
+  return (
+    <View style={styles.summary}>
+      <View style={styles.stat}>
+        <View style={styles.caption}>
+          <Icon name="question" size={16} tone="amber" />
+          <Text kind="small" tone="mid" style={styles.shrink}>
+            {tr("Needs you")}
+          </Text>
+        </View>
+        <Text kind="hero" testID="total-needs">
+          {count("needs")}
+        </Text>
+      </View>
+      <View style={styles.stat}>
+        <View style={styles.caption}>
+          <Icon name="mail" size={16} tone="accent" />
+          <Text kind="small" tone="mid" style={styles.shrink}>
+            {tr("Unread")}
+          </Text>
+        </View>
+        <Text kind="hero" testID="total-unread">
+          {count("unread")}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -50,9 +84,14 @@ const Notices = memo(function Notices({ section }: { section: InboxSection }) {
     setBusy(false);
   }
   return (
-    <Card id={"inbox-" + key}>
+    <View testID={"inbox-" + key} style={styles.section}>
       <View style={styles.head}>
-        <Text kind="heading" style={styles.heading}>
+        <Text
+          accessibilityRole="header"
+          kind="small"
+          tone="mid"
+          style={styles.heading}
+        >
           {label}
         </Text>
         {(all || busy) && (
@@ -64,12 +103,26 @@ const Notices = memo(function Notices({ section }: { section: InboxSection }) {
           />
         )}
       </View>
-      <LiveRows rows={rows}>
-        {(row, i) => <Notice row={row} first={!i} waits={busy} />}
-      </LiveRows>
-    </Card>
+      <View style={styles.paper}>
+        <LiveRows rows={rows}>
+          {(row, i) => <Notice row={row} first={!i} waits={busy} />}
+        </LiveRows>
+      </View>
+    </View>
   );
 });
+
+function ProjectGlyph({ subject }: { subject: string }) {
+  const mark = useSession(({ state }) => {
+    const match = state.subjects.find((s) => s.id === subject);
+    return match && identity(match);
+  });
+  return mark ? (
+    <SubjectMark mark={mark} size={36} />
+  ) : (
+    <Icon name="wind" tone="mid" />
+  );
+}
 
 const Notice = memo(function Notice(props: {
   row: InboxRow;
@@ -127,15 +180,15 @@ const Notice = memo(function Notice(props: {
         onPress={press}
         style={styles.target}
       />
-      <View pointerEvents="none" aria-hidden style={styles.mark}>
+      <View
+        pointerEvents="none"
+        aria-hidden
+        style={[styles.mark, props.row.mark !== "unread" && styles.symbol]}
+      >
         {mark === "unread" ? (
-          <Dot />
+          <Dot tone="accent" />
         ) : (
-          <Icon
-            name={mark === "quiet" ? "clock" : mark}
-            size={16}
-            tone="amber"
-          />
+          <ProjectGlyph subject={row.open.subject} />
         )}
       </View>
       <View pointerEvents="box-none" style={styles.body}>
@@ -148,6 +201,13 @@ const Notice = memo(function Notice(props: {
             >
               {title}
             </Text>
+            {mark !== "unread" && (
+              <Icon
+                name={mark === "quiet" ? "clock" : mark}
+                tone="amber"
+                size={15}
+              />
+            )}
             {wide && from}
             {wide && <View style={styles.fill} />}
             <Text kind="small" style={styles.time}>
@@ -178,14 +238,33 @@ const Notice = memo(function Notice(props: {
 });
 
 const useStyles = themed((c) => ({
+  summary: { flexDirection: "row", gap: 12 },
+  stat: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 18,
+    paddingVertical: 15,
+    backgroundColor: c.paper,
+    borderRadius: radius.card,
+    gap: 3,
+  },
+  caption: { flexDirection: "row", alignItems: "center", gap: 7 },
+  section: { gap: 5, paddingBottom: 12 },
+  paper: {
+    backgroundColor: c.paper,
+    borderRadius: radius.card,
+    paddingHorizontal: 18,
+    paddingVertical: 4,
+  },
   head: {
-    minHeight: 34,
+    paddingHorizontal: 16,
+    minHeight: 26,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
   },
-  heading: { flexShrink: 1 },
+  heading: { flexShrink: 1, fontSize: 13, fontWeight: "500" },
   fill: { flex: 1 },
   shrink: { flexShrink: 1 },
   item: { flexDirection: "row", gap: 11, paddingVertical: 10 },
@@ -196,8 +275,9 @@ const useStyles = themed((c) => ({
     borderRadius: radius.control,
   },
   // Beside the first line.
+  symbol: { width: 36, height: 36, marginTop: 3 },
   mark: {
-    width: 16,
+    width: 10,
     height: 21,
     alignItems: "center",
     justifyContent: "center",

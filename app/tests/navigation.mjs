@@ -192,10 +192,11 @@ const cases = {
         assert.equal(await item("projects").count(), 0);
         const back = await item("back").boundingBox();
         assert(back.x <= 18 && back.width >= 44 && back.height >= 44);
+        assert(back.y > page.viewportSize().height / 2);
         await item("back").click();
       } else {
         assert.equal(await item("back").count(), 0);
-        await ui.back();
+        await item("close-page").click();
       }
       await ui.title("Field notes");
       await ui.settled();

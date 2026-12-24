@@ -494,7 +494,9 @@ test("a card names its client, its clock and what the attempt does", () => {
   assert.deepEqual([plain.since, plain.elapsed], [1000, undefined]);
   assert(card({}, "chat", "main"));
   assert.equal(card({}, "chat", "two"), undefined);
-  assert.equal(card({}, "inbox"), undefined);
+  for (const page of ["inbox", "settings", "usage"]) {
+    assert.equal(card({}, page, "two").title, "Project one");
+  }
   assert.equal(card({ started: undefined }).since, undefined);
   // A corrected command has a clock of its own, which stops at its answer.
   const interruptTimeline = {

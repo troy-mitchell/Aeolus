@@ -74,6 +74,19 @@ conversation. `AgentMark` identifies the provider. A dot, label or clock
 describes current activity separately. Never use a file path or remote
 image as an icon.
 
+## Navigation
+
+On a phone keep Projects, Console and Activity in the same order. In a
+conversation the fourth space holds the composer. Give a secondary page
+its own bottom return button, outside the scroll view. On a wide window
+keep Activity alongside Inbox and Settings. Only an open project narrows
+Activity to that conversation. Always leave a visible connection indicator
+when the user hides the panel.
+
+Lead Inbox with separate counts for decisions and unread replies. Keep
+quiet reminders and ignored entries in their own lists. Give the entire
+row a target and leave its explicit actions independently reachable.
+
 ## Interaction
 
 Keep controls in the same relative positions when a message changes, a

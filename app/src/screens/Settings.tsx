@@ -1,3 +1,4 @@
+import { SidePage } from "./SidePage";
 import { useEffect, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { parseAddress } from "../../../client/address.js";
@@ -22,7 +23,6 @@ import {
   Card,
   Fact,
   Icon,
-  Page,
   Press,
   radius,
   Row,
@@ -69,7 +69,7 @@ export function Settings() {
   ];
   const tab = tabs.some((t) => t.value === chosen) ? chosen : "general";
   return (
-    <Page id="settings" width={settings}>
+    <SidePage id="settings" width={settings}>
       <Tabs
         id="tab"
         label={tr("Settings")}
@@ -87,7 +87,7 @@ export function Settings() {
         )}
         {tab === "about" && <About />}
       </Appear>
-    </Page>
+    </SidePage>
   );
 }
 
@@ -288,8 +288,8 @@ function Environment({
   const { online, at, failed, busy, refresh } = reading;
   const stale = failed && !!at;
   return (
-    <>
-      <Card id="readiness">
+    <View testID="readiness" style={styles.content}>
+      <Card>
         <View style={styles.summary}>
           <View style={[styles.glyph, (issue || stale) && styles.attention]}>
             {busy ? (
@@ -361,7 +361,7 @@ function Environment({
           {note}
         </Text>
       )}
-    </>
+    </View>
   );
 }
 

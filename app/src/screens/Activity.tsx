@@ -27,6 +27,7 @@ import {
   useTip,
 } from "../ui";
 import { useTurn } from "./RunCard";
+import { WorkspaceStatus } from "./SidePage";
 import { PhoneDock } from "./PhoneDock";
 import { useRepaint } from "./RunCardLines";
 import { RunMark } from "./RunMark";
@@ -86,6 +87,7 @@ export function Activity() {
           )}
         </LiveRows>
       </ScrollView>
+      {right.shown && <WorkspaceStatus />}
       {phone && (
         <View style={styles.phone}>
           <PhoneDock

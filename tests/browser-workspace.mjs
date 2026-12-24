@@ -538,6 +538,7 @@ async function desktop(open) {
   assert.equal(await sources.count(), 5);
   const quotas = item("usage").getByTestId(/^\w+=\w+(:\d)?$/);
   assert.equal(await quotas.count(), 0);
+  assert.equal(await item("panel-right").isVisible(), true);
   await shot("usage");
   // Two columns, as wide as other pages and no wider.
   const columns = [];

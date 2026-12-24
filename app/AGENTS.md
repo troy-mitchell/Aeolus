@@ -134,6 +134,9 @@ Import them from `src/ui`. The comments there describe the properties.
   `useTip()` explains any other mark. `tabKeys` moves between tabs and
   `tabStop` lets the tab key stop at the chosen one only. `rowKeys` moves
   through rows, also from a field above them.
+- Use `SidePage` for a full page beside the conversation. Keep its return
+  target outside the scrolling content on a phone. Keep the workspace
+  Activity panel available on desktop, even when the page changes.
 - `PanelButton` opens and closes a side panel, as a drawer or beside the
   content. `usePanels()` tells which of the two it is and whether it is shown.
 - `shortcut` on an `IconButton`, a `CompactButton` or a `PanelButton` is the key

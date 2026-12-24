@@ -122,7 +122,11 @@ composer or History. The same native text field expands on focus, retaining
 the keyboard gesture. When expanded the header carries the panels' buttons.
 Closing the composer preserves its draft and sends nothing. On wider
 screens the composer stays open. The project name opens its settings.
-While the left panel is a drawer, Inbox, Usage and Settings have a back arrow.
+The phone gives Inbox, Usage and Settings a separate return button at
+the lower left. Leave it clear of scrolling controls and the keyboard.
+A tablet with a drawer places the arrow in the header. A wide browser has
+a close button and keeps Activity alongside the page. Only a project
+conversation filters that panel to its own work.
 
 The project panel shows separate counts for decisions and unread replies.
 Opening a group lists the notices inline. Each project keeps its place

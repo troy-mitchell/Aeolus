@@ -640,14 +640,13 @@ function card(state, run, waiting, now) {
 }
 
 /**
- * The activity panel of the open conversation: what works, then what waits.
- * The console shows all of it.
+ * A project narrows Activity. Console and the workspace pages show all work.
  * @param {State} state
  * @param {string} page
  * @param {string} id
  */
 export function cards(state, page, id, now = Date.now()) {
-  if (page !== "chat") return [];
+  if (page !== "chat") id = "main";
   const waiting = waitingRuns(state)
     .filter((r) => id === "main" || r.subject === id)
     .reverse();

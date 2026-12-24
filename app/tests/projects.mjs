@@ -588,11 +588,27 @@ async function scenario(options) {
   const { id: waiting } = await notice(choose, "question");
   await drawer();
   await item("group-inbox").click();
-  const sections = page.getByTestId(/^inbox-/);
+  const sections = item("inbox").getByTestId(/^inbox-/);
   await item("item-" + waiting).waitFor();
   assert.deepEqual(
     await sections.evaluateAll((all) => all.map((n) => n.dataset.testid)),
     ["inbox-needs", "inbox-unread"],
+  );
+  assert.equal(
+    await item("total-needs").innerText(),
+    String(
+      await item("inbox-needs")
+        .getByTestId(/^item-/)
+        .count(),
+    ),
+  );
+  assert.equal(
+    await item("total-unread").innerText(),
+    String(
+      await item("inbox-unread")
+        .getByTestId(/^item-/)
+        .count(),
+    ),
   );
   await capture("inbox");
   // A question names its answer. The row itself opens it as well.

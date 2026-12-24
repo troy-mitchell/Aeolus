@@ -368,7 +368,9 @@ numbers. The bars and the entry are missing if the daemon reads no usage.
 
 ## Settings
 
-Open **Settings** at the bottom of the projects panel.
+Open **Settings** at the bottom of the projects panel. Use the floating
+arrow at the lower left or the system Back action to return. On a tablet
+the return control is in the header.
 
 **General** holds what belongs to this device and its connection.
 

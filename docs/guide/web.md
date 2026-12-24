@@ -15,8 +15,8 @@ From the console a project
 [opens above it](#look-at-a-project-from-the-console). Inside a project the
 sidebar takes you straight to the next one.
 
-The right **Activity** panel follows all active projects in Console or only the
-open project. Select a run to open its conversation, or its details if you are
+The right **Activity** panel follows all active projects in Console, Inbox and
+Settings. In a project it shows that conversation alone. Select a run to open its conversation, or its details if you are
 there already. Select a native helper or worker to inspect its current attempt.
 Its details can also stop or redirect the work and lead to its conversation.
 The clock at the top of the panel and **Actions → Activity history** open older
