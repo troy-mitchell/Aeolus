@@ -23,7 +23,7 @@
   color-scheme: light dark;
   --bg: light-dark(#f2f2f6, #030305);
   --edge: light-dark(#20233a24, #ffffff29);
-  --accent: light-dark(#0866bd, #78c2ff);
+  --accent: light-dark(#075dac, #78c2ff);
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;

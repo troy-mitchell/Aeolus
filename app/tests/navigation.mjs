@@ -844,8 +844,8 @@ const cases = {
       });
     const before = new Map();
     for (const ui of names.keys()) before.set(ui, await look(ui));
-    const amber = "rgb(162, 91, 7)";
-    const gray = "rgb(104, 104, 110)";
+    const amber = "rgb(136, 77, 6)";
+    const gray = "rgb(91, 93, 102)";
     /** Every tab says this and nothing in its header has moved. */
     async function all(text, badge, color) {
       for (const [ui, name] of names) {

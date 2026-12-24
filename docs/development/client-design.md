@@ -97,7 +97,8 @@ before adding a local style.
 Use green for the primary action and live work, blue for navigation and
 unread content, amber for attention and red for danger. Give every state
 a name or a distinct shape. Keep a contrast ratio of at least 4.5 for
-normal text against the reading surface and for the primary action.
+normal text on the reading surface, for the primary action and for labels
+directly on the sky. Check each gradient endpoint in both schemes.
 
 A conversation has a title and a colored `SubjectMark`. Use the identity
 from `client/appearance.js` wherever it appears. The mark belongs to the

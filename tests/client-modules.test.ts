@@ -94,7 +94,18 @@ test("the reading palette and primary controls keep text contrast in both scheme
       assert(Math.max(a, b) / Math.min(a, b) >= 4.5, fg + " on " + bg);
     };
     assert.deepEqual(Object.keys(colors), Object.keys(theme.light));
-    for (const bg of [colors.paper, colors.sheet, colors.bg]) {
+    // The title, connection, search and project labels can sit directly
+    // over the lights at the top, even without a pane behind them.
+    for (const bg of [
+      colors.paper,
+      colors.sheet,
+      colors.bg,
+      colors.raised,
+      colors.bubble,
+      colors.skyBlue,
+      colors.skyLilac,
+      colors.skyRose,
+    ]) {
       for (const fg of [
         colors.ink,
         colors.body,
@@ -107,13 +118,6 @@ test("the reading palette and primary controls keep text contrast in both scheme
       ])
         check(fg, bg);
     }
-    for (const bg of [
-      colors.bubble,
-      colors.skyBlue,
-      colors.skyLilac,
-      colors.skyRose,
-    ])
-      check(colors.ink, bg);
     check(colors.onPrimary, colors.primary);
   }
 });
