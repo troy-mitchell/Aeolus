@@ -26,6 +26,7 @@ import { Decision } from "./screens/Decision";
 import { DeleteConversation } from "./screens/DeleteConversation";
 import { Float } from "./screens/Float";
 import { History } from "./screens/History";
+import { Offline } from "./screens/Offline";
 import { Inbox } from "./screens/Inbox";
 import { JobMessage } from "./screens/JobMessage";
 import { Navigator, SearchButton } from "./screens/Navigator";
@@ -119,6 +120,7 @@ export function Shell() {
     >
       <Main>
         <Header writing={writing} />
+        <Offline />
         <Writing.Provider value={setWriting}>
         <Shown.Provider value={place}>
           <Resumed.Provider value={place.returned}>

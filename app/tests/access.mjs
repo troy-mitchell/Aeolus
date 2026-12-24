@@ -287,8 +287,14 @@ async function restore(served, token) {
   await f.restart(async () => {
     await text("Offline").waitFor();
     await item("draft").waitFor();
+    await item("offline-banner").waitFor();
+    const read = page.waitForRequest((r) => r.url().includes("/v1/snapshot"));
+    await item("reconnect").click();
+    assert.equal((await read).method(), "GET");
+    await item("draft").waitFor();
   });
   await text("Connected").waitFor({ timeout: 20000 });
+  await item("offline-banner").waitFor({ state: "detached" });
   assert.equal(await s.showedForm(), false);
   step("a restored tab and a restarted daemon never show the form");
 

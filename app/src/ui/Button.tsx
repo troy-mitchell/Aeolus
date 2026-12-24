@@ -14,7 +14,7 @@ type Common = {
   /** Visible on a button and announced for an icon button. */
   label: string;
   /** `quiet` has no border or fill of its own. */
-  kind?: "default" | "primary" | "danger" | "quiet";
+  kind?: "default" | "primary" | "contrast" | "danger" | "quiet";
   disabled?: boolean;
   onPress: () => void;
 };
@@ -22,6 +22,7 @@ type Common = {
 const tones: Record<NonNullable<Common["kind"]>, Tone> = {
   default: "ink",
   primary: "onPrimary",
+  contrast: "bg",
   danger: "red",
   quiet: "mid",
 };
@@ -46,7 +47,7 @@ export function Button(
       aria-busy={busy}
       disabled={disabled}
       onPress={props.onPress}
-      fill={kind === "primary" ? "solid" : "none"}
+      fill={kind === "primary" || kind === "contrast" ? "solid" : "none"}
       style={[
         styles.button,
         styles[kind],
@@ -92,7 +93,9 @@ export function IconButton(
   const { kind = "quiet", busy = false, small = false } = props;
   const styles = useStyles();
   const colors = useColors();
-  const feedback = useFeedback(kind === "primary" ? "solid" : "none");
+  const feedback = useFeedback(
+    kind === "primary" || kind === "contrast" ? "solid" : "none",
+  );
   const tone = small && kind === "quiet" ? "muted" : tones[kind];
   const disabled = !!props.disabled || busy;
   return (
@@ -186,7 +189,11 @@ export function CompactButton(
   const { kind = "default", busy = false, hint, shortcut } = props;
   const styles = useStyles();
   const feedback = useFeedback(
-    kind === "primary" ? "solid" : kind === "quiet" ? "none" : "tint",
+    kind === "primary" || kind === "contrast"
+      ? "solid"
+      : kind === "quiet"
+        ? "none"
+        : "tint",
   );
   const disabled = !!props.disabled || busy;
   return (
@@ -208,7 +215,7 @@ export function CompactButton(
           style={[
             styles.compact,
             kind !== "quiet" && styles.tinted,
-            kind === "primary" && styles.primary,
+            (kind === "primary" || kind === "contrast") && styles[kind],
             props.pressed && styles.pressed,
             feedback(state),
             disabled && styles.disabled,
@@ -255,6 +262,7 @@ const useStyles = themed((c) => ({
   wide: { alignSelf: "stretch" },
   default: { backgroundColor: c.raised },
   primary: { backgroundColor: c.primary },
+  contrast: { backgroundColor: c.ink },
   danger: { backgroundColor: c.negative },
   quiet: { borderColor: "transparent" },
   disabled: { opacity: 0.45 },

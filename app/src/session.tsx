@@ -455,6 +455,9 @@ function createSession() {
       state: (): State => view.get().state,
       /** Read or write below /v1/. Rejects with a ConnectionError. */
       api,
+      async reconnect() {
+        if (!view.get().online) await live?.client.reconnectNow();
+      },
       submit,
       settle,
       /** What the console does with each message. See client/live.js. */

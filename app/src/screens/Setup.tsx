@@ -35,7 +35,7 @@ export function Starting() {
   const { edit } = useActions();
   if (!known) return null;
   return (
-    <View style={styles.starting}>
+    <Welcome>
       <View style={styles.connecting}>
         {!problem && <Spinner size={16} tone="accent" />}
         <Text tone="mid">{tr("Connecting…")}</Text>
@@ -45,10 +45,10 @@ export function Starting() {
           <Text accessibilityRole="alert" tone="red" style={styles.center}>
             {tr(problems[problem])}
           </Text>
-          <Button id="edit" label={tr("Edit connection")} onPress={edit} />
+          <Button id="edit" label={tr("Edit connection")} onPress={edit} wide />
         </>
       )}
-    </View>
+    </Welcome>
   );
 }
 
@@ -56,13 +56,11 @@ export function Starting() {
 export const Guard = (props: { children: ReactNode }) => props.children;
 
 const styles = StyleSheet.create({
-  starting: {
-    flex: 1,
-    alignItems: "center",
+  connecting: {
+    flexDirection: "row",
     justifyContent: "center",
-    gap: 18,
-    padding: 28,
+    alignItems: "center",
+    gap: 10,
   },
-  connecting: { flexDirection: "row", alignItems: "center", gap: 10 },
   center: { textAlign: "center" },
 });

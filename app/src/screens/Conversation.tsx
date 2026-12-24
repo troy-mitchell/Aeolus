@@ -25,6 +25,7 @@ import {
   usePanels,
 } from "../ui";
 import { Composer } from "./Composer";
+import { ConsoleIntro } from "./ConsoleIntro";
 import { useRoom } from "./ConversationDevice";
 import { useReadingKeys } from "./ConversationKeys";
 import { ConversationList, type ListHandle } from "./ConversationList";
@@ -72,6 +73,8 @@ export function Conversation() {
     [pages, subject, changes, shown, reader],
   );
   const { rows, news, last, more, empty, previousAt } = useSession(select);
+  const enabled = useSession((s) => !!s.state.mainstage);
+  const intro = !!empty && !rows.length && subject === "main" && enabled;
   useLayoutEffect(() => {
     display.current = left ? new Set(rows.map((row) => row.key)) : undefined;
   });
@@ -197,7 +200,8 @@ export function Conversation() {
                     />
                   </View>
                 )}
-                {empty && (
+                {intro && <ConsoleIntro />}
+                {empty && !intro && (
                   <Empty
                     icon="wind"
                     title={empty.title}

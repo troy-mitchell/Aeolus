@@ -14,6 +14,17 @@ the inputs mounted through that change. Preserve the browser password
 manager fields, the explicit remember switch and the separate address and
 port on Android. Never put a credential into a heading or a status label.
 
+Reuse the mark and orbits on the first empty console. Give the user two
+ways in, a solid neutral button to start work and a glass button to search.
+Show real work, a conversation name or a setup instruction in preference
+to this invitation.
+
+Use one connection indicator. Let the activity footer take over from
+the header on a wide screen. A project keeps its directory under its name.
+If the connection stays down, add a compact notice with a manual retry.
+Tell the user that work can continue on the daemon. Keep their draft
+available. Never infer a stop or invent a retry time.
+
 ## Settings
 
 Keep General, Environment (when supported) and About in one tab strip.

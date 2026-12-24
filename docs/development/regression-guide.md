@@ -398,6 +398,13 @@ in both languages.
 Run `tests/browser-model.test.ts` when changing response ordering, deltas
 or the distinction between a delegated correction and a queued turn.
 
+Hold a disconnected listener down through the check in
+[`app/tests/access.mjs`](../../app/tests/access.mjs). Await the check
+before restarting the fixture. A reconnect requests a snapshot, keeps the
+draft and opens no sign-in form. Exercise competing retries, writes and
+background transitions in
+[`tests/client-connection.test.ts`](../../tests/client-connection.test.ts).
+
 Drop the response to a conversation setting after the daemon commits it,
 hold the next snapshot and press again. The [conversation
 scenarios](../../tests/browser-conversation.mjs) require the same request

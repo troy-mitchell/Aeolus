@@ -69,13 +69,12 @@ export function SidePage({
 export function WorkspaceStatus({ phone = false }: { phone?: boolean }) {
   const styles = useStyles();
   const online = useSession((s) => s.online);
-  const secondary = useSession((s) => s.page !== "chat");
   const host = useSession((s) => s.connection?.host);
   return (
     <View style={[styles.connection, phone ? styles.phone : styles.panel]}>
       <Dot tone={online ? "green" : "red"} />
       <Text
-        testID={secondary ? "status" : undefined}
+        testID="status"
         kind="small"
         tone={online ? "mid" : "red"}
         accessibilityLiveRegion="polite"
@@ -113,7 +112,6 @@ const useStyles = themed(() => ({
   panel: {
     paddingHorizontal: 20,
     paddingVertical: 14,
-    justifyContent: "space-between",
   },
   phone: { flex: 1, justifyContent: "center", marginRight: 68 },
   host: { flexShrink: 1, minWidth: 0, fontSize: 11.5 },

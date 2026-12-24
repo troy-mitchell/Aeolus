@@ -281,6 +281,16 @@ async function scenario(options) {
   await item("status").waitFor();
 
   // An empty daemon says so in every group and in the search.
+  await item("console-intro").waitFor();
+  await capture("first-console");
+  await item("intro-new").click();
+  await item("project-cwd").waitFor();
+  await back();
+  await gone("project-cwd");
+  await item("intro-search").click();
+  await shows("No projects yet");
+  await back();
+  await gone("search");
   await drawer();
   for (const kind of ["needs", "unread"]) {
     const group = item("summary-" + kind);

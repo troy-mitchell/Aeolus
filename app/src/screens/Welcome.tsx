@@ -59,7 +59,7 @@ export function Welcome({
 }
 
 /** Scale the whole motif, including its glyphs and the weight of the orbits. */
-function Orbit({ desktop }: { desktop: boolean }) {
+export function Orbit({ desktop }: { desktop: boolean }) {
   const styles = useStyles();
   const { width, height } = useWindowDimensions();
   const scale = desktop

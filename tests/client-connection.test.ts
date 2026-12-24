@@ -380,6 +380,53 @@ test("a lost socket reconnects with a growing delay and rereads the snapshot", a
   assert.equal(r.timers.size, 0);
 });
 
+test("reconnect reads once, keeps a pending write and retires the lost stream", async (t) => {
+  const r = rig(t);
+  await r.snapshot(1);
+  const [old] = r.sockets;
+  const pending = r.client.api("mainstage/send", { text: "once" });
+  const sent = r.requests.at(-1);
+  old.onclose({ code: 1006 });
+  const reading = r.client.reconnectNow();
+  void r.client.reconnectNow();
+  assert.equal(r.requests.length, 3);
+  await r.advance(800);
+  assert.equal(r.sockets.length, 1);
+  assert.equal(old.closed, true);
+  await r.snapshot(2);
+  await reading;
+  old.onmessage({ data: "3" });
+  old.onclose({ code: 1006 });
+  sent.answer(200, '{"id":"ok"}');
+  assert.deepEqual(await pending, { id: "ok" });
+  await r.advance(2300);
+  assert.equal(r.sockets.length, 2);
+  assert.equal(r.requests.length, 3);
+});
+
+test("manual reconnect keeps automatic recovery and respects the background", async (t) => {
+  const r = rig(t);
+  await r.snapshot(1);
+  r.sockets[0].onclose({ code: 1006 });
+  const retry = r.client.reconnectNow();
+  r.requests.at(-1).fail();
+  await retry;
+  await r.advance(1999);
+  assert.equal(r.requests.length, 2);
+  await r.advance(1);
+  assert.equal(r.requests.length, 3);
+  await r.snapshot(2);
+  r.show(false);
+  await r.client.reconnectNow();
+  assert.equal(r.requests.length, 3);
+  r.show(true);
+  await r.snapshot(3);
+  r.client.close();
+  await r.client.reconnectNow();
+  assert.equal(r.requests.length, 4);
+  assert.equal(r.timers.size, 0);
+});
+
 test("a patch for another revision is never applied", async (t) => {
   const r = rig(t);
   await r.snapshot(1);

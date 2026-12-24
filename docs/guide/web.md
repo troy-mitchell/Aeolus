@@ -4,6 +4,12 @@ The desktop and phone views share the terminal's daemon. Closing a browser
 leaves work running. Open **Projects** on a phone to find a conversation,
 or pick one from the sidebar on a desktop.
 
+An empty console offers **New project** and **Search**. You can also
+type your first message directly. A connection indicator stays in the
+activity panel or beside the conversation. If the connection drops,
+the browser keeps trying. Choose **Reconnect** to try sooner. It checks
+the current state without repeating a command.
+
 The sidebar counts **Needs you** and **Unread** separately. Select either
 count to expand its notices in place or **Inbox** for the full list,
 including ignored decisions. Beside a project, select the question mark to

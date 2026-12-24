@@ -99,7 +99,8 @@ Import them from `src/ui`. The comments there describe the properties.
   Pair `SubjectMark` with a title. A decorative mark can repeat, and
   neither its hue nor its shape denotes the status of a run.
 - Actions: `Button` and `IconButton` with a `kind` (`default`, `primary`,
-  `danger`, `quiet`), `busy` and `disabled`. An `IconButton` can carry a number
+  `danger`, `contrast`, `quiet`), `busy` and `disabled`. Use `contrast` for a
+  neutral entry or recovery action. An `IconButton` can carry a number
   as its `badge`. Say it in the `label` too. `CompactButton` is lower and
   stands in a row or beside a text. Put what stops or refuses something last
   or at the other end, apart from the rest.

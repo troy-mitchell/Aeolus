@@ -32,6 +32,13 @@ background: a hidden browser tab keeps its socket and reads the snapshot
 once on return. The rest of this section describes the app on a phone. A
 browser [signs in](#sign-in-of-a-browser) at the address of its page.
 
+A lost connection changes the status immediately. After a brief
+interruption the client also offers **Reconnect**. A manual retry leaves
+an existing snapshot read to finish. Otherwise it retires the stream
+and its timers and reads a snapshot now. It leaves writes in flight and does nothing after
+close or during a background pause. If the read fails, automatic recovery
+continues.
+
 One saved connection holds a host, a port and the primary token. The first
 start shows the setup screen and saves only after an authenticated snapshot
 succeeds. **Settings → Connection** edits it with the same check. A failed

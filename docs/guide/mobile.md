@@ -122,6 +122,10 @@ phone's light or dark mode and the daemon's language until you choose.
 
 ## Use the console
 
+On an empty console, start with **New project**, look for previous work
+with **Search** or tap **Write**. A disabled console shows its setup
+instructions instead.
+
 The console shows the same messages as the terminal and the browser. A
 message from another client appears by itself. Your own stands there as soon as
 you have [sent it](#send-a-message).
@@ -134,6 +138,9 @@ and the text do not glide, but both stay up to date.
 
 The app closes its connection in the background and reads the current state
 when you return. It sends no notifications.
+If the connection drops while the app is open, it tries again automatically.
+Tap **Reconnect** to check sooner. This reads the current state without
+sending your draft or repeating a previous command.
 
 ## Read and write in a conversation
 
