@@ -290,7 +290,8 @@ try {
   }
   for (const file of files.filter((file) => file.endsWith(".css")))
     await load(file, "text/css; charset=utf-8");
-  await load("/mark.svg", "image/svg+xml; charset=utf-8");
+  for (const icon of ["mark", "mark-waiting"])
+    await load("/" + icon + ".svg", "image/svg+xml; charset=utf-8");
   for (const name of ["geist", "mono", "lucide"])
     await load("/" + name + "-license.txt", text);
   assert.equal(

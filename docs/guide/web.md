@@ -34,6 +34,14 @@ its edge, tap outside it or press Esc to close it. The inbox and the settings
 have an arrow back in place of the left button. A sheet, a drawer or a text
 selection pauses automatic reading. The interface respects reduced motion.
 
+While the left panel is closed, its button shows how much waits for you: the
+open decisions and the unread replies in one number. It is amber while a
+decision is among them and gray for replies alone. Above 99 it reads `99+`.
+Ignored decisions do not count. The browser tab shows the same number before
+its title, such as `(3) Aeolus`, and an amber dot on its icon. Both go when
+nothing waits and when you sign out. While the connection is lost, they keep
+the last number.
+
 Open **Settings → Environment** to see the running daemon's local checks
 for Fast, architects and optional executors. A check that failed names its
 repair command. The checks never start an inference or refresh a login.

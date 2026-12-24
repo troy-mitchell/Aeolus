@@ -5,6 +5,7 @@ import { marks, supported } from "./delegation.js";
 import { deletable } from "./deletion.js";
 import {
   agentName,
+  attention,
   backgroundCommands,
   command,
   folder,
@@ -95,6 +96,67 @@ const join = (...parts) => parts.filter(Boolean).join(" · ");
 /** Whether a conversation offers its settings. @param {State} state @param {string} id */
 export function configurable(state, id) {
   return supported(state) && state.subjects.some((s) => s.id === id);
+}
+
+/**
+ * How much waits for the user: what needs a decision, and replies nobody has
+ * read. What the user ignores does not count. The project panel, the button
+ * that opens it and the title of a window all show this `total`, so that they
+ * never differ. `brief` is the same for a place without room, and missing at
+ * zero.
+ * @param {State} state
+ */
+export function outstanding(state) {
+  const [{ length: needs }, { length: unread }] = attention(state);
+  const total = needs + unread;
+  return {
+    needs,
+    unread,
+    total,
+    brief: total > 99 ? "99+" : total ? number(total) : undefined,
+  };
+}
+
+/**
+ * The button that opens the project panel while it is out of sight. The label
+ * says what the badge counts. `urgent` means that a decision is among it.
+ * @param {State} state
+ * @returns {{ label: string, badge?: { text: string, urgent: boolean } }}
+ */
+export function panelButton(state) {
+  const { needs, unread, brief } = outstanding(state);
+  /** @param {string} text @param {number} count */
+  const counted = (text, count) => text.replace("{count}", () => number(count));
+  return {
+    label: [
+      tr("Projects"),
+      needs &&
+        counted(
+          needs === 1 ? tr("{count} needs you") : tr("{count} need you"),
+          needs,
+        ),
+      unread && counted(tr("{count} unread"), unread),
+    ]
+      .filter(Boolean)
+      .join(tr(", ")),
+    badge: brief ? { text: brief, urgent: needs > 0 } : undefined,
+  };
+}
+
+/**
+ * What a window calls itself: how much waits, then the place. `waits` selects
+ * its icon.
+ * @param {State} state
+ * @param {string} page
+ * @param {string} id
+ */
+export function windowTitle(state, page, id) {
+  const { brief } = outstanding(state);
+  const name =
+    page === "chat" && id === "main"
+      ? "Aeolus"
+      : header(state, page, id).title + " · Aeolus";
+  return { title: brief ? `(${brief}) ${name}` : name, waits: !!brief };
 }
 
 /** @param {State} state @param {string} page @param {string} id */
@@ -220,12 +282,15 @@ export function sidebar(state, page, id) {
   /** @param {Run[]} runs */
   const sessions = (runs) => runs.map((run) => session(run.subject, { run }));
   return [
-    group(
-      "inbox",
-      tr("Inbox"),
-      inbox.map((notice) => session(notice.subject, { notice })),
-      tr("All caught up"),
-    ),
+    {
+      ...group(
+        "inbox",
+        tr("Inbox"),
+        inbox.map((notice) => session(notice.subject, { notice })),
+        tr("All caught up"),
+      ),
+      count: number(outstanding(state).total),
+    },
     group("running", tr("Running"), sessions(running), tr("No active work")),
     ...(waiting.length
       ? [group("waiting", tr("Waiting"), sessions(waiting))]

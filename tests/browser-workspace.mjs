@@ -541,7 +541,7 @@ async function desktop(open) {
   assert.match(await quotas.first().innerText(), /7d \(cached\)[^]*69% left/);
   await shot("usage-open");
   await heading("Checkout retries");
-  assert.equal(await page.title(), "Checkout retries · Aeolus");
+  assert.equal(await page.title(), "(3) Checkout retries · Aeolus");
   assert.equal(await item("panel-right").isVisible(), true);
   await press("Escape");
   await item("usage").waitFor({ state: "detached" });
@@ -554,14 +554,14 @@ async function desktop(open) {
   await settings(t);
   // The browser's own way back passes each place. Whatever was open above
   // one of them leaves no step of its own.
-  assert.equal(await page.title(), "Settings · Aeolus");
+  assert.equal(await page.title(), "(3) Settings · Aeolus");
   for (const name of ["Inbox", "Checkout retries"]) {
     await page.goBack();
     await heading(name);
-    assert.equal(await page.title(), name + " · Aeolus");
+    assert.equal(await page.title(), `(3) ${name} · Aeolus`);
   }
   await page.goBack();
-  await page.waitForFunction(() => document.title === "Aeolus");
+  await page.waitForFunction(() => document.title === "(3) Aeolus");
   await page.goForward();
   await heading("Checkout retries");
   assert.deepEqual(t.writes, []);

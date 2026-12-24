@@ -46,7 +46,8 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   of unchanged parts between two of them, so a client redraws only the rest.
 - Change a color in `theme.js` and in `app/public/page.css` together.
 - An open conversation takes its rows from `transcript.js` and its composer
-  from `compose.js`. `navigation.js` describes what surrounds it and `trail.js`
+  from `compose.js`. `navigation.js` describes what surrounds it and counts what
+  waits for the user in `outstanding`, the only place that does. `trail.js`
   names each place and the way back. `position.js` decides where it opens and
   what is new there. Take both from it and keep no second memory. Submit
   every request through `commands.js`, which repeats an unconfirmed one

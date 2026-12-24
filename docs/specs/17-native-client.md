@@ -121,6 +121,23 @@ their button. The left panel stays open from 800 points of width and
 the right one from 1110. Render untrusted Markdown as native text nodes. Open
 only `http` and `https` links, in the system browser.
 
+The user must see that something waits without opening the left panel.
+`outstanding` in [one module](../../client/navigation.js) counts the open
+decisions and the unread replies of the [inbox](07-event-delivery.md#attention),
+without what the user ignores. The inbox in the panel, the button of the
+panel and the title of a browser window all show this number.
+
+- The button shows it on its corner, up to `99+`, while the panel is closed. It
+  is amber if a decision is among them and gray for replies alone. The name of
+  the button says both numbers in words. The mark takes no press and moves
+  neither the button nor the title beside it.
+- The title begins with the number, as in `(3) Field notes · Aeolus`, and the
+  icon changes to `mark-waiting.svg`. That is a file of its own, because the
+  content security policy refuses a `data:` address.
+- They follow the snapshot that the client has and ask for nothing. An offline
+  client keeps the last number. Nothing shows one before the first snapshot
+  or after signing out.
+
 The way back closes the topmost question or sheet first, then a drawer, then
 leads through the places the user came from. [One module](../../client/trail.js)
 names the places and keeps the way:

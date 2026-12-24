@@ -88,7 +88,8 @@ Import them from `src/ui`. The comments there describe the properties.
 - Marks: `Icon`, `AgentMark`, `Badge`, `Dot`, `Spinner`, `Elapsed`, `Meter` and
   `Shares`, which draws several limits as segments of one bar.
 - Actions: `Button` and `IconButton` with a `kind` (`default`, `primary`,
-  `danger`, `quiet`), `busy` and `disabled`. `CompactButton` is lower and
+  `danger`, `quiet`), `busy` and `disabled`. An `IconButton` can carry a number
+  as its `badge`. Say it in the `label` too. `CompactButton` is lower and
   stands in a row or beside a text. Put what stops or refuses something last
   or at the other end, apart from the rest.
 - Groups: `Page`, `Section`, `Fold`, `Card`, `Rows` with `Row`, `Fact`,
@@ -153,7 +154,8 @@ Android differs from a browser where no scenario in Chromium shows it:
 - `useActions()` returns functions that never change. `open(subject, entry?)`,
   `go(page)`, `back()`, `show(sheet, params)` and `drawer(side)` navigate. The
   way back is in `client/trail.js`, and in a browser `src/trail.web.ts` puts it
-  into the browser's own history. Something that covers the screen or the page
+  into the browser's own history. The same file sets the title and the icon of
+  the window. Something that covers the screen or the page
   takes over the back action only with `useBack`, which both ask first.
   `state()` reads the current state inside an event handler.
   `perform(request, label, danger)` asks the question of a request from
@@ -273,8 +275,8 @@ that way. The others operate the phone's form and need the export with
 `EXPO_PUBLIC_AEOLUS_ADDRESS=1`: `tests/settings.mjs` the setup and the
 settings, `tests/activity.mjs` the activity, history and usage and
 `tests/projects.mjs` the project drawer, the inbox, questions and the search,
-`tests/navigation.mjs` the header, the way back and the browser's history,
-`tests/deletion.mjs` deleting conversations on two devices.
+`tests/navigation.mjs` the header with what waits, the way back and the
+browser's history, `tests/deletion.mjs` deleting conversations on two devices.
 `tests/conversation.mjs` measures every painted frame of a conversation, and
 `tests/conversation-emulator.mjs` repeats the scrolling, reading and writing
 with a release build. Check gestures, the keyboard and the system bars on a

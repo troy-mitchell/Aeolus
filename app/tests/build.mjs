@@ -66,6 +66,7 @@ const names = readdirSync(out, { recursive: true, withFileTypes: true })
 const scripts = names.filter((name) => name.endsWith(".js"));
 const assets = readdirSync("app/public").map((name) => "/" + name);
 assert(assets.includes("/mark.svg") && assets.includes("/geist.woff2"));
+assert(assets.includes("/mark-waiting.svg"));
 assert(assets.includes("/geist-license.txt"));
 assert.deepEqual(names.sort(), [...assets, ...scripts, "/build.json"].sort());
 for (const name of assets)

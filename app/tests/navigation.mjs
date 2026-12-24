@@ -5,12 +5,12 @@
 // Usage from the checkout root, with the daemon's dependencies installed:
 //   CHROME_BIN=/usr/bin/chromium node app/tests/navigation.mjs EXPORT SCREENSHOTS
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { settled as shown } from "../../tests/browser-client.mjs";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
-import { database, liveReply, long } from "./conversation-data.mjs";
+import { database, liveReply, long, turn } from "./conversation-data.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots, only] = process.argv.slice(2);
@@ -31,21 +31,40 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium",
 });
 const problems = [];
+/** The beginnings of messages that a case provokes. */
+const expected = [];
 const ok = (text) => console.log("ok " + text);
 
-async function client(name, { width = 390, motion = false, hash = "" } = {}) {
+/** With `beside` it is another tab of that client's browser. */
+async function client(
+  name,
+  { width = 390, motion = false, hash = "", beside } = {},
+) {
   const phone = width < 800;
-  const context = await browser.newContext({
-    viewport: { width, height: phone ? 844 : 852 },
-    deviceScaleFactor: phone ? 2 : 1,
-    hasTouch: phone,
-    reducedMotion: motion ? "no-preference" : "reduce",
-  });
+  const context =
+    beside?.page.context() ??
+    (await browser.newContext({
+      viewport: { width, height: phone ? 844 : 852 },
+      deviceScaleFactor: phone ? 2 : 1,
+      hasTouch: phone,
+      reducedMotion: motion ? "no-preference" : "reduce",
+    }));
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
+  /** What the page asks the daemon for. */
+  const requests = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/v1/"))
+      requests.push(request.method() + " " + pathname);
+  });
   page.on("console", (message) => {
-    if (["error", "warning"].includes(message.type()))
-      problems.push(`${name}: ${message.text()}`);
+    const text = message.text();
+    if (
+      ["error", "warning"].includes(message.type()) &&
+      !expected.some((start) => text.startsWith(start))
+    )
+      problems.push(`${name}: ${text}`);
   });
   page.on("pageerror", (error) => problems.push(`${name}: ${error.stack}`));
   await page.addInitScript(() => {
@@ -70,6 +89,7 @@ async function client(name, { width = 390, motion = false, hash = "" } = {}) {
     item,
     phone,
     connect,
+    requests,
     title: (text) =>
       page.waitForFunction(
         (text) =>
@@ -535,15 +555,193 @@ const cases = {
     await still.close();
     ok("the drawer closes, then the next place appears");
   },
+
+  /** What waits for the user shows in every tab, whatever is open there. */
+  async waiting() {
+    const phone = await client("waiting");
+    const tab = await client("waiting", {
+      beside: phone,
+      hash: "#project/other",
+    });
+    const wide = await client("waiting", { width: 1360 });
+    await phone.choose("subject-notes");
+    // The open panel has the numbers itself.
+    assert.equal(await wide.item("projects").count(), 0);
+    await wide.item("hide-projects").click();
+    await wide.item("projects").waitFor();
+    const names = new Map([
+      [phone, "Field notes · Aeolus"],
+      [tab, "Release checks · Aeolus"],
+      [wide, "Aeolus"],
+    ]);
+    const look = ({ page }) =>
+      page.evaluate(() => {
+        const at = (id) => document.querySelector(`[data-testid="${id}"]`);
+        const box = (node) => {
+          const { x, y, width, height } = node.getBoundingClientRect();
+          return [x, y, width, height];
+        };
+        const badge = at("projects-badge");
+        return {
+          label: at("projects").ariaLabel,
+          badge: badge?.textContent,
+          color: badge ? getComputedStyle(badge).backgroundColor : undefined,
+          title: document.title,
+          icon: document.querySelector("link[rel=icon]").getAttribute("href"),
+          places: [box(at("projects")), box(at("title"))],
+        };
+      });
+    const before = new Map();
+    for (const ui of names.keys()) before.set(ui, await look(ui));
+    const amber = "rgb(162, 91, 7)";
+    const gray = "rgb(104, 104, 110)";
+    /** Every tab says this and nothing in its header has moved. */
+    async function all(label, badge, color) {
+      for (const [ui, name] of names) {
+        const title = badge ? `(${badge}) ${name}` : name;
+        await ui.page.waitForFunction((t) => document.title === t, title);
+        await ui.page.waitForFunction(
+          (label) =>
+            document.querySelector("[data-testid=projects]").ariaLabel ===
+            label,
+          label,
+        );
+        assert.deepEqual(await look(ui), {
+          label,
+          badge,
+          color,
+          title,
+          icon: badge ? "/mark-waiting.svg" : "/mark.svg",
+          places: before.get(ui).places,
+        });
+      }
+    }
+    await all("Projects");
+    const { page, item } = phone;
+    // The policy accepts both icons as files of the listener.
+    for (const file of ["/mark.svg", "/mark-waiting.svg"])
+      assert.equal(
+        await page.evaluate(async (file) => {
+          const image = new Image();
+          image.src = file;
+          await image.decode();
+          return (await fetch(file)).headers.get("Content-Type");
+        }, file),
+        "image/svg+xml",
+      );
+
+    // A question arrives while each tab shows something else.
+    for (const ui of names.keys()) ui.requests.length = 0;
+    const cwd = f.dir + "/reader";
+    mkdirSync(cwd);
+    const { subjectId: reader } = await f.api("projects/create", {
+      cwd,
+      title: "Reader",
+      text: "ask",
+    });
+    const notice = async (wanted) => {
+      const state = await f.until((s) => s.inbox.some(wanted));
+      return state.inbox.find(wanted);
+    };
+    const question = await notice((i) => i.subject === reader);
+    await all("Projects, 1 needs you", "1", amber);
+    // Nobody asked for the number. It came with the state.
+    for (const ui of names.keys())
+      assert.deepEqual([...new Set(ui.requests)], ["GET /v1/snapshot"]);
+    data.entries(...turn("brief", "seen", "Check the notes", "Checked"));
+    data.notice("reply-seen", "brief", "seen");
+    await all("Projects, 1 needs you, 1 unread", "2", amber);
+    await page.screenshot({ path: screenshots + "/navigation-waiting.png" });
+
+    // The badge is a part of the button and answers like it.
+    const { x, y, width, height } = await item("projects-badge").boundingBox();
+    const [bx, by, bw, bh] = before.get(phone).places[0];
+    assert(x >= bx && y >= by && x + width <= bx + bw && y + height <= by + bh);
+    await page.touchscreen.tap(x + width / 2, y + height / 2);
+    await item("panel-left").waitFor();
+    assert.equal(
+      await item("group-inbox").getAttribute("aria-label"),
+      "Inbox 2",
+    );
+
+    // Its answer ends the question. The reply that follows is unread.
+    await item("notice-" + question.id).click();
+    await item("answer").fill("Both of them");
+    await item("answer-send").click();
+    await phone.gone("answer");
+    const answered = await notice((i) => i.subject === reader && !i.needs);
+    await all("Projects, 2 unread", "2", gray);
+
+    // The last known number stays without a connection.
+    await page.route("**/v1/snapshot*", (route) => route.abort());
+    expected.push("Failed to load resource");
+    data.text("reply-seen", "Checked again");
+    await item("status").getByText("Offline").waitFor();
+    await all("Projects, 2 unread", "2", gray);
+    await page.unrouteAll({ behavior: "wait" });
+    await item("status").getByText("Offline").waitFor({ state: "detached" });
+
+    // Reading one leaves the other, and reading both leaves nothing.
+    await phone.choose("notice-reply-seen");
+    await all("Projects, 1 unread", "1", gray);
+    await phone.choose("notice-" + answered.id);
+    names.set(phone, "Reader · Aeolus");
+    before.set(phone, await look(phone));
+    await all("Projects");
+
+    // A long list has a short number, and the panel the whole one.
+    for (let i = 0; i < 120; i++) data.notice("many" + i, "brief", "many" + i);
+    await all("Projects, 120 unread", "99+", gray);
+    await wide.item("projects").click();
+    await wide.item("projects").waitFor({ state: "detached" });
+    assert.equal(await wide.page.title(), "(99+) Aeolus");
+    assert.equal(
+      await wide.item("group-inbox").getAttribute("aria-label"),
+      "Inbox 120",
+    );
+    await wide.close();
+
+    // Without a state there is no number, before the first one and after the
+    // last.
+    const plain = async ({ page }) =>
+      assert.deepEqual(
+        await page.evaluate(() => [
+          document.title,
+          document.querySelector("link[rel=icon]").getAttribute("href"),
+        ]),
+        ["Aeolus", "/mark.svg"],
+      );
+    const gate = Promise.withResolvers();
+    await tab.page.route("**/v1/snapshot*", async (route) => {
+      await gate.promise;
+      await route.continue();
+    });
+    const asked = tab.page.waitForRequest("**/v1/snapshot*");
+    await tab.page.reload();
+    await asked;
+    await plain(tab);
+    gate.resolve();
+    await tab.page.waitForFunction(
+      () => document.title === "(99+) Release checks · Aeolus",
+    );
+    await phone.choose("settings-link");
+    await item("sign-out").click();
+    await item("confirm").click();
+    await item("token").waitFor();
+    await plain(phone);
+    await phone.close();
+    ok("a question and unread replies show in every tab until they are done");
+  },
 };
 
 try {
   const wanted = only?.split(",") ?? Object.keys(cases);
+  // The first one measures time and the second fills the inbox of all.
+  const alone = ["motion", "waiting"];
   await Promise.all(
-    wanted.filter((name) => name !== "motion").map((name) => cases[name]()),
+    wanted.filter((name) => !alone.includes(name)).map((name) => cases[name]()),
   );
-  // Alone, because it measures time.
-  if (wanted.includes("motion")) await cases.motion();
+  for (const name of alone) if (wanted.includes(name)) await cases[name]();
   assert.deepEqual(problems, []);
   ok("no violation, warning or error");
 } finally {
