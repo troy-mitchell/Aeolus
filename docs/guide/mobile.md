@@ -372,6 +372,10 @@ each architect and account. Press a row for all its periods and budgets. The
 time in it reads this one again, and **Refresh all** reads everything. The app
 checks by itself while the console or the details are visible and the app is in
 front. If such a check fails, the last numbers stay.
+
+The ring in **Overview** names a single source and limit. A second window
+and a daily budget can appear below it. Select **Architects** or **Executors**
+to narrow the list when both are present.
 [Inspect architect quota](cli.md#inspect-architect-quota) explains the
 numbers. The bars and the entry are missing if the daemon reads no usage.
 

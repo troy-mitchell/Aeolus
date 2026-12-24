@@ -23,7 +23,7 @@ after(() => {
   db.db.close();
   rmSync(root, { recursive: true, force: true });
 });
-const { overview, quotaPath, quotaReader, usage } = model;
+const { focusUsage, overview, quotaPath, quotaReader, usage } = model;
 const now = 1_790_000_000_000;
 const seconds = now / 1000;
 const state = { profiles: [{ adapter: "claude" }] };
@@ -32,6 +32,66 @@ const first = (quota: object) =>
 const account = (item: object) =>
   usage(state, { executorAccounts: [{ id: "one", items: [item] }] }, "", now)
     .cards[1].meters[0];
+
+test("the focus ring names one group and never combines providers or budgets", () => {
+  const account = {
+    id: "research",
+    budgets: [{ name: "Daily", total: 25, remaining: 19 }],
+  };
+  const cards = usage(
+    state,
+    {
+      claude: {
+        groups: [
+          {
+            name: "First",
+            windows: [
+              { minutes: 300, limited: true },
+              { minutes: 10080, usedPercent: 48, cached: true },
+            ],
+            checkedAt: now,
+            state: "exhausted",
+          },
+          { name: "Other", windows: [{ minutes: 300, usedPercent: 89 }] },
+        ],
+      },
+      executorAccounts: [account],
+    },
+    "",
+    now,
+  ).cards;
+  const { first: ring, others } = focusUsage(cards);
+  assert.equal(ring.title, "Claude · First");
+  assert.equal(ring.share, "0%");
+  assert.equal(ring.ratio, 0);
+  assert.equal(ring.status, "exhausted");
+  assert.deepEqual(
+    others.map((m: any) => [m.title, m.label, m.share]),
+    [
+      ["Claude · First", "7d (cached)", "52%"],
+      ["research", "Daily", "76%"],
+    ],
+  );
+  assert.equal(focusUsage(cards.slice(2)).first.share, "76%");
+});
+
+test("an unknown or expired window never turns into a percentage in the ring", () => {
+  const never = first({
+    windows: [
+      { minutes: 300 },
+      { minutes: 60, usedPercent: 19, resetsAt: seconds },
+      { minutes: -10, usedPercent: 0 },
+      { minutes: 30, usedPercent: NaN },
+    ],
+  });
+  assert.equal(focusUsage([never]), undefined);
+  const tiny = first({ windows: [{ minutes: 300, usedPercent: 99.999 }] });
+  const { first: amount, others } = focusUsage([never, tiny]);
+  assert.equal(amount.share, "<0.01%");
+  assert.equal(amount.status, "cached");
+  assert(amount.ratio > 0 && amount.ratio < 0.0001);
+  assert.deepEqual(others, []);
+});
 
 test("windows show what is left and never round to an endpoint", () => {
   const used = [99.998, 0.001, 99.6, 0.4, 80, 79.9, undefined];

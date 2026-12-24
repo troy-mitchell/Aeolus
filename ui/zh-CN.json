@@ -1,4 +1,9 @@
 {
+  "Overview": "概览",
+  "Show overview": "显示概览",
+  "Compact list": "紧凑列表",
+  "Usage view": "用量视图",
+  "{window} left": "{window} 剩余",
   "Date unknown": "日期未知",
   "Search activity": "搜索活动",
   "Project, task or agent": "项目、任务或代理",

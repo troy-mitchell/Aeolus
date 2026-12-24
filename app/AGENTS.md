@@ -144,6 +144,8 @@ Import them from `src/ui`. The comments there describe the properties.
 - Use `SidePage` for a full page beside the conversation. Keep its return
   target outside the scrolling content on a phone. Keep the workspace
   Activity panel available on desktop, even when the page changes.
+- Use `UsageOverview` for a named quota. The ring, figures and detail bars
+  share one reading. Never round the graphic separately or combine accounts.
 - `PanelButton` opens and closes a side panel, as a drawer or beside the
   content. `usePanels()` tells which of the two it is and whether it is shown.
 - `shortcut` on an `IconButton`, a `CompactButton` or a `PanelButton` is the key

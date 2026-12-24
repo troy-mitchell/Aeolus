@@ -103,6 +103,23 @@ conversation. `AgentMark` identifies the provider. A dot, label or clock
 describes current activity separately. Never use a file path or remote
 image as an icon.
 
+## Usage
+
+Name one account or model group and one limit inside the ring. The arc
+uses its remaining share with the same precision as the bar. Draw the
+track alone for zero. Leave the ring out when there is no measured limit.
+Keep reset times, cached states and separate budgets visible. A pair of
+small tiles can show a second window and an executor budget with their
+own names. At large text sizes place the figures below the ring.
+
+## Floating conversation
+
+Open the project above the console using the same reader and composer
+as the full view. Give it the project mark, its name, an expand action
+and Close. Keep the phone dock on the underlying page. A thin green rule
+in the margin locates a requested message without tinting its text.
+Keep long project names from displacing the sender, time or copy action.
+
 ## Navigation
 
 On a phone keep Projects, Console and Activity in the same order. In a

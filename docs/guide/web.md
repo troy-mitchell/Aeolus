@@ -336,6 +336,11 @@ settings.
   to clear that reminder while the project continues.
 - **Usage** opens from the left panel and from the
   [bars in the header](#see-what-is-left) of the console.
+ The overview ring shows the first known share in display
+  order. Read the name and period inside the ring. Other limits stay
+  separate. Switch between architects and executors without another request.
+  Refresh a card or use Refresh all. A provider refresh
+  can update several groups at once. Missing observations are unavailable.
 - **Settings** stores [browser preferences](configuration.md#browser-preferences).
   Choose **General** for appearance, language, the
   [single keys](#keyboard-shortcuts) and sign-out.

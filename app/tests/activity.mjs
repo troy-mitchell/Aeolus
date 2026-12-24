@@ -1204,6 +1204,7 @@ async function usage() {
   await app.item("source-claude").click();
   await refresh("architect=claude").getByText("Refreshing").waitFor();
   await card("architect=claude:0").getByText("no current data").waitFor();
+  assert.equal(await app.item("usage-focus").count(), 0);
   // The request outlives the sheet.
   await app.closeSheet();
   await openUsage(app);
@@ -1213,7 +1214,23 @@ async function usage() {
   assert.deepEqual(asked, ["quota?poll=1"]);
   step("usage asks once, even if its sheet closes before the answer");
 
-  // All of it fits a phone: a line for each role and a row for each source.
+  // The ring describes a single known window. Empty draws the track
+  // alone. A scope or layout switch spends no additional request.
+  const focus = app.item("usage-focus");
+  await focus.getByText("0%", { exact: true }).waitFor();
+  assert.equal(await focus.locator("circle[stroke-dasharray]").count(), 0);
+  await app.item("usage-scope-architects").click();
+  await card("source-claude").waitFor();
+  assert.equal(await app.item("usage-focus").count(), 0);
+  assert.equal(await card("source-Copilot").count(), 0);
+  assert.equal(await card("platforms").count(), 0);
+  await app.item("usage-scope-executors").click();
+  await card("source-Copilot").waitFor();
+  assert.equal(await card("source-claude").count(), 0);
+  await app.item("usage-layout").click();
+  await card("source-claude").waitFor();
+  assert.deepEqual(asked, ["quota?poll=1"]);
+  // The compact list fits a phone: one line per role and one row per source.
   const rows = app.page.locator("[data-testid^=source-]");
   assert.deepEqual(
     await rows.evaluateAll((all) =>
@@ -1440,7 +1457,7 @@ async function looks(name, options) {
   );
   assert.equal(a.y === b.y, !phone, "columns");
   await app.item("source-Copilot").click();
-  await app.text("6.2 / 10 USD").waitFor();
+  await app.item("account=Copilot").getByText("6.2 / 10 USD", { exact: true }).waitFor();
   await app.capture("usage-open");
   await app.close();
   step(name + " shows every screen");
