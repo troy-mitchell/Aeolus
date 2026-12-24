@@ -24,8 +24,17 @@ export type Store = {
   set(key: string, value: string): void;
   remove(key: string): void;
 };
-/** A store that can also list its keys. */
-export type Area = Store & { keys(): string[] };
+/** Drafts and unconfirmed sends. The tabs of a browser can share them. */
+export type Drafts = Store & {
+  /** Calls back when another tab changes a value that this one only shows. */
+  watch(key: string, change: () => void): () => void;
+};
+/** What client/stored.js needs below it. */
+export type Area = Drafts & {
+  keys(): string[];
+  /** Remove a value for all tabs, also one that another tab wrote. */
+  drop(key: string): void;
+};
 
 /** Preferences of this device. They stay after signing out. */
 export const device: Store = {
@@ -34,13 +43,16 @@ export const device: Store = {
   remove: (key) => void Storage.removeItemSync(key),
 };
 
-/** Drafts and unconfirmed sends of one daemon, also after a restart of the app. */
+/** What the app keeps for one daemon, also after a restart. */
 export const scoped = (origin: string): Area => ({
   get: (key) => device.get(origin + " " + key),
   set: (key, value) => device.set(origin + " " + key, value),
   remove: (key) => device.remove(origin + " " + key),
+  drop: (key) => device.remove(origin + " " + key),
   keys: () =>
     Storage.getAllKeysSync()
       .filter((key) => key.startsWith(origin + " "))
       .map((key) => key.slice(origin.length + 1)),
+  // Nothing else writes here.
+  watch: () => () => {},
 });

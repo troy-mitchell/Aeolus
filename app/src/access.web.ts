@@ -1,44 +1,35 @@
 import type { Access, Door, Outcome } from "./access";
+import { clear, deviceKey, local, tab, tokenKey, trusted } from "./browser";
 import type { Problem } from "./session";
 import { withdraw } from "./ui";
 
-// The listener serves this page, so its address is known. A tab holds the
-// token as long as it lives. A remembered browser holds a device proof, which
-// counts only together with a cookie that no script can read. Older pages
-// wrote the same keys, and other tabs still do.
-const tokenKey = "aeolus.token";
-const deviceKey = "aeolus.device";
+// The listener serves this page, so its address is known. browser.ts holds
+// the credentials.
 const isProof = (token: string) =>
   /^device\.[a-f0-9]{24}\.[a-f0-9]{64}$/.test(token);
 
 /** The address of the page and its daemon. */
 export const here = { host: location.hostname, port: Number(location.port) };
-/** A listener that signs everyone in. It marks its page. */
-export const trusted = document.documentElement.hasAttribute("data-tailnet");
-/** Whether this browser holds a device proof instead of the token. */
-export const remembered = () =>
-  !sessionStorage.getItem(tokenKey) && !!localStorage.getItem(deviceKey);
 
 function stored() {
   if (trusted) {
-    sessionStorage.removeItem(tokenKey);
+    tab.remove(tokenKey);
     return "";
   }
-  const proof = localStorage.getItem(deviceKey);
-  return (
-    sessionStorage.getItem(tokenKey) ||
-    (proof && isProof(proof) ? proof : undefined)
-  );
+  const proof = local.get(deviceKey);
+  return tab.get(tokenKey) || (proof && isProof(proof) ? proof : undefined);
 }
+// Whoever signs in has to know that the browser refused to store it.
 function save({ token }: { token: string }) {
   if (token && !isProof(token)) sessionStorage.setItem(tokenKey, token);
 }
-/** Drop the credential in use, and with it the drafts of this tab. */
+/** Drop the credential in use, and with it what was kept for its session. */
 function forget(token?: string) {
-  if (token && localStorage.getItem(deviceKey) === token)
-    localStorage.removeItem(deviceKey);
-  for (const key of Object.keys(sessionStorage))
-    if (key.startsWith("aeolus.")) sessionStorage.removeItem(key);
+  const device = local.get(deviceKey);
+  // A tab with the token has nothing outside of itself. A newer proof stays,
+  // with what was kept for it.
+  const shares = token === "" || (!!token && isProof(token));
+  clear(shares && (!device || device === token));
 }
 
 /** Exchange the token for a device proof and keep only that. */
@@ -109,18 +100,17 @@ function browser({ view, update, dial, cancel, leave, api }: Door): Access {
 
   // Another tab signed this browser out.
   window.addEventListener("storage", () => {
-    if (
-      current &&
-      isProof(current) &&
-      localStorage.getItem(deviceKey) !== current
-    )
-      out();
+    if (current && isProof(current) && local.get(deviceKey) !== current) out();
   });
 
   return {
     resume() {
       const token = current ?? stored();
-      if (token === undefined) return update({ phase: "setup" });
+      if (token === undefined) {
+        // An older page or a listener without sign-in can have left something.
+        clear(true);
+        return update({ phase: "setup" });
+      }
       update({ phase: "starting" });
       void open(token);
     },

@@ -8,6 +8,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { freeAddress } from "../../tests/client-fixture.ts";
 import { setup } from "../../tests/fixture.ts";
+import { database, long } from "./conversation-data.mjs";
 import { serveExport } from "./serve.mjs";
 
 const [dir, screenshots] = process.argv.slice(2);
@@ -23,6 +24,8 @@ const problems = [];
 const step = (message) => console.log("ok", message);
 const unreachable = "Connection failed. Check the daemon and your network.";
 const lost = "Device access expired or was revoked. Enter your access token.";
+const mine = "aeolus.draft.main";
+const send = "aeolus.retry.mainstage/send";
 
 /** One browser profile. Its tabs share everything but the session storage. */
 async function profile(name, options = {}) {
@@ -478,6 +481,9 @@ async function devices(served, token) {
   await master.item("draft").waitFor();
   await master.settings();
   await master.text("Signed in until this tab closes").waitFor();
+  // Whoever is locked out leaves nothing on the device.
+  await peer.item("draft").fill("On a lost device");
+  assert((await next.local())[mine]);
   const current = (await next.local())["aeolus.device"].split(".")[1];
   const revoke = master.item("revoke-" + current);
   await revoke.click();
@@ -558,6 +564,307 @@ async function devices(served, token) {
   await master.context.close();
 }
 
+/** The message at the upper edge of a conversation, and where it begins. */
+const place = (s) =>
+  s.item("entries").evaluate((list) => {
+    const { top } = list.getBoundingClientRect();
+    const row = [...list.querySelectorAll('[data-testid^="entry-"]')].find(
+      (n) => n.getBoundingClientRect().bottom > top,
+    );
+    return [row.dataset.testid, row.getBoundingClientRect().top - top];
+  });
+async function stays(s, [id, top]) {
+  const now = await place(s);
+  assert.equal(now[0], id);
+  assert(Math.abs(now[1] - top) <= 2, `${id}: ${top} became ${now[1]}`);
+}
+
+/** What a remembered browser keeps beyond its tabs, and what ends that. */
+async function drafts(served, token) {
+  const { context, tab } = await profile("drafts", { width: 1360 });
+  const open = async (path) => {
+    const s = await tab(served, path);
+    await s.item("draft").waitFor();
+    return s;
+  };
+  const shows = (s, text) =>
+    s.page.waitForFunction(
+      (text) => document.querySelector("[data-testid=draft]")?.value === text,
+      text,
+    );
+  const text = (value) => JSON.stringify({ text: value, address: "" });
+  let one = await tab(served);
+  await one.item("connect").waitFor();
+  // Preferences are no part of a session.
+  await one.page.evaluate(() => {
+    for (const [name, value] of Object.entries({
+      theme: "light",
+      language: "en",
+      left: "shown",
+      right: "shown",
+    }))
+      localStorage.setItem("aeolus." + name, value);
+  });
+  const preferences = await one.local();
+  await one.signIn(token, true);
+  await one.item("draft").fill("Written before the tab closed");
+  await one.page.close();
+  one = await open();
+  await shows(one, "Written before the tab closed");
+  assert.equal((await one.session())[mine], undefined, "only shown");
+  step("a draft of a remembered browser survives its tab");
+
+  // The second tab only shows what the first one writes.
+  await one.item("draft").fill("First");
+  const two = await open();
+  await shows(two, "First");
+  await one.item("draft").fill("First and more");
+  await shows(two, "First and more");
+  await one.item("draft").fill("");
+  await shows(two, "");
+  await one.item("draft").fill("Sent by the first");
+  await shows(two, "Sent by the first");
+  await one.item("send").click();
+  await shows(one, "");
+  await shows(two, "");
+  await two.page.reload();
+  await two.item("draft").waitFor();
+  await shows(two, "");
+  assert.equal((await one.local())[mine], undefined);
+  // From here on each has a text of its own.
+  await one.item("draft").fill("Of the first");
+  await shows(two, "Of the first");
+  await two.item("draft").fill("Of the second");
+  await one.item("draft").fill("");
+  await one.page.waitForTimeout(300);
+  await shows(two, "Of the second");
+  // The empty field sends nothing, although the browser keeps a text.
+  await one.item("draft").press("Control+Enter");
+  await one.page.waitForTimeout(300);
+  assert.equal(
+    one.requests.filter((r) => /send$/.test(r.url())).length,
+    1,
+    "only the first text was sent",
+  );
+  await two.page.reload();
+  await two.item("draft").waitFor();
+  await shows(two, "Of the second");
+  await shows(await open(), "Of the second");
+  await two.item("draft").fill("");
+  step(
+    "a draft goes in the tabs that only show it and stays in one that wrote",
+  );
+
+  // The answer to a send is lost, and so is the tab.
+  const once = "Recorded once";
+  const cut = await one.route("/v1/mainstage/send", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await one.item("draft").fill(once);
+  await one.item("send").click();
+  await one.text("Response not confirmed").waitFor();
+  const { requestId } = JSON.parse((await one.local())[send]);
+  await cut();
+  await one.page.close();
+  await shows(two, once);
+  const post = two.page.waitForRequest(/mainstage\/send/);
+  await two.item("send").click();
+  assert.equal((await post).postDataJSON().requestId, requestId);
+  await shows(two, "");
+  assert.equal((await two.local())[send], undefined);
+  const { entries } = await f.api();
+  assert.equal(entries.filter((e) => e.text === once).length, 1);
+  step("an unconfirmed send keeps its ID in another tab and runs once");
+
+  const data = database(f);
+  long(data, "history", 60);
+  long(data, "passing", 3);
+  const address = "/#project/history";
+  // Only the tab in front is drawn, and a list at rest needs that.
+  await two.page.bringToFront();
+  await two.item("subject-history").click();
+  await two.item("entry-reply-history59").waitFor();
+  await two.item("entries").evaluate((list) => list.scrollBy(0, -2345));
+  await two.page.waitForTimeout(700);
+  const left = await place(two);
+  await two.page.close();
+  one = await open(address);
+  await one.page.waitForTimeout(400);
+  await stays(one, left);
+  step("a new tab continues where the last one stopped reading");
+
+  const three = await open("/#project/passing");
+  await one.page.bringToFront();
+  await one.item("subject-passing").click();
+  await one.item("draft").fill("Of the first");
+  await shows(three, "Of the first");
+  await three.item("draft").fill("Of the third");
+  const kept = "aeolus.draft.passing";
+  /** Where the tabs still have something of it, once `one` has its place. */
+  const remains = async () => {
+    const local = await one.local();
+    return [
+      JSON.parse((await one.session())[kept] ?? "{}").text,
+      JSON.parse((await three.session())[kept] ?? "{}").text,
+      JSON.parse(local[kept] ?? "{}").text,
+      "passing" in JSON.parse(local["aeolus.places"]),
+    ];
+  };
+  const placed = () =>
+    "passing" in JSON.parse(localStorage.getItem("aeolus.places"));
+  await one.page.waitForFunction(placed);
+  const everything = ["Of the first", "Of the third", "Of the third", true];
+  assert.deepEqual(await remains(), everything);
+  data.detach("passing");
+  for (const s of [one, three])
+    await s.item("subject-passing").waitFor({ state: "detached" });
+  assert.deepEqual(await remains(), everything);
+  data.detach("passing", false);
+  await one.item("subject-passing").click();
+  await shows(one, "Of the first");
+  step("a detached conversation keeps its drafts and its reading place");
+
+  const { stamp } = await f.api("subjects/passing/deletion");
+  await f.api("subjects/passing/delete", { stamp });
+  for (const s of [one, three])
+    await s.item("subject-passing").waitFor({ state: "detached" });
+  assert.deepEqual(await remains(), [undefined, undefined, undefined, false]);
+  step("a deleted conversation leaves nothing in any tab");
+
+  // Signing out in one tab ends all of it, also in a tab that has no
+  // connection and in one with a text of its own.
+  await three.item("draft").fill("Of the third");
+  await one.item("draft").fill("Of the first");
+  await one.page.evaluate(
+    ([key, value]) => {
+      for (const area of [localStorage, sessionStorage])
+        area.setItem(key, value);
+    },
+    ["aeolus.answer.item.question", "Yes"],
+  );
+  const failed = await three.route("/v1/snapshot", (route) =>
+    route.fulfill({ status: 503 }),
+  );
+  await three.page.reload();
+  await three.item("retry").waitFor();
+  assert((await one.local())["aeolus.places"]);
+  await one.settings();
+  await one.item("sign-out").click();
+  await one.item("confirm").click();
+  for (const s of [one, three]) {
+    await s.form();
+    assert.deepEqual(await s.session(), {});
+    assert.deepEqual(await s.local(), preferences);
+  }
+  await failed();
+  step("signing out in one tab erases everything but the preferences");
+
+  // An earlier page signed out and did not know the copies.
+  await one.page.evaluate(
+    ([key, value]) => localStorage.setItem(key, value),
+    [mine, text("Left behind")],
+  );
+  await one.page.reload();
+  await one.item("connect").waitFor();
+  assert.deepEqual(await one.local(), preferences);
+
+  // A tab with the token beside a remembered one, in the same browser.
+  await one.signIn(token);
+  await one.item("draft").fill("Of a tab with the token");
+  assert.deepEqual(await one.local(), preferences);
+  await three.signIn(token, true);
+  await three.item("draft").fill("Of the remembered browser");
+  await one.page.reload();
+  await one.item("draft").waitFor();
+  await shows(one, "Of a tab with the token");
+  await one.item("draft").fill("");
+  await one.page.waitForTimeout(300);
+  await shows(one, "");
+  const before = await three.local();
+  assert.equal(before[mine], text("Of the remembered browser"));
+  await one.settings();
+  await one.text("Signed in until this tab closes").waitFor();
+  await one.item("sign-out").click();
+  await one.item("confirm").click();
+  await one.form();
+  assert.deepEqual(await one.session(), {});
+  assert.deepEqual(await three.local(), before);
+  assert(!JSON.stringify(before).includes(token));
+  await shows(three, "Of the remembered browser");
+  step("a tab with the token shares nothing and takes nothing");
+  await context.close();
+}
+
+/** A browser without room, and one that lets no page store anything. */
+async function refusing(token) {
+  const served = await serveExport(dir, listen, {
+    host: tailnet,
+    signedIn: token,
+  });
+  try {
+    for (const blocked of [false, true]) {
+      const name = blocked ? "blocked" : "full";
+      const { context, tab } = await profile(name, { width: 1360 });
+      await context.addInitScript((blocked) => {
+        if (blocked)
+          for (const area of ["localStorage", "sessionStorage"])
+            Object.defineProperty(window, area, {
+              get() {
+                throw new DOMException("Denied", "SecurityError");
+              },
+            });
+        const { setItem } = Storage.prototype;
+        Storage.prototype.setItem = function (key, value) {
+          if (window.full) throw new DOMException("Full", "QuotaExceededError");
+          setItem.call(this, key, value);
+        };
+      }, blocked);
+      const s = await tab(served);
+      const { item, page } = s;
+      await item("draft").fill("Old");
+      await page.evaluate(() => (window.full = true));
+      await item("draft").fill("Typed without room");
+      await item("subject-history").click();
+      await item("entry-reply-history59").waitFor();
+      await item("entries").evaluate((list) => list.scrollBy(0, -900));
+      await page.waitForTimeout(700);
+      const left = await place(s);
+      await item("main-link").click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-testid=draft]")?.value ===
+          "Typed without room",
+      );
+      if (!blocked) assert.equal((await s.local())[mine], undefined);
+      await item("subject-history").click();
+      await item(left[0]).waitFor();
+      await page.waitForTimeout(400);
+      await stays(s, left);
+      await item("main-link").click();
+      await item("send").click();
+      await page
+        .getByTestId("entries")
+        .getByText("Typed without room")
+        .last()
+        .waitFor();
+      await page.waitForFunction(
+        () => !document.querySelector("[data-testid=draft]").value,
+      );
+      if (!blocked) {
+        // It did not come back from an earlier write either.
+        await page.reload();
+        await item("draft").waitFor();
+        assert.equal(await item("draft").inputValue(), "");
+      }
+      await context.close();
+    }
+  } finally {
+    served.close();
+  }
+  step("a browser that stores nothing loses nothing before the page ends");
+}
+
 /** A listener that signs everyone in, at an address that is no secure origin. */
 async function trusted(token) {
   const served = await serveExport(dir, listen, {
@@ -589,6 +896,14 @@ async function trusted(token) {
     await page.waitForFunction(
       () => !document.querySelector("[data-testid=draft]").value,
     );
+    // Nobody signs out here, so a draft stays until it is sent or cleared.
+    await item("draft").fill("For another tab");
+    const other = await tab(served);
+    await other.item("draft").waitFor();
+    assert.equal(await other.item("draft").inputValue(), "For another tab");
+    await item("draft").fill("");
+    await other.page.close();
+    assert.equal((await s.local())[mine], undefined);
     const post = s.requests.find((r) => r.method() === "POST").postDataJSON();
     assert.match(post.requestId, /^[0-9a-f]{32}$/);
     await s.settings();
@@ -720,6 +1035,8 @@ try {
   await restore(served, token);
   await existing(served, token);
   await devices(served, token);
+  await drafts(served, token);
+  await refusing(token);
   await trusted(token);
   await settings(served, token);
   await broken(served, token);

@@ -51,11 +51,15 @@ them without a build step. The app's `tsc` checks their JSDoc types.
   what is new there. Take both from it and keep no second memory. Submit
   every request through `commands.js`, which repeats an unconfirmed one
   under its own ID.
-- `stored.js` wraps the device's storage and drops what belongs to a deleted
-  conversation. Name the subject in the key of anything new that a client
-  keeps for a conversation. A key that names only a run or an inbox item
+- What a client keeps passes two modules, and each rule has one owner.
+  `stored.js` knows conversations. It wraps the device's storage and drops what
+  belongs to a deleted one. Name the subject in the key of anything new that a
+  client keeps for a conversation. A key that names only a run or an inbox item
   needs its row in the snapshot at the first write. All reading positions share
   one value, and only this module drops single ones from it.
+- Below it `kept.js` knows the tabs of a browser. It decides which of them share
+  a value, what outlives a tab and what signing out leaves. The app passes both
+  storage areas in.
 - Keep live reply eligibility and read coverage shared. A posted reply is
   read through its own entry, with or without a notice. Measure a complete
   preview with a read address as its own row. Folded excerpts, truncated

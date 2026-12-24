@@ -25,7 +25,7 @@ import { exists, home as root, same, type Place } from "../../client/trail.js";
 import chinese from "../../ui/zh-CN.json";
 import { access, type Door, type Outcome } from "./access";
 import { newRequestId, platform } from "./platform";
-import { device, scoped, type Store } from "./storage";
+import { device, scoped, type Drafts } from "./storage";
 import { trail } from "./trail";
 import { confirm, store, toast, type Theme } from "./ui";
 
@@ -161,7 +161,7 @@ function createSession() {
   type Client = ReturnType<typeof connection>;
   type Live = {
     client: Client;
-    store: Store & { follow(state: State): void };
+    store: Drafts & { follow(state: State): void };
     commands: ReturnType<typeof commands>;
     places: ReturnType<typeof positions>;
   };
@@ -364,8 +364,11 @@ function createSession() {
         if (!question || (await ask(question, action, danger)))
           return submit(path, body);
       },
-      /** Drafts of the connected daemon. They survive the end of the process. */
-      get drafts(): Store {
+      /**
+       * Drafts of the connected daemon. On a phone and in a browser that stays
+       * signed in they survive the end of the process.
+       */
+      get drafts(): Drafts {
         if (!live) throw Error("Not connected");
         return live.store;
       },

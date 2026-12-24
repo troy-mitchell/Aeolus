@@ -56,6 +56,10 @@ reads at startup.
   in a URL.
 - Keep the primary token out of persistent browser storage. Remember a device
   only on request and clear only its own grant on sign-out.
+- Read and write what a page stores through `src/browser.ts`. It never throws,
+  and it knows whether drafts may outlive the tab. A value of a session needs a
+  name with `aeolus.`, which signing out erases. Only the preferences listed in
+  `client/kept.js` stay.
 - A new file that decides the export and lies directly in this directory
   belongs in the list in `src/core/web-client.ts`.
 
@@ -69,6 +73,7 @@ Check the build with `tests/build.mjs`.
 | `src/session.tsx` | The connection, its state, sending, drafts, preferences and what is open |
 | `src/access.ts`, `src/access.web.ts` | Signing in, staying signed in and signing out, on a phone and in a browser |
 | `src/usage.ts` | The one reader of the usage for the bars in the header and the sheet |
+| `src/storage.ts`, `src/storage.web.ts`, `src/browser.ts` | What stays on the device, and in a browser what its tabs share |
 | `src/Shell.tsx` | Header, side panels, the page and the open sheets |
 | `src/screens/` | One file for each screen and sheet |
 | `src/Gallery.tsx` | Every component in every state, for development |
@@ -159,9 +164,11 @@ Android differs from a browser where no scenario in Chromium shows it:
   body)` returns the whole outcome without a message, for a sheet that shows
   it, and replaces an unconfirmed request of the same path.
   `api(path)` reads and rejects with a `ConnectionError`.
-  `drafts` stores text for the connected daemon and survives the process, until
-  the daemon reports its conversation as deleted. `places()` holds where the
-  user stopped reading each conversation.
+  `drafts` stores text for the connected daemon and survives the process, in a
+  browser if it may outlive the tab, until the daemon reports its conversation
+  as deleted. Follow a draft with `drafts.watch`, because another tab can send or
+  clear what this one only shows. `places()` holds where the user stopped reading
+  each conversation.
 - Add a sheet to `Sheets` in `session.tsx` and to the table in `Shell.tsx`.
   It receives its parameters and `close`.
 - `tr()` is not reactive. A new language draws every screen again, so call

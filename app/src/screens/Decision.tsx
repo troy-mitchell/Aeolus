@@ -5,6 +5,9 @@ import { useActions } from "../session";
 import { AgentMark, Button, Field, Options, Sheet, Text, themed } from "../ui";
 import { Origin } from "./Origin";
 
+/** Where the text of an answer is kept. */
+const answerKey = (form: { key: string }) => "aeolus.answer." + form.key;
+
 /** Answer a question or decide on a confirmation. */
 export function Decision(props: {
   /** Of the inbox item */
@@ -21,13 +24,18 @@ export function Decision(props: {
     const item = now.inbox.find((i) => i.id === id);
     if (!item) return;
     const form = decisionForm(now, item);
-    form.write(drafts.get("aeolus.answer." + form.key) ?? "");
+    form.write(drafts.get(answerKey(form)) ?? "");
     return form;
   });
   const [, repaint] = useReducer((n: number) => n + 1, 0);
   const [pressed, setPressed] = useState<string>();
   useEffect(() => {
-    if (!form) close();
+    if (!form) return close();
+    const key = answerKey(form);
+    return drafts.watch(key, () => {
+      form.write(drafts.get(key) ?? "");
+      repaint();
+    });
   }, []);
   if (!form) return null;
   if (form.notice)
@@ -37,7 +45,7 @@ export function Decision(props: {
       </Sheet>
     );
 
-  const key = "aeolus.answer." + form.key;
+  const key = answerKey(form);
   const { custom, source, open } = form;
   const { selected, text, error, sending } = form.view();
   async function answer(action: string) {

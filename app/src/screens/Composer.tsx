@@ -62,15 +62,26 @@ export function Composer(props: { room: number; onSent: () => void }) {
   const [sending, setSending] = useState<string>();
   const busy = useRef(false);
 
+  // Another tab can have stored a text that this field does not show.
+  const shown = useRef(text);
+  function display(text: string) {
+    shown.current = text;
+    setText(text);
+  }
+  useEffect(
+    () => drafts.watch(key, () => display(stored()?.text ?? "")),
+    [drafts, key],
+  );
   function change(text: string) {
-    const draft = edit(state(), subject, stored(), text);
+    const draft = edit(state(), subject, shown.current ? stored() : null, text);
     if (draft) drafts.set(key, JSON.stringify(draft));
     else drafts.remove(key);
-    setText(text);
+    display(text);
   }
   async function send(mode?: Mode) {
     if (busy.current) return;
     const draft = stored();
+    if (draft?.text !== shown.current) return;
     const { request, question, note } = prepare(state(), subject, draft, mode);
     if (note) toast(note);
     if (question) show("Decision", { id: question.id });

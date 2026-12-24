@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { tr } from "../../../client/text.js";
-import { remembered, trusted } from "../access.web";
+import { remembered, trusted } from "../browser";
 import { useSession } from "../session";
 import { Dot, Fact, Section, Text } from "../ui";
 import { SignOut } from "./SignOut";

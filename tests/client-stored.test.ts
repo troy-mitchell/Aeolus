@@ -29,6 +29,7 @@ function device(data = new Map<string, string>()) {
     get: (key: string) => data.get(key) ?? null,
     set: (key: string, value: string) => void data.set(key, value),
     remove: (key: string) => void data.delete(key),
+    drop: (key: string) => void data.delete(key),
     keys: () => [...data.keys()],
   };
   return { data, store: stored(area) };

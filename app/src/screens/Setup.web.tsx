@@ -8,7 +8,8 @@ import {
 } from "react-native";
 import { problems } from "../../../client/labels.js";
 import { tr } from "../../../client/text.js";
-import { here, trusted } from "../access.web";
+import { here } from "../access.web";
+import { trusted } from "../browser";
 import { useActions, useSession } from "../session";
 import { Button, Field, Icon, Options, Page, Spinner, Text } from "../ui";
 

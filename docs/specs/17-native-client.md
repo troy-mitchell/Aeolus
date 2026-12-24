@@ -70,8 +70,12 @@ address. An export contains the form of the phone only when it is built with
 | --- | --- | --- |
 | The primary token, `aeolus.token` | The tab's session storage | The tab closes, someone signs out or the daemon refuses it |
 | A device proof, `aeolus.device` | Local storage, useless without an HttpOnly cookie | 30 days, sign-out or revocation |
-| Drafts, unconfirmed sends and [reading positions](#reading-position), `aeolus.*` | The tab's session storage | The tab closes or signs out, or their conversation is deleted |
-| `aeolus.theme` and `aeolus.language` | Local storage | Changed |
+| Drafts, answers and unconfirmed sends, `aeolus.*` | The tab's session storage, with a copy in local storage if the browser keeps them | The tab closes or signs out. The copy: any tab signs out or the daemon refuses the device. Both: their conversation is deleted |
+| Reading positions, `aeolus.places` | Local storage if the browser keeps them, else the tab's session storage | As above |
+| `aeolus.theme`, `aeolus.language`, `aeolus.left` and `aeolus.right` | Local storage | Changed |
+
+A browser keeps drafts if it is remembered or if the page needs no sign-in. A
+tab with the token alone shares nothing and never reads what others share.
 
 These names are a contract with every page that a browser still has open or
 has used before. Keep them, or a user is signed out or loses a draft.
@@ -85,6 +89,21 @@ has used before. Keep them, or a user is signed out or loses a draft.
   a confirmation say so. Every tab that uses the device returns to the form,
   and a tab with a token of its own stays.
 - An open question or message goes with the session that showed it.
+- A tab reads its own drafts first. Without one it shows the copy and follows
+  the tab that changes it. A tab that sends or clears a draft removes the copy
+  too, unless another tab has written its own text there. That tab keeps it.
+- An unconfirmed send keeps its request ID in every tab, so the daemon runs it
+  once wherever it is repeated.
+- Signing out in any tab, a refused device and a revocation erase drafts,
+  answers, unconfirmed sends and positions in every tab. Remove the proof first,
+  so that no other tab adds to the copy. A page that asks for a sign-in without
+  a credential erases what an older page has left.
+- [Deleting a conversation](#delete-a-conversation) erases what belongs to it in
+  every tab and in the copy, whichever tab wrote it. A
+  [detached](12-session-management.md#detach-and-delete) one can return and
+  keeps everything.
+- A browser can refuse to store a value or anything at all. Keep it in the page
+  then and leave no older one behind. Only a sign-in reports the failure.
 - A page marked `data-tailnet` needs no sign-in. It drops a stored token, sends
   none and offers no sign-out.
 - An address in a private network is no secure origin. Use no browser function
@@ -126,7 +145,8 @@ names the places and keeps the way:
 ### Reading position
 
 A client remembers where the user stopped reading each conversation. Reading
-continues there after a visit elsewhere, a reload or a new process.
+continues there after a visit elsewhere, a reload or a new process, and in a new
+tab of a browser that [keeps drafts](#sign-in-of-a-browser).
 [One module](../../client/position.js) decides where a conversation opens:
 
 | When | Opens at |
@@ -378,14 +398,13 @@ A conversation leaves the screen with the snapshot, whoever deleted it. A
 client that had it open shows the console and removes it from the way back. The
 snapshot's `deleted` list also ends what the client has stored for the
 conversation: drafts, answers, messages to jobs, unconfirmed requests and the
-reading position.
-[One module](../../client/stored.js) finds them. Some name only a run or an
-inbox item, so it records their conversation when it writes them. Compare the
-list on the first snapshot of a connection and whenever its newest entry
-changes. Write nothing for a conversation in the list. A detached conversation
-is not in it and keeps all of this. The list holds the newest 200, so a client
-that missed more keeps the text of the older ones until it signs out in a
-browser or the app is removed.
+reading position. [One module](../../client/stored.js) finds them. Some name
+only a run or an inbox item, so it records their conversation when it writes
+them. Compare the list on the first snapshot of a connection and whenever its
+newest entry changes, in every tab of a browser. Write nothing for a
+conversation in the list. A detached conversation is not in it and keeps all of
+this. The list holds the newest 200, so a client that missed more keeps the text
+of the older ones until it signs out in a browser or the app is removed.
 
 ## Builds
 

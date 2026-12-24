@@ -1,5 +1,8 @@
 import { decodeSaved, encodeSaved, type Saved } from "../../client/saved.js";
-import type { Area } from "./storage";
+import { mirrored } from "../../client/kept.js";
+import { placesKey } from "../../client/position.js";
+import { keeps, local, tab } from "./browser";
+import type { Area, Store } from "./storage";
 
 // A saved address, only for the app's own setup in a browser. The sign-in of
 // a page keeps its credentials in access.web.ts.
@@ -14,20 +17,36 @@ export async function forget() {
   sessionStorage.removeItem(key);
 }
 
-const over = (area: Storage, prefix: string): Area => ({
-  get: (key) => area.getItem(prefix + key),
-  set: (key, value) => area.setItem(prefix + key, value),
-  remove: (key) => area.removeItem(prefix + key),
+export const device: Store = local;
+
+// The app's own setup can change its address. It keeps everything in the tab.
+const under = (prefix: string): Area => ({
+  get: (key) => tab.get(prefix + key),
+  set: (key, value) => tab.set(prefix + key, value),
+  remove: (key) => tab.remove(prefix + key),
+  drop: (key) => tab.remove(prefix + key),
   keys: () =>
-    Object.keys(area)
+    tab
+      .keys()
       .filter((key) => key.startsWith(prefix))
       .map((key) => key.slice(prefix.length)),
+  watch: () => () => {},
 });
-export const device = over(localStorage, "");
-// Drafts last as long as the tab. A page belongs to one daemon and keeps the
-// names that earlier versions of it used.
-export const scoped = (origin: string) =>
-  over(
-    sessionStorage,
-    process.env.EXPO_PUBLIC_AEOLUS_ADDRESS === "1" ? origin + " " : "",
-  );
+// A page belongs to one daemon and keeps the names that earlier versions of it
+// used.
+const page = mirrored(tab, local, keeps, [placesKey]);
+
+export const scoped = (origin: string): Area =>
+  process.env.EXPO_PUBLIC_AEOLUS_ADDRESS === "1"
+    ? under(origin + " ")
+    : {
+        ...page,
+        watch(key, change) {
+          // Only other tabs cause this event.
+          const listen = (event: StorageEvent) => {
+            if ((event.key ?? key) === key && page.shows(key)) change();
+          };
+          window.addEventListener("storage", listen);
+          return () => window.removeEventListener("storage", listen);
+        },
+      };
