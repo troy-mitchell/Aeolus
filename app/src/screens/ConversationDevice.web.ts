@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -111,6 +112,24 @@ export const selecting = () => !getSelection()!.isCollapsed;
 // The text of a button cannot be selected. The arrow above the turn is the
 // button for the keyboard and for a screen reader.
 export const folded = (_label: string): PressableProps => ({ tabIndex: -1 });
+
+export const lettering = () => document.fonts.status === "loading";
+
+/** A tab that is hidden can be closed without another event. */
+export function useAway(leaves: () => void) {
+  const latest = useRef(leaves);
+  latest.current = leaves;
+  useEffect(() => {
+    const hidden = () => document.hidden && latest.current();
+    const gone = () => latest.current();
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", gone);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", gone);
+    };
+  }, []);
+}
 
 function subscribe(change: () => void) {
   const page = ["visibilitychange", "selectionchange"];

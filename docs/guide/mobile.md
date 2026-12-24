@@ -98,8 +98,8 @@ closes it. A tablet or a phone on its side can show the panels permanently.
 The inbox and the settings have an arrow in place of the left button. It
 leads back to where you were, and so does the back action of the phone. That
 one closes what is open first and passes the places you came from. On the
-console it leaves the app. A conversation or a page to which you return
-continues where you left it.
+console it leaves the app. A page to which you return continues where you left
+it, and so does [a conversation](#read-and-write-in-a-conversation).
 
 **Settings** also holds the appearance and the language. The app follows the
 phone's light or dark mode and the daemon's language until you choose.
@@ -123,11 +123,15 @@ when you return. It sends no notifications.
 
 ## Read and write in a conversation
 
-A conversation opens at its latest message and follows new text while you
-are there. Scroll up to read earlier text. It stays in place while the work
-continues below. The round button at the lower edge returns to the latest
-message, and a dot on it marks new ones. **Earlier messages** at the top
-loads more.
+A conversation opens at the line where you stopped, even if the app was closed
+in between. The first visit begins at the first unread reply, or at the end if
+there is none. If you had read to the end and messages have arrived since, the
+first of them is at the top, below the line **New since your last visit**.
+
+At the end the conversation follows new text. Scroll up to read earlier text. It
+stays in place while the work continues below. The number on the round button
+counts the new messages there. Tap it once for the first of them and again for
+the end. **Earlier messages** at the top loads more.
 
 On the console, the turns of your projects are folded to two lines: the
 request, and the result or the current state. Tap either of them or the arrow

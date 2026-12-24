@@ -20,6 +20,7 @@ import {
   type ScrollEvent,
   type ScrollViewInstance,
 } from "react-native";
+import type { Spot } from "../../../client/position.js";
 import type { Exposure } from "../../../client/reading.js";
 import { Appear, column, side, themed, useReducedMotion } from "../ui";
 import { move } from "../ui/motion";
@@ -28,12 +29,14 @@ import {
   complete,
   holdAlways,
   holdChild,
+  lettering,
   offset,
   selecting,
 } from "./ConversationDevice";
 import { places, type Range } from "./ConversationPlaces";
 import {
   ConversationRow,
+  divider,
   guess,
   spacing,
   starts,
@@ -48,6 +51,8 @@ const TAIL = 28;
 const MARGIN = 15;
 /** Above the name in the first line of a message. Nothing to read there. */
 const BLANK = 10;
+/** Of a row on the screen, so that its first line can be read. */
+const LINE = 32;
 /** Screens to keep mounted on each side, and when to mount more. */
 const AHEAD = 1.5;
 const ENOUGH = 0.75;
@@ -57,10 +62,16 @@ type Goal = {
   key?: string;
   /** Keep the row this far below the upper edge instead of centering it. */
   offset?: number;
+  /**
+   * For the place of a reader: the fraction of the message above the edge,
+   * which counts instead. Both begin below the line between two turns, because
+   * the first row of a page has none.
+   */
+  part?: number;
   /** The rows before a change. The goal is not reached while they are drawn. */
   before?: RowModel[];
   /** Which row to hold instead, once the rows after the change are known. */
-  choose?: (stays: (key: string) => boolean) => Spot | undefined;
+  choose?: (stays: (key: string) => boolean) => Place | undefined;
   /** The scroll view moves there by itself. */
   animated?: boolean;
   want?: number;
@@ -70,11 +81,13 @@ type Goal = {
 };
 
 /** A row, and how far below the upper edge of the screen it is. */
-export type Spot = { key: string; offset: number };
+type Place = { key: string; offset: number; part?: number };
 
 export type ListHandle = {
   /** Go to the end and stay there. */
   end(animated?: boolean): void;
+  /** Go to the beginning of a row. */
+  to(key: string, animated?: boolean): void;
   /** Hold a row in place through a change of the rows, even at the end. */
   keep(key: string, change: () => void): void;
   /**
@@ -82,17 +95,22 @@ export type ListHandle = {
    * The end stays the end.
    */
   regroup(change: () => void): void;
-  /** Where the reader is. Undefined at the end. */
-  spot(): Spot | undefined;
+  /**
+   * Where the reader is, by one of the rows that `may` name it. Undefined
+   * without such a row and before the list has opened.
+   */
+  spot(may: (row: RowModel) => boolean): (Spot & { end: boolean }) | undefined;
+  /** The last row that begins on the screen or above it. */
+  reached(): number;
   /** What is on screen of a message, once nothing moves by itself. */
   exposure(key: string): Exposure | undefined;
   steady(): boolean;
 };
 
 /**
- * The rows of a conversation. It opens at the end, at `shown` or where the
- * reader left it, and follows the end while the reader is there. Otherwise the visible text stays where
- * it is, whatever is added, folded, replaced or measured around it.
+ * The rows of a conversation. It opens at `shown`, at `start` or at the end,
+ * and follows the end while the reader is there. Otherwise the visible text
+ * stays where it is, whatever is added, folded, replaced or measured around it.
  *
  * The children of the scroll view are the head, the room of the rows above,
  * the mounted rows, the room of the rows below and the tail. The scroll view
@@ -106,7 +124,7 @@ export function ConversationList(props: {
   /** An entry to show. A new `seq` asks again. */
   shown?: { key: string; seq: number };
   /** Where to open it instead of at the end, if the row is there. */
-  start?: Spot;
+  start?: Place;
   /** Whether the list follows the end, whenever it changes. */
   onFollow: (follows: boolean) => void;
   /** Something on screen may have changed or moved. */
@@ -172,13 +190,22 @@ export function ConversationList(props: {
       if (goal?.key !== undefined) return want(goal);
       return goal || follows ? end() : y + shift;
     }
-    function want({ key, offset: below }: Goal) {
+    function want({ key, offset: below, part }: Goal) {
       const i = key === undefined ? undefined : at.index(key);
       if (i === undefined) return end();
       const free = height - at.height(i);
+      if (part !== undefined)
+        below =
+          (part && part < 1 ? -part * (text(i) - lead(i)) : below!) - lead(i);
       const wish = head + at.top(i) - (below ?? (free < 0 ? MARGIN : free / 2));
       return Math.max(0, Math.min(end(), wish));
     }
+    /** The height of a row without the room below it. */
+    const text = (i: number) =>
+      at.height(i) - spacing(rows![i], rows![i + 1]).after;
+    /** The room of the line above a row. */
+    const lead = (i: number) =>
+      i > 0 && spacing(rows![i - 1], rows![i]).divided ? divider : 0;
     function around(screens: number) {
       const tall = height || window.height;
       const from = position() - head;
@@ -289,7 +316,8 @@ export function ConversationList(props: {
       if (!goal || goal.animated || gone) return;
       y = offset(list.current!) ?? y;
       const to = want(goal);
-      const there = Math.abs(y - to) <= 1;
+      // Letters of another width would move the line inside its message.
+      const there = Math.abs(y - to) <= 1 && !(goal.part && lettering());
       const same =
         !!height && goal.want === to && goal.y === y && goal.before !== rows;
       goal.still = same ? (goal.still ?? 0) + 1 : 0;
@@ -467,6 +495,17 @@ export function ConversationList(props: {
         latest.current.onMove();
       },
       handle: {
+        to(key: string, animated = false) {
+          const next = { key, offset: 0 };
+          const near = Math.abs(want(next) - y) < 3 * height;
+          held = key;
+          follow(false);
+          if (!animated || !near) return go(next);
+          go({ ...next, animated: true });
+          list.current?.scrollTo({ y: want(next), animated: true });
+          landing = setTimeout(() => go(next), 600);
+          redraw();
+        },
         end(animated = false) {
           held = undefined;
           const near = end() - y < 3 * height;
@@ -539,13 +578,42 @@ export function ConversationList(props: {
           );
         },
         steady: () => settled && !goal && !keeping && !shift,
-        spot() {
-          if (!settled || follows) return;
+        spot(may: (row: RowModel) => boolean) {
+          if (!settled || !rows?.length) return;
           y = offset(list.current!) ?? y;
-          const i = at.anchor(position() - head, height);
-          const key = at.key(i);
-          if (key !== undefined)
-            return { key, offset: head + at.top(i) - position() };
+          const edge = position() - head;
+          const begin = (i: number) => at.top(i) + lead(i);
+          const first = at.at(edge);
+          // The message at the edge, the next one that begins on the screen or
+          // the last one above it.
+          const cut =
+            may(rows[first]) &&
+            begin(first) <= edge &&
+            edge < at.top(first) + text(first);
+          const found = [
+            cut ? first : -1,
+            rows.findIndex(
+              (row, i) =>
+                begin(i) >= edge && at.top(i) < edge + height && may(row),
+            ),
+            rows.findLastIndex((row, i) => i <= first && may(row)),
+            rows.findIndex(may),
+          ].find((i) => i >= 0);
+          if (found === undefined) return;
+          const below = begin(found) - edge;
+          const part = -below / (text(found) - lead(found));
+          return {
+            id: rows[found].key,
+            offset: below,
+            part: Math.max(0, Math.min(1, part)),
+            end: goal ? goal.key === undefined : follows,
+          };
+        },
+        reached() {
+          y = offset(list.current!) ?? y;
+          const edge = y + height - head - LINE;
+          const i = at.at(edge);
+          return at.top(i) <= edge ? i : -1;
         },
         exposure(key: string) {
           const i = at.index(key);
@@ -554,7 +622,7 @@ export function ConversationList(props: {
             return;
           y = offset(list.current!) ?? y;
           const top = head + at.top(i);
-          const total = at.height(i) - spacing(rows![i], rows![i + 1]).after;
+          const total = text(i);
           const first = y - top < BLANK ? 0 : y - top;
           const end = Math.min(total, y + height - top);
           if (end > first) return { id: key, first, end, total };

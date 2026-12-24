@@ -54,11 +54,11 @@ with a list of connections, although this version uses exactly one.
 - Close the socket in the background. On return read the snapshot before
   resuming the stream. Drafts and unconfirmed sends keep their request ID
   across process death.
-- Keep drafts and unconfirmed sends in the app's private storage under the
-  daemon's origin. Changing the connection or signing out drops the old
-  state from the screen and leaves them for the same daemon. The
-  [deletion of a conversation](#delete-a-conversation) ends those that belong
-  to it.
+- Keep drafts, unconfirmed sends and [reading positions](#reading-position) in
+  the app's private storage under the daemon's origin. Changing the connection
+  or signing out drops the old state from the screen and leaves them for the
+  same daemon. The [deletion of a conversation](#delete-a-conversation) ends
+  those that belong to it.
 
 ## Sign-in of a browser
 
@@ -70,7 +70,7 @@ address. An export contains the form of the phone only when it is built with
 | --- | --- | --- |
 | The primary token, `aeolus.token` | The tab's session storage | The tab closes, someone signs out or the daemon refuses it |
 | A device proof, `aeolus.device` | Local storage, useless without an HttpOnly cookie | 30 days, sign-out or revocation |
-| Drafts and unconfirmed sends, `aeolus.*` | The tab's session storage | The tab closes or signs out, or their conversation is deleted |
+| Drafts, unconfirmed sends and [reading positions](#reading-position), `aeolus.*` | The tab's session storage | The tab closes or signs out, or their conversation is deleted |
 | `aeolus.theme` and `aeolus.language` | Local storage | Changed |
 
 These names are a contract with every page that a browser still has open or
@@ -120,9 +120,43 @@ names the places and keeps the way:
 - A page that is loaded again opens the same place, also when the daemon refused
   its token in between. Signing out or another daemon starts at the console, and
   so does an address whose project is gone.
-- A conversation or a page to which the user returns continues where they left
-  it. Opening a conversation in any other way shows its end or the message that
-  was asked for.
+- A page to which the user returns continues where they left it. A conversation
+  does so [however it is opened](#reading-position).
+
+### Reading position
+
+A client remembers where the user stopped reading each conversation. Reading
+continues there after a visit elsewhere, a reload or a new process.
+[One module](../../client/position.js) decides where a conversation opens:
+
+| When | Opens at |
+| --- | --- |
+| A message was asked for by a link, the inbox or the search | That message |
+| The first visit on this device | The heading of the first unread reply, else the end |
+| Nothing is new | The same line, or the end if the reader left there |
+| Something is new and the reader had left at the end | The first new message, or the end if all of them fit on the screen |
+| Something is new and the reader had left further up | The same line |
+| The remembered message is gone | The last message that was seen, else as on a first visit |
+
+- A position names a message, never a card, a folded line or a temporary row.
+  It holds the distance from the upper edge and, for a message that begins
+  above it, the fraction that is out of sight. The fraction leads to the same
+  line after the width or the size of the text has changed.
+- A message is new if someone else wrote it after the newest one the reader has
+  seen, by the daemon's time. A card that changes is not. What the reader has
+  not reached is new again at the next visit.
+- **New since your last visit** stands above the first of them. The line is set
+  when the conversation opens and stays for that visit, so it never moves the
+  text.
+- Further up, the round button counts the new messages below. A press leads to
+  the first of them and the next one to the end.
+- A position changes no receipt. Opening at the first new message leaves the
+  ones below unread.
+- One value, `aeolus.places`, holds the newest 100 positions of a daemon. Write
+  it after the scrolling, on leaving and when the app is hidden. A detached
+  conversation keeps its position and a [deleted](#delete-a-conversation) one
+  loses it. Ignore whatever is damaged or foreign. Nothing of it goes to the
+  daemon.
 
 A sheet on a phone stands on the lower edge. When its content needs another
 height, its upper edge moves there while the buttons below stay in place. A
@@ -338,12 +372,13 @@ It appears only if there are any and is off at first.
 A conversation leaves the screen with the snapshot, whoever deleted it. A
 client that had it open shows the console and removes it from the way back. The
 snapshot's `deleted` list also ends what the client has stored for the
-conversation: drafts, answers, messages to jobs and unconfirmed requests.
+conversation: drafts, answers, messages to jobs, unconfirmed requests and the
+reading position.
 [One module](../../client/stored.js) finds them. Some name only a run or an
 inbox item, so it records their conversation when it writes them. Compare the
 list on the first snapshot of a connection and whenever its newest entry
 changes. Write nothing for a conversation in the list. A detached conversation
-is not in it and keeps its drafts. The list holds the newest 200, so a client
+is not in it and keeps all of this. The list holds the newest 200, so a client
 that missed more keeps the text of the older ones until it signs out in a
 browser or the app is removed.
 

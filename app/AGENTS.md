@@ -160,7 +160,8 @@ Android differs from a browser where no scenario in Chromium shows it:
   it, and replaces an unconfirmed request of the same path.
   `api(path)` reads and rejects with a `ConnectionError`.
   `drafts` stores text for the connected daemon and survives the process, until
-  the daemon reports its conversation as deleted.
+  the daemon reports its conversation as deleted. `places()` holds where the
+  user stopped reading each conversation.
 - Add a sheet to `Sheets` in `session.tsx` and to the table in `Shell.tsx`.
   It receives its parameters and `close`.
 - `tr()` is not reactive. A new language draws every screen again, so call
@@ -196,6 +197,14 @@ out of reach is simply there.
 `keep(key, change)` holds a pressed row while its turn folds.
 `regroup(change)` holds the reader while rows disappear: the first row that
 begins on the screen and remains, else the request of the turn that fills it.
+
+`ConversationPosition.ts` opens the list and writes the reader's place down,
+by the rules of `client/position.js`. It belongs to one mounted conversation
+and shares only the store, so several can be mounted. `spot()` names the place
+by a message, and `start` returns to it. Both measure below the line between
+two turns, which the first row of a page does not have. A position is written
+once the list rests, on leaving and when the tab or the app is hidden, never
+for each scroll event.
 
 A row may change its height at any time. Never scroll from a row. Whatever
 the list does by itself ends when the reader scrolls, with a finger through

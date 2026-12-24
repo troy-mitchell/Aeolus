@@ -122,7 +122,7 @@ const near = (a, b, text) => {
 };
 
 const cases = {
-  /** The place in a text belongs to the way back, not to a new visit. */
+  /** Every way to a conversation leads to the place where it was left. */
   async returning() {
     for (const width of [390, 1360]) {
       const ui = await client("returning", { width });
@@ -170,10 +170,17 @@ const cases = {
         .and(page.getByLabel(/^New messages/))
         .waitFor();
 
-      // Choosing a project is a new visit.
+      // Choosing the project in the list or loading the page again, too.
       await ui.choose("subject-other");
       await ui.choose("subject-notes");
       await ui.settled();
+      near(await ui.place(), before, "from the list");
+      await page.reload();
+      await ui.settled();
+      near(await ui.place(), before, "after a reload");
+      // The first press leads to the answer, which is the end.
+      await item("latest").click();
+      await item("latest").waitFor({ state: "detached" });
       assert((await ui.place()).left <= 1);
       await page.getByText("A late answer").last().waitFor();
 
@@ -198,7 +205,7 @@ const cases = {
       await ui.choose("settings-link");
       assert.equal(await top(), 0);
       await ui.close();
-      ok(width + ": going back continues where the reader was");
+      ok(width + ": a conversation continues where the reader was");
     }
   },
 

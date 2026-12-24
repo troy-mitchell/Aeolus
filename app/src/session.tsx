@@ -13,6 +13,7 @@ import type { Request } from "../../client/compose.js";
 import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
 import { liveTurns } from "../../client/live.js";
+import { positions } from "../../client/position.js";
 import { settled } from "../../client/reading.js";
 import { reuse } from "../../client/reuse.js";
 import type { Action, Question } from "../../client/run.js";
@@ -162,6 +163,7 @@ function createSession() {
     client: Client;
     store: Store & { follow(state: State): void };
     commands: ReturnType<typeof commands>;
+    places: ReturnType<typeof positions>;
   };
   let live: Live | undefined;
   // Beside the view, so that nothing but a block of the console is drawn when
@@ -233,6 +235,7 @@ function createSession() {
                 newId: newRequestId,
                 settled: (id) => settled(view.get().state, id),
               }),
+              places: positions(store, Date.now),
             };
             const first = way.start();
             update({
@@ -366,6 +369,11 @@ function createSession() {
         if (!live) throw Error("Not connected");
         return live.store;
       },
+      /**
+       * Where the user stopped reading each conversation of the connected
+       * daemon. Undefined after signing out.
+       */
+      places: () => live?.places,
 
       /**
        * Open a conversation, "main" for the console, and scroll to an entry.

@@ -22,8 +22,9 @@ begins with the projects you used last. The arrow keys move through the
 results and Enter in the field opens the first one.
 
 The browser's Back and Forward buttons move between the places you opened,
-and a conversation continues where you left it. Back closes an open dialog or
-drawer first. The address names the place, so you can reload or bookmark it.
+and a conversation [continues where you left it](#continue-reading). Back
+closes an open dialog or drawer first. The address names the place, so you can
+reload or bookmark it.
 
 On a wide screen, hide either panel with the button in its upper corner to
 give the conversation more space. The browser remembers it. The same button
@@ -212,9 +213,9 @@ token again. Keep the variable out of shell profiles and service settings.
   place. Select the project name beside the request to open the
   original message. Reading a folded excerpt leaves its reply unread.
   If you're reading at the bottom, the last message stays visible when
-  the window resizes or text arrives. Scroll up to stay where you are. The
-  round button returns to the latest message. In a wide window, rest the
-  mouse on a message to see its time. On a preview it shows the full text.
+  the window resizes or text arrives. Scroll up to stay where you are. In a
+  wide window, rest the mouse on a message to see its time. On a preview it
+  shows the full text.
   Existing console
   management operations, such as renaming or detaching a conversation,
   still follow the daemon's confirmation rules.
@@ -289,6 +290,20 @@ After a lost connection, review the latest state before sending again.
 Reconnecting fetches state without replaying writes. Keep an uncertain
 draft unchanged to reuse its request identity. A different question
 requires an explicit new answer. Signing out clears unsent tab drafts.
+
+### Continue reading
+
+A conversation opens at the line where you stopped, also after a reload and
+at another window width. The first visit begins at the first unread reply, or
+at the end if there is none.
+
+If you had read to the end and messages have arrived since, the first of them
+is at the top, below the line **New since your last visit**. If you had stopped
+further up, you stay there. The number on the round button counts the new
+messages below. Press it once for the first of them and again for the end.
+
+A link, the inbox and the search still open the message you selected. The
+browser keeps these places itself and sends none of them to the daemon.
 
 ## Watch the console work
 

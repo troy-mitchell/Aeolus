@@ -76,6 +76,11 @@ async function profile(name, options = {}) {
       item,
       text,
       session: () => read("sessionStorage"),
+      /** Without what a tab with the token keeps of its reader. */
+      async signedIn() {
+        const { "aeolus.places": _, ...rest } = await t.session();
+        return rest;
+      },
       local: () => read("localStorage"),
       showedForm: () => page.evaluate(() => window.showedForm),
       snapshots: () => requests.filter((r) => /\/snapshot/.test(r.url())),
@@ -178,7 +183,7 @@ async function signIn(served, token) {
   await release();
   // The first heartbeat repeats the known sequence.
   assert.equal(await s.quiet(), 1);
-  assert.deepEqual(await s.session(), { "aeolus.token": token });
+  assert.deepEqual(await s.signedIn(), { "aeolus.token": token });
   assert.deepEqual(await s.local(), {});
   assert.equal(page.url(), `http://${served.listen}/`);
   assert(s.requests.every((r) => !r.url().includes(token)));
@@ -249,7 +254,7 @@ async function restore(served, token) {
     assert.equal(s.snapshots().length, 1, JSON.stringify(reply));
   }
   assert.equal(await s.showedForm(), false);
-  assert.deepEqual(await s.session(), { "aeolus.token": token });
+  assert.deepEqual(await s.signedIn(), { "aeolus.token": token });
   step("a daemon that does not answer costs no credential and no form");
 
   await release();
@@ -283,7 +288,7 @@ async function restore(served, token) {
   await broken();
   await item("retry").click();
   await item("draft").waitFor();
-  assert.deepEqual(await s.session(), { "aeolus.token": token });
+  assert.deepEqual(await s.signedIn(), { "aeolus.token": token });
   step("only a refusal asks for the token again");
 
   await page.clock.install();

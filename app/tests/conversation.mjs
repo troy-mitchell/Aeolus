@@ -76,7 +76,8 @@ async function client(name, options = {}) {
     await item("draft").waitFor();
   }
   await page.addInitScript((language) => {
-    localStorage.setItem("aeolus.language", language);
+    if (location.protocol !== "about:")
+      localStorage.setItem("aeolus.language", language);
   }, language);
   await page.goto("http://" + served.listen);
   await connect();
@@ -92,7 +93,8 @@ async function client(name, options = {}) {
           if (!actions) continue;
           const found = actions[name](...args);
           // Its state has much that cannot be passed on.
-          return name === "state" ? found.subjects.map((x) => x.id) : undefined;
+          if (name !== "state") return;
+          return [...found.subjects, ...found.entries].map((x) => x.id);
         }
         throw Error("No session");
       },
@@ -158,12 +160,13 @@ async function client(name, options = {}) {
     action,
     async open(subject, id, visit = false) {
       // The client may not have seen a new project yet.
-      const known = async () => (await action("state")).includes(subject);
-      await until(async () => subject === "main" || (await known()), subject);
+      if (subject !== "main") await ui.knows(subject);
       await action("open", subject, id, visit);
       await settled();
       await ui.rest(150);
     },
+    /** The snapshot on the client has a project or an entry. */
+    knows: (id) => until(async () => (await action("state")).includes(id), id),
     /** Longer than the pause of the reading rules. */
     rest: (time = 700) => page.waitForTimeout(time),
     place: () =>
@@ -252,6 +255,7 @@ async function client(name, options = {}) {
         `${label}: the end moved: ${left.map(Math.round)}`,
       );
     },
+    frames,
     /** How much of the list stays without rows, in points, in each frame. */
     async blank(change, time) {
       const rooms = [child(":nth-child(2)"), child(":nth-last-child(2)")];
@@ -316,6 +320,25 @@ async function client(name, options = {}) {
   return ui;
 }
 const add = (subject, id, text) => data.entries(turn(subject, id, "", text)[1]);
+/** A question to the console and its answer, each with its time. */
+function asked(state, id, blocks, asks, answers = asks) {
+  const text = "Question " + id;
+  const entry = (role, text, at) =>
+    state.entries.push({
+      id: (role === "You" ? "ask-" : "reply-") + id,
+      subject: "main",
+      run: id,
+      role,
+      text,
+      at,
+    }) - 1;
+  entry("You", text, asks);
+  const exchange = { id, text, kind: "direct", status: "done" };
+  state.timeline.push({
+    exchange: state.exchanges.push(exchange) - 1,
+    entries: blocks ? [entry("Console", reply(id, blocks), answers)] : [],
+  });
+}
 /** A new project whose work has finished. */
 async function project(title) {
   const { subjectId } = await f.api("projects/create", {
@@ -557,12 +580,19 @@ const cases = {
     );
     ok("a replaced text leaves everything else in place");
 
+    // First to the beginning of what is new, and from there to the end.
+    await item("latest").click();
+    await until(async () => (await ui.top("entry-reply-" + first)) < 2, first);
+    await ui.rest(300);
+    assert((await ui.top("entry-reply-" + first)) >= 0);
+    assert((await place()).left > 100);
+    assert.equal(await label(), "Jump to the latest message");
     await item("latest").click();
     await page.getByText(`Reply ${first} ends here.`).waitFor();
     await ui.rest(300);
     assert((await place()).left <= 1);
     assert.equal(await item("latest").count(), 0);
-    ok("the button returns to the end");
+    ok("the button leads to the first new message and then to the end");
 
     // 100 points for each step is a fast fling.
     const { width, height, x, y } = await ui.list.boundingBox();
@@ -639,14 +669,11 @@ const cases = {
     await page.getByText(`Reply ${entry.slice(12)} begins here.`).waitFor();
     ok("the pressed row stays while its turn unfolds and folds");
 
-    // The turn survives a visit to another conversation.
+    // The turn survives a visit to another conversation, with its place.
+    const before = await ui.top(middle);
     await ui.open("notes");
     await ui.open("main");
-    await wheel(-1500);
-    await until(async () => {
-      if (await item(middle).count()) return true;
-      await wheel(-400);
-    }, middle);
+    assert(Math.abs((await ui.top(middle)) - before) <= 1);
     assert.equal(await item(middle).getAttribute("aria-expanded"), "true");
     await item(middle).click();
     ok("an unfolded turn stays unfolded");
@@ -1482,11 +1509,267 @@ const cases = {
       ui.open(id, "reply-missing"),
     );
     assert.equal(await item("highlight").count(), 0);
+    // Asked for from elsewhere, the conversation opens as without an entry.
+    const before = await ui.top("entry-reply-notes990");
     await ui.open("main");
     await ui.open(id, "reply-missing");
-    assert((await place()).left <= 1, "a missing entry opens the end");
-    ok("a missing entry opens the end");
+    const { top, left } = await place();
+    assert(top > 0 && left > 100);
+    assert(Math.abs((await ui.top("entry-reply-notes990")) - before) <= 1);
+    data.subject("unseen", "Nobody was here");
+    data.entries(...turn("unseen", "unseen", "First", reply("unseen", 12)));
+    await ui.open("unseen", "reply-missing");
+    assert((await place()).left <= 1, "a first visit begins at the end");
+    assert.equal(await item("highlight").count(), 0);
+    ok("a missing entry opens the place that was left, or the end");
     await ui.close();
+  },
+
+  /** A visit begins where the last one ended, or at what is new since. */
+  async remembering() {
+    const id = "places";
+    long(data, id, 60);
+    data.subject(id, "Reading places");
+    for (const [width, other] of [
+      [390, 1360],
+      [1360, 390],
+    ]) {
+      const ui = await client("remembering-" + width, { width });
+      const { page, item, place, posts, wheel, rest } = ui;
+      await page.addInitScript(() => {
+        window.writes = 0;
+        const { setItem } = Storage.prototype;
+        Storage.prototype.setItem = function (key, value) {
+          if (key.endsWith("aeolus.places")) window.writes++;
+          return setItem.call(this, key, value);
+        };
+      });
+      const label = () => item("latest").getAttribute("aria-label");
+      const near = async (id, top, most, text) => {
+        const now = await ui.top(id);
+        assert(Math.abs(now - top) <= most, `${width} ${text}: ${top}, ${now}`);
+      };
+      const reload = async () => {
+        await page.reload();
+        await ui.settled();
+      };
+
+      // In the middle of a message that is higher than the screen.
+      const tall = "entry-reply-places50";
+      await ui.open(id, "reply-places50");
+      await reload();
+      const { height } = await item(tall).boundingBox();
+      assert(height > (await place()).height + 200, "a tall message");
+      for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 10);
+      await wheel(height / 2 - 200);
+      await rest(500);
+      const writes = await page.evaluate(() => window.writes);
+      assert(writes >= 1 && writes <= 3, writes + " writes for 21 steps");
+      const middle = await ui.top(tall);
+      assert(middle < -200, "deep in the message: " + middle);
+      for (let i = 0; i < 2; i++) {
+        await reload();
+        await near(tall, middle, 2, "after a reload");
+      }
+      await ui.open("main");
+      await ui.open(id);
+      await near(tall, middle, 1, "after another conversation");
+      assert.equal(await item("news").count(), 0);
+      assert.equal(await label(), "Jump to the latest message");
+      // Another width breaks the lines elsewhere. The part stays the same.
+      const { height: high } = page.viewportSize();
+      const address = page.url();
+      await page.goto("about:blank");
+      await page.setViewportSize({ width: other, height: high });
+      await page.goto(address);
+      await ui.settled();
+      const changed = (await item(tall).boundingBox()).height;
+      assert(Math.abs(changed - height) > 100, "another height");
+      await near(tall, (middle * changed) / height, 2, "in another width");
+      await page.goto("about:blank");
+      await page.setViewportSize({ width, height: high });
+      await page.goto(address);
+      await ui.settled();
+      await near(tall, middle, 3, "in the first width again");
+      ok(width + ": a reader deep in a message continues at the same line");
+
+      // At the end, with nothing new and then with a message that fits.
+      await item("latest").click();
+      await until(async () => (await place()).left <= 1, "the end");
+      await rest(500);
+      await reload();
+      assert((await place()).left <= 1, "the end stays the end");
+      assert.equal(await item("latest").count(), 0);
+      const arrive = async (...sizes) => {
+        const names = sizes.map(() => fresh("news"));
+        data.entries(
+          ...names.flatMap((name, i) =>
+            turn(id, name, "Request " + name, reply(name, sizes[i])).slice(1),
+          ),
+        );
+        for (const name of names) data.notice("reply-" + name, id, name);
+        await ui.knows("reply-" + names.at(-1));
+        return names.map((name) => "entry-reply-" + name);
+      };
+      await ui.open("main");
+      const [short] = await arrive(1);
+      posts.length = 0;
+      await ui.open(id);
+      assert((await place()).left <= 1, "what fits shows the end");
+      assert((await ui.top("news")) > 0);
+      assert.equal(await item("latest").count(), 0);
+      await until(() => posts.length, "a short reply on the screen is read");
+      assert(posts[0].path.endsWith(short.slice(6) + "/read"));
+      ok(width + ": the end stays the end, also with a short message below");
+
+      // More than the screen holds begins below a line.
+      await ui.open("main");
+      const [first, second, third] = await arrive(1, 12, 1);
+      posts.length = 0;
+      await ui.open(id);
+      const line = item("news");
+      assert.equal(await line.innerText(), "New since your last visit");
+      await near("news", 0, 1, "the line");
+      const below = (await ui.top(first)) - (await ui.top("news"));
+      assert(below > 0 && below < 60, "the first message is below the line");
+      assert.equal(await item("news").count(), 1);
+      await rest(900);
+      // Only what was on the screen counts as read, and the rest as new.
+      assert.deepEqual(
+        posts.map(({ path }) => path),
+        ["inbox/" + first.slice(6) + "/read"],
+      );
+      assert.equal(await item("news-count").innerText(), "1");
+      assert.equal(
+        await label(),
+        "New messages: 1. Jump to the latest message",
+      );
+      await ui.shot("line");
+      await item("latest").click();
+      await item(third).waitFor();
+      await until(async () => (await place()).left <= 1, "the end");
+      assert.equal(await item("news").count(), 1, "the line stays");
+      await until(() => posts.length === 2, "the last message is read");
+      assert(posts[1].path.endsWith(third.slice(6) + "/read"));
+      await rest(500);
+      await reload();
+      assert((await place()).left <= 1);
+      assert.equal(await item("news").count(), 0, "and ends with the visit");
+      ok(width + ": new messages begin at the top, below a line");
+
+      // The place further up stays, and the button counts.
+      await item(second).evaluate((row) => {
+        const list = row.closest('[data-testid="entries"]');
+        list.scrollTop -= 2000;
+      });
+      await rest(500);
+      const text = await ui.middle();
+      const top = await ui.top(text);
+      await ui.open("main");
+      const [next, last] = await arrive(12, 12);
+      posts.length = 0;
+      await ui.open(id);
+      await near(text, top, 1, "with new messages");
+      assert.equal(await item("news-count").innerText(), "2");
+      assert.equal(
+        await label(),
+        "New messages: 2. Jump to the first new message",
+      );
+      assert((await ui.top("news")) > (await place()).height);
+      await ui.shot("count");
+      await rest(900);
+      assert.deepEqual(posts, [], "nothing new was on the screen");
+      await item("latest").click();
+      await until(async () => (await ui.top("news")) < 2, "the line");
+      await until(
+        async () => (await item("news-count").innerText()) === "1",
+        "the first one was seen",
+      );
+      // The other one is still new at the next visit.
+      await rest(500);
+      await reload();
+      assert((await ui.top(next)) < 60);
+      assert((await ui.top("news")) > (await ui.top(next)) + 200);
+      assert((await ui.top("news")) < (await ui.top(last)));
+      await item("latest").click();
+      await until(async () => (await ui.top("news")) < 2, "the second line");
+      await item("latest").click();
+      await until(async () => (await place()).left <= 1, "the end");
+      await rest(500);
+      assert.deepEqual(
+        posts.map(({ path }) => path.slice(6)),
+        [],
+      );
+      ok(width + ": a place further up stays and the button counts");
+
+      // Whoever asks for a message gets it, whatever is new.
+      await ui.open("main");
+      await arrive(12);
+      await ui.open(id, "reply-places12");
+      assert.equal(await item("highlight").count(), 1);
+      assert((await ui.top("entry-reply-places12")) >= 0);
+      assert.equal(await item("news-count").innerText(), "1");
+      await ui.close();
+      ok(width + ": a message that was asked for comes first");
+    }
+
+    // The console folds a turn again. Its reader still finds the line.
+    const ui = await client("remembering-console");
+    const fold = ui.item("fold-ask-notes993");
+    await fold.waitFor();
+    await fold.click();
+    await ui.rest();
+    const open = "entry-reply-notes993";
+    await ui.item(open).evaluate((row) => {
+      const list = row.closest('[data-testid="entries"]');
+      const edge = list.getBoundingClientRect().top;
+      list.scrollTop += row.getBoundingClientRect().top - edge + 150;
+    });
+    await ui.rest(600);
+    const top = await ui.top(open);
+    assert(Math.abs(top + 150) <= 1);
+    await ui.page.reload();
+    await ui.settled();
+    assert.equal(await fold.getAttribute("aria-expanded"), "true");
+    assert(Math.abs((await ui.top(open)) - top) <= 2);
+    await ui.close();
+    ok("the turn that was read on the console is open again");
+
+    // The first turn of a page gets a line above it once more stands there.
+    const paged = await client("remembering-page");
+    // They are old, so nothing here is new.
+    const start = Date.now() - 3600000;
+    await paged.rewrite((state) => {
+      for (let i = 0; i < 60; i++) asked(state, "page" + i, 1, start + i);
+    });
+    data.subject("signal", fresh("Signal"));
+    await paged.item("entry-reply-page59").waitFor();
+    await paged.rest();
+    await paged.list.evaluate((list) => (list.scrollTop = 0));
+    await paged.rest(500);
+    const question = () =>
+      paged.list.evaluate((list) => {
+        const { top } = list.getBoundingClientRect();
+        const [text] = [...list.querySelectorAll("*")].filter(
+          (n) => !n.children.length && /^Question page/.test(n.textContent),
+        );
+        return [text.textContent, text.getBoundingClientRect().top - top];
+      });
+    const [asks, begins] = await question();
+    await paged.page.reload();
+    await paged.settled();
+    await paged.item("entry-reply-page59").waitFor({ state: "attached" });
+    assert((await paged.place()).top > 100, "a page above");
+    const now = await paged.page
+      .getByText(asks, { exact: true })
+      .evaluate(
+        (n) =>
+          n.getBoundingClientRect().top -
+          n.closest('[data-testid="entries"]').getBoundingClientRect().top,
+      );
+    assert(Math.abs(now - begins) <= 1, `${asks}: ${begins}, ${now}`);
+    await paged.close();
+    ok("the first turn of a page stays where it was with more above it");
   },
 
   async liveReading() {
@@ -1568,10 +1851,24 @@ const cases = {
     const gone = (name) =>
       f.until((s) => !s.inbox.some((i) => i.id === "reply-" + name));
 
+    // The first visit begins where the first unread reply does.
+    const [early, late] = [fresh("early"), fresh("late")];
+    for (const name of [early, late]) arrive(name, 14);
+    await ui.open(id);
+    const heading = await ui.top("entry-reply-" + early);
+    assert(heading >= 0 && heading < 2, "heading " + heading);
+    await unread("the beginning of a long reply alone");
+    await item("latest").click();
+    await until(async () => (await ui.place()).left <= 1, "the end");
+    await unread("the end of a long reply alone");
+    for (const name of [early, late]) {
+      await f.api(read(name), {});
+      await gone(name);
+    }
+    ok("a first visit begins at the first unread reply");
+
     const long = fresh("long");
     arrive(long, 14);
-    await ui.open(id);
-    await unread("the end of a long reply alone");
     const begins = page.getByText(`Reply ${long} begins here.`);
     const ends = page.getByText(`Reply ${long} ends here.`);
     const seen = async (line) => {
@@ -1581,6 +1878,7 @@ const cases = {
       ];
       return box && box.y > list.y && box.y + box.height < list.y + list.height;
     };
+    await page.getByText(`Reply ${long} ends here.`).waitFor();
     while (!(await seen(begins))) await wheel(-300);
     await unread("its beginning");
     await item("latest").click();
@@ -1999,10 +2297,10 @@ const cases = {
 
   async layouts() {
     const id = await project("Notes review");
-    data.text(
-      (await f.api()).entries.filter((e) => e.subject === id).at(-1).id,
-      reply("shown", 6),
-    );
+    const shown = (await f.api()).entries
+      .filter((e) => e.subject === id)
+      .at(-1);
+    data.text(shown.id, reply("shown", 6));
     for (const width of [390, 1360])
       for (const [theme, language] of [
         ["light", "en"],
@@ -2011,7 +2309,11 @@ const cases = {
         const name = `layout-${width}-${theme}`;
         const ui = await client(name, { width, theme, language });
         await ui.shot("console");
+        // Nobody has read the reply yet.
         await ui.open(id);
+        assert((await ui.top("entry-" + shown.id)) >= 0);
+        await ui.shot("unread");
+        await ui.wheel(3000);
         assert((await ui.place()).left <= 1);
         await ui.shot("end");
         await ui.wheel(-700);

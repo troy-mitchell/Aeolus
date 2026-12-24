@@ -35,6 +35,21 @@ export const complete = 0;
 /** Whether a text is selected that has to stay mounted. */
 export const selecting = () => false;
 
+/** Whether a font is still on its way, which changes the height of a text. */
+export const lettering = () => false;
+
+/** Calls back before the app can end without another word. */
+export function useAway(leaves: () => void) {
+  const latest = useRef(leaves);
+  latest.current = leaves;
+  useEffect(() => {
+    const events = AppState.addEventListener("change", (state) => {
+      if (state !== "active") latest.current();
+    });
+    return () => events.remove();
+  }, []);
+}
+
 /** Whether the user can see the app and works with it. */
 export function useForeground() {
   const [active, setActive] = useState(AppState.currentState === "active");
