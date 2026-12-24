@@ -575,7 +575,7 @@ fn menus(f: &mut Frame, app: &App, middle: Rect) {
                 tr("Esc normal mode   h/j/k/l 0 ^ $ w/b/e f/F gg/G move   d/c/y with a motion, iw or doubled").into(),
                 tr("Draft   x D C s S delete or change   u undo   Ctrl+R redo").into(),
                 tr("Enter preview   p pin   H/L switch tabs   Esc close preview").into(),
-                tr("Reader   J/K next/previous message   v/V select   y copy   yy line   yi( inside parentheses").into(),
+                tr("Reader   J/K next/previous message   v/V/Ctrl+V select text, lines or a column   y copy   yy line   yi( inside parentheses").into(),
                 tr("Console   z fold or expand this turn   Enter open the source").into(),
                 tr("R rotate   X cancel   q quit").into(),
                 tr("Stop   X or Ctrl+X with an empty draft   x twice in Subjects or Inbox Running").into(),

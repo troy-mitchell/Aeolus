@@ -960,6 +960,13 @@ def delegation_cards(home, quiet=False):
             frame = expect("Fresh evidence", "Sent to clipboard")
             copied = re.search(rb"\x1b]52;c;([^\x07]+)\x07", frame)
             assert copied and base64.b64decode(copied.group(1)).strip() == selected, frame
+            # A real terminal sends Ctrl+V as one control character.
+            send("gg0\x16")
+            expect("VISU", "BLOCK")
+            send("jlly")
+            frame = expect("Sent to clipboard")
+            copied = re.search(rb"\x1b]52;c;([^\x07]+)\x07", frame)
+            assert copied and base64.b64decode(copied.group(1)) == b"Sup\nChe", frame
             send("\x03")
             assert ui.wait(timeout=4) == 0
             return

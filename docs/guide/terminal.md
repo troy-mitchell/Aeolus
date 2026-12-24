@@ -373,8 +373,11 @@ share a screen update. Moving past the last line keeps focus in the reader.
 With a single collapsed status heading, `G`, `j` and Down stop on the final
 reply. When there are additional progress rows, you can reach the last one.
 
-Press `v` to select characters or `V` to select whole lines, then move to
-the end of the selection. Live text and timers such as **Last progress**
+Press `v` to select characters, `V` to select whole lines or Ctrl+V to
+select a column, then move to the end of the selection. A column covers
+the screen rows you see, so a wrapped line counts as several rows. `$`
+extends it to the end of every row. If your terminal pastes on Ctrl+V,
+remove that binding to use column selection. Live text and timers such as **Last progress**
 pause in the console, previews and pinned tabs. You can move the cursor
 or resize the window while work continues in the background. Press `y`
 to copy the displayed text or Esc to cancel. Either key brings the view

@@ -1146,6 +1146,10 @@ impl App {
                 Char('h') => self.horizontal(PaneDirection::Left),
                 Char('l') => self.horizontal(PaneDirection::Right),
                 Char('r') if self.focus == Focus::Input && !self.insert_mode => self.undo(true),
+                Char('v') if self.focus == Focus::Read && k.kind == KeyEventKind::Press => {
+                    self.info.clear();
+                    self.draft_mut().reader.get_mut().block()
+                }
                 _ => {}
             }
             return false;

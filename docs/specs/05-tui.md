@@ -279,14 +279,20 @@ ordinary cell diff without synchronization commands.
 | --- | --- |
 | `h j k l` or arrows | Move the cursor |
 | `w b e` | Move by word |
-| `0` / `$` | Go to the beginning or end of the line |
+| `0` / `^` / `$` | Go to the beginning, first character or end of the line |
 | `gg` / `G` | Go to the first or last line |
 | `f` / `F` followed by a character | Find a character forward or backward |
-| `v` / `V`, motion, `y` | Copy a character or line selection |
+| `v` / `V` / Ctrl+V, motion, `y` | Copy a character, line or column selection |
 | `yy`, `y0`, `y$` | Copy the line or copy to a line boundary |
 | `yiw`, `yi(`, `ya(` | Copy a word, the inside of parentheses, or the enclosing pair |
 
-During `v` or `V` selection, keep the displayed logical lines, message
+A column is a rectangle of screen rows and cells. Include every grapheme
+it touches, so a wide character is never cut in half. Copy one line per
+screen row, empty where the row is shorter. `$` extends the column to the
+end of each row until the next horizontal motion. `j` and `k` keep the
+wanted cell across shorter rows.
+
+During a selection, keep the displayed logical lines, message
 addresses and clock values fixed across motions and resizes. Rewrap the
 same text to fit. Drain the event stream and keep only the latest accepted
 snapshot. Honor sequence checks within each connection and reset the

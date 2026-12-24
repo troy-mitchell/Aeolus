@@ -8865,3 +8865,114 @@ fn copy_in_editor_blocks_reads_but_keeps_recipient_checks_live() {
     dwell(&mut a);
     assert!(a.take_read().is_some());
 }
+
+#[test]
+fn ctrl_v_copies_a_column_in_the_console_a_preview_and_a_pinned_tab() {
+    use ratatui::crossterm::event::KeyEventKind;
+    for surface in ["console", "preview", "pinned"] {
+        let mut a = app(json!({}));
+        a.update_snapshot(json!({
+            "throughSeq": 4,
+            "subjects":[{"id":"s","title":"Task"}],
+            "entries":[
+                {"id":"m","subject":"main","role":"You","text":"abcd\nefgh\nijkl"},
+                {"id":"p","subject":"s","role":"You","text":"mnop\nqrst\nuvwx"}
+            ]
+        }));
+        let (want, first, fresh) = if surface == "console" {
+            ("fg\njk", "abcd", "MAIN")
+        } else {
+            a.open("s".into());
+            ("rs\nvw", "mnop", "TASK")
+        };
+        if surface == "pinned" {
+            press(&mut a, Char('p'));
+        }
+        assert_eq!(a.preview.is_some(), surface == "preview");
+        ctrl(&mut a, 'k');
+        screen(&a, 100);
+        keys(&mut a, "G0l");
+        a.info = "Old notice".into();
+        ctrl(&mut a, 'v');
+        assert!(a.info.is_empty());
+        keys(&mut a, "kl");
+        let text = screen(&a, 100);
+        assert!(text.contains("VISUALBLOCK"), "{surface} {text}");
+        // Only the reader in front takes the key.
+        let selecting = a.tabs.iter().chain(&a.preview);
+        assert_eq!(
+            selecting.filter(|d| d.reader.borrow().selecting()).count(),
+            1
+        );
+        // A repeat or release report of the key leaves the selection alone.
+        for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+            let event = KeyEvent::new_with_kind(Char('v'), KeyModifiers::CONTROL, kind);
+            assert!(!a.key(event));
+        }
+        let mut next = a.data.clone();
+        next["throughSeq"] = json!(5);
+        next["entries"][0]["text"] = json!("MAIN");
+        next["entries"][1]["text"] = json!("TASK");
+        a.update_snapshot(next);
+        assert_eq!(a.data["throughSeq"], 4, "{surface}");
+        let text = screen(&a, 72);
+        assert!(text.contains(first) && !text.contains(fresh), "{text}");
+        assert!(a.clipboard.is_none());
+        keys(&mut a, "y");
+        assert_eq!(a.clipboard.take().as_deref(), Some(want), "{surface}");
+        assert_eq!(a.data["throughSeq"], 5);
+        assert!(!a.selecting());
+        let text = screen(&a, 100);
+        assert!(text.contains(fresh) && text.contains("NORMAL"), "{text}");
+        assert_eq!(a.focus, Focus::Read);
+    }
+}
+
+#[test]
+fn ctrl_v_starts_no_selection_outside_the_reader() {
+    let idle = |a: &App| {
+        assert_eq!(a.draft().reader.borrow().mode(), "NORMAL");
+        assert!(!a.selecting() && a.clipboard.is_none());
+    };
+    let mut a = app(json!({
+        "subjects":[{"id":"s","title":"Task"}],
+        "entries":[{"subject":"main","role":"You","text":"abcd\nefgh"}]
+    }));
+    screen(&a, 120);
+    keys(&mut a, "i");
+    a.paste("unsent");
+    for inserting in [true, false] {
+        assert_eq!((a.focus, a.inserting()), (Focus::Input, inserting));
+        ctrl(&mut a, 'v');
+        idle(&a);
+        assert_eq!(a.editor().lines(), ["unsent"]);
+        assert_eq!(a.editor().cursor(), (0, 6));
+        press(&mut a, Esc);
+    }
+    assert_eq!(a.focus, Focus::Read);
+    keys(&mut a, " ");
+    ctrl(&mut a, 'v');
+    idle(&a);
+    // The menu still waits for its key.
+    keys(&mut a, "n");
+    assert_eq!(a.overlay, "Inbox");
+    ctrl(&mut a, 'v');
+    idle(&a);
+    assert_eq!(a.overlay, "Inbox");
+    press(&mut a, Esc);
+    keys(&mut a, " h");
+    assert_eq!(a.overlay, "Help");
+    // Help closes on any key and does nothing else with it.
+    ctrl(&mut a, 'v');
+    idle(&a);
+    assert!(a.overlay.is_empty());
+    keys(&mut a, " ej");
+    let selected = a.selected;
+    ctrl(&mut a, 'v');
+    idle(&a);
+    assert_eq!((a.focus, a.selected), (Focus::Tree, selected));
+    // The same press selects as soon as the reader has the focus.
+    ctrl(&mut a, 'l');
+    ctrl(&mut a, 'v');
+    assert_eq!(a.draft().reader.borrow().mode(), "VISUAL BLOCK");
+}
