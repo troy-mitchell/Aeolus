@@ -281,6 +281,12 @@ architect and the model. **Delegation** decides whether its architect may
 hand work to executors. The switch changes after the daemon has saved it and
 is disabled while the app is offline.
 
+Open **Conversation icon** to preview an icon and a color. Tap **Save
+appearance** to keep the choice on this daemon for both the app and the
+browser. Select **Automatic** separately for either field to undo a choice.
+The suggested icon comes from the title request. Older conversations keep
+a stable default without a model call.
+
 The button with the three dots opens **Actions**. What concerns the open
 project stands first, below its name, directory and model. **Rotate session**
 starts a new native session at the next idle point and asks you first.

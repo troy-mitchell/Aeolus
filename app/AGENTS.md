@@ -88,6 +88,8 @@ Import them from `src/ui`. The comments there describe the properties.
   of a text. `Markdown` draws a reply and `CopyButton` copies one.
 - Marks: `Icon`, `AgentMark`, `Badge`, `Dot`, `Spinner`, `Elapsed`, `Meter` and
   `Shares`, which draws several limits as segments of one bar.
+  Pair `SubjectMark` with a title. A decorative mark can repeat, and
+  neither its hue nor its shape denotes the status of a run.
 - Actions: `Button` and `IconButton` with a `kind` (`default`, `primary`,
   `danger`, `quiet`), `busy` and `disabled`. An `IconButton` can carry a number
   as its `badge`. Say it in the `label` too. `CompactButton` is lower and

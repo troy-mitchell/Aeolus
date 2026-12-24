@@ -4,6 +4,7 @@ export { Card, Fold, Section } from "./Card";
 export { Options, Segments, Switch, Tabs } from "./Choice";
 export { Field } from "./Field";
 export { AgentMark, Icon } from "./Icon";
+export { SubjectMark } from "./SubjectMark";
 export { useBottom, useKeyboard } from "./insets";
 export { CopyButton, Emphasis, Markdown } from "./Markdown";
 export { Meter, Shares } from "./Meter";

@@ -55,6 +55,9 @@ them without a build step. The app's `tsc` checks their JSDoc types.
 - Build view models from plain data. `reuse` in `reuse.js` keeps the identity
   of unchanged parts between two of them, so a client redraws only the rest.
 - Change a color in `theme.js` and in `app/public/page.css` together.
+- Use `identity()` from `appearance.js` for a conversation. Keep manual
+  choices separate from suggestions. Never derive a mark from a path,
+  transcript, account or the current list order. Use only static shapes.
 - An open conversation takes its rows from `transcript.js` and its composer
   from `compose.js`. `navigation.js` describes what surrounds it and counts
   what waits for the user in `outstanding`, the only place that does.

@@ -13,6 +13,8 @@
  * @property {string | null} [model]
  * @property {{ adapter: string, level: string }} [effortPreference]
  * @property {string} [delegation] "off", or missing while delegation.yaml applies.
+ * @property {string} [titleIcon] A suggestion from the title request.
+ * @property {{ icon?: string, color?: string }} [appearance] Explicit choices only.
  * @property {number} [workspacePeers]
  *
  * A conversation that left the list. Its messages, runs and inbox items are

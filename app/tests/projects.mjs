@@ -722,6 +722,32 @@ async function scenario(options) {
   await gone("delegation");
   sent();
 
+  // A manual appearance is scoped to this conversation, across devices.
+  await item("conversation").click();
+  await item("appearance").click();
+  await item("icon-radio").click();
+  await item("color-grape").click();
+  // The drawing must paint above the tile, including in a browser.
+  assert.equal(await item("icon-radio").locator("svg:has(rect)").count(), 1);
+  assert(await item("icon-radio").locator("svg > rect + g path").count());
+  await capture("appearance");
+  await item("appearance-save").click();
+  await gone("appearance-save");
+  assert.deepEqual(sent().map((p) => p.appearance), [
+    { icon: "radio", color: "grape" },
+  ]);
+  await back();
+  await item("conversation").click();
+  await item("appearance").click();
+  assert.equal(await item("icon-radio").getAttribute("aria-checked"), "true");
+  assert.equal(await item("color-grape").getAttribute("aria-checked"), "true");
+  await item("icon-auto").click();
+  await item("appearance-save").click();
+  await gone("appearance-save");
+  assert.deepEqual(sent().map((p) => p.appearance), [{ icon: null }]);
+  await back();
+  await gone("delegation");
+
   // Jobs that are still running finish first.
   const busy = await create("Queue backoff", "develop");
   await f.until((s) =>

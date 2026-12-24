@@ -5,6 +5,7 @@ import { archivable, archived, brief, spoken } from "./archive.js";
 import { marks, supported } from "./delegation.js";
 import { deletable } from "./deletion.js";
 import { summary } from "./markdown.js";
+import { identity } from "./appearance.js";
 import {
   active,
   agentName,
@@ -40,6 +41,7 @@ import { date, number, tr } from "./text.js";
  * A conversation in the drawer. A press opens `question` or else `open`. One
  * with `archived` cannot open. A press shows what is known of it.
  * @typedef {object} Session
+ * @property {import("./appearance.js").Identity} [mark]
  * @property {string} key
  * @property {string} title
  * @property {string} label
@@ -258,6 +260,7 @@ export function sidebar(state, page, id, now = Date.now()) {
   /** @param {string} id @param {{ run?: Run, notice?: Notice }} [of] @returns {Session} */
   function session(id, { run, notice } = {}) {
     const name = title(state, id),
+      subject = subjects.get(id),
       finishing = off.get(id),
       unread = notice && (notice.needs ? tr("Needs you") : tr("Unread"));
     const delegation =
@@ -265,6 +268,7 @@ export function sidebar(state, page, id, now = Date.now()) {
       join(tr("Delegation off"), finishing && tr("Finishing executor jobs"));
     return {
       key: notice ? "notice-" + notice.id : "subject-" + id,
+      mark: subject && identity(subject),
       title: name,
       label: join(unread, name, delegation),
       hint: subjects.get(id)?.cwd,

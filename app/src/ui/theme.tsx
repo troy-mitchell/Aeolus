@@ -5,6 +5,7 @@ import { dark, light } from "../../../client/theme.js";
 export type Colors = typeof light;
 /** Colors that a text, an icon or a mark may have. */
 export type Tone =
+  | "white"
   | "ink"
   | "body"
   | "mid"

@@ -24,6 +24,7 @@ import {
   radius,
   Row,
   Spinner,
+  SubjectMark,
   Text,
   themed,
   touch,
@@ -289,7 +290,13 @@ const SessionRow = memo(function SessionRow(props: {
         .join(" · ")}
       selected={current}
       low={props.low}
-      leading={notice && <NoticeMark mark={notice.mark} />}
+      leading={
+        notice ? (
+          <NoticeMark mark={notice.mark} />
+        ) : (
+          row.mark && <SubjectMark mark={row.mark} size={props.low ? 30 : 34} />
+        )
+      }
       trailing={
         <>
           {!!row.folder && (

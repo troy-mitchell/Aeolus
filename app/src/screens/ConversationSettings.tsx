@@ -10,6 +10,7 @@ import { newRequestId } from "../platform";
 import { useActions, useSession } from "../session";
 import { AgentMark, Button, Fact, Sheet, Switch, Text, themed } from "../ui";
 import { useFirst } from "./ConversationDevice";
+import { Appearance } from "./Appearance";
 
 /** What a conversation runs with, whether it may delegate, and its end. */
 export function ConversationSettings(props: {
@@ -84,6 +85,7 @@ export function ConversationSettings(props: {
           {tr(note)}
         </Text>
       )}
+      <Appearance key={subject} subject={subject} />
       {(view.archivable || view.deletable) && (
         <View style={styles.end}>
           {view.archivable && (

@@ -1,6 +1,7 @@
 // Colors of every client, as #rrggbb or #rrggbbaa. app/public/page.css repeats
 // a few of them and tests/client-modules.test.ts compares both.
 export const light = {
+  white: "#ffffff",
   bg: "#ffffff",
   panel: "#f7f7f8",
   sheet: "#ffffff",
@@ -24,6 +25,7 @@ export const light = {
   shade: "#16161c1e",
 };
 export const dark = {
+  white: "#ffffff",
   bg: "#131314",
   panel: "#1b1b1c",
   sheet: "#202021",
@@ -45,4 +47,16 @@ export const dark = {
   bubble: "#272b33",
   veil: "#0f10135e",
   shade: "#00000055",
+};
+
+// A conversation keeps the same colors when the device changes scheme.
+export const gradients = {
+  azure: ["#51c6f6", "#1374dc"],
+  grape: ["#b28aff", "#7753d8"],
+  orange: ["#ffbc51", "#f37a36"],
+  mint: ["#46d6b0", "#109d86"],
+  rose: ["#fa89a1", "#e04475"],
+  slate: ["#6a839f", "#36465e"],
+  teal: ["#46c9dd", "#107494"],
+  amber: ["#f5b943", "#b36507"],
 };
