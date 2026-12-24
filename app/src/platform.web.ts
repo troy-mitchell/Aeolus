@@ -5,6 +5,36 @@ type Needs = Parameters<
   typeof import("../../client/connection.js").connection
 >[0];
 
+// A keyboard or browser toolbar can shrink and pan the visible area
+// without changing the size of the layout viewport. Move the whole app,
+// including sheets, together. Let the browser alone handle pinch zoom.
+export function useWindowFrame() {
+  useLayoutEffect(() => {
+    const root = document.getElementById("root");
+    const view = window.visualViewport;
+    if (!root || !view) return;
+    const fit = () => {
+      const { width, height, scale, offsetTop, offsetLeft } = view;
+      if (scale !== 1 || !width || !height) return;
+      root.style.width = Math.round(width) + "px";
+      root.style.height = Math.round(height) + "px";
+      root.style.top = Math.max(0, Math.round(offsetTop)) + "px";
+      root.style.left = Math.max(0, Math.round(offsetLeft)) + "px";
+    };
+    fit();
+    view.addEventListener("resize", fit);
+    view.addEventListener("scroll", fit);
+    window.addEventListener("pageshow", fit);
+    return () => {
+      view.removeEventListener("resize", fit);
+      view.removeEventListener("scroll", fit);
+      window.removeEventListener("pageshow", fit);
+      for (const key of ["width", "height", "top", "left"])
+        root.style.removeProperty(key);
+    };
+  }, []);
+}
+
 // The browser adds the page's origin and the device cookie itself. It ignores
 // the Origin header and the handshake options that a native client sends.
 export function platform(origin: string): Needs {

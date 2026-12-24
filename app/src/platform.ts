@@ -47,6 +47,9 @@ export function useSystemTheme(theme: Theme, dark: boolean) {
 /** The system needs no hint. Only a page names its language. */
 export function useSystemLanguage(_language: string) {}
 
+// The system sizes the native window and the keyboard moves its content.
+export function useWindowFrame() {}
+
 /** Android bundles the display face and its notice. iOS is untested. */
 export const fonts: { name: string; path: string }[] =
   Platform.OS === "android"

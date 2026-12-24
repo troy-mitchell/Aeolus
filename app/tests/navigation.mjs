@@ -613,6 +613,50 @@ const cases = {
     await ui.close();
     ok("the dock keeps its place and each button says what it does");
   },
+  /** A phone keyboard can shrink only the visual viewport, then pan it. */
+  async viewport() {
+    const ui = await client("viewport");
+    const { page, item } = ui;
+    const field = item("draft");
+    await field.tap();
+    await field.fill("Keep this draft");
+    const editor = await field.elementHandle();
+    const fit = (values, event = "resize") =>
+      page.evaluate(
+        async ([values, event]) => {
+          const viewport = window.visualViewport;
+          for (const [key, value] of Object.entries(values))
+            Object.defineProperty(viewport, key, { configurable: true, value });
+          viewport.dispatchEvent(new Event(event));
+          await new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          );
+          const view = document.getElementById("root").getBoundingClientRect();
+          return [view.left, view.top, view.width, view.height];
+        },
+        [values, event],
+      );
+    assert.deepEqual(await fit({ height: 420, scale: 1 }), [0, 0, 390, 420]);
+    const area = [0, 65, 390, 420];
+    assert.deepEqual(await fit({ offsetTop: 65 }, "scroll"), area);
+    const box = await field.boundingBox();
+    assert(box.y >= 65 && box.y + box.height <= 485);
+    // Do not shrink the layout during pinch zoom or in a hidden tab.
+    assert.deepEqual(
+      await fit({ height: 210, scale: 2, offsetTop: 128 }),
+      area,
+    );
+    assert.deepEqual(await fit({ height: 0, scale: 1 }), area);
+    assert.deepEqual(
+      await fit({ height: 844, offsetTop: 0 }),
+      [0, 0, 390, 844],
+    );
+    assert(await editor.evaluate((el) => el === document.activeElement));
+    assert.equal(await field.inputValue(), "Keep this draft");
+    await ui.close();
+    ok("the visual viewport keeps the editor in reach without fighting zoom");
+  },
+
   async typing() {
     for (const width of [320, 390, 595]) {
       const ui = await client("typing", { width });

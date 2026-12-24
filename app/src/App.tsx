@@ -5,7 +5,7 @@ import {
   SafeAreaProvider,
   SafeAreaView,
 } from "react-native-safe-area-context";
-import { useSystemLanguage, useSystemTheme } from "./platform";
+import { useSystemLanguage, useSystemTheme, useWindowFrame } from "./platform";
 import { Guard, Setup, Starting } from "./screens/Setup";
 import { SessionProvider, useSession } from "./session";
 import { Shell } from "./Shell";
@@ -74,6 +74,7 @@ export function Root(props: { theme: Theme; children: ReactNode }) {
 }
 function Window(props: { theme: Theme; children: ReactNode }) {
   const colored = useStyles();
+  useWindowFrame();
   useSystemTheme(props.theme, useDark());
   useBackAction();
   return (

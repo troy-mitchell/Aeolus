@@ -161,6 +161,11 @@ Keep Write round regardless of the length of the current title. A hint
 uses the same height limit as the field. Verify this both before and
 after focus. Long drafts should scroll within the editor.
 
+On a phone the browser can leave the page at its original height while
+the keyboard covers part of it. Fit the whole app to the visible area
+and follow its offset at normal scale. Keep the layout still during pinch
+zoom. Keep the last usable frame while the viewport reports zero size.
+
 Lead Inbox with separate counts for decisions and unread replies. Keep
 quiet reminders and ignored entries in their own lists. Give the entire
 row a target and leave its explicit actions independently reachable.
