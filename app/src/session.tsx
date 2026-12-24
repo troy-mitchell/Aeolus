@@ -14,7 +14,7 @@ import { connection, ConnectionError } from "../../client/connection.js";
 import type { problems } from "../../client/labels.js";
 import { settled } from "../../client/reading.js";
 import { reuse } from "../../client/reuse.js";
-import type { Action } from "../../client/run.js";
+import type { Action, Question } from "../../client/run.js";
 import type { Saved } from "../../client/saved.js";
 import type { State } from "../../client/snapshot.js";
 import { language, tr, translations } from "../../client/text.js";
@@ -380,8 +380,11 @@ function createSession() {
   };
 }
 
-// The shared models put a question and what follows from it into one string.
-function ask(question: string, action: string, danger = false) {
+// A question that names something comes with its title. The others put it and
+// what follows from it into one string.
+function ask(question: Question, action: string, danger = false) {
+  if (typeof question === "object")
+    return confirm({ ...question, action, danger });
   const [, title = action, text = question] =
     /^([^?？.。\n]+[?？])\s*(.*)$/s.exec(question) ?? [];
   return confirm({ title, text, action, danger });

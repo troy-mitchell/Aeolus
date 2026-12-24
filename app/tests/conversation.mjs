@@ -1317,7 +1317,7 @@ const cases = {
     await item("mode-endAndSend").click();
     await question.waitFor();
     await ui.shot("confirm");
-    await answer("Cancel").click();
+    await answer("Back").click();
     await question.waitFor({ state: "detached" });
     assert.equal(await value(), "One correction");
     assert.deepEqual(asked, []);
@@ -1329,7 +1329,7 @@ const cases = {
     // The held message goes next with its own identity.
     await item("action-release").click();
     await question.waitFor();
-    await answer("Cancel").click();
+    await answer("Back").click();
     await question.waitFor({ state: "detached" });
     assert.equal(asked.length, 1);
     await item("action-release").click();

@@ -7,7 +7,7 @@ import {
   title,
   waitingForClientExit,
 } from "./model.js";
-import { jobActions, waits, workers } from "./job.js";
+import { jobActions, stopping, waits, workers } from "./job.js";
 import { add, clientRetry, elapsed, period } from "./progress.js";
 import { date, excerpt, number, tr } from "./text.js";
 
@@ -17,11 +17,12 @@ import { date, excerpt, number, tr } from "./text.js";
  * @typedef {import("./progress.js").Line} Line
  * @typedef {import("./progress.js").Mark} Mark
  * @typedef {{ path: string, body: object }} Request
+ * @typedef {string | { title: string, text?: string }} Question
  * @typedef {object} Action
  * @property {string} key
  * @property {string} label
  * @property {boolean} [danger]
- * @property {string} [confirm] Ask this before sending the request
+ * @property {Question} [confirm] Ask this before sending the request
  * @property {{ title: string, hint: string, limit: number }} [input]
  *   Ask for a message and add it with `withText()` from `job.js`
  * @property {Request} request
@@ -330,10 +331,11 @@ export function preview(run) {
 }
 
 /**
+ * @param {State} state
  * @param {Run} run
  * @returns {Action | undefined}
  */
-function runAction(run) {
+function runAction(state, run) {
   const expectedAttempt = run.attempt ?? null;
   if (run.status === "uncertain")
     return {
@@ -362,9 +364,9 @@ function runAction(run) {
   )
     return {
       key: "cancel",
-      label: tr("Cancel run"),
+      label: tr("Stop task"),
       danger: true,
-      confirm: tr("Cancel run") + "?",
+      confirm: stopping(title(state, run.subject), false, run.text),
       request: {
         path: "runs/" + run.id + "/cancel",
         body: { expectedAttempt, expectedStatus: run.status },
@@ -380,7 +382,7 @@ function runAction(run) {
  * @returns {Action[]}
  */
 export function actions(state, run) {
-  const own = runAction(run);
+  const own = runAction(state, run);
   return [...jobActions(state, run), ...(own ? [own] : [])];
 }
 

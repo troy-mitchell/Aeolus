@@ -29,7 +29,7 @@ import { tr } from "./text.js";
  *
  * A request to submit as it is. It stays pinned even if the conversation
  * moves on while the user confirms it.
- * @typedef {{ path: string, body: object, confirm?: string }} Request
+ * @typedef {{ path: string, body: object, confirm?: import("./run.js").Question }} Request
  */
 
 /** @param {State} state @param {string} id */

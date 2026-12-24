@@ -395,7 +395,8 @@ resource lists its holder under **Blocked by** in the details.
 
 Open the details of a job to change it. Choose **Amend job** before its first
 launch. **Redirect job** sends a correction to the architect when supported
-and may stop only the selected job. **Cancel job** keeps siblings running.
-**Cancel run** in the details of the turn stops the group.
+and may stop only the selected job. **Stop job** keeps siblings running.
+**Stop task** in the details of the turn stops the group. Both ask first and
+name what will stop. **Back** changes nothing.
 Check a changed job before submitting again. A queued project follow-up
 waits for the parent turn to finish.

@@ -151,6 +151,9 @@ a note that the inbox lists. A project is named once in a turn, at the request.
 A folded turn is one line for its request and one for its result or state, with
 the number of jobs.
 
+A question before something stops names it. Its buttons are **Back** and the
+action itself.
+
 A live reply is an ordinary row once the daemon has posted it. Its entry then
 carries the [read address](07-event-delivery.md#attention) and counts even
 without a notice. Render a complete live reply that is still a preview as

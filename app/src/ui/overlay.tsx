@@ -110,7 +110,7 @@ let questions = 0;
 export function confirm(question: {
   title: string;
   text?: string;
-  /** Names what happens, for example "Cancel run". */
+  /** Names what happens, for example "Stop task". */
   action: string;
   danger?: boolean;
 }): Promise<boolean> {
@@ -145,7 +145,7 @@ function Answers(props: {
         <Button
           id="dismiss"
           kind={wide ? "quiet" : "default"}
-          label={tr("Cancel")}
+          label={tr("Back")}
           onPress={() => onAnswer(false)}
         />
       </View>

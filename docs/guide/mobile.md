@@ -250,9 +250,10 @@ a note says so. Close the details and open the current card.
 
 **Activity history**, the clock at the top of the panel, lists the latest 20
 runs. **Earlier runs** at its end adds more. The same list is in the menu of
-the header. Press a run to open its details. At their lower edge you can
-cancel it, review an interrupted one, or amend, redirect or cancel a
-[delegated job](web.md#inspect-a-batch). The app asks before it cancels.
+the header. Press a run to open its details. At their lower edge you can stop
+a task, review an interrupted one, or amend, redirect or stop a
+[delegated job](web.md#inspect-a-batch). The app names what it is about to
+stop and asks first. **Back** changes nothing.
 A message to a job stays on the phone until the daemon has accepted it,
 even if you close the sheet. If a job has changed in the meantime, the
 daemon refuses the message. Open the action again and send it once more.

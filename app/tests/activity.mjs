@@ -473,7 +473,8 @@ async function batch(project) {
   const cancel = app.item("cancel-" + consumer.id);
   const sent = () => app.writes.filter((w) => w.path === path);
   await cancel.click();
-  await app.text("Cancel job · consumer?").waitFor();
+  await app.text("Stop job “consumer”?").waitFor();
+  assert.equal(await app.item("dismiss").innerText(), "Back");
   await app.item("dismiss").click();
   await app.item("dismiss").waitFor({ state: "detached" });
   assert.equal(sent().length, 0);
@@ -496,7 +497,7 @@ async function batch(project) {
   await app.state(/^Claude · /);
   const stop = app.item("cancel-" + runId);
   await stop.click();
-  await app.text("Cancel run?").waitFor();
+  await app.text(/^Stop task “.+”\?$/).waitFor();
   const { status, attempt } = await job(runId);
   await app.item("confirm").last().click();
   await app.state("Claude · Cancelled");
@@ -510,7 +511,7 @@ async function batch(project) {
   await app.closeSheet();
   await parent.getByRole("button", { name: "Claude · Cancelled" }).waitFor();
   await app.page.close();
-  step("a job and its run are cancelled after a question, and only once");
+  step("a job and its task are stopped after a question, and only once");
 }
 
 /** Every part of a card, from runs that the daemon does not have. */

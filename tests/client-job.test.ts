@@ -66,7 +66,7 @@ test("a job offers its actions in order with a fixed address", () => {
     actions.map((a: any) => [a.key, a.label]),
     [
       ["amend", "Amend job"],
-      ["cancel", "Cancel job"],
+      ["cancel", "Stop job"],
     ],
   );
   const [amend, cancel] = actions;
@@ -87,7 +87,10 @@ test("a job offers its actions in order with a fixed address", () => {
     body: { ...guard, text: "Keep ABI" },
   });
   assert.equal(withText(amend, " \n"), undefined);
-  assert.equal(cancel.confirm, "Cancel job · writer?");
+  assert.deepEqual(cancel.confirm, {
+    title: "Stop job “writer”?",
+    text: one.text,
+  });
   assert.equal(cancel.danger, true);
   assert.deepEqual(cancel.request, { path: "runs/one/cancel", body: guard });
 
@@ -104,8 +107,8 @@ test("a job offers its actions in order with a fixed address", () => {
   const reviewed = { ...one, member: { ...one.member, review: "pending" } };
   assert.deepEqual(jobActions(state, reviewed), []);
   assert.equal(
-    inChinese(() => jobActions(state, one)[1].confirm),
-    "取消子任务 · writer?",
+    inChinese(() => jobActions(state, one)[1].confirm.title),
+    "停止子任务“writer”？",
   );
 });
 

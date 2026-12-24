@@ -308,16 +308,17 @@ test("a preview belongs to the newest command of a live attempt", () => {
   );
 });
 
-test("cancelling and resolving pin the attempt on screen", () => {
+test("stopping and resolving pin the attempt on screen", () => {
   const show = (change: object) => ({
     actions: actions(state, { ...run, ...change }),
   });
   assert.deepEqual(show({}).actions, [
     {
       key: "cancel",
-      label: "Cancel run",
+      label: "Stop task",
       danger: true,
-      confirm: "Cancel run?",
+      // The question names the task, and its request tells two of them apart.
+      confirm: { title: "Stop task “Checkout”?", text: "Check it" },
       request: {
         path: "runs/r/cancel",
         body: { expectedAttempt: "a", expectedStatus: "running" },

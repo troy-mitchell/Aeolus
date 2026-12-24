@@ -1,6 +1,6 @@
 import { jobAction } from "./model.js";
 import { add } from "./progress.js";
-import { number, tr } from "./text.js";
+import { excerpt, number, tr } from "./text.js";
 
 /**
  * @typedef {import("./snapshot.js").Run} Run
@@ -135,6 +135,23 @@ function jobState(run) {
 }
 
 /**
+ * What to ask before a task or a job stops. It names what stops.
+ * @param {string} name
+ * @param {boolean} job
+ * @param {string} [text] Its request
+ * @returns {import("./run.js").Question}
+ */
+export function stopping(name, job, text) {
+  return {
+    title: (job ? tr("Stop job “{name}”?") : tr("Stop task “{name}”?")).replace(
+      "{name}",
+      () => name,
+    ),
+    text: excerpt(text) || undefined,
+  };
+}
+
+/**
  * @param {import("./snapshot.js").State} state
  * @param {Run} run
  * @returns {Action[]}
@@ -154,7 +171,7 @@ export function jobActions(state, run) {
       tr("The architect may stop this job."),
       8000,
     ],
-    ["cancel", tr("Cancel job")],
+    ["cancel", tr("Stop job")],
   ];
   return offers.flatMap(([key, label, hint, limit]) => {
     const request = jobAction(state, run, key);
@@ -164,7 +181,7 @@ export function jobActions(state, run) {
     const ask =
       hint && limit
         ? { input: { title: name, hint, limit } }
-        : { danger: true, confirm: label + " · " + name + "?" };
+        : { danger: true, confirm: stopping(name, true, run.text) };
     return [{ key, label, ...ask, request: { path, body } }];
   });
 }

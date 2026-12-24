@@ -489,11 +489,11 @@ function Components() {
             label="Confirm"
             onPress={() =>
               void confirm({
-                title: tr("Cancel run") + "?",
+                title: tr("Stop task “{name}”?").replace("{name}", "Driver"),
                 text: tr(
                   "Confirm only after all related processes have stopped.",
                 ),
-                action: tr("Cancel run"),
+                action: tr("Stop task"),
                 danger: true,
               }).then((yes) => toast(String(yes)))
             }

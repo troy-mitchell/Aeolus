@@ -559,7 +559,7 @@ async function workers(browser, f, listen, width) {
       req.url().endsWith("/runs/" + solo.runId + "/cancel"),
   );
   await item("cancel-" + solo.runId).click();
-  await text("Cancel run?").waitFor();
+  await page.getByText(/^Stop task “.+”\?$/).waitFor();
   await item("confirm").click();
   const stop = (await cancelling).postDataJSON();
   const displayed = held.runs.find((r) => r.id === solo.runId);
@@ -581,6 +581,7 @@ async function workers(browser, f, listen, width) {
   await dependent.click();
   await corrected();
   await item("cancel-" + consumer.id).click();
+  await text("Stop job “consumer”?").waitFor();
   await item("confirm").click();
   const cancelled = await f.until(
     (s) => s.runs.find((j) => j.id === consumer.id)?.status === "cancelled",
