@@ -85,6 +85,8 @@ Follow the [client design](../docs/development/client-design.md) for every
 screen, including new sheets, empty states and setup. Put one `Sky` behind
 the window. Group content on solid paper. Reserve `Glass` and `Frost` for
 controls. Keep text sharp and the selected control legible with blur off.
+Honor a browser request for reduced transparency without remounting a
+control or waiting for a reload.
 Use `Brand` for the product and `AgentMark` for providers. Keep shared
 sizes and hues in the design tokens. Inspect narrow and wide screenshots
 in light and dark mode with English and Chinese text.

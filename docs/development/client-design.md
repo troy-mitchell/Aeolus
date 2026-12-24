@@ -54,6 +54,9 @@ Keep the actual daemon version, source and license texts available in About.
   soft shadow separate the controls from the canvas. Browsers can blur
   the backdrop. Android and browsers without that effect increase the
   surface opacity over moving text. Never blur an entire page or its rows.
+  If the browser requests reduced transparency, use solid paper for
+  controls and remove the blur behind sheets. Follow changes in either
+  direction without disturbing focus.
 - Use solid sheets. Show a grabber on a bottom sheet and dim the view
   behind it once. A wide dialog stays centered. Anchor a short menu to
   its trigger when space permits. Keep a warning and its action close

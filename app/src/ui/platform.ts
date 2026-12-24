@@ -25,6 +25,7 @@ export const display: TextStyle =
 export const backdrop: ViewStyle = {};
 export const veilFilter: ViewStyle = {};
 export const canBlur = false;
+export const useSolidControls = () => false;
 /** The platform's own monospace font. */
 // The font for iOS is untested.
 export const mono = Platform.select({ ios: "Menlo", default: "monospace" });

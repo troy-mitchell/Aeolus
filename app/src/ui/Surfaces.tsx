@@ -1,7 +1,7 @@
 import { memo, useId, type ReactNode } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
-import { backdrop, canBlur } from "./platform";
+import { backdrop, canBlur, useSolidControls } from "./platform";
 import { radius } from "./sizes";
 import { themed, useColors } from "./theme";
 
@@ -65,14 +65,16 @@ export function Frost({
   round?: number;
 }) {
   const styles = useStyles();
+  const solid = useSolidControls();
   return (
     <View
       pointerEvents="none"
       aria-hidden
       style={[
         styles.frost,
-        backdrop,
+        !solid && backdrop,
         thin && styles.thin,
+        solid && styles.solid,
         { borderRadius: round },
       ]}
     />
@@ -110,4 +112,5 @@ const useStyles = themed((c) => ({
     backgroundColor: c.thinGlass,
     boxShadow: `0 4px 14px ${c.lift}, 0 1px 2px ${c.lift}, inset 0 1px 6px ${c.reflection}`,
   },
+  solid: { backgroundColor: c.paper },
 }));

@@ -36,6 +36,7 @@ import {
   dialog,
   rowKeys,
   touched,
+  useSolidControls,
   useSurface,
   veil,
   veilFilter,
@@ -363,6 +364,7 @@ const LayerView = memo(function LayerView(props: {
   const layers = useContext(Above);
   const { children, float, footer, leaving, question } = layer;
   const fixed = layer.fixed || !!float;
+  const solid = useSolidControls();
   const themedStyles = useStyles();
   const insets = useSafeAreaInsets();
   const lower = useBottom();
@@ -529,7 +531,7 @@ const LayerView = memo(function LayerView(props: {
           style={[
             StyleSheet.absoluteFill,
             !menu && themedStyles.veil,
-            !menu && !props.hidden && veilFilter,
+            !menu && !props.hidden && !solid && veilFilter,
             { opacity: Animated.multiply(dimmed, dim) },
           ]}
         >

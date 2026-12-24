@@ -2,6 +2,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useSyncExternalStore,
   type KeyboardEvent as Key,
   type MouseEvent,
   type RefObject,
@@ -30,9 +31,15 @@ export const canBlur =
   typeof CSS !== "undefined" &&
   (CSS.supports("backdrop-filter", "blur(1px)") ||
     CSS.supports("-webkit-backdrop-filter", "blur(1px)"));
+const media = matchMedia("(prefers-reduced-transparency: reduce)");
+const solid = store(media.matches);
+media.addEventListener("change", (event) => solid.set(event.matches));
+export const useSolidControls = () =>
+  useSyncExternalStore(solid.subscribe, solid.get, solid.get);
+
 // A single shallow blur on the shield keeps the content of a sheet sharp.
 export const veilFilter = (
-  canBlur && !matchMedia("(prefers-reduced-transparency: reduce)").matches
+  canBlur
     ? {
         backdropFilter: "blur(4px)",
         WebkitBackdropFilter: "blur(4px)",
