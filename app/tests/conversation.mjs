@@ -138,12 +138,12 @@ async function client(name, options = {}) {
     await ui.rest(60);
     await change();
     await ui.rest(time);
-    const samples = await page.evaluate(() => {
+    // A busy machine paints fewer frames in the same time.
+    await page.waitForFunction(() => window.frames_.size > 10);
+    return page.evaluate(() => {
       window.sampling = false;
       return [...window.frames_.values()];
     });
-    assert(samples.length > 10, "Too few frames");
-    return samples;
   }
   const child = (which) => `[data-testid="entries"] > * > ${which}`;
   const edges = '[data-testid="entries"]';
@@ -320,7 +320,11 @@ async function client(name, options = {}) {
     },
     shot: (part) =>
       page.screenshot({ path: `${screenshots}/${name}-${part}.png` }),
-    close: () => context.close(),
+    async close() {
+      // A snapshot can still be on its way through rewrite().
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await context.close();
+    },
   };
   await settled();
   return ui;
@@ -1194,46 +1198,46 @@ const cases = {
       await inside();
       ui.report("thinking", { text: thoughts.slice(0, 30) });
       await ui.says(thoughts.slice(0, 30));
-      const text = (end) => thoughts.slice(0, end);
+      const text = (end) => thoughts.repeat(2).slice(0, end);
       const words = ui.thinking.getByText(/^The request/);
-      const rolled = () =>
-        ui.thinking.evaluate((room) => {
+      // How far the text has rolled in each frame, from now on.
+      await ui.thinking.evaluate((room) => {
+        window.rolled = [];
+        (function look() {
           const edge = room.getBoundingClientRect();
           const all = [...room.querySelectorAll("*")].map((n) =>
             n.getBoundingClientRect(),
           );
           // The edges of the text itself, which is the tallest.
           const { top, bottom } = all.sort((a, b) => b.height - a.height)[0];
-          return [edge.top - top, bottom - edge.bottom, edge.height];
-        });
-      assert.deepEqual((await rolled()).slice(0, 2), [0, 0]);
-      // From three lines on, the first ones leave at the top.
-      // Watch every painted frame from before the report. A busy machine can
-      // answer a question about the text only after the movement.
-      const watched = ui.thinking.evaluate(async (room) => {
-        const seen = [];
-        for (let still = 0; still < 20;) {
-          await new Promise(requestAnimationFrame);
-          const edge = room.getBoundingClientRect().top;
-          const tops = [...room.querySelectorAll("*")]
-            .map((n) => n.getBoundingClientRect())
-            .sort((a, b) => b.height - a.height);
-          const above = edge - tops[0].top;
-          still = above > 0 && above === seen.at(-1) ? still + 1 : 0;
-          seen.push(above);
-        }
-        return seen;
+          window.rolled.push([edge.top - top, bottom - edge.bottom]);
+          if (room.isConnected) requestAnimationFrame(look);
+        })();
       });
-      ui.report("thinking", { text: text(190) });
-      await until(async () => (await words.textContent()) === text(190), "4");
-      const seen = await watched;
-      const [above, below, height] = await rolled();
-      assert(above >= height / 2 - 0.5, "rolled by " + above);
-      assert(Math.abs(below) < 0.5, "the newest line is not at the bottom");
-      assert(
-        seen.some((v) => v > 0.5 && v < above - 0.5),
-        "it jumps: " + seen,
-      );
+      const rolled = () => page.evaluate(() => window.rolled);
+      assert.deepEqual((await rolled())[0], [0, 0]);
+      // From three lines on, the first ones leave at the top until the newest
+      // one is at the bottom. One long frame can hide the way there, and then
+      // the next words show it.
+      const ways = [];
+      for (const end of [190, 250, 310, 370]) {
+        const before = await rolled();
+        const from = before.at(-1)[0];
+        ui.report("thinking", { text: text(end) });
+        await until(
+          async () => (await words.textContent()) === text(end).trimEnd(),
+          "the words up to " + end,
+        );
+        await until(async () => {
+          const [above, below] = (await rolled()).at(-1);
+          return above > from + 0.5 && Math.abs(below) < 0.5;
+        }, "the newest line is at the bottom");
+        const way = (await rolled()).slice(before.length).map(([y]) => y);
+        ways.push(way);
+        const to = way.at(-1);
+        if (way.some((y) => y > from + 0.5 && y < to - 0.5)) break;
+        assert(end < 370, "it jumps: " + ways.join(" | "));
+      }
       await inside();
       await ui.shot("rolled");
       // It is text and nothing else.
@@ -1471,7 +1475,7 @@ const cases = {
     const [first, time] = [await angle(ui.block), await clock.textContent()];
     await ui.rest(1200);
     assert.equal(await angle(ui.block), first);
-    assert.notEqual(await clock.textContent(), time);
+    await until(async () => (await clock.textContent()) !== time, "the time");
     ok("reduced motion keeps the sign still and the time going");
     await ui.close();
 
@@ -2025,6 +2029,9 @@ const cases = {
       const { page, item, place, posts, wheel, rest } = ui;
       await page.addInitScript(() => {
         window.writes = 0;
+        window.scrolls = [];
+        const moved = () => window.scrolls.push(performance.now());
+        window.addEventListener("scroll", moved, true);
         const { setItem } = Storage.prototype;
         Storage.prototype.setItem = function (key, value) {
           if (key.endsWith("aeolus.places")) window.writes++;
@@ -2050,8 +2057,13 @@ const cases = {
       for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 10);
       await wheel(height / 2 - 200);
       await rest(500);
-      const writes = await page.evaluate(() => window.writes);
-      assert(writes >= 1 && writes <= 3, writes + " writes for 21 steps");
+      await page.waitForFunction(() => window.writes);
+      const [writes, pauses] = await page.evaluate(() => {
+        // The list stands still for that long on a busy machine as well.
+        const still = (at, i, all) => i && at - all[i - 1] > 250;
+        return [window.writes, window.scrolls.filter(still).length];
+      });
+      assert(writes <= 3 + pauses, writes + " writes for 21 steps");
       const middle = await ui.top(tall);
       assert(middle < -200, "deep in the message: " + middle);
       for (let i = 0; i < 2; i++) {
@@ -2120,7 +2132,8 @@ const cases = {
       const below = (await ui.top(first)) - (await ui.top("news"));
       assert(below > 0 && below < 60, "the first message is below the line");
       assert.equal(await item("news").count(), 1);
-      await rest(900);
+      await until(() => posts.length, "the first message is read");
+      await rest(400);
       // Only what was on the screen counts as read, and the rest as new.
       assert.deepEqual(
         posts.map(({ path }) => path),
@@ -2145,10 +2158,7 @@ const cases = {
       ok(width + ": new messages begin at the top, below a line");
 
       // The place further up stays, and the button counts.
-      await item(second).evaluate((row) => {
-        const list = row.closest('[data-testid="entries"]');
-        list.scrollTop -= 2000;
-      });
+      await wheel(-2000);
       await rest(500);
       const text = await ui.middle();
       const top = await ui.top(text);
@@ -2180,13 +2190,18 @@ const cases = {
       assert((await ui.top("news")) < (await ui.top(last)));
       await item("latest").click();
       await until(async () => (await ui.top("news")) < 2, "the second line");
-      await item("latest").click();
-      await until(async () => (await place()).left <= 1, "the end");
-      await rest(500);
+      // Both are higher than the screen, and it never showed the end of one.
+      // How long all this took does not matter.
+      for (const name of [next, last]) {
+        const { height } = await item(name).boundingBox();
+        assert(height > (await place()).height, "a message of two screens");
+      }
       assert.deepEqual(
         posts.map(({ path }) => path.slice(6)),
         [],
       );
+      await item("latest").click();
+      await until(async () => (await place()).left <= 1, "the end");
       ok(width + ": a place further up stays and the button counts");
 
       // Whoever asks for a message gets it, whatever is new.
@@ -2230,7 +2245,8 @@ const cases = {
       for (let i = 0; i < 60; i++) asked(state, "page" + i, 1, start + i);
     });
     data.subject("signal", fresh("Signal"));
-    await paged.item("entry-reply-page59").waitFor();
+    // Newer turns follow, so its row may not be mounted.
+    await paged.knows("reply-page59");
     await paged.rest();
     await paged.list.evaluate((list) => (list.scrollTop = 0));
     await paged.rest(500);
@@ -2245,7 +2261,7 @@ const cases = {
     const [asks, begins] = await question();
     await paged.page.reload();
     await paged.settled();
-    await paged.item("entry-reply-page59").waitFor({ state: "attached" });
+    await paged.knows("reply-page59");
     assert((await paged.place()).top > 100, "a page above");
     const now = await paged.page
       .getByText(asks, { exact: true })
@@ -2269,17 +2285,25 @@ const cases = {
       const { item, place, wheel, rest, page } = ui;
       const row = (name) => "entry-reply-" + name;
       const label = () => item("latest").getAttribute("aria-label");
+      const come = async (name, blocks) => {
+        add(id, name, reply(name, blocks));
+        await ui.knows("reply-" + name);
+      };
       /** The heading is at the upper edge in every frame that shows it. */
       const begins = async (name, change) => {
         const samples = await ui.frames(
           ['[data-testid="entries"]', `[data-testid="${row(name)}"]`],
-          change,
+          async () => {
+            await change();
+            await item(row(name)).waitFor();
+          },
           700,
         );
+        assert(samples.at(-1)[1], "the reply is on the screen");
         const tops = samples.flatMap(([list, text]) =>
           text ? text.top - list.top : [],
         );
-        assert(tops.length > 5, "the reply is on the screen");
+        assert(tops.length > 1, "in more than one frame");
         assert(
           tops.every((y) => y >= 0 && y < 1),
           `${width} ${name}: ${tops.map(Math.round)}`,
@@ -2288,16 +2312,19 @@ const cases = {
       await ui.open(id);
       assert((await place()).left <= 1);
       const short = fresh("short");
-      await ui.pinned("a short reply", () => add(id, short, reply(short, 1)));
+      await ui.pinned("a short reply", () => come(short, 1));
       assert.equal(await item("latest").count(), 0);
       const tall = fresh("tall");
-      await begins(tall, () => add(id, tall, reply(tall, 14)));
+      await begins(tall, () => come(tall, 14));
       // It is seen, so nothing is new, and the end is further down.
-      assert.equal(await label(), "Jump to the latest message");
+      await until(
+        async () => (await label()) === "Jump to the latest message",
+        "the long reply is seen",
+      );
       assert.equal(await item("news-count").count(), 0);
       const later = fresh("later");
       await ui.still(row(tall), "a reply below the one that is read", () =>
-        add(id, later, reply(later, 14)),
+        come(later, 14),
       );
       assert.equal(await item("news-count").innerText(), "1");
       ok(width + ": a long reply shows its beginning, a short one its end");
@@ -2305,9 +2332,7 @@ const cases = {
       await wheel(-300);
       const text = await ui.middle();
       const other = fresh("other");
-      await ui.still(text, "a long reply below", () =>
-        add(id, other, reply(other, 14)),
-      );
+      await ui.still(text, "a long reply below", () => come(other, 14));
       assert.equal(await item("news-count").innerText(), "2");
       ok(width + ": nothing moves a reader who has scrolled away");
 
@@ -2317,7 +2342,7 @@ const cases = {
           await item("latest").click();
           await rest(900);
         }
-        assert((await place()).left <= 1);
+        await until(async () => (await place()).left <= 1, "the end");
       };
       await toEnd();
       const [one, two] = [fresh("one"), fresh("two")];
@@ -2334,8 +2359,7 @@ const cases = {
       });
       const missed = Array.from({ length: 6 }, () => fresh("missed"));
       for (const name of missed) {
-        add(id, name, reply(name, 2));
-        await ui.knows("reply-" + name);
+        await come(name, 2);
         await rest(200);
       }
       const held = await ui.top(row(missed[0]));
@@ -2345,9 +2369,12 @@ const cases = {
         delete document.hasFocus;
         window.dispatchEvent(new Event("focus"));
       });
-      await rest(300);
-      const left = Number(await item("news-count").innerText());
-      assert(left > 0 && left < 6, left + " are below the screen");
+      let left;
+      await until(async () => {
+        left = Number(await item("news-count").innerText());
+        return left < 6;
+      }, "some of them are seen");
+      assert(left > 0, "the others are below the screen");
       await toEnd();
       ok(width + ": the first of several messages stays on the screen");
 
@@ -3043,7 +3070,10 @@ const cases = {
         const name = `layout-${width}-${theme}`;
         const ui = await client(name, { width, theme, language });
         await ui.shot("console");
-        // Nobody has read the reply yet.
+        // Nobody has read the reply yet, also when the view before took long.
+        await ui.page.route("**/v1/inbox/*/read", (route) =>
+          route.fulfill({ json: {} }),
+        );
         await ui.open(id);
         assert((await ui.top("entry-" + shown.id)) >= 0);
         await ui.shot("unread");

@@ -205,6 +205,11 @@ async function open(name, options = {}) {
     await page.clock.resume();
   };
   app.disconnect = () => stream.close();
+  app.close = async () => {
+    // A snapshot can still be on its way through the route above.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.close();
+  };
   const reads = new Set();
   page.on("request", (request) => {
     if (request.url().includes("/v1/snapshot")) reads.add(request);
@@ -425,7 +430,7 @@ async function followed(project) {
     .getByRole("button", { name: "Claude · Completed" })
     .waitFor();
   assert.deepEqual(app.writes, []);
-  await app.page.close();
+  await app.close();
   step("the panel and the details follow one attempt to its result");
 }
 
@@ -562,7 +567,7 @@ async function batch(project) {
   );
   await app.closeSheet();
   await parent.getByRole("button", { name: "Claude · Cancelled" }).waitFor();
-  await app.page.close();
+  await app.close();
   step("a job and its task are stopped after a question, and only once");
 }
 
@@ -788,7 +793,7 @@ async function synthetic() {
   // The daemon has runs of its own.
   await app.item("run-past0").waitFor();
   assert.equal(await app.item("earlier").count(), 0);
-  await app.page.close();
+  await app.close();
   step("the history opens page by page");
 }
 function join(state, runs) {
@@ -1010,7 +1015,7 @@ async function strip() {
     await item("subject-atlas").click();
     await page.getByTestId("usage-strip").waitFor({ state: "detached" });
     assert.equal(await height(), high);
-    await page.close();
+    await app.close();
   }
   step("the bars of the header move nothing and open the usage");
 }
@@ -1070,7 +1075,7 @@ async function bars() {
       await item("settings-link").waitFor();
       assert.equal(await item("usage-link").count(), 0);
     }
-    await page.close();
+    await app.close();
   }
   step("a role without a source has no bar and gets one with its next source");
 }
@@ -1140,7 +1145,7 @@ async function polls() {
   await item("refresh-all").click();
   await app.text("Offline. Try again after reconnecting.").waitFor();
   assert.deepEqual(await requests(300), []);
-  await page.close();
+  await app.close();
   step("usage is only asked for while somebody can see it");
 }
 
@@ -1262,7 +1267,7 @@ async function usage() {
     "quota",
     "quota?account=GLM",
   ]);
-  await app.page.close();
+  await app.close();
   step("a press reads its own target, one at a time");
 }
 
@@ -1328,7 +1333,7 @@ async function movement() {
     await app.item("work-live").waitFor({ state: "detached" });
   });
   assert(!fades(kept), "it stays: " + kept);
-  await app.page.close();
+  await app.close();
   step("work fades in and out of the panel");
 }
 
@@ -1401,7 +1406,7 @@ async function looks(name, options) {
   await app.item("source-Copilot").click();
   await app.text("6.2 / 10 USD").waitFor();
   await app.capture("usage-open");
-  await app.page.close();
+  await app.close();
   step(name + " shows every screen");
 }
 
